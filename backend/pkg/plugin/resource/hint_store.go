@@ -5,6 +5,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"weak"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -56,6 +57,11 @@ type hintVerdict struct {
 	writeOnly          resourcecatalog.WriteOnly
 	sensitive          resourcecatalog.WriteOnly // every place the schema marks secret, which a page covers
 	marked             bool                      // writeOnly and sensitive are what a reading that answered said
+	// The schema the reading answered with, which says what names are the type's own. Its document is the catalog's, held
+	// weakly: a verdict keeps nothing that the catalog's budget does not count, and names are drawn as written once the
+	// document is gone.
+	document   weak.Pointer[resourcecatalog.Document]
+	schemaRoot resourcecatalog.NodeID
 }
 
 // decidedOf says that the verdict was made of the type as this catalog of this connection describes it.
@@ -361,7 +367,7 @@ func judgeSchema(published *resourcecatalog.Publication) hintVerdict {
 	verdict := hintVerdict{
 		connection: published.Key, revision: published.Revision, provider: published.Provider, authority: published.Authority,
 		descriptor: published.Descriptor, sequence: published.Sequence, failed: published.Err != nil,
-		admitted: nil, dropped: false, writeOnly: resourcecatalog.WriteOnly{Everything: false, Paths: nil}, sensitive: resourcecatalog.WriteOnly{Everything: false, Paths: nil},
+		admitted: nil, dropped: false, writeOnly: resourcecatalog.WriteOnly{Everything: false, Paths: nil}, sensitive: resourcecatalog.WriteOnly{Everything: false, Paths: nil}, document: weak.Pointer[resourcecatalog.Document]{}, schemaRoot: 0,
 		marked: published.Err == nil,
 	}
 	if verdict.failed {
@@ -374,6 +380,7 @@ func judgeSchema(published *resourcecatalog.Publication) hintVerdict {
 	}
 	if schema != nil {
 		verdict.writeOnly, verdict.sensitive = schema.WriteOnly(ctx), schema.Covered(ctx)
+		verdict.document, verdict.schemaRoot = weak.Make(schema.Document), schema.Root
 	}
 	return verdict
 }
@@ -426,6 +433,7 @@ func (c *controller) schemaResolved(published resourcecatalog.Publication) {
 	old, known := record.verdicts[typ]
 	if next.failed {
 		next.writeOnly, next.sensitive, next.marked = old.writeOnly, old.sensitive, old.marked
+		next.document, next.schemaRoot = old.document, old.schemaRoot
 	}
 	if record.verdicts == nil {
 		record.verdicts = map[string]hintVerdict{}
@@ -477,11 +485,14 @@ func (c *controller) readMarks(pluginID, connection, typ string) (resourcecatalo
 }
 
 // sensitivePlaces is the places that the same reading marks secret.
-func (c *controller) sensitivePlaces(pluginID, connection, typ string) (resourcecatalog.WriteOnly, bool) {
+func (c *controller) sensitivePlaces(pluginID, connection, typ string) (resourcecatalog.WriteOnly, *resourcecatalog.Schema, bool) {
 	c.presentationMu.Lock()
 	defer c.presentationMu.Unlock()
 	verdict, known := c.markedLocked(pluginID, connection, typ)
-	return verdict.sensitive, known
+	if document := verdict.document.Value(); document != nil {
+		return verdict.sensitive, &resourcecatalog.Schema{Document: document, Root: verdict.schemaRoot}, known //nolint:exhaustruct // The names read the document alone.
+	}
+	return verdict.sensitive, nil, known
 }
 
 // markedLocked is the verdict of the type, where it was made of a schema that answered and of the type as the route has

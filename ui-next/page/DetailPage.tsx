@@ -34,7 +34,7 @@ import {
   ViewFrame,
   type BarChartProps,
 } from '@omniviewdev/kit';
-import { createContext, Suspense, use, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, Suspense, use, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StagedPageContext } from '../shell/tabs/settle';
 import { FailureTrace } from './FailureTrace';
 import styles from './DetailPage.module.css';
@@ -418,6 +418,44 @@ export function PageLayer({ name, layer, ...rest }: { readonly name: string; rea
   );
 }
 
+/** A read that is older than this when a person comes back to its page is read again. */
+const READ_STALE_MS = 60_000;
+
+/** Reads a page that nothing keeps current again when a person comes back to it: as it is shown, and as the window is focused or seen again. */
+function useReadOnReturn(readAt: number | undefined, read: () => Promise<void>): void {
+  const reader = useRef(read);
+  useLayoutEffect(() => {
+    reader.current = read;
+  });
+  // One read at a time: coming back says so twice, as a window that is seen and then focused does.
+  const reading = useRef(false);
+  // A new time of reading is the only new fact: an answer that leaves it where it was is not asked for again and again.
+  useEffect(() => {
+    if (readAt === undefined) {
+      return undefined;
+    }
+
+    const back = () => {
+      if (!reading.current && document.visibilityState === 'visible' && Date.now() - readAt > READ_STALE_MS) {
+        reading.current = true;
+        const done = () => {
+          reading.current = false;
+        };
+
+        reader.current().then(done, done);
+      }
+    };
+
+    back();
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, [readAt]);
+}
+
 /**
  * The detail page of one object (design 12 PH1 to PH3, FS1; design 13 OVW1): the page header (kind tile, the one h1, the state chip, the facts, the commands in the one order the
  * design allows, the operation slot), the in-page tabs, and the tab's panel. It is a pure function of its definition, its route's parameters and its source: it reads no data layer
@@ -446,6 +484,10 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   const loadingWord = usePendingVisible(model.loading, { minVisibleMs: 0 });
   const feedback = useRefreshFeedback({ title: model.heading, refresh: source.refresh, failed: source.state.kind === 'failed' });
   const waiting = model.body.kind === 'loading';
+  useReadOnReturn(source.readAt, async () => {
+    setRefreshes((asked) => asked + 1);
+    return source.refresh();
+  });
   const regionLabel = `${definition.kind} content`;
   const scroll = useScrollMemory({ root, memory, opened, label: regionLabel, settled: !waiting, availability: staged ? 'suspended' : undefined });
   const fill = model.body.kind === 'tab' && model.body.content?.kind === 'custom' && model.body.content.fill === true;
@@ -500,6 +542,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         state={model.loading && loadingWord ? LOADING_STATE : model.state}
         facts={model.facts}
         commands={commands}
+        readAt={model.shown ? source.readAt : undefined}
         menuRevision={menuRevision}
         onMenuRefused={() => onMenuNotice?.(`${model.heading} changed, so nothing was done.`)}
         extendMenu={extendMenu}

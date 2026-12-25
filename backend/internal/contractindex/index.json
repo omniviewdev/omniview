@@ -1661,12 +1661,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 15,
+      "revision": 16,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:76c8861559eabd1e0c0b0ff0a1607fe9b5eb7936fe3c5e7223c409c02c250c2f",
+      "digest": "sha256:e7e46050ad2e282186ce7aa679b7f5d1e62dfd25cc89d702bea11beb78533145",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2458,13 +2458,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 31,
+      "revision": 32,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:9436c6085fa6d100f55a25b80763cfc2fdbac09ab8516173b0b2119d639148ad",
+      "digest": "sha256:8ee4940ca1a5f4cd169fb3935fbd732b02e5802f26356ddd0d91ddd71692ef25",
       "items": [
         {
           "key": "export:AccessChip",

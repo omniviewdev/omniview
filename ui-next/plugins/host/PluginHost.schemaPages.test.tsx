@@ -83,13 +83,28 @@ const wire = await vi.hoisted(async () => {
   const started = { checked: 'CONNECTED', start: (): { status: string; error: string } => ({ status: 'CONNECTED', error: '' }), after: undefined as (() => void) | undefined };
   // What the host holds of a resource, by address key (`ShownResource`).
   const shown = new Map<string, unknown>();
-  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, covered: (): unknown => [], views: 0, authority: 'a1', unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
+  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, covered: (): unknown => [], declared: (body: unknown): string[][] => everyName(body), views: 0, authority: 'a1', unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
 });
 
 const afterwards = <T,>(given: T): T => {
   wire.after?.();
   return given;
 };
+
+/** Every member of a transported body, as a host whose schema declares them all says them. */
+function everyName(body: unknown, at: readonly string[] = []): string[][] {
+  if (typeof body !== 'object' || body === null) {
+    return [];
+  }
+
+  const { map, list, value } = body as { readonly map?: Record<string, unknown>; readonly list?: unknown[]; readonly value?: unknown };
+  const members = map ?? (typeof value === 'object' && value !== null && !Array.isArray(value) ? value : undefined);
+  const items = list ?? (Array.isArray(value) ? value : []);
+  return [
+    ...items.flatMap((item, index) => everyName(item, [...at, String(index)])),
+    ...Object.entries(members ?? {}).flatMap(([name, member]) => [[...at, name], ...everyName(member, [...at, name])]),
+  ];
+}
 
 const answer = (method: string, args: readonly unknown[]): unknown => {
   switch (method) {
@@ -115,7 +130,11 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
     case 'Open': return { viewId: `view-${String(++wire.views)}`, mode: 'snapshotAndUpdates', pullCursor: 'cursor', targetId: 't', target: { route: { connection: 'north' } } };
     case 'Preview': return wire.preview();
     case 'Run': return wire.run();
-    case 'ConcealedValues': return wire.covered();
+    case 'ConcealedValues': {
+      const { body } = JSON.parse(args[1] as string) as { readonly body: unknown };
+      return Promise.resolve(wire.covered()).then((covered) => ({ covered, declared: wire.declared(body) }));
+    }
+
     case 'ShownResource': return { labels: (args[5] as unknown[]).map(() => 'yes'), resource: wire.shown.get(args[2] as string) ?? null };
     default: return {};
   }
@@ -322,6 +341,7 @@ beforeEach(() => {
   wire.authority = 'a1';
   wire.writeOnly = {};
   wire.covered = () => [];
+  wire.declared = everyName;
   wire.unresolved = false;
   wire.after = undefined;
   wire.checked = 'CONNECTED';
@@ -349,7 +369,7 @@ describe('the schema list of a type no page claims', () => {
     }))]);
 
     const region = await table('Sprocket');
-    expect(headers(region)).toEqual(['Name', 'bay', 'Age', 'Size', 'Phase', '<b>Owner</b>', 'Ctor']);
+    expect(headers(region)).toEqual(['Name', 'Bay', 'Age', 'Size', 'Phase', '<b>Owner</b>', 'Ctor']);
     // The owner is a map and no member is called `constructor`: each is a dash, and nothing of a prototype is drawn.
     const drawn = cellsOf(region, 'alpha').join('|');
     expect(drawn).toContain('alpha|east|');
@@ -367,7 +387,7 @@ describe('the schema list of a type no page claims', () => {
   it('has the name and the scope with no hints, and asks for no part of a body', async () => {
     show(at('cogs'));
     await rows([record('cogs', 'beta', map({}))]);
-    expect(headers(await table('Cog'))).toEqual(['Name', 'bay']);
+    expect(headers(await table('Cog'))).toEqual(['Name', 'Bay']);
     expect(opens()[0]?.projection).toEqual({ noBody: true, displayName: true });
   });
 
@@ -401,12 +421,12 @@ describe('the schema list of a type no page claims', () => {
     // The host has more to show: the page on screen keeps its columns.
     wire.types = [TYPES[0], typed('cogs', 'Cog', { columns: [{ id: 'teeth', title: 'Teeth', path: ['teeth'], cell: 'number', priority: 0 }] }), ...TYPES.slice(2)];
     await tell('resource/catalog/presentation', { pluginId: 'acme', connectionId: 'north', type: 'cogs', withdrawn: false });
-    expect(headers(screen.getByRole('region', { name: 'Cog' }))).toEqual(['Name', 'bay']);
+    expect(headers(screen.getByRole('region', { name: 'Cog' }))).toEqual(['Name', 'Bay']);
     first.view.unmount();
 
     show(at('cogs'), first.client);
     await waitFor(() => {
-      expect(headers(screen.getByRole('region', { name: 'Cog' }))).toEqual(['Name', 'bay', 'Teeth']);
+      expect(headers(screen.getByRole('region', { name: 'Cog' }))).toEqual(['Name', 'Bay', 'Teeth']);
     }, LONG);
   });
 
@@ -430,7 +450,7 @@ describe('the schema list of a type no page claims', () => {
   it('adds the age only where the type says where its creation time is', async () => {
     show(at('stamps'));
     await rows([record('stamps', 'gamma', map({ made: text('2026-12-20T00:00:00Z') }))]);
-    expect(headers(await table('Stamp'))).toEqual(['Name', 'bay', 'Age']);
+    expect(headers(await table('Stamp'))).toEqual(['Name', 'Bay', 'Age']);
     expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/made'], displayName: true });
   });
 
@@ -438,14 +458,14 @@ describe('the schema list of a type no page claims', () => {
     wire.types = [typed('stamps', 'Stamp', { createdField: ['made'], columns: [{ id: 'since', title: 'Since', path: ['made'], cell: 'age', priority: 0 }] })];
     show(at('stamps'));
     await rows([record('stamps', 'gamma', map({ made: text('2026-12-20T00:00:00Z') }))]);
-    expect(headers(await table('Stamp'))).toEqual(['Name', 'bay', 'Since']);
+    expect(headers(await table('Stamp'))).toEqual(['Name', 'Bay', 'Since']);
   });
 
   it('keeps a wide-screen column off a narrow window', async () => {
     window.innerWidth = 1280;
     show(at('sprockets'));
     await rows([record('sprockets', 'alpha', map({}))]);
-    expect(headers(await table('Sprocket'))).toEqual(['Name', 'bay', 'Age', 'Size', 'Phase', 'Ctor']);
+    expect(headers(await table('Sprocket'))).toEqual(['Name', 'Bay', 'Age', 'Size', 'Phase', 'Ctor']);
   });
 
   it('takes a withdrawn hint away, and draws what the catalog has of the type now', async () => {
@@ -463,7 +483,7 @@ describe('the schema list of a type no page claims', () => {
       expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).not.toContain('Phase');
     }, LONG);
     // The new type says no creation time either, so the age goes with it.
-    expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toEqual(['Name', 'bay', 'Size', 'Late']);
+    expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toEqual(['Name', 'Bay', 'Size', 'Late']);
   });
 
   it.each([
@@ -480,6 +500,7 @@ describe('the schema list of a type no page claims', () => {
     show(at('nothing'));
     expect(await screen.findByText(MISSING, undefined, LONG)).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Type not found' })).toBeVisible();
+    expect(screen.getByRole('tab', { name: /^Type not found/ })).toBeVisible();
     expect(opens()).toEqual([]);
   });
 
@@ -575,11 +596,11 @@ describe('the schema page of one object', () => {
     await object(whole('pumps', 'alpha', PUMP));
 
     await waitFor(() => {
-      expect(sections()).toEqual(['identity', 'conditions', 'field:config', 'field:note', 'host/relationships']);
+      expect(sections()).toEqual(['identity', 'conditions', 'field:config', 'field:fields', 'host/relationships']);
     }, LONG);
     expect(screen.getByRole('heading', { level: 1, name: 'alpha' })).toBeVisible();
     expect(pair('Name')).toHaveTextContent('alpha');
-    expect(pair('bay')).toHaveTextContent('east');
+    expect(pair('Bay')).toHaveTextContent('east');
     expect(pair('Status')).toHaveTextContent('Spinning');
     expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'running');
     const conditions = within(section('conditions'));
@@ -612,7 +633,7 @@ describe('the schema page of one object', () => {
       expect(section('host/findings').textContent).toContain('Pump runs dry');
     }, LONG);
     // After what identifies the object and its conditions, before the field by field trees.
-    expect(sections()).toEqual(['identity', 'conditions', 'host/findings', 'field:config', 'field:note']);
+    expect(sections()).toEqual(['identity', 'conditions', 'host/findings', 'field:config', 'field:fields']);
   });
 
   it('shows a status word the type gives no role with the info role, cuts a long one, and draws a dash for a wrong shape', async () => {
@@ -665,7 +686,7 @@ describe('the schema page of one object', () => {
     show(objectAt(type), undefined, graph.sources);
     expect(await screen.findByText(notice, undefined, LONG)).toBeVisible();
     expect(screen.getByRole('heading', { level: 1, name: 'alpha' })).toBeVisible();
-    expect(pair('bay')).toHaveTextContent('east');
+    expect(pair('Bay')).toHaveTextContent('east');
     expect(sections()).toEqual(['identity']);
     expect(screen.queryByRole('tab', { name: 'Raw' })).toBeNull();
     expect(opens()).toEqual([]);
@@ -715,9 +736,9 @@ describe('the schema page of one object', () => {
     const { user } = show(objectAt('pumps'));
     await object(whole('pumps', 'alpha', map({ 'a/b~c': map({ replicas: text('two') }), note: text('hand-written') })));
 
-    await copyPath(user, 'a/b~c', /^replicas/);
+    await copyPath(user, 'a/b~c', /^Replicas/);
     expect(await navigator.clipboard.readText()).toBe('/a~1b~0c/replicas');
-    await copyPath(user, 'note', /^note/);
+    await copyPath(user, 'fields', /^Note/);
     expect(await navigator.clipboard.readText()).toBe('/note');
   });
 
@@ -996,7 +1017,7 @@ describe('an edit on the schema page of one object', () => {
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     await later(valve(map({ label: text('stored') }), '42'));
     await says('Saved. The object is shown as the plugin stores it.');
-    expect(section('field:label')).toHaveTextContent('stored');
+    expect(section('field:fields')).toHaveTextContent('stored');
     expect(await screen.findByRole('button', { name: 'Edit' }, LONG)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Show current object' })).toBeNull();
   });
@@ -1044,8 +1065,8 @@ describe('an edit on the schema page of one object', () => {
     return opened;
   };
 
-  const fieldNamed = (name: string) => screen.getByRole(name === 'label' ? 'textbox' : 'spinbutton', { name });
-  const numbers = () => screen.getAllByRole('spinbutton', { name: 'number' });
+  const fieldNamed = (name: string) => screen.getByRole(name === 'label' ? 'textbox' : 'spinbutton', { name: `${name.charAt(0).toUpperCase()}${name.slice(1)}` });
+  const numbers = () => screen.getAllByRole('spinbutton', { name: 'Number' });
   const retype = async (user: ReturnType<typeof userEvent.setup>, field: HTMLElement, value: string) => {
     await user.clear(field);
     await user.type(field, value);
@@ -1059,7 +1080,7 @@ describe('an edit on the schema page of one object', () => {
     await retype(user, fieldNamed('size'), '11');
     await retype(user, fieldNamed('label'), 'thirteen char');
     await retype(user, numbers()[1], '70000');
-    await user.click(screen.getByRole('button', { name: 'Add tags' }));
+    await user.click(screen.getByRole('button', { name: 'Add Tags' }));
     await user.type(screen.getByRole('textbox', { name: 'Item 3' }), 'c');
     await retype(user, fieldNamed('depth'), '0');
     await press(user, 'Review');
@@ -1071,7 +1092,7 @@ describe('an edit on the schema page of one object', () => {
     expect(fieldNamed('label')).toHaveAccessibleDescription(expect.stringContaining('At most 12 characters.'));
     expect(numbers()[1]).toHaveAccessibleDescription(expect.stringContaining('At most 65535.'));
     expect(numbers()[0]).not.toHaveAttribute('aria-invalid');
-    expect(screen.getByRole('group', { name: 'tags' })).toHaveTextContent('At most 2 rows.');
+    expect(screen.getByRole('group', { name: 'Tags' })).toHaveTextContent('At most 2 rows.');
     expect(fieldNamed('depth')).toHaveAccessibleDescription(expect.stringContaining('At least 1.'));
 
     await retype(user, fieldNamed('size'), '9');
@@ -1082,7 +1103,7 @@ describe('an edit on the schema page of one object', () => {
   it('goes to a list that is too long, at a row of it', async () => {
     wire.preview = refusedBy();
     const { user } = await openForm();
-    await user.click(screen.getByRole('button', { name: 'Add tags' }));
+    await user.click(screen.getByRole('button', { name: 'Add Tags' }));
     await user.type(screen.getByRole('textbox', { name: 'Item 3' }), 'c');
     await press(user, 'Review');
     await waitFor(() => {
@@ -1424,7 +1445,7 @@ describe('an edit on the schema page of one object', () => {
     const { user } = await openRack();
     await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
     await answerSchema(RACK_SCHEMA);
-    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
     await user.clear(label);
     await user.type(label, 'new');
     await press(user, 'Review');
@@ -1723,7 +1744,7 @@ describe('an edit on the schema page of one object', () => {
     const { user } = await openValve(map({ bore: int('3'), label: text('old'), seal: text('s'), uid: text('u-1') }));
     await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
     await answerSchema(SCHEMA);
-    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
     expect(screen.queryByRole('textbox', { name: /^seal/ })).toBeNull();
     await user.clear(label);
     await user.type(label, 'new');
@@ -1756,7 +1777,7 @@ describe('the status of a type that reads it from conditions', () => {
     ]);
 
     const region = await table('Cog');
-    expect(headers(region)).toEqual(['Name', 'bay', 'Status']);
+    expect(headers(region)).toEqual(['Name', 'Bay', 'Status']);
     expect(['one', 'two', 'three', 'four', 'five', 'six'].map((name) => cellsOf(region, name).at(-1))).toEqual(['Ready', 'Waiting', 'Odd', 'Held', 'Bare', 'Quiet']);
     expect(within(region).getByText('Waiting').closest('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
     expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/phase', '/checks'], displayName: true });
@@ -1766,7 +1787,7 @@ describe('the status of a type that reads it from conditions', () => {
     wire.types = [typed('cogs', 'Cog', { statusField: ['phase'], columns: [{ id: 'phase', title: 'Phase', path: ['phase'], cell: 'status', priority: 0 }] })];
     show(at('cogs'));
     await rows([record('cogs', 'one', map({ phase: text('Open') }))]);
-    expect(headers(await table('Cog'))).toEqual(['Name', 'bay', 'Phase']);
+    expect(headers(await table('Cog'))).toEqual(['Name', 'Bay', 'Phase']);
   });
 
   it('says the same word on the page of one object', async () => {
@@ -2046,7 +2067,7 @@ describe('the first visit of a list whose schema is not read yet', () => {
     wire.types = [typed('sprockets', 'Sprocket')];
     show(at('sprockets'));
     await rows([record('sprockets', 'alpha', map({ state: text('Up'), made: { kind: 'timestamp', value: '2026-12-20T00:00:00Z' } }))]);
-    expect(headers(await table('Sprocket'))).toEqual(['Name', 'bay']);
+    expect(headers(await table('Sprocket'))).toEqual(['Name', 'Bay']);
 
     wire.writeOnly = {};
     wire.types = [typed('sprockets', 'Sprocket', { ...hints, statusField: ['state'] })];
@@ -2056,7 +2077,7 @@ describe('the first visit of a list whose schema is not read yet', () => {
     }, LONG);
     // The view with the new fields has told nothing yet: the rows of the last one stand, and draw what they hold.
     const drawn = () => screen.getByRole('region', { name: 'Sprocket' });
-    expect(headers(drawn()).slice(0, 4)).toEqual(['Name', 'bay', 'Status', 'Age']);
+    expect(headers(drawn()).slice(0, 4)).toEqual(['Name', 'Bay', 'Status', 'Age']);
     expect(cellsOf(drawn(), 'alpha')[2]).toBe('Up');
     expect(cellsOf(drawn(), 'alpha')[3]).toMatch(/\d/);
 
@@ -2121,7 +2142,7 @@ describe('a type the catalog did not hold', () => {
 
     // The type is installed while the tab is hidden.
     wire.types = [...TYPES];
-    await user.click(screen.getAllByRole('tab', { name: /cogs|Cog/ })[0]);
+    await user.click(screen.getAllByRole('tab', { name: /^Type not found/ })[0]);
 
     expect(await table('Cog')).toBeInTheDocument();
     await settled();
@@ -2177,10 +2198,10 @@ describe('values that may be secret on the host page of one object', () => {
     expect(held()).toContain('(hidden: may be secret)');
     expect(held()).not.toMatch(PLANTED);
 
-    await user.click(screen.getByRole('button', { name: 'Reveal password' }));
-    expect(await screen.findByRole('textbox', { name: 'password' })).toHaveTextContent('planted-password');
+    await user.click(screen.getByRole('button', { name: 'Reveal Password' }));
+    expect(await screen.findByRole('textbox', { name: 'Password' })).toHaveTextContent('planted-password');
     expect(held()).not.toMatch(/planted-(key|copy|message)/);
-    await user.click(screen.getByRole('button', { name: 'Hide password' }));
+    await user.click(screen.getByRole('button', { name: 'Hide Password' }));
     expect(held()).not.toMatch(PLANTED);
   });
 
@@ -2192,8 +2213,8 @@ describe('values that may be secret on the host page of one object', () => {
       expect(sections()).toContain('field:checks');
     }, LONG);
     await openEveryGroup(user);
-    await user.click(screen.getByRole('button', { name: 'Reveal note' }));
-    expect(await screen.findByRole('textbox', { name: 'note' })).toHaveTextContent('planted-message');
+    await user.click(screen.getByRole('button', { name: 'Reveal Note' }));
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveTextContent('planted-message');
   });
 
   it('draws nothing of the object that was there for one made again at its address', async () => {
@@ -2231,7 +2252,7 @@ describe('values that may be secret on the host page of one object', () => {
     const user = userEvent.setup();
     const written = vi.spyOn(navigator.clipboard, 'writeText');
     await openSafe();
-    const row = await screen.findByRole('treeitem', { name: /^keys/ }, LONG);
+    const row = await screen.findByRole('treeitem', { name: /^Keys/ }, LONG);
     fireEvent.contextMenu(row);
     await user.click(await screen.findByRole('menuitem', { name: 'Copy value' }));
     await waitFor(() => {
@@ -2240,7 +2261,7 @@ describe('values that may be secret on the host page of one object', () => {
     expect(written.mock.calls[0]?.[0]).not.toMatch(PLANTED);
     expect(written.mock.calls[0]?.[0]).toContain('"apiKey": "••••••••"');
 
-    fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'password, hidden' }));
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'Password, hidden' }));
     await screen.findByRole('menuitem', { name: 'Copy path' });
     expect(screen.queryByRole('menuitem', { name: 'Copy value' })).toBeNull();
   });
@@ -2350,7 +2371,7 @@ describe('write-only values on the host pages of one object', () => {
     wire.writeOnly = { safes: { everything: true } };
     await openSafe();
     await waitFor(() => {
-      expect(sections()).toContain('field:label');
+      expect(sections()).toContain('field:fields');
     }, LONG);
     expect(document.body.textContent).not.toMatch(HELD);
     expect(document.body.textContent).not.toContain('old');
@@ -2370,7 +2391,7 @@ describe('write-only values on the host pages of one object', () => {
     wire.writeOnly = { safes: VERDICT };
     await changed('safes');
     await waitFor(() => {
-      expect(sections()).toContain('field:label');
+      expect(sections()).toContain('field:fields');
     }, LONG);
     expect(document.body.textContent).toContain('old');
     expect(document.body.textContent).not.toMatch(HELD);
@@ -2391,7 +2412,7 @@ describe('write-only values on the host pages of one object', () => {
 
   it('puts none of them into the form, offers no YAML, and saves another field with each as it was', async () => {
     await editing();
-    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
     expect(inputs()).not.toMatch(HELD);
     expect(screen.getByRole('dialog').textContent).not.toMatch(HELD);
     expect(screen.getByRole('radio', { name: 'YAML' })).toHaveAttribute('aria-disabled', 'true');
@@ -2404,7 +2425,7 @@ describe('write-only values on the host pages of one object', () => {
 
   it('sends a new value typed into a write-only field', async () => {
     await editing();
-    await user.type(await screen.findByLabelText('token', { selector: 'input' }, LONG), 'typed');
+    await user.type(await screen.findByLabelText('Token', { selector: 'input' }, LONG), 'typed');
     await press(user, 'Review');
     await screen.findByRole('button', { name: 'Continue' }, LONG);
     expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), token: text('typed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
@@ -2437,7 +2458,7 @@ describe('write-only values on the host pages of one object', () => {
 
   it('draws neither side of a write-only value in a conflict, and taking theirs takes the typed one out', async () => {
     const { later } = await editing();
-    const token = await screen.findByLabelText('token', { selector: 'input' }, LONG);
+    const token = await screen.findByLabelText('Token', { selector: 'input' }, LONG);
     await user.type(token, 'typed');
     const changed = safe(map({ label: text('old'), token: text('hush-changed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
     await later({ ...changed, record: { ...changed.record, sourceRevision: '42' } });
@@ -2448,13 +2469,13 @@ describe('write-only values on the host pages of one object', () => {
     }, LONG);
     expect(both.textContent).not.toMatch(/typed|hush/);
     await press(user, 'Take theirs');
-    expect(screen.getByLabelText('token', { selector: 'input' })).toHaveValue('');
+    expect(screen.getByLabelText('Token', { selector: 'input' })).toHaveValue('');
     expect(sent('Preview')).toEqual([]);
   });
 
   it('keeps the stored value when a typed one is cleared again', async () => {
     await editing();
-    const token = await screen.findByLabelText('token', { selector: 'input' }, LONG);
+    const token = await screen.findByLabelText('Token', { selector: 'input' }, LONG);
     await user.type(token, 'x');
     await user.clear(token);
     await press(user, 'Review');
@@ -2464,7 +2485,7 @@ describe('write-only values on the host pages of one object', () => {
 
   it('sends no change that would write over a list which holds one', async () => {
     await editing();
-    const name = await screen.findByRole('textbox', { name: /^name/ }, LONG);
+    const name = await screen.findByRole('textbox', { name: /^Name/ }, LONG);
     await user.clear(name);
     await user.type(name, 'dev');
     await press(user, 'Review');
@@ -2482,7 +2503,7 @@ describe('write-only values on the host pages of one object', () => {
       n2: { type: 'string' },
       n3: { type: 'object', writeOnly: true, properties: { username: { $ref: '#/definitions/n2' }, password: { $ref: '#/definitions/n2' } } },
     } });
-    await user.type(await screen.findByLabelText('password', { selector: 'input' }, LONG), 'typed');
+    await user.type(await screen.findByLabelText('Password', { selector: 'input' }, LONG), 'typed');
     await press(user, 'Review');
     await screen.findByRole('button', { name: 'Continue' }, LONG);
     expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), creds: map({ username: text('hush-user'), password: text('typed') }) }));
@@ -2495,7 +2516,7 @@ describe('write-only values on the host pages of one object', () => {
     ['changes', { paths: [...VERDICT.paths, [field('label')]] }],
   ])('stops drawing an open draft, and sends nothing of it, when what is write-only %s', async (_case, next) => {
     await editing();
-    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
     await user.clear(label);
     await user.type(label, 'typed-here');
 
@@ -2511,7 +2532,7 @@ describe('write-only values on the host pages of one object', () => {
   it('reads the schema for a Raw tab that has no answer of what is write-only, and says there that it failed', async () => {
     const shown = await openSafe();
     await waitFor(() => {
-      expect(sections()).toContain('field:label');
+      expect(sections()).toContain('field:fields');
     }, LONG);
     await shown.user.click(screen.getByRole('tab', { name: 'Raw' }));
     await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Raw object' }, LONG);

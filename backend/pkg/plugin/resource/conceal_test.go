@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -124,5 +125,33 @@ func TestShapesAreReadWherePasswordsAndNumbersHideThem(t *testing.T) {
 	want := []string{"spec/at", "spec/doc", "spec/next", "spec/pem", "spec/words"}
 	if got := concealedOf(body, resourcecatalog.WriteOnly{}); !slices.Equal(got, want) {
 		t.Fatalf("concealed %q, want %q", got, want)
+	}
+}
+
+// A page words the names a schema declares, and draws every other name, a key of a value, as it is written.
+func TestDeclaredNamesAreTheSchemasOwnAndNoKeyOfAValue(t *testing.T) {
+	_, schema := identitySchema(t, "p1", "c1", "instance", "native", "", `{"type":"object","properties":{`+
+		`"spec":{"type":"object","properties":{"dnsNames":{"type":"array"},"values":{"type":"object","additionalProperties":{"type":"object","properties":{"repoUrl":{"type":"string"}}}},`+
+		`"sources":{"type":"array","items":{"type":"object","properties":{"targetRevision":{"type":"string"}}}}}},`+
+		`"data":{"type":"object","additionalProperties":{"type":"string"}},"free":{"type":"object"}}}`)
+	body := coveredObject(map[string]resourcev2.Value{
+		"spec": coveredObject(map[string]resourcev2.Value{
+			"dnsNames": coveredList(coveredText("a")),
+			"values":   coveredObject(map[string]resourcev2.Value{"camelKey": coveredObject(map[string]resourcev2.Value{"repoUrl": coveredText("u")})}),
+			"sources":  coveredList(coveredObject(map[string]resourcev2.Value{"targetRevision": coveredText("HEAD")})),
+		}),
+		"data":         coveredObject(map[string]resourcev2.Value{"fooBar": coveredText("1")}),
+		"free":         coveredObject(map[string]resourcev2.Value{"ownKey": coveredObject(map[string]resourcev2.Value{"deepKey": coveredText("2")})}),
+		"unknownField": coveredText("3"),
+	})
+	privacy := resourcecatalog.NewPointerPrivacy(context.Background(), schema, resourcecatalog.DefaultPolicy())
+	var got []string
+	for _, path := range declaredNames(privacy, privacy.Root(), body, nil, nil) {
+		got = append(got, strings.Join(path, "/"))
+	}
+	slices.Sort(got)
+	want := []string{"data", "free", "spec", "spec/dnsNames", "spec/sources", "spec/sources/0/targetRevision", "spec/values", "spec/values/camelKey/repoUrl"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("declared %q, want %q", got, want)
 	}
 }

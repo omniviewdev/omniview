@@ -11,6 +11,9 @@ import { fitsUtf8 } from '../../../shell/core/tabs/json';
 import { cellAt, hasStatus, readWhole, statusCell } from './cells';
 import { claimsDetail, listedByHost } from './claims';
 import { schemaObjectTarget } from './routes';
+import { nameWords } from './words';
+import type { Route } from '../../../shell';
+import type { PageFrames } from '../frameLifetime';
 import { CatalogRead, MissingType, SchemaState, useSchemaType } from './type';
 
 // The host's list of a type that no page of its plugin claims. It is a list page like a plugin's, made from the plugin's catalog, and drawn by the host's own list machinery, so search, sort, selection, the row menu of the host's catalog and the
@@ -76,7 +79,7 @@ function nameColumn(plugin: string, connection: string): DataTableColumn<HostRec
 }
 
 function scopeColumn(dimension: string): DataTableColumn<HostRecord> {
-  const header = clipText(dimension, CELL_LIMITS.word);
+  const header = clipText(nameWords(dimension), CELL_LIMITS.word);
   return {
     id: `scope:${dimension}`, header, fit: 'flex', width: 140,
     text: (row) => scopeOf(row, dimension) ?? '', sortKey: (row) => scopeOf(row, dimension),
@@ -239,7 +242,8 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
     }));
     return {
       title,
-      nouns: { one: title, other: `${title} items` },
+      // A type gives no plural and the host guesses none: several are counted as `2 × <name>`.
+      nouns: { one: title, other: `× ${title}` },
       tile: { icon: 'box', type: typeVisualKey(target.provider, type.type) },
       columns: [
         nameColumn(plugin, connection),
@@ -285,16 +289,19 @@ export type SchemaListProps = {
   /** The connection the page is read in, and the name the host says it by. */
   readonly connection: string | undefined;
   readonly connectionName: string | undefined;
+  /** The window's published faces, and the route this list is at: what titles the tab of a type that is gone. */
+  readonly frames: PageFrames;
+  readonly route: Route;
   /** Draws the list page that the host made for the type. */
   readonly children: (page: ListPageV1<HostRecord>) => ReactElement;
 };
 
 /** The list the host serves for a type of a plugin's catalog, or what the host says where it serves none. */
-export function SchemaList({ plugin, contribution, type: name, connection, connectionName, children }: SchemaListProps) {
+export function SchemaList({ plugin, contribution, type: name, connection, connectionName, frames, route, children }: SchemaListProps) {
   const read = useSchemaType(plugin, connection, name);
   const unavailable = <SchemaState title={name} state={{ kind: 'failed', message: 'This list is not available.' }} />;
   if (!read.found) {
-    return read.state === undefined ? <MissingType name={name} /> : <SchemaState title={name} state={read.state} />;
+    return read.state === undefined ? <MissingType name={name} frames={frames} route={route} /> : <SchemaState title={name} state={read.state} />;
   }
 
   const { type, target, reading } = read;

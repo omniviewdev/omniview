@@ -189,7 +189,9 @@ export const GetHealth = (pluginID: string, request: GetRequest, body: Value) =>
  * answers `UNAVAILABLE` for one it has not.
  */
 export const ConcealedValues = (pluginID: string, route: AccessRoute, type: string, body: Value) =>
-  invoke<string[][]>('ConcealedValues', pluginID, encodeRequestJSON({ route, type, body }, [pluginID]));
+  invoke<Concealed>('ConcealedValues', pluginID, encodeRequestJSON({ route, type, body }, [pluginID]));
+/** What a page is told of one record: the values it covers, and the members whose name the type's schema declares. Any other name is a key of a value, which is drawn as it is written. */
+export type Concealed = { readonly covered: string[][]; readonly declared: string[][] };
 export const GetResourceEvents = (pluginID: string, request: GetRequest, limit: number) =>
   invoke<ResourceEvent[]>('GetResourceEvents', pluginID, request, limit);
 function captureResourceCatalogRoute({ connection }: AccessRoute, type: string): AccessRoute {
