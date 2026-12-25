@@ -1,7 +1,7 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { ContributionV1, PaneContextV1, SidebarNodeV1, SidebarPaneHeaderV1, SidebarPaneV1, TreeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { contributionV1 as landing } from './entry-landing';
-import { pluginActionsPage } from './plugin-actions-page';
+import { pluginActionsPage, undeclaredActionsPage } from './plugin-actions-page';
 
 // The connections fixture's bundle with its landing and more trees in its sidebar (`fixture-f-conn` built with `{ panes: true }`, build.mjs; `SidebarV1.panes`): the views of the plugin, which stay under the skeleton of a connection and under the
 // navigator of the landing alike, and its notes, closed at first. One page more asks for actions of the plugin with no connection (`plugin-actions-page.tsx`). A variant of its own, so that no scenario that reads the plugin's one tree sees a pane.
@@ -52,4 +52,4 @@ function useViewsHeader({ connections }: PaneContextV1): SidebarPaneHeaderV1 {
 const views: SidebarPaneV1 = { id: 'views', title: 'Views', icon: 'layers', nodes: VIEWS, useTree: useViews, useHeader: useViewsHeader };
 const notes: SidebarPaneV1 = { id: 'notes', title: 'Notes', icon: 'file-text', nodes: [{ id: 'notes-items', label: 'Items to note', icon: 'box', page: 'items', params: { noted: 'Yes' } }], size: 40, collapsed: true };
 
-export const contributionV1 = { ...landing, pages: { ...landing.pages, actions: pluginActionsPage }, sidebar: { ...landing.sidebar, panes: [views, notes] } } satisfies ContributionV1;
+export const contributionV1 = { ...landing, pages: { ...landing.pages, actions: pluginActionsPage, undeclared: undeclaredActionsPage }, sidebar: { ...landing.sidebar, panes: [views, notes] } } satisfies ContributionV1;

@@ -86,7 +86,7 @@ function beforeSending(cause: unknown, ready: boolean): AppError {
  * file: Wails writes the arguments and the result of every binding call to its own log at the debug level, and the host never sets that level (`TestWailsApplicationsKeepPrivateDataOutOfLogs`, root package, fails when it
  * does; `credential_service_types.go` gives the reason). Re-check that line of Wails (`messageprocessor_call.go`, "Binding call complete") whenever Wails is upgraded.
  *
- * An action of the plugin itself (`PluginActionRequest`) says an empty connection and names no resource and no type. Nothing needs to be connected for it, and the plugin's handler has no client of any connection.
+ * An action of the plugin itself (`PluginActionRequest`) says an empty connection and names no resource and no type. Only a page that declares `scope: 'plugin'` may send one: the window refuses it from any other page with FORBIDDEN. Nothing needs to be connected for it, and the plugin's handler has no client of any connection.
  *
  * Otherwise the connection must be ready. A fresh, event-tracked connected snapshot can avoid a readiness check. The call never starts the connection, sends on a changed connection, or delivers an answer that arrives after it changed. The frontend knows only the
  * changes it has heard of; the host fences the rest (the plugin's generation and the source epoch, and a success on a cancelled context is an error).

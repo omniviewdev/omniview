@@ -78,7 +78,7 @@ A page may be read in no connection (`scope: 'plugin'`). To read or change somet
 await callAction({ pluginID, request: { route: { connection: '' }, action: 'sources.list', input } });
 ```
 
-The handler gets no client of any connection. The question to the person names your plugin, and no connection. An action that you offer only on a connection or a type is `UNSUPPORTED` here, and a request on a resource or a type with no connection is refused. An action that is useful in both places is in both lists.
+Only a page that declares `scope: 'plugin'` may ask so. The window refuses the call of any other page before it is sent, so a page that lost its connection never asks without one. The handler gets no client of any connection. The question to the person names your plugin, and no connection. An action that you offer only on a connection or a type is `UNSUPPORTED` here, and a request on a resource or a type with no connection is refused. An action that is useful in both places is in both lists.
 
 Queries, watches and one-resource reads still need a connection. Read such data with an action, and ask again when it may have changed.
 

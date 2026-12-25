@@ -7,6 +7,7 @@ import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './f
 import { dataOf } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { withdrawPageApply } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
 import { runPageApply } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
+import { mayGoWithout } from './noConnectionGate';
 import { runPageRequest } from './pageApplyGate';
 import { pageTelemetry } from './pageTelemetry';
 import { registerShared, sharedId, SHARED_V1, UI_RUNTIME_V2 } from './shared';
@@ -99,6 +100,8 @@ function pageRunOptions(options: unknown): { readonly requested: unknown; readon
 
 const forbidden = (what: string): Error => Object.assign(new Error(`A page can ${what} only for its own plugin.`), { code: 'FORBIDDEN', title: 'Access denied' });
 
+const undeclared = (): Error => Object.assign(new Error('Only a page that declares scope "plugin" runs an action without a connection.'), { code: 'FORBIDDEN', title: 'Access denied' });
+
 /** The `telemetry.ui` block of the plugin's manifest as the host holds it, read while the bundle loads: undefined when the plugin declares none or it could not be read. */
 export type PageManifestTelemetry = Promise<PluginTelemetryManifest | undefined>;
 
@@ -146,9 +149,17 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
       throw forbidden('run actions');
     }
 
+    // Read once: the connection that is judged is the one that is sent.
+    const { connection } = request.route;
+    if (!mayGoWithout(pluginID, connection)) {
+      throw undeclared();
+    }
+
+    const own = { ...request, route: { connection } };
+
     const bound = underLoad(signal, requestSignal);
     try {
-      return await runtime.callAction({ pluginID, request, signal: bound.signal });
+      return await runtime.callAction({ pluginID, request: own as typeof request, signal: bound.signal });
     } finally {
       bound.release();
     }
@@ -174,7 +185,7 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
     const bound = underLoad(signal, requestSignal);
     try {
       return await runPageRequest(pluginID, request, bound.signal, {
-        run: async (sent, sending) => runtime.runAction({ pluginID, request: sent, signal: sending }),
+        run: async (sent, sending) => mayGoWithout(pluginID, sent.route.connection) ? runtime.runAction({ pluginID, request: sent, signal: sending }) : { status: 'denied' },
         apply: async (sent, sending, hooks) => runPageApply({ pluginID, request: sent, signal: sending }, hooks),
         withdraw: async (sent) => withdrawPageApply(pluginID, sent),
       });

@@ -46,3 +46,6 @@ function PluginActions({ context }: { readonly context: CustomPageContextV1 }) {
 
 /** A page of the plugin that asks for actions with no connection. */
 export const pluginActionsPage = { kind: 'custom', scope: 'plugin', title: 'Without a connection', icon: 'package', Body: PluginActions } satisfies CustomPageV1;
+
+/** The same Body on a page of a connection, which declares no such thing: the window refuses each of its calls that says the empty connection. */
+export const undeclaredActionsPage = { ...pluginActionsPage, scope: 'connection', title: 'In a connection' } satisfies CustomPageV1;
