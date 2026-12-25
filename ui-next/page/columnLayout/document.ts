@@ -2,7 +2,7 @@ import type { DataTableLayout } from '@omniviewdev/kit';
 import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';
 
 // What the host keeps of the arrangements a person chose: ONE document for the whole window, the host's settings category `layout` (`internal/settings/layout.go` guards its envelope; this file is the only code that reads or writes what is
-// in it). Shape: `{ version: 1, revision, lists: { [<owner>/<scope>]: { columns: [{ id, hidden?, width? }] } }, details: { [<owner>/<scope>]: { tabs: [{ id, hidden? }], sections: [{ id, hidden? }] } }, chrome: { statusBar: [{ id, hidden? }], topBar: [{ id, hidden? }] }, sidebars: { [<plugin>]: { trees: [{ id, hidden? }] } } }`.
+// in it). Shape: `{ version: 1, revision, lists: { [<owner>/<scope>]: { columns: [{ id, hidden?, width? }] } }, details: { [<owner>/<scope>]: { tabs: [{ id, hidden? }], sections: [{ id, hidden? }] } }, chrome: { statusBar: [{ id, hidden? }], topBar: [{ id, hidden? }] }, sidebars: { [<plugin>]: { trees: [{ id, hidden? }] } }, pages: { [<owner>/<page>]: { layout } } }`.
 // The owner is the plugin whose type or page the scope names, or `host:tables` for the host's own tables. The position of an item in its group is its place in the order, `hidden: true` is an item the person took off, `width` is the width the person
 // gave a column in px (padding included, the unit of `DataTableColumn.width`). An item that is in a group is an item the person HAS SEEN: one the owner offers and the group does not name is new to them, and the owner's default says where it goes.
 // The shape is the one the composable views' `list` and `detail` documents will carry, so a move to them is a change of storage.
@@ -50,6 +50,8 @@ export type StoredDocument = {
   readonly details: ReadonlyMap<string, StoredEntry>;
   /** The sidebars that could be read, by plugin. */
   readonly sidebars: ReadonlyMap<string, StoredEntry>;
+  /** The layout chosen for each page that offers several, by `<owner>/<page>`: an entry of one group, `layout`, of one item, the layout's id. */
+  readonly pages: ReadonlyMap<string, StoredEntry>;
   /** The order of the bars' items, when there is any. */
   readonly chrome: StoredEntry | undefined;
   /** A newer build's document: nothing in it is read, and nothing may be written over it. */
@@ -58,12 +60,13 @@ export type StoredDocument = {
   readonly dropped: number;
 };
 
-type Section = 'lists' | 'details' | 'sidebars' | 'chrome';
+type Section = 'lists' | 'details' | 'sidebars' | 'pages' | 'chrome';
 
 const GROUPS: Readonly<Record<Section, readonly string[]>> = {
   lists: ['columns'],
   details: ['tabs', 'sections'],
   sidebars: ['trees'],
+  pages: ['layout'],
   chrome: ['statusBar', 'topBar'],
 };
 
@@ -71,14 +74,22 @@ const GROUPS: Readonly<Record<Section, readonly string[]>> = {
 const LISTS = 'lists/';
 const DETAILS = 'details/';
 const SIDEBARS = 'sidebars/';
+const PAGES = 'pages/';
 export const CHROME_KEY = 'chrome';
 export const listKey = (name: string): string => `${LISTS}${name}`;
 export const detailKey = (name: string): string => `${DETAILS}${name}`;
 export const sidebarKey = (plugin: string): string => `${SIDEBARS}${plugin}`;
+export const pageKey = (name: string): string => `${PAGES}${name}`;
+
+/** The section and the name of a key made by `listKey`, `detailKey`, `sidebarKey` or `pageKey`: the section is what stands before the first slash. */
+function placeOf(key: string): readonly ['lists' | 'details' | 'sidebars' | 'pages', string] {
+  const slash = key.indexOf('/');
+  return [key.slice(0, slash) as 'lists', key.slice(slash + 1)];
+}
 
 const NO_LISTS: ReadonlyMap<string, StoredList> = new Map();
 const NO_DETAILS: ReadonlyMap<string, StoredEntry> = new Map();
-const NOTHING: StoredDocument = { lists: NO_LISTS, details: NO_DETAILS, sidebars: NO_DETAILS, chrome: undefined, foreign: false, dropped: 0 };
+const NOTHING: StoredDocument = { lists: NO_LISTS, details: NO_DETAILS, sidebars: NO_DETAILS, pages: NO_DETAILS, chrome: undefined, foreign: false, dropped: 0 };
 
 /** A width the table can use: a positive whole number of px, cut at the widest column a table has. Anything else is no width. */
 function widthOf(value: unknown): number | undefined {
@@ -158,8 +169,10 @@ export function readDocument(value: unknown): StoredDocument {
   const lists = new Map<string, StoredList>();
   const details = new Map<string, StoredEntry>();
   const sidebars = new Map<string, StoredEntry>();
+  const pages = new Map<string, StoredEntry>();
+  const maps = { lists, details, sidebars, pages };
   let dropped = 0;
-  for (const section of ['lists', 'details', 'sidebars'] as const) {
+  for (const section of ['lists', 'details', 'sidebars', 'pages'] as const) {
     const held = value[section];
     if (held === undefined) {
       continue;
@@ -176,16 +189,11 @@ export function readDocument(value: unknown): StoredDocument {
         continue;
       }
 
-      const read = readEntry(section, stored);
+      // A page's choice is stored as the id itself, and held as a group of that one item.
+      const read = readEntry(section, section === 'pages' && isPlainObject(stored) ? { layout: [{ id: stored.layout }] } : stored);
       dropped += read.dropped;
-      if (read.entry === undefined) {
-        continue;
-      }
-
-      if (section === 'lists') {
-        lists.set(name, read.entry as StoredList);
-      } else {
-        (section === 'details' ? details : sidebars).set(name, read.entry);
+      if (read.entry !== undefined) {
+        (maps[section] as Map<string, StoredEntry>).set(name, read.entry);
       }
     }
   }
@@ -197,20 +205,17 @@ export function readDocument(value: unknown): StoredDocument {
     chrome = read.entry;
   }
 
-  return { lists, details, sidebars, chrome, foreign: false, dropped };
+  return { lists, details, sidebars, pages, chrome, foreign: false, dropped };
 }
 
-/** The entry of a document under a key made by `listKey`, `detailKey`, `sidebarKey` or `CHROME_KEY`. */
+/** The entry of a document under a key made by `listKey`, `detailKey`, `sidebarKey`, `pageKey` or `CHROME_KEY`. */
 export function entryOf(document: StoredDocument, key: string): StoredEntry | undefined {
   if (key === CHROME_KEY) {
     return document.chrome;
   }
 
-  if (key.startsWith(SIDEBARS)) {
-    return document.sidebars.get(key.slice(SIDEBARS.length));
-  }
-
-  return key.startsWith(LISTS) ? document.lists.get(key.slice(LISTS.length)) : document.details.get(key.slice(DETAILS.length));
+  const [section, name] = placeOf(key);
+  return document[section].get(name);
 }
 
 /** The layout the kit's table takes for what is stored: the order is the document's, and `hidden` and `widths` are left out when nothing is hidden or sized. `undefined` for a scope with no list. */
@@ -353,7 +358,8 @@ function encodeEntry(held: unknown, entry: StoredEntry, section: Section): Recor
   for (const group of owned) {
     const items = entry[group];
     if (items !== undefined && items.length > 0) {
-      next[group] = items;
+      // A page's choice is stored as the id itself.
+      next[group] = section === 'pages' ? items[0]?.id : items;
     }
   }
 
@@ -366,8 +372,8 @@ function encodeEntry(held: unknown, entry: StoredEntry, section: Section): Recor
  */
 export function writeDocument(stored: unknown, changes: ReadonlyMap<string, StoredEntry | null>): Record<string, unknown> {
   const base = isPlainObject(stored) && stored.version === VERSION ? stored : {};
-  const held = (section: 'lists' | 'details' | 'sidebars'): Map<string, unknown> => new Map(isPlainObject(base[section]) ? Object.entries(base[section]) : []);
-  const sections = { lists: held('lists'), details: held('details'), sidebars: held('sidebars') };
+  const held = (section: 'lists' | 'details' | 'sidebars' | 'pages'): Map<string, unknown> => new Map(isPlainObject(base[section]) ? Object.entries(base[section]) : []);
+  const sections = { lists: held('lists'), details: held('details'), sidebars: held('sidebars'), pages: held('pages') };
   const written = new Set<string>(['lists']);
   let chrome: unknown = base.chrome;
   for (const [key, entry] of changes) {
@@ -377,8 +383,7 @@ export function writeDocument(stored: unknown, changes: ReadonlyMap<string, Stor
       continue;
     }
 
-    const section = key.startsWith(LISTS) ? 'lists' : key.startsWith(SIDEBARS) ? 'sidebars' : 'details';
-    const name = key.slice(section.length + 1);
+    const [section, name] = placeOf(key);
     written.add(section);
     if (entry === null) {
       sections[section].delete(name);

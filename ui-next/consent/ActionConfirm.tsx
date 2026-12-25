@@ -1,17 +1,21 @@
-import { Chip, Disclosure, Field, FormActions, MissingValue, Status, Text, TextInput, formatTime } from '@omniviewdev/kit';
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { CHANGES_UNCHECKED, CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, cut, DEPENDENTS_ADVISORY, DependentTypes, dependentsRollup, dependentsSummary, LinkedList, linkedRollup, linkedSummary, visibleText, type Cut } from '../../consent-ui/ConsentDetails';
+import { Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, formatTime, type IconName } from '@omniviewdev/kit';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { CONSENT_ALLOW, CONSENT_TITLE, ConsentDetails, cut, dependentsFact, dependentsRollup, linkedFact, linkedRollup, visibleText, type Cut, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
-import type { DependentCounts, LinkedEvidence } from '../../consent-ui/NativeArguments';
+import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
 
 // The header and the footer are the parts of the page that do not scroll, and the command that approves is in the footer. What a plugin writes in the header of a question
 // that names its subject is cut where it would push that command out of the window, and the cut is said. The whole text is in Details.
-const TITLE_LIMIT = 120;
 const MESSAGE_LIMIT = 300;
 const NAME_LIMIT = 100;
-const KIND_LIMIT = 48;
-const META_LIMIT = 72;
+// How many types or scopes a fact names beside its number, and how many parts of a scope have a row. The details name them all.
+const NAMED_LIMIT = 2;
+const SCOPE_LIMIT = 3;
+// A long id keeps both of its ends, where one differs from the next: two lines of the code face hold as much.
+const ID_ENDS = { head: 28, tail: 40 } as const;
+// The labels that are the host's own. A plugin's label that reads as one of them says that it is a scope's.
+const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why']);
 // The command that approves does nothing for this long after the page is first drawn: an Enter or a click that was already on its way when the window appeared lands on a command that is not armed yet.
 const ARMING_MS = 500;
 // What a person types when the page has no name of the subject to ask for. It is the host's own word, by the effect, and never one that a plugin wrote.
@@ -21,10 +25,39 @@ function Cutoff({ hidden }: { readonly hidden: number }) {
   return hidden === 0 ? null : <Text variant="caption" tone="muted" data-cut="">{`…${String(hidden)} more characters`}</Text>;
 }
 
+/** One fact: the label with its glyph, and the value beside it. */
+function Row({ icon, label, children }: { readonly icon: IconName; readonly label: ReactNode; readonly children: ReactNode }) {
+  return (
+    <div className={styles.row}>
+      <dt><Icon name={icon} />{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+/** A value from outside the host, escaped. It is whole in the page, which clips it at two lines so that no one name takes the room of the other facts; the details draw it whole. */
+function Named({ text }: { readonly text: string }) {
+  return <span className={styles.clip}><bdi>{visibleText(text)}</bdi></span>;
+}
+
+/** The id of a connection, which is the host's: an element of its own in the code face, that no name is drawn in. */
+function ConnectionId({ id }: { readonly id: string }) {
+  const { head, tail } = ID_ENDS;
+  return <code className={styles.id}><bdi>{visibleText(id.length > head + tail + 1 ? `${id.slice(0, head)}…${id.slice(-tail)}` : id)}</bdi></code>;
+}
+
+/** What is not known says so, with a glyph of its own. */
+function Known({ fact: { text, isUnknown } }: { readonly fact: Fact }) {
+  return isUnknown ? <span className={styles.unknown}><Icon name="circle-help" />{text}</span> : <span className={styles.number}>{text}</span>;
+}
+
 /** Text from a check, a plugin or a cluster, drawn as quoted data: escaped, and set apart from the words of the host. It scrolls in a box of its own when it is long, and the box is a Tab stop, so that a keyboard can read the rest. */
 function Quote({ text, label }: { readonly text: string; readonly label: string }) {
   return <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label={label}><bdi>{visibleText(text)}</bdi></blockquote>;
 }
+
+type Borrowed = NonNullable<ActionConfirmProps['request']['borrowed']>;
+type Parameters = NonNullable<Borrowed['given']>;
 
 const opWord = { add: 'Add', replace: 'Replace', remove: 'Remove' } as const;
 
@@ -34,8 +67,8 @@ function Value({ text }: { readonly text: string | undefined }) {
 
 // The words of a change the run sends, and of a difference of the server's from it, whose two sides are what was asked for and what would be stored.
 const sentWords = { ...opWord, before: 'Before', after: 'After' } as const;
-const serverWords = { add: 'Also adds', replace: 'Stores instead', remove: 'Would not keep', before: 'You asked for', after: 'Server would store' } as const;
-const SERVER_CHANGES = 'The server would also change, or would not keep';
+const serverWords = { add: 'Also adds', replace: 'Stores instead', remove: 'Would not keep', before: 'Asked', after: 'Would store' } as const;
+const SERVER_CHANGES = 'Server differences';
 
 function ChangeItem({ change: { path, op, before, after }, words }: { readonly change: Change; readonly words: typeof sentWords | typeof serverWords }) {
   return (
@@ -73,12 +106,11 @@ function Why({ context }: { readonly context: RunContext }) {
           <Text as="h3" variant="title">{previewedAt === undefined ? 'Changes' : `Changes (${String(changes.length + omittedChanges)})`}</Text>
           {previewedAt === undefined ? <Status role="attention">No preview</Status> : (
             <span className={styles.preview}>
-              {unchecked === true ? <Status role="attention">Not checked</Status> : <Status role="info">Previewed</Status>}
+              {unchecked === true ? <Status role="attention">Not checked by server</Status> : <Status role="info">Previewed</Status>}
               <Text variant="caption" tone="muted"><time dateTime={new Date(previewedAt).toISOString()}>{formatTime(previewedAt, 'time')}</time></Text>
             </span>
           )}
         </div>
-        {unchecked === true && <Text as="p" variant="caption">{CHANGES_UNCHECKED}</Text>}
         {changes.length > 0 && <ol className={styles.changeList} aria-label="Changes">
           {changes.map((change, index) => <ChangeItem key={index} change={change} words={sentWords} />)}
         </ol>}
@@ -139,84 +171,97 @@ function Why({ context }: { readonly context: RunContext }) {
   );
 }
 
-// What depends on the one target the question is about, as the graph counted it. The sentence is the host's own and says so when the graph gave no count or did not read everything; the type names
-// are a plugin's, so they are quoted. A question about several targets carries its counts with each target, in the details.
-function Dependents({ counts }: { readonly counts: DependentCounts }) {
-  const headingId = useId();
-  const hasTypes = (counts.byType?.length ?? 0) + (counts.omittedTypes ?? 0) > 0;
-  const mark = counts.total === undefined ? 'Not counted' : counts.partial === true ? 'Partly counted' : undefined;
-  return (
-    <section className={styles.why} aria-labelledby={headingId}>
-      <div id={headingId}><Text as="h2" variant="title">Dependents</Text></div>
-      <div className={styles.changesHead}>
-        <Text as="p">{dependentsSummary(counts)}</Text>
-        {mark !== undefined && <Status role="attention">{mark}</Status>}
-      </div>
-      {hasTypes && <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label="Dependents by type"><DependentTypes counts={counts} labelled={false} /></blockquote>}
-      {counts.total !== undefined && <Text as="p" variant="caption" tone="muted">{DEPENDENTS_ADVISORY}</Text>}
-    </section>
-  );
-}
-
-// What the counts of several targets say together, in the host's words and ahead of the details: how many have dependents and how many were not counted in full. The count of each is in the details.
-function DependentsRollup({ counts }: { readonly counts: ReadonlyArray<DependentCounts | undefined> }) {
-  const headingId = useId();
-  const text = dependentsRollup(counts);
-  if (text === undefined) {
-    return null;
-  }
-
-  return (
-    <section className={styles.why} aria-labelledby={headingId}>
-      <div id={headingId}><Text as="h2" variant="title">Dependents</Text></div>
-      <Text as="p">{text}</Text>
-      <Text as="p" variant="caption" tone="muted">{DEPENDENTS_ADVISORY}</Text>
-    </section>
-  );
-}
-
-// What keys link to the one target the question is about. The sentence is the host's own and never says "nothing" of what was not read; the list is a plugin's words, so it is quoted. A question about several targets carries them with each
-// target, in the details.
-function Linked({ evidence }: { readonly evidence: LinkedEvidence }) {
-  const headingId = useId();
-  const listed = (evidence.items?.length ?? 0) + (evidence.omitted ?? 0) > 0;
-  const mark = evidence.reason !== undefined ? 'Not checked' : evidence.partial === true ? 'Partly read' : undefined;
-  return (
-    <section className={styles.why} aria-labelledby={headingId}>
-      <div id={headingId}><Text as="h2" variant="title">Linked resources</Text></div>
-      <div className={styles.changesHead}>
-        <Text as="p">{linkedSummary(evidence)}</Text>
-        {mark !== undefined && <Status role="attention">{mark}</Status>}
-      </div>
-      {listed && <blockquote className={`${styles.quote ?? ''} ${styles.linked ?? ''}`} role="region" data-ov-scroll-region="" tabIndex={0} aria-label="Linked resource list"><LinkedList evidence={evidence} labelled={false} nameLimit={NAME_LIMIT} /></blockquote>}
-    </section>
-  );
-}
-
-// What keys link to several targets, said together and ahead of the details. The list of each is in the details.
-function LinkedRollup({ text }: { readonly text: string }) {
-  const headingId = useId();
-  return (
-    <section className={styles.why} aria-labelledby={headingId}>
-      <div id={headingId}><Text as="h2" variant="title">Linked resources</Text></div>
-      <Text as="p">{text}</Text>
-    </section>
-  );
-}
-
-// One plugin of a borrowed question. The name is the plugin's own text, cut where it is long; the id is the host's and an element of its own, so that no name passes for one.
-function Plugin({ name, id }: { readonly name: string; readonly id: string }) {
-  const named = cut(name, NAME_LIMIT);
+/** Names a number stands for, each a chip of its own so that no name of a plugin's runs into the host's words. */
+function Names({ names, all }: { readonly names: ReadonlyArray<{ readonly text: string; readonly count?: number | undefined }>; readonly all: number }) {
+  const shown = names.slice(0, NAMED_LIMIT);
   return (
     <>
-      {named.text !== '' && <><bdi>{visibleText(named.text)}</bdi><Cutoff hidden={named.hidden} />{' '}</>}
-      <code className={styles.path}><bdi>{visibleText(id)}</bdi></code>
+      {shown.map(({ text, count }, index) => <Chip key={index} size="small" tone="neutral" cut="middle" tail={6} count={count}>{visibleText(text)}</Chip>)}
+      {all > shown.length && <Text variant="caption" tone="muted"><span className={styles.number}>{`+${String(all - shown.length)}`}</span></Text>}
     </>
   );
 }
 
-type Borrowed = NonNullable<ActionConfirmProps['request']['borrowed']>;
-type Parameters = NonNullable<Borrowed['given']>;
+// What depends on the one target the question is about, as the graph counted it. Why a number is not known, and every type, are in the details. A question about several targets
+// carries these with each target, in the details, and says them together here.
+function Dependents({ counts }: { readonly counts: DependentCounts }) {
+  const { byType = [], omittedTypes = 0 } = counts;
+  // A least number of a type is in the details: beside a name that gives way it could be cut to a smaller one.
+  return (
+    <Row icon="workflow" label="Dependents">
+      <Known fact={dependentsFact(counts)} />
+      <Names names={byType.map(({ type, n, atLeast }) => ({ text: type, count: atLeast === true ? undefined : n }))} all={byType.length + omittedTypes} />
+    </Row>
+  );
+}
+
+/** The label of a part of a scope: the contract's own, unless it reads as one of the host's or has a letter that could be drawn as one. */
+function scopeLabel(dimension: string): string {
+  const label = visibleText(dimension);
+  return HOST_LABELS.has(label.trim().toLowerCase()) || !/^[ -~]*$/.test(label) ? `Scope: ${label}` : label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+function ScopeValues({ values }: Pick<ScopePart, 'values'>) {
+  if (values === 'all') {
+    return 'All';
+  }
+
+  const [first] = values;
+  if (first === undefined) {
+    return 'None';
+  }
+
+  if (values.length > 1) {
+    return <><span className={styles.number}>{values.length}</span><Names names={values.map(value => ({ text: value === '' ? 'Empty' : value }))} all={values.length} /></>;
+  }
+
+  return first === '' ? <Text tone="muted">Empty</Text> : <Named text={first} />;
+}
+
+/** Where the target is, a row for each part of its scope, by the label that its contract gives it. */
+function ScopeRows({ parts }: { readonly parts: readonly ScopePart[] | undefined }) {
+  if (parts === undefined) {
+    return <Row icon="layers" label="Scope"><Known fact={{ text: 'Unknown', isUnknown: true }} /></Row>;
+  }
+
+  const hidden = parts.length - SCOPE_LIMIT;
+  return (
+    <>
+      {parts.slice(0, SCOPE_LIMIT).map(({ dimension, values }) => (
+        <Row key={dimension} icon="layers" label={<bdi className={styles.line}>{scopeLabel(dimension)}</bdi>}><ScopeValues values={values} /></Row>
+      ))}
+      {hidden > 0 && <Row icon="layers" label="Scope">{`+${String(hidden)} more in Details`}</Row>}
+    </>
+  );
+}
+
+/** The scope of the object that a lent run was filled from, which the host writes as "<dimension>=<value>". */
+function scopeOfObject({ scope = [] }: NonNullable<Borrowed['object']>): Scope {
+  return scope.map(entry => {
+    const at = entry.indexOf('=');
+    return at < 0 ? { dimension: entry, value: '' } : { dimension: entry.slice(0, at), value: entry.slice(at + 1) };
+  });
+}
+
+/** The scopes of several targets as one: each value of a dimension once. */
+function joined(scopes: readonly Scope[]): readonly ScopePart[] {
+  const parts = new Map<string, Set<string>>();
+  for (const { dimension, value } of scopes.flat()) {
+    parts.set(dimension, (parts.get(dimension) ?? new Set()).add(value));
+  }
+
+  return [...parts].map(([dimension, values]) => ({ dimension, values: [...values] }));
+}
+
+// One plugin of a borrowed question. The name is the plugin's own text; the id is the host's and an element of its own, so that no name passes for one.
+function Plugin({ name, id }: { readonly name: string; readonly id: string }) {
+  return (
+    <>
+      {name !== '' && <><Named text={name} />{' '}</>}
+      <code className={styles.path}><bdi>{visibleText(id)}</bdi></code>
+    </>
+  );
+}
 
 // One group of the parameters. Each parameter is one line: a line feed in a value is drawn as its escape, so that no value passes for a second parameter.
 function ParameterList({ label, parameters }: { readonly label: string; readonly parameters: Parameters }) {
@@ -238,36 +283,15 @@ function ParameterList({ label, parameters }: { readonly label: string; readonly
   );
 }
 
-// The object that parameters were filled from, named whichever of its facts they took.
-function FilledObject({ object }: { readonly object: NonNullable<Borrowed['object']> }) {
-  const kind = cut(object.kind, KIND_LIMIT);
-  const id = cut(object.id, MESSAGE_LIMIT);
-  return (
-    <div role="group" aria-label="Object">
-      <Text as="p">
-        Object: <bdi>{visibleText(kind.text)}</bdi><Cutoff hidden={kind.hidden} />{' '}
-        <code className={styles.path}><bdi>{visibleText(id.text)}</bdi></code><Cutoff hidden={id.hidden} />
-        {object.scope?.map(entry => {
-          const shown = cut(entry, MESSAGE_LIMIT);
-          return <Fragment key={entry}>, <code className={styles.path}><bdi>{visibleText(shown.text)}</bdi></code><Cutoff hidden={shown.hidden} /></Fragment>;
-        })}
-      </Text>
-    </div>
-  );
-}
-
 // What an action on a borrowed connection was given. Its descriptor names no object, so this is all the host can say of what it is about.
 // What the host filled stands under a heading of its own, apart from the rest: no value given to the action can pass for one of them.
-function Given({ verb, object, parameters }: { readonly verb: string; readonly object: Borrowed['object']; readonly parameters: Parameters }) {
+function Given({ parameters }: { readonly parameters: Parameters }) {
   const headingId = useId();
-  const unchecked = `Omniview does not check which objects the action ${verb}, or how many.`;
   const taken = parameters.filter(parameter => parameter.filled);
   const given = parameters.filter(parameter => !parameter.filled);
   return (
     <section className={styles.why} aria-labelledby={headingId}>
       <div id={headingId}><Text as="h2" variant="title">Parameters</Text></div>
-      {object !== undefined && <FilledObject object={object} />}
-      <Text as="p">{parameters.length === 0 ? `${unchecked} It was given no parameters.` : `${unchecked} This is all that it was given:`}</Text>
       {taken.length > 0 && <>
         <Text as="h3" variant="body">Taken by Omniview from the object</Text>
         <ParameterList label="Parameters taken from the object" parameters={taken} />
@@ -284,9 +308,12 @@ function Given({ verb, object, parameters }: { readonly verb: string; readonly o
 export function ActionConfirm({ request, onDecision, onContentHeight }: ActionConfirmProps) {
   const titleId = useId();
   const messageId = useId();
+  const factsId = useId();
+  const reachId = useId();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const root = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
   // The window is as tall as this page's content. The scroller takes whatever the header and footer leave, so the
@@ -296,15 +323,17 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   useLayoutEffect(() => {
     const frame = root.current;
     const area = scroller.current;
+    const top = header.current;
     const first = area?.firstElementChild;
     const last = area?.lastElementChild;
-    if (frame === null || area === null || !first || !last || !onContentHeight) {
+    if (frame === null || area === null || top === null || !first || !last || !onContentHeight) {
       return undefined;
     }
 
     let isCurrent = true;
     const report = () => {
-      const height = Math.ceil(frame.clientHeight - area.clientHeight + last.getBoundingClientRect().bottom - first.getBoundingClientRect().top);
+      // A header that the window is too short for scrolls, and what it does not show counts as well.
+      const height = Math.ceil(frame.clientHeight + Math.max(0, top.scrollHeight - top.clientHeight) - area.clientHeight + last.getBoundingClientRect().bottom - first.getBoundingClientRect().top);
       // Without a layout there is nothing to say.
       if (isCurrent && height > 0) {
         onContentHeight(height);
@@ -344,85 +373,94 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
     };
   }, []);
 
-  const { subject, origin, context, pageOf, borrowed } = request;
-  const verb = request.effect === 'read' ? 'reads' : 'changes';
-  // The plugin whose page asked, as text: its id is the host's, and still shown escaped and cut.
-  const page = pageOf === undefined ? undefined : cut(pageOf, KIND_LIMIT);
+  const { subject, context, pageOf, borrowed } = request;
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;
   const only = batch?.targets.length === 1 ? batch.targets[0] : undefined;
   const dependentCounts = request.dependentCounts ?? only?.evidence?.dependentCounts ?? only?.dependentCounts;
-  const rolled = batch !== undefined && batch.targets.length > 1 ? batch.targets.map(target => target.evidence?.dependentCounts ?? target.dependentCounts) : undefined;
+  const dependentsTogether = batch !== undefined && batch.targets.length > 1 ? dependentsRollup(batch.targets.map(target => target.evidence?.dependentCounts ?? target.dependentCounts)) : undefined;
   const linkedEvidence = request.linkedEvidence ?? only?.evidence?.linkedEvidence ?? only?.linkedEvidence;
   const linkedTogether = batch !== undefined && batch.targets.length > 1 ? linkedRollup(batch.targets.map(target => target.evidence?.linkedEvidence ?? target.linkedEvidence)) : undefined;
-  const isExplained = subject !== undefined || origin !== undefined || context !== undefined;
-  // A question the host explains is cut where it is long. One that it does not is drawn as it always was.
-  const limited = (text: string, limit: number): Cut => (isExplained ? cut(text, limit) : { text, hidden: 0 });
+  // What the action reaches beyond its target is in the scroller: the header and the footer never push each other out of the window.
+  const hasReach = dependentCounts !== undefined || dependentsTogether !== undefined || linkedEvidence !== undefined || linkedTogether !== undefined;
   const action = visibleText(request.target.Action);
-  const titled = limited(request.title.trim(), TITLE_LIMIT);
-  const messaged = limited(request.message.trim(), MESSAGE_LIMIT);
-  const title = visibleText(titled.text) || (action === '' ? CONSENT_TITLE : `Run ${action}?`);
-  const message = visibleText(messaged.text) || CONSENT_MESSAGE;
+  const title = visibleText(request.title.trim()) || (action === '' ? CONSENT_TITLE : `Run ${action}?`);
   const confirmLabel = visibleText((request.label ?? '').trim()) || CONSENT_ALLOW;
   const isDestructive = request.effect === 'destructive';
   const isAgent = request.kind === 'agent';
 
-  const named = subject === undefined ? undefined : cut(subject.name, NAME_LIMIT);
-  // The kind and the connection are cut apart, so that a long kind never takes the place of the connection: which connection it is on is the part of the line that is asked for.
-  const kind = subject === undefined ? undefined : cut(subject.kind, KIND_LIMIT);
-  const meta = subject === undefined ? undefined : cut(subject.meta, META_LIMIT);
-  const kindLine = kind === undefined || meta === undefined ? '' : [kind.text, meta.text].filter(part => part !== '').join(' · ');
-  // What a person types before a destructive request can be approved: the name of its one subject, when the page draws that name whole and as it is, with no marker for a hidden character, so that what is read is what is
+  // A question that names no subject (an agent's) is about the target that the host bound to it.
+  const isBound = subject === undefined && (request.stage === 'group' || request.stage === 'exact');
+  const typeName = request.typeTarget === undefined || request.typeTarget.name === '' ? request.target.ResourceType : request.typeTarget.name;
+  const target = subject?.name ?? (isBound ? request.target.Object || typeName : '');
+  const targetKind = subject?.kind ?? (isBound && request.typeTarget !== undefined ? 'Type' : '');
+  const connection = subject?.meta ?? (isBound ? request.connectionName || request.target.Connection : '');
+  const connectionID = request.showConnectionID === true ? request.target.Connection : '';
+  const scope = subject?.scopeUnknown === true ? undefined : subject?.scope !== undefined ? joined([subject.scope])
+    : borrowed?.object !== undefined ? joined([scopeOfObject(borrowed.object)])
+      : batch !== undefined ? joined(batch.targets.map(({ reference }) => reference.address.scope)) : scopeOfTarget(request.target.Scope)
+        // An action on a type names no object: that its scope takes any id is not a fact of a target.
+        ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);
+  // The message of a question about a target is cut where it is long, and the cut is said: the facts below it stay in view. One about none, a setting's, is drawn in full.
+  const messaged: Cut = target === '' ? { text: request.message.trim(), hidden: 0 } : cut(request.message.trim(), MESSAGE_LIMIT);
+  const message = visibleText(messaged.text);
+  // What a person types before a destructive request can be approved: the name of its one subject, when it is short enough to be read and typed and is drawn as it is, with no marker for a hidden character, so that what is read is what is
   // typed. Otherwise it is a word of the host's own, never one that a plugin wrote: a batch has no one name, a name that is cut or marked cannot be typed, and a question with no subject (an agent's) has none to ask for.
   const isBatch = 'details' in request && request.details.kind === 'batch' && request.details.targets.length > 1;
-  const name = named === undefined || named.hidden > 0 || visibleText(named.text) !== named.text ? '' : named.text.trim();
+  const name = subject === undefined || subject.name.length > NAME_LIMIT || visibleText(subject.name) !== subject.name ? '' : subject.name.trim();
   const phrase = !isDestructive ? undefined : !isBatch && name !== '' ? name : hostVerb(request.effect);
   const isTyped = phrase === undefined || typed.normalize('NFC').trim() === phrase.normalize('NFC');
 
   return (
-    <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId} aria-describedby={messageId}>
-      <header className={styles.header}>
+    <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId} aria-describedby={[message !== '' && messageId, factsId, hasReach && reachId].filter(Boolean).join(' ')}>
+      <header ref={header} className={styles.header} role="group" aria-label="Question" data-ov-scroll-region="">
         <div id={titleId} className={styles.title}>
           <Text as="h1" variant="heading"><bdi>{title}</bdi></Text>
-          <Cutoff hidden={titled.hidden} />
         </div>
-        {subject !== undefined && named !== undefined && kind !== undefined && meta !== undefined && (
-          <div className={styles.subject} role="group" aria-label="Subject">
-            <div className={styles.identity}>
-              <Text variant="title"><bdi>{visibleText(named.text)}</bdi></Text>
-              <Cutoff hidden={named.hidden} />
-              {kindLine !== '' && <Text variant="caption" tone="muted"><bdi>{visibleText(kindLine)}</bdi></Text>}
-              <Cutoff hidden={kind.hidden + meta.hidden} />
-            </div>
-            <div className={styles.asks}>
-              <Chip tone={isAgent || page !== undefined ? 'warning' : 'neutral'} icon={isAgent || page !== undefined ? 'plug' : 'user'}>
-                {isAgent ? 'External agent' : page !== undefined ? 'Plugin page' : 'IDE window'}
-              </Chip>
-            </div>
-          </div>
-        )}
-        <div id={messageId} className={styles.message}>
+        {message !== '' && <div id={messageId} className={styles.message}>
           <Text as="p"><bdi>{message}</bdi></Text>
           <Cutoff hidden={messaged.hidden} />
-          {isAgent && subject === undefined && <Text as="p" variant="caption" tone="muted">Requested by an external agent.</Text>}
-          {borrowed !== undefined && (
-            <div role="group" aria-label="Plugins">
-              <Text as="p"><Plugin name={borrowed.asks} id={borrowed.asksID} /> {verb} something through the connection <bdi>{visibleText(named?.text ?? '')}</bdi> of <Plugin name={borrowed.owner} id={borrowed.ownerID} />.</Text>
-            </div>
+        </div>}
+        <dl id={factsId} className={styles.rows}>
+          {borrowed !== undefined ? <>
+            <Row icon="blocks" label="Plugin"><Plugin name={borrowed.asks} id={borrowed.asksID} /></Row>
+            {borrowed.object !== undefined && (
+              <Row icon="box" label="Object">
+                <Text variant="title"><Named text={borrowed.object.id} /></Text>
+                {borrowed.object.kind !== '' && <span className={styles.line}><Text variant="caption" tone="muted"><bdi>{visibleText(borrowed.object.kind)}</bdi></Text></span>}
+              </Row>
+            )}
+            <Row icon="target" label={request.effect === 'read' ? 'Reads' : 'Changes'}><Known fact={{ text: 'Unknown', isUnknown: true }} /></Row>
+          </> : target !== '' && (
+            <Row icon="box" label="Target">
+              <Text variant="title"><Named text={target} /></Text>
+              {targetKind !== '' && <span className={styles.line}><Text variant="caption" tone="muted"><bdi>{visibleText(targetKind)}</bdi></Text></span>}
+            </Row>
           )}
-          {page !== undefined && (
-            <div role="group" aria-label="Asked by">
-              <Text as="p" variant="caption" tone="muted">A page of <bdi>{visibleText(page.text)}</bdi> asks.</Text>
-              <Cutoff hidden={page.hidden} />
-            </div>
+          {connection !== '' && (
+            <Row {...(request.stage === 'plugin-install' ? { icon: 'package', label: 'File' } : { icon: 'server', label: 'Connection' })}>
+              {connection !== connectionID && <Named text={connection} />}
+              {connectionID !== '' && <ConnectionId id={connectionID} />}
+            </Row>
           )}
-        </div>
+          <ScopeRows parts={scope} />
+          {borrowed !== undefined && <Row icon="blocks" label="Owned by"><Plugin name={borrowed.owner} id={borrowed.ownerID} /></Row>}
+          <Row icon="user" label="Asked by">
+            {isAgent ? <Chip tone="warning">External agent</Chip> : pageOf === undefined ? 'IDE window' : <>
+              <Chip tone="warning">Plugin page</Chip>
+              <Named text={pageOf} />
+            </>}
+          </Row>
+          {borrowed !== undefined && (borrowed.given ?? []).length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
+        </dl>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || borrowed !== undefined || context !== undefined || dependentCounts !== undefined || linkedEvidence !== undefined || linkedTogether !== undefined || rolled !== undefined ? 0 : undefined}>
-        {borrowed !== undefined && <Given verb={verb} object={borrowed.object} parameters={borrowed.given ?? []} />}
-        {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
-        {rolled !== undefined && <DependentsRollup counts={rolled} />}
-        {linkedEvidence !== undefined && <Linked evidence={linkedEvidence} />}
-        {linkedTogether !== undefined && <LinkedRollup text={linkedTogether} />}
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || borrowed?.given !== undefined || context !== undefined || hasReach ? 0 : undefined}>
+        {hasReach && <dl id={reachId} className={styles.reach}>
+          {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
+          {dependentsTogether !== undefined && <Row icon="workflow" label="Dependents"><Known fact={dependentsTogether} /></Row>}
+          {linkedEvidence !== undefined && <Row icon="link" label="Linked"><Known fact={linkedFact(linkedEvidence)} /></Row>}
+          {linkedTogether !== undefined && <Row icon="link" label="Linked"><Known fact={linkedTogether} /></Row>}
+        </dl>}
+        {borrowed?.given !== undefined && borrowed.given.length > 0 && <Given parameters={borrowed.given} />}
         {context !== undefined && <Why context={context} />}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>

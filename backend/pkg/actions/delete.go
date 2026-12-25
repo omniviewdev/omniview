@@ -69,6 +69,7 @@ const (
 	deleteUncertain     = "uncertain"
 	deleteSkipped       = "skipped"
 	deleteResourceTitle = "Delete resource"
+	deleteIsFinal       = "This cannot be undone."
 	deleteLabel         = "Delete"
 )
 
@@ -734,12 +735,11 @@ func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot Act
 // deleteBatchConfirmation is the question of a delete. changed, for a question asked again, says what differs from the last one.
 func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, requests []resourcev2.MutationRequest, changed string) (access.Confirmation, []resourcev2.ActionRequest, error) {
 	first := requests[0]
-	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "Deleting this resource cannot be undone. Acceptance does not mean removal is complete.", Label: deleteLabel}
+	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: deleteIsFinal, Label: deleteLabel}
 	incarnation := first.Reference.Incarnation
 	if len(requests) > 1 {
 		target.Object, target.Scope, incarnation = "", nil, nil
 		text.Title = "Delete resources"
-		text.Message = "Deleting these resources cannot be undone. Acceptance does not mean all resources are removed."
 	}
 	if changed != "" {
 		text.Title = "Changed since you were asked"

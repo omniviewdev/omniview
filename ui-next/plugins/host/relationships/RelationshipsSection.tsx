@@ -2,6 +2,8 @@ import { Badge, Button, CellView, Count, ErrorBody, GraphViewToggle, Icon, IconB
 import type { GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { NotLiveMark } from '../../../shell/core/history/NotLive';
+import { RELATIONSHIPS_LAYOUTS } from '../layout/pageLayouts';
+import { usePageLayout } from '../layout/usePageLayout';
 import { useLinkedActions } from './LinkedActions';
 import type { Group, Relationships, Row, RowLink } from './model';
 import type { RelationshipsPort } from './port';
@@ -173,8 +175,15 @@ type SaidProps = Pick<Props, 'openInGraph' | 'port'> & {
 function Said({ port, relationships, live, graph, relisting, openInGraph }: SaidProps) {
   const { groups, count, exact, notRead, notReadAtLeast, stubs } = relationships;
   const linked = useLinkedActions(port, groups);
-  // L and the canvas's reductions ask for the full text alternative, including rows beyond "Show all".
-  const [view, setView] = useState<GraphView | 'expanded'>('list');
+  // Graph or List is the person's, kept for every such section. L and the canvas's reductions ask for the full text alternative, including rows beyond "Show all": that is this section's, and changes nothing that is kept.
+  const { layout, choose } = usePageLayout(RELATIONSHIPS_LAYOUTS);
+  const [expanded, setExpanded] = useState(false);
+  const view = expanded ? 'expanded' : layout;
+  const setView = (next: GraphView) => {
+    setExpanded(false);
+    choose(next);
+  };
+
   const [direction, setDirection] = useState<GraphFlowDirection>();
   const actions = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -186,12 +195,12 @@ function Said({ port, relationships, live, graph, relisting, openInGraph }: Said
   const controls = (
     <div className={styles.actions} ref={actions}>
       <Marks relationships={relationships} live={live} relisting={relisting} />
-      {graph === undefined && view === 'list' ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
+      {view === undefined || (graph === undefined && view === 'list') ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
     </div>
   );
   return (
     <SectionCard title={TITLE} count={exact ? count : undefined} actions={controls} data-detail-section={SECTION_ID}>
-      {groups.length === 0 && notRead.length === 0 && stubs.length === 0 ? null : (
+      {view === undefined || (groups.length === 0 && notRead.length === 0 && stubs.length === 0) ? null : (
         <div className={styles.body}>
           {/* The graph is withheld while the answer is paused or being read again, never the relationships: the list stands in, and the choice of the person is kept for when the graph can be drawn. */}
           {view !== 'graph' || graph === undefined ? groups.map((group) => (
@@ -202,7 +211,7 @@ function Said({ port, relationships, live, graph, relisting, openInGraph }: Said
               direction={direction}
               onDirectionChange={setDirection}
               onViewChange={(next) => {
-                setView(next === 'list' ? 'expanded' : next); 
+                setExpanded(next === 'list');
               }}
               openInGraph={openInGraph}
               rowOf={(row) => rowOf(row, linked.menu)}

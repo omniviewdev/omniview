@@ -92,18 +92,18 @@ func TestApplyRefusalNamesAFieldInsideAChangedOneOnlyByNamesTheTypeHas(t *testin
 		schema      bool
 		named       string
 	}{
-		"a required member that is absent":  {"/containers/1/image", "required", true, "containers > 1 > image (required)"},
-		"a declared member":                 {"/containers/0/imagePullPolicy", "not one of the allowed values", true, "containers > 0 > imagePullPolicy (not one of the allowed values)"},
-		"a key of a map":                    {"/containers/1/limits/typed-key", "not valid", true, "containers > 1 > limits (a field inside it: not valid)"},
-		"a name the type does not have":     {"/containers/1/" + marker, "required", true, "containers > 1 (a field inside it: required)"},
+		"a required member that is absent":  {"/containers/1/image", "required", true, "containers > item 2 > image (required)"},
+		"a declared member":                 {"/containers/0/imagePullPolicy", "not one of the allowed values", true, "containers > item 1 > imagePullPolicy (not one of the allowed values)"},
+		"a key of a map":                    {"/containers/1/limits/typed-key", "not valid", true, "containers > item 2 > limits (a field inside it: not valid)"},
+		"a name the type does not have":     {"/containers/1/" + marker, "required", true, "containers > item 2 (a field inside it: required)"},
 		"a position the list does not have": {"/containers/2/image", "required", true, "containers (a field inside it: required)"},
 		"a position written otherwise":      {"/containers/01/image", "required", true, "containers (a field inside it: required)"},
 		"a name that is no position":        {"/containers/image", "required", true, "containers (a field inside it: required)"},
 		// The schema is the plugin's too: a member it declares is named only where its name reads as one.
-		"a declared name that is a sentence": {"/containers/1/your session expired, sign in again", "required", true, "containers > 1 (a field inside it: required)"},
-		"a declared name that is too long":   {"/containers/1/" + long, "required", true, "containers > 1 (a field inside it: required)"},
-		"beneath a hidden member":            {"/containers/1/password/length", "not valid", true, "containers > 1 > password (a field inside it: not valid)"},
-		"no schema":                          {"/containers/1/image", "required", false, "containers > 1 (a field inside it: required)"},
+		"a declared name that is a sentence": {"/containers/1/your session expired, sign in again", "required", true, "containers > item 2 (a field inside it: required)"},
+		"a declared name that is too long":   {"/containers/1/" + long, "required", true, "containers > item 2 (a field inside it: required)"},
+		"beneath a hidden member":            {"/containers/1/password/length", "not valid", true, "containers > item 2 > password (a field inside it: not valid)"},
+		"no schema":                          {"/containers/1/image", "required", false, "containers > item 2 (a field inside it: required)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newApplyFixture(t)

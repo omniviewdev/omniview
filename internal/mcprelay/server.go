@@ -1498,6 +1498,21 @@ func (r *Relay) shownName(ctx context.Context, t ToolInfo, connection sdktypes.C
 	return connection.Name
 }
 
+// askedName is what a question calls a connection, and whether its id must stand beside that ([actions.ConnectionLabel]). One that the
+// owner's list does not have, or a list that cannot be read, leaves the name it came with and the id.
+func (r *Relay) askedName(ctx context.Context, t ToolInfo, connection sdktypes.Connection) (string, bool) {
+	owner := t.PluginID
+	if t.ConnectionOwner != "" {
+		owner = t.ConnectionOwner
+	}
+	names := r.shownNames(ctx, owner)
+	if _, listed := names[connection.ID]; !listed {
+		label, _ := actions.ConnectionLabel(connection.ID, map[string]string{connection.ID: connection.Name})
+		return label, true
+	}
+	return actions.ConnectionLabel(connection.ID, names)
+}
+
 // listConnections lists the plugin's own connections and the connections it borrows, each row with its owner. A borrowed row is
 // listed only for an owner that a listed tool of the plugin borrows from: the rest of what the manifests lend is the person's
 // settings, not the agent's. A row's tools are the tools that run on it: on a borrowed row, the tools whose descriptor names that

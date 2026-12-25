@@ -99,6 +99,11 @@ func (h actionHost) ConsentConnectionName(pluginID, connectionID string) string 
 	return h.ctrl.connectionNameOf(pluginID, connectionID)
 }
 
+// ConsentConnectionLabel is what a question calls a connection, and whether its id must stand beside that.
+func (h actionHost) ConsentConnectionLabel(pluginID, connectionID string) (string, bool) {
+	return actions.ConnectionLabel(connectionID, h.ctrl.connectionNamesOf(pluginID))
+}
+
 func (h actionHost) Acquire(ctx context.Context, plugin string, route sdkresource.AccessRoute) (actions.Source, func(), error) {
 	provider, generation, sessionCtx, cleanup, err := h.ctrl.operationGeneration(ctx, plugin, route)
 	if err != nil {

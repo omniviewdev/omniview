@@ -12,6 +12,11 @@ static NSString *allowedDocument;
 static WKWebView *initConsentWebView(WKWebView *view, SEL sel, NSRect frame, WKWebViewConfiguration *configuration) {
     configuration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
+    if (@available(macOS 15.0, *)) {
+        // The person types the name themselves: macOS puts the handle of Writing Tools over the edge of the field.
+        // WebKit's header declares the property only for a deployment target of 15, and ours is older.
+        [configuration setValue:@(NSWritingToolsBehaviorNone) forKey:@"writingToolsBehavior"];
+    }
     return originalInit(view, sel, frame, configuration);
 }
 
