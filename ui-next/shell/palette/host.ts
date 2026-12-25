@@ -46,8 +46,8 @@ export type WindowCommand = {
   readonly id: string;
   readonly title: string;
   readonly icon: IconName;
-  /** Follows how many things of what the command opens need the person, for its button to say it; answers what stops it. */
-  readonly needs?: ((tell: (count: number) => void) => () => void) | undefined;
+  /** Follows how many things of what the command opens need the person, for its button to say it; `show` asks what it opens to lead to them. Answers what stops it. */
+  readonly needs?: ((tell: (count: number, show?: () => void) => void) => () => void) | undefined;
 };
 
 export type PaletteBindings = {

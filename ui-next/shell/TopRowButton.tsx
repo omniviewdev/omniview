@@ -26,8 +26,10 @@ type TopRowButtonProps = {
  */
 export function TopRowButton({ part, label, icon, command, opens, needs, onPress }: TopRowButtonProps) {
   const chord = useCommandChord(command);
-  const [count, setCount] = useState(0);
-  useEffect(() => needs?.(setCount), [needs]);
+  const [{ count, show }, setNeeded] = useState<{ readonly count: number; readonly show?: (() => void) | undefined }>({ count: 0 });
+  useEffect(() => needs?.((next, lead) => {
+    setNeeded({ count: next, show: lead });
+  }), [needs]);
   const name = count === 0 ? label : `${label}, ${String(count)} ${count === 1 ? 'needs' : 'need'} you`;
   return (
     <button
@@ -41,11 +43,12 @@ export function TopRowButton({ part, label, icon, command, opens, needs, onPress
       {...tip(name, { shortcut: chord?.text })}
       onClick={(event: MouseEvent<HTMLButtonElement>) => {
         event.currentTarget.focus({ preventScroll: true });
+        show?.();
         onPress();
       }}
     >
       <Icon name={icon} size={20} />
-      {count === 0 ? null : <i className={styles.dot} data-shell-part="needsDot" aria-hidden="true" />}
+      {needs === undefined ? null : <i className={styles.dot} data-shell-part="needsDot" data-on={count === 0 ? undefined : ''} aria-hidden="true" />}
     </button>
   );
 }

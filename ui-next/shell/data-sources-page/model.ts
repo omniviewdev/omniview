@@ -138,6 +138,9 @@ export type Seen = {
 
 const WANTED: Standing = { role: 'attention', word: 'Sign-in needed' };
 
+/** What the page lists as needing a person, above its sources: one that has no sign-in, or whose reads fail. The top row's button counts the same. */
+export const needsPerson = (health: Health | undefined, signInMissing: boolean): boolean => signInMissing || health !== undefined && health.since !== 0;
+
 export function standingOf({ health, signsIn, tested, savedUntested, signInMissing }: Seen): Standing {
   if (signInMissing) {
     return { role: 'attention', word: 'No sign-in' };

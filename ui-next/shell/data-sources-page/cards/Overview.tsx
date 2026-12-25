@@ -1,6 +1,6 @@
 import { Button, CardGrid, Disclosure, EmptyState, Notice, SearchField, SectionCard, Stack, Text } from '@omniviewdev/kit';
 import { useEffect, useRef } from 'react';
-import { addressOf, givesOf, hostOf, keyOf, makerOf, nameOf, problemOf, productName, slotOf, typeOf, usersOf, type Source } from '../model';
+import { addressOf, givesOf, hostOf, keyOf, makerOf, nameOf, needsPerson, problemOf, productName, slotOf, typeOf, usersOf, type Source } from '../model';
 import type { Page } from '../page';
 import type { Target } from '../types';
 import { unsaved } from '../edits';
@@ -115,7 +115,7 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
   const drafted = products.find((product) => product.key === draft?.product);
   const loading = kept.some((each) => each.kind === 'loading');
   const off = notRunning(page);
-  const troubled = sources.filter((source) => page.signInMissing(source) || healthOf(page, source)?.since !== 0 && healthOf(page, source) !== undefined);
+  const troubled = sources.filter((source) => needsPerson(healthOf(page, source), page.signInMissing(source)));
   const unshown = troubled.slice(PROBLEMS_SHOWN);
   const cards = (
     <CardGrid
