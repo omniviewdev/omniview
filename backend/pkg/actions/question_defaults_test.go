@@ -77,3 +77,30 @@ func jsonHas(t *testing.T, encoded []byte, member string) bool {
 	_, ok := members[member]
 	return ok
 }
+
+// Each entry names one parameter and no other, and a default under an object is called by its own schema's title.
+func TestTheQuestionNamesEachNestedParameterApart(t *testing.T) {
+	stated := func(title, value string) sdkaction.SchemaProperty {
+		return sdkaction.SchemaProperty{Type: "string", Title: title, Default: json.RawMessage(value)}
+	}
+	descriptor := &sdkaction.Descriptor{ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
+		"config":      {Type: "object", Properties: map[string]sdkaction.SchemaProperty{"mode": stated("Mode", `"fast"`), "a.b": stated("", `"x"`)}},
+		"config.mode": stated("Literal", `"slow"`),
+		"list":        {Type: "array", Items: &sdkaction.SchemaProperty{Type: "object", Properties: map[string]sdkaction.SchemaProperty{"size": stated("Size", `"big"`)}}},
+		`q"[0]`:       stated("", `"y"`),
+	}}}
+	empty := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}
+	parameters, err := questionParameters(descriptor, resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+		"config": empty, "list": {Kind: "list", List: []resourcev2.Value{empty}},
+	}})
+	require.NoError(t, err)
+	named := map[string]string{}
+	for _, parameter := range parameters {
+		_, twice := named[parameter.Name]
+		require.False(t, twice, parameter.Name)
+		named[parameter.Name] = parameter.Label
+	}
+	require.Equal(t, map[string]string{
+		"config": "", "config.mode": "Mode", `config["a.b"]`: "", `["config.mode"]`: "Literal", "list": "", "list[0].size": "Size", `["q\"[0]"]`: "",
+	}, named)
+}
