@@ -76,15 +76,15 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
         {' '}
         <Line gap={6} data-pl-part="row-line2">
           {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <span data-pl-part={update ? 'row-update' : undefined}>{status}{status === unverified ? ' ' : ' · '}</span>}
-          <span className={rowStyles.clip} data-ov-clip="">{needs || [plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
+          <span className={rowStyles.clip} data-ov-clip="">{needs ?? [plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
         </Line>
       </span>
-      {needs ? null : (
+      {needs === undefined ? (
         <span className={styles.score}>
           {rating === undefined ? null : <><Rating value={rating} /><span aria-hidden="true">·</span></>}
           <span role="img" aria-label={`${plugin.download_count.toLocaleString('en-US')} downloads`}>{compactCount(plugin.download_count)}</span>
         </span>
-      )}
+      ) : null}
     </button>
   );
 });

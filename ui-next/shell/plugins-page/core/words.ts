@@ -6,7 +6,7 @@ export function undeclaredCapabilitiesSentence(names: readonly string[]): string
   return `This plugin reports capabilities its manifest does not declare: ${names.join(', ')}. They are not active.`;
 }
 
-/** A type pattern of a manifest as a person reads it, without the selector's namespace: `k8s:karpenter.sh/nodeclaims` is `Nodeclaims`, and `acme.example/*` all of a group. */
+/** A type pattern of a manifest as a person reads it, without the selector's prefix: `acme:acme.example/gadgets` is `Gadgets`, and `acme.example/*` all of a group. */
 function typeWords(pattern: string): string {
   const type = pattern.slice(pattern.indexOf(':') + 1);
   if (type.endsWith('/*')) {

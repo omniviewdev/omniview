@@ -514,8 +514,8 @@ describe('what a plugin reads of another and shares', () => {
   });
 
   it('names each type by its own word, not by the pattern that selects it', async () => {
-    await open([inventoryEntry('alpha', { metadata: { exports: { connections: { operations: ['get'], resource_types: ['k8s:/nodes', 'k8s:karpenter.sh/nodeclaims', 'k8s:helm.toolkit.fluxcd.io/*'] } } } })]);
-    expect(part('card')).toHaveTextContent('SharesNodes, Nodeclaims, all of helm.toolkit.fluxcd.io, for reading');
+    await open([inventoryEntry('alpha', { metadata: { exports: { connections: { operations: ['get'], resource_types: ['acme:/widgets', 'acme:acme.example/gadgetclaims', 'acme:other.example/*'] } } } })]);
+    expect(part('card')).toHaveTextContent('SharesWidgets, Gadgetclaims, all of other.example, for reading');
   });
 
   it('says what a plugin reads through another, by that plugin\'s name', async () => {
