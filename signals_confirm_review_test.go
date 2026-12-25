@@ -90,7 +90,7 @@ func lines(t *testing.T, q hubsignals.ConfigQuestion) []string {
 func TestWhereAndWithWhatComeBeforeAnyFreeText(t *testing.T) {
 	got := text(t, hostileQuestion())
 	order := []string{
-		`Save datasource "`+hostileName+`"?`, "https://metrics.example:443", `Credential slot: "token"`, "The plugin says it sends it only to:\nhttps://metrics.example", "Plugin: ", "Connection: ",
+		`Save datasource "` + hostileName + `"?`, "https://metrics.example:443", `Credential slot: "token"`, "The plugin says it sends it only to:\nhttps://metrics.example", "Plugin: ", "Connection: ",
 		"New datasource: ", "Settings:",
 	}
 	at := -1

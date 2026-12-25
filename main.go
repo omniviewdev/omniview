@@ -1025,9 +1025,9 @@ func main() {
 	}
 	// Who answers a grant and a question of datasource settings: a development instance's approver says yes, and every other instance asks a person in the consent window.
 	approver := credentialApprover(profile.Descriptor, broker, func(ctx context.Context) (invocation.Principal, error) {
-		_, scope, err := authenticatedWindows.AdmitCaller(ctx)
-		if err != nil {
-			return invocation.Principal{}, err
+		_, scope, admitErr := authenticatedWindows.AdmitCaller(ctx)
+		if admitErr != nil {
+			return invocation.Principal{}, admitErr
 		}
 		return scope.Principal(), nil
 	})

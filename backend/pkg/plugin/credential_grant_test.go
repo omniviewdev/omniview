@@ -396,7 +396,6 @@ func TestAQuestionIsShortAndOfPrintableLinesWhateverThePluginAndTheUserCalledThi
 
 // What a person reads, for the usual request, in the host's words: the plugin and the credential in the title, and a line for each fact that decides the answer.
 // readPrompt is a question as it reads: without the marks around quoted text.
-//nolint:unparam // Some callers read the message alone.
 func readPrompt(request GrantRequest) (string, string) {
 	title, message := request.Prompt()
 	plain := strings.NewReplacer("\u2068", "", "\u2069", "")
