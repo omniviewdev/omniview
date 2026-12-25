@@ -2,8 +2,8 @@ package signals_test
 
 import (
 	"context"
-	"strconv"
 	"net"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
