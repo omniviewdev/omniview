@@ -34,13 +34,18 @@ const MOVED_FACE = { role: 'attention', word: 'Moved' } as const;
 const addressOf = (labels: Readonly<Record<string, string>> | undefined): string | undefined =>
   Object.entries(labels ?? {}).find(([name]) => name === 'server' || name.endsWith('.server'))?.[1];
 
-/** `MOVED`, with the address it had and the one it has where they are known. */
-const movedWords = (notice: MoveNotice | undefined): string => {
+/** That the connection points at another cluster, by its name, with its address: the one it had too, where this window knew it. */
+const movedWords = ({ name, notice }: HostConnection): string => {
+  const moved = `${name} now points at another cluster.`;
   if (notice?.to === undefined) {
-    return MOVED;
+    return moved;
   }
 
-  return notice.from === notice.to ? `${MOVED} Its address is still ${notice.to}.` : `${MOVED} Was ${notice.from ?? 'not known'}, now ${notice.to}.`;
+  if (notice.from === undefined) {
+    return `${moved} Its address is now ${notice.to}.`;
+  }
+
+  return notice.from === notice.to ? `${moved} Its address is still ${notice.to}.` : `${moved} Was ${notice.from}, now ${notice.to}.`;
 };
 
 const idOf = (plugin: string, key: string): string => JSON.stringify([plugin, key]);
@@ -129,7 +134,7 @@ function MovedNotice({ connection, reconnect, dismiss }: NoticeProps) {
           }}>{moved === undefined ? DISMISS : RECONNECT}</Button>
         )}
       >
-        {[movedWords(notice), moved === undefined ? undefined : MOVED_ENDS, notice?.discarded === true ? DISCARDED : undefined, failed].filter((sentence) => sentence !== undefined).join(' ')}
+        {[movedWords(connection), moved === undefined ? undefined : MOVED_ENDS, notice?.discarded === true ? DISCARDED : undefined, failed].filter((sentence) => sentence !== undefined).join(' ')}
       </Notice>
     </>
   );
@@ -257,7 +262,7 @@ export function createMoves(
       }
 
       const subject = { name: entry.name, kind: 'Connection', meta: entry.detail, status: { role: MOVED_FACE.role, label: MOVED_FACE.word } };
-      return questions.ask({ title: RECONNECT, icon: 'plug', tone: 'neutral', subject, message: `${movedWords(entry.notice)} ${MOVED_ENDS}`, confirmLabel: RECONNECT }, async () => {
+      return questions.ask({ title: RECONNECT, icon: 'plug', tone: 'neutral', subject, message: `${movedWords(entry)} ${MOVED_ENDS}`, confirmLabel: RECONNECT }, async () => {
         try {
           const outcome = await reconnect(plugin, key, move);
           return outcome.status === 'connected' ? { ok: true } : { ok: false, reason: outcome.reason };

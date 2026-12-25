@@ -10,6 +10,8 @@ import { faceOf } from './words';
 // What one window knows of a connection that now points elsewhere; `PluginHost.moved.test.tsx` has what two windows draw of it.
 
 const SENTENCE = 'This connection now points at another cluster.';
+/** What the notice and its question begin with. */
+const NAMED = 'North now points at another cluster.';
 
 const at = (server: string): StateRecord['connection'] => ({ id: 'north', name: 'North', labels: { 'acme.server': server } });
 const connected: StateRecord = { connection: at('https://a'), readiness: 'CONNECTED' };
@@ -105,7 +107,7 @@ describe('a window\'s word of a connection that moved', () => {
     await vi.waitFor(() => {
       expect(verbs.questions.getSnapshot()?.confirmLabel).toBe('Reconnect');
     });
-    expect(verbs.questions.getSnapshot()?.message).toBe(`${SENTENCE} Was https://a, now https://b. Reconnect resets its agent access and data sources. Port forwards on it are stopped.`);
+    expect(verbs.questions.getSnapshot()?.message).toBe(`${NAMED} Was https://a, now https://b. Reconnect resets its agent access and data sources. Port forwards on it are stopped.`);
     expect(h.asked).toEqual([]);
 
     verbs.questions.confirm();
@@ -134,7 +136,20 @@ describe('a window\'s word of a connection that moved', () => {
 
     void verbs.connect('acme', 'north');
 
-    expect(verbs.questions.getSnapshot()?.message).toContain(`${SENTENCE} Its address is still https://a.`);
+    expect(verbs.questions.getSnapshot()?.message).toContain(`${NAMED} Its address is still https://a.`);
+  });
+
+  it('says where the connection points now, and nothing of where it was, in a window that did not know it before', async () => {
+    const h = host(moved);
+    await h.store.refresh();
+    await vi.waitFor(() => {
+      expect(h.north().notice).toBeDefined();
+    });
+    const verbs = createConnectionVerbs({ store: h.store, api: h.api, reach: () => ({ tabs: 0, sessions: 0 }) });
+
+    void verbs.connect('acme', 'north');
+
+    expect(verbs.questions.getSnapshot()?.message).toContain(`${NAMED} Its address is now https://b. Reconnect`);
   });
 });
 
