@@ -25,7 +25,7 @@ const MAX_NOTE_LENGTH = 256;
 // access.Borrowed, as Go encodes it.
 const borrowedFields = ['asks', 'asksID', 'owner', 'ownerID'] as const;
 const evidenceFields = ['label', 'value'] as const;
-const changeFields = ['path', 'op', 'before', 'after'] as const;
+const changeFields = ['path', 'op', 'before', 'after', 'fields'] as const;
 const changeOps = ['add', 'replace', 'remove'] as const;
 // invocation.Target is encoded with these Go field names. The values are strings, not JS numbers.
 const targetFields = ['Provider', 'Connection', 'ResourceType', 'Object', 'Action'] as const;
@@ -76,6 +76,8 @@ export type Change = {
   readonly op: typeof changeOps[number];
   readonly before?: string;
   readonly after?: string;
+  /** The places on the path, from 0, that are fields of the object's type and may be said in words. */
+  readonly fields?: readonly number[];
 };
 
 /** Why a fix or a rollback runs. The text is from the check and the changes are from the host's own preview. */
@@ -273,12 +275,12 @@ function decodeChanges(value: unknown): readonly Change[] | undefined {
       return undefined;
     }
 
-    const { path, op, before, after } = change;
-    if (op !== 'add' && op !== 'replace' && op !== 'remove') {
+    const { path, op, before, after, fields } = change;
+    if ((op !== 'add' && op !== 'replace' && op !== 'remove') || (fields !== undefined && !(Array.isArray(fields) && fields.every(at => Number.isInteger(at) && (at as number) >= 0)))) {
       return undefined;
     }
 
-    changes.push({ path, op, before, after });
+    changes.push({ path, op, before, after, fields: fields as readonly number[] | undefined });
   }
 
   return changes;

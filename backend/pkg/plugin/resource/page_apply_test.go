@@ -30,7 +30,7 @@ func TestAWindowsApplyNamesNoPage(t *testing.T) {
 	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
 	require.NoError(t, err)
 	require.Len(t, f.asked, 1)
-	require.Equal(t, "Apply changes to "+f.asked[0].Subject.Name+"?", f.asked[0].Title)
+	require.Equal(t, "Save changes to "+f.asked[0].Subject.Name+"?", f.asked[0].Title)
 	require.Empty(t, f.asked[0].PageOf)
 	require.Empty(t, f.activity.Snapshot().Records[0].Presentation.Message)
 }
@@ -50,7 +50,7 @@ func TestAPageAppliesToItsOwnRecordAndThePersonIsAsked(t *testing.T) {
 	require.Len(t, f.asked, 1)
 	require.True(t, f.asked[0].Context.Unchecked)
 	// The question says, in the host's words, that a page of the plugin asks, and names the plugin.
-	require.Equal(t, "Apply changes to "+f.asked[0].Subject.Name+"?", f.asked[0].Title, "one form for all: the action and the object first")
+	require.Equal(t, "Save changes to "+f.asked[0].Subject.Name+"?", f.asked[0].Title, "one form for all: the action and the object first")
 	require.Equal(t, "p1", f.asked[0].PageOf)
 	require.Len(t, f.mutations, 1)
 	require.Equal(t, new("r1"), f.mutations[0].ExpectedRevision)

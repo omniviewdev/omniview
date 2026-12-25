@@ -172,7 +172,7 @@ func TestApplyAsksWithTheChangeListAndWritesOnce(t *testing.T) {
 	require.Equal(t, new("r1"), write.ExpectedRevision)
 	require.Equal(t, input.Input.Map["object"], write.Input)
 
-	require.Equal(t, "Apply resource", record.Presentation.Title)
+	require.Equal(t, "Save resource", record.Presentation.Title)
 	records := f.activity.Snapshot().Records
 	require.Len(t, records, 1)
 	require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)

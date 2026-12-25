@@ -90,6 +90,8 @@ type Change struct {
 	Op     string `json:"op"`
 	Before string `json:"before,omitempty"`
 	After  string `json:"after,omitempty"`
+	// Fields are the places on the path, from 0, that are fields of the object's type and may be said in words. Every other segment is said as it is.
+	Fields []int `json:"fields,omitempty"`
 }
 
 // The sources of a Note: the host's own words, which the consent window says as its own, and a check pack's, which it quotes.

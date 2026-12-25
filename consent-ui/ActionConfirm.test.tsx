@@ -2134,6 +2134,12 @@ describe('the next window for an apply', () => {
     expect(within(prompt.getByRole('list', { name: 'As sent' })).getByRole('listitem')).toHaveTextContent('Replace/spec/containers[1]is now[2]');
   });
 
+  it('says a field of the type in words, and an item or a key as it is written', async () => {
+    const changes = [{ path: '/spec/containers/app/env/DB_HOST', op: 'replace', before: 'db', after: 'db2', fields: [0, 1, 3] }];
+    const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, changes } });
+    expect(within(prompt.getByRole('list', { name: 'Changes' })).getByRole('listitem')).toHaveTextContent('ReplaceSpec › Containers › app › Env › DB_HOSTdbis nowdb2');
+  });
+
   it('says when a page of a plugin asked, names the plugin as text, and keeps the window\'s own apply as it was', async () => {
     const { prompt } = await showWire({ ...applyRun, title: 'A page of sample-plugin asks to apply changes', pageOf: 'sample\u202eplugin' });
     expect(prompt.getByRole('heading', { level: 1, name: 'A page of sample-plugin asks to apply changes' })).toBeVisible();

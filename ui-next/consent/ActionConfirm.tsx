@@ -134,31 +134,34 @@ const sentWords = { ...opWord, to: 'is now' } as const;
 const serverWords = { add: 'Also adds', replace: 'Stores instead', remove: 'Would not keep', to: 'would store' } as const;
 const SERVER_CHANGES = 'Server differences';
 
-/** A path as words, one after the other: the list's own words name an item of a list by its name. */
-function Path({ path }: { readonly path: string }) {
+/** A path as words, one after the other: a field of the type in the words of its name, and an item of a list or a key of a value as it is. */
+function Path({ path, fields = [] }: { readonly path: string; readonly fields?: readonly number[] | undefined }) {
   if (path === '') {
     return <span className={styles.words}>Whole object</span>;
   }
 
   return (
     <span className={styles.words}>
-      {path.split('/').slice(1).map((segment, at) => (
-        <Fragment key={at}>
-          {at > 0 && ' \u203a '}
-          <bdi>{visibleText(segment.replaceAll('~1', '/').replaceAll('~0', '~'))}</bdi>
-        </Fragment>
-      ))}
+      {path.split('/').slice(1).map((segment, at) => {
+        const written = segment.replaceAll('~1', '/').replaceAll('~0', '~');
+        return (
+          <Fragment key={at}>
+            {at > 0 && ' \u203a '}
+            <bdi>{fields.includes(at) ? worded(written) : visibleText(written)}</bdi>
+          </Fragment>
+        );
+      })}
     </span>
   );
 }
 
 /** One change. One that is as it is sent says its path as it addresses. */
-function ChangeItem({ change: { path, op, before, after }, words, exact }: { readonly change: Change; readonly words: typeof sentWords | typeof serverWords; readonly exact?: boolean }) {
+function ChangeItem({ change: { path, op, before, after, fields }, words, exact }: { readonly change: Change; readonly words: typeof sentWords | typeof serverWords; readonly exact?: boolean }) {
   return (
     <li className={styles.change}>
       <div className={styles.target}>
         <Text variant="caption" tone="muted">{words[op]}</Text>
-        {exact === true ? <code className={styles.path}><bdi>{visibleText(path)}</bdi></code> : <Path path={path} />}
+        {exact === true ? <code className={styles.path}><bdi>{visibleText(path)}</bdi></code> : <Path path={path} fields={fields} />}
       </div>
       <div className={styles.sides}>
         {op !== 'add' && <Value text={before} />}

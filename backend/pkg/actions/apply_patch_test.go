@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/resourcetest"
@@ -99,4 +100,23 @@ func TestApplyWordsLeaveNothingOut(t *testing.T) {
 	words = applyWrite{sent: resourcev2.MutationRequest{Input: object(after...)}}.words(plan)
 	require.Len(t, words.changes, maxApplyChanges)
 	require.Equal(t, 5, words.unlisted())
+}
+
+// declaring is a type whose schema declares the lists a test names: their names are fields, and every other segment is a value's own.
+type declaring struct{ applyTestScope }
+
+func (s declaring) Member(string) ApplyScope { return s }
+
+func (declaring) Declares(name string) bool { return name == "containers" || name == "env" }
+
+func TestApplyWordsSayWhichSegmentsAreFields(t *testing.T) {
+	containers := func(value string) resourcev2.Value {
+		env := applyTestMap(map[string]resourcev2.Value{"name": applyTestString("env"), "value": applyTestString(value)})
+		app := applyTestMap(map[string]resourcev2.Value{"name": applyTestString("containers"), "env": applyTestList(env)})
+		return applyTestMap(map[string]resourcev2.Value{"containers": applyTestList(app)})
+	}
+	plan := ApplyPlan{Stored: containers("old"), Privacy: declaring{}}
+	words := applyWrite{sent: resourcev2.MutationRequest{Input: containers("new")}}.words(plan)
+	// An item is named as it is, even where its name reads like a field of the type.
+	require.Equal(t, []access.Change{{Path: "/containers/containers/env/env", Op: "replace", Before: "old", After: "new", Fields: []int{0, 2}}}, words.rows())
 }

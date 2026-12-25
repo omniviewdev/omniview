@@ -123,7 +123,7 @@ func TestApplyRunDigestIsTheHashOfTheApplyID(t *testing.T) {
 
 	request.Input = applyTestInput(applyTestMap(map[string]resourcev2.Value{"token": applyTestString("private-value")}), "r1")
 	require.Equal(t, applyRunDigest, descriptorDigest(&request, nil))
-	require.Equal(t, "Apply resource", actionRecordTitle(&request))
+	require.Equal(t, "Save resource", actionRecordTitle(&request))
 }
 
 func TestApplyTakesOnlyAWholeObjectAndItsRevision(t *testing.T) {

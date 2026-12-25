@@ -105,6 +105,7 @@ func (d *applyDiff) place(scope ApplyScope, path resourcev2.FieldPath) (patchPla
 			return at, false
 		}
 		at.path = child
+		d.declare(child, at.scope, segment)
 		at.scope = d.memberScope(at.scope, segment)
 		if at.scope != nil && at.scope.Hidden() {
 			at.hidden, at.beneath = true, i < len(path)-1

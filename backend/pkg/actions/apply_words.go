@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -15,7 +16,8 @@ import (
 
 // words is that list of a write. What it does not list it counts, and the question then carries the change list as well.
 func (w applyWrite) words(plan ApplyPlan) applyDiff {
-	diff := applyDiff{readable: true, sensitive: plan.Sensitive}
+	var diff applyDiff
+	diff.readable, diff.sensitive = true, plan.Sensitive
 	if w.sent.Patch != nil {
 		diff.patch(w.sent.Patch, plan.Privacy)
 	} else {
@@ -26,9 +28,39 @@ func (w applyWrite) words(plan ApplyPlan) applyDiff {
 
 // serverWords is that list of what the server would store instead of what was asked for.
 func (plan ApplyPlan) serverWords(asked, would resourcev2.Value) applyDiff {
-	diff := applyDiff{readable: true, sensitive: plan.Sensitive, server: true}
+	var diff applyDiff
+	diff.readable, diff.sensitive, diff.server = true, plan.Sensitive, true
 	diff.walk("", plan.Privacy, asked, would)
 	return diff
+}
+
+// declare holds the path where its last segment is a field of the type.
+func (d *applyDiff) declare(path string, scope ApplyScope, segment string) {
+	if !d.readable || scope == nil || !scope.Declares(segment) {
+		return
+	}
+	if d.declared == nil {
+		d.declared = map[string]bool{}
+	}
+	d.declared[path] = true
+}
+
+// rows is the list as the question carries it, each row with the places on its path that are fields of the type.
+func (d *applyDiff) rows() []access.Change {
+	rows := applyRows(d.changes)
+	for i := range rows {
+		path := rows[i].Path
+		for at, end := 0, 1; end <= len(path) && path != ""; end++ {
+			if end < len(path) && path[end] != '/' {
+				continue
+			}
+			if d.declared[path[:end]] {
+				rows[i].Fields = append(rows[i].Fields, at)
+			}
+			at++
+		}
+	}
+	return rows
 }
 
 // itemNames are the names of the items of a list, or nothing where an item has none that reads as one, or two have the same.

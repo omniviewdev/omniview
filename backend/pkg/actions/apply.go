@@ -49,8 +49,8 @@ const ApplyWriteOnlyRefusal = "This write would remove, replace or move a value 
 const applyOperation = "resource.Apply"
 
 const (
-	applyLabel         = "Apply"
-	applyResourceTitle = "Apply resource"
+	applyLabel         = "Save"
+	applyResourceTitle = "Save resource"
 	applyWindowOnly    = "Apply requires an admitted window."
 	applyObjectParam   = "object"
 	applyRevisionParam = "expectedRevision"
@@ -102,7 +102,7 @@ func ApplyHubEntry() HubEntry {
 			Required: []string{applyObjectParam, applyRevisionParam}, Description: "", AdditionalProperties: new(false),
 		}.Ptr(),
 		OutputSchema: nil, Hidden: false, Group: "", Order: 0,
-		Confirmation: &sdkaction.Confirmation{Title: "Apply changes?", Message: "The resource will be replaced with the edited copy.", Label: applyLabel},
+		Confirmation: &sdkaction.Confirmation{Title: "Save changes?", Message: "The resource will be replaced with the edited copy.", Label: applyLabel},
 		Availability: nil, Cancellation: "", DeadlineSeconds: 0, ProgressSchema: nil, Idempotent: false, OpenWorld: false, Keybinding: "",
 		Presentation: &sdkaction.Presentation{Primary: false, Palette: nil, Agent: new(false)}, Bulk: false, Preview: sdkaction.PreviewDryRun, Follows: nil,
 		MinIntervalMs: 0, ConnectionOwner: "",
@@ -209,6 +209,8 @@ type applyDiff struct {
 	server bool
 	// readable says that this is the list the question draws (see [applyWrite.words]).
 	readable bool
+	// declared are the paths, of the list the question draws, that end in a member the type's schema declares: a field, and not a key of a value.
+	declared map[string]bool
 	// scopes and encodes count the diff's work: the scopes it asked for and the values it encoded.
 	scopes, encodes int
 }
@@ -464,7 +466,7 @@ func (h *Hub) beginApplyRecording(pending *pendingConsent, plan ApplyPlan, reque
 
 const (
 	// applyTitle is the title of an apply, whoever asks: the action and the object first, and who asks on the line under it (PageOf).
-	applyTitle = "Apply changes to " + namePlaceholder + "?"
+	applyTitle = "Save changes to " + namePlaceholder + "?"
 	// applyPageRecord is what the activity operation of a page's apply says of where it came from.
 	applyPageRecord = "Started by a page of the plugin."
 )
@@ -500,7 +502,7 @@ func (h *Hub) askApply(pending *pendingConsent, recording Recording, place *seat
 	if err != nil {
 		return invalidApply("The apply cannot be confirmed.")
 	}
-	text := sdkaction.Confirmation{Title: "Apply changes", Message: review.message(write), Label: applyLabel}
+	text := sdkaction.Confirmation{Title: "Save changes", Message: review.message(write), Label: applyLabel}
 	confirmation := humanConfirmation(target, plan.Generation, plan.Digest, string(argumentsJSON), plan.Revision, sdkaction.EffectWrite, text, sent.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, plan.DisplayName, 1)
 	SetPlainTitle(&confirmation, applyTitle, text.Title, confirmation.Subject.Name)
@@ -518,8 +520,8 @@ func (h *Hub) askApply(pending *pendingConsent, recording Recording, place *seat
 	}
 	reason := access.RunContext{
 		CheckID: "", CheckTitle: "", Message: "", Evidence: nil, Verification: "",
-		Changes: applyRows(words.changes), OmittedChanges: words.unlisted(), Written: whole, PreviewedAt: new(time.Now().UTC()), Unchecked: !review.checked,
-		ServerChanges: applyRows(server.changes), OmittedServerChanges: server.unlisted(),
+		Changes: words.rows(), OmittedChanges: words.unlisted(), Written: whole, PreviewedAt: new(time.Now().UTC()), Unchecked: !review.checked,
+		ServerChanges: server.rows(), OmittedServerChanges: server.unlisted(),
 	}
 	confirmation.Context = &reason
 	err = h.askSeated(askingAbout(pending.ctx, recording), place, confirmation)
@@ -786,6 +788,7 @@ func (d *applyDiff) walkMap(path string, scope ApplyScope, before, after map[str
 			d.unshown++
 			continue
 		}
+		d.declare(child, scope, key)
 		d.member(child, scope, key, b, a, stored, kept)
 	}
 }
@@ -1091,7 +1094,7 @@ func (d *applyDiff) written(value resourcev2.Value) (string, bool) {
 	var encoded bytes.Buffer
 	encoder := json.NewEncoder(&encoded)
 	encoder.SetEscapeHTML(!d.readable)
-	if err := encoder.Encode(native); err != nil {
+	if err = encoder.Encode(native); err != nil {
 		return "", false
 	}
 	return escapedText(bytes.TrimSuffix(encoded.Bytes(), []byte("\n"))), true
