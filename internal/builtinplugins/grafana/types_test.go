@@ -1,0 +1,377 @@
+package grafana
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
+)
+
+// reply is what a product answers one path with: a status, a body and, for a redirect, where to.
+type reply struct {
+	status int
+	body   string
+}
+
+// product is a metrics server in memory: a Prometheus, or a Grafana in front of one.
+type product struct {
+	mu sync.Mutex
+	// answers says what a path and PromQL query are answered with; nil is down.
+	answers func(path, query string) reply
+	asked   []string
+	sent    []string
+}
+
+func (p *product) RoundTrip(request *http.Request) (*http.Response, error) {
+	var form url.Values
+	if request.Body != nil {
+		data, err := io.ReadAll(request.Body)
+		if err != nil {
+			return nil, err
+		}
+		if form, err = url.ParseQuery(string(data)); err != nil {
+			return nil, err
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.asked = append(p.asked, request.URL.Path)
+	p.sent = append(p.sent, request.Header.Get("Authorization"))
+	if p.answers == nil {
+		return nil, io.ErrUnexpectedEOF
+	}
+	answer := p.answers(request.URL.Path, form.Get("query"))
+	recorder := httptest.NewRecorder()
+	if answer.status == http.StatusFound {
+		recorder.Header().Set("Location", "https://sso.test/login")
+	}
+	recorder.WriteHeader(answer.status)
+	_, _ = io.WriteString(recorder, answer.body)
+	return recorder.Result(), nil
+}
+
+const (
+	scalar = `{"status":"success","data":{"resultType":"scalar","result":[1700000000,"1"]}}`
+	empty  = `{"status":"success","data":{"resultType":"matrix","result":[]}}`
+	login  = `<!doctype html><title>Sign in</title>`
+	listed = `[{"uid":"p1","name":"Prometheus prod","type":"prometheus"},{"uid":"l1","name":"Loki","type":"loki"},{"uid":"p2","name":"Mimir","type":"prometheus"}]`
+	health = `{"database":"ok","version":"11.1.0"}`
+)
+
+func matrix(values ...string) string {
+	points := make([]string, len(values))
+	for i, value := range values {
+		points[i] = "[" + strconv.Itoa(1700000000+60*i) + `,"` + value + `"]`
+	}
+	return `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[` + strings.Join(points, ",") + `]}]}}`
+}
+
+// serving answers as a healthy product of either kind does, with CPU data.
+func serving(path, query string) reply {
+	switch {
+	case path == "/api/health":
+		return reply{http.StatusOK, health}
+	case path == "/api/datasources":
+		return reply{http.StatusOK, listed}
+	case strings.HasSuffix(path, "/query_range"):
+		return reply{http.StatusOK, matrix("3.1", "NaN", "+Inf", "3.42")}
+	}
+	return reply{http.StatusOK, scalar}
+}
+
+func refusingAll(status int, body string) func(string, string) reply {
+	return func(string, string) reply { return reply{status, body} }
+}
+
+// typed is a datasource of a product with a sign-in, as the host sends one to be tried.
+func typed(kind string, more ...string) signals.Datasource {
+	out := signals.Datasource{ID: "a-fresh-id", Name: "main", CredentialSlot: Slot, Type: kind, Values: []signals.SettingValue{
+		{Name: settingURL, Value: "https://metrics.test"},
+	}}
+	switch kind {
+	case "grafana":
+		out.Values = append(out.Values, signals.SettingValue{Name: settingUID, Value: "p1"})
+	case "grafana_cloud":
+		out.Values = append(out.Values, signals.SettingValue{Name: settingUsername, Value: "7"})
+	}
+	for i := 0; i < len(more); i += 2 {
+		out.Values = slices.DeleteFunc(out.Values, func(v signals.SettingValue) bool { return v.Name == more[i] })
+		if more[i+1] != "" {
+			out.Values = append(out.Values, signals.SettingValue{Name: more[i], Value: more[i+1]})
+		}
+	}
+	return out
+}
+
+var products = []string{"prometheus", "grafana", "grafana_cloud"}
+
+// tried tests the datasource through the SDK's server and client, as the host does, against the product.
+func tried(t *testing.T, server *product, datasource signals.Datasource) signals.TestResult {
+	t.Helper()
+	provider := NewProvider(func() (*os.Root, error) { return os.OpenRoot(t.TempDir()) }, &keys{})
+	provider.roundTripper = server
+	served, err := serve(provider)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, served.close()) })
+	request := signals.ConfigureRequest{Connection: ConnectionID, Deadline: 5 * time.Second, Test: &datasource}
+	response, err := served.client.Configure(t.Context(), request)
+	require.NoError(t, err)
+	require.NoError(t, response.Validate(request))
+	assert.NotContains(t, strings.Join(server.asked, " "), secret)
+	return *response.Test
+}
+
+func results(checks []signals.TestCheck) string {
+	out := make([]string, len(checks))
+	for i, check := range checks {
+		out[i] = string(check.Step) + " " + string(check.Result)
+	}
+	return strings.Join(out, ", ")
+}
+
+func TestEachProductHasOnlyItsOwnFields(t *testing.T) {
+	served := form()
+	require.NoError(t, served.Validate())
+	got := map[string][]string{}
+	for _, kind := range served.Types {
+		for _, field := range kind.Fields {
+			got[kind.ID] = append(got[kind.ID], field.Name)
+		}
+		assert.True(t, kind.TriesSignIn, kind.ID)
+		assert.Equal(t, []signals.Kind{signals.KindSeries, signals.KindNumeric}, kind.Kinds, kind.ID)
+		assert.NotEmpty(t, kind.Icon, kind.ID)
+		assert.NotEmpty(t, kind.Description, kind.ID)
+	}
+	assert.Equal(t, map[string][]string{
+		"prometheus":    {settingURL, settingUsername, settingInsecure},
+		"grafana":       {settingURL, settingUID, settingInsecure},
+		"grafana_cloud": {settingURL, settingUsername},
+	}, got)
+	for _, kind := range products {
+		require.NoError(t, served.CheckSave(typed(kind)), kind)
+		require.NoError(t, signalsplugin.CheckPins(served, typed(kind)), kind)
+		require.NoError(t, served.CheckSignInTest(typed(kind)), kind)
+	}
+	unsigned := typed("grafana_cloud")
+	unsigned.CredentialSlot = ""
+	require.Error(t, served.CheckSave(unsigned), "a cloud is nothing without its token")
+}
+
+// A state file of an earlier build says the kind in its settings and no type. It loads as it is: each source is listed as
+// its product with the values of that product, the file is not rewritten, and a rename forgets no token.
+func TestWhatWasSavedBeforeTypesLoadsUnchanged(t *testing.T) {
+	const state = `[{"id":"a","name":"Prod","slot":"token","settings":{"datasource_uid":"left","kind":"prometheus","url":"https://m.test","username":"u"}},` +
+		`{"id":"b","name":"Graf","slot":"token","settings":{"datasource_uid":"p1","kind":"grafana","url":"http://g.test","allow_insecure_http":"true"}},` +
+		`{"id":"c","name":"Cloud","slot":"token","settings":{"allow_insecure_http":"false","kind":"cloud","url":"https://c.test","username":"7"}}]`
+	r := newRig(t)
+	require.NoError(t, os.WriteFile(r.dir+"/"+stateFile, []byte(state), stateMode))
+
+	response, err := r.do(t, signals.ConfigureRequest{List: &signals.ListDatasources{}})
+	require.NoError(t, err)
+
+	list := response.List.Datasources
+	require.Len(t, list, 3)
+	served := form()
+	for i, want := range []string{"prometheus", "grafana", "grafana_cloud"} {
+		assert.Equal(t, want, list[i].Type)
+		require.NoError(t, served.CheckSave(list[i]), "the host holds a saved source to this before it tests it")
+	}
+	require.Equal(t, []signals.SettingValue{{Name: settingURL, Value: "https://m.test"}, {Name: settingUsername, Value: "u"}}, list[0].Values)
+	after, err := os.ReadFile(r.dir + "/" + stateFile)
+	require.NoError(t, err)
+	require.Equal(t, state, string(after))
+
+	for _, saved := range list {
+		saved.Name += " renamed"
+		r.save(t, saved)
+	}
+	assert.Empty(t, r.keys.forgotten)
+	after, err = os.ReadFile(r.dir + "/" + stateFile)
+	require.NoError(t, err)
+	assert.Contains(t, string(after), `"kind":"cloud"`, "an earlier build still reads what is saved")
+}
+
+func TestARefusedSignInFailsTheSecondStepAndSkipsTheThird(t *testing.T) {
+	for _, kind := range products {
+		got := tried(t, &product{answers: refusingAll(http.StatusUnauthorized, `{"message":"invalid API key"}`)}, typed(kind))
+		assert.False(t, got.OK, kind)
+		assert.Equal(t, "answered passed, signedIn failed, hasData skipped", results(got.Checks), kind)
+		assert.Equal(t, []signals.SettingIssue{{Code: signals.IssueUnauthorized}}, got.Issues, kind)
+		assert.Nil(t, got.Sample, kind)
+	}
+}
+
+func TestASignInThatMayNotReadIsAcceptedAndFailsTheThirdStep(t *testing.T) {
+	for _, kind := range products {
+		got := tried(t, &product{answers: refusingAll(http.StatusForbidden, `{"message":"permission denied"}`)}, typed(kind))
+		assert.False(t, got.OK, kind)
+		assert.Equal(t, "answered passed, signedIn passed, hasData failed", results(got.Checks), kind)
+		assert.Equal(t, []signals.SettingIssue{{Code: signals.IssueUnauthorized}}, got.Issues, kind)
+	}
+}
+
+func TestAnAddressThatDoesNotAnswerFailsTheFirstStep(t *testing.T) {
+	for _, kind := range products {
+		got := tried(t, &product{}, typed(kind))
+		assert.False(t, got.OK, kind)
+		assert.Equal(t, "answered failed, signedIn skipped, hasData skipped", results(got.Checks), kind)
+		assert.Equal(t, []signals.SettingIssue{{Code: signals.IssueUnreachable}}, got.Issues, kind)
+	}
+}
+
+// A sign-in page, a redirect to one and a path that is not there are answers, and not those of the product.
+func TestAPageInFrontOfTheServerIsSaidOfTheAddress(t *testing.T) {
+	for name, answers := range map[string]func(string, string) reply{
+		"a login page":  refusingAll(http.StatusOK, login),
+		"a redirect":    refusingAll(http.StatusFound, ""),
+		"a proxy login": refusingAll(http.StatusProxyAuthRequired, login),
+		"no such path":  refusingAll(http.StatusNotFound, login),
+	} {
+		for _, kind := range products {
+			got := tried(t, &product{answers: answers}, typed(kind))
+			assert.False(t, got.OK, "%s %s", name, kind)
+			assert.Equal(t, "answered passed, signedIn skipped, hasData failed", results(got.Checks), "%s %s", name, kind)
+			assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueFailed}}, got.Issues, "%s %s", name, kind)
+		}
+	}
+}
+
+// A Grafana with no way to a data source by its UID says so of the address when it lists that UID, which an old one does, and
+// of the UID when it does not list it.
+func TestAGrafanaThatDoesNotServeTheUIDSaysWhy(t *testing.T) {
+	answers := func(path, query string) reply {
+		if strings.HasPrefix(path, "/api/datasources/proxy/") {
+			return reply{http.StatusNotFound, `{"message":"Not found"}`}
+		}
+		return serving(path, query)
+	}
+	old := tried(t, &product{answers: answers}, typed("grafana"))
+	assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueFailed}}, old.Issues)
+	assert.Equal(t, "answered passed, signedIn passed, hasData failed", results(old.Checks))
+
+	unknown := tried(t, &product{answers: answers}, typed("grafana", settingUID, "nope"))
+	assert.Equal(t, []signals.SettingIssue{{Field: settingUID, Code: signals.IssueFailed}}, unknown.Issues)
+	require.NotNil(t, unknown.Choices, "and offers what it has")
+	assert.Len(t, unknown.Choices.Choices, 2)
+}
+
+func TestAGrafanaOffersItsPrometheusSources(t *testing.T) {
+	want := []signals.TestChoice{{Value: "p1", Name: "Prometheus prod"}, {Value: "p2", Name: "Mimir"}}
+
+	without := tried(t, &product{answers: serving}, typed("grafana", settingUID, ""))
+	assert.False(t, without.OK)
+	assert.Equal(t, []signals.SettingIssue{{Field: settingUID, Code: signals.IssueRequired}}, without.Issues)
+	assert.Equal(t, "answered passed, signedIn passed, hasData skipped", results(without.Checks))
+	require.NotNil(t, without.Choices)
+	assert.Equal(t, settingUID, without.Choices.Field)
+	assert.Equal(t, want, without.Choices.Choices)
+
+	with := tried(t, &product{answers: serving}, typed("grafana"))
+	assert.True(t, with.OK)
+	require.NotNil(t, with.Choices)
+	assert.Equal(t, want, with.Choices.Choices)
+
+	// One that may not list them may still query the one that the person names.
+	denied := tried(t, &product{answers: func(path, query string) reply {
+		if path == "/api/datasources" {
+			return reply{http.StatusForbidden, `{}`}
+		}
+		return serving(path, query)
+	}}, typed("grafana"))
+	assert.True(t, denied.OK)
+	assert.Nil(t, denied.Choices)
+}
+
+func TestATestShowsWhatTheSourceSaysNow(t *testing.T) {
+	for _, kind := range products {
+		got := tried(t, &product{answers: serving}, typed(kind))
+		require.True(t, got.OK, kind)
+		assert.Equal(t, "answered passed, signedIn passed, hasData passed", results(got.Checks), kind)
+		require.NotNil(t, got.Sample, kind)
+		assert.Equal(t, "CPU in use", got.Sample.Name)
+		assert.Equal(t, "cores", got.Sample.Unit)
+		assert.InDelta(t, 3.42, got.Sample.Value, 0)
+		assert.Equal(t, []signals.SamplePoint{
+			{Time: 1_700_000_000_000_000, Value: 3.1}, {Time: 1_700_000_180_000_000, Value: 3.42},
+		}, got.Sample.Points, "a number that is no number is no point")
+	}
+}
+
+func TestWithNoCPUTheSampleIsTheTargetsThatAreUp(t *testing.T) {
+	answering := func(up string) func(string, string) reply {
+		return func(path, query string) reply {
+			if strings.HasSuffix(path, "/query_range") {
+				if query == "sum(up)" {
+					return reply{http.StatusOK, up}
+				}
+				return reply{http.StatusOK, empty}
+			}
+			return serving(path, query)
+		}
+	}
+	got := tried(t, &product{answers: answering(matrix("11", "12"))}, typed("prometheus"))
+	require.True(t, got.OK)
+	require.NotNil(t, got.Sample)
+	assert.Equal(t, "Targets up", got.Sample.Name)
+	assert.Equal(t, "count", got.Sample.Unit)
+	assert.InDelta(t, 12, got.Sample.Value, 0)
+
+	none := tried(t, &product{answers: answering(empty)}, typed("prometheus"))
+	assert.True(t, none.OK, "a server with nothing yet is one that works")
+	assert.Equal(t, "answered passed, signedIn passed, hasData failed", results(none.Checks))
+	assert.Nil(t, none.Sample)
+}
+
+func TestASampleIsAtMostAnHourOfPoints(t *testing.T) {
+	many := make([]string, signals.MaxSamplePoints+5)
+	for i := range many {
+		many[i] = strconv.Itoa(i)
+	}
+	got := tried(t, &product{answers: func(path, query string) reply {
+		if strings.HasSuffix(path, "/query_range") {
+			return reply{http.StatusOK, matrix(many...)}
+		}
+		return serving(path, query)
+	}}, typed("prometheus"))
+	require.NotNil(t, got.Sample)
+	assert.Len(t, got.Sample.Points, signals.MaxSamplePoints)
+	assert.InDelta(t, float64(len(many)-1), got.Sample.Value, 0, "the newest are kept")
+}
+
+// With no sign-in no step says one was accepted or refused, and a server that wants one was reached.
+func TestATestWithNoSignInSendsNoneToAProductOfAnyKind(t *testing.T) {
+	for _, kind := range products {
+		unsigned := typed(kind)
+		unsigned.ID, unsigned.CredentialSlot = "", ""
+		server := &product{answers: refusingAll(http.StatusUnauthorized, `{}`)}
+		got := tried(t, server, unsigned)
+		assert.True(t, got.OK, kind)
+		assert.Equal(t, "answered passed, signedIn skipped, hasData skipped", results(got.Checks), kind)
+		assert.Equal(t, []string{""}, slices.Compact(server.sent), kind)
+	}
+}
+
+// What a server writes back of the token reaches nobody.
+func TestASourceThatEchoesTheTokenOffersAndShowsNothingOfIt(t *testing.T) {
+	got := tried(t, &product{answers: func(path, query string) reply {
+		if path == "/api/datasources" {
+			return reply{http.StatusOK, `[{"uid":"p1","name":"` + secret + `","type":"prometheus"}]`}
+		}
+		return serving(path, query)
+	}}, typed("grafana"))
+	assert.Nil(t, got.Choices)
+	assert.True(t, got.OK)
+}

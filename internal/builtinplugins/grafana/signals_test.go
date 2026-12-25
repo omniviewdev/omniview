@@ -224,13 +224,24 @@ func newRig(t *testing.T) *rig {
 	return r
 }
 
+// product is the name under which datasourceAt takes the product of the datasource, which is no setting.
+const asProduct = "product"
+
 func datasourceAt(id, url string, more ...string) signals.Datasource {
-	out := signals.Datasource{ID: id, Name: "main", CredentialSlot: Slot, Values: []signals.SettingValue{
-		{Name: settingURL, Value: url}, {Name: settingKind, Value: kindPrometheus}, {Name: settingInsecure, Value: "true"},
+	out := signals.Datasource{ID: id, Name: "main", CredentialSlot: Slot, Type: kindPrometheus, Values: []signals.SettingValue{
+		{Name: settingURL, Value: url}, {Name: settingInsecure, Value: "true"},
 	}}
 	for i := 0; i < len(more); i += 2 {
+		if more[i] == asProduct {
+			out.Type = more[i+1]
+			continue
+		}
 		out.Values = slices.DeleteFunc(out.Values, func(v signals.SettingValue) bool { return v.Name == more[i] })
 		out.Values = append(out.Values, signals.SettingValue{Name: more[i], Value: more[i+1]})
+	}
+	// A cloud has no plain HTTP to allow.
+	if out.Type == typeCloud {
+		out.Values = slices.DeleteFunc(out.Values, func(v signals.SettingValue) bool { return v.Name == settingInsecure })
 	}
 	return out
 }
@@ -303,7 +314,7 @@ func TestTheProviderKeepsTheContract(t *testing.T) {
 			}
 		},
 		Configure: &signalstest.Configuration{
-			Datasource:      signals.Datasource{Name: "other", CredentialSlot: Slot, Values: datasourceAt("", fakeURL).Values},
+			Datasource:      signals.Datasource{Name: "other", CredentialSlot: Slot, Type: kindPrometheus, Values: datasourceAt("", fakeURL).Values},
 			CredentialSlots: []string{Slot}, CredentialUses: r.server.used,
 			Discover: &signals.DiscoverRequest{Metric: "up", Label: "job", From: at - step, To: at, Limit: 5},
 			Preview: &signals.PreviewRequest{Recipe: cpu(), Subject: thing("a"),
@@ -365,13 +376,13 @@ func TestPlainHTTPNeedsTheOptIn(t *testing.T) {
 		"plain without the opt-in":         {datasourceAt("ds-1", fakeURL, settingInsecure, "false"), false},
 		"plain with it":                    {datasourceAt("ds-1", fakeURL), true},
 		"upper case is plain too":          {datasourceAt("ds-1", "HTTP://metrics.test", settingInsecure, ""), false},
-		"a cloud over plain HTTP":          {datasourceAt("ds-1", fakeURL, settingKind, kindCloud, settingUsername, "7"), false},
-		"a cloud with no username":         {datasourceAt("ds-1", "https://metrics.test", settingKind, kindCloud), false},
-		"a cloud":                          {datasourceAt("ds-1", "https://metrics.test", settingKind, kindCloud, settingUsername, "7"), true},
-		"a grafana with no uid":            {datasourceAt("ds-1", fakeURL, settingKind, kindGrafana), false},
-		"a grafana with a path as its uid": {datasourceAt("ds-1", fakeURL, settingKind, kindGrafana, settingUID, "a/../b"), false},
-		"a grafana with a username":        {datasourceAt("ds-1", fakeURL, settingKind, kindGrafana, settingUID, "p1", settingUsername, "u"), false},
-		"a grafana":                        {datasourceAt("ds-1", fakeURL, settingKind, kindGrafana, settingUID, "p1"), true},
+		"a cloud over plain HTTP":          {datasourceAt("ds-1", fakeURL, asProduct, typeCloud, settingUsername, "7"), false},
+		"a cloud with no username":         {datasourceAt("ds-1", "https://metrics.test", asProduct, typeCloud), false},
+		"a cloud":                          {datasourceAt("ds-1", "https://metrics.test", asProduct, typeCloud, settingUsername, "7"), true},
+		"a grafana with no uid":            {datasourceAt("ds-1", fakeURL, asProduct, kindGrafana), false},
+		"a grafana with a path as its uid": {datasourceAt("ds-1", fakeURL, asProduct, kindGrafana, settingUID, "a/../b"), false},
+		"a grafana with a username":        {datasourceAt("ds-1", fakeURL, asProduct, kindGrafana, settingUID, "p1", settingUsername, "u"), false},
+		"a grafana":                        {datasourceAt("ds-1", fakeURL, asProduct, kindGrafana, settingUID, "p1"), true},
 		"a URL with a password":            {datasourceAt("ds-1", "https://u:p@metrics.test"), false},
 	} {
 		r := newRig(t)
@@ -712,7 +723,7 @@ func TestASavedDatasourceThatTheRulesRefuseIsNotAsked(t *testing.T) {
 }
 
 func TestATestOfASavedDatasourceSendsItsTokenToAQuery(t *testing.T) {
-	grafana := datasourceAt("ds-1", fakeURL, settingKind, kindGrafana, settingUID, "p1")
+	grafana := datasourceAt("ds-1", fakeURL, asProduct, kindGrafana, settingUID, "p1")
 	for name, c := range map[string]struct {
 		datasource signals.Datasource
 		refuses    func(string, string) int

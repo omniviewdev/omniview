@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -30,6 +31,11 @@ var (
 	errCredential  = errors.New("grafana: the credential of the datasource cannot be read")
 	errStopped     = errors.New("grafana: the datasource was changed or the plugin stopped")
 	errRedirect    = errors.New("grafana: redirects are not followed")
+
+	// What a test tells apart, each of which a read takes for the kind that it wraps.
+	errForbidden = fmt.Errorf("grafana: the metrics server does not allow the read: %w", errDenied)
+	errNotAPI    = fmt.Errorf("grafana: what answered is not the metrics API: %w", errFailed)
+	errNotFound  = fmt.Errorf("grafana: there is nothing at the address: %w", errNotAPI)
 )
 
 // status is what a frame says of a request that failed. A query that the server refused is one that is wrong, and is not
@@ -193,15 +199,23 @@ func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, er
 	case err != nil && c.generation.done():
 		return nil, errStopped
 	// A redirect is an answer of a server that was reached.
-	case err != nil && !errors.Is(err, errRedirect) && caller.Err() == nil:
+	case errors.Is(err, errRedirect):
+		return nil, errNotAPI
+	case err != nil && caller.Err() == nil:
 		return nil, errUnreachable
 	case err != nil:
 		return nil, errFailed
 	}
 	defer response.Body.Close()
 	switch {
-	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
+	case response.StatusCode == http.StatusUnauthorized:
 		return nil, errDenied
+	case response.StatusCode == http.StatusForbidden:
+		return nil, errForbidden
+	case response.StatusCode == http.StatusNotFound:
+		return nil, errNotFound
+	case response.StatusCode == http.StatusProxyAuthRequired:
+		return nil, errNotAPI
 	case response.StatusCode >= http.StatusInternalServerError:
 		return nil, errServer
 	// What the Prometheus API answers a query that is wrong with, in an error of its own: anything else that answers so, as
