@@ -1,10 +1,11 @@
 import type { DataTableLayout } from '@omniviewdev/kit';
 import {
-  CHROME_KEY, detailKey, entryFrom, entryOf, fitsLimit, isScope, layoutOf, listKey, listOf, MAX_COLUMNS, readDocument, sameEntry, sidebarKey, writeDocument,
+  CHROME_KEY, detailKey, entryFrom, entryOf, fitsLimit, isScope, layoutOf, listKey, listOf, MAX_COLUMNS, pageEntry, pageKey, readDocument, sameEntry, sidebarKey, writeDocument,
   type ArrangedItem, type StoredDocument, type StoredEntry, type StoredItem,
 } from './document';
 
 // The window's copy of the person's arrangements (`document.ts`): the column choices of every list, the tab and section choices of every detail page, the trees of every sidebar and the order of the bars' items, ONE document that the host keeps as a settings category.
+// The layout chosen for each page that offers several is in it too.
 // A store in React's sense: framework-free, read through `useSyncExternalStore`, with the host's calls injected (`LayoutBackend`), so every rule below is a test with no host.
 //
 // READ. The window subscribes once, when it starts (`activate`), before any page is drawn, so that a list finds its choices where it first looks (docs/ui-next/optimisations.md T-17: the columns of the first frame are the person's). A list that
@@ -111,6 +112,16 @@ export type SidebarLayoutStore = Reads & {
   readonly write: (trees: readonly ArrangedItem[]) => void;
 };
 
+/** The layout a person chose for a page; `undefined` for none. It is what is stored, which this build may not know. */
+export type PageLayoutSnapshot = { readonly layout: string | undefined; readonly writable: boolean };
+
+/** What the window reads and writes of the layouts chosen for its pages, by the page's name (`<owner>/<page>`). */
+export type PageLayoutStore = Reads & {
+  readonly snapshot: (page: string) => PageLayoutSnapshot;
+  /** Keeps the layout the person chose; `undefined` takes the choice back. It does nothing while the choice is not writable. */
+  readonly write: (page: string, layout: string | undefined) => void;
+};
+
 /** The store of the window's document, by the names an entry is filed under (`<owner>/<scope>`; the bars are one entry). */
 export type LayoutStore = ColumnLayoutStore & {
   readonly detail: (name: string) => DetailLayoutSnapshot;
@@ -119,6 +130,8 @@ export type LayoutStore = ColumnLayoutStore & {
   readonly writeSidebar: (plugin: string, trees: readonly ArrangedItem[]) => void;
   readonly chrome: () => ChromeLayoutSnapshot;
   readonly chromeWriter: () => (next: ChromeArrangement) => void;
+  readonly page: (name: string) => PageLayoutSnapshot;
+  readonly writePage: (name: string, layout: string | undefined) => void;
 };
 
 export type ColumnLayoutStoreOptions = {
@@ -445,6 +458,10 @@ export function createColumnLayoutStore({ backend, lifecycle, report = warn }: C
     writeSidebar: (plugin, trees) => {
       write(sidebarKey(plugin), plugin, entryFrom({ trees }));
     },
+    page: (name) => project(pageKey(name), (entry, writable): PageLayoutSnapshot => ({ layout: entry?.layout?.[0]?.id, writable })),
+    writePage: (name, layout) => {
+      write(pageKey(name), name, pageEntry(layout));
+    },
     chrome: () => project(CHROME_KEY, (entry, writable): ChromeLayoutSnapshot => ({ statusBar: entry?.statusBar ?? NO_ITEMS, topBar: entry?.topBar ?? NO_ITEMS, writable })),
     waiting: () => waits,
     unreadable: () => (loaded ? stored().document.foreign : stored().snapshot.phase === 'error'),
@@ -530,6 +547,8 @@ export type ColumnLayouts = {
   readonly sidebarOf: (plugin: string) => SidebarLayoutStore;
   /** The bars' items. */
   readonly chrome: ChromeLayoutStore;
+  /** The layouts chosen for pages. */
+  readonly pages: PageLayoutStore;
   /** The window starts the store: it reads the document and follows it. Idempotent. */
   readonly activate: () => void;
   /** The window is going: the store writes what it owes and lets go. */
@@ -579,6 +598,7 @@ export function createColumnLayouts(options: ColumnLayoutsOptions): ColumnLayout
       return view;
     },
     chrome: { ...reads, snapshot: store.chrome, writer: store.chromeWriter },
+    pages: { ...reads, snapshot: store.page, write: store.writePage },
     activate: store.activate,
     dispose: store.dispose,
   };

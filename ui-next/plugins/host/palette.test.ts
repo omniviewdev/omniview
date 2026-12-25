@@ -1,3 +1,4 @@
+import type { PageLayoutStore } from '../../page/columnLayout';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { isIconName } from '@omniviewdev/kit';
@@ -189,6 +190,8 @@ type Setup = {
   readonly terminalPanes?: boolean;
   /** Present, the palette offers the command that shows and hides the extension slots. */
   readonly slots?: HostPaletteDeps['slots'];
+  /** Present, the palette offers the layouts of pages. */
+  readonly pageLayouts?: PageLayoutStore;
   readonly filterButton?: HostPaletteDeps['filterButton'];
   readonly actions?: HostPaletteDeps['actions'];
   readonly bindings?: HostPaletteDeps['bindings'];
@@ -237,7 +240,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, updates: setup.updates, openReport: setup.openReport, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, pageLayouts: setup.pageLayouts, openSettings: setup.openSettings, updates: setup.updates, openReport: setup.openReport, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
   return {
     palette,
     store: palette.store,
@@ -3135,5 +3138,33 @@ describe('the update commands', () => {
     await vi.waitFor(() => {
       expect(request).toHaveBeenCalledExactlyOnceWith({ restart: true });
     });
+  });
+});
+
+describe('the layouts of pages', () => {
+  const offered = (w: World) => w.palette.commands().filter(({ id }) => id.startsWith('host.layout.'));
+
+  it('offers one command for each layout that is not on, and choosing it keeps the layout', () => {
+    let stored: string | undefined;
+    const pageLayouts: PageLayoutStore = {
+      subscribe: () => () => undefined,
+      waiting: () => false,
+      unreadable: () => false,
+      snapshot: () => ({ layout: stored, writable: true }),
+      write: (_page, layout) => {
+        stored = layout;
+      },
+    };
+    const w = build({ pageLayouts });
+    expect(offered(w)).toEqual([{ id: 'host.layout.host/relationships.graph', title: 'Relationships: show as Graph' }]);
+    w.palette.run({ id: 'host.layout.host/relationships.graph' });
+    expect(stored).toBe('graph');
+    expect(offered(w)).toEqual([{ id: 'host.layout.host/relationships.list', title: 'Relationships: show as List' }]);
+  });
+
+  it('offers none while the choice cannot be kept, and none in a window with no store', () => {
+    const pageLayouts: PageLayoutStore = { subscribe: () => () => undefined, waiting: () => true, unreadable: () => false, snapshot: () => ({ layout: undefined, writable: false }), write: () => undefined };
+    expect(offered(build({ pageLayouts }))).toEqual([]);
+    expect(offered(build())).toEqual([]);
   });
 });
