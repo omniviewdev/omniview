@@ -1033,13 +1033,13 @@ func (e *Endings) PreparePlugin(ctx context.Context, pluginID, verb, do string) 
 // EndPluginIdle admits no run of a plugin until release, if the end of its process would lose nothing: nothing runs that it would cut off, and
 // no page of it holds unsaved changes. Otherwise release is nil, it says how many operations run and how many tabs hold changes, and the channel
 // closes when that may have changed. It asks nobody.
-func (e *Endings) EndPluginIdle(pluginID string) (release func(), operations, tabs int, changed <-chan struct{}) {
+func (e *Endings) EndPluginIdle(pluginID string) (func(), int, int, <-chan struct{}) {
 	scope := EndScope{PluginID: pluginID, ConnectionID: ""}
 	e.runs.mu.Lock()
 	runs, changed := e.runs.stoppableLocked(scope), e.runs.idle
 	e.runs.mu.Unlock()
 	// Read after the channel was taken: what the windows say from here on closes it.
-	if operations, tabs = len(runs), len(e.drafts(scope)); operations+tabs != 0 {
+	if operations, tabs := len(runs), len(e.drafts(scope)); operations+tabs != 0 {
 		return nil, operations, tabs, changed
 	}
 	if hold := e.runs.holdIdle(scope); hold != nil {

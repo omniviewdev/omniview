@@ -1,6 +1,6 @@
 import type { MenuItem } from '@omniviewdev/kit';
 import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
-import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { preloadDialogPart } from './actions/dialogPart';
 import type { ListPageProps } from '../../page';
 import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -193,8 +193,8 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   const [placed, setPlaced] = useState<RowExtension<TRow>>();
   const hosted = wanted ? placed : undefined;
   // How a row's action is chosen, as the menu last built says, and that builder as it is now: a form that lapsed is opened anew on the row as the list has it then.
-  const chooser = useRef<(id: string, preview: boolean, typed?: Typed) => void>(undefined);
-  const builder = useRef<NonNullable<ListPageProps<TRow>['extendRowMenu']>>(undefined);
+  const [chooser] = useState(createMenuBinding<(id: string, preview: boolean, typed?: Typed) => void>);
+  const [builder] = useState(createMenuBinding<NonNullable<ListPageProps<TRow>['extendRowMenu']>>);
   const appendActions = useCallback<NonNullable<ListPageProps<TRow>['extendRowMenu']>>((row: TRow, own: readonly MenuItem[]) => {
     const menu = owned?.(row, own) ?? own;
     const displayed = committed.read();
@@ -329,12 +329,12 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       ready: () => rowNow(id) !== undefined,
       take: () => {
         const now = rowNow(id);
-        chooser.current = undefined;
+        chooser.publish(undefined);
         if (now !== undefined) {
-          builder.current?.(now, []);
+          builder.read()?.(now, []);
         }
 
-        const again = chooser.current as typeof choose | undefined;
+        const again = chooser.read();
         return again && ((typed) => {
           again(id, preview, typed);
         });
@@ -349,7 +349,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       }
     };
 
-    chooser.current = choose;
+    chooser.publish(choose);
 
     const project = (list: typeof items) => projectRowMenu(list, item => {
       choose(item.descriptor.id, false);
@@ -450,10 +450,10 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         };
       },
     };
-  }, [committed, scope, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer]);
+  }, [committed, chooser, builder, scope, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer]);
   useLayoutEffect(() => {
-    builder.current = appendActions;
-  }, [appendActions]);
+    builder.publish(appendActions);
+  }, [builder, appendActions]);
   // The items of the owner's point stand with the owner's own, then the actions, then the host's points', as in the page's menu.
   const listed = actionScope === undefined ? owned : appendActions;
   const extendRowMenu = useMemo<ListPageProps<TRow>['extendRowMenu']>(

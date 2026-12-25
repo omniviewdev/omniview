@@ -90,7 +90,7 @@ type pluginSyncResults struct {
 	applied map[string]PluginAutoUpdate
 	failed  map[string]PluginUpdateFailure
 	waiting map[string]updateWait // What each waiting update waits for.
-	changed bool           // since the last takeChanged
+	changed bool                  // since the last takeChanged
 }
 
 func (r *pluginSyncResults) recordApplied(update PluginAutoUpdate) {

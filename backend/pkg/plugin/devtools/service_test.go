@@ -543,7 +543,7 @@ func TestAPluginTheManagerLoadsAgainStaysListed(t *testing.T) {
 // Stopping, restarting, rebuilding or reloading a plugin drops its pages, so the person is asked first, as from the Plugins page: a no leaves it as it is.
 func TestNoDevelopmentActionEndsAPluginBeforeThePersonAllowsIt(t *testing.T) {
 	kept := errors.New("kept")
-	for action, verb := range map[Action]string{
+	for action, verb := range map[Action]string{ //nolint:exhaustive // A start ends nothing.
 		ActionStop: "Stop plugin", ActionRestart: "Restart plugin", ActionRebuild: "Rebuild plugin", ActionReload: "Reload plugin",
 	} {
 		host := newFakeHost(devPlugin("p", "Plugin", "ui", "resource"))

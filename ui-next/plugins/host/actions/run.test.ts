@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as HostRuntime from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { ActionSnapshot, DeleteBatchResult } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { filledFrom } from './filled';
-import { createActionRunner, triggerAction, type Followed } from './run';
+import { createActionRunner, triggerAction, type Followed, type Typed } from './run';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_DELETE_ENTRY, type ActionItemV1 } from './types';
 
@@ -1123,7 +1123,7 @@ describe('a form belongs to the object, not to one version of it', () => {
 
     ready = true;
     notify();
-    const typed = { mode: 'kept' } as never;
+    const typed = { mode: 'kept' } as unknown as Typed;
     formOf(runner).again?.(typed);
 
     await expect(run).rejects.toThrow('The action was cancelled.');
