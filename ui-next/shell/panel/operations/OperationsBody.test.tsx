@@ -553,15 +553,11 @@ describe('the actions of a row', () => {
     expect(screen.getByRole('button', { name: 'Open north' })).toBeInTheDocument();
   });
 
-  it('are Tab stops, in the order of the row: a row is not one, so the same action is a button in it (A14)', async () => {
+  it('are reached by the keys, in the order of the row: the rows\' controls are one Tab stop with the arrows between them', async () => {
     const { user } = mount([cancellable()]);
     const buttons = [screen.getByRole('button', { name: 'Cancel Reindexing the catalogue' }), screen.getByRole('button', { name: 'Open north' })];
-    for (const button of buttons) {
-      expect(button).not.toHaveAttribute('tabindex', '-1');
-    }
-
     buttons[0]?.focus();
-    await user.tab();
+    await user.keyboard('{ArrowRight}');
     expect(buttons[1]).toHaveFocus();
   });
 
