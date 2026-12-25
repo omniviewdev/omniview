@@ -766,13 +766,22 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 		return wailsupdater.ErrNotReady
 	}
 	resume := func() {}
-	if s.prepareEnd != nil {
-		// Before the swap helper starts: it waits only so long for this process to end.
-		allowed, endErr := s.prepareEnd(context.Background())
+	// allow has the person asked about what the restart would cut off or lose. Each yes holds until resume.
+	allow := func(ctx context.Context) error {
+		if s.prepareEnd == nil {
+			return nil
+		}
+		allowed, endErr := s.prepareEnd(ctx)
 		if endErr != nil {
 			return apperror.ForResource(endErr, "")
 		}
-		resume = allowed
+		before := resume
+		resume = func() { allowed(); before() }
+		return nil
+	}
+	// Before the unpacking, so that a no costs nothing, and again before the swap helper starts: the windows stay in use in between.
+	if err := allow(context.Background()); err != nil {
+		return err
 	}
 	path := s.cachePath(release)
 	// A channel switch starts another profile, which never reads the restart record.
@@ -787,7 +796,7 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 	ctx, finish := s.beginOperation(context.Background())
 	defer finish()
 	s.setPhase(wailsupdater.StateInstalling)
-	err := s.unpackAndRestart(ctx, release, target)
+	err := s.unpackAndRestart(ctx, release, target, allow)
 	s.mu.Lock()
 	// The window stays in "installing" until this process exits.
 	s.restarting = err == nil

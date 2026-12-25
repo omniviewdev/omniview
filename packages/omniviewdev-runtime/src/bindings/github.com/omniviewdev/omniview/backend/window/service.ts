@@ -203,8 +203,8 @@ export function SetSettingsLocation(target: string, requestID: number): $Cancell
 /**
  * SetUnsaved says which tabs of the named window hold unsaved changes, by their titles. An empty list says that none does.
  */
-export function SetUnsaved(name: string, titles: string[]): $CancellablePromise<void> {
-    return $Call.ByID(1994747509, name, titles);
+export function SetUnsaved(name: string, tabs: $models.UnsavedTab[]): $CancellablePromise<void> {
+    return $Call.ByID(1994747509, name, tabs);
 }
 
 /**

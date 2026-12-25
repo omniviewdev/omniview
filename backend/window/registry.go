@@ -23,9 +23,9 @@ type windowEntry struct {
 	bounds *Bounds
 	// states maps slot -> JSON.
 	states map[string]string
-	// unsaved is the titles of the window's tabs that hold unsaved changes, as its page last said. discard says that the person said yes to losing them.
-	unsaved []string
-	discard bool
+	// unsaved is the window's tabs that hold unsaved changes, as its page last said. discard is those that the person said yes to losing.
+	unsaved []UnsavedTab
+	discard []UnsavedTab
 }
 
 // newWindowEntry builds an entry with no reported viewport; states are

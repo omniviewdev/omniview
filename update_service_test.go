@@ -707,3 +707,27 @@ func TestRestartAsksAboutRunningOperationsBeforeItReplacesAnything(t *testing.T)
 		t.Fatal("a restart that the person took back left the updater busy")
 	}
 }
+
+// The windows stay in use while the update is unpacked: what a yes did not cover is asked about before the app is replaced.
+func TestRestartAsksAgainBeforeTheSwapAndKeepsRunningOnNo(t *testing.T) {
+	asked, resumed := 0, 0
+	s, _, _ := newCachedTestService(t)
+	restarted := false
+	s.restartApp = func(context.Context) error {
+		restarted = true
+		return nil
+	}
+	s.prepareEnd = func(context.Context) (func(), error) {
+		if asked++; asked > 1 {
+			return nil, resourcev2.NewError(apperror.CodeDeclined, "")
+		}
+		return func() { resumed++ }, nil
+	}
+	var problem *apperror.AppError
+	if err := s.Restart(true); !errors.As(err, &problem) || problem.Code != apperror.CodeDeclined {
+		t.Fatalf("a restart taken back after the unpacking: %v", err)
+	}
+	if asked != 2 || restarted || resumed != 1 || s.restarting {
+		t.Fatalf("asked %d times, restarted %v, resumed %d, restarting %v", asked, restarted, resumed, s.restarting)
+	}
+}

@@ -101,11 +101,22 @@ func (s *UpdateService) checkFreeSpace(archive int64) error {
 	return nil
 }
 
+// lastChance is the last moment to take a restart back, for the helper waits only so long for this process to end. Neither the unpacking nor the
+// helper watches the context: a quit or a cancel stops here, and then the person is asked about what the restart would cut off or lose by now.
+func lastChance(ctx context.Context, allow func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return allow(ctx)
+}
+
 // unpackAndRestart has Wails unpack the downloaded file into its folder beside the app and start the swap helper. The
 // folder is hidden and recorded as soon as it exists; a failure deletes it. target is the version to record as the one
 // the restart tries to start, or "" for none; it is written only once a helper is about to run, so that quitting while
 // the file unpacks does not count as a failed start.
-func (s *UpdateService) unpackAndRestart(ctx context.Context, release *wailsupdater.Release, target string) (err error) {
+func (s *UpdateService) unpackAndRestart(
+	ctx context.Context, release *wailsupdater.Release, target string, allow func(context.Context) error,
+) (err error) {
 	if err = s.checkFreeSpace(release.Artifact.Size); err != nil {
 		return err
 	}
@@ -142,8 +153,7 @@ func (s *UpdateService) unpackAndRestart(ctx context.Context, release *wailsupda
 	if dir := filepath.Dir(s.updater.DownloadedPath()); folder == "" && s.ownsStaging(dir) {
 		keep(dir)
 	}
-	// Neither the unpacking nor the helper watches the context: a quit or a cancel stops here.
-	if err = ctx.Err(); err != nil {
+	if err = lastChance(ctx, allow); err != nil {
 		return err
 	}
 	if target != "" {

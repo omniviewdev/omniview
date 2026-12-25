@@ -20,8 +20,8 @@ export type WindowService = {
   readonly place: (name: string, x: number, y: number) => Promise<unknown>;
   /** The size of a window's viewport: by it the service finds a window's content on the screen, to place a window by a point of it. */
   readonly viewport: (name: string, width: number, height: number) => Promise<unknown>;
-  /** Tells the host which tabs of a window hold unsaved changes, by their titles: it asks before it lets them go. */
-  readonly unsaved: (name: string, titles: readonly string[]) => Promise<unknown>;
+  /** Tells the host which tabs of a window hold unsaved changes, each with its title: it asks before it lets them go. */
+  readonly unsaved: (name: string, tabs: ReadonlyArray<{ readonly id: string; readonly title: string }>) => Promise<unknown>;
   /**
    * The service's drag session of a tab dragged out of a strip over the other windows (`backend/window/drag.go`). `beginDrag` starts it with the tab as saved, `moveDrag` follows the pointer in this window's pixels, `endDrag` drops the tab on the window under the
    * pointer and answers whether that window took it and which window was under the pointer (empty when none was), and `cancelDrag` ends it with no drop. The window dropped on answers with `respondDrop`: whether it took the tab, and the id the tab has there.
@@ -84,16 +84,20 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
     }
   };
 
-  // What a page holds goes with its window, so the host is told of it: at the start too, for a page that loaded again holds nothing of the one before it.
+  // What a page holds goes with its window, so the host is told of it: at the start too, for a page that loaded again holds nothing of the one before it. One word is on its way at a time, so that they
+  // arrive in order, each says what there is when it leaves, and what the host did not take is said again at the next change.
   let held: string | undefined;
+  let word = Promise.resolve();
   const reportUnsaved = () => {
-    const { order, tabs: open } = tabs.getSnapshot();
-    const titles = order.flatMap((id) => (open[id]?.flags.unsaved ? [open[id].face.title] : []));
-    const said = JSON.stringify(titles);
-    if (said !== held) {
-      held = said;
-      own().then(async (self) => service.unsaved(self, titles)).catch(warn('the unsaved changes could not be told'));
-    }
+    word = word.then(async () => {
+      const { order, tabs: open } = tabs.getSnapshot();
+      const unsaved = order.flatMap((id) => (open[id]?.flags.unsaved ? [{ id, title: open[id].face.title }] : []));
+      const said = JSON.stringify(unsaved);
+      if (said !== held) {
+        await service.unsaved(await own(), unsaved);
+        held = said;
+      }
+    }).catch(warn('the unsaved changes could not be told'));
   };
 
   tabs.subscribe(reportUnsaved);

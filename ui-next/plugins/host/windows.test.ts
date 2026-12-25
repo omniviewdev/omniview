@@ -194,12 +194,35 @@ describe('how: window in a native window', () => {
 
     h.store.setUnsaved(settings, true);
     await settled();
-    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [h.store.getSnapshot().tabs[settings].face.title]);
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [{ id: settings, title: h.store.getSnapshot().tabs[settings].face.title }]);
     expect(service.unsaved).toHaveBeenCalledTimes(2);
 
     h.store.setUnsaved(settings, false);
     await settled();
     expect(service.unsaved).toHaveBeenLastCalledWith('window-2', []);
+  });
+
+  it('tells the host again what it did not take, one word at a time and in order', async () => {
+    const { h, service } = world('window-2');
+    const settings = h.open(hostPage('settings'), { how: 'new' });
+    await settled();
+    let fail: (error: unknown) => void = () => undefined;
+    service.unsaved.mockImplementationOnce(async () => new Promise((_, reject) => {
+      fail = reject;
+    }));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    h.store.setUnsaved(settings, true);
+    await settled();
+    h.store.setUnsaved(settings, false);
+    await settled();
+    // The second word waits for the first: two on their way could arrive the other way round.
+    expect(service.unsaved).toHaveBeenCalledTimes(2);
+
+    h.store.setUnsaved(settings, true);
+    fail(new Error('no answer'));
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [expect.objectContaining({ id: settings })]);
   });
 
   it('does not open another window for a singleton with an unsaved draft', () => {

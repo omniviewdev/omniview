@@ -43,6 +43,7 @@ func (inertSink) applicationPutAway(bool)              {}
 func (inertSink) windowBoundsChanged(string, Bounds)   {}
 func (inertSink) shutdownStarted() bool                { return false }
 func (inertSink) windowClosed(string)                  {}
+func (inertSink) keeps(string) bool                    { return false }
 func (inertSink) holdClose(string) bool                { return false }
 
 // recordingSink records what the window service would be told: a window that

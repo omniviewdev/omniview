@@ -1886,9 +1886,24 @@ func main() {
 		},
 	})
 	// A window with unsaved changes asks before it closes, and so does the end of the host, in the one question it has.
-	endings.Unsaved = window.GuardUnsaved(windowService, func(name string, unsaved []string) bool {
-		return endings.ConfirmDiscard(app.Context(), name, unsaved)
+	unsaved := window.GuardUnsaved(windowService, func(name string, tabs []window.UnsavedTab) bool {
+		titles := make([]string, len(tabs))
+		for i, tab := range tabs {
+			titles[i] = tab.Title
+		}
+		return endings.ConfirmDiscard(app.Context(), name, titles)
 	})
+	endings.Unsaved = func() []actions.Draft {
+		tabs := unsaved()
+		drafts := make([]actions.Draft, len(tabs))
+		for i, tab := range tabs {
+			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title}
+		}
+		return drafts
+	}
+	endings.Warn = func(message string) {
+		log.Warnw(context.Background(), message)
+	}
 	// A page that loads says nothing of what the one before it showed.
 	window.Observe(windowService, pageView.Changed, pageEvents.PageLoaded)
 	audit.verifyAuditPolicy(windowService)
