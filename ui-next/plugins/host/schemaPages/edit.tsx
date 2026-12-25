@@ -10,7 +10,7 @@ import styles from './edit.module.css';
 import { Review } from './review';
 import { useVouchedSchema } from './schema';
 import { cover, useCovered } from './conceal';
-import { declaresMember, formModelOf, formValueOf, readOnlyChange, type FormModelRead } from './typeSchema';
+import { declaresMember, formModelOf, formValueOf, placeWords, readOnlyChange, type FormModelRead } from './typeSchema';
 import { keepingWithheld, withheldOf, withholdWriteOnly, type Withheld } from './withheld';
 import { clipText } from '../../../page/sectionClip';
 
@@ -158,10 +158,12 @@ type ConflictProps = {
   readonly rewrites: boolean;
   readonly onKeep: (conflict: Conflict) => void;
   readonly onTake: (conflict: Conflict) => void;
+  /** The words of a place's names where the form is read; the YAML text is read by the names themselves. */
+  readonly say: ((names: readonly string[]) => readonly string[]) | undefined;
 };
 
 /** A place that changed underneath, with what the person typed beside what is there now. */
-function Conflicted({ conflict, mine, theirs, waiting, rewrites, onKeep, onTake }: ConflictProps) {
+function Conflicted({ conflict, mine, theirs, waiting, rewrites, onKeep, onTake, say }: ConflictProps) {
   const [open, setOpen] = useState(false);
   const typed = sideOf(mine, conflict.path, conflict.mine);
   const there = sideOf(theirs, conflict.path, conflict.current);
@@ -175,7 +177,7 @@ function Conflicted({ conflict, mine, theirs, waiting, rewrites, onKeep, onTake 
     off = 'The values are still being read.';
   }
 
-  const path = shownPath(conflict.pointer);
+  const path = shownPath(conflict.pointer, say);
   return (
     <div role="group" aria-label={`${path} changed underneath`} data-conflict="">
       <Stack gap={4} align="stretch">
@@ -317,6 +319,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const form = formBase === undefined || typeof captured?.form !== 'object' ? undefined : captured.form;
   // Text is the whole object, so a record that holds a value the page does not show is edited in the form only.
   const mode = mask.held ? 'form' : chosen ?? (captured === undefined || form !== undefined ? 'form' : 'yaml');
+  const say = useMemo(() => (mode === 'form' && form !== undefined ? placeWords(form.fields) : undefined), [mode, form]);
   const formEdited = useMemo(
     () => formBase !== undefined && formDraft !== formBase && editsOf(jsonToValue(formBase), jsonToValue(formDraft)).length > 0,
     [formBase, formDraft],
@@ -355,7 +358,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       return safe;
     }
 
-    const at = shownPath(pointerOf(safe.path));
+    const at = shownPath(pointerOf(safe.path), say);
     return safe.stored === true
       ? `Not sent: ${at} is stored already and is not shown here. Give what you add another name.`
       : `Not sent: this edit would write over ${at}, which holds a write-only value that is not shown here.`;
@@ -375,7 +378,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
 
     const owned = readOnlyChange(exactBody(now.record), document, readOnly, captured?.document);
     if (owned !== undefined) {
-      return { refusal: `Not sent: this edit changes ${shownPath(owned)}, which the server owns. Put it back as it was.` };
+      return { refusal: `Not sent: this edit changes ${shownPath(owned, say)}, which the server owns. Put it back as it was.` };
     }
 
     const revision = now.record.sourceRevision ?? '';
@@ -729,7 +732,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const uri = `file:///omniview-schema-edit/${encodeURIComponent(JSON.stringify([plugin, connection, base.record.reference, base.record.sourceRevision]))}.yaml`;
   const switching = 'Discard your changes to switch.';
   const answer = {
-    mine, theirs, waiting: applying, rewrites: mode === 'yaml', onTake: take,
+    mine, theirs, waiting: applying, rewrites: mode === 'yaml', onTake: take, say,
     onKeep: (conflict: Conflict) => {
       // A review on its way is of the draft before this answer.
       flight.current?.abort();
@@ -790,7 +793,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
             )}
             {already ? <Notice live="status">The object already has your changes. There is nothing to save.</Notice> : null}
             {since === undefined || since.pointers.length === 0 ? null : (
-              <Text as="p" selectable>{`Changed since you read it: ${since.pointers.map(shownPath).join(', ')}${since.more === 0 ? '' : ` and ${String(since.more)} more`}`}</Text>
+              <Text as="p" selectable>{`Changed since you read it: ${since.pointers.map((pointer) => shownPath(pointer, say)).join(', ')}${since.more === 0 ? '' : ` and ${String(since.more)} more`}`}</Text>
             )}
             {conflicts.length === 0 || atFields ? null : <Conflicts conflicts={conflicts} {...answer} />}
             {step.kind === 'review' || step.kind === 'applying' ? <Review preview={step.preview} /> : null}
