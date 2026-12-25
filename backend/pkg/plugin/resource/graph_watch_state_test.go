@@ -219,10 +219,12 @@ func (r *stateRig) interval() {
 	r.pass()
 }
 
-// pass lets an interval pass without waiting for the pump of the feed to hold a timer for it.
+// pass lets an interval pass without waiting for the pump of the feed to hold a timer for it. The test runs in a synctest bubble.
 func (r *stateRig) pass() {
 	r.clock.move(graphquery.WatchInterval)
 	r.clock.fire()
+	// What the feed says now is armed by the registry before its time moves.
+	synctest.Wait()
 	r.registry.advance(graphquery.WatchInterval)
 }
 
