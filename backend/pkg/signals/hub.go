@@ -91,6 +91,9 @@ type Hub struct {
 	// approver asks a person, and configuring is the operation on the settings of each connection that has one running.
 	approver    ConfigApprover
 	configuring map[access.Key]*configOp
+	// signIns lends and binds the sign-ins of datasources, and is set once before any plugin starts. allowed are the yeses to sending a saved one.
+	signIns SignIns
+	allowed map[allowanceKey]allowance
 	// health is what was heard of each source (health.go). healthTold is told of its changes, and healthTimer is armed
 	// while one waits to be told.
 	health      map[SourceID]*sourceRecord
@@ -132,6 +135,7 @@ func New(config Config) (*Hub, error) {
 	h.health = make(map[SourceID]*sourceRecord)
 	h.liveShares = make(map[principalKey]int)
 	h.approver, h.configuring = config.Approver, make(map[access.Key]*configOp)
+	h.allowed = make(map[allowanceKey]allowance)
 	h.shutdown, h.endShutdown = context.WithCancel(context.Background())
 	return h, nil
 }
@@ -219,12 +223,22 @@ func (h *Hub) shut() []*Live {
 // may have changed. A provider ignoring cancellation keeps its slot until it returns.
 // The live sessions that the connection serves or is the origin of end, as reconfigured, or as restarted for
 // an entire plugin, and their sinks are told before Retire returns. It does not wait for their providers.
-func (h *Hub) Retire(plugin, connection string) { h.retireExcept(plugin, connection, nil, "") }
+func (h *Hub) Retire(plugin, connection string) {
+	h.forgetAllowed(plugin, connection)
+	h.retireExcept(plugin, connection, nil, "")
+}
+
+func (h *Hub) forgetAllowed(plugin, connection string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.forgetAllowedLocked(plugin, connection)
+}
 
 // SignInChanged is [Hub.Retire] for a new sign-in: of a connection, or, with no connection, of one datasource of a plugin that reads its sign-ins at each request.
 // Such a plugin is retired whole, and of what was heard of its sources only that datasource's is dropped.
 func (h *Hub) SignInChanged(plugin, connection, datasource string) {
-	h.retireExcept(plugin, connection, nil, datasource)
+	// The bind of a set-up is not an end of the set-up that makes it.
+	h.retireExcept(plugin, connection, h.settingUp(datasource), datasource)
 }
 
 // retiredBy is the cause that the sessions of a retired connection end with, and of a plugin when the connection is empty.

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -46,7 +47,7 @@ type keys struct {
 	held int
 }
 
-func (k *keys) Lease(_ context.Context, datasource, slot string) (credential.Lease, func(), error) {
+func (k *keys) Lease(_ context.Context, datasource, slot string, _ *url.URL) (credential.Lease, func(), error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.leases = append(k.leases, datasource+"/"+slot)
@@ -780,6 +781,6 @@ func TestAnAnswerOfARetiredClientIsNotGiven(t *testing.T) {
 
 type refusing struct{ *keys }
 
-func (refusing) Lease(context.Context, string, string) (credential.Lease, func(), error) {
+func (refusing) Lease(context.Context, string, string, *url.URL) (credential.Lease, func(), error) {
 	return credential.Lease{}, nil, errors.New("not configured")
 }

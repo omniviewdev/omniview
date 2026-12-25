@@ -25,6 +25,7 @@ func (h *Hub) retireUntoldOffLock(plugin, connection string) func(string, string
 	cause := retiredBy(connection)
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.forgetAllowedLocked(plugin, connection)
 	var standing []*Live
 	for l := range h.live {
 		if l.cause == "" && (retires(plugin, connection, l.origin) || retires(plugin, connection, l.source)) {

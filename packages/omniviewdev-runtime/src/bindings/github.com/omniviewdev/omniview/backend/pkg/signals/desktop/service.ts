@@ -194,6 +194,15 @@ export function SetPreference(request: string): $CancellablePromise<void> {
 }
 
 /**
+ * SetUpSource saves a source, binds its sign-in and shares it with connections, all or none, after one question.
+ */
+export function SetUpSource(request: string): $CancellablePromise<$models.SaveAnswer | null> {
+    return $Call.ByID(3425350114, request).then(($result: any) => {
+        return $$createType25($result);
+    });
+}
+
+/**
  * Settings answers the form of a connection's datasources.
  */
 export function Settings(request: string): $CancellablePromise<$models.SettingsAnswer | null> {
@@ -216,6 +225,15 @@ export function SourceHealth(): $CancellablePromise<$models.SourceHealthAnswer |
  */
 export function TestDatasource(request: string): $CancellablePromise<$models.TestAnswer | null> {
     return $Call.ByID(3462341879, request).then(($result: any) => {
+        return $$createType31($result);
+    });
+}
+
+/**
+ * TrySource tests a source that is not saved, with a saved or a typed sign-in or with none, after a person has allowed it.
+ */
+export function TrySource(request: string): $CancellablePromise<$models.TestAnswer | null> {
+    return $Call.ByID(816848022, request).then(($result: any) => {
         return $$createType31($result);
     });
 }
