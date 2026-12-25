@@ -54,6 +54,7 @@ describe('the controls of the rows', () => {
         heard.push(event.key);
       }
     };
+
     document.body.addEventListener('keydown', listen);
     // The key alone, as the table hears it: a browser's own answer to it (a caret, a scroll) is not this test's.
     const press = (role: 'link' | 'button' | 'checkbox', name: string, ...keys: string[]) => {
