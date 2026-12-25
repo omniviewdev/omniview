@@ -7,13 +7,14 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
 	"github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
-	"github.com/stretchr/testify/require"
 )
 
 // checkingAnswer is what the service answers while the checks of a connection have not first answered. The window's tests

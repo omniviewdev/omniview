@@ -4,8 +4,9 @@ import (
 	"testing"
 	"testing/synctest"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func TestTheChecksSayWhetherTheyHaveFirstAnsweredForAConnection(t *testing.T) {
