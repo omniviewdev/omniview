@@ -147,6 +147,14 @@ export class Row {
     "flapping"?: boolean;
     "reason"?: string;
 
+    /**
+     * Members is how many problems a row of a folded search stands for, where that is more than one. Group is what its
+     * members are asked for by, and TypeName what one of them is.
+     */
+    "members"?: number;
+    "group"?: string;
+    "typeName"?: string;
+
     /** Creates a new Row instance. */
     constructor($$source: Partial<Row> = {}) {
         if (!("id" in $$source)) {
