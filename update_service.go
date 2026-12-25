@@ -926,7 +926,7 @@ func removeProfileContents(root *os.Root) error {
 }
 
 // restartGivenUp is what a person is told after a declined restart: the updater starts no second one in this process.
-const restartGivenUp = "Quit and open Omniview to install the update."
+const restartGivenUp = "Quit and open Omniview to install the update"
 
 // abandonRestart gives up a restart whose swap helper is running and whose quit the person declined: the helper waits only so long for this
 // process to end, so the app goes on as before and what the restart held runs again. The update is installed after the app is opened again.
