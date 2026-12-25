@@ -70,7 +70,6 @@ const TAB_COUNTS = reference.tabCounts;
 const NODES_PER_TAB = 12;
 // What the top row reserves (TopRow.module.css, TabStrip.module.css): the scope track and the window actions, and what a tab's width is worked out from.
 const scopeTrack = (width) => Math.min(400, Math.max(240, width * 0.2));
-const ACTIONS = 144;
 const LANE_MIN = 48;
 const NEW_TAB = 4 + 28;
 const TAB_GAP = 4;
@@ -156,7 +155,7 @@ function compareReading(mock, shell, where, { tolerance = 1 } = {}) {
     if (!shell.plusInView || right(shell.plus) > shell.lane[0] + tolerance) problems.push(`plus: ${JSON.stringify(shell.plus)} overlaps the lane ${JSON.stringify(shell.lane)}`);
     // Every tab has the width the rule gives it: an equal share of what the row leaves the strip, 208 px at most and 96 px at least. `mock.strip[0]` is the safe area and Back and Forward, held to the mock above.
     const count = mock.tabs.length;
-    const room = shell.topRow[2] - mock.strip[0] - scopeTrack(shell.topRow[2]) - ACTIONS - LANE_MIN - NEW_TAB - TAB_GAP * (count - 1);
+    const room = shell.topRow[2] - mock.strip[0] - scopeTrack(shell.topRow[2]) - shell.actions[2] - LANE_MIN - NEW_TAB - TAB_GAP * (count - 1);
     const expected = Math.min(208, Math.max(96, room / count));
     if (shell.tabs.length !== count) problems.push(`tabs: mock ${count} shell ${shell.tabs.length}`);
     shell.tabs.forEach((tab, index) => {
@@ -492,12 +491,14 @@ async function drag(browser, engine, viewportName, viewport, origin) {
   let r = await faces();
   const y = r[0].y + r[0].height / 2;
   // Page 5 over the gap on the pinned side of the separator, 1 px from Page 2: the marker is in that gap, the order is still the model's own, and the faces have not moved.
-  let d = await take(4, r[1].right + 1, y);
+  // A whole pixel: the engine gives the pointer's place in whole pixels, and the faces' edges need not be on one.
+  const gap = Math.ceil(r[1].right) + 1;
+  let d = await take(4, gap, y);
   const marker = d.layer?.marker;
   check('a press moved past the threshold is a drag: the window and the face are marked, <html> is not', d.window && !d.root && d.source === 'Page 5', d);
   check('the marker and the ghost are in the top layer, and the order is the model\'s own', d.layer?.open === true && (await order()) === rest, [d.layer?.open, await order()]);
   check('the marker is 2 px wide, as high as a face, 2 px from Page 2 on the strip', marker && Math.abs(marker.width - 2) < 0.1 && Math.abs(marker.height - FACE_HEIGHT) < 0.1 && Math.abs(marker.x - (r[1].right + 1)) < 0.6 && Math.abs(marker.y - r[0].y) < 0.6, { marker, page2: r[1] });
-  check('the ghost is a face wide, 12 px from the pointer', d.layer?.ghost && Math.abs(d.layer.ghost.width - r[4].width) < 0.6 && Math.abs(d.layer.ghost.x - (r[1].right + 1 + 12)) < 0.6 && Math.abs(d.layer.ghost.y - (y + 12)) < 0.6, d.layer?.ghost);
+  check('the ghost is a face wide, 12 px from the pointer', d.layer?.ghost && Math.abs(d.layer.ghost.width - r[4].width) < 0.6 && Math.abs(d.layer.ghost.x - (gap + 12)) < 0.6 && Math.abs(d.layer.ghost.y - (y + 12)) < 0.6, d.layer?.ghost);
   check('the tab is painted as one that is not on screen, and the ghost on the popup\'s plane', d.sourceFill === (await paint('--ov-selection-inactive')) && channels(d.layer?.ghostFill) === channels(await paint('--ov-bg-popup')), [d.sourceFill, d.layer?.ghostFill]);
   check('the faces have not moved', JSON.stringify(await faces()) === JSON.stringify(r), 'moved');
   await page.mouse.up();
