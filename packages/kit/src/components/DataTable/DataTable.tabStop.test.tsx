@@ -1,6 +1,7 @@
 // The controls of a table's rows are one Tab stop: Tab enters them and leaves them.
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost } from '../Menu';
 import { DataTable } from './DataTable';
@@ -41,5 +42,33 @@ describe('the controls of the rows', () => {
     await userEvent.tab({ shift: true });
 
     expect([first, after, focused()]).toEqual(['Select alpha', 'After', 'Select alpha']);
+  });
+
+  it('stay one Tab stop when a cell adds a control after its row has mounted', async () => {
+    let arrive = () => {};
+    function Late() {
+      const [here, setHere] = useState(false);
+      arrive = () => {
+        setHere(true);
+      };
+      return here ? <button type="button">Late</button> : null;
+    }
+
+    render(
+      <>
+        <DataTable label="Items" rows={rows} getRowKey={getRowKey} columns={[...columns, { id: 'late', header: 'Late', fit: 'id', cell: (row) => (row.name === 'beta' ? <Late /> : null), text: () => '' }]} />
+        <button type="button">After</button>
+      </>,
+    );
+    await act(async () => {
+      arrive();
+    });
+    screen.getByRole('region', { name: 'Items' }).focus();
+
+    await userEvent.tab();
+    const first = focused();
+    await userEvent.tab();
+
+    expect([first, focused(), screen.getByRole('button', { name: 'Late' }).tabIndex]).toEqual(['alpha', 'After', -1]);
   });
 });
