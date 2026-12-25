@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -274,6 +275,37 @@ func TestAPluginThatIsOutIsAskedUntilItAnswers(t *testing.T) {
 		time.Sleep(10 * countsRetryMost)
 		require.Equal(t, []string{"Lease unavailable", "Node 60"}, rig.told(t, view))
 		require.Len(t, rig.questions(), 11)
+	})
+}
+
+// An answer that would not fit is no passing fault: the same question gets the same answer, so it is asked once, and again only of another connection.
+func TestAQuestionWhoseAnswerIsOverALimitIsNotRepeated(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCountsRig(t)
+		rig.says["Node"] = exactly(60)
+		for range 3 {
+			rig.fails["Node"] = append(rig.fails["Node"], resourcev2.NewError("RESOURCE_LIMIT", "too large"))
+		}
+		_, ctx := rig.window(t)
+		view := rig.counts(ctx, t, nil, "Node")
+		require.Equal(t, []string{"Node unavailable"}, rig.told(t, view))
+		time.Sleep(10 * countsRetryMost)
+		require.Equal(t, []string{"Node"}, rig.questions())
+		require.Equal(t, []string{"Node unavailable"}, rig.told(t, view))
+	})
+}
+
+// A host that is only busy answers with the same code, and is asked again.
+func TestAQuestionThatFoundTheHostBusyIsAskedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCountsRig(t)
+		rig.says["Node"] = exactly(60)
+		rig.fails["Node"] = []error{apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "saturated"))}
+		_, ctx := rig.window(t)
+		view := rig.counts(ctx, t, nil, "Node")
+		require.Equal(t, []string{"Node unavailable"}, rig.told(t, view))
+		time.Sleep(countsRetry)
+		require.Equal(t, []string{"Node 60"}, rig.told(t, view))
 	})
 }
 
