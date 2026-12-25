@@ -5,13 +5,13 @@ import type { FieldState, FormStore } from '../../core/fields';
 import { Nav } from './Nav';
 import type { PageView } from './Page';
 
-type Spec = { readonly id: string; readonly label: string; readonly keywords?: readonly string[]; readonly modified?: boolean; readonly group?: string; readonly hidden?: boolean };
+type Spec = { readonly id: string; readonly label: string; readonly keywords?: readonly string[]; readonly help?: string; readonly modified?: boolean; readonly group?: string; readonly hidden?: boolean };
 
 const formLike = (parts: Record<string, unknown>) => parts as FormStore;
 
 /** The part of a form the navigation reads: the fields of a page, their sections, and a change signal. */
 function formOf(fields: readonly Spec[]): FormStore {
-  const state = (spec: Spec): Pick<FieldState, 'id' | 'label' | 'visible' | 'modified' | 'dirty'> & { readonly spec: { readonly keywords: readonly string[] | undefined } } => ({ id: spec.id, label: spec.label, visible: spec.hidden !== true, modified: spec.modified === true, dirty: false, spec: { keywords: spec.keywords } });
+  const state = (spec: Spec): Pick<FieldState, 'id' | 'label' | 'visible' | 'modified' | 'dirty'> & { readonly spec: { readonly keywords: readonly string[] | undefined; readonly help: string | undefined } } => ({ id: spec.id, label: spec.label, visible: spec.hidden !== true, modified: spec.modified === true, dirty: false, spec: { keywords: spec.keywords, help: spec.help } });
   const sections = [...new Set(fields.flatMap((spec) => (spec.group === undefined ? [] : [spec.group])))].map((group) => ({ id: `s/${group}`, label: group, fields: fields.filter((spec) => spec.group === group).map((spec) => spec.id) }));
   return formLike({
     field: (id: string) => {
@@ -35,7 +35,7 @@ function page(id: string, title: string, branch: 'core' | 'plugins', extra: Part
 }
 
 const pages: readonly PageView[] = [
-  page('appearance', 'Appearance', 'core', { specs: [{ id: 'a.theme', label: 'Theme', group: 'Colors', keywords: ['dark mode'], modified: true }] }),
+  page('appearance', 'Appearance', 'core', { specs: [{ id: 'a.theme', label: 'Theme', group: 'Colors', keywords: ['dark mode'], help: 'Self-hosted palettes too.', modified: true }] }),
   page('editor', 'Editor', 'core', { keywords: ['code'] }),
   page('editor.minimap', 'Minimap', 'core', { parent: 'editor', specs: [{ id: 'm.scale', label: 'Minimap scale' }] }),
   page('plugin/zeta', 'Zeta', 'plugins'),
@@ -94,6 +94,12 @@ describe('the settings navigation', () => {
     await m.user.type(search, 'scale');
     await m.user.click(screen.getByRole('button', { name: /Minimap scale.*Editor › Minimap/ }));
     expect(m.onResult).toHaveBeenCalledWith('editor.minimap', 'm.scale', expect.anything());
+  });
+
+  it('finds a setting by a word of the description it keeps', async () => {
+    const m = mount();
+    await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'self-hosted');
+    expect(screen.getByRole('button', { name: /Theme.*Appearance/ })).toBeInTheDocument();
   });
 
   it('finds a group by its name only while one of its settings is visible', async () => {

@@ -70,10 +70,11 @@ var General = settings.Category{
 			Description: "",
 		},
 		settingLiveMetrics: {
-			ID:      settingLiveMetrics,
-			Type:    settings.Text,
-			Label:   "Live metrics",
-			Default: LiveMetricsNormal,
+			ID:          settingLiveMetrics,
+			Type:        settings.Text,
+			Label:       "Live metrics",
+			Description: "Slower reads once a minute.",
+			Default:     LiveMetricsNormal,
 			Options: []settings.SettingOption{
 				{Value: LiveMetricsNormal, Label: "Normal", Description: ""},
 				{Value: LiveMetricsSlower, Label: "Slower", Description: ""},

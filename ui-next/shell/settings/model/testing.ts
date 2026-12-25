@@ -84,8 +84,8 @@ export const TERMINAL = category('terminal', 'Terminal', '', 'LuSquareTerminal',
   setting('multiLinePasteWarning', 'text', 'Warn on multi-line paste', 'Ask before pasting text of more than one line. Automatic asks only when the program has not asked for bracketed paste.', 'auto', { options: opts(['auto', 'Automatic'], ['always', 'Always ask'], ['never', 'Never ask']), group: 'behavior', order: 14 }),
   setting('macOptionIsMeta', 'text', 'Use Option as Meta', 'Whether the Option key acts as Meta (Alt+B moves back a word) instead of typing a character. Automatic turns it on for the US and US International layouts.', 'auto', { options: opts(['auto', 'Automatic'], ['on', 'On'], ['off', 'Off']), group: 'behavior', order: 15 }),
   setting('bell', 'text', 'Bell', 'What the terminal does when a program rings the bell. The terminal never makes a sound.', 'visual', { options: opts(['off', 'Off'], ['visual', 'Visual']), group: 'behavior', order: 16 }),
-  setting('confirmOnExit', 'toggle', 'Confirm closing running sessions', '', true, { group: 'behavior', order: 17 }),
-  setting('wordSeparators', 'text', 'Word separators', '', ' ()[]{}\',"`', { group: 'behavior', order: 18, display: 'mono' }),
+  setting('confirmOnExit', 'toggle', 'Confirm closing running sessions', 'When off, closing a terminal ends its program.', true, { group: 'behavior', order: 17 }),
+  setting('wordSeparators', 'text', 'Word separators', 'Double-click selects up to one of these characters.', ' ()[]{}\',"`', { group: 'behavior', order: 18, display: 'mono' }),
   setting('gpuAcceleration', 'text', 'GPU rendering', 'Whether the terminal draws with the GPU. Automatic uses it while the terminal is shown and falls back to the slower renderer if it fails.', 'auto', { options: opts(['auto', 'Automatic'], ['on', 'On'], ['off', 'Off']), group: 'performance', order: 19 }),
 ], { order: 50, groups: [{ id: 'shell', label: 'Shell', order: 1 }, { id: 'appearance', label: 'Appearance', order: 2 }, { id: 'cursor', label: 'Cursor', order: 3 }, { id: 'behavior', label: 'Behavior', order: 4 }, { id: 'performance', label: 'Performance', order: 5 }] });
 

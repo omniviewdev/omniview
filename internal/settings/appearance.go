@@ -65,6 +65,7 @@ var Appearance = settings.Category{
 			Label:       "Motion",
 			Default:     choiceSystem,
 			Description: "",
+			Keywords:    []string{"animation"},
 			Options: []settings.SettingOption{
 				{Value: choiceSystem, Label: "Follow system"},
 				{Value: "normal", Label: "Normal"},

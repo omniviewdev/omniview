@@ -19,7 +19,7 @@ var Developer = settings.Category{
 		"show_feature_channels": {
 			ID:          "show_feature_channels",
 			Label:       "Show feature channels",
-			Description: "",
+			Description: "Offers releases built from feature branches.",
 			Type:        settings.Toggle,
 			Default:     false,
 		},
