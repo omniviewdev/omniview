@@ -1,4 +1,5 @@
 import { facetsOf, nameOf, titleOf } from '../../page';
+import type { IconName } from '@omniviewdev/kit';
 import type { Contributions, Description, Route, RouteInput } from '../../shell';
 import type { TabRoute } from '../../shell/core/tabs';
 import type { ContributionV1, CustomPageV1, DetailPageDefinition, FrameV1, OverviewPageDefinition, PageV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -178,6 +179,9 @@ export type ContributionsDeps = {
    */
   readonly choice?: ((plugin: string) => PluginChoice | undefined) | undefined;
 };
+
+/** The glyph of the sidebar entry that opens a page, for a page the host draws in the place of the plugin's. */
+export const iconOfPage = (contribution: ContributionV1, page: string): IconName => (openerOf(skeletonOf(contribution.sidebar), page)?.icon ?? 'box') as IconName;
 
 /** The sidebar entry that opens a page: its glyph is the page's own before the page's hook has said another, and its visual the page's. */
 function openerOf(nodes: readonly SidebarNodeV1[], page: string): SidebarNodeV1 | undefined {

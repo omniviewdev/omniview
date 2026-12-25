@@ -119,7 +119,7 @@ import { createPageContext, PageContextSourceContext, readInOf, type PageContext
 import { admitPageApply, takenBackSentence, type PageApplyWindow } from './pageApply';
 import { createRowRecords, SelectionCleared, useSelectionClearedAfterCommit, useSelectionPublisher } from './pageSelection';
 import { choiceOfList } from './context/connection';
-import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
+import { askedPage, askedParams, connectionOf, iconOfPage, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
 import { pageTile } from './pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
@@ -2163,6 +2163,21 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   const memory = usePageMemory(tabs, tabId);
   const connectionSettings = useMemo(() => connectionSettingsOf(connectionsHosts), [connectionsHosts]);
   const connectionName = useConnectionName(undefined, names, route.plugin, panelConnection);
+  // Why the page has no connection to be read in, once the window's list says: none of several is chosen, or the one the route names is not listed.
+  const without = useSyncExternalStore(connections?.store.subscribe ?? ABSENT.subscribe, () => {
+    const state = connections?.store.getSnapshot();
+    if (!state?.loaded || state.failed) {
+      return undefined;
+    }
+
+    const mine = state.connections.filter((one) => one.plugin === route.plugin);
+    const named = connectionOf(route);
+    if (named === undefined) {
+      return mine.length > 1 ? 'unchosen' : undefined;
+    }
+
+    return mine.some((one) => one.key === named) ? undefined : 'gone';
+  });
   // A page of the host's own, in a boundary of its own so that a page that throws loses itself and nothing of the window.
   const hosted = hostPageOf(route);
   // A page of the host's own draws at once, unless it says for itself (`settlesItself`: the Graph page, whose body is a chunk that loads). A page of a plugin says for itself when it has drawn (`useReportSettled` in each of them, and `StatePage` for the state a plugin is in).
@@ -2193,7 +2208,12 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
         {/* One page id of the host's serves every type, so its boundary starts again for each. */}
         <PlacementBoundary placement={`${entry.id} page ${page}`} plugin={entry.id} resetKey={isSchemaPage(page) ? `${page}:${textParamsOf(route).type ?? ''}` : page}
           fallback={(retry) => <FailedPluginPage tabs={tabs} tabId={tabId} location={location} title={title} retry={retry} />}>
-          {page === SCHEMA_LIST_PAGE ? (
+          {/* A plugin's page says itself that the connection it names is gone; a schema page is the host's, so the host does. */}
+          {!readsNoConnection(found) && (without === 'unchosen' || (without === 'gone' && isSchemaPage(page))) ? (
+            <Suspense>
+              <NothingChosen frames={frames} route={route} pluginName={contribution.plugin.name} title={isSchemaPage(page) ? (textParamsOf(route).type ?? title) : title} icon={iconOfPage(contribution, page)} gone={without === 'gone'} />
+            </Suspense>
+          ) : page === SCHEMA_LIST_PAGE ? (
             <SchemaList plugin={entry.id} contribution={contribution} type={textParamsOf(route).type ?? ''} connection={panelConnection} connectionName={connectionName}>
               {(list) => (
                 <ListContribution entry={entry} list={list} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
@@ -2324,6 +2344,7 @@ const PageSharing = lazy(async () => import('./context/PageSharing'));
 
 /** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
 const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
+const NothingChosen = lazy(async () => import('./NothingChosen'));
 
 /** The same for the Operations tool. */
 const OperationsTool = lazy(async () => ({ default: (await import('../../shell/panel/operations/OperationsBody')).OperationsBody }));
