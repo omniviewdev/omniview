@@ -179,6 +179,8 @@ export type FieldNode = {
   readonly boolean: boolean;
   /** A text control of several lines. */
   readonly multiline: boolean;
+  /** A secret whose stored value the draft was made without. */
+  readonly withheld?: boolean;
   /** The values a `choice` can take. */
   readonly choices: readonly Choice[] | undefined;
   readonly kind: FieldKind | undefined;
@@ -459,7 +461,7 @@ const SECRET_LIST = 'It is a list of secrets, which the form does not edit.';
  * of the wrong type, a list that is not a list), and reads no member it does not know. The model holds no member of the caller's objects. A read-only field is
  * never drawn, so what it holds is not read. A write-only field, and every field under it, is a secret, and its default is not kept.
  */
-export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_FORM_BUDGETS, additional?: unknown): ModelResult {
+export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_FORM_BUDGETS, additional?: unknown, withheld = false): ModelResult {
   const drafts: Draft[] = [];
   const queue: Queued[] = [];
   let text = 0;
@@ -649,6 +651,7 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
       if (only === 'string' && choices === undefined) {
         draft.control = 'secret';
         draft.kind = 'string';
+        draft.withheld = withheld;
       } else {
         draft.reason = 'It is a secret that is not text.';
       }

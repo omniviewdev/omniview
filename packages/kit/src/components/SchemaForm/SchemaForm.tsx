@@ -95,9 +95,6 @@ const fieldOf = (at: EventTarget | null): string | undefined => (at instanceof E
 
 const Live = createContext<Readonly<Record<string, SchemaFormLive>> | undefined>(undefined);
 
-/** Whether what a secret holds was not given to the form (`secretsWithheld`). */
-const Withheld = createContext(false);
-
 /** What the caller says at fields (`notes`). */
 const Notes = createContext<Readonly<Record<string, ReactNode>> | undefined>(undefined);
 
@@ -406,7 +403,6 @@ type SlotProps = {
 
 /** The field around a control: its label, its description and its lane. */
 function Slot({ node, label, message, secret, status, children }: SlotProps) {
-  const withheld = useContext(Withheld);
   const { help: description, info } = describedBy(node);
   const help = status === undefined || description === undefined ? status ?? description : `${status}. ${description}`;
   return (
@@ -418,7 +414,7 @@ function Slot({ node, label, message, secret, status, children }: SlotProps) {
       info={info}
       message={message}
       lane
-      mark={secret === true ? { icon: 'lock', label: 'Secret', detail: withheld ? 'Its value is never shown. Leave it empty to keep it.' : 'Its value is never shown.' } : undefined}
+      mark={secret === true ? { icon: 'lock', label: 'Secret', detail: `Its value is never shown.${node.withheld ? ' Leave it empty to keep it.' : ''}` } : undefined}
     >
       {children}
     </Field>
@@ -526,7 +522,6 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
 
 function Leaf({ node, label, path, value, original, element, sentence, held, state, actions }: LeafProps) {
   const unsetLabel = useContext(UnsetLabel);
-  const withheld = useContext(Withheld);
   const live = useContext(Live)?.[pointerOf(path)];
   const status = live?.status;
   const message = messageOf(sentence);
@@ -552,14 +547,13 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
     case 'secret': {
       // Its value is given to no part of the document: the input holds only what is typed, and says whether the caller's draft held one.
       const saved = typeof original === 'string';
-      // A null is no value and is given to the form: it alone is known to be empty.
-      const kept = withheld && original !== null;
       return (
         <>
           <Slot node={node} label={label} message={message} status={status} secret>
             <SecretInput
               presence={saved && state !== 'cleared' ? 'set' : 'unset'}
-              unsetLabel={kept ? 'Unchanged' : undefined}
+              // A null is no value and is given to the form: it alone is known to be empty.
+              unsetLabel={node.withheld && original !== null ? 'Unchanged' : undefined}
               changed={state === 'typed'}
               invalid={message !== undefined}
               onValueChange={(text) => {
@@ -1497,7 +1491,7 @@ function withoutKey(held: ReadonlyMap<string, Pending>, key: string): ReadonlyMa
  * @icon list-checks
  */
 export function SchemaForm({ label, fields, additional, value, onValueChange, errors, notes, onSubmit, submit, cancel, unsetLabel, secretsWithheld = false, live, fill, ...rest }: SchemaFormProps) {
-  const model = useMemo(() => admitModel(fields, undefined, additional), [fields, additional]);
+  const model = useMemo(() => admitModel(fields, undefined, additional, secretsWithheld), [fields, additional, secretsWithheld]);
   const draft = useMemo(() => admitDraft(value), [value]);
   const list = useMemo(() => ('refusal' in model ? NO_ERRORS : redactErrors(model.model, admitErrors(errors))), [model, errors]);
   if ('refusal' in model) {
@@ -1520,9 +1514,7 @@ export function SchemaForm({ label, fields, additional, value, onValueChange, er
     <UnsetLabel.Provider value={unsetLabel}>
       <Live.Provider value={live}>
         <Notes.Provider value={notes}>
-          <Withheld.Provider value={secretsWithheld}>
-            <Body {...dataAttributes(rest)} label={label} onValueChange={onValueChange} onSubmit={onSubmit} submit={submit} cancel={cancel} model={model.model} draft={draft.draft} errors={list} fill={fill} />
-          </Withheld.Provider>
+          <Body {...dataAttributes(rest)} label={label} onValueChange={onValueChange} onSubmit={onSubmit} submit={submit} cancel={cancel} model={model.model} draft={draft.draft} errors={list} fill={fill} />
         </Notes.Provider>
       </Live.Provider>
     </UnsetLabel.Provider>
