@@ -1,6 +1,6 @@
 import { Button, Checkbox, Field, KeyValue, Notice, RovingGroup, Stack, Text, TextInput, WizardSteps } from '@omniviewdev/kit';
 import { useEffect, useRef } from 'react';
-import { addressOf, addressProblem, givesOf, hostOf, keyOf, nameOf, productName, shownFields, slotOf, sourceKey, type Product } from '../model';
+import { addressOf, fieldsOf, givesOf, hostOf, keyOf, nameOf, productName, slotOf, sourceKey, type Product } from '../model';
 import type { Page } from '../page';
 import { ChoiceCard } from '../parts/ChoiceCard';
 import { GivesStrip } from '../parts/GivesStrip';
@@ -11,7 +11,7 @@ import { TypeField } from '../parts/TypeFields';
 import { readersOf } from '../parts/UsedBy';
 import { forgetSecrets, NEW_DRAFT, signInOf, type Draft, type Step, type Tried } from '../state';
 import type { Datasource } from '../types';
-import { sentenceOf } from '../words';
+import { refusedFields, sentenceOf } from '../words';
 import styles from './Cards.module.css';
 
 const STEPS: ReadonlyArray<{ readonly id: Step; readonly label: string }> = [
@@ -42,7 +42,7 @@ function datasourceOf(product: Product, draft: Draft): Datasource {
     name: draft.name.trim(),
     type: product.type?.id ?? '',
     credentialSlot: slot,
-    settings: shownFields(product.form, product.type, draft.values).flatMap((field) => {
+    settings: fieldsOf(product.form, product.type).flatMap((field) => {
       const value = draft.values.get(field.name) ?? '';
       return value === '' ? [] : [{ name: field.name, value }];
     }),
@@ -80,18 +80,18 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
     store.set(() => ({ view: { kind: 'overview' }, draft: undefined }));
   };
 
-  const fields = product === undefined ? [] : shownFields(product.form, product.type, draft.values);
+  const fields = product === undefined ? [] : fieldsOf(product.form, product.type);
   const datasource = product === undefined ? undefined : datasourceOf(product, draft);
   const address = product === undefined || datasource === undefined ? '' : addressOf(product.form, datasource);
   const sent = draft.signIn === '' || draft.signIn === 'none' || product?.type?.triesSignIn !== true ? undefined : signInWords(page, product, draft);
   const typed = draft.signIn.startsWith('new:') ? page.credentials.declared(product?.keeper.target.plugin ?? '')?.types.find((each) => each.id === draft.signIn.slice('new:'.length)) : undefined;
   const empty = fields.filter((field) => field.required && field.type !== 'boolean' && (draft.values.get(field.name) ?? '') === '');
-  const unreachable = product === undefined ? undefined : addressProblem(product.form, product.type, draft.values);
+  const refusal = product === undefined ? undefined : refusedFields(product.form, draft.tried?.result);
   const signInNeeded = product?.type?.signInRequired === true && product.type.triesSignIn && (draft.signIn === '' || draft.signIn === 'none')
     ? 'Choose a sign-in.'
     : typed?.fields.some((field) => field.required && (draft.material.get(field.name) ?? '') === '') === true ? 'Fill the sign-in.' : undefined;
   // A test needs the name, the address and the sign-in. Every other required setting may be one that the test offers the values of (the SDK holds a test to the addresses alone); a save needs them all.
-  const untestable = draft.name.trim() === '' || empty.some((field) => field.type === 'url') ? 'Fill the required fields.' : unreachable ?? signInNeeded;
+  const untestable = draft.name.trim() === '' || empty.some((field) => field.type === 'url') ? 'Fill the required fields.' : signInNeeded;
   const later = empty.filter((field) => field.type !== 'url').map((field) => nameOf(field.display)).join(' and ');
   const unsavable = untestable ?? (later === '' ? undefined : `${later} is needed first.`);
 
@@ -214,7 +214,7 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
                   <Stack gap={12}>
                     <Text as="h3" variant="title">Where it is</Text>
                     {fields.filter((field) => field.type === 'url').map((field) => (
-                      <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} error={unreachable} onChange={(value) => {
+                      <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} error={refusal?.get(field.name)} onChange={(value) => {
                         store.write((now) => ({ values: new Map(now.values).set(field.name, value), tried: undefined }));
                       }} />
                     ))}
@@ -224,7 +224,7 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
                       }} />
                     </Field>
                     {fields.filter((field) => field.type !== 'url').map((field) => (
-                      <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} onChange={(value) => {
+                      <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} error={refusal?.get(field.name)} onChange={(value) => {
                         store.write((now) => ({ values: new Map(now.values).set(field.name, value), tried: undefined }));
                       }} />
                     ))}

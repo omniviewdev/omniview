@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/url"
@@ -44,8 +45,11 @@ const (
 
 var (
 	errSettings = errors.New("grafana: the settings of the datasource are not allowed")
-	errUnknown  = errors.New("grafana: there is no datasource of that id")
-	errSplit    = errors.New("grafana: the read does not fit one response")
+	// errAddress is an address that no request is made to, and errPlain one that is plain HTTP without the opt-in.
+	errAddress = fmt.Errorf("%w: the address", errSettings)
+	errPlain   = fmt.Errorf("%w: plain HTTP without the opt-in", errAddress)
+	errUnknown = errors.New("grafana: there is no datasource of that id")
+	errSplit   = errors.New("grafana: the read does not fit one response")
 
 	datasourceUID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 	labelName     = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
@@ -130,10 +134,10 @@ func (d datasource) check() error { return d.checked(false) }
 func (d datasource) checked(unchosen bool) error {
 	u, err := url.Parse(d.value(settingURL))
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return errSettings
+		return errAddress
 	}
 	if u.Scheme == "http" && d.value(settingInsecure) != "true" {
-		return errSettings
+		return errPlain
 	}
 	switch d.kind() {
 	case kindGrafana:
@@ -144,7 +148,10 @@ func (d datasource) checked(unchosen bool) error {
 		}
 	case kindPrometheus:
 	case kindCloud:
-		if u.Scheme != "https" || d.value(settingUsername) == "" {
+		if u.Scheme != "https" {
+			return errAddress
+		}
+		if d.value(settingUsername) == "" {
 			return errSettings
 		}
 	default:
@@ -465,6 +472,20 @@ func (p *Provider) Configure(ctx context.Context, request signals.ConfigureReque
 	return out, nil
 }
 
+// refused is the test of settings that are not allowed, of which nothing is sent. An address is named, and so is the switch that would allow a plain one, where the
+// product has it.
+func refused(kind string, err error) *signals.TestResult {
+	out := newTrial()
+	switch {
+	case errors.Is(err, errPlain) && kind != kindCloud:
+		out.result.Issues = []signals.SettingIssue{{Field: settingURL, Code: signals.IssueInvalid}, {Field: settingInsecure, Code: signals.IssueInvalid}}
+		return &out.result
+	case errors.Is(err, errAddress):
+		return out.fail(settingURL, signals.IssueInvalid)
+	}
+	return out.fail("", signals.IssueInvalid)
+}
+
 // test tries the saved datasource of an id with its credential, and values that are not saved with the sign-in that the host lends them, or none.
 func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.TestResult, error) {
 	var target call
@@ -478,8 +499,8 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 		if unsaved.kind() == kindCloud && unsaved.value(settingUsername) == "" {
 			return newTrial().fail(settingUsername, signals.IssueRequired), nil
 		}
-		if unsaved.checked(true) != nil {
-			return newTrial().fail("", signals.IssueInvalid), nil
+		if err := unsaved.checked(true); err != nil {
+			return refused(unsaved.kind(), err), nil
 		}
 		once := newGeneration(p.lifetime, p.roundTripper)
 		defer once.retire()

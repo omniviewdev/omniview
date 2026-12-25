@@ -1,6 +1,6 @@
 import { brandMarkOfIconName, Button, Checkbox, ConfirmDialog, Field, isIconName, KeyValue, Notice, PageHeader, SectionCard, Stack, Text, TextInput } from '@omniviewdev/kit';
 import { useEffect, useRef, useState } from 'react';
-import { addressOf, addressProblem, givesOf, hostOf, nameOf, problemOf, productName, settingOf, shownFields, slotOf, typeOf, whenOf, type Source } from '../model';
+import { addressOf, fieldsOf, givesOf, hostOf, nameOf, problemOf, productName, settingOf, slotOf, typeOf, whenOf, type Source } from '../model';
 import type { Page } from '../page';
 import { GivesStrip } from '../parts/GivesStrip';
 import { sourceMarkImage } from '../parts/marks';
@@ -10,7 +10,7 @@ import { TypeField } from '../parts/TypeFields';
 import { UsedBy, type UsedByActions } from '../parts/UsedBy';
 import type { Edit, Tried } from '../state';
 import type { Datasource } from '../types';
-import { sentenceOf } from '../words';
+import { refusedFields, sentenceOf } from '../words';
 import styles from './Cards.module.css';
 import { healthOf, stoppedNames } from './Overview';
 
@@ -21,7 +21,7 @@ function changed(source: Source, edit: Edit): Datasource {
     ...source.datasource,
     name: edit.name.trim(),
     credentialSlot: edit.slot,
-    settings: shownFields(source.form, type, edit.values).flatMap((field) => {
+    settings: fieldsOf(source.form, type).flatMap((field) => {
       const value = edit.values.get(field.name) ?? '';
       return value === '' ? [] : [{ name: field.name, value }];
     }),
@@ -74,7 +74,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
   };
 
   const users = page.usersOf(source);
-  const unusable = edit === undefined ? undefined : addressProblem(form, type, edit.values);
+  const refusal = refusedFields(form, edit?.tried?.result);
 
   const test = () => {
     const now = edit === undefined ? datasource : changed(source, edit);
@@ -192,8 +192,8 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
                     store.set(() => ({ edit: { ...edit, name: value, tried: undefined } }));
                   }} />
                 </Field>
-                {shownFields(form, type, edit.values).map((field) => (
-                  <TypeField key={field.name} field={field} value={edit.values.get(field.name) ?? ''} error={field.type === 'url' ? unusable : undefined} onChange={(value) => {
+                {fieldsOf(form, type).map((field) => (
+                  <TypeField key={field.name} field={field} value={edit.values.get(field.name) ?? ''} error={refusal.get(field.name)} onChange={(value) => {
                     store.set(() => ({ edit: { ...edit, values: new Map(edit.values).set(field.name, value), tried: undefined } }));
                   }} />
                 ))}
@@ -207,7 +207,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
                   <Button onClick={() => {
                     store.set(() => ({ edit: undefined }));
                   }}>Cancel</Button>
-                  <Button variant="primary" disabledReason={working ?? (edit.name.trim() === '' ? 'Give it a name.' : unusable)} onClick={save}>Save</Button>
+                  <Button variant="primary" disabledReason={working ?? (edit.name.trim() === '' ? 'Give it a name.' : undefined)} onClick={save}>Save</Button>
                 </div>
               </Stack>
             </SectionCard>

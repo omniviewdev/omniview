@@ -21,6 +21,21 @@ const REASONS = new Map([
   ['limitReached', 'The server says that a limit is reached. Try again later.'],
 ]);
 
+const REFUSED_ADDRESS = 'The plugin does not accept this address.';
+
+/** What is said at each setting that a test's answer names as not accepted, by the setting's name. No plugin sends a sentence: the field of an issue places it. */
+export function refusedFields(form: Form, result: TestResult | undefined): ReadonlyMap<string, string> {
+  const named = (result?.issues ?? []).flatMap((issue) => {
+    const field = issue.code === 'invalid' ? form.fields.find((each) => each.name === issue.field) : undefined;
+    return field === undefined ? [] : [field];
+  });
+  const address = named.some((field) => field.type === 'url');
+  return new Map(named.map((field) => [
+    field.name,
+    field.type === 'url' ? REFUSED_ADDRESS : field.type === 'boolean' && address ? 'Turn this on for this address, or change the address.' : 'The plugin does not accept this value.',
+  ]));
+}
+
 /**
  * What the steps of a test say of it beyond its issue, in the host's words, and `undefined` where they say no more. No plugin sends a sentence: a step's
  * reason, the steps and the field of the issue place the failure.
@@ -52,9 +67,16 @@ export function verdictOf(form: Form, result: TestResult): string | undefined {
 
   const [issue] = result.issues;
   const field = form.fields.find((each) => each.name === issue?.field);
-  // Nothing was tried: the plugin refused the address as it is written.
-  if (state('answered') === 'skipped' && field?.type === 'url' && issue?.code === 'invalid') {
-    return 'The plugin does not accept this address.';
+  // Nothing was tried: the plugin refused a setting as it is written.
+  const refusal = refusedFields(form, result);
+  if (state('answered') !== 'passed' && state('answered') !== 'failed' && refusal.size > 0) {
+    const address = form.fields.find((each) => each.type === 'url' && refusal.has(each.name));
+    const toggle = form.fields.find((each) => each.type === 'boolean' && refusal.has(each.name));
+    if (address === undefined) {
+      return 'The plugin does not accept these settings.';
+    }
+
+    return toggle === undefined ? REFUSED_ADDRESS : `The plugin does not accept this address as it is. Change it, or turn on \u201c${plain(toggle.display, BOUNDS.label)}\u201d.`;
   }
 
   // A value that the server does not have. An address is no such value, and one that is only missing says so at its field.

@@ -47,37 +47,6 @@ export function fieldsOf(form: Form, type: SourceType | undefined): readonly Pro
   });
 }
 
-// The switch by which a plugin lets a person allow plain HTTP: no form says which setting it is, so it is known by its name.
-const PLAIN_HTTP = /(?:insecure|plain).*http/i;
-const plainSwitch = (form: Form): SettingField | undefined => form.fields.find((field) => field.type === 'boolean' && PLAIN_HTTP.test(field.name));
-
-const isPlain = (form: Form, values: ReadonlyMap<string, string>): boolean => {
-  const address = form.fields.find((field) => field.type === 'url');
-  return address !== undefined && /^\s*http:/i.test(values.get(address.name) ?? '');
-};
-
-/** The fields a product shows for what is typed: the switch that allows plain HTTP only for an `http` address, so it is sent for none other. */
-export function shownFields(form: Form, type: SourceType | undefined, values: ReadonlyMap<string, string>): readonly ProductField[] {
-  const plain = plainSwitch(form);
-  const fields = fieldsOf(form, type);
-  return plain === undefined || isPlain(form, values) ? fields : fields.filter((field) => field.name !== plain.name);
-}
-
-/** Why an `http` address cannot be used as it is, to be said at the address; `undefined` for every other. */
-export function addressProblem(form: Form, type: SourceType | undefined, values: ReadonlyMap<string, string>): string | undefined {
-  const plain = plainSwitch(form);
-  if (plain === undefined || !isPlain(form, values)) {
-    return undefined;
-  }
-
-  // A product of a form that has the switch, and that has none of its own, takes https only.
-  if (type !== undefined && !type.fields.some((field) => field.name === plain.name)) {
-    return `${nameOf(type.name)} takes https only. Use an https address.`;
-  }
-
-  return values.get(plain.name) === 'true' ? undefined : 'http sends everything unencrypted. Use https, or allow it below.';
-}
-
 /** The slot a sign-in of a product goes to: empty where it takes none. */
 export const slotOf = (form: Form, type: SourceType | undefined): string => type?.credentialSlots[0] ?? form.credentialSlots[0]?.name ?? '';
 

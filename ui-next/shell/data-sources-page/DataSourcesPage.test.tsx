@@ -352,29 +352,27 @@ describe('the Data sources page', () => {
     expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('says at the address that plain HTTP must be allowed, shows that switch for http alone, and sends it for http alone', async () => {
-    const { client } = world();
+  it.each([
+    ['names the switch too', ['url', 'allow_insecure_http'], 'The plugin does not accept this address as it is. Change it, or turn on “Allow plain HTTP”.'],
+    ['names the address alone', ['url'], 'The plugin does not accept this address.'],
+  ])('shows every field of the product, and says at them what the plugin refused: its answer %s', async (_how, named, verdict) => {
+    const skipped = ['answered', 'signedIn', 'hasData'].map((step) => ({ step, result: 'skipped' }));
+    const { client } = world({ tried: async () => ({ ok: false, issues: named.map((field) => ({ field, code: 'invalid' })), checks: skipped }) });
     await open(client);
-    await addAt('Metrics server', 'https://metrics.example');
-    expect(screen.queryByRole('radiogroup', { name: 'Allow plain HTTP' })).toBeNull();
-    type(/^Address/, 'http://metrics.example');
-    expect(describedBy(screen.getByRole('textbox', { name: /^Address/ })).join(' ')).toContain('http sends everything unencrypted. Use https, or allow it below.');
-    expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Allow plain HTTP' })).getByRole('radio', { name: 'On' }));
-    expect(screen.queryByText(/sends everything unencrypted/)).toBeNull();
+    await addAt('Metrics server', 'http://metrics.example');
+    // Every field the product declares, and nothing is guessed of what one is for.
+    const plain = () => screen.getByRole('radiogroup', { name: 'Allow plain HTTP' });
+    expect(plain()).toBeTruthy();
     await click('Test');
-    expect(client.trySource.mock.calls[0]?.[1].settings).toContainEqual({ name: 'allow_insecure_http', value: 'true' });
-    await click('Back');
-    type(/^Address/, 'https://metrics.example');
+    expect(screen.getByText(verdict)).toBeTruthy();
+    expect(primary()).toEqual(['Add source', 'Change the address']);
+    await click('Change the address');
+    expect(describedBy(screen.getByRole('textbox', { name: /^Address/ })).join(' ')).toContain('The plugin does not accept this address.');
+    expect(screen.queryByText('Turn this on for this address, or change the address.') !== null).toBe(named.length === 2);
+    fireEvent.click(within(plain()).getByRole('radio', { name: 'On' }));
+    expect(screen.queryByText(/does not accept this address|Turn this on/)).toBeNull();
     await click('Test');
-    expect(client.trySource.mock.calls[1]?.[1].settings).toEqual([{ name: 'url', value: 'https://metrics.example' }]);
-  });
-
-  it('says that a product with no such switch takes https only', async () => {
-    const { client } = world();
-    await open(client);
-    await addAt('Metrics cloud', 'http://cloud.example');
-    expect(describedBy(screen.getByRole('textbox', { name: /^Address/ })).join(' ')).toContain('Metrics cloud takes https only. Use an https address.');
+    expect(client.trySource.mock.calls[1]?.[1].settings).toContainEqual({ name: 'allow_insecure_http', value: 'true' });
   });
 
   it.each([

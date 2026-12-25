@@ -781,3 +781,17 @@ func TestWithNoUIDAndNoRightToListNothingIsSaidOfTheData(t *testing.T) {
 	assert.Equal(t, []signals.SettingIssue{{Field: settingUID, Code: signals.IssueRequired}}, got.Issues)
 	assert.Equal(t, "answered passed, signedIn passed, hasData skipped", results(got.Checks))
 }
+
+// Settings that are refused before anything is sent name the address, so that a page can say at its field what is wrong, and plain HTTP without the opt-in names the
+// switch that allows it where the product has one.
+func TestARefusedAddressIsNamed(t *testing.T) {
+	refused := func(kind string, more ...string) []signals.SettingIssue {
+		return triedOver(t, &http.Transport{}, typed(kind, more...)).Issues
+	}
+	address := signals.SettingIssue{Field: settingURL, Code: signals.IssueInvalid}
+	for _, kind := range []string{"prometheus", "grafana"} {
+		assert.Equal(t, []signals.SettingIssue{address, {Field: settingInsecure, Code: signals.IssueInvalid}}, refused(kind, settingURL, "http://metrics.test"), kind)
+	}
+	assert.Equal(t, []signals.SettingIssue{address}, refused("grafana_cloud", settingURL, "http://metrics.test"))
+	assert.Equal(t, []signals.SettingIssue{{Field: "", Code: signals.IssueInvalid}}, refused("grafana", settingUID, "not a uid"), "a refusal of no address names none")
+}
