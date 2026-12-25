@@ -1505,10 +1505,14 @@ describe('what the host asks is asked in the window', () => {
       execute: async ({ approval }) => asked(approval, receipt),
     });
     const dialog = await shown(runner);
+    // The delete's own connection is followed while it is asked.
+    const lost = native.watchHostActionReadiness.mock.lastCall?.[2] as () => void;
+    lost();
+    expect(runner.getSnapshot()).toMatchObject({ blocked: 'The connection changed. Open the action again.' });
     // Every target of the batch is what it is about: its names and its places.
     expect(dialog.about.items.map(({ ref }) => ref.target.reference)).toEqual([reference, other]);
-    dialog.answer(true);
-    await expect(run).resolves.toBe(receipt);
+    open(runner).dismiss();
+    await expect(run).rejects.toThrow('The request was not approved.');
     expect(runner.getSnapshot()).toBeNull();
     runner.dispose();
   });

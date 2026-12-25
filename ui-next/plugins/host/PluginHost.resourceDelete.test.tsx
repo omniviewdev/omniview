@@ -659,7 +659,7 @@ describe('host resource deletion', () => {
     expect(submit).toHaveBeenCalledExactlyOnceWith('acme', {
       route: { connection: 'north' },
       targets: [{ reference: rowTarget(ALPHA.name, ALPHA.incarnation).reference }],
-    }, expect.any(String));
+    }, expect.any(String), expect.anything());
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(selected('beta')).toBeChecked();
     expect(refresh).not.toHaveBeenCalled();
@@ -679,7 +679,7 @@ describe('host resource deletion', () => {
     expect(submit).toHaveBeenCalledExactlyOnceWith('acme', {
       route: { connection: 'north' },
       targets: [{ reference: rowTarget(ALPHA.name, ALPHA.incarnation).reference }],
-    }, expect.any(String));
+    }, expect.any(String), expect.anything());
   });
 
   it('reports partial and unknown outcomes without another prompt or clearing unaccepted rows', async () => {
@@ -696,7 +696,7 @@ describe('host resource deletion', () => {
       targets: [ALPHA, BETA, GAMMA].map(row => ({
         reference: rowTarget(row.name, row.incarnation).reference,
       })),
-    }, expect.any(String));
+    }, expect.any(String), expect.anything());
     expect(selected('alpha')).toBeChecked();
     expect(selected('beta')).toBeChecked();
     expect(selected('gamma')).toBeChecked();
@@ -1093,7 +1093,7 @@ describe('host resource deletion', () => {
     await user.click(main.getByRole('button', { name: 'Delete' }));
     expect(submit).toHaveBeenLastCalledWith('acme', {
       route: { connection: 'north' }, targets: [{ reference: rowTarget('alpha', 'replacement').reference }],
-    }, expect.any(String));
+    }, expect.any(String), expect.anything());
   });
 
   it('receives a committed receipt after the owning tab leaves without redirecting the new page', async () => {

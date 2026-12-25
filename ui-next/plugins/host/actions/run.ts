@@ -687,6 +687,8 @@ type Asked = {
   readonly stands: () => boolean;
   /** Why what it is on can no longer take it. */
   readonly why?: () => string | undefined;
+  /** A connection to follow while the question is open, for a run that has no readiness watch of its own here. */
+  readonly follows?: { readonly pluginID: string; readonly route: AccessRoute };
 };
 
 
@@ -872,13 +874,17 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
       });
     };
 
-    const approval = ({ about: of, reviewed, stands, why }: Asked): Approval => ({
+    const approval = ({ about: of, reviewed, stands, why, follows }: Asked): Approval => ({
       reviewed,
       ask: async question => new Promise<boolean>(resolve => {
         const reason = () => why?.() ?? (ready ? (stands() ? undefined : changedPage) : remade);
         const sentAs = written;
         // Nothing runs while the person is asked.
         written = undefined;
+        const unfollow = follows && watchHostActionReadiness(follows.pluginID, follows.route, () => {
+          ready = false;
+          recheck?.();
+        });
         const answer = (yes: boolean) => {
           if (yes && reason() !== undefined) {
             recheck?.();
@@ -886,6 +892,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
           }
 
           recheck = undefined;
+          unfollow?.();
           signal.removeEventListener('abort', refuse);
           written = yes && sentAs !== undefined ? { asked: false } : undefined;
           show(null);
@@ -1347,7 +1354,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
 
   async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute }: DeleteOptions): Promise<DeleteBatchResult> {
     let delegated = false;
-    return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal, sent, approval }) => {
+    return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal, approval }) => {
       const { action, target: { pluginID, route, reference } } = item.ref;
       if (!isHostActionID(action) || reference === undefined || route.connection !== request.route.connection) {
         throw new RunIssue(stale);
@@ -1361,12 +1368,11 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
 
       show(null);
       delegated = true;
-      sent(pluginID, route);
       // What changes in the object is the host's to judge: the question, and the delete, stand while the page and the connection do.
       const stands = () => !signal.aborted && origin();
       return execute({
         pluginID, route, targets: request.targets, current: () => !signal.aborted && current(),
-        approval: approval({ about: { items: request.targets.map(exact => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference: exact.reference } } })), subject: undefined }, stands }),
+        approval: approval({ about: { items: request.targets.map(exact => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference: exact.reference } } })), subject: undefined }, stands, follows: { pluginID, route } }),
         watch: changed => {
           const both = () => {
             changed();
