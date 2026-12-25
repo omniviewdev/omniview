@@ -281,7 +281,7 @@ function DataSourcesView({ deps, store, connections, plugins, tabs }: { readonly
         utility: { id: 'refresh', label: 'Refresh', onSelect: page.reload },
       }} />
     )}>
-      {body}
+      <Stack pad={12}>{body}</Stack>
       {sheet}
     </ViewFrame>
   );

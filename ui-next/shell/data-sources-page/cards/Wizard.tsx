@@ -177,7 +177,7 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
         <div className={styles.step}>
           <Stack gap={12}>
             <h2 ref={heading} tabIndex={-1} className={styles.heading}>
-              {step === 'type' ? 'What do you want to connect?' : step === 'address' ? `Where is your ${name}?` : step === 'test' ? (draft.tried?.result?.ok === true ? `${name} works` : `Testing ${name}`) : 'Which connections use it?'}
+              {step === 'type' ? 'What do you want to connect?' : step === 'address' ? `Where is your ${name}?` : step === 'test' ? (failed ? `${name} did not pass the test` : draft.tried?.result?.ok === true ? `${name} works` : `Testing ${name}`) : 'Which connections use it?'}
             </h2>
             {step === 'type' ? (
               <RovingGroup label="Type of source" gap={8} wrap align="stretch">
