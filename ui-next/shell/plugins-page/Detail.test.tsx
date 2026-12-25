@@ -122,7 +122,8 @@ describe('each state of a plugin', () => {
 
     expect(slotButtons('slot-primary')).toEqual(['Open']);
     expect(slotButtons('slot-secondary')).toEqual(['Reload']);
-    expect(part('lane')).toHaveTextContent(/^Alpha is running$/);
+    // No box that only says it runs: the chip in the header does.
+    expect(part('lane')).toHaveAttribute('data-pl-silent', 'true');
     fireEvent.click(within(part('slot-primary')!).getByRole('button', { name: 'Open' }));
     expect(pressed).toHaveBeenCalledOnce();
   });

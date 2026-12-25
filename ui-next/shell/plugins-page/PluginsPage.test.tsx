@@ -1648,6 +1648,21 @@ describe('registry', () => {
     expect(within(page).queryByRole('button', { name: /Install|Choose version/ })).toBeNull();
   });
 
+  it('offers no list of versions where every release of the whole history is grey', async () => {
+    const reason = 'Update Omniview to 9.0.0 or newer.';
+    const needs = (version: string) => publishedRelease(version, { compatible: false, compatibility_reason: reason });
+    await mount([], { entries: [], registry: registryFixture({
+      catalog: async () => [catalogEntry('berry')],
+      releases: async () => ({ versions: [needs('2.0.0'), needs('1.0.0')], effectiveChannel: 'stable', more: false }),
+    }) });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('radio', { name: 'Registry 1' }));
+
+    const install = await screen.findByRole('button', { name: 'Install' });
+    expect(install).toHaveAccessibleDescription(reason);
+    expect(screen.queryByRole('button', { name: 'Choose version' })).toBeNull();
+  });
+
   it('offers a late host-channel release on refresh but only follows it after installation is confirmed', async () => {
     const channel = 'feature-onward';
     const next = publishedRelease('2.0.1-feature-onward.4.1', { channel });

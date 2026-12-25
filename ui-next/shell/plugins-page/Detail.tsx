@@ -120,6 +120,8 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
   // Why the newest release cannot be installed here, where no release is offered: which version it needs.
   const blocked = recommended !== undefined || currentRelease === undefined ? undefined : blockedRelease(currentRelease);
   const alternatives = recommendation.data !== undefined && (recommendation.data.more !== false || recommendation.data.versions.length > 1);
+  // A list to choose from is offered where a release on it can be installed, or there are releases still to load.
+  const choosable = recommendation.data !== undefined && (recommendation.data.more === true || recommendation.data.versions.some(availableRelease));
   const actionBlocked = releaseBusy === true ? WAIT : releaseChangeBlocked(row, registrySource);
   const active = health?.state.kind === 'running' || health?.state.kind === 'degraded';
   const open = active ? onOpenPlugin : undefined;
@@ -268,7 +270,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
               : recommended !== undefined ? { label: `Install ${recommended.version}`, reason: actionBlocked, run: () => {
               choose(recommended, true);
             } }
-              : alternatives ? { label: 'Choose version', run: openVersions }
+              : choosable ? { label: 'Choose version', run: openVersions }
                 : { label: 'Install', reason: recommendation.isPending ? 'Checking releases…' : blocked ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : 'No package is published.') }}
         />
       )}
