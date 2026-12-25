@@ -45,12 +45,13 @@ describe('the controls of the rows', () => {
   });
 
   it('stay one Tab stop when a cell adds a control after its row has mounted', async () => {
-    let arrive = () => {};
+    let arrive: () => void = vi.fn();
     function Late() {
       const [here, setHere] = useState(false);
       arrive = () => {
         setHere(true);
       };
+
       return here ? <button type="button">Late</button> : null;
     }
 

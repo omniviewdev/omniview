@@ -64,18 +64,18 @@ export function ColumnChooser({ label, columns, layout, onLayoutChange, availabl
       }
     >
       <div className={below === undefined || below === null ? styles.alone : styles.sections}>
-      <ChooserPanel
-        label={label}
-        columns={columns}
-        layout={layout}
-        onLayoutChange={onLayoutChange}
-        available={available}
-        disabledReason={disabledReason}
-        noun="columns"
-        hint="Drag a column, or press Alt with Up or Down, to move it."
-        reset={{ label: 'Reset columns', unchanged: 'The columns are as they are declared.' }}
-        widthReset={{ label: 'Reset column widths', unchanged: 'No column width is set.' }}
-      />
+        <ChooserPanel
+          label={label}
+          columns={columns}
+          layout={layout}
+          onLayoutChange={onLayoutChange}
+          available={available}
+          disabledReason={disabledReason}
+          noun="columns"
+          hint="Drag a column, or press Alt with Up or Down, to move it."
+          reset={{ label: 'Reset columns', unchanged: 'The columns are as they are declared.' }}
+          widthReset={{ label: 'Reset column widths', unchanged: 'No column width is set.' }}
+        />
         {below}
       </div>
     </Popover>

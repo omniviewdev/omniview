@@ -127,13 +127,15 @@ describe('ListPage: the row actions a page declares', () => {
 describe('ListPage: the Columns command adds and removes row buttons', () => {
   function drawStored() {
     const listeners = new Set<() => void>();
-    let state = { layout: {} as { readonly rowButtons?: readonly string[] }, writable: true };
-    const write = (layout: typeof state.layout) => {
+    type Stored = { readonly rowButtons?: readonly string[] };
+    let state: { readonly layout: Stored; readonly writable: true } = { layout: {}, writable: true };
+    const write = (layout: Stored) => {
       state = { layout, writable: true };
       listeners.forEach((notify) => {
         notify();
       });
     };
+
     const store = { subscribe: (notify: () => void) => {
       listeners.add(notify);
       return () => listeners.delete(notify);
