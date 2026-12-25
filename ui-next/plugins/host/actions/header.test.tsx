@@ -20,6 +20,10 @@ const native = vi.hoisted(() => ({
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
 
 const popoverRule = document.createElement('style');
+// The part that draws a dialog is loaded before the tests: what they time is the dialog, not the loading of the part.
+beforeAll(async () => {
+  await import('./ActionDialog');
+});
 beforeAll(() => {
   installDialog();
   // jsdom does not apply the browser's :popover-open display rule.

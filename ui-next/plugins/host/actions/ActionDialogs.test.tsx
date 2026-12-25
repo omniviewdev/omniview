@@ -12,6 +12,10 @@ import type { ActionItemV1 } from './types';
 const native = vi.hoisted(() => ({ callHostAction: vi.fn(), startResourceAction: vi.fn() }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
 
+// The part that draws a dialog is loaded before the tests: what they time is the dialog, not the loading of the part.
+beforeAll(async () => {
+  await import('./ActionDialog');
+});
 beforeAll(installDialog);
 beforeEach(() => vi.resetAllMocks());
 afterEach(cleanup);
