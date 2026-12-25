@@ -3156,10 +3156,12 @@ describe('the layouts of pages', () => {
       },
     };
     const w = build({ pageLayouts });
-    expect(offered(w)).toEqual([{ id: 'host.layout.host/relationships.graph', title: 'Relationships: show as Graph' }]);
+    // Data sources has its own: the stored word is none of its layouts, so it stays on its default.
+    const sources = { id: 'host.layout.host/data-sources.workbench', title: 'Data sources: show as Workbench' };
+    expect(offered(w)).toEqual([{ id: 'host.layout.host/relationships.graph', title: 'Relationships: show as Graph' }, sources]);
     void w.palette.run({ id: 'host.layout.host/relationships.graph' });
     expect(stored).toBe('graph');
-    expect(offered(w)).toEqual([{ id: 'host.layout.host/relationships.list', title: 'Relationships: show as List' }]);
+    expect(offered(w)).toEqual([{ id: 'host.layout.host/relationships.list', title: 'Relationships: show as List' }, sources]);
   });
 
   it('offers none while the choice cannot be kept, and none in a window with no store', () => {
