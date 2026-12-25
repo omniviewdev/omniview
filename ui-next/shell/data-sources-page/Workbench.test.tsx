@@ -254,8 +254,11 @@ describe('the Workbench', () => {
     await act(async () => {
       asks(true);
     });
+    const read = vi.spyOn(client, 'list');
     await click('Cancel');
     await flush();
+    // A yes may have been given as Cancel was pressed: what was saved is read, not supposed.
+    expect(read).toHaveBeenCalled();
     expect(given?.aborted).toBe(true);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(client.setUp).toHaveBeenCalledTimes(1);
