@@ -41,5 +41,5 @@ async function fromHere(address: string): Promise<unknown> {
  */
 function addressIn(loader: string): { readonly address: string; readonly member: string | undefined } | undefined {
   const found = /import\(\s*["'`]([^"'`?]+\.js)["'`]\s*\)(?:\s*\.then\(\s*\(?([\w$]+)\)?\s*=>\s*\2\.([\w$]+)\s*\))?/.exec(loader);
-  return found === null ? undefined : { address: found[1]!, member: found[3] };
+  return found === null ? undefined : { address: found[1], member: found[3] };
 }
