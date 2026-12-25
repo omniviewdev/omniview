@@ -343,7 +343,10 @@ describe('window action runner', () => {
       const run = runner.runAction(change);
       const dialog = runner.getSnapshot();
       expect(dialog?.kind).toBe('parameters');
-      if (dialog?.kind !== 'parameters') continue;
+      if (dialog?.kind !== 'parameters') {
+        continue;
+      }
+
       expect(dialog.state !== undefined).toBe(read);
       await dialog.state?.read(new AbortController().signal);
       if (read) {
@@ -351,6 +354,7 @@ describe('window action runner', () => {
           pluginID: 'fixture', request: expect.objectContaining({ action: 'peek', input: { kind: 'null' }, reference }),
         }));
       }
+
       dialog.dismiss();
       await expect(run).rejects.toThrow();
       runner.dispose();

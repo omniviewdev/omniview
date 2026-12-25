@@ -115,10 +115,10 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
     /** The object the host filled parameters from, as it holds it on the lent connection. */
     readonly object?: { readonly kind: string; readonly id: string; readonly scope?: readonly string[] };
     /** Everything the action was given, one entry for each parameter. `filled` marks one the host took from `object`. */
-    readonly given?: ReadonlyArray<Given>;
+    readonly given?: readonly Given[];
   };
   /** Everything an action uses where its schema fills in some of what was not sent: access.Confirmation.Parameters. */
-  readonly parameters?: ReadonlyArray<Given>;
+  readonly parameters?: readonly Given[];
   readonly context?: RunContext;
   /** What the graph counted of what depends on the one target of a destructive action that a window started. Only that question has it; a batch carries its counts with each target. */
   readonly dependentCounts?: DependentCounts;

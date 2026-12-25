@@ -100,7 +100,7 @@ export function parseFormState(result: Value, schema: Schema): FormState | undef
   }
 
   const properties = schema.properties ?? {};
-  const state: [string, FieldState][] = [];
+  const state: Array<[string, FieldState]> = [];
   for (const [name, entry] of Object.entries(fields)) {
     const property = Object.hasOwn(properties, name) ? properties[name] : undefined;
     if (property === undefined) {
@@ -159,7 +159,7 @@ export function liveOf(state: FormState): Readonly<Record<string, SchemaFormLive
  * nobody chose. A choice that the value is not one of is not taken.
  */
 export function fillOf(state: FormState, schema: Schema): Readonly<Record<string, string | boolean>> {
-  const fill: [string, string | boolean][] = [];
+  const fill: Array<[string, string | boolean]> = [];
   for (const name of schema.required ?? []) {
     const current = Object.hasOwn(state, name) ? state[name]?.current : undefined;
     const property = schema.properties?.[name];

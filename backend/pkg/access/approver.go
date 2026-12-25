@@ -290,11 +290,11 @@ type Confirmation struct {
 	PageOf string `json:"pageOf,omitempty"`
 	// Borrowed is set on a question about an action that runs on a connection of another plugin than the one whose action it is.
 	// The host sets it from the manifests, never from the request.
-	Borrowed *Borrowed   `json:"borrowed,omitempty"`
+	Borrowed *Borrowed `json:"borrowed,omitempty"`
 	// Parameters is set on a question about an action whose schema fills in some of what was not sent: everything the action uses, one entry for each
 	// parameter sent and each default, by its path. ArgumentsJSON stays what runs. A borrowed question has them in [Borrowed.Given].
-	Parameters []Given `json:"parameters,omitempty"`
-	Context  *RunContext `json:"context,omitempty"`
+	Parameters []Given     `json:"parameters,omitempty"`
+	Context    *RunContext `json:"context,omitempty"`
 	// DependentCounts is what the graph counted of what depends on the one target of a destructive action that a window started. The host sets it and no other caller does: a question of an agent, an automation
 	// or a write has none, so that the JSON of those is what it always was. A batch carries its counts for each target with the target, and not here.
 	DependentCounts *DependentCounts `json:"dependentCounts,omitempty"`
