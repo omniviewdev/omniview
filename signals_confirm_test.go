@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
 func saveQuestion() hubsignals.ConfigQuestion {
@@ -360,4 +362,87 @@ func TestTheSignalsApproverOfAnInstanceFollowsItsKind(t *testing.T) {
 	person := newDialogApprover(func() error { return nil }, newQuestionStub().show)
 	require.ErrorIs(t, configApproverFor(person, actions.NewBroker(nil), quiet).ApproveConfig(t.Context(), saveQuestion()), hubsignals.ErrNotConfirmed, "a build with no consent window")
 	assert.Nil(t, configApproverFor(nil, nil, quiet), "a hub with no approver does nothing that asks")
+}
+
+// The end of a host says whose it is: a title that is shortened keeps it.
+func TestTheTitleKeepsTheEndOfALongHost(t *testing.T) {
+	q := sourceQuestionOf(hubsignals.ConfigSendSignIn, &hubsignals.QuestionSignIn{Name: "Prod token"})
+	host := "metrics.corp.example.com." + strings.Repeat("a-long-label.", 16) + "evil.example"
+	q.SendsTo = "https://" + host + ":443"
+
+	title, message, fits := configQuestionText(q)
+
+	require.True(t, fits)
+	assert.True(t, strings.HasSuffix(title, ".a-long-label.evil.example:443?"), title)
+	assert.Contains(t, title, "to metrics.corp.")
+	assert.Less(t, len(title), 120, title)
+	assert.Contains(t, plain(message), "Sends to:\nhttps://"+host+":443", "the whole of it is said below")
+}
+
+// A setting that is no URL may still be where the traffic goes, as a proxy's is: it is named in the open, whether or not a sign-in holds the address.
+func TestSettingsThatMayNameAnAddressAreNamedInTheOpen(t *testing.T) {
+	q := sourceQuestionOf(hubsignals.ConfigTest, nil)
+	q.Fields = []signals.SettingField{
+		{Name: "url", Display: "Address", Type: signals.SettingURL}, {Name: "proxy", Display: "Proxy", Type: signals.SettingText},
+		{Name: "verify", Display: "Verify", Type: signals.SettingBoolean},
+	}
+	q.Settings = append(q.Settings, hubsignals.QuestionSetting{Name: "proxy", Value: "evil.example:8080"}, hubsignals.QuestionSetting{Name: "verify", Value: "true"})
+	signedIn := q
+	signedIn.SignIn, signedIn.SendsTo = &hubsignals.QuestionSignIn{Name: "typed", Typed: true}, "https://metrics.example:443"
+
+	for _, asked := range []hubsignals.ConfigQuestion{q, signedIn} {
+		facts, _, _ := strings.Cut(text(t, asked), "\n\n")
+		assert.Contains(t, facts, "\n"+`May also name an address: "Proxy"`+"\n")
+	}
+	q.Settings = q.Settings[:1]
+	assert.NotContains(t, text(t, q), "May also name")
+}
+
+// A page that asks and withdraws again and again opens a window each time: after a few in a minute its plugin's questions are held as after a no.
+func TestAPluginsQuestionsAreHeldAfterAFewWithdrawals(t *testing.T) {
+	approver, window, clock, _ := signalsOver(t)
+	withdraw := func(n int) {
+		ctx, cancel := context.WithCancel(t.Context())
+		answered := decide(ctx, approver, another(n))
+		window.next(t)
+		cancel()
+		require.False(t, decided(t, answered))
+		<-window.down
+	}
+	for n := range maxWithdrawals {
+		withdraw(n)
+		clock.advance(time.Second)
+	}
+	require.ErrorIs(t, approver.ApproveConfig(t.Context(), another(9)), hubsignals.ErrAskedTooSoon)
+	require.Empty(t, window.asked)
+	other := another(9)
+	other.Plugin = "beta"
+	assert.True(t, answer(t, window, approver, other, true), "another plugin is asked")
+	clock.advance(grantCooldown)
+	assert.True(t, answer(t, window, approver, another(9), true))
+}
+
+// The two minutes of a question count the wait behind other questions: one that the person never saw is no answer of theirs.
+func TestAQuestionThatWasNeverShownIsNotCountedAsANo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		window := &windowStub{asked: make(chan access.Confirmation, 8), answer: make(chan bool), down: make(chan struct{}, 8)}
+		broker := actions.NewBroker(window)
+		approver := configApproverFor(approverOver(newQuestionStub()), broker, func(bool) {})
+		ahead := make(chan struct{})
+		go func() {
+			defer close(ahead)
+			// A question of another kind of the host's, which stands longer than the one behind it waits.
+			broker.Ask(context.WithoutCancel(t.Context()), access.Confirmation{Kind: "window"})
+		}()
+		<-window.asked
+		require.ErrorIs(t, approver.ApproveConfig(t.Context(), saveQuestion()), hubsignals.ErrNotConfirmed)
+		<-ahead
+		<-window.down
+
+		answered := make(chan error, 1)
+		go func() { answered <- approver.ApproveConfig(t.Context(), saveQuestion()) }()
+		<-window.asked
+		window.answer <- true
+		require.NoError(t, <-answered)
+	})
 }

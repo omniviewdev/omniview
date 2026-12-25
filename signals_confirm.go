@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -41,6 +42,10 @@ const (
 	maxRemovalTextBytes = 40
 	// removalTailLines is the room that the names of a removal's readers leave for what follows them: how many more there are, and the closing sentence.
 	removalTailLines = 5
+	// maxWithdrawals is how many questions of a plugin may be taken back within a cool-down before its questions are held: each one opened a window.
+	maxWithdrawals = 3
+	// maxTitleHost is the most of a host that a title says, and titleHostStart how much of it is the start: the rest is the end, which says whose host it is.
+	maxTitleHost, titleHostStart = 64, 16
 	// askingTopic is the event that says to the windows that a question of datasource settings is up ("true") or gone ("false"), so that the window that waits says so.
 	askingTopic = "signals/asking"
 )
@@ -55,7 +60,7 @@ func configApproverFor(grants plugin.GrantApprover, window *actions.Broker, aski
 	case *dialogApprover:
 		return &signalsApprover{
 			window: window, asking: asking, now: time.Now, mu: sync.Mutex{}, standing: false,
-			refused: map[[sha256.Size]byte]time.Time{}, lastNo: map[string]time.Time{}, held: map[string]time.Time{},
+			refused: map[[sha256.Size]byte]time.Time{}, lastNo: map[string]time.Time{}, held: map[string]time.Time{}, withdrawn: map[string][]time.Time{},
 		}
 	}
 	return nil
@@ -67,7 +72,8 @@ func (autoApprover) ApproveConfig(context.Context, hubsignals.ConfigQuestion) er
 // signalsApprover puts a question about datasource settings in the host's consent window, which takes it down when the caller gives up. A page can make the host ask,
 // so one of these questions stands at a time and a second one is a no and is not kept. A no, or no answer in time, is remembered for a cool-down: the same question is
 // not asked again, and after a second one of a plugin within a cool-down none of that plugin's questions is, since a page can change a question's text at will. A
-// question that the caller withdrew is neither. Every failure is a no.
+// question that the caller withdrew is no answer, but after a few of a plugin within a cool-down its questions are held too. One that was never shown counts for
+// nothing. Every failure is a no.
 type signalsApprover struct {
 	window *actions.Broker
 	asking func(open bool)
@@ -79,6 +85,8 @@ type signalsApprover struct {
 	refused map[[sha256.Size]byte]time.Time
 	// lastNo is when a question of a plugin was last refused, and held when a plugin's questions may be put again.
 	lastNo, held map[string]time.Time
+	// withdrawn is when the questions of a plugin that were shown were lately taken back.
+	withdrawn map[string][]time.Time
 }
 
 // ApproveConfig answers nil only when a person pressed the button that allows the question as it was shown, in time.
@@ -98,12 +106,16 @@ func (a *signalsApprover) ApproveConfig(ctx context.Context, question hubsignals
 	}
 	a.asking(true)
 	defer a.asking(false)
-	approved, reason := a.window.Ask(ctx, confirmation)
+	var shown atomic.Bool
+	approved, reason := a.window.Ask(actions.OnShown(ctx, func() { shown.Store(true) }), confirmation)
 	switch {
 	case approved && ctx.Err() == nil:
 		return nil
+	case !shown.Load():
 	case reason == "denied" || reason == "timeout":
 		a.countNo(question.Plugin, asked)
+	case reason == "cancelled":
+		a.countWithdrawal(question.Plugin)
 	}
 	return hubsignals.ErrNotConfirmed
 }
@@ -173,6 +185,11 @@ func (a *signalsApprover) coolingDown(plugin string, asked [sha256.Size]byte) bo
 			delete(a.lastNo, refused)
 		}
 	}
+	for plugin, at := range a.withdrawn {
+		if !now.Before(at[len(at)-1].Add(grantCooldown)) {
+			delete(a.withdrawn, plugin)
+		}
+	}
 	_, same := a.refused[asked]
 	_, held := a.held[plugin]
 	return same || held
@@ -189,6 +206,18 @@ func (a *signalsApprover) countNo(plugin string, asked [sha256.Size]byte) {
 		a.held[plugin] = until
 	}
 	a.lastNo[plugin] = now
+}
+
+// countWithdrawal holds the plugin's questions when too many of them were taken back within a cool-down.
+func (a *signalsApprover) countWithdrawal(plugin string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.now()
+	at := slices.DeleteFunc(a.withdrawn[plugin], func(then time.Time) bool { return !now.Before(then.Add(grantCooldown)) })
+	a.withdrawn[plugin] = append(at, now)
+	if len(a.withdrawn[plugin]) >= maxWithdrawals {
+		a.held[plugin] = now.Add(grantCooldown)
+	}
 }
 
 // configQuestionText is the title and the message of a question, in the host's words: the facts, a line each, and after an empty line what explains them, which the
@@ -325,9 +354,12 @@ func questionTitle(q *hubsignals.ConfigQuestion) string {
 	return "Change datasource settings?"
 }
 
-// sentTo is the host and port that the sign-in goes to, which the message says with their scheme.
+// sentTo is the host and port that the sign-in goes to, which the message says with their scheme. A long one is cut in its middle, never at its end.
 func sentTo(q *hubsignals.ConfigQuestion) string {
 	_, host, _ := strings.Cut(q.SendsTo, "://")
+	if runes := []rune(host); len(runes) > maxTitleHost {
+		host = string(runes[:titleHostStart]) + "…" + string(runes[len(runes)-(maxTitleHost-titleHostStart-1):])
+	}
 	return visible(host)
 }
 
@@ -701,6 +733,7 @@ func writeDestinations(out *questionLines, q *hubsignals.ConfigQuestion) {
 	if q.SendsTo != "" {
 		out.addf("Sends to:")
 		out.addOrigins([]string{q.SendsTo})
+		writeMayName(out, q)
 		return
 	}
 	named := false
@@ -714,12 +747,25 @@ func writeDestinations(out *questionLines, q *hubsignals.ConfigQuestion) {
 			}
 		}
 	}
-	switch {
-	case !named && len(q.Settings) != 0:
+	if !named && len(q.Settings) != 0 {
 		out.addf("No address could be read from the settings.")
-	// A setting with no address that was read may still name one, as a host name does.
-	case slices.ContainsFunc(q.Settings, func(s hubsignals.QuestionSetting) bool { return !s.URL && len(s.URLOrigins) == 0 }):
-		out.explain("Other settings may also name an address.")
+	}
+	writeMayName(out, q)
+}
+
+// writeMayName names the settings with no address that was read which may still name one, as a host name does: where the traffic goes is in the open.
+func writeMayName(out *questionLines, q *hubsignals.ConfigQuestion) {
+	var names []string
+	for _, setting := range q.Settings {
+		at := slices.IndexFunc(q.Fields, func(f signals.SettingField) bool { return f.Name == setting.Name })
+		if setting.URL || len(setting.URLOrigins) != 0 || setting.Value == "" || at >= 0 && (q.Fields[at].Type == signals.SettingBoolean || q.Fields[at].Type == signals.SettingInteger) {
+			continue
+		}
+		name, _ := settingWords(q, setting)
+		names = append(names, name)
+	}
+	if len(names) != 0 {
+		out.addf("May also name an address: %s", strings.Join(names, ", "))
 	}
 }
 

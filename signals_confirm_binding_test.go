@@ -320,15 +320,15 @@ func TestEachOriginIsOnItsOwnLine(t *testing.T) {
 	}
 }
 
-// What is a fact is a line, and what explains it follows the facts.
-func TestASettingThatMayAlsoNameAnAddressIsSaidWithTheExplanations(t *testing.T) {
+// A setting with no address that was read may still name one.
+func TestASettingThatMayAlsoNameAnAddressIsSaid(t *testing.T) {
 	q := saveQuestion()
 	q.Settings = []hubsignals.QuestionSetting{
 		{Name: "host", Value: "elsewhere.example"},
 		{Name: "note", Value: "see https://docs.example", URL: true, URLOrigins: []string{"https://docs.example:443"}},
 	}
-	_, why, _ := strings.Cut(text(t, q), "\n\n")
-	assert.Contains(t, why, "Other settings may also name an address.")
+	facts, _, _ := strings.Cut(text(t, q), "\n\n")
+	assert.Contains(t, facts, `May also name an address: "host"`)
 
 	all := saveQuestion()
 	all.Settings = all.Settings[:1]

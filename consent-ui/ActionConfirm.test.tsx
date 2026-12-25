@@ -1165,6 +1165,14 @@ describe('next consent window', () => {
     expect(plugin.prompt.getByText(/U\+2068/)).toBeVisible();
   });
 
+  it('never cuts the title of a question about settings, and lets an address break after its dots', async () => {
+    const address = 'https://metrics.corp.example.com.evil.example:443';
+    const { prompt } = await show({ stage: 'settings', title: 'Send "token" to metrics.corp.example.com.evil.example:443?', message: `Sends to:\n${address}`, providerDeclared: false });
+    expect(prompt.getByRole('heading', { level: 1 }).parentElement).toHaveAttribute('data-whole');
+    const line = prompt.getByText((_, element) => element?.tagName === 'BDI' && element.textContent === address);
+    expect(line.querySelectorAll('wbr')).toHaveLength(5);
+  });
+
   it('never lets a label of a plugin with more spaces in it pass for one of the host\'s own', async () => {
     const scope = [{ dimension: 'asked  by', value: 'IDE window' }, { dimension: 'connection   id', value: 'c1' }];
     const { prompt } = await show({ target: { ...userRequest.target, Scope: { 'resource-scope': JSON.stringify(scope) } } });

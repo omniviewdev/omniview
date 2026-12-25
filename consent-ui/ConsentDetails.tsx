@@ -43,8 +43,15 @@ export function Titled({ title, parts, unseen }: { readonly title: string; reado
 }
 
 /** A text of the host's, in which what it quotes between first strong isolates (U+2068, U+2069) is a text of its own direction. A mark that closes nothing is marked, as any hidden character is. */
-export function isolatedText(value: string, preserveLineFeeds = false): ReactNode {
-  return value.split(/\u2068([^\u2068\u2069]*)\u2069/).map((part, index) => (index % 2 === 0 ? visibleText(part, preserveLineFeeds) : <bdi key={index}>{visibleText(part, preserveLineFeeds)}</bdi>));
+export function isolatedText(value: string, preserveLineFeeds = false, draw: (text: string) => ReactNode = text => text): ReactNode {
+  return value.split(/\u2068([^\u2068\u2069]*)\u2069/).map((part, index) => (index % 2 === 0
+    ? <Fragment key={index}>{draw(visibleText(part, preserveLineFeeds))}</Fragment>
+    : <bdi key={index}>{draw(visibleText(part, preserveLineFeeds))}</bdi>));
+}
+
+/** A text that may wrap after its dots, so that an address breaks between the parts of its host and not inside one. */
+export function breakableAfterDots(text: string): ReactNode {
+  return text.split(/(?<=\.)(?=[^\s.])/).map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}{part}</Fragment>);
 }
 
 export type Cut = { readonly text: string; readonly hidden: number };
