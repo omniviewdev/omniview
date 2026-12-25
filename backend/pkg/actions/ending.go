@@ -3,6 +3,7 @@ package actions
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -275,14 +276,14 @@ type Endings struct {
 	// PluginName is what the host's records call a plugin. Without a name that can be shown a question says the id. Set as AlsoEnds is.
 	PluginName func(pluginID string) string
 
-	mu      sync.Mutex
-	open    *openEnd
-	waiting int
+	mu   sync.Mutex
+	open *openEnd
+	line []*waitingEnd // In the order they came.
 }
 
 // NewEndings asks through the host's window. A build that has none gives nil: the operations are then stopped and not asked about.
 func NewEndings(hub *Hub, ask EndWindow) *Endings {
-	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, mu: sync.Mutex{}, open: nil, waiting: 0}
+	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, mu: sync.Mutex{}, open: nil, line: nil}
 }
 
 // Running lists the operations that an end of the scope would cut off, oldest first.
@@ -313,13 +314,14 @@ func (e *Endings) Prepare(ctx context.Context, ending Ending, again <-chan struc
 	return release, err
 }
 
-// endingWaitLimit is how many ends wait for the one that is asked about, or join it. A page can ask for ends without limit.
+// endingWaitLimit is how many ends of one plugin wait for the one that is asked about, and how many join it. A page can ask for ends without
+// limit.
 const endingWaitLimit = 8
 
 // openEnd is the one end that has a window: it asks, and then shows the wait.
 type openEnd struct {
 	ending Ending
-	// seated ends when an end that matters more takes the window. A question is then answered with no; a wait goes on without a window.
+	// seated ends when an end that matters more takes the window. A question is then asked again later; a wait goes on without a window.
 	seated context.Context //nolint:containedctx // It is the life of the seat, not of a call.
 	leave  context.CancelFunc
 	raise  chan struct{} // A person asked for the same end again.
@@ -332,24 +334,43 @@ type endOutcome struct {
 	err     error
 }
 
-// replaces says whether the end takes the window of another: a quit always, and the end of the host that of a part of it.
-func (ending Ending) replaces(other Ending) bool {
-	var everything EndScope
-	return ending.Certain || ending.Scope == everything && other.Scope != everything
+// errEndReplaced says that another end took the window before the person answered.
+var errEndReplaced = errors.New("another end is asked about first")
+
+// waitingEnd is an end that waits for its turn. It keeps its place until then.
+type waitingEnd struct {
+	ending Ending
+	out    chan struct{} // Closed when an end that covers it takes its place.
 }
 
-// sit takes the one window. It gives nil and a channel for an end that waits: the outcome of the same end, which it joins, or else the
-// moment to try again.
-func (e *Endings) sit(ending Ending) (*openEnd, chan endOutcome, <-chan struct{}, error) {
+func (s EndScope) contains(other EndScope) bool { return s.covers(other.PluginID, other.ConnectionID) }
+
+// replaces says whether the end, when it is asked for, takes the window of another: a quit always, and any other end that of what it covers.
+func (ending Ending) replaces(other Ending) bool {
+	return ending.Certain || !other.Certain && ending.Scope.contains(other.Scope)
+}
+
+func tooManyEnds() error {
+	return resourcev2.NewError("RESOURCE_LIMIT", "Too many confirmations are waiting.")
+}
+
+// turn is what an end does next: ask, take the outcome of the same end, or wait until the open one is over.
+type turn struct {
+	open   *openEnd
+	joined <-chan endOutcome
+	over   <-chan struct{}
+}
+
+// next gives the end its turn. waiting is its place from an earlier turn, or nil: only a new end replaces another.
+func (e *Endings) next(ending Ending, waiting *waitingEnd) (turn, *waitingEnd, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if open := e.open; open != nil && (ending == open.ending || !ending.replaces(open.ending)) {
-		if e.waiting == endingWaitLimit {
-			return nil, nil, nil, resourcev2.NewError("RESOURCE_LIMIT", "Too many confirmations are waiting.")
-		}
-		e.waiting++
-		if ending != open.ending {
-			return nil, nil, open.over, nil
+	var now turn
+	switch open := e.open; {
+	case open != nil && open.ending == ending:
+		if len(open.joined) == endingWaitLimit {
+			open.joined[0] <- endOutcome{release: nil, err: tooManyEnds()}
+			open.joined = open.joined[1:]
 		}
 		outcome := make(chan endOutcome, 1)
 		open.joined = append(open.joined, outcome)
@@ -357,15 +378,60 @@ func (e *Endings) sit(ending Ending) (*openEnd, chan endOutcome, <-chan struct{}
 		case open.raise <- struct{}{}:
 		default:
 		}
-		return nil, outcome, nil, nil
+		now.joined = outcome
+	case open == nil, waiting == nil && ending.replaces(open.ending):
+		if open != nil {
+			open.leave()
+		}
+		now.open = &openEnd{ending: ending, seated: nil, leave: nil, raise: make(chan struct{}, 1), joined: nil, over: make(chan struct{})}
+		now.open.seated, now.open.leave = context.WithCancel(context.Background())
+		e.open = now.open
+	default:
+		if waiting == nil {
+			var err error
+			if waiting, err = e.lineUpLocked(ending); err != nil {
+				return now, nil, err
+			}
+		}
+		now.over = open.over
+		return now, waiting, nil
 	}
-	if e.open != nil {
-		e.open.leave()
+	e.leaveLineLocked(waiting)
+	return now, nil, nil
+}
+
+// lineUpLocked gives the end a place. In a full line it takes the place of the first end of its plugin that it covers.
+func (e *Endings) lineUpLocked(ending Ending) (*waitingEnd, error) {
+	count, covered := 0, (*waitingEnd)(nil)
+	for _, other := range e.line {
+		if other.ending.Scope.PluginID != ending.Scope.PluginID {
+			continue
+		}
+		count++
+		if covered == nil && ending.Scope.contains(other.ending.Scope) {
+			covered = other
+		}
 	}
-	open := &openEnd{ending: ending, seated: nil, leave: nil, raise: make(chan struct{}, 1), joined: nil, over: make(chan struct{})}
-	open.seated, open.leave = context.WithCancel(context.Background())
-	e.open = open
-	return open, nil, nil, nil
+	if count >= endingWaitLimit {
+		if covered == nil {
+			return nil, tooManyEnds()
+		}
+		close(covered.out)
+		e.leaveLineLocked(covered)
+	}
+	place := &waitingEnd{ending: ending, out: make(chan struct{})}
+	e.line = append(e.line, place)
+	return place, nil
+}
+
+func (e *Endings) leaveLineLocked(place *waitingEnd) {
+	e.line = slices.DeleteFunc(e.line, func(other *waitingEnd) bool { return other == place })
+}
+
+func (e *Endings) leaveLine(place *waitingEnd) {
+	e.mu.Lock()
+	e.leaveLineLocked(place)
+	e.mu.Unlock()
 }
 
 // rise gives the window back and the outcome to all that joined. Each holds the scope itself: they end it in their own time.
@@ -385,14 +451,7 @@ func (e *Endings) rise(open *openEnd, err error) {
 		}
 		joined <- outcome
 	}
-	e.waiting -= len(open.joined)
 	close(open.over)
-}
-
-func (e *Endings) stand() {
-	e.mu.Lock()
-	e.waiting--
-	e.mu.Unlock()
 }
 
 // join waits for the outcome of the end that was joined.
@@ -414,39 +473,60 @@ func endDeclined() error {
 	return resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
 }
 
-// prepare also says whether anything ran there when it began, which is when the person was asked. One end at a time has a window.
+// prepare also says whether anything ran there when it began, which is when the person was asked. One end at a time has a window. An end that
+// another replaced waits for that one, and is asked about again if it still can cut anything off.
 func (e *Endings) prepare(ctx context.Context, ending Ending, again <-chan struct{}) (func(), bool, error) {
-	for {
+	var place *waitingEnd
+	defer func() { e.leaveLine(place) }()
+	for asked := false; ; asked = true {
 		decided, settled := e.runs.decided(ending.Scope)
 		if settled {
 			return func() {}, true, nil
 		}
 		if !decided {
 			if hold := e.runs.holdIdle(ending.Scope); hold != nil {
-				return e.runs.unhold(hold), false, nil
+				return e.runs.unhold(hold), asked, nil
 			}
 		}
-		open, joined, over, err := e.sit(ending)
+		now, waits, err := e.next(ending, place)
+		place = waits
 		switch {
 		case err != nil:
-			return nil, true, err
-		case joined != nil:
-			outcome := join(ctx, joined)
-			return outcome.release, true, outcome.err
-		case over != nil:
-			select {
-			case <-over:
-			case <-ctx.Done():
-			}
-			e.stand()
-			if ctx.Err() != nil {
-				return nil, true, endDeclined()
-			}
+		case now.over != nil:
+			err = place.wait(ctx, now.over)
 		default:
-			release, endErr := e.conduct(ctx, open, again, decided)
-			e.rise(open, endErr)
-			return release, true, endErr
+			var outcome endOutcome
+			if now.joined != nil {
+				outcome = join(ctx, now.joined)
+			} else {
+				outcome.release, outcome.err = e.conduct(ctx, now.open, again, decided)
+				e.rise(now.open, outcome.err)
+			}
+			if !errors.Is(outcome.err, errEndReplaced) {
+				return outcome.release, true, outcome.err
+			}
+			place, err = e.lineUp(ending)
 		}
+		if err != nil {
+			return nil, true, err
+		}
+	}
+}
+
+func (e *Endings) lineUp(ending Ending) (*waitingEnd, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.lineUpLocked(ending)
+}
+
+func (w *waitingEnd) wait(ctx context.Context, over <-chan struct{}) error {
+	select {
+	case <-over:
+		return nil
+	case <-w.out:
+		return tooManyEnds()
+	case <-ctx.Done():
+		return endDeclined()
 	}
 }
 
@@ -464,6 +544,9 @@ func (e *Endings) conduct(ctx context.Context, open *openEnd, again <-chan struc
 		default:
 			if idle != nil {
 				e.runs.unhold(idle)()
+			}
+			if ctx.Err() == nil && open.seated.Err() != nil {
+				return nil, errEndReplaced
 			}
 			return nil, endDeclined()
 		}

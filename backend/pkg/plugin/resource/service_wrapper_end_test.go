@@ -34,4 +34,7 @@ func TestAConnectionThatNothingUsesIsLeftToTheWindowsOwnQuestion(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, stopped)
 	require.True(t, released, "runs can start again")
+	removed, err := s.RemoveConnectionInUse(t.Context(), "acme", "north")
+	require.NoError(t, err)
+	require.False(t, removed)
 }

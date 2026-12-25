@@ -224,6 +224,13 @@ export function RemoveConnection(pluginID: string, connectionID: string): $Cance
     return $Call.ByID(421198049, pluginID, connectionID);
 }
 
+/**
+ * RemoveConnectionInUse is RemoveConnection as StopConnectionInUse is StopConnection.
+ */
+export function RemoveConnectionInUse(pluginID: string, connectionID: string): $CancellablePromise<boolean> {
+    return $Call.ByID(3696148373, pluginID, connectionID);
+}
+
 export function RenameConnection(pluginID: string, connectionID: string, name: string): $CancellablePromise<void> {
     return $Call.ByID(254696115, pluginID, connectionID, name);
 }

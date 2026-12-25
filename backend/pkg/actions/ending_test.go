@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ type endWindow struct {
 	changes chan access.EndChange
 	answer  chan bool
 	broken  error
+	open    atomic.Int32
 }
 
 func newEndWindow() *endWindow {
@@ -30,6 +32,8 @@ func (w *endWindow) ApproveEnd(ctx context.Context, c access.Confirmation, chang
 	if w.broken != nil {
 		return false, w.broken
 	}
+	w.open.Add(1)
+	defer w.open.Add(-1)
 	w.shown <- c
 	for {
 		select {
@@ -41,6 +45,13 @@ func (w *endWindow) ApproveEnd(ctx context.Context, c access.Confirmation, chang
 			return false, ctx.Err()
 		}
 	}
+}
+
+// reply answers the one window that is open. One that was just replaced may still be closing, and must not take the answer.
+func (w *endWindow) reply(t *testing.T, answer bool) {
+	t.Helper()
+	require.Eventually(t, func() bool { return w.open.Load() == 1 }, 10*time.Second, time.Millisecond)
+	w.answer <- answer
 }
 
 type endResult struct {
@@ -356,48 +367,91 @@ func TestADisconnectNamesItsConnectionAndWhatElseEnds(t *testing.T) {
 	release()
 }
 
-func TestOneQuestionAboutAnEndIsOpenAtATime(t *testing.T) {
+// endOf is the end of the fixture's connection, or without one of its whole plugin.
+func (f *trackedStopFixture) endOf(connection bool, verb, do string) Ending {
+	ending := Ending{Scope: EndScope{PluginID: pipelineGuardPlugin, ConnectionID: ""}, Verb: verb, Do: do, Certain: false}
+	if connection {
+		ending.Scope.ConnectionID = f.request.Request.Route.Connection
+	}
+	return ending
+}
+
+func endCode(t *testing.T, err error) string {
+	t.Helper()
+	require.Error(t, err)
+	return apperror.ForResource(err, "").Code
+}
+
+func TestTheSameEndJoinsTheOpenQuestion(t *testing.T) {
 	f := startEndRun(t, sdkaction.CancellationStop)
 	window := newEndWindow()
 	endings := NewEndings(f.hub, window)
-	disconnect := quitting()
-	disconnect.Scope.PluginID, disconnect.Scope.ConnectionID = pipelineGuardPlugin, f.request.Request.Route.Connection
-	disconnect.Verb, disconnect.Do, disconnect.Certain = "Disconnect", "disconnect", false
-
-	first := prepareEnd(t, endings, disconnect, nil)
+	first := prepareEnd(t, endings, f.endOf(true, "Disconnect", "disconnect"), nil)
 	receiveConsentTest(t, window.shown)
-	joined := prepareEnd(t, endings, disconnect, nil)
-	require.True(t, receiveConsentTest(t, window.changes).Raise, "the same end joins the open question")
+	second := prepareEnd(t, endings, f.endOf(true, "Disconnect", "disconnect"), nil)
+	require.True(t, receiveConsentTest(t, window.changes).Raise)
 	require.Empty(t, window.shown)
-
-	quit := prepareEnd(t, endings, quitting(), nil)
-	for _, replaced := range []<-chan endResult{first, joined} {
-		require.Equal(t, apperror.CodeDeclined, apperror.ForResource(receiveConsentTest(t, replaced).err, "").Code, "a quit replaces it")
-	}
-	require.Contains(t, receiveConsentTest(t, window.shown).Title, "Quit")
-
-	reload := disconnect
-	reload.Scope.ConnectionID, reload.Verb, reload.Do = "", "Reload plugin", "reload"
-	waiting := make([]<-chan endResult, 0, 9)
-	for range cap(waiting) {
-		waiting = append(waiting, prepareEnd(t, endings, reload, nil))
-	}
-	refused := make(chan endResult, len(waiting))
-	for _, one := range waiting {
-		go func() { refused <- <-one }()
-	}
-	require.Equal(t, "RESOURCE_LIMIT", apperror.ForResource(receiveConsentTest(t, refused).err, "").Code, "eight wait, and no more")
-	require.Empty(t, window.shown, "a second question beside the open one")
-
-	window.answer <- false
-	require.Error(t, receiveConsentTest(t, quit).err)
-	require.Contains(t, receiveConsentTest(t, window.shown).Title, "Reload", "the next is asked once the first is answered")
-	require.Empty(t, f.stopped)
 	window.answer <- true
 	receiveConsentTest(t, f.stopped)
 	close(f.finish)
-	for range len(waiting) - 1 {
-		require.NoError(t, receiveConsentTest(t, refused).err, "one answer is the answer of all that joined")
+	require.NoError(t, receiveConsentTest(t, first).err)
+	require.NoError(t, receiveConsentTest(t, second).err, "one answer is the answer of both")
+}
+
+func TestAnEndThatALargerOneReplacedIsAskedAgain(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window := newEndWindow()
+	endings := NewEndings(f.hub, window)
+	disconnect := prepareEnd(t, endings, f.endOf(true, "Disconnect", "disconnect"), nil)
+	require.Contains(t, receiveConsentTest(t, window.shown).Title, "Disconnect")
+	quit := prepareEnd(t, endings, quitting(), nil)
+	require.Contains(t, receiveConsentTest(t, window.shown).Title, "Quit")
+	require.Empty(t, disconnect, "it was dropped")
+	require.Empty(t, window.shown, "a second question beside the open one")
+
+	window.reply(t, false)
+	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, quit).err))
+	require.Contains(t, receiveConsentTest(t, window.shown).Title, "Disconnect")
+	window.reply(t, false)
+	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, disconnect).err))
+	require.Empty(t, f.stopped)
+}
+
+func TestAPageCannotKeepOutTheEndOfItsPlugin(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window := newEndWindow()
+	endings := NewEndings(f.hub, window)
+	refused := make(chan endResult, 32)
+	ask := func(ending Ending) {
+		done := prepareEnd(t, endings, ending, nil)
+		go func() { refused <- <-done }()
+	}
+	quit := prepareEnd(t, endings, quitting(), nil)
+	receiveConsentTest(t, window.shown)
+	for i := range endingWaitLimit + 2 {
+		ask(f.endOf(true, "Close "+strconv.Itoa(i), "close"))
+	}
+	for range 2 {
+		require.Equal(t, "RESOURCE_LIMIT", endCode(t, receiveConsentTest(t, refused).err), "eight wait, and no more")
+	}
+	disable := prepareEnd(t, endings, f.endOf(false, "Disable plugin", "disable"), nil)
+	require.Equal(t, "RESOURCE_LIMIT", endCode(t, receiveConsentTest(t, refused).err), "it takes the place of one that it covers")
+	window.reply(t, false)
+	require.Error(t, receiveConsentTest(t, quit).err)
+	receiveConsentTest(t, window.shown)
+
+	// Whatever is open of the plugin now, a person who disables it is asked at once.
+	uninstall := prepareEnd(t, endings, f.endOf(false, "Uninstall plugin", "uninstall"), nil)
+	require.Contains(t, receiveConsentTest(t, window.shown).Title, "Uninstall")
+	require.Empty(t, disable)
+	require.Empty(t, uninstall)
+	window.reply(t, true)
+	receiveConsentTest(t, f.stopped)
+	close(f.finish)
+	require.NoError(t, receiveConsentTest(t, uninstall).err)
+	require.NoError(t, receiveConsentTest(t, disable).err)
+	for range endingWaitLimit - 1 {
+		require.NoError(t, receiveConsentTest(t, refused).err, "nothing runs any more")
 	}
 }
 

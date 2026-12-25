@@ -53,6 +53,8 @@ export type ConnectionsApi = SignInSource & {
   readonly stopInUse?: ((plugin: string, key: string) => Promise<boolean>) | undefined;
   /** Removes a connection from the plugin's list (`RemoveConnection`): resolves when the host has, rejects with its error (a plugin that cannot, a connection that is not its own). */
   readonly remove: (plugin: string, key: string) => Promise<void>;
+  /** Removes a connection that operations run on (`RemoveConnectionInUse`), as `stopInUse` stops one. Its history is kept. */
+  readonly removeInUse?: ((plugin: string, key: string) => Promise<boolean>) | undefined;
   /** Gives a connection the name a person typed, or the source's own name back when `name` is empty (`RenameConnection`): resolves when the host has kept it, rejects with its error (a name it does not accept, a plugin that is restarting, a name it could not save). The host tells every window by the plugin's sync event. */
   readonly rename: (plugin: string, key: string, name: string) => Promise<void>;
   /** Asks the plugin's backend to load its connections again (`LoadConnections`): it may find new ones and lose others, and the host's list says so afterwards. Rejects with the host's error. */
@@ -90,6 +92,7 @@ export const productionApi: ConnectionsApi = {
   stop: async (plugin, key) => ResourceClient.StopConnection(plugin, key),
   stopInUse: async (plugin, key) => ResourceClient.StopConnectionInUse(plugin, key),
   remove: async (plugin, key) => ResourceClient.RemoveConnection(plugin, key),
+  removeInUse: async (plugin, key) => ResourceClient.RemoveConnectionInUse(plugin, key),
   rename: async (plugin, key, name) => ResourceClient.RenameConnection(plugin, key, name),
   load: async (plugin) => ResourceClient.LoadConnections(plugin),
   onStatus: (listener) =>

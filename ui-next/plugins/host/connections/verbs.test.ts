@@ -202,6 +202,19 @@ describe('disconnect', () => {
     expect(api.stop).toHaveBeenCalledOnce();
   });
 
+  it('removes a connection that operations run on by the question of the host alone', async () => {
+    const offer = vi.fn(async () => Promise.resolve(true));
+    const { api, verbs, busyOf } = await build(undefined, { offer, clear: vi.fn() });
+    const answer = Promise.withResolvers<boolean>();
+    Object.assign(api, { removeInUse: vi.fn(async () => answer.promise) });
+    const asked = verbs.remove('acme', 'north');
+    expect(busyOf('north')).toBe('removing');
+    answer.resolve(true);
+    await expect(asked).resolves.toEqual({ ok: true });
+    expect(verbs.questions.getSnapshot()).toBeNull();
+    expect(api.remove).not.toHaveBeenCalled();
+  });
+
   it('closes the dialog with nothing to say when the person keeps what runs on the connection', async () => {
     const { api, verbs } = await build();
     api.stop.mockRejectedValueOnce(wails({ type: 'omniview:action/declined', code: 'DECLINED', title: 'Declined', status: 499, detail: 'The request was not approved.' }));

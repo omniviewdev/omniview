@@ -423,6 +423,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   3658180615: '_logsv2_servicewrapper.UpdateSelection',
   3678659766: '_metric_servicewrapper.CloseMetricsObservation',
   3693374641: '_resource_servicewrapper.ScopeValues',
+  3696148373: '_resource_servicewrapper.RemoveConnectionInUse',
   3705442919: 'DiagnosticsClient.Log',
   3711093059: '_plugin_registryservice.RemoveRegistry',
   3712538364: '_plugin_credentialservice.ListCredentialRevocations',
