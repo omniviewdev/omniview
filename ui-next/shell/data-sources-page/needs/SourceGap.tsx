@@ -87,35 +87,37 @@ export function SourceGap({ about: { plugin, connection }, client, connections, 
     openHostPage(tabs, dataSourcesPage, 'chart', 'new');
   };
 
-  if (need?.kind === 'none' && !waiting) {
+  // While the readings are on their way nothing is said of a source.
+  const said = waiting ? undefined : need;
+  if (said?.kind === 'none') {
     return drawn;
   }
 
   const { range, format, min, max, thresholds, height, series } = section;
-  const offered = !waiting && need?.kind === 'add' ? need.use : undefined;
+  const offered = said?.kind === 'add' ? said.use : undefined;
   return (
     <SectionCard title={section.title} count={section.count} actions={<span className={styles.unseen} inert aria-hidden="true"><SegmentedControl label={`${section.title} view`} options={VIEWS} value="chart" onValueChange={() => undefined} /></span>} pad data-detail-section={section.id}>
       <div className={styles.gap}>
         <div className={styles.unseen} inert aria-hidden="true">
           <LineChart label={section.label ?? section.title} view="chart" inspection={NO_TIME} series={series} range={range} format={format} min={min} max={max} thresholds={thresholds} height={height} />
         </div>
-        {waiting ? <LoadingRegion label="history" lines={5} /> : need === undefined ? <LoadingRegion label="data sources" lines={5} /> : (
+        {said === undefined ? <LoadingRegion label={waiting ? 'history' : 'data sources'} lines={5} /> : (
           <div className={styles.said}>
             <Stack gap={8}>
-              {need === null ? <Text as="p" variant="title">Could not read the data sources</Text> : need.kind === 'add' ? <Text as="p" variant="title">No history yet</Text> : (
+              {said === null ? <Text as="p" variant="title">Could not read the data sources</Text> : said.kind === 'add' ? <Text as="p" variant="title">No history yet</Text> : (
                 <>
-                  <Text as="p" variant="title"><bdi>{need.name}</bdi></Text>
+                  <Text as="p" variant="title"><bdi>{said.name}</bdi></Text>
                   <Text as="p" tone="muted">
-                    <StatusMark role={need.standing.role} />
-                    {` ${need.standing.word}`}
+                    <StatusMark role={said.standing.role} />
+                    {` ${said.standing.word}`}
                   </Text>
                 </>
               )}
               <div className={styles.ways}>
-                {need === null ? <Button onClick={() => {
+                {said === null ? <Button onClick={() => {
                   setNeed(undefined);
                   readAgain();
-                }}>Try again</Button> : need.kind === 'add' ? (
+                }}>Try again</Button> : said.kind === 'add' ? (
                   <>
                     {offered === undefined ? null : <Button variant="primary" busy={using} onClick={() => {
                       use(offered);
@@ -128,7 +130,7 @@ export function SourceGap({ about: { plugin, connection }, client, connections, 
                   </>
                 ) : (
                   <Button onClick={() => {
-                    go({ kind: 'open', target: need.target, id: need.id });
+                    go({ kind: 'open', target: said.target, id: said.id });
                   }}>Open source</Button>
                 )}
               </div>
