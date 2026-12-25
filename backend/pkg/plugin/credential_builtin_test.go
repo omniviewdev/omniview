@@ -494,7 +494,7 @@ func TestABuiltinsGrantQuestionSpeaksOfDatasources(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, approver.asked, 1)
-	_, message := approver.asked[0].Prompt()
+	_, message := readPrompt(approver.asked[0])
 	require.Contains(t, message, "no data source of it uses this credential")
 	require.NotContains(t, message, "connection")
 }

@@ -455,7 +455,8 @@ func grantQuoted(text string, limit int) string {
 		note = " … (" + strconv.Itoa(len(whole)-keep) + " more characters) … "
 		whole = []rune(string(whole[:head]) + note + string(whole[len(whole)-tail:]))
 	}
-	return `"` + string(whole) + `"`
+	// The marks around it keep letters written from right to left between the quotes (Unicode's first strong isolate); grantText left none in the text.
+	return "\"\u2068" + string(whole) + "\u2069\""
 }
 
 // grantTypeTitle is the words for a type of credential: a type of the host's own by its name, as the SDK defines it, and any other by its

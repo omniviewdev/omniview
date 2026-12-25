@@ -64,7 +64,7 @@ func (f *issuedService) madeOfSession(t *testing.T) (CredentialInfo, *answeringA
 // declared secret is said to be set and no more.
 func requireSaysWhatItDoes(t *testing.T, request GrantRequest) {
 	t.Helper()
-	_, message := request.Prompt()
+	_, message := readPrompt(request)
 	for _, line := range []string{
 		"Issued by: " + issuerTwo,
 		`Issuer: "Cluster token"`,
@@ -100,7 +100,7 @@ func TestAQuestionAboutABindingOfAnIssuedCredentialSaysWhatItDoes(t *testing.T) 
 	bound := approver.questions()[1]
 	assert.Equal(t, GrantToBind, bound.Purpose)
 	requireSaysWhatItDoes(t, bound)
-	_, message := bound.Prompt()
+	_, message := readPrompt(bound)
 	assert.Contains(t, strings.Split(message, "\n"), `Made from: "a credential"`, "the credential it reads, by its label")
 }
 
@@ -125,7 +125,7 @@ func TestEveryParameterThatAnIssuerMayDeclareIsShown(t *testing.T) {
 	}
 	request := GrantRequest{Purpose: GrantToBind, Plugin: "p", Credential: "id", Label: "l", Type: "t", Recipe: recipe}
 
-	_, message := request.Prompt()
+	_, message := readPrompt(request)
 
 	assert.Contains(t, message, `  P15: "v"`)
 }
@@ -138,7 +138,7 @@ func TestThePluginsIDComesBeforeTheNameItGaveItself(t *testing.T) {
 		},
 	}
 
-	_, message := request.Prompt()
+	_, message := readPrompt(request)
 
 	assert.Contains(t, strings.Split(message, "\n"), `Issued by: acme.tools ("Amazon Web Services")`)
 }
@@ -161,7 +161,7 @@ func TestTheWordsOfARecipeAreBoundedAndCannotPassForTheHosts(t *testing.T) {
 	}
 	request := GrantRequest{Purpose: GrantToBind, Plugin: "p", Credential: credentialhost.CredentialID("id"), Label: "l", Type: "t", Recipe: recipe}
 
-	_, message := request.Prompt()
+	_, message := readPrompt(request)
 
 	lines := strings.Split(message, "\n")
 	require.LessOrEqual(t, len(lines), 6+3+maxGrantParameters+1)

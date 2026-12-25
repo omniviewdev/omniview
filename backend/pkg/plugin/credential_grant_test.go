@@ -387,7 +387,7 @@ func TestAQuestionIsShortAndOfPrintableLinesWhateverThePluginAndTheUserCalledThi
 			require.Equal(t, grantAdvice, lines[len(lines)-1])
 			require.LessOrEqual(t, utf8.RuneCountInString(message), 1100)
 			require.True(t, utf8.ValidString(message))
-			for _, r := range strings.ReplaceAll(message, "\n", "") {
+			for _, r := range strings.NewReplacer("\n", "", "\u2068", "", "\u2069", "").Replace(message) { // The host's own breaks and marks.
 				require.True(t, unicode.IsPrint(r), "%q is printable", r)
 			}
 		})
@@ -395,12 +395,27 @@ func TestAQuestionIsShortAndOfPrintableLinesWhateverThePluginAndTheUserCalledThi
 }
 
 // What a person reads, for the usual request, in the host's words: the plugin and the credential in the title, and a line for each fact that decides the answer.
+// readPrompt is a question as it reads: without the marks around quoted text.
+//nolint:unparam // Some callers read the message alone.
+func readPrompt(request GrantRequest) (string, string) {
+	title, message := request.Prompt()
+	plain := strings.NewReplacer("\u2068", "", "\u2069", "")
+	return plain.Replace(title), plain.Replace(message)
+}
+
+// A name written from right to left stays between its quotes: the window draws what is between the two marks as a text of its own direction.
+func TestAQuotedNameOfAGrantIsIsolated(t *testing.T) {
+	title, message := GrantRequest{Plugin: "p", Label: "\u05d0\u05d1"}.Prompt()
+	require.Contains(t, title, "\"\u2068\u05d0\u05d1\u2069\"")
+	require.Contains(t, message, "Credential: \"\u2068\u05d0\u05d1\u2069\"")
+}
+
 func TestWhatAPersonReadsOfAGrant(t *testing.T) {
 	request := GrantRequest{
 		Purpose: GrantToBind, Plugin: "omniview.kubernetes", PluginName: "Kubernetes", Maker: "Omniview", Credential: "id-1", Label: "prod  reader\n",
 		Type: credential.TypeBearer, ConnectionID: "c-1", ConnectionName: "prod-eu",
 	}
-	title, message := request.Prompt()
+	title, message := readPrompt(request)
 	require.Equal(t, `Let Kubernetes use "prod reader"?`, title)
 	require.Equal(t, strings.Join([]string{
 		"Plugin: Kubernetes (omniview.kubernetes)",
@@ -414,16 +429,16 @@ func TestWhatAPersonReadsOfAGrant(t *testing.T) {
 
 	// A data source says where the secret is sent, and what the host does not know is not said as none.
 	request.Datasources, request.ConnectionName, request.ConnectionID, request.Maker = true, "", "ds-1", ""
-	_, message = request.Prompt()
+	_, message = readPrompt(request)
 	require.Contains(t, message, "Made by: not stated\n")
 	require.Contains(t, message, "Data source: \"ds-1\"\nSends to: not known\n")
 	require.Contains(t, message, "until no data source of it uses this credential.")
 	request.ConnectionName, request.SendsTo = "Metrics", []string{"https://metrics.example:443"}
-	_, message = request.Prompt()
+	_, message = readPrompt(request)
 	require.Contains(t, message, "Data source: \"Metrics\"\nSends to:\nhttps://metrics.example:443\n")
 
 	request = GrantRequest{Purpose: GrantToIssue, Plugin: "omniview.kubernetes", Credential: "id-1", Type: "vault.token/v1"}
-	title, message = request.Prompt()
+	title, message = readPrompt(request)
 	require.Equal(t, `Let omniview.kubernetes use "(no name)"?`, title)
 	require.Equal(t, strings.Join([]string{
 		"Plugin: omniview.kubernetes",
@@ -435,7 +450,7 @@ func TestWhatAPersonReadsOfAGrant(t *testing.T) {
 	}, "\n"), message)
 
 	request.PluginName = "omniview.kubernetes"
-	_, message = request.Prompt()
+	_, message = readPrompt(request)
 	require.True(t, strings.HasPrefix(message, "Plugin: omniview.kubernetes\n"), "a name that is the id says it once")
 }
 
