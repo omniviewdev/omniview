@@ -9,6 +9,11 @@
     list-style: none;
   }
 
+  .choices {
+    display: flex;
+    gap: 8px;
+  }
+
   .value {
     overflow-wrap: anywhere;
   }

@@ -314,6 +314,29 @@ function put(value: Value | undefined, path: FieldPath, next: Value | undefined)
   return { kind: 'map', value: others };
 }
 
+/** `draft` with what `latest` holds at `path` in the place of what the person typed there. */
+export const taken = (draft: Value, latest: Value, path: FieldPath): Value => put(draft, path, at(latest, path));
+
+/** What stands where a value is not drawn. */
+export const HIDDEN_SIDE: Value = { kind: 'string', value: 'Hidden' };
+
+/** `latest` with what the person typed at every place in conflict. */
+export const withMine = (latest: Value, conflicts: readonly Conflict[]): Value => conflicts.reduce((record, { path, mine }) => put(record, path, mine), latest);
+
+/** What a drawing of a record holds at `path`: what is hidden there, or above it, or nothing for a member that is not there. */
+export function drawnAt(drawing: Value, path: FieldPath): Value | undefined {
+  let value: Value | undefined = drawing;
+  for (const name of path) {
+    if (value === undefined || value === HIDDEN_SIDE) {
+      break;
+    }
+
+    value = member(value, String(name));
+  }
+
+  return value;
+}
+
 /** Whether what held a place in `base` still holds it in `latest`. */
 function held(base: Value, latest: Value, path: FieldPath): boolean {
   for (let length = 1; length < path.length; length += 1) {
