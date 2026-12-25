@@ -104,9 +104,9 @@ export type DatasourcesClient = {
   readonly list: (target: Target) => Promise<{ readonly datasources: readonly Datasource[]; readonly droppedValues: number }>;
   readonly save: (target: Target, datasource: Datasource) => Promise<void>;
   readonly remove: (target: Target, id: string) => Promise<void>;
-  readonly test: (target: Target, datasource: Datasource) => Promise<TestResult>;
+  readonly test: (target: Target, datasource: Datasource, signal?: AbortSignal) => Promise<TestResult>;
   /** Tests a source that is not saved, with a saved or a typed sign-in or with none. */
-  readonly trySource: (target: Target, datasource: Datasource, signIn: SignIn | null) => Promise<TestResult>;
+  readonly trySource: (target: Target, datasource: Datasource, signIn: SignIn | null, signal?: AbortSignal) => Promise<TestResult>;
   /** Saves a source, binds its sign-in and shares it with connections: all or none. */
   readonly setUp: (target: Target, datasource: Datasource, signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target; readonly values: readonly BindingValue[] }>) => Promise<Datasource>;
   readonly health: () => Promise<readonly Health[]>;

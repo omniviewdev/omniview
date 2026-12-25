@@ -81,7 +81,7 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | undefined>(undefined);
   const [binding, setBinding] = useState<Source | undefined>(undefined);
-  const running = useRef(false);
+  const running = useRef<AbortController | undefined>(undefined);
 
   // Read again when a connection starts, stops, appears or goes, and when the person asks for everything again.
   const shape = listed.map((each) => `${each.plugin}\n${each.key}\n${each.state}\n${each.name}`).join('\n');
@@ -106,22 +106,32 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
     }
   }, [credentials, held.loaded]);
 
-  const act = useCallback((call: () => Promise<void>): void => {
-    if (running.current) {
+  const act = useCallback((call: (signal: AbortSignal) => Promise<void>): void => {
+    if (running.current !== undefined) {
       return;
     }
 
-    running.current = true;
+    const mine = new AbortController();
+    running.current = mine;
     setBusy(true);
     setRefused(undefined);
-    call()
+    call(mine.signal)
       .catch((error: unknown) => {
-        setRefused(sentenceOf(error));
+        if (running.current === mine) {
+          setRefused(sentenceOf(error));
+        }
       })
       .finally(() => {
-        running.current = false;
-        setBusy(false);
+        if (running.current === mine) {
+          running.current = undefined;
+          setBusy(false);
+        }
       });
+  }, []);
+  const stop = useCallback((): void => {
+    running.current?.abort();
+    running.current = undefined;
+    setBusy(false);
   }, []);
 
   const kept = [...snapshot.kept.values()];
@@ -154,6 +164,18 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
     return after;
   };
 
+  const standing: Page['standing'] = (of) => standingOf({
+    health: snapshot.health.find((each) => each.pluginId === of.keeper.target.plugin && each.connection === of.keeper.target.connection && each.datasource === of.datasource.id),
+    signsIn: of.datasource.credentialSlot !== '',
+    tested: state.tests.get(of.key)?.result,
+    savedUntested: state.untested.has(of.datasource.id),
+    signInMissing: signInMissing(of),
+  });
+  const rank = (of: Source): number => {
+    const { role } = standing(of);
+    return role === 'error' ? 0 : role === 'attention' ? 1 : 2;
+  };
+
   const page: Page = {
     client,
     snapshot,
@@ -162,14 +184,10 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
     credentials: held,
     connections: listed,
     sources,
+    ordered: sources.map((of) => ({ of, rank: rank(of) })).sort((a, b) => a.rank - b.rank).map(({ of }) => of),
     products,
     iconOf,
-    standing: (of) => standingOf({
-      health: snapshot.health.find((each) => each.pluginId === of.keeper.target.plugin && each.connection === of.keeper.target.connection && each.datasource === of.datasource.id),
-      tested: state.tests.get(of.key)?.result,
-      savedUntested: state.untested.has(of.datasource.id),
-      signInMissing: signInMissing(of),
-    }),
+    standing,
     signInOf: (of) => {
       const row = heldBy(of);
       return row === undefined ? undefined : nameOf(row.label);
@@ -179,6 +197,7 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
     usersOf,
     busy,
     act,
+    stop,
     refused,
     bindSignIn: (of) => {
       const slot = slotOf(of.form, typeOf(of.form, of.datasource));
@@ -304,9 +323,11 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
   const fills = view.kind === 'wizard' && state.draft !== undefined && snapshot.phase !== 'failed';
   // No command while it is not known what could be added: a reason printed under the title, and gone a moment later, moves the title.
   const addable = products.length > 0 || snapshot.phase === 'ready';
+  // One primary a view: the steps that add a source and an edit have their own, and the page's commands stand aside.
+  const busyWith = fills || view.kind === 'source' && state.edit?.key === view.key;
   return (
     <ViewFrame label="Data sources" fill={fills} header={(
-      <PageHeader title="Data sources" tile={{ icon: 'cable' }} commands={{
+      <PageHeader title="Data sources" tile={{ icon: 'cable' }} commands={busyWith ? undefined : {
         primary: addable ? { id: 'add', label: 'Add source', icon: 'plus', disabledReason: products.length === 0 ? 'No installed plugin takes one.' : undefined, onSelect: () => {
           add();
         } } : undefined,

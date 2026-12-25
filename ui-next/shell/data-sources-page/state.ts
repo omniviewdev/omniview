@@ -1,5 +1,5 @@
 import type { SignIn, TestResult } from './types';
-import type { Asked } from './model';
+import { holdsUser, type Asked } from './model';
 
 // What a person has open and has typed, above the layout: it stays while the page is not drawn (another tab is on screen), for as long as the window lives. A typed secret is held here and nowhere else, and is dropped with its draft.
 
@@ -93,9 +93,18 @@ export function signInOf(choice: SignInChoice, material: ReadonlyMap<string, str
   return null;
 }
 
-/** A typed secret is held only while its wizard is open: what was tried with it goes with it, and the sign-in is asked for again. */
+/** A typed secret is held only while its wizard is open: what was tried with it goes with it, and the sign-in is asked for again. So is a password typed into an address. */
 export function forgetSecrets(store: PageStore): void {
-  if ((store.getSnapshot().draft?.material.size ?? 0) > 0) {
-    store.write((draft) => ({ material: new Map(), tried: undefined, step: draft.step === 'type' ? 'type' : 'address' }));
+  const draft = store.getSnapshot().draft;
+  const inAddress = [...draft?.values ?? []].filter(([, value]) => holdsUser(value)).map(([name]) => name);
+  if ((draft?.material.size ?? 0) === 0 && inAddress.length === 0) {
+    return;
   }
+
+  store.write((now) => ({
+    material: new Map(),
+    values: new Map([...now.values].filter(([name]) => !inAddress.includes(name))),
+    tried: undefined,
+    step: now.step === 'type' ? 'type' : 'address',
+  }));
 }

@@ -83,7 +83,7 @@ describe('the Data sources page', () => {
     const { client } = world();
     await open(client);
     expect(screen.getByRole('heading', { name: 'Connect your first source' })).toBeTruthy();
-    expect(describedBy(screen.getByRole('button', { name: 'Metrics server' }))).toEqual(['Alpha', 'A metrics server you run.', 'Metrics']);
+    expect(describedBy(screen.getByRole('button', { name: 'Metrics server' }))).toEqual(['A metrics server you run.', 'Metrics']);
     expect(screen.getByRole('button', { name: 'Metrics cloud' })).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Sources' })).toBeNull();
   });
@@ -118,9 +118,9 @@ describe('the Data sources page', () => {
     expect(heading()).toBe('Where is your Metrics server?');
     expect(screen.getByRole('textbox', { name: /User name/ })).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: /Data source UID/ })).toBeNull();
-    expect(screen.getByText('Test contacts metrics.example and sends no sign-in. Omniview may ask you first.')).toBeTruthy();
+    expect(screen.getByText('Test contacts metrics.example and sends no sign-in.')).toBeTruthy();
     await signInWith('saved:cr-a');
-    expect(screen.getByText('Test contacts metrics.example and sends “api token”. Omniview may ask you first.')).toBeTruthy();
+    expect(screen.getByText('Test contacts metrics.example and sends “api token”.')).toBeTruthy();
   });
 
   it('tries the source with its product and saved sign-in, and saves it with the connections that are chosen', async () => {
@@ -129,7 +129,7 @@ describe('the Data sources page', () => {
     await addAt();
     await signInWith('saved:cr-a');
     await click('Test');
-    expect(client.trySource.mock.calls[0]?.slice(1)).toEqual([{ id: '', name: 'Metrics server', type: 'metrics', credentialSlot: 'token', settings: [{ name: 'url', value: 'https://metrics.example' }] }, { credential: 'cr-a' }]);
+    expect(client.trySource.mock.calls[0]?.slice(1, 3)).toEqual([{ id: '', name: 'Metrics server', type: 'metrics', credentialSlot: 'token', settings: [{ name: 'url', value: 'https://metrics.example' }] }, { credential: 'cr-a' }]);
     expect(heading()).toBe('Metrics server works');
     expect(within(screen.getByRole('list', { name: 'Test' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       'The server answersmetrics.example, 34 ms', 'The sign-in is acceptedapi token', 'It has data to read',
@@ -203,9 +203,8 @@ describe('the Data sources page', () => {
     await open(client, { twin: credentials() });
     await addAt('Alpha', 'https://old.example');
     expect(screen.getByRole('radiogroup', { name: 'Allow plain HTTP' })).toBeTruthy();
-    expect(screen.getByText('The sign-in is tested after saving.')).toBeTruthy();
     await click('Test');
-    expect(client.trySource.mock.calls[0]?.slice(1)).toEqual([{ id: '', name: 'Alpha', type: '', credentialSlot: '', settings: [{ name: 'url', value: 'https://old.example' }] }, null]);
+    expect(client.trySource.mock.calls[0]?.slice(1, 3)).toEqual([{ id: '', name: 'Alpha', type: '', credentialSlot: '', settings: [{ name: 'url', value: 'https://old.example' }] }, null]);
     await click('Next');
     await click('Save source');
     expect(client.setUp.mock.calls[0]?.slice(1, 3)).toEqual([{ id: '', name: 'Alpha', type: '', credentialSlot: 'token', settings: [{ name: 'url', value: 'https://old.example' }] }, null]);
@@ -244,7 +243,7 @@ describe('the Data sources page', () => {
     await click('Edit');
     type(/^Address/, 'https://moved.example');
     await click('Test');
-    expect(client.trySource.mock.calls[0]?.slice(1)).toEqual([{ id: '', name: 'Main', type: 'metrics', credentialSlot: 'token', settings: [{ name: 'url', value: 'https://moved.example' }] }, { credential: 'cr-a' }]);
+    expect(client.trySource.mock.calls[0]?.slice(1, 3)).toEqual([{ id: '', name: 'Main', type: 'metrics', credentialSlot: 'token', settings: [{ name: 'url', value: 'https://moved.example' }] }, { credential: 'cr-a' }]);
   });
 
   it('deletes through the host, and goes back to the sources once the list says it is gone', async () => {
@@ -309,10 +308,10 @@ describe('the Data sources page', () => {
     await open(client);
     await addAt('Metrics cloud');
     await signInWith('saved:cr-a');
-    expect(screen.getByText('datasource_uid is needed to save. The test may offer a list to choose from.'.replace('datasource_uid', 'Data source UID'))).toBeTruthy();
     await click('Test');
     expect(heading()).toBe('Choose what to read');
-    expect(primary()).toEqual(['Add source', expect.stringMatching(/^Next/)]);
+    expect(primary()).toEqual([expect.stringMatching(/^Next/)]);
+    expect(within(screen.getByRole('complementary', { name: 'So far' })).queryByText('Failed')).toBeNull();
     expect(screen.getByRole('button', { name: 'Next' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: 'Save anyway' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('option', { name: 'Prod (abc)' })).toBeTruthy();
@@ -365,7 +364,7 @@ describe('the Data sources page', () => {
     expect(plain()).toBeTruthy();
     await click('Test');
     expect(screen.getByText(verdict)).toBeTruthy();
-    expect(primary()).toEqual(['Add source', 'Change the address']);
+    expect(primary()).toEqual(['Change the address']);
     await click('Change the address');
     expect(describedBy(screen.getByRole('textbox', { name: /^Address/ })).join(' ')).toContain('The plugin does not accept this address.');
     expect(screen.queryByText('Turn this on for this address, or change the address.') !== null).toBe(named.length === 2);
@@ -377,16 +376,16 @@ describe('the Data sources page', () => {
 
   it.each([
     ['address', [{ step: 'answered', result: 'failed', reason: 'certificateUntrusted' }, { step: 'signedIn', result: 'skipped' }, { step: 'hasData', result: 'skipped' }], 'Change the address'],
-    ['sign-in', [{ step: 'answered', result: 'passed' }, { step: 'signedIn', result: 'failed' }, { step: 'hasData', result: 'skipped' }], 'Change the sign-in'],
+    ['sign-in', [{ step: 'answered', result: 'passed' }, { step: 'signedIn', result: 'failed' }, { step: 'hasData', result: 'skipped' }], 'Change sign-in'],
     ['data', [{ step: 'answered', result: 'passed' }, { step: 'signedIn', result: 'passed' }, { step: 'hasData', result: 'failed' }], 'Test again'],
   ])('leads with one button by the step that failed: the %s', async (_step, checks, lead) => {
     const { client } = world({ tried: async () => ({ ok: false, issues: [], checks }) });
     await open(client);
     await addAt();
     await click('Test');
-    expect(primary()).toEqual(['Add source', lead]);
+    expect(primary()).toEqual([lead]);
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Change the address' }) === null).toBe(lead === 'Change the sign-in');
+    expect(screen.queryByRole('button', { name: 'Change the address' }) === null).toBe(lead === 'Change sign-in');
   });
 
   it('says of a certificate that the connection is not trusted', async () => {
@@ -510,5 +509,132 @@ describe('the Data sources page', () => {
     await flush();
     expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).toBe('true');
     expect(await sent()).toBe(0);
+  });
+
+  it.each([
+    ['says that it wants one', [{ step: 'answered', result: 'passed' }, { step: 'signedIn', result: 'skipped' }, { step: 'hasData', result: 'skipped', reason: 'signInWanted' }], true],
+    ['refuses the request that sent none', [{ step: 'answered', result: 'passed' }, { step: 'signedIn', result: 'failed' }, { step: 'hasData', result: 'skipped' }], false],
+  ])('says that a sign-in is needed, and never that it works, where no sign-in was sent and the server %s', async (_how, checks, ok) => {
+    const { client } = world({ tried: async () => ({ ok, issues: [], checks }) });
+    const { view } = await open(client);
+    await addAt();
+    await click('Test');
+    expect(heading()).toBe('Metrics server needs a sign-in');
+    expect(steps()).toEqual(['The server answersmetrics.example', 'A sign-in is needed', 'DataNot checked']);
+    expect(view.container.textContent).not.toMatch(/works|Passed|refused|is needed to|No sign-in is needed/);
+    expect(primary()).toEqual(['Change sign-in']);
+    await click('Save anyway');
+    await click('Save source');
+    expect(describedBy(card('Metrics server'))[1]).toBe('Sign-in needed');
+  });
+
+  it('asks for a sign-in, and says of none that it was refused, where reads of a source without one are denied', async () => {
+    const health: Health[] = [{ pluginId: 'alpha', connection: 'default', datasource: 'ds-1', lastGood: 0, since: 1, class: 'denied', stopped: [], unansweredSince: 0 }];
+    const { client } = world({ saved: [source('ds-1', 'Main', 'metrics', 'https://a.example', '')], health });
+    const { view } = await open(client);
+    expect(screen.getByText(/needs a sign-in/).textContent).toBe('Main needs a sign-in');
+    expect(describedBy(card('Main'))[1]).toBe('Sign-in needed');
+    expect(view.container.textContent).not.toMatch(/refused|expired/);
+    expect(screen.getByRole('button', { name: 'Change sign-in' })).toBeTruthy();
+  });
+
+  it.each([
+    ['localhost:9090', 'Start with http:// or https://'],
+    ['not an address', 'Start with http:// or https://'],
+    ['http://ada:hunter2@metrics.example', 'Put the user and password under Sign-in'],
+    ['https://ada:hunter 2@metrics.example', 'Put the user and password under Sign-in'],
+    ['https://metrics.example/?token=hunter2', 'Leave out everything from ? or #.'],
+  ])('says at the address what is wrong with %s, sends nothing, and repeats no password', async (address, problem) => {
+    const { client } = world();
+    const { view } = await open(client);
+    await addAt('Metrics server', address);
+    const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: /^Address/ });
+    expect(describedBy(field()).join(' ')).toContain(problem);
+    expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).toBe('true');
+    expect(view.container.textContent).not.toContain('hunter');
+    await click('Sources');
+    await click('Continue');
+    expect(field().value.includes('@') || field().value.includes('hunter2@')).toBe(false);
+    expect(client.trySource).not.toHaveBeenCalled();
+  });
+
+  it('says nothing at an address while its start is being typed', async () => {
+    const { client } = world();
+    await open(client);
+    await addAt('Metrics server', 'https:/');
+    expect(describedBy(screen.getByRole('textbox', { name: /^Address/ })).join(' ')).not.toContain('Start with');
+  });
+
+  it('says one plain sentence for words of the host that are no sentence for a person', async () => {
+    const { client } = world({ tried: async () => {
+      throw refusal('about:blank', 'INVALID_REQUEST', 400, 'the signal request is invalid');
+    } });
+    const { view } = await open(client);
+    await addAt();
+    await click('Test');
+    expect(screen.getByRole('alert').textContent).toBe('Omniview could not do that. Check the settings and try again.');
+    expect(view.container.textContent).not.toContain('signal request');
+  });
+
+  it('explains nothing that the fields say themselves', async () => {
+    const { client } = world();
+    const { view } = await open(client);
+    const explaining = /Your connections show|reads from it|How you find it|ask you first|choose from|tested after saving/;
+    expect(view.container.textContent).not.toMatch(explaining);
+    await addAt('Metrics cloud');
+    expect(view.container.textContent).not.toMatch(explaining);
+  });
+
+  it('has no command of the page beside the one primary of the steps and of an edit', async () => {
+    const { client } = world({ saved: [source('ds-1', 'Main')] });
+    await open(client, { twin: credentials('ds-1') });
+    const commands = () => ['Add source', 'Refresh'].filter((name) => screen.queryByRole('button', { name }) !== null);
+    await click('Main');
+    await click('Edit');
+    expect(commands()).toEqual([]);
+    expect(primary()).toEqual(['Save']);
+    await click('Cancel');
+    expect(commands()).toEqual(['Add source', 'Refresh']);
+    await click('Add source');
+    expect(commands()).toEqual([]);
+  });
+
+  it('names whose a product is only where two plugins offer the same one', async () => {
+    const { client } = world({ providers: [FIXED, { pluginId: 'gamma', name: 'Gamma', connections: [{ connection: 'default', name: 'Built in' }] }] });
+    await open(client);
+    expect(screen.getAllByRole('button', { name: 'Metrics server' }).map((button) => describedBy(button)[0])).toEqual(['Alpha', 'Gamma']);
+  });
+
+  it('gives the focus to the new source after its save, and to the next one after a delete', async () => {
+    const { client } = world({ saved: [source('ds-1', 'Main'), source('ds-2', 'Second')] });
+    await open(client, { twin: credentials('ds-1', 'ds-2') });
+    await click('Metrics server');
+    type(/^Address/, 'https://metrics.example');
+    await click('Test');
+    await click('Next');
+    await click('Save source');
+    expect(document.activeElement).toBe(card('Metrics server'));
+    await click('Main');
+    await click('Delete');
+    expect(document.activeElement).toBe(card('Second'));
+  });
+
+  it('ends the wait of a test that hangs when it is cancelled, and tells the host to stop it', async () => {
+    let hangs = true;
+    let stopped: AbortSignal | undefined;
+    const { client } = world({ tried: async () => (hangs ? new Promise<never>(() => undefined) : PASSED) });
+    const tried = client.trySource;
+    client.trySource = vi.fn(async (...args: Parameters<typeof tried>) => {
+      stopped = args[3];
+      return tried(...args);
+    });
+    await open(client);
+    await addAt();
+    await click('Test');
+    hangs = false;
+    await click('Cancel');
+    expect(stopped?.aborted).toBe(true);
+    await addAt();
+    expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).not.toBe('true');
   });
 });

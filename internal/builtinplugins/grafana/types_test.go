@@ -795,3 +795,13 @@ func TestARefusedAddressIsNamed(t *testing.T) {
 	assert.Equal(t, []signals.SettingIssue{address}, refused("grafana_cloud", settingURL, "http://metrics.test"))
 	assert.Equal(t, []signals.SettingIssue{{Field: "", Code: signals.IssueInvalid}}, refused("grafana", settingUID, "not a uid"), "a refusal of no address names none")
 }
+
+// The host asks this before it asks a person: it refuses the addresses that a test would refuse, and nothing else.
+func TestRefusesAnswersForAnAddressAlone(t *testing.T) {
+	plain := typed("prometheus", settingURL, "http://metrics.test")
+	got := Refuses(plain)
+	require.NotNil(t, got)
+	assert.Equal(t, triedOver(t, &http.Transport{}, plain).Issues, got.Issues)
+	assert.Nil(t, Refuses(typed("prometheus", settingURL, "http://metrics.test", settingInsecure, "true")))
+	assert.Nil(t, Refuses(typed("grafana", settingUID, "not a uid")))
+}

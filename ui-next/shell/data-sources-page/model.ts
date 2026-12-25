@@ -33,6 +33,10 @@ export const typeOf = (form: Form, datasource: Datasource): SourceType | undefin
 
 export const productName = (product: Pick<Product, 'keeper' | 'type'>): string => nameOf(product.type?.name ?? product.keeper.provider.name);
 
+/** Whose a product is, said only where another plugin offers one of the same name: a plugin's name under a product reads as the product's maker. */
+export const makerOf = (products: readonly Product[], product: Product): string | undefined =>
+  products.some((other) => other.keeper.target.plugin !== product.keeper.target.plugin && productName(other) === productName(product)) ? nameOf(product.keeper.provider.name) : undefined;
+
 export type ProductField = SettingField & { readonly example: string };
 
 /** The fields a product shows: its own, in its order, with the form's words and kinds of value. A plugin with no products shows its whole form. */
@@ -71,6 +75,42 @@ export function addressOf(form: Form, datasource: Pick<Datasource, 'settings'>):
   return field === undefined ? '' : settingOf(datasource, field.name);
 }
 
+const STARTS = ['http://', 'https://'];
+const USER_IN_ADDRESS = /^https?:\/\/[^/?#]*@/i;
+
+/** Whether a value is still the start of an address that is being typed, of which nothing is said yet. */
+export const startsAnAddress = (value: string): boolean => STARTS.some((start) => start.startsWith(value.toLowerCase()));
+
+export const holdsUser = (value: string): boolean => USER_IN_ADDRESS.test(value);
+
+/** What keeps a value from being an address, in words for its field: the SDK takes an `http` or `https` URL with no user, no query and no fragment. `undefined` for one that is taken, and for none. */
+export function addressProblem(value: string): string | undefined {
+  if (value === '') {
+    return undefined;
+  }
+
+  if (!/^https?:\/\//i.test(value)) {
+    return 'Start with http:// or https://';
+  }
+
+  if (holdsUser(value)) {
+    return 'Put the user and password under Sign-in';
+  }
+
+  if (/\s/.test(value) || !URL.canParse(value)) {
+    return 'This is not an address.';
+  }
+
+  return value.includes('?') || value.includes('#') ? 'Leave out everything from ? or #.' : undefined;
+}
+
+/**
+ * Whether the server wants a sign-in that it was not given: a step says so, or the sign-in failed, or was refused as none, where none was sent. `sent` says
+ * that one was.
+ */
+export const wantsSignIn = (result: TestResult, sent: boolean): boolean => result.checks?.some((check) => check.result !== 'passed' && check.reason === 'signInWanted') === true
+  || (!sent && (result.checks?.some((check) => check.step === 'signedIn' && check.result === 'failed') === true || result.issues.some((issue) => issue.code === 'unauthorized')));
+
 export const hostOf = (address: string): string => (URL.canParse(address) ? new URL(address).host : address);
 
 export type Standing = { readonly role: StatusRole; readonly word: string };
@@ -85,6 +125,8 @@ const failingOf = (health: Health) => FAILING.get(health.class) ?? { word: 'Read
 
 export type Seen = {
   readonly health: Health | undefined;
+  /** Whether the source sends a sign-in. */
+  readonly signsIn: boolean;
   /** The test made of the source in this window, and whether it was saved after one that failed. */
   readonly tested: TestResult | undefined;
   readonly savedUntested: boolean;
@@ -92,13 +134,16 @@ export type Seen = {
   readonly signInMissing: boolean;
 };
 
-export function standingOf({ health, tested, savedUntested, signInMissing }: Seen): Standing {
+const WANTED: Standing = { role: 'attention', word: 'Sign-in needed' };
+
+export function standingOf({ health, signsIn, tested, savedUntested, signInMissing }: Seen): Standing {
   if (signInMissing) {
     return { role: 'attention', word: 'No sign-in' };
   }
 
   if (health !== undefined && health.since !== 0) {
-    return { role: 'error', word: failingOf(health).word };
+    // A source that sends no sign-in had none refused.
+    return health.class === 'denied' && !signsIn ? WANTED : { role: 'error', word: failingOf(health).word };
   }
 
   if (health !== undefined && health.unansweredSince !== 0) {
@@ -107,6 +152,10 @@ export function standingOf({ health, tested, savedUntested, signInMissing }: See
 
   if (health !== undefined && health.lastGood !== 0) {
     return { role: 'healthy', word: 'Working' };
+  }
+
+  if (tested !== undefined && wantsSignIn(tested, signsIn)) {
+    return WANTED;
   }
 
   if (savedUntested) {
@@ -130,14 +179,15 @@ export function whenOf(microseconds: number, now = new Date()): string {
 }
 
 /** What is wrong with a source that stopped, for its panel: `undefined` while nothing is. */
-export function problemOf(health: Health | undefined, stopped: readonly string[]): { readonly title: string; readonly body: string; readonly denied: boolean } | undefined {
+export function problemOf(health: Health | undefined, stopped: readonly string[], signsIn: boolean): { readonly title: string; readonly body: string; readonly denied: boolean } | undefined {
   if (health === undefined || health.since === 0) {
     return undefined;
   }
 
   const denied = health.class === 'denied';
   const lost = stopped.length === 0 ? '' : ` Data for ${stopped.join(', ')} stopped.`;
-  return { title: failingOf(health).title, body: `Since ${whenOf(health.since)}.${lost}${denied ? ' The sign-in may have expired.' : ''}`, denied };
+  const title = denied && !signsIn ? 'needs a sign-in' : failingOf(health).title;
+  return { title, body: `Since ${whenOf(health.since)}.${lost}${denied && signsIn ? ' The sign-in may have expired.' : ''}`, denied };
 }
 
 /** "east", or "east and 2 more". */
@@ -165,14 +215,20 @@ export function stepsOf(result: TestResult | undefined, asked: Asked): readonly 
     return [{ id: 'test', name: 'Test', passed: 'The test passed', failed: 'The test failed', state: result.ok ? 'passed' : 'failed', detail: `${String(asked.milliseconds)} ms` }];
   }
 
+  const sent = asked.signIn !== '';
+  const wanted = wantsSignIn(result, sent);
   return STEPS.flatMap((step): StepWords[] => {
     const check = checks.find((each) => each.step === step.id);
     if (check === undefined) {
       return [];
     }
 
+    if (step.id === 'signedIn' && wanted) {
+      return [{ ...step, failed: 'A sign-in is needed', state: 'failed', detail: '' }];
+    }
+
     // A test that passed with no sign-in sent says that none is needed, not that one was not looked at.
-    if (step.id === 'signedIn' && result.ok && asked.signIn === '' && check.result !== 'failed') {
+    if (step.id === 'signedIn' && result.ok && !sent && check.result !== 'failed') {
       return [{ ...step, passed: 'No sign-in is needed', state: 'passed', detail: '' }];
     }
 

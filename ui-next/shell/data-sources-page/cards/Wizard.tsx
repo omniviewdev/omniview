@@ -1,6 +1,6 @@
 import { Button, Checkbox, Field, KeyValue, Notice, RovingGroup, Stack, Text, TextInput, WizardSteps } from '@omniviewdev/kit';
 import { useEffect, useRef } from 'react';
-import { addressOf, fieldsOf, givesOf, hostOf, keyOf, nameOf, productName, slotOf, sourceKey, type Product } from '../model';
+import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, keyOf, makerOf, nameOf, productName, slotOf, sourceKey, startsAnAddress, wantsSignIn, type Product } from '../model';
 import type { Page } from '../page';
 import { ChoiceCard } from '../parts/ChoiceCard';
 import { GivesStrip } from '../parts/GivesStrip';
@@ -77,12 +77,19 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
   };
 
   const cancel = () => {
+    // A test that runs is stopped with the draft it was of: nothing waits for it.
+    if (draft.tried?.running === true) {
+      page.stop();
+    }
+
     store.set(() => ({ view: { kind: 'overview' }, draft: undefined }));
   };
 
   const fields = product === undefined ? [] : fieldsOf(product.form, product.type);
   const datasource = product === undefined ? undefined : datasourceOf(product, draft);
-  const address = product === undefined || datasource === undefined ? '' : addressOf(product.form, datasource);
+  const wrong = fields.filter((field) => field.type === 'url').map((field) => addressProblem(draft.values.get(field.name) ?? '')).find((problem) => problem !== undefined);
+  // An address that is not one is not repeated anywhere: it may hold a password.
+  const address = product === undefined || datasource === undefined || wrong !== undefined ? '' : addressOf(product.form, datasource);
   const sent = draft.signIn === '' || draft.signIn === 'none' || product?.type?.triesSignIn !== true ? undefined : signInWords(page, product, draft);
   const typed = draft.signIn.startsWith('new:') ? page.credentials.declared(product?.keeper.target.plugin ?? '')?.types.find((each) => each.id === draft.signIn.slice('new:'.length)) : undefined;
   const empty = fields.filter((field) => field.required && field.type !== 'boolean' && (draft.values.get(field.name) ?? '') === '');
@@ -91,7 +98,7 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
     ? 'Choose a sign-in.'
     : typed?.fields.some((field) => field.required && (draft.material.get(field.name) ?? '') === '') === true ? 'Fill the sign-in.' : undefined;
   // A test needs the name, the address and the sign-in. Every other required setting may be one that the test offers the values of (the SDK holds a test to the addresses alone); a save needs them all.
-  const untestable = draft.name.trim() === '' || empty.some((field) => field.type === 'url') ? 'Fill the required fields.' : signInNeeded;
+  const untestable = draft.name.trim() === '' || empty.some((field) => field.type === 'url') ? 'Fill the required fields.' : wrong ?? signInNeeded;
   const later = empty.filter((field) => field.type !== 'url').map((field) => nameOf(field.display)).join(' and ');
   const unsavable = untestable ?? (later === '' ? undefined : `${later} is needed first.`);
 
@@ -107,12 +114,12 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
     const signIn = product.type?.triesSignIn === true ? signInOf(draft.signIn, draft.material, current.name) : null;
     const tried = signIn === null ? { ...current, credentialSlot: '' } : current;
     const asked = { host: nameOf(hostOf(address)), signIn: sent ?? '', milliseconds: 0 };
-    page.act(async () => {
+    page.act(async (signal) => {
       store.write(() => ({ step: 'test', values, tried: { asked, running: true } }));
       const from = performance.now();
       let outcome: Tried;
       try {
-        outcome = { asked: { ...asked, milliseconds: Math.round(performance.now() - from) }, running: false, result: await client.trySource(product.keeper.target, tried, signIn) };
+        outcome = { asked: { ...asked, milliseconds: Math.round(performance.now() - from) }, running: false, result: await client.trySource(product.keeper.target, tried, signIn, signal) };
       } catch (error) {
         outcome = { asked, running: false, refused: sentenceOf(error) };
       }
@@ -149,13 +156,12 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
         return;
       }
 
-      const failed = draft.tried?.result?.ok !== true;
       const key = sourceKey(product.keeper.target, made.id);
       store.set(({ tests, untested }) => ({
-        view: { kind: 'overview' },
+        view: { kind: 'overview', from: key },
         draft: undefined,
         tests: draft.tried === undefined ? tests : new Map(tests).set(key, draft.tried),
-        untested: failed ? new Set(untested).add(made.id) : untested,
+        untested: draft.tried?.result?.ok === true ? untested : new Set(untested).add(made.id),
       }));
       await page.reread(product.keeper.target);
       onSaved(made, product);
@@ -164,13 +170,15 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
 
   const name = product === undefined ? '' : productName(product);
   const result = draft.tried?.result;
-  const failed = draft.tried !== undefined && !draft.tried.running && result?.ok !== true;
+  const wanted = result !== undefined && wantsSignIn(result, draft.tried!.asked.signIn !== '');
+  const passed = result?.ok === true && !wanted;
+  const failed = draft.tried !== undefined && !draft.tried.running && !passed;
   const stopped = (at: string): boolean => result?.checks?.some((check) => check.step === at && check.result === 'failed') === true;
   const refusedAddress = result?.issues.some((issue) => product?.form.fields.find((field) => field.name === issue.field)?.type === 'url') === true;
   // The server offers what a setting may be: choosing one is the next thing to do, and nothing failed that a button mends.
-  const offers = failed && (result?.choices?.choices.length ?? 0) > 0 && !stopped('answered') && !stopped('signedIn');
+  const offers = failed && !wanted && (result?.choices?.choices.length ?? 0) > 0 && !stopped('answered') && !stopped('signedIn');
   // One button leads, by the step that failed.
-  const lead = !failed || offers ? undefined : stopped('signedIn') ? 'signIn' : stopped('answered') || refusedAddress ? 'address' : 'again';
+  const lead = !failed || offers ? undefined : wanted || stopped('signedIn') ? 'signIn' : stopped('answered') || refusedAddress ? 'address' : 'again';
   const working = page.busy ? 'Working' : undefined;
   const readers = product === undefined ? [] : readersOf(page.snapshot, page.connections, product.keeper.target);
   const shared = readers.filter((about) => draft.share.has(keyOf({ plugin: about.plugin, connection: about.key })));
@@ -188,7 +196,7 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
           <div className={styles.step}>
             <Stack gap={12}>
               <h2 ref={heading} tabIndex={-1} className={styles.heading}>
-                {step === 'type' ? 'What do you want to connect?' : step === 'address' ? `Where is your ${name}?` : step === 'test' ? (offers ? 'Choose what to read' : failed ? `${name} did not pass the test` : draft.tried?.result?.ok === true ? `${name} works` : `Testing ${name}`) : 'Which connections use it?'}
+                {step === 'type' ? 'What do you want to connect?' : step === 'address' ? `Where is your ${name}?` : step === 'test' ? (wanted ? `${name} needs a sign-in` : offers ? 'Choose what to read' : failed ? `${name} did not pass the test` : passed ? `${name} works` : `Testing ${name}`) : 'Which connections use it?'}
               </h2>
               {step === 'type' ? (
                 <RovingGroup label="Type of source" gap={8} wrap align="stretch">
@@ -196,7 +204,7 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
                     <ChoiceCard
                       key={each.key}
                       title={productName(each)}
-                      note={each.type === undefined ? undefined : nameOf(each.keeper.provider.name)}
+                      note={makerOf(page.products, each)}
                       description={each.type === undefined ? undefined : nameOf(each.type.description)}
                       icon={page.iconOf(each)}
                       gives={givesOf(each.type?.kinds ?? [])}
@@ -210,15 +218,17 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
               ) : null}
               {step === 'address' && product !== undefined ? (
                 <Stack gap={12}>
-                  <Text as="p" tone="muted">Omniview reads from it. It never writes to it.</Text>
                   <Stack gap={12}>
                     <Text as="h3" variant="title">Where it is</Text>
-                    {fields.filter((field) => field.type === 'url').map((field) => (
-                      <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} error={refusal?.get(field.name)} onChange={(value) => {
-                        store.write((now) => ({ values: new Map(now.values).set(field.name, value), tried: undefined }));
-                      }} />
-                    ))}
-                    <Field label="Name" required help="How you find it in Omniview.">
+                    {fields.filter((field) => field.type === 'url').map((field) => {
+                      const value = draft.values.get(field.name) ?? '';
+                      return (
+                        <TypeField key={field.name} field={field} value={value} error={(startsAnAddress(value) ? undefined : addressProblem(value)) ?? refusal?.get(field.name)} onChange={(next) => {
+                          store.write((now) => ({ values: new Map(now.values).set(field.name, next), tried: undefined }));
+                        }} />
+                      );
+                    })}
+                    <Field label="Name" required>
                       <TextInput label="Name" value={draft.name} onValueChange={(value) => {
                         store.write(() => ({ name: value, tried: undefined }));
                       }} />
@@ -229,29 +239,26 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
                       }} />
                     ))}
                   </Stack>
-                  {slotOf(product.form, product.type) === '' ? null : (
+                  {slotOf(product.form, product.type) === '' || product.type?.triesSignIn !== true ? null : (
                     <Stack gap={12}>
                       <Text as="h3" variant="title">Sign-in</Text>
-                      {product.type?.triesSignIn === true ? (
-                        <SignInFields
-                          snapshot={page.credentials}
-                          product={product}
-                          choice={draft.signIn}
-                          material={draft.material}
-                          onChoice={(signIn) => {
-                            store.write(() => ({ signIn, material: new Map(), tried: undefined }));
-                          }}
-                          onMaterial={(field, value) => {
-                            store.write((now) => ({ material: new Map(now.material).set(field, value), tried: undefined }));
-                          }}
-                        />
-                      ) : <Text as="p" tone="muted">The sign-in is tested after saving.</Text>}
+                      <SignInFields
+                        snapshot={page.credentials}
+                        product={product}
+                        choice={draft.signIn}
+                        material={draft.material}
+                        onChoice={(signIn) => {
+                          store.write(() => ({ signIn, material: new Map(), tried: undefined }));
+                        }}
+                        onMaterial={(field, value) => {
+                          store.write((now) => ({ material: new Map(now.material).set(field, value), tried: undefined }));
+                        }}
+                      />
                     </Stack>
                   )}
-                  {later === '' ? null : <Text as="p" variant="caption" tone="muted">{`${later} is needed to save. The test may offer a list to choose from.`}</Text>}
                   {address === '' ? null : (
                     <Text as="p" variant="caption" tone="muted">
-                      {`Test contacts ${nameOf(hostOf(address))}${sent !== undefined ? ` and sends \u201c${sent}\u201d` : signInNeeded === undefined ? ' and sends no sign-in' : ''}. Omniview may ask you first.`}
+                      {`Test contacts ${nameOf(hostOf(address))}${sent !== undefined ? ` and sends \u201c${sent}\u201d` : signInNeeded === undefined ? ' and sends no sign-in' : ''}.`}
                     </Text>
                   )}
                 </Stack>
@@ -302,7 +309,7 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
                   { label: 'Gives', value: <GivesStrip gives={givesOf(product.type?.kinds ?? [])} /> },
                   { label: 'Address', value: nameOf(hostOf(address)), mono: true },
                   { label: 'Sign-in', value: product.type?.triesSignIn === true ? signInWords(page, product, draft) : 'After saving' },
-                  { label: 'Test', value: draft.tried?.result === undefined ? undefined : draft.tried.result.ok ? 'Passed' : 'Failed' },
+                  { label: 'Test', value: result === undefined || offers ? undefined : wanted ? 'Sign-in needed' : result.ok ? 'Passed' : 'Failed' },
                   { label: 'Used by', value: shared.map((about) => nameOf(about.name)).join(', ') },
                 ]}
               />
@@ -331,12 +338,12 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
             }}>Test again</Button>}
             {lead === 'signIn' ? <Button variant="primary" onClick={() => {
               go('address');
-            }}>Change the sign-in</Button> : <Button variant={lead === 'address' ? 'primary' : undefined} onClick={() => {
+            }}>Change sign-in</Button> : <Button variant={lead === 'address' ? 'primary' : undefined} onClick={() => {
               go('address');
             }}>Change the address</Button>}
           </>
         ) : null}
-        {step === 'test' && (!failed || offers) ? <Button variant="primary" disabledReason={working ?? (offers ? 'Choose one from the list.' : result?.ok === true ? unsavable : 'Test it first.')} onClick={() => {
+        {step === 'test' && (!failed || offers) ? <Button variant="primary" disabledReason={working ?? (offers ? 'Choose one from the list.' : passed ? unsavable : 'Test it first.')} onClick={() => {
           go('use');
         }}>Next</Button> : null}
         {step === 'use' ? <Button variant="primary" disabledReason={working ?? unsavable} busy={draft.saving} onClick={save}>Save source</Button> : null}

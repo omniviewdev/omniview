@@ -472,6 +472,16 @@ func (p *Provider) Configure(ctx context.Context, request signals.ConfigureReque
 	return out, nil
 }
 
+// Refuses is the test of a datasource that is refused for its address before any request is made, and nil for one that would be tried. The host asks it before it
+// asks a person, so that no question is put about a datasource that nothing can be sent to.
+func Refuses(in signals.Datasource) *signals.TestResult {
+	d := datasourceOf(in)
+	if err := d.checked(true); errors.Is(err, errAddress) {
+		return refused(d.kind(), err)
+	}
+	return nil
+}
+
 // refused is the test of settings that are not allowed, of which nothing is sent. An address is named, and so is the switch that would allow a plain one, where the
 // product has it.
 func refused(kind string, err error) *signals.TestResult {

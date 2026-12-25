@@ -13,6 +13,14 @@ const about = (target: Target, more?: Readonly<Record<string, unknown>>): string
 
 const NO_ANSWER: TestResult = { ok: false, issues: [] };
 
+/** A call of the host that the signal gives up: the host then ends what it does for it. */
+async function givenUp<T>(call: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  signal?.addEventListener('abort', () => {
+    void (call as Promise<T> & { cancel?: () => unknown }).cancel?.();
+  }, { once: true });
+  return call;
+}
+
 export const datasourcesClient: DatasourcesClient = {
   bindings: async (target) => (await SignalService.ListBindings(about(target)))?.bindings ?? [],
   addBinding: async (target, provider, datasource, values) => {
@@ -38,8 +46,8 @@ export const datasourcesClient: DatasourcesClient = {
   remove: async (target, id) => {
     await SignalService.DeleteDatasource(request(target, { id }));
   },
-  test: async (target, datasource) => await SignalService.TestDatasource(request(target, { datasource })) ?? NO_ANSWER,
-  trySource: async (target, datasource, signIn) => await SignalService.TrySource(request(target, { datasource, signIn })) ?? NO_ANSWER,
+  test: async (target, datasource, signal) => await givenUp(SignalService.TestDatasource(request(target, { datasource })), signal) ?? NO_ANSWER,
+  trySource: async (target, datasource, signIn, signal) => await givenUp(SignalService.TrySource(request(target, { datasource, signIn })), signal) ?? NO_ANSWER,
   setUp: async (target, datasource, signIn, share) => {
     const made = await SignalService.SetUpSource(request(target, { datasource, signIn, share: share.map((each) => ({ about: named(each.about), values: each.values })) }));
     return made?.datasource ?? datasource;

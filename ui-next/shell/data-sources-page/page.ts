@@ -14,6 +14,8 @@ export type Page = {
   readonly credentials: CredentialsSnapshot;
   readonly connections: readonly HostConnection[];
   readonly sources: readonly Source[];
+  /** The sources as they are listed: what needs a person first. */
+  readonly ordered: readonly Source[];
   readonly products: readonly Product[];
   /** The icon's name of a source or a product, where its product names one. */
   readonly iconOf: (of: Product | Source) => string;
@@ -29,7 +31,9 @@ export type Page = {
   /** A change is under way: nothing else is begun until it answers. */
   readonly busy: boolean;
   /** Makes a change, one at a time, and keeps the host's sentence when it is refused. */
-  readonly act: (call: () => Promise<void>) => void;
+  readonly act: (call: (signal: AbortSignal) => Promise<void>) => void;
+  /** Gives up the change under way: its signal ends it where it can be ended, and nothing waits for it. */
+  readonly stop: () => void;
   readonly refused: string | undefined;
   /** Opens the sheet that binds a sign-in to a saved source. */
   readonly bindSignIn: (source: Source) => void;

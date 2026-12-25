@@ -1,6 +1,6 @@
 import { Button, CardGrid, Disclosure, EmptyState, Notice, SearchField, SectionCard, Stack, Text } from '@omniviewdev/kit';
 import { useEffect, useRef } from 'react';
-import { addressOf, givesOf, hostOf, keyOf, nameOf, problemOf, productName, typeOf, usersOf, type Source } from '../model';
+import { addressOf, givesOf, hostOf, keyOf, makerOf, nameOf, problemOf, productName, slotOf, typeOf, usersOf, type Source } from '../model';
 import type { Page } from '../page';
 import type { Target } from '../types';
 import { ChoiceCard } from '../parts/ChoiceCard';
@@ -36,9 +36,9 @@ function Problem({ page, source }: { readonly page: Page; readonly source: Sourc
     return <ProblemPanel tone="warning" name={name} title="has no sign-in" actions={change}>{`${productName({ keeper: source.keeper, type: typeOf(source.form, source.datasource) })} needs one, so nothing can be read from it.`}</ProblemPanel>;
   }
 
-  const problem = problemOf(healthOf(page, source), stoppedNames(page, source));
+  const problem = problemOf(healthOf(page, source), stoppedNames(page, source), source.datasource.credentialSlot !== '');
   return problem === undefined ? null : (
-    <ProblemPanel name={name} title={problem.title} actions={problem.denied && source.datasource.credentialSlot !== '' ? change : <Button onClick={open}>Open</Button>}>{problem.body}</ProblemPanel>
+    <ProblemPanel name={name} title={problem.title} actions={problem.denied && slotOf(source.form, typeOf(source.form, source.datasource)) !== '' ? change : <Button onClick={open}>Open</Button>}>{problem.body}</ProblemPanel>
   );
 }
 
@@ -81,28 +81,30 @@ function Native({ page, actionsFor }: { readonly page: Page; readonly actionsFor
 /** The sources as cards: what needs a person first, then each source, what comes with the connections, and what can be added. */
 export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Page; readonly actionsFor: ActionsFor; readonly onAdd: (product?: string) => void; /** The host has had long enough, and some of the sources are not read. */ readonly late: boolean }) {
   const { snapshot, state, store, sources, products } = page;
-  // The card of the source that was open gets the focus back.
+  // The card that is named gets the focus once it is there: of the source that was open, of one just saved, or beside one deleted. None: the heading of the empty list.
   const list = useRef<HTMLUListElement>(null);
+  const first = useRef<HTMLHeadingElement>(null);
   const from = state.view.kind === 'overview' ? state.view.from : undefined;
+  const given = useRef(false);
   useEffect(() => {
-    if (from !== undefined) {
-      const cards = list.current?.querySelectorAll<HTMLElement>('li[data-source] > button');
-      const at = sources.findIndex((source) => source.key === from);
-      ([...(cards ?? [])].find((card) => card.parentElement?.dataset.source === from) ?? cards?.[Math.max(0, at)])?.focus();
+    if (from === undefined || given.current) {
+      return;
     }
-    // Once, as the sources are shown.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+
+    const at = from === ''
+      ? first.current
+      : [...list.current?.querySelectorAll<HTMLElement>('li[data-source] > button') ?? []].find((card) => card.parentElement?.dataset.source === from);
+    if (at !== undefined && at !== null) {
+      given.current = true;
+      at.focus();
+    }
+  });
   const kept = [...snapshot.kept.values()];
   const dropped = kept.reduce((count, each) => count + each.droppedValues, 0);
   const unread = kept.find((each) => each.unread !== undefined);
   const needle = state.search.trim().toLocaleLowerCase();
-  const rank = (source: Source) => (page.standing(source).role === 'error' ? 0 : page.standing(source).role === 'attention' ? 1 : 2);
-  const shown = sources
-    .filter((source) => needle === '' || `${source.datasource.name}\n${addressOf(source.form, source.datasource)}\n${productName({ keeper: source.keeper, type: typeOf(source.form, source.datasource) })}\n${page.usersOf(source).join('\n')}`.toLocaleLowerCase().includes(needle))
-    .map((source) => ({ source, rank: rank(source) }))
-    .sort((a, b) => a.rank - b.rank)
-    .map(({ source }) => source);
+  const shown = page.ordered
+    .filter((source) => needle === '' || `${source.datasource.name}\n${addressOf(source.form, source.datasource)}\n${productName({ keeper: source.keeper, type: typeOf(source.form, source.datasource) })}\n${page.usersOf(source).join('\n')}`.toLocaleLowerCase().includes(needle));
   const draft = state.draft;
   const drafted = products.find((product) => product.key === draft?.product);
   const loading = kept.some((each) => each.kind === 'loading');
@@ -120,7 +122,7 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
       renderCard={(product) => (
         <ChoiceCard
           title={productName(product)}
-          note={product.type === undefined ? undefined : nameOf(product.keeper.provider.name)}
+          note={makerOf(products, product)}
           description={product.type === undefined ? undefined : nameOf(product.type.description)}
           icon={page.iconOf(product)}
           gives={givesOf(product.type?.kinds ?? [])}
@@ -200,8 +202,7 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
         <EmptyState icon="puzzle" title="Your sources cannot be listed" hint={`${off}. ${offHint}`} action={page.openPlugins === undefined ? undefined : { label: 'Open Plugins', onSelect: page.openPlugins }} />
       ) : products.length > 0 ? (
         <Stack gap={4}>
-          <Text as="h2" variant="title">Connect your first source</Text>
-          <Text as="p" tone="muted">Your connections show what is happening now. A source adds the history that they do not keep.</Text>
+          <h2 ref={first} tabIndex={-1} className={styles.heading}>Connect your first source</h2>
         </Stack>
       ) : unread === undefined ? <EmptyState icon="cable" title="No data sources to set up" hint="No connection of a plugin takes one." /> : null}
       {sources.length === 0 && products.length > 0 ? cards : null}

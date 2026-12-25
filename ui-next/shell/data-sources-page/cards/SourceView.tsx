@@ -1,6 +1,6 @@
 import { brandMarkOfIconName, Button, Checkbox, ConfirmDialog, Field, isIconName, KeyValue, Notice, PageHeader, SectionCard, Stack, Text, TextInput } from '@omniviewdev/kit';
 import { useEffect, useRef, useState } from 'react';
-import { addressOf, fieldsOf, givesOf, hostOf, nameOf, problemOf, productName, settingOf, slotOf, typeOf, whenOf, type Source } from '../model';
+import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, nameOf, problemOf, productName, settingOf, slotOf, startsAnAddress, typeOf, whenOf, type Source } from '../model';
 import type { Page } from '../page';
 import { GivesStrip } from '../parts/GivesStrip';
 import { sourceMarkImage } from '../parts/marks';
@@ -44,7 +44,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
   const signIn = page.signInOf(source);
   const address = addressOf(form, datasource);
   const standing = page.standing(source);
-  const problem = problemOf(health, stoppedNames(page, source));
+  const problem = problemOf(health, stoppedNames(page, source), datasource.credentialSlot !== '');
   const slot = slotOf(form, type);
   const top = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -61,8 +61,8 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
     }
   }, [editing]);
   const [asking, setAsking] = useState<'leave' | 'delete' | undefined>(undefined);
-  const leave = () => {
-    store.set(() => ({ view: { kind: 'overview', from: source.key }, edit: undefined }));
+  const leave = (from = source.key) => {
+    store.set(() => ({ view: { kind: 'overview', from }, edit: undefined }));
   };
 
   const back = () => {
@@ -75,6 +75,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
 
   const users = page.usersOf(source);
   const refusal = refusedFields(form, edit?.tried?.result);
+  const wrong = edit === undefined ? undefined : fieldsOf(form, type).filter((field) => field.type === 'url').map((field) => addressProblem(edit.values.get(field.name) ?? '')).find((each) => each !== undefined);
 
   const test = () => {
     const now = edit === undefined ? datasource : changed(source, edit);
@@ -86,15 +87,15 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
         : { tests: new Map(current.tests).set(source.key, outcome) }));
     };
 
-    page.act(async () => {
+    page.act(async (signal) => {
       keep({ asked, running: true });
       // A saved source is tested by its id alone, with its sign-in: the SDK takes a test by id only where nothing else is said, not even the product. Changed values are tried as they are, with the saved sign-in where the product sends one before a save.
       const saved = type?.triesSignIn === true && signIn !== undefined ? page.boundCredential(source) : undefined;
       const from = performance.now();
       try {
         const result = dirty
-          ? await client.trySource(keeper.target, { ...now, id: '', credentialSlot: saved === undefined ? '' : now.credentialSlot }, saved === undefined ? null : { credential: saved })
-          : await client.test(keeper.target, { id: datasource.id, name: '', credentialSlot: '', settings: [], type: '' });
+          ? await client.trySource(keeper.target, { ...now, id: '', credentialSlot: saved === undefined ? '' : now.credentialSlot }, saved === undefined ? null : { credential: saved }, signal)
+          : await client.test(keeper.target, { id: datasource.id, name: '', credentialSlot: '', settings: [], type: '' }, signal);
         keep({ asked: { ...asked, milliseconds: Math.round(performance.now() - from) }, running: false, result });
       } catch (error) {
         keep({ asked, running: false, refused: sentenceOf(error) });
@@ -123,13 +124,16 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
   };
 
   const remove = () => {
+    // The card that stood beside this one takes the focus once it is gone.
+    const at = page.ordered.findIndex((each) => each.key === source.key);
+    const beside = (page.ordered[at + 1] ?? page.ordered[at - 1])?.key ?? '';
     page.act(async () => {
       try {
         await client.remove(keeper.target, datasource.id);
       } finally {
         const after = await page.reread(keeper.target);
         if (after?.some((each) => each.key === source.key) === false) {
-          leave();
+          leave(beside);
         }
       }
     });
@@ -159,7 +163,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
           ]}
           commands={{
             secondary: [
-              { id: 'test', label: 'Test', icon: 'play', disabledReason: working, onSelect: test },
+              { id: 'test', label: 'Test', icon: 'play', disabledReason: working ?? wrong, onSelect: test },
               ...(edit === undefined ? [{ id: 'edit', label: 'Edit', icon: 'pencil' as const, disabledReason: working, onSelect: () => {
                 store.set(() => ({ edit: { key: source.key, name: datasource.name, slot: datasource.credentialSlot, values: new Map(datasource.settings.map((setting) => [setting.name, setting.value])) } }));
               } }] : []),
@@ -178,7 +182,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
         {missing ? (
           <ProblemPanel tone="warning" title="This source has no sign-in" actions={<Button disabledReason={working} onClick={change}>Change sign-in</Button>}>{`${productName({ keeper, type })} needs one, so nothing can be read from it.`}</ProblemPanel>
         ) : problem === undefined ? null : (
-          <ProblemPanel name={name} title={problem.title} actions={datasource.credentialSlot === '' ? undefined : <Button disabledReason={working} onClick={change}>Change sign-in</Button>} facts={[
+          <ProblemPanel name={name} title={problem.title} actions={slot === '' ? undefined : <Button disabledReason={working} onClick={change}>Change sign-in</Button>} facts={[
             { label: 'Last good read', value: health!.lastGood === 0 ? 'None' : whenOf(health!.lastGood) },
             { label: 'Sign-in', value: signIn ?? 'None' },
           ]}>{problem.body}</ProblemPanel>
@@ -192,11 +196,14 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
                     store.set(() => ({ edit: { ...edit, name: value, tried: undefined } }));
                   }} />
                 </Field>
-                {fieldsOf(form, type).map((field) => (
-                  <TypeField key={field.name} field={field} value={edit.values.get(field.name) ?? ''} error={refusal.get(field.name)} onChange={(value) => {
-                    store.set(() => ({ edit: { ...edit, values: new Map(edit.values).set(field.name, value), tried: undefined } }));
-                  }} />
-                ))}
+                {fieldsOf(form, type).map((field) => {
+                  const value = edit.values.get(field.name) ?? '';
+                  return (
+                    <TypeField key={field.name} field={field} value={value} error={(field.type !== 'url' || startsAnAddress(value) ? undefined : addressProblem(value)) ?? refusal.get(field.name)} onChange={(next) => {
+                      store.set(() => ({ edit: { ...edit, values: new Map(edit.values).set(field.name, next), tried: undefined } }));
+                    }} />
+                  );
+                })}
                 {slot === '' || type?.signInRequired === true ? null : (
                   <Checkbox label="Send a sign-in" checked={edit.slot !== ''} onCheckedChange={(on) => {
                     store.set(() => ({ edit: { ...edit, slot: on ? slot : '', tried: undefined } }));
@@ -205,9 +212,13 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
                 {settingOf(datasource, 'url') === (edit.values.get('url') ?? '') ? null : <Text as="p" variant="caption" tone="muted">A new address forgets the sign-in. Change it again after saving.</Text>}
                 <div className={styles.foot}>
                   <Button onClick={() => {
+                    if (edit.tried?.running === true) {
+                      page.stop();
+                    }
+
                     store.set(() => ({ edit: undefined }));
                   }}>Cancel</Button>
-                  <Button variant="primary" disabledReason={working ?? (edit.name.trim() === '' ? 'Give it a name.' : undefined)} onClick={save}>Save</Button>
+                  <Button variant="primary" disabledReason={working ?? (edit.name.trim() === '' ? 'Give it a name.' : wrong)} onClick={save}>Save</Button>
                 </div>
               </Stack>
             </SectionCard>
@@ -260,7 +271,11 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
           }}
           onConfirm={() => {
             setAsking(undefined);
-            (asking === 'leave' ? leave : remove)();
+            if (asking === 'leave') {
+              leave();
+            } else {
+              remove();
+            }
           }}
         />
       )}

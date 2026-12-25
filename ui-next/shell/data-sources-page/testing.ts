@@ -80,7 +80,7 @@ export function world(over: World = {}) {
       saved = saved.filter((each) => each.id !== id);
     }),
     test: vi.fn(async (_target: Target, _datasource: Datasource) => PASSED),
-    trySource: vi.fn(async (_target: Target, datasource: Datasource, signIn: SignIn | null) => (over.tried === undefined ? PASSED : over.tried(datasource, signIn))),
+    trySource: vi.fn(async (_target: Target, datasource: Datasource, signIn: SignIn | null, _signal?: AbortSignal) => (over.tried === undefined ? PASSED : over.tried(datasource, signIn))),
     setUp: vi.fn(async (_target: Target, datasource: Datasource, _signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target }>) => {
       await over.setUp?.(datasource);
       const made = { ...datasource, id: 'ds-new' };

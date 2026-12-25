@@ -141,6 +141,9 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if h.unfinished(key.Plugin, namedDatasource(request)) {
 		return none, NewError(ClassNotFound)
 	}
+	if request.Save != nil && h.refusal(key.Plugin, *request.Save) != nil {
+		return none, NewError(ClassInvalid)
+	}
 	if asked {
 		if err = h.askFirst(target, request, fresh, call.Names); err != nil {
 			return none, err

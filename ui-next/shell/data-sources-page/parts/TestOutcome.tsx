@@ -1,5 +1,5 @@
 import { Field, LineChart, Notice, Select, Stack, Text } from '@omniviewdev/kit';
-import { nameOf, stepsOf } from '../model';
+import { nameOf, stepsOf, wantsSignIn } from '../model';
 import type { Tried } from '../state';
 import type { Form } from '../types';
 import { verdictOf } from '../words';
@@ -15,7 +15,8 @@ export function TestOutcome({ form, tried, onChoose }: { readonly form: Form; re
   }
 
   const { result, asked } = tried;
-  const verdict = result === undefined ? undefined : verdictOf(form, result);
+  const sent = asked.signIn !== '';
+  const verdict = result === undefined ? undefined : verdictOf(form, result, sent);
   const sample = result?.sample ?? undefined;
   // What the source offers for one field is its data: each value is said beside its name, as text.
   const offered = onChoose === undefined ? undefined : result?.choices ?? undefined;
@@ -23,7 +24,7 @@ export function TestOutcome({ form, tried, onChoose }: { readonly form: Form; re
   return (
     <Stack gap={12}>
       <TestSteps label="Test" steps={stepsOf(result, asked)} />
-      {verdict === undefined ? null : <Notice tone={result?.ok === true ? 'info' : 'error'} live="status">{verdict}</Notice>}
+      {verdict === undefined ? null : <Notice tone={result?.ok === true && !wantsSignIn(result, sent) ? 'info' : 'error'} live="status">{verdict}</Notice>}
       {offered === undefined || field === undefined || offered.choices.length === 0 ? null : (
         <Field label={nameOf(field.display)} help={offered.more ? 'The source has more than are listed here.' : undefined}>
           <Select
