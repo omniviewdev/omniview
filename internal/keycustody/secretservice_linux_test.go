@@ -160,7 +160,7 @@ func TestALockedKeyringIsLockedAndNeverAKeyThatIsGone(t *testing.T) {
 	// A person is asked, and here there is no display to ask on: gnome-keyring answers that the prompt was dismissed.
 	_, err = custody.Open(t.Context(), scope)
 	require.ErrorIs(t, err, ErrLocked)
-	assert.Equal(t, errKeyringDismissed.sentence, Advice(err))
+	assert.Contains(t, Advice(err), "cannot show", "nobody dismissed a prompt that was never shown")
 	var open, shut []dbus.ObjectPath
 	require.NoError(t, conn.Object(secretBusName, secretBusPath).Call(secretServiceName+".SearchItems", 0,
 		map[string]string{"application": "dev.omniview.credential-key.v1.stable", "account": string(scope)}).Store(&open, &shut))
@@ -207,6 +207,9 @@ type scriptedService struct {
 	release chan struct{}
 	mu      sync.Mutex
 	locked  bool
+	// callers is the connections that have searched, and dismissed is told of each prompt that a caller takes back.
+	callers   map[dbus.Sender]struct{}
+	dismissed chan struct{}
 }
 
 const scriptedItem, scriptedPrompt = dbus.ObjectPath("/item"), dbus.ObjectPath("/prompt")
@@ -214,9 +217,16 @@ const scriptedItem, scriptedPrompt = dbus.ObjectPath("/item"), dbus.ObjectPath("
 func startScripted(t *testing.T, service *scriptedService) {
 	t.Helper()
 	startBareBus(t)
+	serveScripted(t, service)
+}
+
+// serveScripted puts a service on the bus of the test.
+func serveScripted(t *testing.T, service *scriptedService) {
+	t.Helper()
 	conn, err := dbus.ConnectSessionBus()
 	require.NoError(t, err)
 	service.conn, service.called, service.release, service.locked = conn, make(chan struct{}, 8), make(chan struct{}), true
+	service.callers, service.dismissed = map[dbus.Sender]struct{}{}, make(chan struct{}, 8)
 	t.Cleanup(func() {
 		close(service.release)
 		_ = conn.Close()
@@ -224,7 +234,7 @@ func startScripted(t *testing.T, service *scriptedService) {
 	methods := map[dbus.ObjectPath]map[string]map[string]any{
 		secretBusPath:  {secretServiceName: {"SearchItems": service.search, "Unlock": service.unlock, "OpenSession": service.open}},
 		scriptedItem:   {secretItemName: {"GetSecret": service.get}},
-		scriptedPrompt: {secretPromptName: {"Prompt": service.prompt}},
+		scriptedPrompt: {secretPromptName: {"Prompt": service.prompt, "Dismiss": service.dismiss}},
 	}
 	for path, interfaces := range methods {
 		for name, table := range interfaces {
@@ -236,7 +246,21 @@ func startScripted(t *testing.T, service *scriptedService) {
 	require.Equal(t, dbus.RequestNameReplyPrimaryOwner, reply)
 }
 
-func (s *scriptedService) search(map[string]string) ([]dbus.ObjectPath, []dbus.ObjectPath, *dbus.Error) {
+func (s *scriptedService) dismiss() *dbus.Error {
+	s.dismissed <- struct{}{}
+	return nil
+}
+
+func (s *scriptedService) seen() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.callers)
+}
+
+func (s *scriptedService) search(caller dbus.Sender, _ map[string]string) ([]dbus.ObjectPath, []dbus.ObjectPath, *dbus.Error) {
+	s.mu.Lock()
+	s.callers[caller] = struct{}{}
+	s.mu.Unlock()
 	if s.silent {
 		s.called <- struct{}{}
 		<-s.release
@@ -255,8 +279,11 @@ func (s *scriptedService) unlock([]dbus.ObjectPath) ([]dbus.ObjectPath, dbus.Obj
 
 // prompt completes as a person who unlocks the keyring does, unless the prompt is one that nobody sees.
 func (s *scriptedService) prompt(caller dbus.Sender, _ string) *dbus.Error {
-	if s.intruder != nil {
-		if err := forgeDismissal(s.intruder, string(caller)); err != nil {
+	s.mu.Lock()
+	intruder := s.intruder
+	s.mu.Unlock()
+	if intruder != nil {
+		if err := forgeDismissal(intruder, string(caller)); err != nil {
 			return dbus.MakeFailedError(err)
 		}
 	}
@@ -331,7 +358,7 @@ func TestAServiceThatNeverAnswersIsSaidInWords(t *testing.T) {
 		mu.Unlock()
 		return bounded, cancel
 	}
-	custody, err := newKeystoreCustody(secretKeystore, newSecretService(limit), newProductionMarker(t, "stable"), newGate())
+	custody, err := newKeystoreCustody(secretKeystore, newSecretService(&busLink{connect: connectSessionBus}, limit), newProductionMarker(t, "stable"), newGate())
 	require.NoError(t, err)
 	go func() {
 		<-service.called
@@ -362,6 +389,8 @@ func TestACallerThatGivesUpOnAPromptIsLetGoAndSoIsTheNext(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	_, err = custody.Open(WithoutPrompts(t.Context()), NewKeyID())
 	require.ErrorIs(t, err, ErrLocked, "the abandoned prompt holds nothing")
+	// The call above waited for the abandoned one to end, so its prompt is off the screen by now.
+	assert.Len(t, service.dismissed, 1, "and it was taken back")
 }
 
 func TestAPromptWhoseKeyringApplicationGoesAwayEnds(t *testing.T) {
@@ -386,7 +415,9 @@ func TestOnlyTheServiceCompletesItsPrompt(t *testing.T) {
 	intruder, err := dbus.ConnectSessionBus()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = intruder.Close() })
+	service.mu.Lock()
 	service.intruder = intruder
+	service.mu.Unlock()
 
 	key, err := secretCustody(t).Open(t.Context(), NewKeyID())
 
@@ -402,10 +433,7 @@ func TestTheSessionWithGNOMEKeyringIsEncrypted(t *testing.T) {
 	session, status := dialSessionBus(t.Context(), replyLimit, connectSessionBus)
 	require.Equal(t, secretOK, status)
 	defer session.close()
-	bus, ok := session.(*busSession)
-	require.True(t, ok)
-
-	opened, status := bus.open(t.Context())
+	opened, status := session.open(t.Context())
 
 	require.Equal(t, secretOK, status)
 	assert.NotNil(t, opened.block)
@@ -434,4 +462,42 @@ func TestAConnectThatNeverReturnsIsGivenUp(t *testing.T) {
 	})
 
 	assert.Equal(t, secretNoAnswer, status)
+}
+
+// KeePassXC remembers what a person allowed for each connection to the bus, so the process has one.
+func TestTheCallsOfTheProcessAreMadeOnOneConnection(t *testing.T) {
+	requireSecretServiceTest(t)
+	service := &scriptedService{}
+	startScripted(t, service)
+	custody := secretCustody(t)
+
+	for range 10 {
+		key, err := custody.Open(t.Context(), NewKeyID())
+		require.NoError(t, err)
+		key.Destroy()
+	}
+
+	assert.Equal(t, 1, service.seen())
+}
+
+// A service that is started again has none of the sessions of the one before: the calls go on, over a connection anew.
+func TestAKeyringApplicationThatIsStartedAgainIsAskedAnew(t *testing.T) {
+	requireSecretServiceTest(t)
+	first := &scriptedService{}
+	startScripted(t, first)
+	custody := secretCustody(t)
+	key, err := custody.Open(t.Context(), NewKeyID())
+	require.NoError(t, err)
+	key.Destroy()
+	_, err = first.conn.ReleaseName(secretBusName)
+	require.NoError(t, err)
+	second := &scriptedService{}
+	serveScripted(t, second)
+
+	key, err = custody.Open(t.Context(), NewKeyID())
+
+	require.NoError(t, err)
+	key.Destroy()
+	assert.Equal(t, 1, second.seen())
+	assert.Equal(t, 1, first.seen())
 }

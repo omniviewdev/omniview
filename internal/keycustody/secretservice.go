@@ -18,6 +18,8 @@ const (
 	// secretOtherLocked says that none was found, and a keyring other than the default one is locked.
 	secretOtherLocked
 	secretNotSupported
+	// secretNotAllowed says that the application keeps items shut, in a keyring that is not locked.
+	secretNotAllowed
 	secretDismissed
 	secretNoAnswer
 	secretFailed
@@ -33,19 +35,21 @@ var (
 	errKeyringLocked = &cause{is: ErrLocked, sentence: "The keyring is locked, so credentials cannot be read or saved. Unlock it, " +
 		"then try again."}
 	errKeyringOtherLocked = &cause{is: ErrNotSeen, sentence: "A keyring other than the default one is locked, so Omniview cannot " +
-		"tell whether its key is in it. Unlock your other keyrings, then try again."}
+		"tell what is saved in it. Unlock your other keyrings, then try again."}
+	errNotAllowed = &cause{is: ErrLocked, sentence: "The keyring application has not allowed Omniview to read this yet. Save it " +
+		"again and allow access when asked, or turn off access confirmation in the keyring application."}
 	errKeyNotHere = &cause{is: ErrNoKey, sentence: "The keyring application that is running now has no key for these " +
 		"credentials. If you changed desktop or keyring application, start the earlier one before you reset the credential store, " +
 		"which erases every stored credential."}
-	errKeyringDismissed = &cause{is: ErrLocked, sentence: "The keyring's password prompt was dismissed, so credentials cannot be " +
-		"read or saved. Try again and unlock the keyring."}
+	errKeyringDismissed = &cause{is: ErrLocked, sentence: "The keyring was not unlocked: its password prompt was dismissed, or " +
+		"this desktop cannot show it, so credentials cannot be read or saved. Try again, or unlock it in your keyring application."}
 	errSecretServiceSilent = &cause{is: ErrUnavailable, sentence: "The Secret Service did not answer, so credentials cannot be " +
 		"read or saved. Check that your keyring application is running and is not waiting in another window, then try again."}
 	errSecretServiceFailed = &cause{is: ErrUnavailable, sentence: "The Secret Service answered with an error, so credentials " +
 		"cannot be read or saved. Check your keyring application, then try again."}
 )
 
-var secretKeystore = keystore{kind: KindLinuxSecretService, classify: classifySecret} //nolint:gochecknoglobals // Immutable.
+var secretKeystore = keystore{kind: KindLinuxSecretService, classify: classifySecret, noAnswer: secretNoAnswer} //nolint:gochecknoglobals // Immutable.
 
 // classifySecret is classify for the statuses of a Secret Service.
 func classifySecret(operation keychainOperation, status int32) error {
@@ -68,6 +72,8 @@ func classifySecret(operation keychainOperation, status int32) error {
 		return errKeyringLocked
 	case secretOtherLocked:
 		return errKeyringOtherLocked
+	case secretNotAllowed:
+		return errNotAllowed
 	case secretDismissed:
 		return errKeyringDismissed
 	case secretNoAnswer:
@@ -141,6 +147,19 @@ func find(ctx context.Context, session secretSession, item keychainItem, interac
 	}
 }
 
+// unlockItems unlocks items that are shut. An application may keep items of an unlocked keyring shut until it has allowed the
+// one that asks (KeePassXC, for each connection), which is not a locked keyring, and is told apart.
+func unlockItems(ctx context.Context, session secretSession, items []string, interactive bool) int32 {
+	status := session.unlock(ctx, items, interactive)
+	if status != secretLocked {
+		return status
+	}
+	if locked, asked := session.lockedKeyrings(ctx); asked == secretOK && len(locked) == 0 {
+		return secretNotAllowed
+	}
+	return status
+}
+
 // with runs fn over a connection.
 func (s secretService) with(ctx context.Context, fn func(secretSession) int32) int32 {
 	session, status := s.dial(ctx)
@@ -159,7 +178,7 @@ func setFound(ctx context.Context, session secretSession, item keychainItem, sec
 		return false, status
 	}
 	if len(shut) > 0 {
-		if status = session.unlock(ctx, shut, interactive); status != secretOK {
+		if status = unlockItems(ctx, session, shut, interactive); status != secretOK {
 			return false, status
 		}
 	}
@@ -218,7 +237,7 @@ func (s secretService) read(ctx context.Context, item keychainItem, buffer []byt
 			return status
 		}
 		if len(open) == 0 {
-			if status = session.unlock(ctx, shut, interactive); status != secretOK {
+			if status = unlockItems(ctx, session, shut, interactive); status != secretOK {
 				return status
 			}
 			open = shut
@@ -239,7 +258,7 @@ func (s secretService) remove(ctx context.Context, item keychainItem, interactiv
 			return status
 		}
 		if len(shut) > 0 {
-			if status = session.unlock(ctx, shut, interactive); status != secretOK {
+			if status = unlockItems(ctx, session, shut, interactive); status != secretOK {
 				return status
 			}
 		}

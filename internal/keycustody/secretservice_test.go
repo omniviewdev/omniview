@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,6 +28,9 @@ type fakeSecrets struct {
 	// answers says that a person who is asked unlocks, where otherwise the person dismisses the prompt.
 	answers bool
 	prompts int
+	// askFirst says that every item is shut until a person allows it, whatever its keyring, as KeePassXC has it with access
+	// confirmation on.
+	askFirst bool
 }
 
 type fakeSecret struct {
@@ -40,7 +44,7 @@ const loginKeyring, otherKeyring = "/collection/login", "/collection/other"
 func newFakeSecrets() *fakeSecrets {
 	return &fakeSecrets{
 		mu: sync.Mutex{}, items: map[string]fakeSecret{}, next: 0, alias: loginKeyring, locked: map[string]bool{}, hides: false,
-		answers: false, prompts: 0,
+		answers: false, prompts: 0, askFirst: false,
 	}
 }
 
@@ -71,6 +75,8 @@ func (f *fakeSecrets) search(_ context.Context, attributes map[string]string) ([
 	for path, item := range f.items {
 		switch {
 		case !maps.Equal(item.attributes, attributes):
+		case f.askFirst:
+			shut = append(shut, path)
 		case !f.locked[item.keyring]:
 			open = append(open, path)
 		case !f.hides:
@@ -86,6 +92,10 @@ func (f *fakeSecrets) unlock(_ context.Context, objects []string, interactive bo
 	defer f.mu.Unlock()
 	var shut []string
 	for _, object := range objects {
+		if _, isItem := f.items[object]; isItem && f.askFirst {
+			shut = append(shut, object)
+			continue
+		}
 		if item, there := f.items[object]; there {
 			object = item.keyring
 		}
@@ -338,4 +348,65 @@ func (f *fakeSecrets) UnlockWhenAsked() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.answers = true
+}
+
+// waitingContext says when its holder begins to wait on it.
+type waitingContext struct {
+	context.Context
+	once  sync.Once
+	waits chan struct{}
+}
+
+func (c *waitingContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.waits) })
+	return c.Context.Done()
+}
+
+// A frozen service costs one wait for a reply, and not one for each call that was queued behind it. The next attempt asks again.
+func TestCallsThatWaitedBehindOneThatGotNoAnswerFailAtOnce(t *testing.T) {
+	var dials atomic.Int32
+	entered, release := make(chan struct{}, 8), make(chan struct{})
+	custody, err := newKeystoreCustody(secretKeystore, secretService{dial: func(context.Context) (secretSession, int32) {
+		dials.Add(1)
+		entered <- struct{}{}
+		<-release
+		return nil, secretNoAnswer
+	}}, newProductionMarker(t, "stable"), newGate())
+	require.NoError(t, err)
+	answers := make(chan error, 2)
+	open := func(ctx context.Context) {
+		_, openErr := custody.Open(ctx, NewKeyID())
+		answers <- openErr
+	}
+	go open(context.Background())
+	<-entered
+	queued := &waitingContext{Context: context.Background(), waits: make(chan struct{})}
+	go open(queued)
+	<-queued.waits
+
+	close(release)
+
+	for range 2 {
+		answer := <-answers
+		require.ErrorIs(t, answer, ErrUnavailable)
+		assert.Equal(t, errSecretServiceSilent.sentence, Advice(answer))
+	}
+	assert.EqualValues(t, 1, dials.Load(), "the call that waited did not ask the service")
+	open(context.Background())
+	assert.EqualValues(t, 2, dials.Load(), "a later attempt does")
+}
+
+// KeePassXC says that an item is locked until it has allowed the connection that asks, with its database unlocked: the
+// keyring is not locked, and is not said to be.
+func TestAnItemThatTheKeyringApplicationHasNotAllowedIsNotSaidToBeALockedKeyring(t *testing.T) {
+	fake := newFakeSecrets()
+	store := newRegistryTokens(secretKeystore, fake.service())
+	require.NoError(t, store.Set(context.Background(), "account", "a-token"))
+	fake.askFirst = true
+
+	_, err := store.Get(WithoutPrompts(context.Background()), "account")
+
+	require.ErrorIs(t, err, ErrLocked)
+	assert.NotEqual(t, errKeyringLocked.sentence, Advice(err))
+	assert.Contains(t, Advice(err), "has not allowed")
 }

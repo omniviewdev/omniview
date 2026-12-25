@@ -55,6 +55,7 @@ var (
 	errRegistryNoToken  = errors.New("The registry token is missing from the system keychain. Save it again in Settings.")
 	errRegistryLocked   = errors.New("The system keychain is locked or denied access. Unlock it and try again.")
 	errRegistryNoVault  = errors.New("The system keychain is not available on this host.")
+	errRegistryDamaged  = errors.New("The registry token in the system keychain is not one that Omniview saved. Save it again in Settings.")
 )
 
 // Registry describes a configured source without returning its token.
@@ -475,16 +476,37 @@ func validRegistryToken(token string) bool {
 	})
 }
 
+// registryKeyringError is a failure of the keystore that has words of its own for what is missing, which are shown in place of
+// the general ones. It is still the failure that the registry code tells apart.
+type registryKeyringError struct {
+	is       error
+	sentence string
+}
+
+func (e *registryKeyringError) Error() string { return e.sentence }
+
+func (e *registryKeyringError) Unwrap() error { return e.is }
+
+// inKeystoreWords is general, in the words of the keystore where it has some for err.
+func inKeystoreWords(general, err error) error {
+	if sentence := keycustody.Advice(err); sentence != "" {
+		return &registryKeyringError{is: general, sentence: sentence}
+	}
+	return general
+}
+
 func registryKeychainError(err error) error {
 	switch {
 	case errors.Is(err, keycustody.ErrNoKey):
 		return errRegistryNoToken
+	case errors.Is(err, keycustody.ErrDamaged):
+		return errRegistryDamaged
 	case errors.Is(err, keycustody.ErrLocked):
-		return errRegistryLocked
+		return inKeystoreWords(errRegistryLocked, err)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	default:
-		return errRegistryNoVault
+		return inKeystoreWords(errRegistryNoVault, err)
 	}
 }
 

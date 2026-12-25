@@ -2,12 +2,14 @@ package plugin
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	"github.com/omniviewdev/omniview/internal/keycustody"
 )
 
@@ -65,4 +67,46 @@ func TestTheStatusOfAStoreThatCannotBeReadSaysWhatTheKeystoreSaysIsMissing(t *te
 	require.True(t, ok)
 	assert.Equal(t, StoredReasonKeyMissing, status.Reason)
 	assert.Equal(t, "Start the earlier keyring.", status.Advice)
+}
+
+// failingVault is a token store whose keystore fails.
+type failingVault struct {
+	registryTestVault
+	failure error
+}
+
+func (v *failingVault) Get(context.Context, string) (string, error) { return "", v.failure }
+
+func (v *failingVault) Set(context.Context, string, string) error { return v.failure }
+
+func TestTheRegistrySignInSaysWhatTheKeystoreSaysIsMissing(t *testing.T) {
+	for _, failure := range []error{
+		advisedError{is: keycustody.ErrUnavailable, sentence: "Start a keyring."},
+		advisedError{is: keycustody.ErrLocked, sentence: "Unlock your keyring."},
+	} {
+		err := registryKeychainError(failure)
+
+		assert.Equal(t, keycustody.Advice(failure), err.Error(), "as the save of a token answers")
+		assert.Equal(t, keycustody.Advice(failure), registryReadError(fmt.Errorf("read: %w", err)).Error(), "and as a read with the token does")
+	}
+}
+
+func TestARegistryTokenOfTheWrongSizeHasAWordOfItsOwn(t *testing.T) {
+	err := registryKeychainError(keycustody.ErrDamaged)
+
+	require.NotErrorIs(t, err, errRegistryNoVault)
+	assert.Equal(t, err.Error(), registryReadError(err).Error())
+}
+
+func TestASetOfATokenOnAHostWhoseKeystoreFailsSaysWhy(t *testing.T) {
+	pm, _ := newTestManagerWithState(t)
+	pm.registryClient = registry.NewClient("https://public.example.test")
+	vault := &failingVault{failure: advisedError{is: keycustody.ErrUnavailable, sentence: "Start a keyring."}}
+	set := newRegistrySet(pm, vault)
+	added, err := set.save("", "Team", "https://registry.example.test", "")
+	require.NoError(t, err)
+
+	err = set.setToken(context.Background(), added.Source, "a-token")
+
+	require.EqualError(t, err, "Start a keyring.")
 }

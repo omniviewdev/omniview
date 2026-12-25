@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
@@ -86,7 +87,8 @@ func productionCustody(descriptor devcontract.InstanceDescriptor) keycustody.Cus
 // each attempt, the one opened at the start while it can be used (Empty or Ready), and another opened for the attempt
 // when it cannot. A locked store stays locked until it is opened again, so each attempt looks again: a custody that
 // was unlocked, or a key that was put back, since the start is seen by the next uninstall. The start looks without
-// prompts, as credentialStoreStartTimeout says, and an attempt may prompt.
+// prompts, as credentialStoreStartTimeout says, and an attempt may prompt. A store that did not answer within that time is not
+// asked again before the window (plugin.CredentialRecords.StoreDidNotAnswerAtStart).
 //
 // Opening creates the store's lock file in root, an empty private file, and nothing else: no store file and no key
 // before a first write. The list of erasures owed is made by the first uninstall that owes one, and by nothing else.
@@ -129,6 +131,9 @@ func wireCredentialStoreWith(
 			}
 			return open(attemptCtx)
 		}, custody.Kind(), logger.Named("credentials"))
+	if err != nil && errors.Is(startCtx.Err(), context.DeadlineExceeded) {
+		records.StoreDidNotAnswerAtStart()
+	}
 	manager.AddUninstallObserver(records)
 	manager.SetCredentialRecords(records)
 	return records

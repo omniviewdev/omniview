@@ -126,8 +126,13 @@ func registryReadError(err error) error {
 	if err == nil {
 		return nil
 	}
+	var keyring *registryKeyringError
+	if errors.As(err, &keyring) {
+		return keyring // A fixed sentence of the keystore.
+	}
 	for _, safe := range []error{
-		context.Canceled, context.DeadlineExceeded, errRegistryNoToken, errRegistryLocked, errRegistryNoVault, errRegistryToken,
+		context.Canceled, context.DeadlineExceeded, errRegistryNoToken, errRegistryLocked, errRegistryNoVault, errRegistryDamaged,
+		errRegistryToken,
 	} {
 		if errors.Is(err, safe) {
 			return safe

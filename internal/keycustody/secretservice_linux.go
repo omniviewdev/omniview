@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -44,7 +45,7 @@ const signalBuffer = 8
 // ForProduction returns the key custody of a production instance on this platform: the Secret Service of the user's session, when
 // the marker is a production instance's. It does not touch the bus: the first call that asks for a key does.
 func ForProduction(marker ProductionMarker) Custody {
-	custody, err := newKeystoreCustody(secretKeystore, newSecretService(replyLimit), marker, processGate)
+	custody, err := newKeystoreCustody(secretKeystore, newSecretService(processBus, replyLimit), marker, processGate)
 	if err != nil {
 		return Unavailable{}
 	}
@@ -55,7 +56,7 @@ type linuxRegistryTokens struct{ *registryTokens }
 
 // NewRegistryTokenStore uses the user's Secret Service over the session bus.
 func NewRegistryTokenStore() RegistryTokenStore {
-	return linuxRegistryTokens{newRegistryTokens(secretKeystore, newSecretService(replyLimit))}
+	return linuxRegistryTokens{newRegistryTokens(secretKeystore, newSecretService(processBus, replyLimit))}
 }
 
 func (linuxRegistryTokens) Available() bool { return os.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" }
@@ -67,14 +68,52 @@ func replyLimit(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, secretReplyLimit)
 }
 
-func newSecretService(limit limiter) secretService {
-	return secretService{dial: func(ctx context.Context) (secretSession, int32) { return dialSessionBus(ctx, limit, connectSessionBus) }}
+func newSecretService(link *busLink, limit limiter) secretService {
+	return secretService{dial: func(ctx context.Context) (secretSession, int32) { return link.dial(ctx, limit) }}
 }
 
-// busSession is a secretSession over a connection of its own to the session bus.
+// busLink keeps one connection to the session bus from call to call. A keyring application may remember what a person allowed by
+// the connection that asked (KeePassXC does), and the session that values cross in belongs to the connection that opened it.
+type busLink struct {
+	connect busConnect
+	mu      sync.Mutex
+	kept    *busSession
+}
+
+// processBus is the connection of the process, which its custodies and its registry tokens share.
+var processBus = &busLink{connect: connectSessionBus, mu: sync.Mutex{}, kept: nil} //nolint:gochecknoglobals // One connection for the process is the point of it.
+
+// dial is the kept connection while it can be used, and another once it cannot.
+func (l *busLink) dial(ctx context.Context, limit limiter) (secretSession, int32) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.kept != nil && !l.kept.serves(ctx, limit) {
+		l.kept.close()
+		l.kept = nil
+	}
+	if l.kept == nil {
+		session, status := dialSessionBus(ctx, limit, l.connect)
+		if status != secretOK {
+			return nil, status
+		}
+		l.kept = session
+	}
+	l.kept.limit = limit
+	return keptSession{l.kept}, secretOK
+}
+
+// keptSession is a busSession that outlives the call.
+type keptSession struct{ *busSession }
+
+func (keptSession) close() {}
+
+// busSession is a secretSession over a connection to the session bus.
 type busSession struct {
 	conn  *dbus.Conn
 	limit limiter
+	// opened is the session that values cross in, once one is opened, and owner the connection of the service that it is with.
+	opened *transfer
+	owner  string
 }
 
 // busConnect opens a connection to the bus, which is not authenticated yet.
@@ -83,12 +122,13 @@ type busConnect func(context.Context) (*dbus.Conn, error)
 // connectSessionBus connects to the session bus of the environment, or of /run/user. It never starts one: a bus that dbus-launch
 // makes has no keyring in it that the user knows of.
 func connectSessionBus(ctx context.Context) (*dbus.Conn, error) {
-	return dbus.SessionBusPrivateNoAutoStartup(dbus.WithContext(ctx))
+	// The connection outlives the call that makes it.
+	return dbus.SessionBusPrivateNoAutoStartup(dbus.WithContext(context.WithoutCancel(ctx)))
 }
 
 // dialSessionBus connects and says who it is, within the limit of a reply. The connect of the library takes no time limit, so it
 // runs on a goroutine of its own, which closes what nobody waited for.
-func dialSessionBus(ctx context.Context, limit limiter, connect busConnect) (secretSession, int32) {
+func dialSessionBus(ctx context.Context, limit limiter, connect busConnect) (*busSession, int32) {
 	bounded, cancel := limit(ctx)
 	defer cancel()
 	type greeting struct {
@@ -111,34 +151,52 @@ func dialSessionBus(ctx context.Context, limit limiter, connect busConnect) (sec
 	}()
 	select {
 	case g := <-greeted:
-		if g.session == nil {
-			return nil, g.status
-		}
 		return g.session, g.status
 	case <-bounded.Done():
 		return nil, secretNoAnswer
 	}
 }
 
-// greet makes the connection, which lives as long as ctx, and authenticates it while bounded lasts.
+// greet makes the connection and authenticates it while bounded lasts.
 func greet(ctx, bounded context.Context, connect busConnect) (*busSession, int32) {
 	conn, err := connect(ctx)
 	if err != nil {
 		return nil, secretNoBus
 	}
 	stop := context.AfterFunc(bounded, func() { _ = conn.Close() })
-	defer stop()
 	if err = conn.Auth(nil); err == nil {
 		err = conn.Hello()
 	}
+	if !stop() {
+		return nil, secretNoAnswer
+	}
 	if err != nil {
 		_ = conn.Close()
-		if bounded.Err() != nil {
-			return nil, secretNoAnswer
-		}
 		return nil, secretNoBus
 	}
-	return &busSession{conn: conn, limit: nil}, secretOK
+	return &busSession{conn: conn, limit: nil, opened: nil, owner: ""}, secretOK
+}
+
+// serves says whether the connection can be used for another call: it is up, and the application that its session was opened
+// with, if one was, still has the service's name.
+func (s *busSession) serves(ctx context.Context, limit limiter) bool {
+	// A caller that gives up here does not cost the connection: the bus answers at once.
+	bounded, cancel := limit(context.WithoutCancel(ctx))
+	defer cancel()
+	owner, err := s.serviceOwner(bounded)
+	var reply dbus.Error
+	if err != nil && (!errors.As(err, &reply) || reply.Name != busName+".Error.NameHasNoOwner") {
+		return false
+	}
+	return s.opened == nil || s.owner == owner
+}
+
+// serviceOwner is the connection that has the service's name. The bus answers it, so that a service that is frozen does not
+// hold it up.
+func (s *busSession) serviceOwner(ctx context.Context) (string, error) {
+	var owner string
+	err := s.conn.BusObject().CallWithContext(ctx, busName+".GetNameOwner", 0, secretBusName).Store(&owner)
+	return owner, err
 }
 
 func (s *busSession) close() { _ = s.conn.Close() }
@@ -271,7 +329,26 @@ type transfer struct {
 	block   cipher.Block
 }
 
+// open is the session of the connection, which is made for the first value.
 func (s *busSession) open(ctx context.Context) (transfer, int32) {
+	if s.opened != nil {
+		return *s.opened, secretOK
+	}
+	opened, status := s.negotiate(ctx)
+	if status != secretOK {
+		return opened, status
+	}
+	bounded, cancel := s.limit(ctx)
+	defer cancel()
+	owner, err := s.serviceOwner(bounded)
+	if status = statusOfReply(bounded, err); status != secretOK {
+		return opened, status
+	}
+	s.opened, s.owner = &opened, owner
+	return opened, secretOK
+}
+
+func (s *busSession) negotiate(ctx context.Context) (transfer, int32) {
 	prime, ok := new(big.Int).SetString(oakleyGroup2, hexadecimal)
 	private, err := rand.Int(rand.Reader, prime)
 	if !ok || err != nil {
@@ -353,9 +430,18 @@ func (s *busSession) secret(ctx context.Context, item string) ([]byte, int32) {
 	}
 	var secret sessionSecret
 	if status = s.call(ctx, dbus.ObjectPath(item), secretItemName+".GetSecret", []any{session.session}, &secret); status != secretOK {
-		return nil, status
+		return nil, s.renew(status)
 	}
 	return session.unseal(secret)
+}
+
+// renew drops the session after a call that used it failed with an error that says nothing more: a service may have closed it,
+// and the next call opens another.
+func (s *busSession) renew(status int32) int32 {
+	if status == secretFailed {
+		s.opened = nil
+	}
+	return status
 }
 
 func (s *busSession) create(
@@ -373,7 +459,7 @@ func (s *busSession) create(
 	status = s.call(ctx, dbus.ObjectPath(keyring), secretCollectionName+".CreateItem",
 		[]any{properties, session.seal(secret), replace}, &item, &prompt)
 	if status != secretOK {
-		return status
+		return s.renew(status)
 	}
 	return s.prompt(ctx, prompt, interactive)
 }
@@ -383,7 +469,7 @@ func (s *busSession) set(ctx context.Context, item string, secret []byte) int32 
 	if status != secretOK {
 		return status
 	}
-	return s.call(ctx, dbus.ObjectPath(item), secretItemName+".SetSecret", []any{session.seal(secret)})
+	return s.renew(s.call(ctx, dbus.ObjectPath(item), secretItemName+".SetSecret", []any{session.seal(secret)}))
 }
 
 func (s *busSession) delete(ctx context.Context, item string, interactive bool) int32 {
@@ -396,7 +482,7 @@ func (s *busSession) delete(ctx context.Context, item string, interactive bool) 
 
 // prompt raises the prompt that a call of the service answered with, and waits for the person for as long as the context lets it,
 // and no longer than the application that raised it keeps the service's name. Its answer is taken from that application alone.
-// The connection, which is closed after the call, takes the signal matches and an unanswered prompt with it.
+// A prompt that is given up on is dismissed, so that the next call does not put a second one beside it.
 func (s *busSession) prompt(ctx context.Context, path dbus.ObjectPath, interactive bool) int32 {
 	if path == noObject {
 		return secretOK
@@ -407,14 +493,31 @@ func (s *busSession) prompt(ctx context.Context, path dbus.ObjectPath, interacti
 	signals := make(chan *dbus.Signal, signalBuffer)
 	s.conn.Signal(signals)
 	defer s.conn.RemoveSignal(signals)
-	owner, status := s.watchPrompt(ctx, path)
-	if status != secretOK {
+	bounded, cancel := s.limit(ctx)
+	defer cancel()
+	// The change of the name is asked for before the name is, so that no change between the two is missed.
+	changes := []dbus.MatchOption{
+		dbus.WithMatchSender(busName), dbus.WithMatchInterface(busName), dbus.WithMatchMember("NameOwnerChanged"),
+		dbus.WithMatchArg(0, secretBusName),
+	}
+	if status := statusOfReply(bounded, s.conn.AddMatchSignalContext(bounded, changes...)); status != secretOK {
 		return status
 	}
-	if status = s.call(ctx, path, secretPromptName+".Prompt", []any{""}); status != secretOK {
+	defer s.unmatch(ctx, changes)
+	owner, err := s.serviceOwner(bounded)
+	if status := statusOfReply(bounded, err); status != secretOK {
 		return status
 	}
-	for {
+	completed := []dbus.MatchOption{
+		dbus.WithMatchSender(owner), dbus.WithMatchObjectPath(path), dbus.WithMatchInterface(secretPromptName),
+		dbus.WithMatchMember("Completed"),
+	}
+	if status := statusOfReply(bounded, s.conn.AddMatchSignalContext(bounded, completed...)); status != secretOK {
+		return status
+	}
+	defer s.unmatch(ctx, completed)
+	status := s.call(ctx, path, secretPromptName+".Prompt", []any{""})
+	for status == secretOK {
 		select {
 		case signal, ok := <-signals:
 			if !ok {
@@ -424,9 +527,25 @@ func (s *busSession) prompt(ctx context.Context, path dbus.ObjectPath, interacti
 				return answer
 			}
 		case <-ctx.Done():
-			return secretNoAnswer
+			status = secretNoAnswer
 		}
 	}
+	s.dismiss(ctx, owner, path)
+	return status
+}
+
+// unmatch takes a signal match back from the connection, which outlives the call that asked for it.
+func (s *busSession) unmatch(ctx context.Context, match []dbus.MatchOption) {
+	bounded, cancel := s.limit(context.WithoutCancel(ctx))
+	defer cancel()
+	_ = s.conn.RemoveMatchSignalContext(bounded, match...)
+}
+
+// dismiss takes a prompt back. It is sent to the application that raised it, so that no other is started for it.
+func (s *busSession) dismiss(ctx context.Context, owner string, path dbus.ObjectPath) {
+	bounded, cancel := s.limit(context.WithoutCancel(ctx))
+	defer cancel()
+	s.conn.Object(owner, path).CallWithContext(bounded, secretPromptName+".Dismiss", 0)
 }
 
 // endOfPrompt says whether the signal ends the wait for the prompt, and how. The bus sends signals of its own on every
@@ -444,22 +563,4 @@ func endOfPrompt(signal *dbus.Signal, owner string, path dbus.ObjectPath) (int32
 	default:
 		return secretOK, false
 	}
-}
-
-// watchPrompt asks the bus for the signals that can end the wait for the prompt, and says which connection has the service's name.
-func (s *busSession) watchPrompt(ctx context.Context, path dbus.ObjectPath) (string, int32) {
-	bounded, cancel := s.limit(ctx)
-	defer cancel()
-	// The change of the name is asked for before the name is, so that no change between the two is missed.
-	err := s.conn.AddMatchSignalContext(bounded, dbus.WithMatchSender(busName), dbus.WithMatchInterface(busName),
-		dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, secretBusName))
-	var owner string
-	if err == nil {
-		err = s.conn.BusObject().CallWithContext(bounded, busName+".GetNameOwner", 0, secretBusName).Store(&owner)
-	}
-	if err == nil {
-		err = s.conn.AddMatchSignalContext(bounded, dbus.WithMatchSender(owner), dbus.WithMatchObjectPath(path),
-			dbus.WithMatchInterface(secretPromptName), dbus.WithMatchMember("Completed"))
-	}
-	return owner, statusOfReply(bounded, err)
 }

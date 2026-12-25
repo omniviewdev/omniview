@@ -28,7 +28,7 @@ var (
 		"Credential Manager holds, so nothing was saved."}
 )
 
-var windowsKeystore = keystore{kind: KindWindowsCredentialManager, classify: classifyWindows} //nolint:gochecknoglobals // Immutable.
+var windowsKeystore = keystore{kind: KindWindowsCredentialManager, classify: classifyWindows, noAnswer: 0} //nolint:gochecknoglobals // Immutable.
 
 // classifyWindows is classify for the statuses of Credential Manager.
 func classifyWindows(operation keychainOperation, status int32) error {
