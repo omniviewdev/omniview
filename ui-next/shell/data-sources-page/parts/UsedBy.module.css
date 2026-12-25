@@ -2,7 +2,7 @@
   .row {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--ov-spacing-8) var(--ov-spacing-16);
     min-width: 0;
     min-height: var(--ov-control-height);
@@ -23,8 +23,10 @@
     min-width: 0;
   }
 
+  /* As high as a control, so that the name stands level with the first one beside it, however many follow. */
   .name {
     flex: 1 1 180px;
+    min-height: var(--ov-control-height);
     overflow-wrap: anywhere;
   }
 
