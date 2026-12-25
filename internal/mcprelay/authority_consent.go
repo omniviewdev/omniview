@@ -138,7 +138,7 @@ func (a *Authority) Policy(ctx context.Context) (Config, error) {
 func (a *Authority) reaches(ctx context.Context) reached {
 	c, _ := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if c == nil {
-		return reached{}
+		return reached{plugin: "", connection: ""}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()

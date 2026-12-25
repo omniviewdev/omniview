@@ -55,7 +55,7 @@ func (r *Relay) askConsent(ctx context.Context, req access.Confirmation, approve
 	asked, done := r.whileNotMoved(ctx, r.authority.reaches(ctx))
 	defer done()
 	approved, reason := r.broker.Ask(asked, req)
-	var moved movedQuestion
+	var moved movedQuestionError
 	if errors.As(context.Cause(asked), &moved) {
 		r.authority.Record(ctx, "consent-"+string(errConsentMoved))
 		return moved
@@ -112,11 +112,11 @@ func setConsentText(req *access.Confirmation, tool ToolInfo) {
 	}
 }
 
-// movedQuestion is a question that was closed because its connection now reaches another system; why is what is said of the move.
-type movedQuestion struct{ why string }
+// movedQuestionError is a question that was closed because its connection now reaches another system; why is what is said of the move.
+type movedQuestionError struct{ why string }
 
-func (q movedQuestion) Error() string { return q.why + " A yes can no longer work." }
-func (q movedQuestion) Unwrap() error { return errConsentMoved }
+func (q movedQuestionError) Error() string { return q.why + " A yes can no longer work." }
+func (q movedQuestionError) Unwrap() error { return errConsentMoved }
 
 // reached is a connection that a question is about.
 type reached struct{ plugin, connection string }
@@ -149,7 +149,7 @@ func (r *Relay) ConnectionMoved(pluginID, connectionID, why string) {
 	defer r.askingMu.Unlock()
 	for cancel, about := range r.asking {
 		if about.plugin == pluginID && about.connection == connectionID {
-			(*cancel)(movedQuestion{why: why})
+			(*cancel)(movedQuestionError{why: why})
 		}
 	}
 }
