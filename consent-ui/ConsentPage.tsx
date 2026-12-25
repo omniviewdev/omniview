@@ -360,8 +360,8 @@ function decodePrompt(value: unknown): Prompt | undefined {
     || (data.pageOf !== undefined && (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window'))
     || (data.pageName !== undefined && (typeof data.pageName !== 'string' || data.pageOf === undefined))
     // The rows and the lines are of the host's own questions alone.
-    || (data.facts !== undefined && (data.providerDeclared !== false || !Array.isArray(data.facts) || !data.facts.every(isFact)))
-    || (data.detail !== undefined && (data.providerDeclared !== false || typeof data.detail !== 'string'))
+    || (data.facts !== undefined && (data.providerDeclared || !Array.isArray(data.facts) || !data.facts.every(isFact)))
+    || (data.detail !== undefined && (data.providerDeclared || typeof data.detail !== 'string'))
     // So is a borrowed connection: a window's question, with both plugins named.
     || (data.borrowed !== undefined && (!isBorrowed(data.borrowed) || data.kind !== 'window' || data.subject === undefined))
     || (data.dependentCounts !== undefined && (dependentCounts === undefined || !destroys))
