@@ -56,7 +56,7 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
       takeFocus(editing ? editor.current?.querySelector('input') : top.current);
     }
   }, [editing]);
-  const [asking, setAsking] = useState<'leave' | 'delete' | undefined>(undefined);
+  const [asking, setAsking] = useState<'leave' | undefined>(undefined);
   const leave = (from = source.key) => {
     if (!keeps) {
       store.edit(source.key, undefined);
@@ -73,7 +73,6 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
     }
   };
 
-  const users = page.usersOf(source);
   const edited = edit === undefined ? undefined : changed(source, edit);
   const unfit = edit === undefined ? undefined : fieldsOf(form, type).filter((field) => field.type === 'url').map((field) => addressProblem(edit.values.get(field.name) ?? '')).find((each) => each !== undefined);
   const precheck = useRefusal(client, keeper.target, edited, edited === undefined || unfit !== undefined ? '' : addressOf(form, edited), edit?.precheck, (next) => {
@@ -185,14 +184,8 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
                 store.edit(source.key, { key: source.key, name: datasource.name, slot: datasource.credentialSlot, values: new Map(datasource.settings.map((setting) => [setting.name, setting.value])) });
               } }] : []),
             ],
-            danger: { id: 'delete', label: 'Delete', icon: 'trash', disabledReason: working, onSelect: () => {
-              // The host asks about every delete. A source that connections read is asked about here too, where every one of them is named.
-              if (users.length > 0) {
-                setAsking('delete');
-              } else {
-                remove();
-              }
-            } },
+            // The host asks about every delete, and its question names the connections that stop reading.
+            danger: { id: 'delete', label: 'Delete', icon: 'trash', disabledReason: working, onSelect: remove },
           }}
         />
         {page.refused === undefined ? null : <Notice tone="error" live="alert">{page.refused}</Notice>}
@@ -245,7 +238,7 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
           <div className={styles.step}>
             <Stack gap={12}>
               <SectionCard title="Last test" pad>
-                {tried === undefined ? <Text tone="muted">Not tested since Omniview started.</Text> : <TestOutcome form={form} tried={tried} onChoose={edit === undefined ? undefined : (field, value) => {
+                {tried === undefined ? <Text tone="muted">Not tested since Omniview started.</Text> : <TestOutcome form={form} tried={tried} asking={page.asking} onChoose={edit === undefined ? undefined : (field, value) => {
                   store.edit(source.key, { ...edit, values: new Map(edit.values).set(field, value), tried: undefined });
                 }} />}
               </SectionCard>
@@ -275,24 +268,18 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
       </Stack>
       {asking === undefined ? null : (
         <ConfirmDialog
-          title={asking === 'leave' ? 'Discard your changes?' : `Delete ${name}?`}
-          icon={asking === 'leave' ? 'pencil' : 'trash'}
+          title="Discard your changes?"
+          icon="pencil"
           tier="plain"
           tone="danger"
-          message={asking === 'leave'
-            ? `What you changed of ${name} is not saved.`
-            : `${String(users.length)} ${users.length === 1 ? 'connection stops' : 'connections stop'} reading from it at once: ${users.join(', ')}. The sign-in stays on the Credentials page.`}
-          confirmLabel={asking === 'leave' ? 'Discard' : 'Delete source'}
+          message={`What you changed of ${name} is not saved.`}
+          confirmLabel="Discard"
           onCancel={() => {
             setAsking(undefined);
           }}
           onConfirm={() => {
             setAsking(undefined);
-            if (asking === 'leave') {
-              leave();
-            } else {
-              remove();
-            }
+            leave();
           }}
         />
       )}

@@ -44,6 +44,8 @@ const (
 	removalTailLines = 5
 	// maxWithdrawals is how many questions of a plugin may be taken back within a cool-down before its questions are held: each one opened a window.
 	maxWithdrawals = 3
+	// maxNos is how many noes to a plugin's questions within a cool-down hold all of them.
+	maxNos = 3
 	// maxTitleHost is the most of a host that a title says, and titleHostStart how much of it is the start: the rest is the end, which says whose host it is.
 	maxTitleHost, titleHostStart = 64, 16
 	// askingTopic is the event that says to the windows that a question of datasource settings is up ("true") or gone ("false"), so that the window that waits says so.
@@ -60,7 +62,8 @@ func configApproverFor(grants plugin.GrantApprover, window *actions.Broker, aski
 	case *dialogApprover:
 		return &signalsApprover{
 			window: window, asking: asking, now: time.Now, mu: sync.Mutex{}, standing: false,
-			refused: map[[sha256.Size]byte]time.Time{}, lastNo: map[string]time.Time{}, held: map[string]time.Time{}, withdrawn: map[string][]time.Time{},
+			refused: map[[sha256.Size]byte]time.Time{}, lastNo: map[[sha256.Size]byte]time.Time{}, noes: map[string][]time.Time{}, held: map[string]time.Time{},
+			withdrawn: map[string][]time.Time{},
 		}
 	}
 	return nil
@@ -70,9 +73,10 @@ func configApproverFor(grants plugin.GrantApprover, window *actions.Broker, aski
 func (autoApprover) ApproveConfig(context.Context, hubsignals.ConfigQuestion) error { return nil }
 
 // signalsApprover puts a question about datasource settings in the host's consent window, which takes it down when the caller gives up. A page can make the host ask,
-// so one of these questions stands at a time and a second one is a no and is not kept. A no, or no answer in time, is remembered for a cool-down: the same question is
-// not asked again, and after a second one of a plugin within a cool-down none of that plugin's questions is, since a page can change a question's text at will. A
-// question that the caller withdrew is no answer, but after a few of a plugin within a cool-down its questions are held too. One that was never shown counts for
+// so one of these questions stands at a time and a second one is a no and is not kept. The host cannot tell a question that a person pressed for from one that a page
+// asked on its own, so one no holds nothing: a person may try again. A second no to the same question within a cool-down holds it for a cool-down, and a third no to
+// a plugin's questions holds all of them, since a page can change a question's text at will. A question that was shown and that nobody answered in time holds at
+// once. One that the caller withdrew is no answer, but after a few of a plugin within a cool-down its questions are held too. One that was never shown counts for
 // nothing. Every failure is a no.
 type signalsApprover struct {
 	window *actions.Broker
@@ -81,10 +85,11 @@ type signalsApprover struct {
 
 	mu       sync.Mutex
 	standing bool
-	// refused is when each question that was refused may be put again.
-	refused map[[sha256.Size]byte]time.Time
-	// lastNo is when a question of a plugin was last refused, and held when a plugin's questions may be put again.
-	lastNo, held map[string]time.Time
+	// refused is when each question that is held may be put again, and lastNo when each question was last refused.
+	refused, lastNo map[[sha256.Size]byte]time.Time
+	// noes is when a plugin's questions were lately refused, and held when its questions may be put again.
+	noes map[string][]time.Time
+	held map[string]time.Time
 	// withdrawn is when the questions of a plugin that were shown were lately taken back.
 	withdrawn map[string][]time.Time
 }
@@ -113,7 +118,7 @@ func (a *signalsApprover) ApproveConfig(ctx context.Context, question hubsignals
 		return nil
 	case !shown.Load():
 	case reason == "denied" || reason == "timeout":
-		a.countNo(question.Plugin, asked)
+		a.countNo(question.Plugin, asked, reason == "denied")
 	case reason == "cancelled":
 		a.countWithdrawal(question.Plugin)
 	}
@@ -185,9 +190,11 @@ func (a *signalsApprover) coolingDown(plugin string, asked [sha256.Size]byte) bo
 			delete(a.lastNo, refused)
 		}
 	}
-	for plugin, at := range a.withdrawn {
-		if !now.Before(at[len(at)-1].Add(grantCooldown)) {
-			delete(a.withdrawn, plugin)
+	for _, lately := range []map[string][]time.Time{a.noes, a.withdrawn} {
+		for plugin, at := range lately {
+			if !now.Before(at[len(at)-1].Add(grantCooldown)) {
+				delete(lately, plugin)
+			}
 		}
 	}
 	_, same := a.refused[asked]
@@ -195,17 +202,19 @@ func (a *signalsApprover) coolingDown(plugin string, asked [sha256.Size]byte) bo
 	return same || held
 }
 
-// countNo keeps a refused question from being put again for a cool-down, and holds all of the plugin's questions when the no follows another within a cool-down.
-func (a *signalsApprover) countNo(plugin string, asked [sha256.Size]byte) {
+// countNo holds what a refused question has earned (signalsApprover): pressed is whether the person pressed the no.
+func (a *signalsApprover) countNo(plugin string, asked [sha256.Size]byte, pressed bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.now()
 	until := now.Add(grantCooldown)
-	a.refused[asked] = until
-	if at, ok := a.lastNo[plugin]; ok && now.Before(at.Add(grantCooldown)) {
+	if at, again := a.lastNo[asked]; !pressed || again && now.Before(at.Add(grantCooldown)) {
+		a.refused[asked] = until
+	}
+	a.lastNo[asked] = now
+	if lately(a.noes, plugin, now) >= maxNos {
 		a.held[plugin] = until
 	}
-	a.lastNo[plugin] = now
 }
 
 // countWithdrawal holds the plugin's questions when too many of them were taken back within a cool-down.
@@ -213,11 +222,16 @@ func (a *signalsApprover) countWithdrawal(plugin string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.now()
-	at := slices.DeleteFunc(a.withdrawn[plugin], func(then time.Time) bool { return !now.Before(then.Add(grantCooldown)) })
-	a.withdrawn[plugin] = append(at, now)
-	if len(a.withdrawn[plugin]) >= maxWithdrawals {
+	if lately(a.withdrawn, plugin, now) >= maxWithdrawals {
 		a.held[plugin] = now.Add(grantCooldown)
 	}
+}
+
+// lately adds now to the plugin's times within a cool-down, drops those before it, and answers how many there are.
+func lately(times map[string][]time.Time, plugin string, now time.Time) int {
+	kept := slices.DeleteFunc(times[plugin], func(then time.Time) bool { return !now.Before(then.Add(grantCooldown)) })
+	times[plugin] = append(kept, now)
+	return len(times[plugin])
 }
 
 // configQuestionText is the title and the message of a question, in the host's words: the facts, a line each, and after an empty line what explains them, which the

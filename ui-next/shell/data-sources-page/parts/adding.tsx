@@ -73,8 +73,8 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
   };
 
   const cancel = () => {
-    // A test that runs is stopped with the draft it was of: nothing waits for it.
-    if (draft.tried?.running === true) {
+    // A test that runs is stopped with the draft it was of: nothing waits for it. So is a save whose question is still open, of which nothing was done.
+    if (draft.tried?.running === true || draft.saving) {
       page.stop();
     }
 
@@ -140,13 +140,17 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
     const share = readersOf(page.snapshot, page.connections, product.keeper.target)
       .filter((about) => draft.share.has(keyOf({ plugin: about.plugin, connection: about.key })))
       .map((about) => ({ about: { plugin: about.plugin, connection: about.key }, values: [] }));
-    page.act(async () => {
+    page.act(async (signal) => {
       store.write(() => ({ saving: true, refused: undefined }));
       const before = new Set(page.sources.map((source) => source.datasource.id));
       let made: Datasource;
       try {
-        made = await client.setUp(product.keeper.target, datasource, signIn, share);
+        made = await client.setUp(product.keeper.target, datasource, signIn, share, signal);
       } catch (error) {
+        if (signal.aborted) {
+          return;
+        }
+
         store.write(() => ({ saving: false, refused: sentenceOf(error) }));
         // Whether it was saved may not be known: the list says, and one that was made is opened, so that no second one is.
         const after = await page.reread(product.keeper.target);
@@ -256,7 +260,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
         </Stack>
       ) : null}
       {step === 'test' && product !== undefined ? (
-        draft.tried === undefined ? <Text as="p" tone="muted">Nothing was tested since the last change.</Text> : <TestOutcome form={product.form} tried={draft.tried} onChoose={(field, value) => {
+        draft.tried === undefined ? <Text as="p" tone="muted">Nothing was tested since the last change.</Text> : <TestOutcome form={product.form} tried={draft.tried} asking={page.asking} onChoose={(field, value) => {
           test([field, value]);
         }} />
       ) : null}

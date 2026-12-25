@@ -3,7 +3,7 @@ import styles from './TestSteps.module.css';
 
 export type TestStep = {
   readonly id: string;
-  /** The SDK's word for the check (`passed`, `failed`, `skipped`, or an empty one), or `running`. A plugin's process writes it: only `passed` uses the good words, and any other word reads as not checked. */
+  /** The SDK's word for the check (`passed`, `failed`, `skipped`, or an empty one), `running`, or `asking` while the host's question is open. A plugin's process writes it: only `passed` uses the good words, and any other word reads as not checked. */
   readonly state: string;
   /** What the step is about ("Sign-in"): all that is said of it while it is being checked or was not. */
   readonly name: string;
@@ -30,6 +30,8 @@ function drawn({ state, name, passed, failed, detail }: TestStep) {
       return { state, role: 'error', words: failed, detail } as const;
     case 'running':
       return { state, role: 'progress', words: name, detail: 'Checking' } as const;
+    case 'asking':
+      return { state: 'running', role: 'progress', words: name, detail: 'Waiting for approval' } as const;
     default:
       return { state: 'skipped', role: undefined, words: name, detail: 'Not checked' } as const;
   }

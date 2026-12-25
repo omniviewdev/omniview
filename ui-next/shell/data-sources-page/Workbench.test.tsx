@@ -203,13 +203,18 @@ describe('the Workbench', () => {
     await click('Metrics server');
     type(/^Address/, 'https://metrics.example');
     await click('Test');
-    const waiting = () => screen.queryByText('Waiting for approval in the confirmation window.');
+    const waiting = () => screen.queryByText('Waiting for approval…');
     // A test that asks nothing says nothing of a question.
     expect(waiting()).toBeNull();
+    const steps = () => screen.getByRole('list', { name: 'Test' }).textContent;
+    expect(steps()).toContain('Checking');
     await act(async () => {
       asks(true);
     });
-    expect(screen.getByText('Waiting for approval in the confirmation window.').closest('[role=status]')).not.toBeNull();
+    // Said by the title, over the page and not in its column, so that nothing moves when it comes and goes; and nothing is said to be checked before a yes.
+    expect(waiting()?.closest('[data-page-top]')?.querySelector('h1')?.textContent).toBe('Data sources');
+    expect(steps()).toContain('Waiting for approval');
+    expect(steps()).not.toContain('Checking');
     await act(async () => {
       asks(false);
       refuse();
@@ -227,7 +232,33 @@ describe('the Workbench', () => {
     await act(async () => {
       asks(true);
     });
-    expect(screen.queryByText('Waiting for approval in the confirmation window.')).toBeNull();
+    expect(screen.queryByText('Waiting for approval…')).toBeNull();
+  });
+
+  it('withdraws the question of a save with Cancel, and says no error of it', async () => {
+    let given: AbortSignal | undefined;
+    const { client, asks } = await open({ setUp: async (_datasource, signal) => new Promise((_, reject) => {
+      given = signal;
+      signal?.addEventListener('abort', () => {
+        reject(new Error('cancelled'));
+      });
+    }) });
+    await click('Metrics server');
+    type(/^Address/, 'https://metrics.example');
+    await click('Test');
+    await click('Next');
+    await click('Save source');
+    const cancel = () => screen.getByRole('button', { name: 'Cancel' });
+    // What is saved after a yes is not stopped half way.
+    expect(cancel().getAttribute('aria-disabled')).toBe('true');
+    await act(async () => {
+      asks(true);
+    });
+    await click('Cancel');
+    await flush();
+    expect(given?.aborted).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(client.setUp).toHaveBeenCalledTimes(1);
   });
 
   it('trims the spaces that an address was pasted with', async () => {

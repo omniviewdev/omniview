@@ -45,27 +45,29 @@ func unasked(t *testing.T, window *windowStub, approver hubsignals.ConfigApprove
 	assert.Empty(t, window.asked, "the person was not asked")
 }
 
-func TestASecondNoWithinAMinuteHoldsEveryQuestionOfThePlugin(t *testing.T) {
+func TestAThirdNoWithinAMinuteHoldsEveryQuestionOfThePlugin(t *testing.T) {
 	approver, window, clock, _ := signalsOver(t)
-	answer(t, window, approver, another(1), false)
-	clock.advance(time.Second)
-	answer(t, window, approver, another(2), false)
+	for n := range maxNos {
+		assert.False(t, answer(t, window, approver, another(n), false))
+		clock.advance(time.Second)
+	}
 
-	clock.advance(grantCooldown - time.Nanosecond)
-	unasked(t, window, approver, another(3))
-	other := another(3)
+	clock.advance(grantCooldown - time.Second - time.Nanosecond)
+	unasked(t, window, approver, another(9))
+	other := another(9)
 	other.Plugin = "beta"
 	assert.True(t, answer(t, window, approver, other, true), "another plugin is asked")
 	clock.advance(time.Nanosecond)
-	assert.True(t, answer(t, window, approver, another(3), true))
+	assert.True(t, answer(t, window, approver, another(9), true))
 }
 
-func TestTwoNosMoreThanAMinuteApartHoldNothing(t *testing.T) {
+func TestNosMoreThanAMinuteApartHoldNothing(t *testing.T) {
 	approver, window, clock, _ := signalsOver(t)
-	answer(t, window, approver, another(1), false)
-	clock.advance(grantCooldown)
-	answer(t, window, approver, another(2), false)
-	assert.True(t, answer(t, window, approver, another(3), true))
+	for n := range maxNos + 1 {
+		answer(t, window, approver, another(1), false)
+		clock.advance(grantCooldown)
+		assert.True(t, answer(t, window, approver, another(n+2), true))
+	}
 }
 
 func TestAQuestionNobodyAnsweredIsRememberedAsANo(t *testing.T) {

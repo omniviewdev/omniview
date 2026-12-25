@@ -299,12 +299,11 @@ func TestAQuestionThatItsCallerGivesUpIsWithdrawn(t *testing.T) {
 	assert.True(t, decided(t, again))
 }
 
-func TestARefusedQuestionIsNotAskedAgainForAMinute(t *testing.T) {
+// A person's own no does not lock them out of their next try: the same question is held after its second no in a minute, which nobody who meant to press gives.
+func TestAQuestionRefusedTwiceIsNotAskedAgainForAMinute(t *testing.T) {
 	approver, window, clock, _ := signalsOver(t)
-	answered := decide(t.Context(), approver, saveQuestion())
-	window.next(t)
-	window.answer <- false
-	require.False(t, decided(t, answered))
+	assert.False(t, answer(t, window, approver, saveQuestion(), false))
+	assert.False(t, answer(t, window, approver, saveQuestion(), false), "the next try is asked")
 
 	clock.advance(grantCooldown - time.Nanosecond)
 	same := saveQuestion()
@@ -313,17 +312,11 @@ func TestARefusedQuestionIsNotAskedAgainForAMinute(t *testing.T) {
 	require.Empty(t, window.asked, "the person was not asked")
 
 	other := saveQuestion()
-	other.Settings[0].Value = "https://metrics.example/other"
-	answered = decide(t.Context(), approver, other)
-	window.next(t)
-	window.answer <- true
-	assert.True(t, decided(t, answered), "another question is asked")
+	other.Plugin = "beta"
+	assert.True(t, answer(t, window, approver, other, true), "another question is asked")
 
 	clock.advance(time.Nanosecond)
-	answered = decide(t.Context(), approver, same)
-	window.next(t)
-	window.answer <- true
-	assert.True(t, decided(t, answered))
+	assert.True(t, answer(t, window, approver, same, true))
 }
 
 func TestAQuestionThatDoesNotFitIsNotPut(t *testing.T) {
@@ -342,15 +335,17 @@ func TestAQuestionThatDoesNotFitIsNotPut(t *testing.T) {
 }
 
 // The same question is not put again for a while after a no, and the caller is told that apart from a no that was just given.
-func TestARepeatAfterANoIsToldApart(t *testing.T) {
+func TestARepeatAfterTwoNosIsToldApart(t *testing.T) {
 	approver, window, _, _ := signalsOver(t)
-	first := make(chan error, 1)
-	go func() { first <- approver.ApproveConfig(t.Context(), saveQuestion()) }()
-	window.next(t)
-	window.answer <- false
-	refused := <-first
-	require.ErrorIs(t, refused, hubsignals.ErrNotConfirmed)
-	require.NotErrorIs(t, refused, hubsignals.ErrAskedTooSoon)
+	for range 2 {
+		refused := make(chan error, 1)
+		go func() { refused <- approver.ApproveConfig(t.Context(), saveQuestion()) }()
+		window.next(t)
+		window.answer <- false
+		err := <-refused
+		require.ErrorIs(t, err, hubsignals.ErrNotConfirmed)
+		require.NotErrorIs(t, err, hubsignals.ErrAskedTooSoon)
+	}
 	again := approver.ApproveConfig(t.Context(), saveQuestion())
 	require.ErrorIs(t, again, hubsignals.ErrAskedTooSoon)
 	require.ErrorIs(t, again, hubsignals.ErrNotConfirmed)

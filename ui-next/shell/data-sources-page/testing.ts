@@ -51,7 +51,7 @@ export type World = {
   catalogue?: (about: Target) => Promise<readonly CatalogSignal[]>;
   refusal?: (datasource: Datasource) => TestResult | null;
   tried?: (datasource: Datasource, signIn: SignIn | null) => Promise<TestResult>;
-  setUp?: (datasource: Datasource) => Promise<void>;
+  setUp?: (datasource: Datasource, signal?: AbortSignal) => Promise<void>;
   save?: (datasource: Datasource) => Promise<void>;
 };
 
@@ -92,8 +92,8 @@ export function world(over: World = {}) {
     }),
     test: vi.fn(async (_target: Target, _datasource: Datasource) => PASSED),
     trySource: vi.fn(async (_target: Target, datasource: Datasource, signIn: SignIn | null, _signal?: AbortSignal) => (over.tried === undefined ? PASSED : over.tried(datasource, signIn))),
-    setUp: vi.fn(async (_target: Target, datasource: Datasource, _signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target }>) => {
-      await over.setUp?.(datasource);
+    setUp: vi.fn(async (_target: Target, datasource: Datasource, _signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target }>, signal?: AbortSignal) => {
+      await over.setUp?.(datasource, signal);
       const made = { ...datasource, id: 'ds-new' };
       saved = [...saved, made];
       for (const each of share) {

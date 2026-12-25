@@ -116,7 +116,7 @@ export type DatasourcesClient = {
   /** Tests a source that is not saved, with a saved or a typed sign-in or with none. */
   readonly trySource: (target: Target, datasource: Datasource, signIn: SignIn | null, signal?: AbortSignal) => Promise<TestResult>;
   /** Saves a source, binds its sign-in and shares it with connections: all or none. */
-  readonly setUp: (target: Target, datasource: Datasource, signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target; readonly values: readonly BindingValue[] }>) => Promise<Datasource>;
+  readonly setUp: (target: Target, datasource: Datasource, signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target; readonly values: readonly BindingValue[] }>, signal?: AbortSignal) => Promise<Datasource>;
   readonly health: () => Promise<readonly Health[]>;
   /** Calls the listener when the health of some source changed; answers what stops it. */
   readonly onHealth: (listener: () => void) => () => void;
