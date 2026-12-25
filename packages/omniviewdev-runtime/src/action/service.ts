@@ -1,13 +1,15 @@
-import { Call, type CancellablePromise } from '@wailsio/runtime';
+import { Call } from '@wailsio/runtime';
+import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import { projectActivityRecord } from '../activity/proposals';
 import type { ActivityRecord } from '../activity/types';
+import { ErrorTypes } from '../errors/types';
 import type { Value } from '../resource/v2/domain';
-import type { ActionAnswer, DeleteBatchResult } from './hostTypes';
+import type { ActionAnswer, Approval, DeleteBatchResult } from './hostTypes';
 
 const service = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service';
 
 export function invokeAction<T>(
-  method: 'List' | 'ListPinned' | 'ListHost' | 'Get' | 'Run' | 'Preview' | 'Access' | 'Attach' | 'Cancel',
+  method: 'List' | 'ListPinned' | 'ListHost' | 'Get' | 'Run' | 'RunApproved' | 'Preview' | 'Access' | 'Attach' | 'Cancel',
   ...args: unknown[]
 ): CancellablePromise<T> {
   return Call.ByName(`${service}.${method}`, ...args);
@@ -19,6 +21,7 @@ type RunResults = {
   chosen: { value: Value };
   read: { value: Value };
   run: ActionAnswer;
+  front: ActionAnswer;
   stream: { handle: string };
   tracked: { record: ActivityRecord };
   bulk: { record: ActivityRecord };
@@ -31,21 +34,65 @@ type RunResults = {
   command: { value: Value };
 };
 
+/**
+ * One run of a lane. With `approval`, a question the host answers in place of the run is put to the person, and their yes is sent back with the same request: what resolves is always what ran.
+ */
 export function runAction<Lane extends keyof RunResults>(
   pluginID: string,
   lane: Lane,
   encoded: string,
+  approval?: Approval,
 ): CancellablePromise<RunResults[Lane]> {
-  return invokeAction('Run', pluginID, lane, encoded);
+  return approval === undefined ? invokeAction('Run', pluginID, lane, encoded) : approvedRun(approval, pluginID, lane, encoded);
+}
+
+/** Nothing ran: the person saw the question and did not say yes. */
+const declined = () => Object.assign(new Error('The request was not approved.'), {
+  type: ErrorTypes.ACTION_DECLINED, code: 'DECLINED', title: 'Declined', status: 499, detail: 'The request was not approved.', recovery: 'none', notDispatched: true,
+});
+
+function approvedRun<T>({ ask, reviewed }: Approval, ...request: [pluginID: string, lane: string, encoded: string]): CancellablePromise<T> {
+  type Answer = T & { readonly question?: Parameters<Approval['ask']>[0] | null };
+  let running: CancellablePromise<Answer>;
+  let cancelled = false;
+  const send = (question: string | undefined) => {
+    running = question === undefined ? invokeAction<Answer>('Run', ...request) : invokeAction<Answer>('RunApproved', ...request, question);
+    return running;
+  };
+  // Sent in the caller's own turn, as a run without a question is.
+  const first = send(reviewed ? '' : undefined);
+  const settle = async (): Promise<T> => {
+    let answer = await first;
+    while (answer.question) {
+      if (!await ask(answer.question)) {
+        throw declined();
+      }
+
+      if (cancelled) {
+        break;
+      }
+
+      answer = await send(answer.question.id);
+    }
+
+    return answer;
+  };
+
+  return new CancellablePromise<T>((resolve, reject) => {
+    void settle().then(resolve, reject);
+  }, async (cause) => {
+    cancelled = true;
+    await running.cancel(cause);
+  });
 }
 
 export type ActionReceiptObserver = (record: ActivityRecord) => void;
 
 /** Observe admission in the raw Wails reaction, before the projected promise settles. */
 export function runRecordedAction(
-  pluginID: string, lane: 'tracked' | 'bulk' | 'retry', encoded: string, observe?: ActionReceiptObserver,
+  pluginID: string, lane: 'tracked' | 'bulk' | 'retry', encoded: string, observe?: ActionReceiptObserver, approval?: Approval,
 ): CancellablePromise<ActivityRecord> {
-  return runAction(pluginID, lane, encoded).then(({ record }) => {
+  return runAction(pluginID, lane, encoded, approval).then(({ record }) => {
     const receipt = projectActivityRecord(record);
     observe?.(receipt);
     return receipt;

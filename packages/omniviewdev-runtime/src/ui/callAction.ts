@@ -1,5 +1,5 @@
 import type { CancellablePromise } from '@wailsio/runtime';
-import type { ActionAnswer, ChosenObject, HostActionRequest } from '../action/hostTypes';
+import type { ActionAnswer, Approval, ChosenObject, HostActionRequest } from '../action/hostTypes';
 import { AnsweredAction, type ActionLane } from '../action/native';
 import { runAction } from '../action/service';
 import { watchActionConnectionReadiness, withActionConnectionReady } from '../connection/connectionReadiness';
@@ -28,6 +28,8 @@ export type CallHostActionOptions = Omit<CallActionOptions, 'request'> & {
   authorize?: () => Promise<boolean>;
   /** The object the host fills parameters from, for an action on a borrowed connection. */
   chosen?: ChosenObject;
+  /** The person's yes, where the host asks the window for it. Without it the host asks in its own window, or the lane never asks. */
+  approval?: Approval;
 };
 
 const changed: AppError = {
@@ -177,7 +179,7 @@ function requireCurrent(signal: AbortSignal | undefined, current: (() => boolean
 
 const valueOf = ({ value }: ActionAnswer): Value => value;
 
-async function callOnce({ pluginID, request, signal, current, authorize, chosen }: CallHostActionOptions, lane: ActionLane, resourceOnly: boolean, page?: PageApplyHooks): Promise<ActionAnswer> {
+async function callOnce({ pluginID, request, signal, current, authorize, chosen, approval }: CallHostActionOptions, lane: ActionLane, resourceOnly: boolean, page?: PageApplyHooks): Promise<ActionAnswer> {
   if (pluginID === '') {
     throw new Error('callAction needs the plugin whose action it runs.');
   }
@@ -206,7 +208,7 @@ async function callOnce({ pluginID, request, signal, current, authorize, chosen 
     ready = true;
     signal?.throwIfAborted();
     // Untyped callers of the curated entry cannot send an action of a connection.
-    running = AnsweredAction(pluginID, sent, resourceOnly && !isOfPlugin, beforeSend, lane, chosen);
+    running = AnsweredAction(pluginID, sent, resourceOnly && !isOfPlugin, beforeSend, lane, chosen, approval);
     sending = true;
     const answer = await running;
     answered = true;
@@ -224,7 +226,7 @@ async function callOnce({ pluginID, request, signal, current, authorize, chosen 
       if (goesOn) return goesOn;
       // Only the fence that follows a finished call can fail after it answered: the answer is dropped with it.
       if (answered) throw rejection(changed);
-      if (lane === 'run' && !sending) throw rejection(beforeSending(cause, ready));
+      if ((lane === 'run' || lane === 'front') && !sending) throw rejection(beforeSending(cause, ready));
       throw rejection(cause instanceof ResourceActionTargetError ? forbidden : parseAppError(cause));
     }
   })();

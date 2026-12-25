@@ -1,6 +1,6 @@
 import type { CancellablePromise } from '@wailsio/runtime';
 import { runDeleteBatch, withdrawDeleteBatch } from '../../action/hostClient';
-import type { DeleteBatchRequest, DeleteBatchResult } from '../../action/hostTypes';
+import type { Approval, DeleteBatchRequest, DeleteBatchResult } from '../../action/hostTypes';
 import { watchActionConnectionReadiness, withConnectionReady } from '../../connection/connectionReadiness';
 import { parseAppError } from '../../errors/parseAppError';
 import { ErrorTypes, type AppError } from '../../errors/types';
@@ -93,12 +93,30 @@ function withdrawApproval(pluginID: string, token: string): () => void {
   };
 }
 
-async function waitForReceipt(receipt: CancellablePromise<DeleteBatchResult>): Promise<DeleteBatchResult> {
+/** Send the batch and wait for its receipt. The wait is the host's alone: while a question is with the person no time counts against it. */
+async function waitForReceipt(
+  send: (approval: Approval | undefined) => CancellablePromise<DeleteBatchResult>, approval: Approval | undefined,
+): Promise<DeleteBatchResult> {
   let expired = false;
-  const watchdog = setTimeout(() => {
-    expired = true;
-    cancelTransport(receipt);
-  }, RECEIPT_WAIT_MS);
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
+  const count = () => {
+    watchdog = setTimeout(() => {
+      expired = true;
+      cancelTransport(receipt);
+    }, RECEIPT_WAIT_MS);
+  };
+  const receipt = send(approval && {
+    ...approval,
+    ask: async (question) => {
+      clearTimeout(watchdog);
+      try {
+        return await approval.ask(question);
+      } finally {
+        count();
+      }
+    },
+  });
+  count();
   try {
     return await receipt;
   } catch (cause) {
@@ -110,8 +128,9 @@ async function waitForReceipt(receipt: CancellablePromise<DeleteBatchResult>): P
 }
 
 /** Submit one batch of exact incarnations. Withdraw admission without discarding the original receipt. */
-export async function executeResourceDelete({ pluginID, route, targets, current, watch }: DeleteBatchRequest & {
+export async function executeResourceDelete({ pluginID, route, targets, current, watch, approval }: DeleteBatchRequest & {
   readonly pluginID: string;
+  readonly approval?: Approval | undefined;
   readonly current: () => boolean;
   readonly watch?: ((notify: () => void) => () => void) | undefined;
 }): Promise<DeleteBatchResult> {
@@ -163,9 +182,10 @@ export async function executeResourceDelete({ pluginID, route, targets, current,
       try {
         if (!checkCurrent()) rejectBatch(STALE);
         const token = `${Date.now()}.${crypto.randomUUID()}`;
-        const receipt = runDeleteBatch(pluginID, { route, targets }, token);
+        // A yes given after the page or connection moved sends nothing.
+        const asking = approval && { ...approval, ask: async (question: Parameters<Approval['ask']>[0]) => (await approval.ask(question)) && checkCurrent() };
+        const pending = waitForReceipt((held) => runDeleteBatch(pluginID, { route, targets }, token, held), asking);
         submitted = true;
-        const pending = waitForReceipt(receipt);
         withdraw = () => {
           stopAuxiliary?.();
           stopAuxiliary = withdrawApproval(pluginID, token);
