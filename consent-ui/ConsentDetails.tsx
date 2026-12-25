@@ -353,6 +353,27 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
   );
 }
 
+// The parameters above are what was sent. Where the action fills in more of its own, everything it runs with is listed, each by its exact name and in full.
+function RunsWith({ parameters }: { readonly parameters: ActionConfirmProps['request']['parameters'] }) {
+  if (parameters?.some(parameter => parameter.default === true) !== true) {
+    return null;
+  }
+
+  return (
+    <section aria-label="Parameters the action runs with">
+      <h2>Parameters the action runs with</h2>
+      <dl>
+        {parameters.map(({ name, value, default: stated }) => (
+          <Fragment key={name}>
+            <dt><code><bdi>{visibleText(name)}</bdi></code>{stated === true && ' (default)'}</dt>
+            <dd dir="ltr" data-ov-selectable=""><bdi>{visibleText(value)}</bdi></dd>
+          </Fragment>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>) {
   const isAgent = request.kind === 'agent';
   const stage = stageCopy[request.stage];
@@ -481,6 +502,7 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
       {details?.kind === 'batch' && <AffectedTargets targets={details.targets} deleting={request.stage === 'resource-delete'} />}
       <h2>Parameters</h2>
       <pre dir="ltr" data-ov-selectable="" aria-label="Parameters">{visibleText(details?.inputJSON ?? request.argumentsJSON, true)}</pre>
+      <RunsWith parameters={request.parameters ?? request.borrowed?.given} />
       <p>⟦U+…⟧ shows a character by its code point.</p>
       {hasHostProse && hasProse && (
         <section aria-label="Host details">

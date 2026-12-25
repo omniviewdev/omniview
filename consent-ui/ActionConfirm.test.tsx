@@ -127,6 +127,19 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
   },
 ] satisfies readonly Flavour[]) {
   describe(`${flavour} consent`, () => {
+    it('says in the details every parameter the action runs with, whole, where a default is among them', async () => {
+      const banner = `${'x'.repeat(400)}end`;
+      const parameters = [{ name: 'note', value: 'hello' }, { name: 'banner', value: banner, default: true as const, label: 'Banner text' }];
+      privateChannel(Response.json({ request: { ...request, parameters }, challenge }));
+      render(<ConsentPage Confirm={Confirm} />);
+      const prompt = within(await open());
+      const runsWith = within(prompt.getByRole('region', { name: 'Parameters the action runs with' }));
+      expect(runsWith.getAllByRole('term').map(term => term.textContent)).toEqual(['note', 'banner (default)']);
+      expect(runsWith.getAllByRole('definition').map(value => value.textContent)).toEqual(['hello', banner]);
+      // What was sent stays as it was.
+      expect(prompt.getByLabelText('Parameters', { selector: 'pre' }).textContent).not.toContain(banner);
+    });
+
     it('puts the host-bound action, actor and target before potentially provider-supplied prose', async () => {
       const fetch = privateChannel(Response.json({ request, challenge }));
       render(<ConsentPage Confirm={Confirm} />);
@@ -802,6 +815,18 @@ describe('next consent window', () => {
     const { prompt } = await show({ parameters, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
     const list = within(prompt.getByRole('region', { name: 'Parameters' }));
     expect(list.getAllByRole('listitem').map(line => line.textContent)).toEqual(['Note: x default', 'Force deletion: true', 'Grace period seconds: 30 default']);
+  });
+
+  it('shows the exact name beside a label that another parameter has too', async () => {
+    const parameters = [
+      { name: 'source', value: 'a', label: 'Path' }, { name: 'destination', value: 'b', label: 'Path' },
+      { name: 'force', value: 'true' }, { name: 'overwrite', value: 'false', label: 'Force' }, { name: 'gracePeriodSeconds', value: '1' },
+    ];
+    const { prompt } = await show({ parameters, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
+    const list = within(prompt.getByRole('region', { name: 'Parameters' }));
+    expect(list.getAllByRole('listitem').map(line => line.textContent)).toEqual([
+      'Path source: a', 'Path destination: b', 'Force force: true', 'Force overwrite: false', 'Grace period seconds: 1',
+    ]);
   });
 
   it('says that an action which takes parameters was given none', async () => {

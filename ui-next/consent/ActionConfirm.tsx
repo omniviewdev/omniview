@@ -7,7 +7,7 @@ import styles from './ActionConfirm.module.css';
 import { useArmed } from './armed';
 import { EndOperations } from './EndOperations';
 import { useContentHeight } from './contentHeight';
-import { wordedKeys } from './words';
+import { worded } from './words';
 
 // A plugin's message, and a parameter's value and name, are cut where they are long, and the cut is said. The whole text is in Details.
 const MESSAGE_LIMIT = 300;
@@ -327,19 +327,24 @@ function Plugin({ name, id }: { readonly name: string; readonly id: string }) {
   );
 }
 
-// Each parameter is called as its form calls it: by the title its schema gives it, else by the words of its name. The exact names are in Details.
+// Each parameter is called as its form calls it: by the title its schema gives it, else by the words of its name. Where two would be called alike, the exact
+// name stands beside each.
 // One group of the parameters. Each parameter is one line: a line feed in a value is drawn as its escape, so that no value passes for a second parameter.
-function ParameterList({ label, parameters }: { readonly label: string; readonly parameters: Parameters }) {
+type Called = Parameters[number] & { readonly label: string; readonly alike: boolean };
+
+function ParameterList({ label, parameters }: { readonly label: string; readonly parameters: readonly Called[] }) {
   return (
     <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label={label}>
       <ul className={styles.given}>
-        {parameters.map(({ name, label: called = name, value, default: stated }) => {
+        {parameters.map(({ name, label: called, alike, value, default: stated }) => {
           const named = cut(called, NAME_LIMIT);
+          const exact = cut(alike && called !== name ? name : '', NAME_LIMIT);
           const shown = cut(value, VALUE_LIMIT);
           return (
             <li key={name}>
-              <span className={styles.path}><bdi>{visibleText(named.text)}</bdi></span>: <bdi>{visibleText(shown.text)}</bdi>
-              <Cutoff hidden={named.hidden + shown.hidden} />
+              <span className={styles.path}><bdi>{visibleText(named.text)}</bdi></span>
+              {exact.text !== '' && <>{' '}<code className={styles.path}><bdi>{visibleText(exact.text)}</bdi></code></>}: <bdi>{visibleText(shown.text)}</bdi>
+              <Cutoff hidden={named.hidden + exact.hidden + shown.hidden} />
               {/* A part of its own, so that no value passes for the host's mark. */}
               {stated === true && <>{' '}<Chip size="small" tone="neutral">default</Chip></>}
             </li>
@@ -354,8 +359,14 @@ function ParameterList({ label, parameters }: { readonly label: string; readonly
 // What the host filled stands under a heading of its own, apart from the rest: no value given to the action can pass for one of them.
 function Given({ parameters, lent }: { readonly parameters: Parameters; readonly lent: boolean }) {
   const headingId = useId();
-  const words = wordedKeys(parameters.map(parameter => parameter.name));
-  const called = parameters.map((parameter, at) => ({ ...parameter, label: parameter.label ?? words[at] }));
+  const labels = parameters.map(parameter => parameter.label ?? worded(parameter.name));
+  const alike = (label: string) => label.trim().toLowerCase();
+  const often = new Map<string, number>();
+  for (const label of labels) {
+    often.set(alike(label), (often.get(alike(label)) ?? 0) + 1);
+  }
+
+  const called = parameters.map((parameter, at) => ({ ...parameter, label: labels[at], alike: (often.get(alike(labels[at])) ?? 0) > 1 }));
   const taken = called.filter(parameter => parameter.filled);
   const given = called.filter(parameter => !parameter.filled);
   return (
