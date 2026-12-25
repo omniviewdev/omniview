@@ -30,6 +30,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
+	"github.com/omniviewdev/omniview/internal/devsdk/sdktest"
 	"github.com/omniviewdev/omniview/internal/devsource"
 	"github.com/omniviewdev/omniview/internal/instance"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
@@ -95,8 +96,8 @@ func newSDKRPCContract(t *testing.T, ctx context.Context) *sdkRPCContract {
 	repository := filepath.Clean(filepath.Join(filepath.Dir(thisFile), "../../../.."))
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	home := filepath.Join(root, "home")
-	require.NoError(t, os.MkdirAll(home, 0700))
+	home, err := filepath.EvalSymlinks(sdktest.Home(t))
+	require.NoError(t, err)
 	userHome, err := os.UserHomeDir()
 	require.NoError(t, err)
 	userCache, err := os.UserCacheDir()

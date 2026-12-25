@@ -249,14 +249,18 @@ describe('the Software update dialog', () => {
     const { updates, user } = await mount(host);
     await updates.check();
     const section = await screen.findByRole('region', { name: 'Plugins' });
+    const pass = vi.spyOn(updates, 'updateAll');
     await user.click(within(section).getByRole('button', { name: /^Update \d+ plugins$/ }));
-    return { section, warned };
+    // What a test waits for to read how the pass ended, however long a loaded machine takes.
+    const ended = async () => act(async () => pass.mock.results[0]?.value);
+    return { section, warned, ended };
   }
 
   it('updates a borrower and its owner with one press, though the borrower is listed first, and ends on how many', async () => {
     const host = borrowingHost();
-    const { section, warned } = await pressUpdateAll(host);
-    await vi.waitFor(() => expect(within(section).getByText('2 plugins updated')).toHaveFocus());
+    const { section, warned, ended } = await pressUpdateAll(host);
+    await ended();
+    expect(within(section).getByText('2 plugins updated')).toHaveFocus();
     expect(host.client.install.mock.calls.map(([id]) => id)).toEqual(['alpha', 'beta', 'alpha']);
     expect(within(section).queryByRole('alert')).toBeNull();
     expect(section).not.toHaveTextContent('was not');
