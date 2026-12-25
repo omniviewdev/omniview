@@ -32,7 +32,9 @@ const drainingChildMode = "draining"
 
 const (
 	drainConnection = "cluster"
-	runLogSecret    = "password=hunter2"
+	// runLogSecret is a line of the log as the plugin wrote it, and runLogShown as the host shows it.
+	runLogSecret = "password=hunter2"
+	runLogShown  = "password=[REDACTED]"
 )
 
 type drainEvent = sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
@@ -109,6 +111,15 @@ func drainingPlugin() *resourceplugin.GRPCPlugin {
 	return &resourceplugin.GRPCPlugin{Impl: provider}
 }
 
+// requireMaskedLog fails unless the page of the run is told the line without its credential, which is nowhere in the answer.
+func requireMaskedLog(t *testing.T, told hostactivity.RunDetail) {
+	t.Helper()
+	require.Equal(t, []string{runLogShown}, told.Run.Log)
+	data, err := json.Marshal(told)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), runLogSecret)
+}
+
 // requireNowhereElse fails when the log line is in a file of the host's state or in what the records say.
 func requireNowhereElse(t *testing.T, dir string, told ...any) {
 	t.Helper()
@@ -116,13 +127,14 @@ func requireNowhereElse(t *testing.T, dir string, told ...any) {
 		data, err := json.Marshal(value)
 		require.NoError(t, err)
 		require.NotContains(t, string(data), runLogSecret)
+		require.NotContains(t, string(data), runLogShown)
 	}
 	require.NoError(t, filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || !entry.Type().IsRegular() {
 			return err
 		}
 		data, err := os.ReadFile(path)
-		if err == nil && strings.Contains(string(data), runLogSecret) {
+		if err == nil && (strings.Contains(string(data), runLogSecret) || strings.Contains(string(data), runLogShown)) {
 			t.Errorf("%s holds a line of the log", path)
 		}
 		return err
@@ -156,7 +168,7 @@ func TestAnImportOfAnotherProcessTellsHowItsRunStands(t *testing.T) {
 	require.Greater(t, got.Revision, first.Revision)
 	require.Equal(t, resourcev2.ActivityRunning, got.Run.Phases[0].State)
 	require.Equal(t, "no such date", got.Run.Items[0].Message)
-	require.Equal(t, []string{runLogSecret}, got.Run.Log)
+	requireMaskedLog(t, got)
 	finished := child.call(t, "finish", sdkactivity.FinishTaskRequest{ID: began.ID, State: "failed"}, false)
 	require.NoError(t, service.Shutdown())
 	manager.retireActivities("importer")
@@ -221,7 +233,7 @@ func TestAStreamedActionOfAnotherProcessTellsHowItsRunStands(t *testing.T) {
 	require.Len(t, got.Run.Groups, 30)
 	require.LessOrEqual(t, len(got.Run.Items), resourcev2.MaxActivityItems)
 	require.Equal(t, 30*40, len(got.Run.Items)+int(got.Run.MoreItems))
-	require.Equal(t, []string{runLogSecret}, got.Run.Log)
+	requireMaskedLog(t, got)
 	require.NoError(t, service.Shutdown())
 	requireNowhereElse(t, dir, service.Snapshot())
 }

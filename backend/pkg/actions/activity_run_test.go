@@ -65,7 +65,7 @@ func TestTheActivityOfAnActionKeepsItsRunToTheEnd(t *testing.T) {
 			want := blockedRun()
 			want.Log = []string{"password=[REDACTED]"}
 			if name == "a lost stream" {
-				want.Log, want.Phases[0].State = nil, resourcev2.ActivityUnknown
+				want.Log = nil
 			}
 			if terminal.Run != nil {
 				want = terminal.Run
