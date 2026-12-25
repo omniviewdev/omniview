@@ -67,3 +67,23 @@ describe('the tabs of the other windows', () => {
     await expect(refused('acme', 'north')).resolves.toEqual({ tabs: 1, sessions: 0 });
   });
 });
+
+describe('what else a disconnect ends', () => {
+  const panel = (...tools: readonly string[]) => ({
+    getSnapshot: () => ({ sessions: Object.fromEntries(tools.map((tool, index) => [`s${String(index)}`, { tool, plugin: 'acme', state: 'running', route: page('acme', 'north') }])) }),
+  }) as unknown as PanelStore;
+  const none = { getSnapshot: () => ({ tabs: {} }) } as unknown as TabsStore;
+
+  it('is the host\'s word for the terminals and forwards of every window, and the terminals of this one are not counted a second time', async () => {
+    const reach = reachOf(none, panel('terminal', 'logs'), undefined, async () => Promise.resolve('2 terminals'));
+
+    await expect(reach('acme', 'north')).resolves.toEqual({ tabs: 0, sessions: 1, also: '2 terminals' });
+  });
+
+  it('is what this window holds when the host cannot say', async () => {
+    const reach = reachOf(none, panel('terminal', 'logs'), undefined, async () => Promise.reject(new Error('no host')));
+
+    await expect(reach('acme', 'north')).resolves.toEqual({ tabs: 0, sessions: 2 });
+  });
+});
+

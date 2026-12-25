@@ -270,6 +270,8 @@ func TestResourceShellFirstAttachAndWindowOwnedIO(t *testing.T) {
 	a := s.launch()
 	pid := s.p.session.ID
 	require.NotEqual(t, s.id, pid)
+	require.Equal(t, 1, s.ctrl.CountSessions(endedFixturePlugin, s.r.proof.Connection), "a shell of a resource ends with its connection too")
+	require.Zero(t, s.ctrl.CountSessions(endedFixturePlugin, "another"))
 	require.Equal(t, []byte("before attach"), a.Replay)
 	require.True(t, s.p.opts.TTY)
 	require.Nil(t, s.p.opts.ResourceData)

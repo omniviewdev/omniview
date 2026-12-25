@@ -41,7 +41,7 @@ type PluginUpdate struct {
 	// Release is what InstallRegistryRelease takes to install exactly this, and only over the installation it was
 	// offered for.
 	Release RegistryRelease `json:"release"`
-	// WaitsFor is how many operations the automatic update of the plugin waits for. Zero: it does not wait.
+	// WaitsFor is how many running operations and tabs with unsaved changes the automatic update of the plugin waits for. Zero: it does not wait.
 	WaitsFor int `json:"waitsFor,omitempty"`
 }
 
@@ -87,7 +87,7 @@ type pluginSyncResults struct {
 	mu      sync.Mutex
 	applied map[string]PluginAutoUpdate
 	failed  map[string]PluginUpdateFailure
-	waiting map[string]int // How many operations each waiting update waits for.
+	waiting map[string]int // How many operations and unsaved tabs each waiting update waits for.
 	changed bool           // since the last takeChanged
 }
 

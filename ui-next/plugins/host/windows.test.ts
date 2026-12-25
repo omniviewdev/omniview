@@ -195,7 +195,7 @@ describe('how: window in a native window', () => {
 
     h.store.setUnsaved(settings, true);
     await settled();
-    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [{ id: settings, title: h.store.getSnapshot().tabs[settings].face.title }]);
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [{ id: settings, title: h.store.getSnapshot().tabs[settings].face.title, plugin: h.store.getSnapshot().tabs[settings].location.route.plugin }]);
     expect(service.unsaved).toHaveBeenCalledTimes(2);
 
     h.store.setUnsaved(settings, false);

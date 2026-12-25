@@ -140,6 +140,38 @@ export class CatalogRevisionChange {
 }
 
 /**
+ * ConnectionHeldPayload is EventConnectionHeld's: whether the host holds the connection.
+ */
+export class ConnectionHeldPayload {
+    "pluginID": string;
+    "connectionID": string;
+    "held": boolean;
+
+    /** Creates a new ConnectionHeldPayload instance. */
+    constructor($$source: Partial<ConnectionHeldPayload> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("connectionID" in $$source)) {
+            this["connectionID"] = "";
+        }
+        if (!("held" in $$source)) {
+            this["held"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConnectionHeldPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConnectionHeldPayload {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ConnectionHeldPayload($$parsedSource as Partial<ConnectionHeldPayload>);
+    }
+}
+
+/**
  * ConnectionProfile separates source facts, explicit desired state, and passive
  * legacy review candidates. Active means effective source inventory membership,
  * not connected/readiness. Disabled native configurations never mutate source files.

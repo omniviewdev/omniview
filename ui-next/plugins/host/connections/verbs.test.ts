@@ -150,6 +150,17 @@ describe('disconnect', () => {
     expect(busyOf('north')).toBeUndefined();
   });
 
+  it('names the terminals and port forwards the host says end with the connection, beside the tabs and sessions', async () => {
+    const { api, store } = await build();
+    const verbs = createConnectionVerbs({ store, api, reach: () => ({ tabs: 1, sessions: 1, also: '2 terminals, 1 port forward' }) });
+
+    const asked = verbs.disconnect('acme', 'north');
+
+    expect(verbs.questions.getSnapshot()?.message).toBe('1 open tab, 1 session, 2 terminals and 1 port forward of north will lose the connection.');
+    verbs.questions.cancel();
+    await expect(asked).resolves.toMatchObject({ ok: false });
+  });
+
   it('asks once the other windows have said their tabs, and counts them', async () => {
     const { api, store } = await build();
     const counted = Promise.withResolvers<{ tabs: number; sessions: number }>();

@@ -7,6 +7,7 @@ import {
   type ActionSnapshot, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { PreviewAsk } from './ActionParameters';
+import { pinActionReadiness } from './readiness';
 import type { Refused } from './refusal';
 import type { Filling } from './filled';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
@@ -95,6 +96,7 @@ export type ActionRunner = {
 };
 
 const stale = 'This action is no longer available for the current target.';
+const remade = 'The connection changed. Open the action again.';
 const lapses = {
   gone: 'This resource is no longer here. It was deleted, or it left this view.',
   replaced: 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.',
@@ -696,7 +698,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
   async function invoke<T>(
     available: () => boolean, options: LiveOptions | undefined, work: (intent: Intent) => Promise<T>,
-    { catalogItem, about, showErrors = true, currentBeforeSend, release, revise }: {
+    { catalogItem, about, showErrors = true, currentBeforeSend, release, revise, interrupted }: {
+      /** Whether the connection is no longer the one the form was opened in: the form then stays to be read, and nothing of it is sent. */
+      readonly interrupted?: () => boolean;
       /** Hears each change that leaves the run current, to bring its form up to the newest version. */
       readonly revise?: (intent: Intent) => void;
       readonly catalogItem?: ActionItemV1 | undefined;
@@ -756,7 +760,8 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         if (!current()) {
           show(null);
         }
-      } else if (!signal.aborted) {
+        // A form has nothing on its way, so a connection made again fails nothing: it stays.
+      } else if (!signal.aborted && !interrupted?.()) {
         if (!current()) {
           // A write handed to the host is withdrawn: what is said of it depends on whether the host had a question to hold it at.
           withdraw(new RunIssue(written === undefined ? stale : withdrawnCall(moved, written.asked)));
@@ -910,6 +915,18 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     };
 
     const available = () => hasEvidence && item.disabledReason === undefined && (follow !== undefined || store.current(item));
+    // The connection as the action found it (of another plugin than the action's own, where it borrows one).
+    const opened = pinActionReadiness(item.descriptor.connectionOwner ?? item.ref.target.pluginID, item.ref.target.route);
+    /** Says on the open form that its connection is no longer the one it was opened in. */
+    const keptForm = () => {
+      if (dialog?.kind !== 'parameters' || !opened.madeAgain()) {
+        return false;
+      }
+
+      show({ ...dialog, blocked: remade });
+      return true;
+    };
+
     return invoke(available, options, async intent => {
       const { ref: { action, target: { pluginID } } } = item;
       const { id, signal, check, current, sent } = intent;
@@ -972,6 +989,10 @@ export function createActionRunner(store: ActionStore): ActionRunner {
        * again for each version, so a press can fall in between: it is held, and taken as soon as the object can be told.
        */
       const admit = (value: Value): boolean => {
+        if (keptForm()) {
+          return false;
+        }
+
         if (follow !== undefined && current() && dialog?.kind === 'parameters') {
           const told = look();
           held = told ? undefined : value;
@@ -1074,6 +1095,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       catalogItem: item,
       about: { items: [item], subject: options?.subject },
       revise: follow === undefined ? undefined : revise,
+      interrupted: keptForm,
       currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,
       release: options?.release,
     });

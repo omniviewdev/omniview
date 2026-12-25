@@ -22,8 +22,8 @@ export type WindowService = {
   readonly place: (name: string, x: number, y: number) => Promise<unknown>;
   /** The size of a window's viewport: by it the service finds a window's content on the screen, to place a window by a point of it. */
   readonly viewport: (name: string, width: number, height: number) => Promise<unknown>;
-  /** Tells the host which tabs of a window hold unsaved changes, each with its title: it asks before it lets them go. */
-  readonly unsaved: (name: string, tabs: ReadonlyArray<{ readonly id: string; readonly title: string }>) => Promise<unknown>;
+  /** Tells the host which tabs of a window hold unsaved changes, each with its title and the plugin of its page: it asks before it lets them go, at a close and before that plugin ends. */
+  readonly unsaved: (name: string, tabs: ReadonlyArray<{ readonly id: string; readonly title: string; readonly plugin: string }>) => Promise<unknown>;
   /** Asks in the app's question window whether the unsaved changes of these tabs may be lost. */
   readonly confirmDiscard: (name: string, tabs: ReadonlyArray<{ readonly id: string; readonly title: string }>) => Promise<boolean>;
   /**
@@ -95,7 +95,7 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
   const reportUnsaved = () => {
     word = word.then(async () => {
       const { order, tabs: open } = tabs.getSnapshot();
-      const unsaved = order.flatMap((id) => (open[id]?.flags.unsaved ? [{ id, title: open[id].face.title }] : []));
+      const unsaved = order.flatMap((id) => (open[id]?.flags.unsaved ? [{ id, title: open[id].face.title, plugin: open[id].location.route.plugin }] : []));
       const said = JSON.stringify(unsaved);
       if (said !== held) {
         await service.unsaved(await own(), unsaved);

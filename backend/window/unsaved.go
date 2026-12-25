@@ -13,6 +13,8 @@ import (
 type UnsavedTab struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
+	// Plugin is the plugin whose page holds the changes: the end of its process drops them.
+	Plugin string `json:"plugin,omitempty"`
 }
 
 // A window's word is held with so many tabs, so many of them with their titles, each so long: a question names the titled ones and counts the rest.
@@ -36,6 +38,9 @@ func GuardUnsaved(s *Service, ask func(window string, unsaved func() []UnsavedTa
 func bounded(tabs []UnsavedTab) []UnsavedTab {
 	held := slices.Clone(tabs[:min(len(tabs), maxUnsavedTabs)])
 	for i, tab := range held {
+		if len(tab.Plugin) > maxUnsavedTitle {
+			held[i].Plugin = "" // No plugin has an id that long.
+		}
 		switch {
 		case i >= maxUnsavedTitles:
 			held[i].Title = ""
@@ -46,6 +51,13 @@ func bounded(tabs []UnsavedTab) []UnsavedTab {
 	return held
 }
 
+// WatchUnsaved has changed called, with no lock held, whenever what the windows hold unsaved may have changed.
+func WatchUnsaved(s *Service, changed func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.unsavedChanged = changed
+}
+
 // SetUnsaved says which tabs of the named window hold unsaved changes, by their titles. An empty list says that none does.
 func (s *Service) SetUnsaved(ctx context.Context, name string, tabs []UnsavedTab) error {
 	name, err := stateWindow(ctx, name, browserWindow)
@@ -54,6 +66,12 @@ func (s *Service) SetUnsaved(ctx context.Context, name string, tabs []UnsavedTab
 	}
 	held := bounded(tabs)
 	s.mu.Lock()
+	// Deferred before the unlock, so told after it.
+	defer func(changed func()) {
+		if changed != nil {
+			changed()
+		}
+	}(s.unsavedChanged)
 	defer s.mu.Unlock()
 	entry, ok := s.registry.get(name)
 	if !ok {
@@ -95,7 +113,8 @@ func (s *Service) unsaved() []UnsavedTab {
 	var tabs []UnsavedTab
 	for _, name := range s.registry.creationOrder {
 		for _, tab := range s.registry.entries[name].unsaved {
-			tabs = append(tabs, UnsavedTab{ID: name + "/" + tab.ID, Title: tab.Title})
+			tab.ID = name + "/" + tab.ID
+			tabs = append(tabs, tab)
 		}
 	}
 	return tabs
