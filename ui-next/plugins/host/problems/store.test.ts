@@ -546,12 +546,12 @@ describe('which connection a problem is in', () => {
     expect(named(store)).toEqual([['web-1', 'production']]);
   });
 
-  it('is the target of a row that has none, and is not said twice where the target is the connection', async () => {
+  it('is named on a row that is about the connection itself, whether or not it has a target', async () => {
     const store = await listed({ 'c-1': 'production', 'c-2': 'staging' }, [
       found('unread', 'c-1', { targetName: undefined, subject: { kind: 'connection', plugin: 'alpha', connection: 'c-1' } }),
       found('down', 'c-2', { targetName: 'staging', subject: { kind: 'connection', plugin: 'alpha', connection: 'c-2' } }),
     ]);
-    expect(named(store)).toEqual([['production', undefined], ['staging', undefined]]);
+    expect(named(store)).toEqual([[undefined, 'production'], ['staging', 'staging']]);
   });
 
   it('is named on the row that stands for several', async () => {

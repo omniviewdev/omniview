@@ -222,10 +222,19 @@ describe('a problem of one of several connections', () => {
 
   it('names the connection in the row and in what its buttons are called', () => {
     mount([NAMED]);
+    expect(screen.getByRole('columnheader', { name: 'Connection' })).toBeInTheDocument();
     const row = screen.getByRole('row', { name: /web-1/ });
     expect(row).toHaveTextContent('production');
     expect(within(row).getByRole('button', { name: 'Open web-1 (production)' })).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'Details of Label n (web-1, production)' })).toBeInTheDocument();
+  });
+
+  it('has no column of connections while no row names one, and does not say a name twice where the row is about the connection', () => {
+    mount([WARNING]);
+    expect(screen.queryByRole('columnheader', { name: 'Connection' })).not.toBeInTheDocument();
+    cleanup();
+    mount([condition('c', { target: 'north', connection: 'north' })]);
+    expect(screen.getByRole('button', { name: 'Open north' })).toBeInTheDocument();
   });
 
   it('names it for a folded row\'s button too', () => {

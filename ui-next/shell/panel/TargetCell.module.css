@@ -22,18 +22,7 @@
     flex: none;
   }
 
-  .target > .name,
-  .target > .target {
+  .target > .name {
     flex: 1 1 auto;
-  }
-
-  /* The connection a row is of: it keeps up to half of the cell, and the name takes the rest. */
-  .connection {
-    flex: 0 1 auto;
-    max-inline-size: 50%;
-    overflow: hidden;
-    color: var(--ov-fg-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 }

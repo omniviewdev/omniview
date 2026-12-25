@@ -22,7 +22,7 @@ export type Condition = {
   readonly source: { readonly id: string; readonly name: string };
   /** What it is about: a connection's name, or the plugin's own name. `undefined` when it is about nothing in particular (the Target column says so). */
   readonly target: string | undefined;
-  /** The name of the connection the row is of, while more than one is connected and the target does not already say it. */
+  /** The name of the connection the row is of, while more than one is connected. */
   readonly connection?: string | undefined;
   /** Where the row goes (`../subject`), or `undefined` when the problem has no page of its own. */
   readonly subject: Subject | undefined;

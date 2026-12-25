@@ -81,13 +81,12 @@ export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | unde
   }
 
   const finding = findingOf(row);
-  const target = row.targetName === undefined || row.targetName === '' ? undefined : row.targetName;
   return {
     ...shared,
     key: row.id,
     title: row.title,
-    target: target ?? connection,
-    ...(connection === undefined || target === undefined || target === connection ? {} : { connection }),
+    target: row.targetName === undefined || row.targetName === '' ? undefined : row.targetName,
+    ...(connection === undefined ? {} : { connection }),
     subject: subjectOf(row),
     ...(fixes === undefined ? {} : { fixes }),
     ...(finding === undefined ? {} : { finding }),

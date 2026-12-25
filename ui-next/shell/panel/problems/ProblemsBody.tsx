@@ -10,7 +10,7 @@ import { sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
 import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
 import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot } from './types';
-import { DETAILS_ICON, detailsLabel, leftOutLabel, membersLabel, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
+import { DETAILS_ICON, detailsLabel, leftOutLabel, membersLabel, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
 // the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. Above it, the search (the host's query language, sent as it is typed and judged by the
@@ -225,7 +225,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
     header: 'Target',
     fit: 'fixed',
     width: 200,
-    cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} connection={row.connection} subject={row.subject} />),
+    cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={row.subject} />),
   },
   { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 48, cell: (row) => <FirstButton condition={row} /> },
 ];
@@ -234,6 +234,25 @@ const COMMAND_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
   ...COLUMNS.slice(0, -1),
   { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 72, cell: (row) => <ProblemCommands condition={row} /> },
 ];
+
+/** The columns while a row says which connection it is of: a column of its own, so that the name is read whole beside a long target. */
+function withConnection(columns: ReadonlyArray<DataTableColumn<Condition>>): ReadonlyArray<DataTableColumn<Condition>> {
+  const connection: DataTableColumn<Condition> = {
+    id: 'connection',
+    header: 'Connection',
+    fit: 'fixed',
+    width: 160,
+    cell: (row) => (row.connection === undefined ? <MissingValue name={NO_CONNECTION} /> : (
+      <span className={styles.clip} data-ov-clip="">
+        {row.connection}
+      </span>
+    )),
+  };
+  return [...columns.slice(0, 2), connection, ...columns.slice(2)];
+}
+
+const NAMED_COLUMNS = withConnection(COLUMNS);
+const NAMED_COMMAND_COLUMNS = withConnection(COMMAND_COLUMNS);
 
 const keyOf = (row: Condition): string => row.key;
 
@@ -265,7 +284,8 @@ type ProblemsBodyProps = {
 export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
   const { rows, unsure, total, unsureTotal, leftOut, query, answered, failed, loaded } = snapshot;
-  const columns = useHostColumns(HOST_SCOPES.problems, COLUMNS, 'tools');
+  const named = rows.some((row) => row.connection !== undefined);
+  const columns = useHostColumns(HOST_SCOPES.problems, named ? NAMED_COLUMNS : COLUMNS, 'tools');
   const fixMenu = useMenu((key): MenuSource | undefined => {
     const readFixes = () => problems.getSnapshot().rows.find((row) => row.key === key)?.fixes;
     const fixes = readFixes();
@@ -388,7 +408,9 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
                     table={{
                       rows,
                       getRowKey: keyOf,
-                      columns: rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined) ? COMMAND_COLUMNS : COLUMNS,
+                      columns: rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined)
+                        ? (named ? NAMED_COMMAND_COLUMNS : COMMAND_COLUMNS)
+                        : (named ? NAMED_COLUMNS : COLUMNS),
                       layout: columns.layout,
                       onLayoutChange: columns.onLayoutChange,
                       lines: 1,
