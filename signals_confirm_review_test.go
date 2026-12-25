@@ -250,9 +250,14 @@ func TestARemovalAlwaysFits(t *testing.T) {
 	for range 32 {
 		q.Settings = append(q.Settings, hubsignals.QuestionSetting{Name: "tenant", Value: strings.Repeat("a", 2048)})
 	}
+	// Also with more readers than a dialog holds, each with the widest name there can be.
+	for range 200 {
+		q.Stops = append(q.Stops, hubsignals.NamedConnection{Plugin: long, PluginName: long, Connection: long, ConnectionName: strings.Repeat("W", 1024)})
+	}
 	got := text(t, q)
 	assert.Contains(t, got, "(cut: 1024 bytes in all)")
 	assert.Contains(t, got, q.DatasourceID)
+	assert.Regexp(t, `and \d+ more`, got)
 }
 
 func TestAQuestionTooLongIsToldApartAndNotWritten(t *testing.T) {

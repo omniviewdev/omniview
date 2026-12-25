@@ -20,7 +20,7 @@ type Providers interface {
 
 // ConfigApprover asks a person whether the host may do an operation on datasource settings. The host's implementation draws a dialog that no page can press.
 type ConfigApprover interface {
-	// ApproveConfig answers nil only when a person said yes to the question as it stands, and [ErrQuestionTooLong] when the question could not be shown whole. Every other
+	// ApproveConfig answers nil only when a person said yes to the question as it stands, and [ErrQuestionTooLong] when the question could not be shown whole, and [ErrAskedTooSoon] when it was not put so soon after a no. Every other
 	// error is a no. It is called with no lock held, and returns once ctx ends: a plugin that retired or a caller that gave up ends it.
 	ApproveConfig(ctx context.Context, question ConfigQuestion) error
 }
