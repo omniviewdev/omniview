@@ -60,6 +60,8 @@ type PreviewDialog = { readonly ask: PreviewAsk; readonly auto: boolean };
 export type ActionDialog = DialogBase & (
   | {
     readonly kind: 'parameters'; readonly item: ActionItemV1; readonly validateInput: ValidateInput;
+    /** The read that says what stands in the form's fields now, for one object, where the action names one (`Descriptor.formState`). */
+    readonly state?: FormStateSource | undefined;
     /** Why the newest version of the object cannot take the action now: the form stays and nothing is sent. */
     readonly blocked: string | undefined;
     /** Present only when the action declares a dry run. */
@@ -75,6 +77,9 @@ export type ActionDialog = DialogBase & (
   | { readonly kind: 'result'; readonly message: string; readonly text: string | undefined; readonly facts?: ResultFacts | undefined; readonly dismiss: () => void }
   | { readonly kind: 'failure'; readonly message: string; readonly dismiss: () => void }
 );
+
+/** `version` changes when the object does: an answer from before is dropped and the read is made again. */
+export type FormStateSource = { readonly version: string | undefined; readonly read: (signal: AbortSignal) => Promise<Value> };
 
 export type ActionRunner = {
   readonly runAction: (item: ActionItemV1, options?: RunOptions) => Promise<void>;
@@ -257,6 +262,30 @@ function requestFor(item: ActionItemV1, input: Value): HostActionRequest {
   }
 
   return base;
+}
+
+/**
+ * The read that fills the form of `item`: one the same object is offered, finite, and with nothing to ask or to enter. A list without it gives a form that says
+ * nothing of what stands.
+ */
+function formStateOf(store: ActionStore, item: ActionItemV1): FormStateSource | undefined {
+  const { formState } = item.descriptor;
+  if (formState === undefined) {
+    return undefined;
+  }
+
+  const read = store.items(item.ref.target).find(({ descriptor }) => descriptor.id === formState);
+  const { effect, streaming, confirmation, paramsSchema } = read?.descriptor ?? {};
+  if (read === undefined || read.disabledReason !== undefined || effect !== 'read' || streaming === true || confirmation !== undefined ||
+      (paramsSchema?.required?.length ?? 0) > 0) {
+    return undefined;
+  }
+
+  const { pluginID } = read.ref.target;
+  return {
+    version: item.expectedSourceRevision,
+    read: async (signal) => callHostAction({ pluginID, request: requestFor(read, emptyParameters(read.descriptor)), signal }),
+  };
 }
 
 /** The dry run of the same request the run would send: same target, same pinned descriptor, same bound revision. */
@@ -682,6 +711,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       signal.addEventListener('abort', abort, { once: true });
       show({
         id, about, kind: 'parameters', item, blocked, validateInput, preview, refused, keep, edit, dismiss: cancel,
+        state: about.items.length === 1 ? formStateOf(store, item) : undefined,
         submit: value => {
           if (dialog?.id !== id || dialog.kind !== 'parameters' || !admit(value)) {
             return;
@@ -902,7 +932,8 @@ export function createActionRunner(store: ActionStore): ActionRunner {
             dialog.submit(held);
           }
         } else if (dialog.blocked !== lapse?.message || (needsRevision && dialog.item.expectedSourceRevision !== latest.expectedSourceRevision)) {
-          show({ ...dialog, item: latest, blocked: lapse?.message });
+          const state = dialog.state && { ...dialog.state, version: latest.expectedSourceRevision };
+          show({ ...dialog, item: latest, blocked: lapse?.message, state });
         }
       } else if (sentToHost && lapse?.why !== undefined) {
         withdraw(new RunIssue(withdrawnCall(lapse.why, asksFirst(descriptor))));

@@ -1076,7 +1076,7 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
   // The fields the person changed, and what `fill` put into each of the others.
   const edited = useRef(new Set<string>());
   const filled = useRef(new Map<string, SchemaFormValue>());
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (fill === undefined && filled.current.size === 0) {
       return;
     }

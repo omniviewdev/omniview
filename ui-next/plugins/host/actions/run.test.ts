@@ -57,9 +57,10 @@ function item(overrides: Partial<ActionDescriptor> = {}): ActionItemV1 {
 function setup() {
   const listeners = new Set<() => void>();
   const current = vi.fn(() => true);
+  const items = vi.fn<ActionStore['items']>(() => []);
   const store: ActionStore = {
     current, retain: vi.fn(), invalidate: vi.fn(), refreshAfterReset: vi.fn(), retryFailedDiscovery: vi.fn(), catalogToken: () => undefined,
-    items: vi.fn(), snapshot: vi.fn(), dispose: vi.fn(),
+    items, snapshot: vi.fn(), dispose: vi.fn(),
     instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
     requestAccess: () => () => undefined,
     subscribe: listener => {
@@ -67,7 +68,7 @@ function setup() {
     },
   };
   const runner = createActionRunner(store);
-  return { runner, current, changed: () => {
+  return { runner, current, items, changed: () => {
     for (const listener of listeners) {
       listener();
     } 
@@ -330,6 +331,30 @@ describe('window action runner', () => {
     expect(cancel).not.toHaveBeenCalled();
     expect(runner.getSnapshot()).toBeNull();
     runner.dispose();
+  });
+
+  it('reads the state of a form for one object with the read the action names, and only with a finite read that needs nothing', async () => {
+    const schema = { type: 'object', additionalProperties: false, properties: { size: { type: 'integer' } } } as const;
+    const change = item({ id: 'resize', effect: 'write', formState: 'peek', paramsSchema: schema });
+    const peek = item({ id: 'peek' });
+    for (const [reads, read] of [[[peek], true], [[item({ id: 'peek', effect: 'write' })], false], [[item({ id: 'peek', streaming: true })], false], [[], false]] as const) {
+      const { runner, items } = setup();
+      items.mockReturnValue(reads);
+      const run = runner.runAction(change);
+      const dialog = runner.getSnapshot();
+      expect(dialog?.kind).toBe('parameters');
+      if (dialog?.kind !== 'parameters') continue;
+      expect(dialog.state !== undefined).toBe(read);
+      await dialog.state?.read(new AbortController().signal);
+      if (read) {
+        expect(native.callHostAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+          pluginID: 'fixture', request: expect.objectContaining({ action: 'peek', input: { kind: 'null' }, reference }),
+        }));
+      }
+      dialog.dismiss();
+      await expect(run).rejects.toThrow();
+      runner.dispose();
+    }
   });
 
   it('runs a targetless read once using closed empty parameters', async () => {

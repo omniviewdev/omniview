@@ -22,20 +22,32 @@ const boundOf = (text: string | undefined): number | undefined => {
   return Number.isSafeInteger(bound) ? bound : undefined;
 };
 
+/** A stated default as the form says it: a text as it reads, a number as its own text, so that nothing rounds it. */
+function defaultOf(text: string | undefined): string | boolean | undefined {
+  if (text === 'true' || text === 'false') {
+    return text === 'true';
+  }
+
+  return text?.startsWith('"') === true ? (JSON.parse(text) as string) || text : text;
+}
+
 function itemOf(property: SchemaProperty, depth: number): SchemaFormItem {
   const { description } = property;
+  const stated = defaultOf(property.default);
   switch (property.type) {
     // A text without choices may hold line breaks (a shell argument, a script): it is several lines, and what is typed is what is sent.
     case 'string':
-      return property.enum === undefined ? { types: ['string'], description, format: 'multiline' } : { types: ['string'], description, enum: property.enum };
+      return property.enum === undefined
+        ? { types: ['string'], description, default: stated, format: 'multiline' }
+        : { types: ['string'], description, default: stated, enum: property.enum };
     // A number is a text in the draft. The form's own numbers are JavaScript's and refuse what they cannot keep exactly, and an action number is read exactly
     // (signed and unsigned 64-bit, bounds as decimal text): `readParameters` reads the text, so the form never rounds what the person typed. A whole number has steppers.
     case 'integer':
-      return { types: ['string'], description, format: 'integer', minimum: boundOf(property.minimum), maximum: boundOf(property.maximum) };
+      return { types: ['string'], description, default: stated, format: 'integer', minimum: boundOf(property.minimum), maximum: boundOf(property.maximum) };
     case 'number':
-      return { types: ['string'], description: description ?? NUMBER_HELP };
+      return { types: ['string'], description: description ?? NUMBER_HELP, default: stated };
     case 'boolean':
-      return { types: ['boolean'], description };
+      return { types: ['boolean'], description, default: stated };
     case 'object':
       if (depth >= SCHEMA_FORM_BUDGETS.depth) {
         return { types: ['object'], description };
@@ -61,7 +73,7 @@ function fieldsOf(schema: Schema, depth: number, bindsRevision: boolean): Schema
     // submit back for it, so it is not marked required for the form. `readParameters` reads the schema's own `required`.
     const container = property.type === 'object' || property.type === 'array';
     const bound = bindsRevision && needed && depth === 0 && name === EXPECTED_SOURCE_REVISION && property.type === 'string';
-    fields.push({ ...itemOf(property, depth), name, required: needed && !container ? true : undefined, readOnly: bound ? true : undefined });
+    fields.push({ ...itemOf(property, depth), label: property.title, name, required: needed && !container ? true : undefined, readOnly: bound ? true : undefined });
   }
 
   // A name the schema requires and does not describe has no type: the form takes any JSON value for it.
@@ -71,7 +83,7 @@ function fieldsOf(schema: Schema, depth: number, bindsRevision: boolean): Schema
 
   // The labels are of the keys together: two that would read alike are said as they are written.
   const labels = wordedKeys(fields.map((field) => field.name));
-  return fields.map((field, at) => ({ ...field, label: labels[at] }));
+  return fields.map((field, at) => ({ ...field, label: field.label ?? labels[at] }));
 }
 
 /**

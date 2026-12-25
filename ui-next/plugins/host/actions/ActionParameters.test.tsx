@@ -513,3 +513,42 @@ it('names the button "Run Cancel" where an action labelled Cancel has no object 
   expect(screen.getByRole('button', { name: 'Run Cancel' })).toBeVisible();
   expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
 });
+
+it('shows what stands now, sends the required field with it and leaves an optional one empty, and drops an answer from before the latest change', async () => {
+  const whole = { type: 'integer', minimum: '0' } as const;
+  const action = item({ type: 'object', additionalProperties: false, required: ['replicas'], properties: { replicas: whole, grace: whole } });
+  const answer = (replicas: string, most: string): Value => ({ kind: 'map', value: { fields: { kind: 'map', value: {
+    replicas: { kind: 'map', value: {
+      current: { kind: 'int64', value: replicas }, minimum: { kind: 'int64', value: '2' }, maximum: { kind: 'int64', value: most },
+      unit: { kind: 'string', value: 'replicas' }, setBy: { kind: 'string', value: 'web-hpa' },
+    } },
+    grace: { kind: 'map', value: { current: { kind: 'int64', value: '30' } } },
+  } } } });
+  const late = Promise.withResolvers<Value>();
+  const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockReturnValueOnce(late.promise).mockResolvedValue(answer('3', '8'));
+  const onSubmit = vi.fn();
+  const form = (version: string) => <ActionParameters item={action} state={{ version, read }} onSubmit={onSubmit} onCancel={() => undefined} />;
+  const view = render(form('1'));
+  view.rerender(form('2'));
+  expect(read.mock.calls[0]?.[0].aborted).toBe(true);
+  expect(await screen.findByText(/Now 3 replicas · 2 to 8 · Set by web-hpa/)).toBeDefined();
+  late.resolve(answer('99', '99'));
+  await late.promise;
+  expect(typed('Replicas')).toHaveProperty('value', '3');
+  expect(typed('Grace')).toHaveProperty('value', '');
+  expect(screen.getByRole<HTMLInputElement>('slider', { name: 'Replicas' }).max).toBe('8');
+  click('Test input');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { replicas: { kind: 'int64', value: '3' } } });
+  view.unmount();
+  expect(read.mock.calls[1]?.[0].aborted).toBe(true);
+});
+
+it('keeps the form without state for an answer it cannot hold to the schema', async () => {
+  const action = item({ type: 'object', additionalProperties: false, required: ['replicas'], properties: { replicas: { type: 'integer' } } });
+  const bad: Value = { kind: 'map', value: { fields: { kind: 'map', value: { replicas: { kind: 'map', value: { current: { kind: 'string', value: 'three' } } } } } } };
+  const read = vi.fn(async () => bad);
+  render(<ActionParameters item={action} state={{ version: '1', read }} onSubmit={() => undefined} onCancel={() => undefined} />);
+  await read.mock.results[0]?.value;
+  expect(typed('Replicas')).toHaveProperty('value', '');
+  expect(screen.queryByText(/Now /)).toBeNull();
+});

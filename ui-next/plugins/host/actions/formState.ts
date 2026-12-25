@@ -1,0 +1,174 @@
+import type { SchemaFormLive } from '@omniviewdev/kit';
+import type { Schema, SchemaProperty, Value } from '@omniviewdev/runtime/ui/v2';
+import { pointerOf } from './parameters';
+
+/**
+ * The answer of the read that fills an action's form (`Descriptor.formState`, `resourcev2.FormState` in the SDK): what stands now in each field the plugin knows.
+ * A field or a member it leaves out is not known. The plugin wrote it: it is held to the SDK's limits and to the property's type, and refused whole otherwise.
+ */
+export type FieldState = {
+  readonly current?: string | boolean | undefined;
+  readonly minimum?: string | undefined;
+  readonly maximum?: string | undefined;
+  readonly unit?: string | undefined;
+  readonly setBy?: string | undefined;
+};
+export type FormState = Readonly<Record<string, FieldState>>;
+
+const MOST_FIELDS = 256;
+const MOST_CURRENT = 4096;
+const MOST_UNIT = 32;
+const MOST_SET_BY = 253;
+/** The most characters of a current value that the form's line says. */
+const SAID_CURRENT = 80;
+/** Characters that draw nothing, turn text around or break a line: a line of plain words holds none. */
+const UNPLAIN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+const mapOf = (value: Value | undefined): Readonly<Record<string, Value>> | undefined => (value?.kind === 'map' ? value.value : undefined);
+
+/** A number as its text; a whole number where `whole`. */
+function numberOf(value: Value, whole: boolean): string | undefined {
+  if (value.kind === 'int64' || value.kind === 'uint64') {
+    return value.value;
+  }
+
+  return !whole && value.kind === 'double' && Number.isFinite(value.value) ? String(value.value) : undefined;
+}
+
+function currentOf(value: Value, type: SchemaProperty['type']): string | boolean | undefined {
+  switch (type) {
+    case 'boolean':
+      return value.kind === 'bool' ? value.value : undefined;
+    case 'string':
+      return value.kind === 'string' && value.value.length <= MOST_CURRENT ? value.value : undefined;
+    case 'integer':
+      return numberOf(value, true);
+    case 'number':
+      return numberOf(value, false);
+    case 'object':
+    case 'array':
+      return undefined;
+  }
+}
+
+const lineOf = (value: Value, most: number): string | undefined =>
+  value.kind === 'string' && value.value !== '' && value.value.length <= most && !UNPLAIN.test(value.value) ? value.value : undefined;
+
+/** One field's entry, or nothing for one that the property cannot show. */
+function fieldOf(entry: Value, type: SchemaProperty['type']): FieldState | undefined {
+  const members = mapOf(entry);
+  if (members === undefined) {
+    return undefined;
+  }
+
+  const numeric = type === 'integer' || type === 'number';
+  const read: { -readonly [Key in keyof FieldState]: FieldState[Key] } = {};
+  for (const [member, value] of Object.entries(members)) {
+    let taken: string | boolean | undefined;
+    switch (member) {
+      case 'current':
+        taken = read.current = currentOf(value, type);
+        break;
+      case 'minimum':
+      case 'maximum':
+        taken = read[member] = numeric ? numberOf(value, type === 'integer') : undefined;
+        break;
+      case 'unit':
+        taken = read.unit = lineOf(value, MOST_UNIT);
+        break;
+      case 'setBy':
+        taken = read.setBy = lineOf(value, MOST_SET_BY);
+        break;
+      // A member of a later SDK says nothing here.
+      default:
+        continue;
+    }
+
+    if (taken === undefined) {
+      return undefined;
+    }
+  }
+
+  return read.minimum !== undefined && read.maximum !== undefined && Number(read.minimum) > Number(read.maximum) ? undefined : read;
+}
+
+/** The read's result against the action's parameters; nothing for a result that is not form state. A field the schema does not declare is left out. */
+export function parseFormState(result: Value, schema: Schema): FormState | undefined {
+  const fields = mapOf(mapOf(result)?.fields);
+  if (fields === undefined || Object.keys(fields).length > MOST_FIELDS) {
+    return undefined;
+  }
+
+  const properties = schema.properties ?? {};
+  const state: [string, FieldState][] = [];
+  for (const [name, entry] of Object.entries(fields)) {
+    const property = Object.hasOwn(properties, name) ? properties[name] : undefined;
+    if (property === undefined) {
+      continue;
+    }
+
+    const field = fieldOf(entry, property.type);
+    if (field === undefined) {
+      return undefined;
+    }
+
+    state.push([name, field]);
+  }
+
+  return Object.fromEntries(state);
+}
+
+/** A bound or a start as the form's steppers take it, where a JavaScript number holds it exactly. */
+const safe = (text: string | undefined): number | undefined => {
+  const value = text === undefined ? Number.NaN : Number(text);
+  return Number.isSafeInteger(value) ? value : undefined;
+};
+
+function statusOf({ current, minimum, maximum, unit, setBy }: FieldState): string | undefined {
+  const parts: string[] = [];
+  if (current !== undefined) {
+    let said = typeof current === 'boolean' ? (current ? 'on' : 'off') : current.replace(new RegExp(UNPLAIN, 'gu'), ' ');
+    said = said.length > SAID_CURRENT ? `${said.slice(0, SAID_CURRENT)}…` : said;
+    parts.push(`Now ${said === '' ? 'empty' : said}${unit === undefined ? '' : ` ${unit}`}`);
+  }
+
+  if (minimum !== undefined || maximum !== undefined) {
+    const range = minimum === undefined ? `at most ${String(maximum)}` : maximum === undefined ? `at least ${minimum}` : `${minimum} to ${maximum}`;
+    parts.push(current === undefined && unit !== undefined ? `${range} ${unit}` : range);
+  }
+
+  if (setBy !== undefined) {
+    parts.push(`Set by ${setBy}`);
+  }
+
+  return parts.length === 0 ? undefined : parts.join(' · ');
+}
+
+/** What the form says of each field, by JSON Pointer. */
+export function liveOf(state: FormState): Readonly<Record<string, SchemaFormLive>> {
+  return Object.fromEntries(Object.entries(state).map(([name, field]) => [pointerOf([name]), {
+    status: statusOf(field),
+    minimum: safe(field.minimum),
+    maximum: safe(field.maximum),
+    start: typeof field.current === 'string' && safe(field.current) !== undefined ? field.current : undefined,
+  }]));
+}
+
+/**
+ * The values that stand in the fields a person must send: a required field starts with what stands, and an optional one stays empty, so that nothing is sent that
+ * nobody chose. A choice that the value is not one of is not taken.
+ */
+export function fillOf(state: FormState, schema: Schema): Readonly<Record<string, string | boolean>> {
+  const fill: [string, string | boolean][] = [];
+  for (const name of schema.required ?? []) {
+    const current = Object.hasOwn(state, name) ? state[name]?.current : undefined;
+    const property = schema.properties?.[name];
+    if (current === undefined || (property?.type === 'string' && property.enum !== undefined && !property.enum.includes(current as string))) {
+      continue;
+    }
+
+    fill.push([pointerOf([name]), current]);
+  }
+
+  return Object.fromEntries(fill);
+}

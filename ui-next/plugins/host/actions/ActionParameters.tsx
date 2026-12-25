@@ -2,11 +2,13 @@ import { Field, FormActions, Notice, SchemaForm, Stack, Text, TextArea, type Sch
 import { parseAppError, type Value } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ActionPreview } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import type { FormStateSource } from './run';
 import { ActionPreviewResult, previewBlock, type PreviewStep } from './ActionPreview';
 import {
   emptyParameters, EXPECTED_SOURCE_REVISION, pointerOf, readParameters, requiresSourceRevision, type ParameterIssue,
 } from './parameters';
 import { placeRefusal, refusalText, type FieldRefusal, type Refused } from './refusal';
+import { fillOf, liveOf, parseFormState, type FormState } from './formState';
 import { ActionSheet } from './ActionPlace';
 import type { ConnectionNames } from '../connectionName';
 import { actionTitle, actionVerb } from './title';
@@ -29,6 +31,7 @@ type SubmissionProblem =
 type Stopped = { readonly step: PreviewStep; readonly problem?: SubmissionProblem | undefined };
 
 const EMPTY: SchemaFormObject = Object.freeze({});
+const EMPTY_STATE: FormState = Object.freeze({});
 
 function issueText(issue: ParameterIssue): string {
   switch (issue.code) {
@@ -108,7 +111,7 @@ const UNDRAWN = 'The parameters cannot be shown.';
 /** What a press of Continue or Preview asks of the one draft the form reports. */
 type Intent = 'continue' | 'preview';
 
-export function ActionParameters({ item, subject, targets = 1, items = [item], names, pluginName, blocked, validateInput, preview, autoPreview = false, refused, keep, onEdit, onSubmit, onCancel }: {
+export function ActionParameters({ item, subject, targets = 1, items = [item], names, pluginName, blocked, validateInput, preview, autoPreview = false, refused, state, keep, onEdit, onSubmit, onCancel }: {
   readonly item: ActionItemV1;
   /** Names what the action runs on, when the form is opened away from the resource's own page. */
   readonly subject?: string | undefined;
@@ -128,6 +131,8 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   readonly autoPreview?: boolean | undefined;
   /** The run of this form's last input, refused by field: the form opens on what was typed. */
   readonly refused?: Refused | undefined;
+  /** Reads what stands in the fields now; made again when `version` changes, and dropped with the form. */
+  readonly state?: FormStateSource | undefined;
   /** Hears every change of the draft. */
   readonly onEdit?: (() => void) | undefined;
   /** Hears the draft that the submitted input was read from. */
@@ -143,6 +148,34 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   // Without a field the person can fill, no form is drawn and the input is the empty one. An open schema takes members by name.
   const editable = additional !== undefined || fields.some((field) => field.readOnly !== true);
   const [draft, setDraft] = useState(refused?.draft ?? EMPTY);
+  const [stands, setStands] = useState<FormState>();
+  const live = useMemo(() => stands && liveOf(stands), [stands]);
+  const fill = useMemo(() => stands && schema && fillOf(stands, schema), [stands, schema]);
+  const read = state?.read;
+  const version = state?.version;
+  // Each version of the object is read once; what an earlier read answers is for an object that has changed since, and is dropped. A read that fails says nothing.
+  useEffect(() => {
+    if (read === undefined || schema === undefined) {
+      return undefined;
+    }
+
+    const abort = new AbortController();
+    read(abort.signal).then(
+      (value) => {
+        if (!abort.signal.aborted) {
+          setStands(parseFormState(value, schema) ?? EMPTY_STATE);
+        }
+      },
+      () => {
+        if (!abort.signal.aborted) {
+          setStands(EMPTY_STATE);
+        }
+      },
+    );
+    return () => {
+      abort.abort();
+    };
+  }, [read, version, schema]);
   /** The plugin's map against the form that draws `value`. */
   const refusalOf = (map: Refused['fields'], value: SchemaFormObject): SubmissionProblem => ({
     kind: 'refused',
@@ -405,6 +438,8 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
               <SchemaForm
                 label="Parameters"
                 unsetLabel="Default"
+                live={live}
+                fill={fill}
                 fields={fields}
                 additional={additional}
                 value={draft}
