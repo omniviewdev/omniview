@@ -52,16 +52,20 @@ function conditions(body: Value, presentation: TypePresentation, hint: Condition
     const read = (member: string | undefined) => (member === undefined ? '' : scalarText(valueAt(item, [member])) ?? '');
     const type = read(hint.type);
     const status = read(hint.status);
+    const reason = read(hint.reason);
     const message = read(hint.message);
     const nth = seen.get(type) ?? 0;
     seen.set(type, nth + 1);
+    // What the row may cut and the card holds whole.
+    const note = message || reason;
     const time = hint.time === undefined ? undefined : cellAt(valueAt(item, [hint.time]), 'age');
     return {
       id: `${String(nth)}:${type}`,
       lead: { kind: 'status', label: type || '\u2014', role: conditionRole(presentation, type, status) },
-      title: textCell([status, read(hint.reason)].filter(Boolean).join(' \u00b7 ')),
+      title: textCell([status, reason].filter(Boolean).join(' \u00b7 ')),
       ...(time === undefined ? {} : { meta: time }),
-      ...(message === '' ? {} : { tip: message, note: message }),
+      ...(message === '' ? {} : { tip: message }),
+      ...(note === '' ? {} : { note }),
     };
   });
   return { id: 'conditions', kind: 'list', title: 'Conditions', count: rows.length, rows };

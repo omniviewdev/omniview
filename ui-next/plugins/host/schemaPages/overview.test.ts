@@ -51,6 +51,10 @@ describe('the conditions of an object of a type nobody knows in advance', () => 
     expect(section(map({ name: text('Other'), ok: text('Unknown') })).rows[0]?.lead).toMatchObject({ role: 'info' });
   });
 
+  it('keep a reason with no message in reach', () => {
+    expect(section(map({ name: text('Settled'), ok: text('False'), why: text('Stuck') })).rows[0]).toMatchObject({ note: 'Stuck' });
+  });
+
   it('say nothing for what a record does not state', () => {
     expect(section(map({})).rows[0]).toMatchObject({ lead: { label: '\u2014' }, title: { kind: 'none' } });
   });
