@@ -343,7 +343,7 @@ func sourceQuestion(
 		}
 	}
 	return ConfigQuestion{
-		Operation: operation, Plugin: key.Plugin, Connection: key.Connection, DatasourceID: "", Datasource: source.Name,
+		Operation: operation, Plugin: key.Plugin, Connection: key.Connection, DatasourceID: "", Datasource: source.Name, Type: productOf(form, source.Type),
 		Settings: named.settings, CredentialSlot: source.CredentialSlot, Origins: named.origins, Replaces: nil, Details: nil, Binding: nil,
 		PluginName: plugin, SignIn: signIn, SendsTo: origin, Shares: nil, Subject: nil, Receiver: nil,
 	}, nil
@@ -410,6 +410,9 @@ func (h *Hub) trySource(ctx context.Context, caller invocation.Principal, call S
 	form, origin, err := h.draftedTest(target, &source, signIn)
 	if err != nil {
 		return none, err
+	}
+	if refused := h.refusal(key.Plugin, source); refused != nil {
+		return *refused, nil
 	}
 	named, revision, err := h.named(op.ctx, key.Plugin, source.CredentialSlot, signIn)
 	if err != nil {
@@ -729,7 +732,7 @@ func (h *Hub) askToSetUp(work *making, call SetUpCall) error {
 		return NewError(ClassUnsupported)
 	}
 	if form.CheckSave(*source) != nil || signalsplugin.CheckPins(*form, *source) != nil ||
-		(source.CredentialSlot != "" && lacksURL(form, source)) {
+		(source.CredentialSlot != "" && lacksURL(form, source)) || h.refusal(target.op.key.Plugin, *source) != nil {
 		return NewError(ClassInvalid)
 	}
 	// What a failed set-up removes is what it made: an id that the plugin has already is not one to make.

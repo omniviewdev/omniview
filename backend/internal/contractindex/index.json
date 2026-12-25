@@ -2450,13 +2450,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 19,
+      "revision": 20,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:32bb41d9354bbe53a7f27462d8fa8181345c85990d604be742e471678704cb8f",
+      "digest": "sha256:3686a6cca6a262a3543665c7c17ff1fd10716ead1e4b986eb396adb4710f41ad",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4319,6 +4319,10 @@
           "since": 0
         },
         {
+          "key": "export:MeterReference",
+          "since": 19
+        },
+        {
           "key": "export:MiddleEllipsis",
           "since": 0
         },
@@ -6109,6 +6113,10 @@
         {
           "key": "export:undatedChangeTimes",
           "since": 0
+        },
+        {
+          "key": "export:usageScale",
+          "since": 19
         },
         {
           "key": "export:useAge",

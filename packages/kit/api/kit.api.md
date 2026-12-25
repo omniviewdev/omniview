@@ -3534,11 +3534,21 @@ export type MeterProps = {
     readonly max: number;
     readonly parts: readonly MeterPart[];
     readonly marks?: readonly MeterMark[] | undefined;
-    readonly end?: 'closed' | 'open' | undefined;
+    readonly end?: 'closed' | 'open' | 'none' | undefined;
+    readonly cap?: 'reserved' | 'error' | 'neutral' | undefined;
     readonly size?: 'micro' | 'standard' | 'tall' | undefined;
+    readonly valuePlace?: 'end' | 'above' | undefined;
+    readonly age?: string | undefined;
     readonly valueText?: string | undefined;
     readonly valueWidth?: 4 | 10 | 18 | undefined;
 } & DataAttributes;
+
+// @public
+export type MeterReference = {
+    readonly role: 'ceiling' | 'target';
+    readonly name: string;
+    readonly value: number;
+};
 
 // @public
 export const MICROS: {
@@ -6276,6 +6286,9 @@ export const UNITS: readonly [{
     readonly dimension: 'count';
     readonly per: 'seconds';
 }];
+
+// @public
+export function usageScale(value: number | undefined, references: readonly MeterReference[], format: (value: number) => string): Pick<MeterProps, 'max' | 'parts' | 'marks' | 'end' | 'cap'>;
 
 // @public
 export function useAge(value: string | number | Date | null | undefined, formatter: AgeFormatter): string;

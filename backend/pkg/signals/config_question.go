@@ -2,6 +2,7 @@ package signals
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strconv"
@@ -112,6 +113,11 @@ type QuestionDetail struct {
 	Value QuestionText
 }
 
+// QuestionType is the product that a datasource is of: the id and the name that its plugin gives it, which are the plugin's text.
+type QuestionType struct {
+	ID, Name string
+}
+
 // ReplacedDatasource is the saved datasource that a Save replaces, as it is now.
 type ReplacedDatasource struct {
 	Name           string
@@ -121,6 +127,9 @@ type ReplacedDatasource struct {
 	// Incomplete says that the plugin's answer left a value out for reading as a credential, of this datasource or another of the connection.
 	Incomplete               bool
 	NameChanged, SlotChanged bool
+	// Type is the product that it is of, nil for none, and TypeChanged says that the Save gives it another.
+	Type        *QuestionType
+	TypeChanged bool
 }
 
 // ConfigQuestion is what a person is asked before the host does an operation that sends a credential or changes where one is sent. It is the approver's own: nothing that
@@ -130,6 +139,8 @@ type ConfigQuestion struct {
 	Plugin, Connection string
 	// DatasourceID and Datasource are the id and the name of the datasource. A test of values that are not saved has no id, and the connection's own source has neither.
 	DatasourceID, Datasource string
+	// Type is the product that the datasource is of, and nil for one of a form with no products.
+	Type *QuestionType
 	// Settings are every setting of the datasource that has a value: a destination need not be a URL.
 	Settings []QuestionSetting
 	// CredentialSlot is the slot whose credential the datasource is given, and Origins are the only origins that the plugin says it sends it to. No origin is a slot that the
@@ -151,6 +162,8 @@ type ConfigQuestion struct {
 	SendsTo string
 	// Shares are the connections that are told of their resources to a source that is set up.
 	Shares []BindingQuestion
+	// Stops are the connections that read the datasource of a [ConfigDelete], and stop reading from it with a yes.
+	Stops []NamedConnection
 	// Subject is set for a preview of a subject of another plugin's connection, and names it. Receiver is then set too,
 	// and names the provider and its connection.
 	Subject, Receiver *NamedConnection
@@ -161,6 +174,8 @@ var (
 	ErrBusy = errors.New("signals: another operation on the settings of this connection is running")
 	// ErrNotConfirmed is an operation that no person said yes to.
 	ErrNotConfirmed = errors.New("signals: a person did not confirm the operation")
+	// ErrAskedTooSoon is an operation that was not put to a person, because the same one, or too many of its plugin, were refused or not answered a moment ago.
+	ErrAskedTooSoon = fmt.Errorf("%w: it was not asked again so soon", ErrNotConfirmed)
 	// ErrQuestionTooLong is an operation that nobody was asked about, because the question could not be shown whole.
 	ErrQuestionTooLong = errors.New("signals: the question of the operation is too long to show")
 )
@@ -181,9 +196,9 @@ func (e *UncertainSaveError) Unwrap() error { return e.cause }
 // what would be refused after a yes, and what cannot be named. fresh says that the id of a Save is the hub's.
 func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fresh bool) (ConfigQuestion, error) {
 	question := ConfigQuestion{
-		Operation: "", Plugin: target.op.key.Plugin, Connection: target.op.key.Connection, DatasourceID: "", Datasource: "",
+		Operation: "", Plugin: target.op.key.Plugin, Connection: target.op.key.Connection, DatasourceID: "", Datasource: "", Type: nil,
 		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil, Binding: nil, Subject: nil, Receiver: nil,
-		PluginName: "", SignIn: nil, SendsTo: "", Shares: nil,
+		PluginName: "", SignIn: nil, SendsTo: "", Shares: nil, Stops: nil,
 	}
 	sending, stored := asksAbout(&question, request)
 	var replaced *signals.Datasource
@@ -231,6 +246,7 @@ func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fr
 	}
 	question.Datasource, question.CredentialSlot = sending.Name, sending.CredentialSlot
 	question.Settings, question.Origins = named.settings, named.origins
+	question.Type = productOf(form, sending.Type)
 	if replaced != nil {
 		question.Replaces = replacing(form, replaced, dropped, sending, &question)
 	}
@@ -243,6 +259,7 @@ func replacing(form *signals.Form, old *signals.Datasource, dropped int, sending
 	out := &ReplacedDatasource{
 		Name: old.Name, Settings: named.settings, CredentialSlot: old.CredentialSlot, Origins: named.origins, Incomplete: dropped != 0,
 		NameChanged: old.Name != question.Datasource, SlotChanged: old.CredentialSlot != question.CredentialSlot,
+		Type: productOf(form, old.Type), TypeChanged: old.Type != sending.Type,
 	}
 	// The whole values are compared, not what a question was cut to. A setting with no value on one side differs from any value.
 	before, after := settingValues(old), settingValues(sending)
@@ -250,6 +267,18 @@ func replacing(form *signals.Form, old *signals.Datasource, dropped int, sending
 		for i := range settings {
 			settings[i].Changed = before[settings[i].Name] != after[settings[i].Name]
 		}
+	}
+	return out
+}
+
+// productOf is the product of the id as a question names it, and nil for none.
+func productOf(form *signals.Form, id string) *QuestionType {
+	if id == "" {
+		return nil
+	}
+	out := &QuestionType{ID: id, Name: id}
+	if known := typeOf(form, id); known != nil {
+		out.Name = known.Name
 	}
 	return out
 }

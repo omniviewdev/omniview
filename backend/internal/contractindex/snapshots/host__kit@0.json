@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 19,
+  "revision": 20,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:32bb41d9354bbe53a7f27462d8fa8181345c85990d604be742e471678704cb8f",
+  "digest": "sha256:3686a6cca6a262a3543665c7c17ff1fd10716ead1e4b986eb396adb4710f41ad",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1870,6 +1870,10 @@
       "since": 0
     },
     {
+      "key": "export:MeterReference",
+      "since": 19
+    },
+    {
       "key": "export:MiddleEllipsis",
       "since": 0
     },
@@ -3660,6 +3664,10 @@
     {
       "key": "export:undatedChangeTimes",
       "since": 0
+    },
+    {
+      "key": "export:usageScale",
+      "since": 19
     },
     {
       "key": "export:useAge",
@@ -11018,6 +11026,14 @@
       "since": 0
     },
     {
+      "key": "member:MeterProps.age",
+      "since": 19
+    },
+    {
+      "key": "member:MeterProps.cap",
+      "since": 19
+    },
+    {
       "key": "member:MeterProps.end",
       "since": 0
     },
@@ -11042,12 +11058,28 @@
       "since": 0
     },
     {
+      "key": "member:MeterProps.valuePlace",
+      "since": 19
+    },
+    {
       "key": "member:MeterProps.valueText",
       "since": 0
     },
     {
       "key": "member:MeterProps.valueWidth",
       "since": 0
+    },
+    {
+      "key": "member:MeterReference.name",
+      "since": 19
+    },
+    {
+      "key": "member:MeterReference.role",
+      "since": 19
+    },
+    {
+      "key": "member:MeterReference.value",
+      "since": 19
     },
     {
       "key": "member:MiddleEllipsisProps.children",
@@ -11267,7 +11299,7 @@
     },
     {
       "key": "member:NumberInputProps.onEnter",
-      "since": 19
+      "since": 20
     },
     {
       "key": "member:NumberInputProps.onRevert",
@@ -13455,11 +13487,11 @@
     },
     {
       "key": "member:SchemaFormField.maximum",
-      "since": 19
+      "since": 20
     },
     {
       "key": "member:SchemaFormField.minimum",
-      "since": 19
+      "since": 20
     },
     {
       "key": "member:SchemaFormField.name",
@@ -13527,11 +13559,11 @@
     },
     {
       "key": "member:SchemaFormItem.maximum",
-      "since": 19
+      "since": 20
     },
     {
       "key": "member:SchemaFormItem.minimum",
-      "since": 19
+      "since": 20
     },
     {
       "key": "member:SchemaFormItem.readOnly",
@@ -13583,7 +13615,7 @@
     },
     {
       "key": "member:SchemaFormProps.unsetLabel",
-      "since": 19
+      "since": 20
     },
     {
       "key": "member:SchemaFormProps.value",
@@ -16680,6 +16712,26 @@
     {
       "key": "member:sortableStep.().before",
       "since": 0
+    },
+    {
+      "key": "member:usageScale.().cap",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().end",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().marks",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().max",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().parts",
+      "since": 19
     }
   ]
 }

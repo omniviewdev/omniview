@@ -38,6 +38,8 @@ const (
 	wideLetters = "MWmw@%&"
 	// maxRemovalTextBytes is the most of each text of a removal's question, which must be shown however long the texts are.
 	maxRemovalTextBytes = 40
+	// removalTailLines is the room that the names of a removal's readers leave for what follows them: how many more there are, and the closing sentence.
+	removalTailLines = 5
 )
 
 // configApproverFor is who answers the questions of datasource settings: whoever answers those of credential grants. A development instance says yes to both, and every
@@ -77,22 +79,26 @@ func (a *signalsApprover) ApproveConfig(ctx context.Context, question hubsignals
 	if !fits {
 		return hubsignals.ErrQuestionTooLong
 	}
-	if ctx.Err() != nil || !a.ask(ctx, question.Plugin, title, message) {
+	if ctx.Err() != nil {
 		return hubsignals.ErrNotConfirmed
 	}
-	return nil
+	return a.ask(ctx, question.Plugin, title, message)
 }
 
-func (a *signalsApprover) ask(ctx context.Context, plugin, title, message string) bool {
+func (a *signalsApprover) ask(ctx context.Context, plugin, title, message string) error {
 	// The turn first: a no that came between a look at the cool-down and the turn would be asked about again.
 	release, ok := a.dialogs.takeTurn()
 	if !ok {
-		return false
+		return hubsignals.ErrNotConfirmed
 	}
 	asked := sha256.Sum256([]byte(title + "\n" + message))
-	if a.coolingDown(plugin, asked) || a.dialogs.raise() != nil || ctx.Err() != nil {
+	if a.coolingDown(plugin, asked) {
 		release()
-		return false
+		return hubsignals.ErrAskedTooSoon
+	}
+	if a.dialogs.raise() != nil || ctx.Err() != nil {
+		release()
+		return hubsignals.ErrNotConfirmed
 	}
 	deadline := a.dialogs.now().Add(a.dialogs.timeout)
 	// A question counts as one no of its plugin, whether its time was up or a person said it.
@@ -125,13 +131,15 @@ func (a *signalsApprover) ask(ctx context.Context, plugin, title, message string
 	defer timer.Stop()
 	select {
 	case yes := <-decided:
-		return yes && ctx.Err() == nil
+		if yes && ctx.Err() == nil {
+			return nil
+		}
 	case <-timer.C:
 		counted()
 	case <-failed:
 	case <-ctx.Done():
 	}
-	return false
+	return hubsignals.ErrNotConfirmed
 }
 
 func (a *signalsApprover) coolingDown(plugin string, asked [sha256.Size]byte) bool {
@@ -472,6 +480,23 @@ func writeRemoval(out *questionLines, q *hubsignals.ConfigQuestion) {
 	out.addf("Id: %s", shortened(q.DatasourceID))
 	out.addf("Plugin: %s", shortened(q.Plugin))
 	out.addf("Connection: %s", shortened(q.Connection))
+	if len(q.Stops) != 0 {
+		writeStops(out, q.Stops)
+	}
+}
+
+// writeStops names the connections that a removal ends the reading of, as many as the dialog shows whole: a removal is asked about however many there are, and says
+// how many more.
+func writeStops(out *questionLines, stops []hubsignals.NamedConnection) {
+	out.addf("These connections stop reading from it:")
+	for i, reader := range stops {
+		out.addf("  %s", shortened(reader.ConnectionName))
+		if message, fits := out.wrapped(); !fits || strings.Count(message, "\n") >= maxQuestionLines-removalTailLines {
+			out.lines = out.lines[:len(out.lines)-1]
+			out.addf("  and %d more", len(stops)-i)
+			return
+		}
+	}
 }
 
 // shortened is a quoted text of at most [maxRemovalTextBytes], which says the length of a text that it cut.
@@ -511,6 +536,7 @@ func writeQuestion(out *questionLines, q *hubsignals.ConfigQuestion) {
 		out.addf("Connection: %s", quoted(q.Connection))
 	}
 	writeDatasource(out, q, own)
+	writeType(out, q)
 	writeSettings(out, q)
 	subjected := false
 	details := q.Details
@@ -641,6 +667,23 @@ func writeDatasource(out *questionLines, q *hubsignals.ConfigQuestion, own bool)
 	default:
 		out.addf("Saved datasource: %s", quoted(q.Datasource))
 		out.addf("Id: %s", quoted(q.DatasourceID))
+	}
+}
+
+// writeType names the product of the datasource, which is no setting, in the plugin's words, and the one that it was of
+// where the Save gives it another.
+func writeType(out *questionLines, q *hubsignals.ConfigQuestion) {
+	if q.Type == nil {
+		return
+	}
+	mark := ""
+	changed := q.Replaces != nil && q.Replaces.TypeChanged
+	if changed {
+		mark = " (changed)"
+	}
+	out.addf("Type%s: %s, id %s", mark, quoted(q.Type.Name), quoted(q.Type.ID))
+	if changed && q.Replaces.Type != nil {
+		out.addf("   was %s, id %s", quoted(q.Replaces.Type.Name), quoted(q.Replaces.Type.ID))
 	}
 }
 
