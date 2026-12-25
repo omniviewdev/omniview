@@ -55,6 +55,19 @@ const SLIDER_SPAN = 100;
 /** The caller's word for a field with no value (`unsetLabel`). */
 const UnsetLabel = createContext<string | undefined>(undefined);
 
+/** What is true of a field now, which its schema cannot say (`live`). */
+export type SchemaFormLive = {
+  /** What stands now, as one line of plain words; it is said with the field's description. */
+  readonly status?: string | undefined;
+  /** Bounds that hold now: the steppers and the slider of a whole number keep them where they are narrower than the schema's. */
+  readonly minimum?: number | undefined;
+  readonly maximum?: number | undefined;
+  /** The number that stands now, as text: what a step of an empty number starts from, before a default. */
+  readonly start?: string | undefined;
+};
+
+const Live = createContext<Readonly<Record<string, SchemaFormLive>> | undefined>(undefined);
+
 export type SchemaFormSubmit = {
   /** The label of the command that reports the draft: a verb in sentence case ("Save", "Run"). */
   readonly label: string;
@@ -115,6 +128,8 @@ export type SchemaFormProps = {
    * What a field with no value is called where the word is not "Not set": an action's form says "Default", since what is not sent is left to what runs it. A required field then has no placeholder, as it cannot be left.
    */
   readonly unsetLabel?: string | undefined;
+  /** What is true of fields now, by JSON Pointer. It changes nothing of the draft: an empty field stays empty. */
+  readonly live?: Readonly<Record<string, SchemaFormLive>> | undefined;
 } & DataAttributes;
 
 /** What a row does to the draft. Stable for the life of the form, so that a row that did not change is not drawn again. */
@@ -340,12 +355,14 @@ type SlotProps = {
   readonly label: string;
   readonly message: FieldMessage | undefined;
   readonly secret?: boolean | undefined;
+  readonly status?: string | undefined;
   readonly children: ReactNode;
 };
 
 /** The field around a control: its label, its description and its lane. */
-function Slot({ node, label, message, secret, children }: SlotProps) {
-  const { help, info } = describedBy(node);
+function Slot({ node, label, message, secret, status, children }: SlotProps) {
+  const { help: description, info } = describedBy(node);
+  const help = status === undefined || description === undefined ? status ?? description : `${status}. ${description}`;
   return (
     <Field
       label={label}
@@ -379,11 +396,13 @@ type LeafProps = {
 /** A plain yes or no. With a default the switch shows what the server uses until it is pressed; without one, neither answer is claimed. */
 function YesNo({ node, label, path, value, element, message, actions }: Pick<LeafProps, 'node' | 'label' | 'path' | 'value' | 'element' | 'actions'> & { readonly message: FieldMessage | undefined }) {
   const unsetLabel = useContext(UnsetLabel);
+  const status = useContext(Live)?.[pointerOf(path)]?.status;
   const fallback = node.placeholder === 'true' ? true : node.placeholder === 'false' ? false : undefined;
   const optional = !node.required && !element;
-  if (fallback !== undefined) {
+  // A form whose unset value has a word offers it beside On and Off, with what it means where that is stated; without one a switch shows the default.
+  if (fallback !== undefined && unsetLabel === undefined) {
     return (
-      <Slot node={node} label={label} message={message}>
+      <Slot node={node} label={label} message={message} status={status}>
         <Toggle
           checked={typeof value === 'boolean' ? value : fallback}
           onCheckedChange={(next) => {
@@ -394,9 +413,10 @@ function YesNo({ node, label, path, value, element, message, actions }: Pick<Lea
     );
   }
 
-  const options: SegmentedOption[] = [...(optional ? [{ value: '', label: unsetLabel ?? 'Not set' }] : []), { value: 'true', label: 'On' }, { value: 'false', label: 'Off' }];
+  const unset = fallback === undefined ? unsetLabel ?? 'Not set' : `${unsetLabel ?? 'Not set'} (${fallback ? 'on' : 'off'})`;
+  const options: SegmentedOption[] = [...(optional ? [{ value: '', label: unset }] : []), { value: 'true', label: 'On' }, { value: 'false', label: 'Off' }];
   return (
-    <Slot node={node} label={label} message={message}>
+    <Slot node={node} label={label} message={message} status={status}>
       <SegmentedControl
         label={label}
         options={options}
@@ -412,7 +432,9 @@ function YesNo({ node, label, path, value, element, message, actions }: Pick<Lea
 /** A whole number that the draft keeps as its text: a field with steppers, and a slider under it where the bounds are near and there is a number to show. */
 function Numeral({ node, label, path, value, element, message, actions, placeholder }: Pick<LeafProps, 'node' | 'label' | 'path' | 'value' | 'element' | 'actions'> & { readonly message: FieldMessage | undefined; readonly placeholder: string | undefined }) {
   const text = typeof value === 'string' ? value : '';
-  const { minimum, maximum } = node;
+  const live = useContext(Live)?.[pointerOf(path)];
+  const minimum = live?.minimum === undefined ? node.minimum : Math.max(live.minimum, node.minimum ?? live.minimum);
+  const maximum = live?.maximum === undefined ? node.maximum : Math.min(live.maximum, node.maximum ?? live.maximum);
   const slides = minimum !== undefined && maximum !== undefined && maximum - minimum <= SLIDER_SPAN;
   const number = slides && /^-?\d+$/.test(text) ? Number(text) : undefined;
   const field = (
@@ -421,7 +443,7 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
       min={minimum}
       max={maximum}
       placeholder={placeholder}
-      start={node.placeholder}
+      start={live?.start ?? node.placeholder}
       invalid={message !== undefined}
       onValueChange={(next) => {
         actions.set(path, next === '' && !element ? REMOVE : next);
@@ -430,7 +452,7 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
     />
   );
   return (
-    <Slot node={node} label={label} message={message}>
+    <Slot node={node} label={label} message={message} status={live?.status}>
       {slides ? (
         <div className={styles.numeral}>
           {field}
@@ -458,6 +480,8 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
 
 function Leaf({ node, label, path, value, original, element, sentence, held, state, actions }: LeafProps) {
   const unsetLabel = useContext(UnsetLabel);
+  const live = useContext(Live)?.[pointerOf(path)];
+  const status = live?.status;
   const message = messageOf(sentence);
   // An optional field that has a value can be taken away: an empty text is a value, so emptying a field does not.
   const unset = !node.required && !element && value !== undefined ? (
@@ -472,7 +496,8 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
     </div>
   ) : null;
   // An element of a list that is empty is not left out, and is asked for: only a default it states is said of it.
-  const blank = node.placeholder ?? (element || (node.required && unsetLabel !== undefined) ? undefined : (unsetLabel ?? 'Not set'));
+  const stated = node.placeholder === undefined || unsetLabel === undefined ? node.placeholder : `${unsetLabel} (${node.placeholder})`;
+  const blank = stated ?? (element || (node.required && unsetLabel !== undefined) ? undefined : (unsetLabel ?? 'Not set'));
   const placeholder = value === undefined ? blank : undefined;
 
   switch (node.control) {
@@ -481,7 +506,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
       const saved = typeof original === 'string';
       return (
         <>
-          <Slot node={node} label={label} message={message} secret>
+          <Slot node={node} label={label} message={message} status={status} secret>
             <SecretInput
               presence={saved && state !== 'cleared' ? 'set' : 'unset'}
               changed={state === 'typed'}
@@ -523,11 +548,11 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
     case 'number': {
       const text = held?.text ?? (typeof value === 'number' ? numberText(value) : '');
       return (
-        <Slot node={node} label={label} message={message}>
+        <Slot node={node} label={label} message={message} status={status}>
           <NumberInput
             value={text}
-            placeholder={node.placeholder}
-            start={node.placeholder}
+            placeholder={stated}
+            start={live?.start ?? node.placeholder}
             invalid={message !== undefined}
             onValueChange={(next) => {
               actions.number(path, node.integer, next, element);
@@ -542,7 +567,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
         return (
           <>
             <YesNo node={node} label={label} path={path} value={value} element={element} message={message} actions={actions} />
-            {node.placeholder === undefined ? null : unset}
+            {node.placeholder === undefined || unsetLabel !== undefined ? null : unset}
           </>
         );
       }
@@ -550,12 +575,12 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
       const choices = node.choices ?? [];
       const at = choices.findIndex((choice) => Object.is(choice.value, value));
       const word = unsetLabel ?? 'Not set';
-      const none: SelectOption = { value: '', label: node.placeholder === undefined ? word : `${word} (default: ${node.placeholder})` };
+      const none: SelectOption = { value: '', label: node.placeholder === undefined ? word : `${word} (${node.placeholder})` };
       // An element of a list has no way back to nothing: it goes with Remove.
       const optional = !node.required && !element;
       const options: SelectOption[] = [...(optional ? [none] : []), ...choices.map((choice, index) => ({ value: String(index), label: choice.label }))];
       return (
-        <Slot node={node} label={label} message={message}>
+        <Slot node={node} label={label} message={message} status={status}>
           <Select
             value={at < 0 ? '' : String(at)}
             options={options}
@@ -582,7 +607,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
 
       return (
         <>
-          <Slot node={node} label={label} message={message}>
+          <Slot node={node} label={label} message={message} status={status}>
             {node.multiline || text.includes('\n') ? (
               <TextArea value={text} placeholder={placeholder} invalid={message !== undefined} onValueChange={edit} onCommit={actions.submit} />
             ) : (
@@ -598,7 +623,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
       const text = held?.text ?? (value === undefined ? '' : jsonText(value));
       return (
         <>
-          <Slot node={node} label={label} message={message}>
+          <Slot node={node} label={label} message={message} status={status}>
             <TextArea
               value={text}
               placeholder={placeholder}
@@ -1340,7 +1365,7 @@ function withoutKey(held: ReadonlyMap<string, Pending>, key: string): ReadonlyMa
  * @category Inputs
  * @icon list-checks
  */
-export function SchemaForm({ label, fields, additional, value, onValueChange, errors, onSubmit, submit, cancel, unsetLabel, ...rest }: SchemaFormProps) {
+export function SchemaForm({ label, fields, additional, value, onValueChange, errors, onSubmit, submit, cancel, unsetLabel, live, ...rest }: SchemaFormProps) {
   const model = useMemo(() => admitModel(fields, undefined, additional), [fields, additional]);
   const draft = useMemo(() => admitDraft(value), [value]);
   const list = useMemo(() => ('refusal' in model ? NO_ERRORS : redactErrors(model.model, admitErrors(errors))), [model, errors]);
@@ -1362,7 +1387,9 @@ export function SchemaForm({ label, fields, additional, value, onValueChange, er
 
   return (
     <UnsetLabel.Provider value={unsetLabel}>
-      <Body {...dataAttributes(rest)} label={label} onValueChange={onValueChange} onSubmit={onSubmit} submit={submit} cancel={cancel} model={model.model} draft={draft.draft} errors={list} />
+      <Live.Provider value={live}>
+        <Body {...dataAttributes(rest)} label={label} onValueChange={onValueChange} onSubmit={onSubmit} submit={submit} cancel={cancel} model={model.model} draft={draft.draft} errors={list} />
+      </Live.Provider>
     </UnsetLabel.Provider>
   );
 }

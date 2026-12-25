@@ -5,7 +5,7 @@ import { assertActivityProposals } from '../../activity/proposals.ts';
 import type { ActivityPresentation } from '../../activity/types';
 
 type Position =
-  | 'request' | 'actionEnvelope' | 'actionRequests' | 'descriptor' | 'schema' | 'properties' | 'number' | 'count'
+  | 'request' | 'actionEnvelope' | 'actionRequests' | 'descriptor' | 'schema' | 'properties' | 'number' | 'count' | 'literal'
   | 'resourceEnvelope' | 'resourceRequest' | 'resourceReference' | 'resourceAddress' | 'resourceTypeTarget'
   | 'resourceType' | 'resourceRoute' | 'resourceConnection';
 
@@ -56,6 +56,7 @@ function childPosition(position: Position, key: string): Position | undefined {
       if (key === 'properties') return 'properties';
       if (key === 'minimum' || key === 'maximum') return 'number';
       if (key === 'minLength') return 'count';
+      if (key === 'default') return 'literal';
       break;
     case 'properties':
       return 'schema';
@@ -157,6 +158,14 @@ function visitRequestJSON(
   };
   const visit = (value: unknown, depth: number, at?: Position, entries?: [string, unknown][]): void => {
     if (++nodes > 262144 || depth > 64) throw new RangeError('Request JSON structural limit');
+    if (at === 'literal') {
+      // The JSON text of a default (`catalogJSON.ts`), written back as it came.
+      if (typeof value !== 'string') throw new TypeError('Invalid action schema default');
+      const scalar: unknown = JSON.parse(value);
+      if (typeof scalar === 'string') string(scalar);
+      else append(typeof scalar === 'boolean' ? value : actionNumberToken(value, false));
+      return;
+    }
     if (at === 'number' || at === 'count') {
       append(actionNumberToken(value, at === 'count'));
       return;

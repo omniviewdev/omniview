@@ -871,3 +871,45 @@ describe('SchemaForm examples', () => {
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Item 1' }).placeholder).toBe('');
   });
 });
+
+describe('SchemaForm with what is true now', () => {
+  const FIELDS: readonly SchemaFormField[] = [
+    { name: 'replicas', label: 'Replicas', types: ['string'], format: 'integer', minimum: 0, maximum: 2_147_483_647, required: true },
+    { name: 'grace', label: 'Grace', types: ['string'], format: 'integer', minimum: 0 },
+  ];
+
+  it('says what stands now beside its field, keeps the bounds that hold now, and steps from the value that stands', () => {
+    const seen = vi.fn();
+    render(<Draft
+      fields={FIELDS} initial={{ replicas: '3' }} seen={seen} unsetLabel="Default"
+      live={{ '/replicas': { status: 'Now 3 replicas · 2 to 8 · Set by web-hpa', minimum: 2, maximum: 8 }, '/grace': { status: 'Now 30 s', start: '30' } }}
+    />);
+    expect(screen.getByText(/Now 3 replicas · 2 to 8 · Set by web-hpa/)).toBeDefined();
+    const slider = screen.getByRole<HTMLInputElement>('slider', { name: 'Replicas' });
+    expect([slider.min, slider.max, slider.value]).toEqual(['2', '8', '3']);
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Grace' }));
+    expect(seen).toHaveBeenLastCalledWith({ replicas: '3', grace: '31' });
+    // An empty field sends nothing: what stands now is said, not filled in.
+    expect(spin('Replicas').value).toBe('3');
+  });
+
+  it('names a default with its value, and a yes-or-no with a default has the same three answers as one without', () => {
+    const seen = vi.fn();
+    render(<Draft
+      fields={[
+        { name: 'retries', label: 'Retries', types: ['string'], format: 'integer', default: '3' },
+        { name: 'mode', label: 'Mode', types: ['string'], default: 'fast' },
+        { name: 'force', label: 'Force', types: ['boolean'], default: true },
+      ]}
+      seen={seen} unsetLabel="Default"
+    />);
+    expect(spin('Retries').placeholder).toBe('Default (3)');
+    expect(input('Mode').placeholder).toBe('Default (fast)');
+    const force = screen.getByRole('radiogroup', { name: 'Force' });
+    expect(within(force).getAllByRole('radio').map((answer) => answer.textContent)).toEqual(['Default (on)', 'On', 'Off']);
+    fireEvent.click(within(force).getByRole('radio', { name: 'Off' }));
+    expect(seen).toHaveBeenLastCalledWith({ force: false });
+    fireEvent.click(within(force).getByRole('radio', { name: 'Default (on)' }));
+    expect(seen).toHaveBeenLastCalledWith({});
+  });
+});
