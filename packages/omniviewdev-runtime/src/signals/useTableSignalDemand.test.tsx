@@ -680,6 +680,30 @@ describe('useTableSignalDemand', () => {
       expect(last(result.current, first)).toBeUndefined();
     });
 
+    const connection = (user: string, over: Record<string, unknown> = {}) => ({ id: 'tenant', name: 'Tenant', last_refresh: '2026-12-25T00:00:00Z', data: { user }, ...over });
+    const listed = async (connections: readonly unknown[]) => say('inventory/connection/sync', connections as never);
+
+    it('is dropped when its connection is removed, though no watch is open', async () => {
+      await readOnce();
+      await listed([{ id: 'other' }]);
+      const { result } = table();
+
+      expect(last(result.current, first)).toBeUndefined();
+    });
+
+    it('is dropped when its connection signs in as another, and kept while only its name or refresh time change', async () => {
+      await readOnce();
+      // The first list the window hears says how the connection is: what was read before it cannot be vouched for.
+      await listed([connection('ada')]);
+      await readOnce();
+      await listed([connection('ada', { name: 'Renamed', last_refresh: '2026-12-25T01:00:00Z' })]);
+      const { result } = table();
+      expect(last(result.current, first)).toEqual([0.5, false]);
+
+      await listed([connection('bob')]);
+      expect(last(result.current, first)).toBeUndefined();
+    });
+
     it('forgets a value that the source no longer has', async () => {
       const { result } = table();
       await mount(result, first);
