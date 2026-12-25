@@ -38,7 +38,7 @@ export class Count {
 }
 
 /**
- * Facets count the whole match by what a person narrows by.
+ * Facets count the evaluated matches by what a person narrows by: what a narrowed search lists.
  */
 export class Facets {
     "severity": Count[];
