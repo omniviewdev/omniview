@@ -83,7 +83,8 @@ func TestAnEncodedValueWithholdsWhatItReachesAndNoMore(t *testing.T) {
 	f.readSchema(t, "widgets")
 	assert.Nil(t, presentationOf(t, f.catalog(t), "widgets").ConditionsField)
 
+	// A value the schema marks secret withholds the column that names it, and no other.
 	for _, mark := range []string{`"format":"password"`, `"writeOnly":true`, `"x-sensitive":true`} {
-		assert.Empty(t, served(t, freeSchema(`,"blob":{"type":"string",`+mark+`}`, "")), mark)
+		assert.Equal(t, []resource.ColumnHint{column("size", "spec", "size")}, served(t, freeSchema(`,"blob":{"type":"string",`+mark+`}`, "")), mark)
 	}
 }

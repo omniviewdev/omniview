@@ -88,7 +88,40 @@ func TestARecordIsNamedByTheQuestionWhoeverStartsTheRun(t *testing.T) {
 		records := service.Snapshot().Records
 		require.Equal(t, "Remove source example", records[0].Presentation.Title)
 		require.Equal(t, "Kept", records[0].Presentation.Message)
+		require.Equal(t, "denied", records[0].Task.State)
+		require.True(t, records[0].Declined, "the person's own no, streaming %v", streaming)
 	}
+}
+
+// The person's own no is told from every other way in which a run was not allowed.
+func TestOnlyThePersonsOwnNoIsDeclined(t *testing.T) {
+	service := newRecorderTestService(t)
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+	ctx, err := invocation.NewBoundary(nil).Admit(ctx, "resource.Action", invocation.Target{Provider: "alpha"})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name     string
+		cause    error
+		declined bool
+	}{
+		{"no", consentRefusal(confirmationDenied), true},
+		{"held back", consentRefusal(confirmationPaused), false},
+		{"policy", resourcev2.NewError(actionForbiddenCode, "Not allowed."), false},
+	} {
+		recording, beginErr := NewRecorder(service, nil, nil).Begin(ctx, "alpha", resourcev2.ActionRequest{}, &resourcev2.ActivityPresentation{Title: tc.name}, "")
+		require.NoError(t, beginErr)
+		recordPredispatchFailure(ctx, recording, tc.cause)
+	}
+	_, agent, err := NewAgentRecorder(service, nil).Begin(t.Context(), access.Confirmation{PluginID: "alpha", SessionID: agentTestSession, MCPName: "agent"})
+	require.NoError(t, err)
+	recordPredispatchFailure(ctx, agent, consentRefusal(confirmationDenied))
+
+	declined := map[string]bool{}
+	for _, record := range service.Snapshot().Records {
+		require.Equal(t, "denied", record.Task.State)
+		declined[record.Presentation.Title] = record.Declined
+	}
+	require.Equal(t, map[string]bool{"no": true, "held back": false, "policy": false, "agent": false}, declined)
 }
 
 // The question of a page can be held back in the line, and the plugin can name its work otherwise later.

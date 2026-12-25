@@ -82,4 +82,20 @@ describe('the title of a tab about a resource', () => {
     expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual(['orders-worker-7d9f8b6c5', '-x2kqp']);
     expect(ofKind?.textContent).toBe(' · Worker');
   });
+
+  // A page may publish the whole `{name} · {Kind}` as its title and name no resource (a schema page, a saved tab): the same rule, split where the title says.
+  it('splits a title that says its kind where the tab names no resource', () => {
+    render(<StaticShell registration={{ plugin: { name: 'Acme' } }} tabs={staticTabs([{ title: 'orders-worker-7d9f8b6c5-x2kqp · Worker', icon: 'box', path: ['Acme', 'orders'] }])} />);
+    const [ofName, ofKind] = screen.getByRole('tab').querySelectorAll('[dir="auto"] > *');
+    expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual(['orders-worker-7d9f8b6c5', '-x2kqp']);
+    expect(ofKind?.textContent).toBe(' · Worker');
+  });
+
+  it('draws a twin\'s short name as one part, without its kind, before the qualifier', () => {
+    render(<StaticShell registration={{ plugin: { name: 'Acme' } }} tabs={staticTabs(['north', 'south'].map(scope => ({ title: 'web-0 · Worker', icon: 'box' as const, path: ['Acme', 'web-0'], scope })))} />);
+    const title = screen.getAllByRole('tab')[0].querySelector('[dir="auto"]');
+    expect(title).toHaveAttribute('data-whole');
+    expect(title).toHaveTextContent(/^web-0$/);
+    expect(screen.getAllByRole('tab')[0]).toHaveTextContent('north');
+  });
 });

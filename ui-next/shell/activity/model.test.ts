@@ -139,6 +139,13 @@ describe('the words of the bar', () => {
     expect(said(read([done, run('b', { object: 'b', state: 'failed', read: true, ended: 20 })])), 'a failure that was seen is not named again, and nothing older in its place').toEqual([]);
   });
 
+  it('does not name a run that the person said no to: nothing was run, and what ended before it still is the last', () => {
+    const declined = { ...run('b', { object: 'b', state: 'denied', ended: 20 }), declined: true };
+    expect(said(read([run('a', { state: 'succeeded', ended: 10 }), declined]))).toEqual(['Restart web north succeeded']);
+    expect(said(read([declined]))).toEqual([]);
+    expect(faceOf(read([declined]).ended[0])).toEqual({ role: 'stopped', word: 'Canceled' });
+  });
+
   it('says the same after a restart, which keeps no work of the window', () => {
     const records = [run('b', { state: 'cancelled', ended: 20 })];
     const window = createActivity();

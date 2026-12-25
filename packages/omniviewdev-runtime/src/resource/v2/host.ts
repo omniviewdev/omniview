@@ -25,6 +25,8 @@ export interface HostRecord {
   /** The label of the target the record is keyed by. A view tells it once, and the store gives it to each record it holds. */
   targetId: string;
   record: PlainRecord;
+  /** The RFC 6901 pointers of the values of the body that the host left out because they may be secret, for a reader whose projection asked (`conceal`). */
+  covered?: readonly string[];
   /** The route the record was read through. A view tells it once, and the store gives it to each record it holds. */
   route: AccessRoute;
   /** The record's non-default visuals, resolved by the host. The runtime hands them to the window's store; read them with `useVisual` or the kit's `ResourceGlyph`. */

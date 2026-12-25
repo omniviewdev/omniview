@@ -812,6 +812,12 @@ export class ReadRecord {
      * ProjectedFrom is the acquisition coverage kind before a field cut. Its reason and limited paths remain in Record.Coverage.
      */
     "projectedFrom"?: string;
+
+    /**
+     * Covered are the RFC 6901 pointers of the values the record was told without, because they may be secret and its
+     * reader draws them covered ([Projection.Conceal]).
+     */
+    "covered"?: string[];
     "targetId": string;
     "route": resourcev2$0.AccessRoute;
 
@@ -843,7 +849,8 @@ export class ReadRecord {
         const $$createField2_0 = $$createType37;
         const $$createField3_0 = $$createType39;
         const $$createField5_0 = $$createType40;
-        const $$createField8_0 = $$createType16;
+        const $$createField7_0 = $$createType18;
+        const $$createField9_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
@@ -854,8 +861,11 @@ export class ReadRecord {
         if ("facts" in $$parsedSource) {
             $$parsedSource["facts"] = $$createField5_0($$parsedSource["facts"]);
         }
+        if ("covered" in $$parsedSource) {
+            $$parsedSource["covered"] = $$createField7_0($$parsedSource["covered"]);
+        }
         if ("route" in $$parsedSource) {
-            $$parsedSource["route"] = $$createField8_0($$parsedSource["route"]);
+            $$parsedSource["route"] = $$createField9_0($$parsedSource["route"]);
         }
         return new ReadRecord($$parsedSource as Partial<ReadRecord>);
     }
@@ -1224,6 +1234,12 @@ export class ViewRecord {
      */
     "projectedFrom"?: string;
 
+    /**
+     * Covered are the RFC 6901 pointers of the values the record was told without, because they may be secret and its
+     * reader draws them covered ([Projection.Conceal]).
+     */
+    "covered"?: string[];
+
     /** Creates a new ViewRecord instance. */
     constructor($$source: Partial<ViewRecord> = {}) {
         if (!("key" in $$source)) {
@@ -1246,6 +1262,7 @@ export class ViewRecord {
         const $$createField2_0 = $$createType37;
         const $$createField3_0 = $$createType39;
         const $$createField5_0 = $$createType40;
+        const $$createField7_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
@@ -1255,6 +1272,9 @@ export class ViewRecord {
         }
         if ("facts" in $$parsedSource) {
             $$parsedSource["facts"] = $$createField5_0($$parsedSource["facts"]);
+        }
+        if ("covered" in $$parsedSource) {
+            $$parsedSource["covered"] = $$createField7_0($$parsedSource["covered"]);
         }
         return new ViewRecord($$parsedSource as Partial<ViewRecord>);
     }

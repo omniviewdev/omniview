@@ -2423,6 +2423,11 @@ export type HeatmapTick = {
 };
 
 // @public
+export function HiddenValue(input: {
+    readonly label: string;
+}): JSX.Element;
+
+// @public
 function Highlight_2(input: HighlightProps): ReactNode;
 export { Highlight_2 as Highlight }
 
@@ -3781,6 +3786,7 @@ export type ObjectTreeProps = {
     readonly label: string;
     readonly value: unknown;
     readonly field?: ((path: ObjectPath) => ObjectField | undefined) | undefined;
+    readonly labelOf?: ((path: ObjectPath) => string | undefined) | undefined;
     readonly onCopy: (copy: ObjectCopy) => void;
     readonly expandDepth?: number | undefined;
     readonly search?: boolean | undefined;
@@ -3933,7 +3939,7 @@ export type PagedPickerState = {
     readonly queued?: boolean | undefined;
 };
 
-// @public
+// @public (undocumented)
 export function PageHeader(input: PageHeaderProps): JSX.Element;
 
 // @public
@@ -4005,6 +4011,7 @@ export type PageHeaderProps = {
         readonly items: (own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
     } & DataAttributes) | undefined;
     readonly operation?: PageOperation | null | undefined;
+    readonly readAt?: number | undefined;
     readonly stale?: {
         readonly label: string;
         readonly graceMs?: number | undefined;
@@ -4824,10 +4831,16 @@ export type ScopePickerModel = {
     readonly many?: undefined;
     readonly current: string | undefined;
     readonly onChoose: (id: string) => void;
+    readonly action?: {
+        readonly label: string;
+        readonly icon: IconName;
+        readonly onSelect: () => void;
+    } | undefined;
 } | {
     readonly many: ScopePickerMany;
     readonly current?: undefined;
     readonly onChoose?: undefined;
+    readonly action?: undefined;
 });
 
 // @public (undocumented)
@@ -5006,6 +5019,9 @@ export type SensitiveValueProps = {
     readonly onShownChange?: ((shown: boolean) => void) | undefined;
     readonly mono?: boolean | undefined;
 } & DataAttributes;
+
+// @public
+export function setEditorAppChords(chords: readonly string[]): void;
 
 // @public
 export function SettingsRow(input: SettingsRowProps): JSX.Element;

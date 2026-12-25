@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 48,
+      "revision": 49,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:9e6ad12ae259af49aa90bced369fe9424158876d25a058c81aeff858fbcf2678",
+      "digest": "sha256:7ec9021a792f6e23b7b73725aad1e8965e83e49870ea118b83d512ccd9822d81",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -1661,12 +1661,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 15,
+      "revision": 16,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:76c8861559eabd1e0c0b0ff0a1607fe9b5eb7936fe3c5e7223c409c02c250c2f",
+      "digest": "sha256:e7e46050ad2e282186ce7aa679b7f5d1e62dfd25cc89d702bea11beb78533145",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2458,13 +2458,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 31,
+      "revision": 33,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:9436c6085fa6d100f55a25b80763cfc2fdbac09ab8516173b0b2119d639148ad",
+      "digest": "sha256:61b2d3586edf80343eed0d49d6ddb219bfd8abc6ead3fa0c0cfcc9ed4614fa32",
       "items": [
         {
           "key": "export:AccessChip",
@@ -3689,6 +3689,10 @@
         {
           "key": "export:HeatmapTick",
           "since": 0
+        },
+        {
+          "key": "export:HiddenValue",
+          "since": 33
         },
         {
           "key": "export:Highlight",
@@ -6133,6 +6137,10 @@
         {
           "key": "export:selectionMatchesRow",
           "since": 0
+        },
+        {
+          "key": "export:setEditorAppChords",
+          "since": 32
         },
         {
           "key": "export:shapeGraph",

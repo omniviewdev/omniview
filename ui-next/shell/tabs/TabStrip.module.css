@@ -191,6 +191,11 @@
     text-overflow: ellipsis;
   }
 
+  /* A head of a few letters keeps no floor: three characters' room is wider than it ("ska", "ill"), and would open a space inside a name that fits. */
+  .head[data-short] {
+    min-inline-size: 0;
+  }
+
   .tail {
     display: flex;
     flex: 0 1 auto;
@@ -242,6 +247,25 @@
     .qualifier {
       min-inline-size: min(100%, 5ch);
     }
+  }
+
+  /* A twin's short name comes first and whole: the qualifier has what is left, and where that is under two letters and an ellipsis it wraps to a second line, which the one line of height clips. */
+  .content:has(> .title[data-whole]) {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    block-size: 1lh;
+    overflow: hidden;
+  }
+
+  .title[data-whole] {
+    flex-shrink: 0;
+    max-inline-size: 100%;
+  }
+
+  .title[data-whole] ~ .qualifier {
+    flex: 1 1 0;
+    min-inline-size: 3ch;
+    max-inline-size: max-content;
   }
 
   .close {

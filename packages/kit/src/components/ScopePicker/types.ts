@@ -52,11 +52,14 @@ export type ScopePickerModel = {
     readonly current: string | undefined;
     /** The popup stays open while the consumer applies the choice. */
     readonly onChoose: (id: string) => void;
+    /** A command about the current choice, as the last row of the list while nothing is typed. Choosing it closes the popup and runs it. */
+    readonly action?: { readonly label: string; readonly icon: IconName; readonly onSelect: () => void } | undefined;
   }
   | {
     readonly many: ScopePickerMany;
     readonly current?: undefined;
     readonly onChoose?: undefined;
+    readonly action?: undefined;
   }
 );
 

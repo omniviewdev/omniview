@@ -310,5 +310,5 @@ func TestARunHeldBackInTheLineIsNotRecordedAsARefusal(t *testing.T) {
 		require.Equal(t, string(sdkaction.OutcomeDenied), record.Task.State)
 		details = append(details, record.Presentation.Details)
 	}
-	require.ElementsMatch(t, []string{"", questionHeldBack}, details)
+	require.ElementsMatch(t, []string{hostactivity.QuestionDeclined, questionHeldBack}, details)
 }

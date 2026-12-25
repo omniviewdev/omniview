@@ -253,3 +253,29 @@ describe('the page search key', () => {
     }
   });
 });
+
+describe('the chords that are the application\'s in a code editor too', () => {
+  const press = (key: string, code: string, modifiers: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) => ({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...modifiers });
+  const keymap = createKeymap({
+    platform: 'mac', nativeWindow: true, defaults: DEFAULT_ROWS,
+    commands: new Map([['host.sidebar.toggle', { chords: ['Mod+P'] }]]),
+    actions: [{ command: 'acme.restart', chord: 'Mod+Shift+Y', contexts: ['global'] }],
+  });
+
+  it('are its own commands\' that run wherever the focus is, the person\'s choice with them', () => {
+    const chords = keymap.editorChords();
+    expect(chords).toEqual(expect.arrayContaining(['Mod+K', 'Mod+J', 'Mod+W', 'Mod+1', 'Control+Tab', 'Mod+P']));
+    // Replaced by the person's choice; an editing key, a key with no modifier and an accepted action are none of them.
+    expect(chords).not.toContain('Mod+B');
+    expect(chords.filter((chord) => !/(Mod|Control)\+/.test(chord))).toEqual([]);
+    // A Mac's Control alone edits text and Alt alone types characters: a person's chord on one stays the editor's.
+    const theirs = createKeymap({ platform: 'mac', nativeWindow: true, defaults: DEFAULT_ROWS, commands: new Map([['host.sidebar.toggle', { chords: ['Control+D', 'Alt+L', 'Control+Alt+L'] }]]) });
+    expect(theirs.editorChords()).toContain('Control+Alt+L');
+    expect(theirs.editorChords()).not.toContain('Control+D');
+    expect(theirs.editorChords()).not.toContain('Alt+L');
+    expect(chords).not.toContain('Mod+Shift+Y');
+    expect(keymap.takesFromEditor(press('p', 'KeyP', { metaKey: true }))).toBe(true);
+    expect(keymap.takesFromEditor(press('f', 'KeyF', { metaKey: true }))).toBe(false);
+    expect(keymap.takesFromEditor(press('Escape', 'Escape'))).toBe(false);
+  });
+});

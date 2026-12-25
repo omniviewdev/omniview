@@ -235,6 +235,11 @@ async function laneInvariance(browser, engine, viewportName, viewport, origin) {
     const { page, context, errors } = await open(browser, fixtureUrl(origin, query), viewport);
     await normalizeFont(page, { rootVar: '--ov-font-ui' });
     if (CONTROL === 'lane-content') await page.addStyleTag({ content: '[data-shell-part="scopeTrack"] { flex: 0 1 auto !important; }' });
+    // Where faces are out of view the button of the list of all tabs comes with its own chunk: the strip is read once it is there.
+    await page.waitForFunction(() => {
+      const scroller = document.querySelector('[data-shell-part="tabStrip"] > [role="tablist"]');
+      return scroller === null || scroller.scrollWidth <= scroller.clientWidth + 1 || document.querySelector('[data-all-tabs]') !== null;
+    });
     await sleep(250);
     const got = await page.evaluate(READ);
     await context.close();

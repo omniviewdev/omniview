@@ -38,7 +38,7 @@ it('marks a required scalar required, and no field read-only or write-only', () 
 
 it('keeps the order of the properties, then the required names the schema does not describe', () => {
   const schema: Schema = {
-    type: 'object', required: ['late', 'second'], properties: { first: { type: 'string' }, second: { type: 'string' } },
+    type: 'object', required: ['late'], properties: { first: { type: 'string' }, second: { type: 'string' } },
   };
   expect(schemaFields(schema, false).map((field) => field.name)).toEqual(['first', 'second', 'late']);
   // It has no type, so the form takes any JSON value; the host never invents a type.
@@ -147,6 +147,15 @@ it('labels a property with its title and passes a stated default, with a number 
     },
   }, false);
   expect(fields.map(({ label, default: stated }) => [label, stated])).toEqual([
-    ['Grace period', '30'], ['Ratio', '1.0'], ['Mode', 'fast'], ['Force', false], ['None', undefined],
+    ['Force', false], ['Grace period', '30'], ['Ratio', '1.0'], ['Mode', 'fast'], ['None', undefined],
   ]);
 });
+
+it('puts what must be filled in first and the switches next to each other, each group in the schema\'s order', () => {
+  const schema: Schema = {
+    type: 'object', required: ['name'], additionalProperties: false,
+    properties: { wait: { type: 'integer' }, force: { type: 'boolean' }, mode: { type: 'string', enum: ['a'] }, name: { type: 'string' }, prune: { type: 'boolean' } },
+  };
+  expect(schemaFields(schema, false).map((field) => field.name)).toEqual(['name', 'force', 'prune', 'wait', 'mode']);
+});
+

@@ -1,4 +1,4 @@
-import { Checkbox, ConfirmDialog, Stack, Text } from '@omniviewdev/kit';
+import { Checkbox, ConfirmDialog, Stack, Status, Text } from '@omniviewdev/kit';
 import { useSyncExternalStore } from 'react';
 import type { Questions } from './questions';
 
@@ -18,12 +18,17 @@ export function ConnectionQuestion({ questions }: { readonly questions: Question
       message={open.message}
       confirmLabel={open.confirmLabel}
       details={
-        open.option === undefined ? undefined : (
+        open.option === undefined && open.unsaved === undefined ? undefined : (
           <Stack gap={8}>
-            <Checkbox label={open.option.label} checked={open.checked} readOnly={open.busy} onCheckedChange={questions.setChecked} />
-            <Text as="p" tone="muted">
-              {open.option.detail}
-            </Text>
+            {open.unsaved === undefined ? null : <Status role="attention" motion="still">{`${String(open.unsaved)} with unsaved changes`}</Status>}
+            {open.option === undefined ? null : (
+              <>
+                <Checkbox label={open.option.label} checked={open.checked} readOnly={open.busy} onCheckedChange={questions.setChecked} />
+                <Text as="p" tone="muted">
+                  {open.option.detail}
+                </Text>
+              </>
+            )}
           </Stack>
         )
       }

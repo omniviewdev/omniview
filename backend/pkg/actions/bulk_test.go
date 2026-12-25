@@ -457,6 +457,7 @@ func TestBulkDeclineLeavesNoStartedChildren(t *testing.T) {
 	requirePipelineCode(t, err, "DECLINED")
 	require.Equal(t, string(sdkaction.OutcomeDenied), parent.Task.State)
 	require.Contains(t, parent.Presentation.Message, "3 skipped")
+	require.Equal(t, hostactivity.QuestionDeclined, parent.Presentation.Details)
 	require.Equal(t, map[string]string{"deployment-0": "cancelled", "deployment-1": "cancelled", "deployment-2": "cancelled"}, f.childStates(parent.ID))
 	require.ElementsMatch(t, []string{"deployment-0", "deployment-1", "deployment-2"}, f.skippedChildren(parent.ID))
 	history.requireChildren(t, parent.ID, f.input.Requests[0].Action, map[string]sdkaction.Outcome{

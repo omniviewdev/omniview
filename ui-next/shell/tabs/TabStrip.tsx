@@ -1,5 +1,5 @@
 import { Icon, tip, useMenu, type MenuItem } from '@omniviewdev/kit';
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { platformOf } from '../core/chords';
 import { isNativeWindow } from '../core/native';
 import type { TabId } from '../core/tabs';
@@ -11,6 +11,9 @@ import { useTabs } from './context';
 import { useActiveId, useTabIds } from './hooks';
 import { Tab } from './Tab';
 import styles from './TabStrip.module.css';
+
+// The list of all tabs and its button, loaded once there are tabs that could be out of view.
+const AllTabs = lazy(async () => import('./AllTabs'));
 
 type TabStripProps = {
   readonly prefix: string;
@@ -101,6 +104,11 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
           <Icon name="plus" />
         </button>
       )}
+      {ids.length > 1 ? (
+        <Suspense fallback={null}>
+          <AllTabs scroller={ref} />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

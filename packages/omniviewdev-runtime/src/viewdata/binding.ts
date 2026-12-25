@@ -199,4 +199,6 @@ export interface BindingProjection {
   readonly noBody?: boolean;
   readonly facts?: readonly string[];
   readonly displayName?: boolean;
+  /** The reader is not to be told a value of its `fields` that may be secret: the host leaves it out of the record and names it in the record's `covered`. */
+  readonly conceal?: boolean;
 }

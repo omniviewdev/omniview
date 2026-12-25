@@ -1,7 +1,7 @@
 import { jsonToValue } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 import { brokenLimits } from './refused';
-import { formModelOf, formValueOf, readOnlyChange, type FormModelRead } from './typeSchema';
+import { formModelOf, formValueOf, placeWords, readOnlyChange, type FormModelRead } from './typeSchema';
 
 const ref = (id: number) => ({ $ref: `#/definitions/n${String(id)}` });
 // The shape the host renders: nodes by number, the whole type at `$ref`, a reference with words of its own as an `allOf`.
@@ -76,9 +76,23 @@ describe('the form of a type', () => {
     expect(held).toMatchObject({ name: 'held', readOnly: true });
     expect(part?.children?.map((field) => [field.name, field.readOnly ?? false, field.writeOnly ?? false])).toEqual([['size', false, true], ['owner', true, false]]);
     // A branch decides no shape: a field with no type of its own takes any value.
-    expect(either).toEqual({ name: 'either' });
+    expect(either).toEqual({ name: 'either', label: 'Either' });
     expect(readOnlyChange(value({ part: { owner: 'a' } }), value({ part: { owner: 'b' } }), [], union)).toBe('/part/owner');
     expect(readOnlyChange(value({ either: { seen: 'a' } }), value({ either: { seen: 'b' } }), [], union)).toBe('/either/seen');
+  });
+
+  it('says the names of a place by the words of the form, and a key of a value as it is written', () => {
+    const document = { type: 'object', properties: { spec: { type: 'object', properties: { dnsNames: { type: 'array', items: { type: 'string' } }, byName: { type: 'object', additionalProperties: { type: 'string' } } } } } };
+    const read = formModelOf(document, [], empty);
+    const say = typeof read === 'object' ? placeWords(read.fields) : undefined;
+    expect(say?.(['spec', 'dnsNames', '1'])).toEqual(['Spec', 'DNS names', 'Item 2']);
+    expect(say?.(['spec', 'byName', 'fooBar'])).toEqual(['Spec', 'By name', 'fooBar']);
+    expect(say?.(['spec', 'unknownThing'])).toEqual(['Spec', 'unknownThing']);
+  });
+
+  it('says a field by the words of the object page, and by its title where the schema gives one', () => {
+    const document = { type: 'object', properties: { dnsNames: { type: 'string' }, hostIPs: { type: 'string' }, size: { type: 'string', title: 'How big' } } };
+    expect(fieldsOf(formModelOf(document, [], empty)).map((field) => field.label)).toEqual(['DNS names', 'Host IPs', 'How big']);
   });
 
   it('is not made of a schema that it cannot read whole', () => {

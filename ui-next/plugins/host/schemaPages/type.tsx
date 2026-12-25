@@ -1,9 +1,12 @@
+import { EmptyState, PageHeader, ViewFrame } from '@omniviewdev/kit';
 import type { ListSourceState } from '@omniviewdev/runtime/ui/pages/v1';
 import { useConnectionReadiness, useResolvedResourceTarget, useResourceTypes, type ReadTarget, type ResourceType } from '@omniviewdev/runtime/ui/v2';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
-import { useReportSettled } from '../../../shell';
+import { useReportSettled, type Route } from '../../../shell';
+import { routeKey } from '../contributions';
+import type { PageFrames } from '../frameLifetime';
 import { SelectionCleared } from '../pageSelection';
 import { PlaceholderPage } from '../PlaceholderPage';
 
@@ -138,8 +141,22 @@ export function SchemaState({ title, state }: Parameters<typeof PlaceholderPage>
 /**
  * What a page says of a type that its connection's catalog does not have, as one whose definition was removed. The host has no name for it: its ID is the plugin's own key, which is no title, and is said once beside the finding.
  */
-export function MissingType({ name }: { readonly name: string }) {
-  return <SchemaState title="Type not found" state={{ kind: 'failed', message: `This connection has no type with the ID \u201c${clipText(name, CELL_LIMITS.text)}\u201d. It may have been removed.` }} />;
+export function MissingType({ name, frames, route }: { readonly name: string; readonly frames: PageFrames; readonly route: Route }) {
+  // A tab that no page of the type has titled would be titled by the key its route holds: it is titled by the finding. One that was titled by the type's name keeps it.
+  useLayoutEffect(() => {
+    if (frames.get(routeKey(route)) === undefined) {
+      frames.publish(routeKey(route), { tab: { title: 'Type not found', icon: 'box' }, path: ['Type not found'] });
+    }
+  }, [frames, route]);
+  useReportSettled(true);
+  return (
+    <>
+      <SelectionCleared />
+      <ViewFrame label="Type not found" header={<PageHeader title="Type not found" tile={{ icon: 'box' }} />}>
+        <EmptyState icon="box" title="This type is gone" hint={`This connection has no type with the ID \u201c${clipText(name, CELL_LIMITS.text)}\u201d. It may have been removed.`} />
+      </ViewFrame>
+    </>
+  );
 }
 
 /**

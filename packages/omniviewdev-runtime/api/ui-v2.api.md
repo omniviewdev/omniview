@@ -371,6 +371,7 @@ export type BindingListState = {
 
 // @public
 export interface BindingProjection {
+    readonly conceal?: boolean;
     // (undocumented)
     readonly displayName?: boolean;
     // (undocumented)
@@ -2081,6 +2082,7 @@ export type HostFactValue = string | readonly string[] | Readonly<Record<string,
 export interface HostRecord {
     // (undocumented)
     addressKey: string;
+    covered?: readonly string[];
     displayName?: string;
     facts?: Readonly<Record<string, HostFactValue>>;
     // (undocumented)

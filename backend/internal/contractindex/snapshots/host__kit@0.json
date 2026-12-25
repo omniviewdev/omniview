@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 31,
+  "revision": 33,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:9436c6085fa6d100f55a25b80763cfc2fdbac09ab8516173b0b2119d639148ad",
+  "digest": "sha256:61b2d3586edf80343eed0d49d6ddb219bfd8abc6ead3fa0c0cfcc9ed4614fa32",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1232,6 +1232,10 @@
     {
       "key": "export:HeatmapTick",
       "since": 0
+    },
+    {
+      "key": "export:HiddenValue",
+      "since": 33
     },
     {
       "key": "export:Highlight",
@@ -3676,6 +3680,10 @@
     {
       "key": "export:selectionMatchesRow",
       "since": 0
+    },
+    {
+      "key": "export:setEditorAppChords",
+      "since": 32
     },
     {
       "key": "export:shapeGraph",
@@ -8758,6 +8766,10 @@
       "since": 0
     },
     {
+      "key": "member:HiddenValue.(0).label",
+      "since": 33
+    },
+    {
       "key": "member:HighlightProps.matcher",
       "since": 0
     },
@@ -11594,6 +11606,10 @@
       "since": 0
     },
     {
+      "key": "member:ObjectTreeProps.labelOf",
+      "since": 32
+    },
+    {
       "key": "member:ObjectTreeProps.onCopy",
       "since": 0
     },
@@ -11744,6 +11760,10 @@
     {
       "key": "member:PageHeaderProps.path",
       "since": 0
+    },
+    {
+      "key": "member:PageHeaderProps.readAt",
+      "since": 32
     },
     {
       "key": "member:PageHeaderProps.stale",
@@ -13964,6 +13984,22 @@
     {
       "key": "member:ScopePickerMany.onChange",
       "since": 0
+    },
+    {
+      "key": "member:ScopePickerModel.action",
+      "since": 32
+    },
+    {
+      "key": "member:ScopePickerModel.action.icon",
+      "since": 32
+    },
+    {
+      "key": "member:ScopePickerModel.action.label",
+      "since": 32
+    },
+    {
+      "key": "member:ScopePickerModel.action.onSelect",
+      "since": 32
     },
     {
       "key": "member:ScopePickerModel.current",

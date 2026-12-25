@@ -12,7 +12,7 @@ const page = (plugin: string, connection: string | undefined, contribution = 'it
 const graph = (params: Readonly<Record<string, string>>): TabRoute => ({ plugin: 'host', contribution: 'graph', params });
 
 function reachFor(routes: readonly TabRoute[], windows?: Parameters<typeof reachOf>[2]) {
-  const tabs = { getSnapshot: () => ({ tabs: Object.fromEntries(routes.map((route, index) => [`t${String(index)}`, { location: { route } }])) }) } as unknown as TabsStore;
+  const tabs = { getSnapshot: () => ({ tabs: Object.fromEntries(routes.map((route, index) => [`t${String(index)}`, { location: { route }, flags: {} }])) }) } as unknown as TabsStore;
   const panel = { getSnapshot: () => ({ sessions: {} }) } as unknown as PanelStore;
   return reachOf(tabs, panel, windows);
 }
@@ -38,6 +38,17 @@ describe('the tabs a disconnect reaches', () => {
     expect(reach('acme', 'south')).toMatchObject({ tabs: 1 });
     expect(reach('globex', 'north')).toMatchObject({ tabs: 2 });
     expect(reach('acme', 'west')).toMatchObject({ tabs: 0 });
+  });
+});
+
+describe('the tabs with unsaved changes a disconnect reaches', () => {
+  it('counts this window\'s by their mark and another window\'s by the routes it keeps', async () => {
+    const routes = [page('acme', 'north'), page('acme', 'north', 'jobs'), page('acme', 'south')];
+    const tabs = { getSnapshot: () => ({ tabs: Object.fromEntries(routes.map((route, index) => [`t${String(index)}`, { location: { route }, flags: { unsaved: index !== 1 } }])) }) } as unknown as TabsStore;
+    const panel = { getSnapshot: () => ({ sessions: {} }) } as unknown as PanelStore;
+    const windows = { name: async () => 'main', states: async () => ({ main: { unsaved: JSON.stringify([page('acme', 'north')]) }, other: { unsaved: JSON.stringify([page('acme', 'north'), page('acme', 'south')]) } }) };
+
+    await expect(reachOf(tabs, panel, windows)('acme', 'north')).resolves.toMatchObject({ unsaved: 2 });
   });
 });
 

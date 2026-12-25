@@ -43,7 +43,7 @@ const textReference = JSON.parse(readFileSync(path.join(here, 'mock-strip-text.j
 const PERTURBATIONS = {
   'slot-wide': { section: 'names', expected: /^names .*: the room a label is given beside its count differs from the mock's/ },
   'names-no-tip': { section: 'names', expected: /^names .*: a label that is cut does not say its whole name when it is pointed at/ },
-  'title-cut': { section: 'titles', expected: /^titles .*: the tail of "payment-gateway · Deployment"/ },
+  'title-cut': { section: 'titles', expected: /^titles .*: the tail of "storage\/backups\/2026-11-20\/archive\.tar"/ },
   'twin-lone': { section: 'twins', expected: /^twins .*: a tab that reads like no other draws a scope/ },
   'twin-hidden': { section: 'twins', expected: /^twins .*: tabs that read alike do not tell themselves apart/ },
   'memory-lost': { section: 'memory', expected: /^memory .*: the sidebar does not come back as the user left it/ },
@@ -205,7 +205,19 @@ const READ_TEXT = () => {
     // The mock's content box is the room its title and qualifier have; this one reserves the close control's 24 px as padding at its end, which is not room for text.
     const room = rect(content);
     if (room !== null) room[2] = r2(room[2] - parseFloat(getComputedStyle(content).paddingInlineEnd));
-    return { face: rect(face), lead: rect(button.querySelector('svg')), content: room, title: rect(title), head: rect(head), headCut: head.scrollWidth > head.clientWidth, headText: textWidth(head), tail: rect(tail), tailText: tail === null ? null : textWidth(tail.firstElementChild), qualifier: rect(qualifier), qualifierText: qualifier === null ? null : qualifier.textContent };
+    // A title that says its kind is in two parts of its own: the name (its head and tail) and the kind, which is in the one line of the title or on the clipped second.
+    const second = title.children[1] ?? null;
+    const kinded = second !== null && second.textContent.startsWith(' · ');
+    const end = kinded ? (head.children[1] ?? null) : null;
+    const box = title.getBoundingClientRect();
+    const kind = !kinded ? null : {
+      whole: second.getBoundingClientRect().top >= box.bottom - 0.5 || second.getBoundingClientRect().right <= box.right + 0.5,
+      tail: end === null ? '' : end.textContent,
+      // Room in the head that its own letters do not fill, where the head is not cut: a space inside a name.
+      gap: end === null || head.children[0].scrollWidth > head.children[0].clientWidth ? 0 : r2(head.children[0].getBoundingClientRect().width - textWidth(head.children[0])),
+      tailWhole: end === null || (end.scrollWidth <= end.clientWidth + 1 && end.getBoundingClientRect().right <= box.right + 0.5),
+    };
+    return { kind, whole: title.hasAttribute('data-whole'), face: rect(face), lead: rect(button.querySelector('svg')), content: room, title: rect(title), head: rect(head), headCut: head.scrollWidth > head.clientWidth, headText: textWidth(head), tail: rect(tail), tailText: tail === null ? null : textWidth(tail.firstElementChild), qualifier: rect(qualifier), qualifierText: qualifier === null ? null : qualifier.textContent };
   });
 };
 
@@ -238,7 +250,9 @@ function textDifferences(mock, got, faceHeight) {
   };
   const [x, y, w, h] = mock.face;
   near('face', [x, y - (faceHeight - h) / 2, w, faceHeight], got.face);
-  for (const part of ['lead', 'content', 'title', 'head', 'tail', 'qualifier']) near(part, mock[part], got[part]);
+  for (const part of ['lead', 'content', 'title', 'head', 'tail']) near(part, mock[part], got[part]);
+  // Beside a short name drawn whole the shell's qualifier box is as wide as its text, or what is left (decisions.md A34); the mock's holds five characters' room. Its place and its words are held to the mock's.
+  near('qualifier', mock.qualifier, got.whole && got.qualifier !== null && mock.qualifier !== null ? got.qualifier.with(2, mock.qualifier[2]) : got.qualifier);
   if (mock.headCut !== got.headCut) problems.push(`the head is ${got.headCut ? '' : 'not '}cut, the mock's is ${mock.headCut ? '' : 'not '}cut`);
   for (const part of ['headText', 'tailText']) if ((mock[part] === null) !== (got[part] === null) || (mock[part] !== null && Math.abs(mock[part] - got[part]) > 1)) problems.push(`${part}: mock ${String(mock[part])} shell ${String(got[part])}`);
   if (mock.qualifierText !== got.qualifierText) problems.push(`the qualifier reads ${JSON.stringify(got.qualifierText)}, the mock's ${JSON.stringify(mock.qualifierText)}`);
@@ -252,19 +266,35 @@ function textDifferences(mock, got, faceHeight) {
  * loses its start. That is the design; a tab's tooltip carries the whole identity ("Preserve full identity despite visual truncation", S17).
  */
 async function titles(browser, engine, viewportName, viewport, origin) {
-  for (const { id, pages } of TEXT_CASES.filter(({ id: name }) => !name.startsWith('twin') && name !== 'lone-scoped')) {
+  for (const { id, pages } of [...TEXT_CASES.filter(({ id: name }) => !name.startsWith('twin') && name !== 'lone-scoped'), GENERATED, SHORT_TWINS, ...HYPHENED]) {
     const where = `titles ${engine} ${viewportName} ${id}`;
+    // A title that says its kind is drawn by the shell's own rule (decisions.md A34) and the mock's is not: it is held to that rule below and not to the mock.
+    const kinded = pages.some((page) => page.title.includes(' · '));
     const perturb = CONTROL === 'title-cut' ? () => document.querySelectorAll('[data-shell-part="tab"] [role=tab] > :nth-child(2) > :first-child > :nth-child(2)').forEach((tail) => tail.remove()) : undefined;
     const mock = textReference.data[engine][viewportName][id];
     const { got, faceHeight, errors } = await readText(browser, engine, viewport, origin, pages, perturb);
     report.titles[`${engine} ${viewportName} ${id}`] = { got, mock };
-    if (got.length !== mock.length) {
+    if (mock !== undefined && got.length !== mock.length) {
       fail(where, `the shell draws ${got.length} tabs, the mock ${mock.length}`);
       continue;
     }
+    got.forEach((tab, index) => {
+      if (tab.kind === null) return;
+      const subject = `"${pages[index].title}"`;
+      if (tab.kind.gap > 1) fail(where, `a name that fits has a space of ${String(tab.kind.gap)} px in it: ${subject}`);
+      if (!tab.kind.whole) fail(where, `the kind of ${subject} is drawn in part: it is whole or not there`);
+      if (tab.kind.tail.includes('·') || !pages[index].title.split(' · ')[0].endsWith(tab.kind.tail) || !tab.kind.tailWhole) fail(where, `the end of ${subject} that is kept is not the whole end of its name: ${JSON.stringify(tab.kind)}`);
+    });
+    if (id === GENERATED.id && got[0].kind?.tail !== '-x2kqp') fail(where, `a generated name in a title that says its kind keeps ${JSON.stringify(got[0].kind?.tail)}, wanted "-x2kqp"`);
+    if (id === SHORT_TWINS.id) {
+      for (const tab of got.slice(0, 2)) {
+        if (tab.headCut || tab.title[0] + tab.title[2] > tab.content[0] + tab.content[2] + 0.5) fail(where, `a twin's short name is cut: ${JSON.stringify({ title: tab.title, content: tab.content })}`);
+        if (tab.qualifierText === null) fail(where, 'a twin does not say which it is');
+      }
+    }
     // With the control's assertion left out (ASSERTION_OFF=title-cut) the section reads and checks nothing: a title whose tail is not drawn must then pass.
     // The crowded strip is where the shell's floor (136 px, decisions.md A34) is above the mock's (96 px): its faces are not the mock's, and what the floor promises is checked below.
-    if (REMOVE !== 'title-cut' && id !== 'crowded') {
+    if (REMOVE !== 'title-cut' && !kinded && mock !== undefined) {
       got.forEach((tab, index) => {
         const subject = `"${pages[index].title}"`;
         for (const problem of textDifferences(mock[index], tab, faceHeight)) {
@@ -280,13 +310,21 @@ async function titles(browser, engine, viewportName, viewport, origin) {
       if (pages.length === 1 && Math.abs(first.face[2] - 208) > 0.01) fail(where, `the face is ${first.face[2]} px wide, wanted 208 (S17a: equal faces, 208 px at most, whatever the title)`);
       if (pages.length === 12 && first.face[2] < 135.99) fail(where, `the face is ${first.face[2]} px wide, wanted 136 at the least`);
       const graphemes = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(pages[0].title)].length;
-      if ((graphemes <= 12) !== (first.tail === null)) fail(where, `a title of ${graphemes} graphemes has ${first.tail === null ? 'no tail' : 'a tail'}: twelve or fewer is one part, longer is a head and a tail`);
+      if (!kinded && (graphemes <= 12) !== (first.tail === null)) fail(where, `a title of ${graphemes} graphemes has ${first.tail === null ? 'no tail' : 'a tail'}: twelve or fewer is one part, longer is a head and a tail`);
       if (id === 'short' && first.headCut) fail(where, 'a short title is cut');
-      if (id === 'named-kind' && !first.headCut) fail(where, 'the demo\'s title fits 148 px: it is the one that does not (the mock cuts it too)');
     }
     for (const error of errors) fail(`errors ${where}`, error);
   }
 }
+
+/** A title as a page that names no resource publishes it, on a strip full enough to cut it: no mock draws it, as the rule is the shell's own (decisions.md A34). */
+const GENERATED = { id: 'generated', pages: [{ title: 'orders-worker-7d9f8b6c5-x2kqp · Worker' }, ...Array.from({ length: 7 }, (_, index) => ({ title: `Page ${String(index + 2)}` }))] };
+
+/** Names whose head is narrower than the three characters a cut head keeps, on a lone tab with room for them whole. */
+const HYPHENED = ['ska-worker · Node', 'ill-worker · Node'].map((title, index) => ({ id: `hyphened-${String(index)}`, pages: [{ title }] }));
+
+/** Two tabs of one short name in two places, on a crowded strip: the name is drawn whole and its qualifier has what is left. */
+const SHORT_TWINS = { id: 'short-twins', pages: [...['blue', 'lime'].map((scope) => ({ title: 'web-0 · Worker', scope })), ...Array.from({ length: 6 }, (_, index) => ({ title: `Page ${String(index + 3)}` }))] };
 
 /** The qualifier each tab of a twin case draws, in the order of its tabs: what tells twins apart, and nothing on a tab that reads like no other. */
 const QUALIFIERS = {
@@ -320,7 +358,7 @@ async function twins(browser, engine, viewportName, viewport, origin) {
       continue;
     }
     // With the assertion of a twin control left out (ASSERTION_OFF) the tabs are not compared with the mock's and that control's explicit check is not made: its perturbation must then pass.
-    if (REMOVE !== 'twin-lone' && REMOVE !== 'twin-hidden') {
+    if (REMOVE !== 'twin-lone' && REMOVE !== 'twin-hidden' && !pages.some((page) => page.title.includes(' · '))) {
       got.forEach((tab, index) => {
         for (const problem of textDifferences(mock[index], tab, faceHeight)) fail(where, `tab ${index + 1}: ${problem}`);
       });
