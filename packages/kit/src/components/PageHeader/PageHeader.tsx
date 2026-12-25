@@ -31,6 +31,8 @@ export type PageHeaderCommand = {
   readonly disabledReason?: string | undefined;
   /** The command's own request is in flight: `aria-busy` at once, and the loader after a second. */
   readonly busy?: boolean | undefined;
+  /** The danger command alone: it keeps its place and is not there, so that what it was offered for can end and nothing comes under the pointer. */
+  readonly gone?: boolean | undefined;
   /**
    * The targets the command can act on, when it acts on one of several: the kit Menu's items, so that a target has its glyph, a state text (`metadata`) and, when it cannot be used, the reason as a `disabled` string (its tip), set in groups
    * and apart by separators as a menu draws them. With at least one item the command is a menu button: its label, a chevron after it, and the window's `MenuHost` opens these items when it is pressed. The press does not call `onSelect`;
@@ -364,7 +366,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
     layout: layout !== undefined,
   });
 
-  const reason = firstReason([primary, ...drawn, danger]);
+  const reason = firstReason([primary, ...drawn, danger?.gone === true ? undefined : danger]);
   const shownFacts = (facts ?? []).slice(0, MAX_FACTS);
   const plainNote = note !== undefined && note.trim() !== '' ? note : undefined;
   const identity = state !== undefined || shownFacts.length > 0 || reason !== undefined;
@@ -466,7 +468,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
             {drawn.map((command) => (
               <Labelled key={command.id} command={holding(command)} variant="secondary" menuRevision={menuRevision} onRefused={onMenuRefused} />
             ))}
-            {danger === undefined ? null : <Labelled command={holding(danger)} variant="secondary" tone="danger" menuRevision={menuRevision} onRefused={onMenuRefused} />}
+            {danger === undefined ? null : danger.gone === true ? <span className={styles.gone} aria-hidden="true"><Button variant="secondary" icon={danger.icon}>{danger.label}</Button></span> : <Labelled command={holding(danger)} variant="secondary" tone="danger" menuRevision={menuRevision} onRefused={onMenuRefused} />}
             {stale === undefined ? null : <StaleIndicator label={stale.label} graceMs={stale.graceMs} />}
             {live === undefined ? null : <Live choice={live} />}
             {utility === undefined ? null : (
