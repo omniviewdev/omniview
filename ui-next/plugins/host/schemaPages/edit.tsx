@@ -7,7 +7,7 @@ import { changedPointers, DRAFT_TEXT_LIMIT, editRefusal, editsOf, parseYaml, poi
 import styles from './edit.module.css';
 import { Review } from './review';
 import { useVouchedSchema } from './schema';
-import { declaresMember, formModelOf, formValueOf, readOnlyChange, type FormModelRead } from './typeSchema';
+import { brokenLimits, declaresMember, formModelOf, formValueOf, readOnlyChange, type FormModelRead } from './typeSchema';
 import { keepingWithheld, withheldOf, withholdWriteOnly } from './withheld';
 
 // An edit of one object on the host's page of it, as a form or as YAML. The draft is held here and nowhere else: it goes when the sheet does. It is of the incarnation and the representation it began from, and is sent against the latest record of that
@@ -29,6 +29,20 @@ type Step =
 type Problem = { readonly message: string; readonly since?: Value };
 
 const EDITING: Step = { kind: 'edit' };
+
+/** A control a person types or chooses in. */
+const FIELD = 'input, textarea, select, [contenteditable="true"]';
+
+/** The control of the first field the form marks as wrong. A list or a group has none of its own: its first field, or else its Add. */
+function markedControl(root: HTMLElement | null): HTMLElement | undefined {
+  const mark = root?.querySelector<HTMLElement>('form [aria-invalid="true"], form fieldset > [role="alert"]');
+  if (mark?.matches('[role="alert"]') !== true) {
+    return mark ?? undefined;
+  }
+
+  const group = mark.parentElement;
+  return group?.querySelector<HTMLElement>(FIELD) ?? [...(group?.querySelectorAll('button') ?? [])].at(-1);
+}
 
 export type EditSheetProps = {
   readonly plugin: string;
@@ -112,14 +126,26 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const [chosen, setChosen] = useState<'form' | 'yaml'>();
   const [step, setStep] = useState<Step>(EDITING);
   const [problem, setProblem] = useState<Problem>();
+  // Once a review of the form was refused as not valid, what the draft breaks of the schema's limits is said at its fields, until it breaks none.
+  const [marking, setMarking] = useState(false);
+  const marks = useMemo(
+    () => (!marking || formBase === undefined ? undefined : brokenLimits(captured?.document, jsonToValue(formBase), jsonToValue(formDraft))),
+    [marking, captured, formBase, formDraft],
+  );
   const [reviewed, setReviewed] = useState<readonly Edit[]>();
   const [kept, setKept] = useState<Kept>(() => new Map());
   const [asking, setAsking] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const refusal = useRef<HTMLDivElement>(null);
-  // What refuses a press is said at the head of a long form whose commands are at its foot: the person is taken to it, by sight and by focus.
+  /** What had the focus at the press that is being answered. */
+  const asked = useRef<Element | null>(null);
+  // What refuses a press is said at the head of a long form whose commands are at its foot: the person is taken to the field it is about, or else to
+  // what says it, by sight and by focus. One who went on to another field while the answer was on its way keeps it.
   useEffect(() => {
-    refusal.current?.focus();
+    const now = document.activeElement;
+    if (problem !== undefined && (now === asked.current || now?.matches(FIELD) !== true)) {
+      (markedControl(body.current) ?? refusal.current)?.focus();
+    }
   }, [problem]);
 
   // The call in flight ends with the draft: Cancel, another page, or a tab put away.
@@ -226,6 +252,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       return;
     }
 
+    asked.current = document.activeElement;
     setProblem(undefined);
     const drafted = editsOfDraft(submitted);
     const edits = typeof drafted === 'string' ? drafted : keeping(latest, drafted);
@@ -257,6 +284,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       if (signal.aborted) {
         stopped();
       } else {
+        setMarking(false);
         setStep({ kind: 'review', preview, edits });
       }
     } catch (error) {
@@ -272,6 +300,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
         setProblem({ message: `The object changed since you read it. Your draft is kept: review it again. ${detail}`, since: exactBody(latest.record) });
         refresh();
       } else {
+        setMarking(submitted !== undefined && code === 'INVALID_REQUEST');
         setProblem({ message: `The change could not be reviewed: ${detail}` });
       }
     }
@@ -326,6 +355,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       return;
     }
 
+    asked.current = document.activeElement;
     setProblem(undefined);
     setStep({ kind: 'applying', preview, edits });
     const signal = begin();
@@ -516,6 +546,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
                     label="Object"
                     fields={form.fields}
                     value={formDraft}
+                    errors={marks}
                     onValueChange={(next) => {
                       setFormDraft(next);
                       changed();
