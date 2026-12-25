@@ -151,7 +151,7 @@ export type ShellRailFooter = {
  *
  * What the region does, so that its content need not: it is the landmark (`complementary`, named by `label`); its own element takes the focus when it OPENS (its registration appears by an action in the page, with the focus in the page or nowhere), once, and not when the content changes (but for a content that removes the control that had the focus inside it, which the region's own element then takes), another tab is shown or the window widens; Escape pressed inside it asks the owner to
  * close it, unless a menu, a dialog or a control inside took the key; when it goes away with the focus inside it, the focus returns to the element that had it when the region opened, or to the page when that is gone; and it is removed with the
- * registration (the page or the tab changed). Not built: resize, saving of the open state, an overlay for a narrow window. The window must be 1,024 px wide for the page to keep 360 px beside the rail, the sidebar and this region (the mock's
+ * registration (the page or the tab changed). Not built: resize, saving of the open state, an overlay for a narrow window. The window must be 1,029 px wide for the page to keep 360 px beside the rail, the sidebar and this region (the mock's
  * least page width): in a narrower one the region is not drawn and the owner is asked to close it, when it is registered and when the window narrows.
  */
 export type ShellInspector = {

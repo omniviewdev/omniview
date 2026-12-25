@@ -1366,4 +1366,17 @@ async function mount(): Promise<void> {
   );
 }
 
+// The two questions a window asks its host as it opens that this page has nothing to answer: the host's own actions (#1486) and its settings (the layout and key binding documents). Unanswered, the first puts a notice over the
+// screen the probe reads and the second is asked again on a timer, which an idle terminal is then charged with. There are no actions and no settings.
+const pageFetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const call = typeof init?.body === 'string' ? init.body : '';
+  if (call.includes('/actions.Service.ListHost"')) {
+    return Response.json(JSON.stringify({ revision: 0, entries: [] }));
+  }
+
+  // `backend/pkg/settings.Binding.GetSnapshot`, by the generated binding's id.
+  return call.includes('"methodID":3969198041,') ? Response.json({ categories: {} }) : pageFetch(input, init);
+};
+
 void mount();

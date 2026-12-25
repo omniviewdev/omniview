@@ -147,7 +147,8 @@ func pluginUpdateMessage(err error) string {
 			return problem.Title + ". " + problem.Detail
 		}
 		if problem.Type == apperror.TypePluginThemeConsentMismatch || problem.Type == apperror.TypePluginVerificationFailed ||
-			problem.Type == apperror.TypePluginSelectionChanged || problem.Type == apperror.TypePluginOwnerUpdateNeeded || problem.Status == http.StatusBadGateway {
+			problem.Type == apperror.TypePluginSelectionChanged || problem.Type == apperror.TypePluginOwnerUpdateNeeded ||
+			problem.Type == apperror.TypePluginIncompatible || problem.Status == http.StatusBadGateway {
 			return problem.Detail
 		}
 		return "The update could not be installed. The installed version was kept."

@@ -82,6 +82,16 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 		Revision: stamp.Changes, Stored: stored.Body, Representation: stored.Representation, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
 		Privacy: privacy, ReadOnly: readOnly, WriteOnly: writeOnly,
 		Patches: modes.patches, Previews: modes.previews, PreviewsPatches: modes.previewsPatches, DryRun: nil,
+		Reread: func(ctx context.Context) (resourcev2.Record, error) {
+			anyRevision := request
+			anyRevision.ExpectedRevision = nil
+			record, readErr := c.readApplyBase(ctx, source, getter, descriptor, anyRevision)
+			if readErr == nil {
+				// What the plugin's refusal of the write is read against.
+				stored = record
+			}
+			return record, readErr
+		},
 		Recheck: func(ctx context.Context, sent resourcev2.MutationRequest) error {
 			current, recheckErr := recheckDelete(ctx, source, stamp, digest, sent)
 			if recheckErr != nil {

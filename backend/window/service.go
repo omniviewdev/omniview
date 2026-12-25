@@ -576,7 +576,7 @@ func (s *Service) ServiceShutdown() error {
 
 func (s *Service) windowFocused(name string) {
 	if name == SettingsWindowName {
-		s.reconcileSettingsVisibility(true)
+		s.reconcileSettingsVisibility(true, false)
 		return
 	}
 	s.mu.Lock()
@@ -599,7 +599,7 @@ func (s *Service) windowFocused(name string) {
 
 func (s *Service) windowVisibilityChanged(name string, visible bool) {
 	if name == SettingsWindowName {
-		s.reconcileSettingsVisibility(false)
+		s.reconcileSettingsVisibility(false, false)
 		return
 	}
 	s.mu.Lock()
@@ -610,6 +610,9 @@ func (s *Service) windowVisibilityChanged(name string, visible bool) {
 }
 
 func (s *Service) windowPutAway(name string, away bool) {
+	if name == SettingsWindowName && away {
+		s.reconcileSettingsVisibility(false, true)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if entry, ok := s.registry.get(name); ok && entry.away != away {

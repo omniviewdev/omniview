@@ -311,6 +311,8 @@ async function closedPart(env) {
       await page.mouse.move(2, 2);
       await sleep(250);
     };
+    // A page with nothing to take the keyboard waits for it until the first interaction, and drops its listeners and observer then (#1413): interact once, so that Settings is not charged for them.
+    await page.keyboard.press('Shift');
     await quiet();
     const before = await page.evaluate(TAKE);
     const heldBefore = new Map(before.watch.held.map((entry) => [entry.key, entry]));

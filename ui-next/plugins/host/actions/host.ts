@@ -1,5 +1,5 @@
 import { Events } from '@omniviewdev/runtime/runtime';
-import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { accessActions, Features, GetActions, GetHostActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
@@ -53,12 +53,17 @@ export type ActionHost = {
   gone(item: ActionItemV1): boolean;
 };
 
-/** The record of `ActionHost.applyRecord`: the tab and visit it is for, the record as a bounded, deeply frozen resource subject, and the check that it is still the one on screen. */
+/**
+ * The record of `ActionHost.applyRecord`: the tab and visit it is for, the record as a bounded, deeply frozen resource subject, and what has become of it. `current` follows the object: it holds while the page
+ * stands where it stood (the tab, visit, plugin load and connection, covered or not) and shows no other object, whatever version of this one it reads. `replaced` says that another object of the same name
+ * stands there.
+ */
 export type AppliedRecord = {
   readonly tabId: TabId;
   readonly visit: number;
   readonly subject: Extract<SubjectV1, { readonly kind: 'resource' }>;
   readonly current: () => boolean;
+  readonly replaced: () => boolean;
 };
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
@@ -312,7 +317,12 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   }
 
   function readForeground() {
-    if (!attached || eventsDown || document.hidden) {
+    return document.hidden ? undefined : readPlace();
+  }
+
+  /** The place on screen, whether the window is covered or not: macOS also hides the document of a window that is only covered. */
+  function readPlace() {
+    if (!attached || eventsDown) {
       return undefined;
     }
 
@@ -761,10 +771,26 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         return undefined;
       }
 
-      // The record is the one admitted at publication, and it is the one verified again until the run is answered: a later publication of the same record holds it.
+      // The record is the one admitted and verified at publication. What the object holds from then on is the host's to judge, at the person's answer: a later version of it,
+      // a page that is reading it again and a covered window take nothing away.
+      const stands = (): boolean => {
+        const now = readPlace();
+        return now?.tabId === live.tabId && now.visit === live.visit && now.location === live.location && now.plugin === live.plugin && now.connection === live.connection;
+      };
+
+      /** The object that the page publishes now, where that is another than the admitted one. */
+      const other = (): ResourceReference | undefined => {
+        const shown = publication?.instanceSubject;
+        return stands() && shown?.kind === 'resource' && !sameReference(shown.reference, subject.reference) ? shown.reference : undefined;
+      };
+
       return Object.freeze({
         tabId: live.tabId, visit: live.visit, subject,
-        current: () => publication?.instanceSubject === subject && publication.foreground === live && verifyPage(publication, subject.reference),
+        current: () => stands() && other() === undefined,
+        replaced: () => {
+          const shown = other();
+          return shown !== undefined && addressKey(shown.address) === addressKey(subject.reference.address);
+        },
       });
     },
     binding,

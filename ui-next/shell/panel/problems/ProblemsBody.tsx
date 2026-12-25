@@ -334,12 +334,13 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
       return null;
     }
 
-    if (query !== '') {
-      return <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={NO_MATCH} />;
-    }
-
+    // What could not be evaluated is listed below and counted by the chips above: neither sentence of emptiness stands beside it.
     if (unsureTotal > 0) {
       return null;
+    }
+
+    if (query !== '') {
+      return <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={NO_MATCH} />;
     }
 
     return failed
