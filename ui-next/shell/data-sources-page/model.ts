@@ -37,7 +37,7 @@ export const productName = (product: Pick<Product, 'keeper' | 'type'>): string =
  * Which plugin a product is from, for everything an installed one offers: its names and marks are claims, so it is said wherever one is shown. A built-in,
  * whose connections the host fixes, is the host's own word and says nothing. The plugin's name is cleaned and kept apart from the words around it.
  */
-export const makerOf = ({ keeper }: Pick<Product, 'keeper'>): string | undefined => (keeper.fixed ? undefined : `from \u2068${nameOf(keeper.provider.name)}\u2069`);
+export const makerOf = ({ keeper }: Pick<Product, 'keeper'>): string | undefined => (keeper.fixed ? undefined : `from the plugin \u2068${nameOf(keeper.provider.name)}\u2069`);
 
 export type ProductField = SettingField & { readonly example: string };
 

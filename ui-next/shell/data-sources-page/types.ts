@@ -89,11 +89,19 @@ export type Health = {
   readonly unansweredSince: number;
 };
 
+type Connection = { readonly pluginId: string; readonly connection: string };
+/** What is saved of every connection: who reads what, and which source was chosen for a signal. `about` is the connection that reads. */
+export type Saved = {
+  readonly bindings: ReadonlyArray<Binding & { readonly about: Connection }>;
+  readonly preferences: ReadonlyArray<Preference & { readonly about: Connection }>;
+};
 export type DatasourcesClient = {
+  readonly saved: () => Promise<Saved>;
+  /** What a built-in would refuse of a source as typed, and null for nothing: no person is asked and nothing is sent. */
+  readonly refusal: (target: Target, datasource: Datasource) => Promise<TestResult | null>;
   readonly bindings: (about: Target) => Promise<readonly Binding[]>;
   readonly addBinding: (about: Target, provider: Target, datasource: string, values?: readonly BindingValue[]) => Promise<void>;
   readonly removeBinding: (about: Target, provider: Target, datasource: string) => Promise<void>;
-  readonly preferences: (about: Target) => Promise<readonly Preference[]>;
   /** `source` null removes the choice. */
   readonly setPreference: (about: Target, signal: string, source: Target | null, datasource: string) => Promise<void>;
   readonly signals: (about: Target) => Promise<readonly CatalogSignal[]>;

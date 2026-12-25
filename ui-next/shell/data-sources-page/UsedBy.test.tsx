@@ -92,7 +92,7 @@ describe('who reads a source', () => {
   });
 
   it('keeps a saved choice with its way back, though the catalogue answers nothing', async () => {
-    const { client, east } = await openSource({ providers, preferences: [{ signal: 'cpu', source: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1' }], signals: [{ ...SIGNAL, alternatives: [] }] });
+    const { client, east } = await openSource({ providers, preferences: { 'beta/b-1': [{ signal: 'cpu', source: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1' }] }, signals: [{ ...SIGNAL, alternatives: [] }] });
     const from = east().getByRole('combobox', { name: 'East reads from' });
     expect(from.textContent).toContain('Main');
     fireEvent.change(from, { target: { value: 'automatic' } });
