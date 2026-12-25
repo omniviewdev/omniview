@@ -46,12 +46,15 @@ func TestTheItemAfterAFlagIsRedactedInTaggedValuesAndOnlyThePasswordOfAnAddress(
 
 func TestThePasswordOfADriversAddressIsRedactedInEveryText(t *testing.T) {
 	for in, want := range map[string]string{
-		`app:hun"ter2@tcp(db)/shop`:                       `app:[REDACTED]@tcp(db)/shop`,
-		`app:two words@tcp(db)/shop`:                      `app:[REDACTED]@tcp(db)/shop`,
-		`app:hunter@two@tcp(db)/shop`:                     `app:[REDACTED]@tcp(db)/shop`,
-		`2026-12-25T10:59:08Z dial app:pw2@tcp(db): no`:   `2026-12-25T10:59:08Z dial app:[REDACTED]@tcp(db): no`,
-		`dsn=app:hunter2@tcp(db) retry: 10:00 ok`:         `dsn=app:[REDACTED]@tcp(db) retry: 10:00 ok`,
-		`error: cannot reach host@tcp(db), giving up now`: `error: cannot reach host@tcp(db), giving up now`,
+		`app:hun"ter2@tcp(db)/shop`:                        `app:[REDACTED]@tcp(db)/shop`,
+		`app:two words@tcp(db)/shop`:                       `app:[REDACTED]@tcp(db)/shop`,
+		`app:hunter@two@tcp(db)/shop`:                      `app:[REDACTED]@tcp(db)/shop`,
+		`2026-12-25T10:59:08Z dial app:pw2@tcp(db): no`:    `2026-12-25T10:59:08Z dial app:[REDACTED]@tcp(db): no`,
+		`dsn=app:hunter2@tcp(db) retry: 10:00 ok`:          `dsn=app:[REDACTED]@tcp(db) retry: 10:00 ok`,
+		`error: cannot reach host@tcp(db), giving up now`:  `error: cannot reach host@tcp(db), giving up now`,
+		`app:two w@rds@tcp(db)/shop`:                       `app:[REDACTED]@tcp(db)/shop`,
+		`app:two wo:rds@tcp(db)/shop`:                      `app:[REDACTED]@tcp(db)/shop`,
+		"listening on localhost:8080\nconnect app@tcp(db)": "listening on localhost:8080\nconnect app@tcp(db)",
 	} {
 		for name, redact := range map[string]func(string) string{"Redact": agentout.Redact, "RedactShown": agentout.RedactShown, "RedactText": agentout.RedactText} {
 			if got := redact(in); got != want {
