@@ -477,7 +477,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   const loadingWord = usePendingVisible(model.loading, { minVisibleMs: 0 });
   const feedback = useRefreshFeedback({ title: model.heading, refresh: source.refresh, failed: source.state.kind === 'failed' });
   const waiting = model.body.kind === 'loading';
-  useReadOnReturn(source.readAt, () => {
+  useReadOnReturn(source.readAt, async () => {
     setRefreshes((asked) => asked + 1);
     return source.refresh();
   });

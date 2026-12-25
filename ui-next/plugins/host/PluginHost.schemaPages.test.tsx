@@ -97,7 +97,7 @@ function everyName(body: unknown, at: readonly string[] = []): string[][] {
     return [];
   }
 
-  const { map, list, value } = body as { readonly map?: object; readonly list?: unknown[]; readonly value?: unknown };
+  const { map, list, value } = body as { readonly map?: Record<string, unknown>; readonly list?: unknown[]; readonly value?: unknown };
   const members = map ?? (typeof value === 'object' && value !== null && !Array.isArray(value) ? value : undefined);
   const items = list ?? (Array.isArray(value) ? value : []);
   return [

@@ -54,7 +54,7 @@ describe('the overview of an object of a type nobody knows in advance', () => {
   });
 
   it('draws no card for an empty value and does not repeat a column the identity says', () => {
-    const typed: TypePresentation = { ...presentation, columns: [{ id: 'size', title: 'Size', path: ['config', 'size'], type: 'text' }] };
+    const typed: TypePresentation = { ...presentation, columns: [{ id: 'size', title: 'Size', path: ['config', 'size'], cell: 'text', priority: 0 }] };
     const told = map({ config: map({ size: text('small'), hosts: list([]) }), targets: list([]), extra: map({ inner: map({ gone: list([]) }) }) });
     const fields = treeFields(told, typed);
     expect(fields.map(({ name }) => name)).toEqual(['config', 'extra']);
@@ -62,8 +62,8 @@ describe('the overview of an object of a type nobody knows in advance', () => {
   });
 
   it('says a name in words, with its abbreviations in capitals', () => {
-    expect(['spec', 'dnsNames', 'caURL', 'podIPs', 'externalURLs', 'allowedCIDRs', 'subnetIDs', 'maxCPUs', 'urlPath', 'caBundle', 'tls', 'issuerRef', 'myVMs'].map(nameWords))
-      .toEqual(['Spec', 'DNS names', 'CA URL', 'Pod IPs', 'External URLs', 'Allowed CIDRs', 'Subnet IDs', 'Max CPUs', 'URL path', 'CA bundle', 'TLS', 'Issuer ref', 'My VMs']);
+    expect(['spec', 'dnsNames', 'caURL', 'hostIPs', 'externalURLs', 'allowedCIDRs', 'subnetIDs', 'maxCPUs', 'urlPath', 'caBundle', 'tls', 'issuerRef', 'myVMs'].map(nameWords))
+      .toEqual(['Spec', 'DNS names', 'CA URL', 'Host IPs', 'External URLs', 'Allowed CIDRs', 'Subnet IDs', 'Max CPUs', 'URL path', 'CA bundle', 'TLS', 'Issuer ref', 'My VMs']);
   });
 
   it('leaves a name that does not split cleanly into words as it is written', () => {

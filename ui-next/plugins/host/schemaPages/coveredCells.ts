@@ -71,7 +71,7 @@ export function useCoveredCells(plugin: string, connection: string, type: string
     }
 
     let live = true;
-    const answer = (found: readonly (readonly (readonly string[])[])[] | undefined) => {
+    const answer = (found: ReadonlyArray<ReadonlyArray<readonly string[]>> | undefined) => {
       if (live) {
         setSaid((before) => new Map([...before, ...[...wanted.keys()].map((key, index) => [key, found === undefined ? null : new Set(found[index]?.map((path) => JSON.stringify(path)))] as const)]));
       }

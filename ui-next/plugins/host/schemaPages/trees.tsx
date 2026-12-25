@@ -77,6 +77,7 @@ export function ObjectSections({ body, covered, declared, incarnation, presentat
           const last = path.at(-1);
           return typeof last === 'string' && declared.has(declaredKey([...at, ...path])) ? nameWords(last) : undefined;
         };
+
         const rows = openRows(value);
         const tall = !aside && rows > TALL_ROWS;
         return (
