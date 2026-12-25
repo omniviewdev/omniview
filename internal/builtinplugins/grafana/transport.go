@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
@@ -43,7 +45,29 @@ var (
 	errUntrusted = fmt.Errorf("grafana: the certificate of the metrics server is not trusted: %w", errUnreachable)
 	errWrongName = fmt.Errorf("grafana: the certificate of the metrics server is for another name: %w", errUnreachable)
 	errExpired   = fmt.Errorf("grafana: the certificate of the metrics server is out of its time: %w", errUnreachable)
+
+	// The name of the address cannot be resolved, and its machine takes no connection.
+	errNoName         = fmt.Errorf("grafana: the name of the metrics server is not known: %w", errUnreachable)
+	errConnectRefused = fmt.Errorf("grafana: the machine of the metrics server refuses the connection: %w", errUnreachable)
+	// A quota or a limit of the rate of requests is reached.
+	errLimited = fmt.Errorf("grafana: the metrics server takes no more requests for now: %w", errFailed)
 )
+
+// unconnected says why no connection was made, where that is the name or the machine of the address, and nil for an
+// error of another kind, as one of a proxy of the environment is.
+func unconnected(err error) error {
+	var op *net.OpError
+	var name *net.DNSError
+	switch {
+	case errors.As(err, &op) && op.Op == "proxyconnect":
+		return nil
+	case errors.As(err, &name) && name.IsNotFound:
+		return errNoName
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return errConnectRefused
+	}
+	return nil
+}
 
 // untrusted says what is wrong with the certificate that a handshake refused, and nil for an error of another kind.
 func untrusted(err error) error {
@@ -242,6 +266,9 @@ func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, er
 		if refused := untrusted(err); refused != nil {
 			return nil, refused
 		}
+		if refused := unconnected(err); refused != nil {
+			return nil, refused
+		}
 		return nil, errUnreachable
 	case err != nil:
 		return nil, errFailed
@@ -269,6 +296,8 @@ func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, er
 	// A Grafana before 9 answers the path of a data source by its UID with a 400 of its own.
 	case response.StatusCode == http.StatusBadRequest && c.target.kind() == kindGrafana:
 		return nil, errNotFound
+	case response.StatusCode == http.StatusTooManyRequests:
+		return nil, errLimited
 	case response.StatusCode < 200 || response.StatusCode >= 300:
 		return nil, errFailed
 	}

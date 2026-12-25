@@ -7,7 +7,7 @@ export const sentenceOf = (error: unknown): string => parseAppError(error).detai
 
 /** The sentence for each reason that a step gives. A reason of a later version of the SDK has none here and says nothing. */
 const REASONS = new Map([
-  ['certificateUntrusted', 'The server answered with a certificate that no authority this computer trusts has signed.'],
+  ['certificateUntrusted', 'The server answered with a certificate that this computer does not trust.'],
   ['certificateWrongName', 'The server answered with a certificate for another name than the address.'],
   ['certificateExpired', 'The server answered with a certificate that has expired or is not yet valid.'],
   ['tooSlow', 'The server took too long to answer.'],
@@ -16,6 +16,9 @@ const REASONS = new Map([
   ['unexpectedAnswer', 'Something else answered at this address, such as a proxy or its sign-in page.'],
   ['notOffered', 'The server does not offer what Omniview asks for. It may be an older version.'],
   ['noPermission', 'The sign-in is accepted, but it may not read the data. It lacks a permission.'],
+  ['addressNotFound', 'The name in this address cannot be found. Check its spelling, and the network or VPN that it needs.'],
+  ['connectionRefused', 'The machine at this address refused the connection. Check the port, and that the server is running.'],
+  ['limitReached', 'The server says that a limit is reached. Try again later.'],
 ]);
 
 /**
@@ -24,7 +27,8 @@ const REASONS = new Map([
  */
 export function verdictOf(form: Form, result: TestResult): string | undefined {
   const state = (step: string): string | undefined => result.checks?.find((check) => check.step === step)?.result;
-  const reason = result.checks?.map((check) => REASONS.get(check.reason ?? '')).find((words) => words !== undefined);
+  // The reason of a step that passed explains nothing that failed.
+  const reason = result.checks?.map((check) => (check.result === 'passed' ? undefined : REASONS.get(check.reason ?? ''))).find((words) => words !== undefined);
   if (reason !== undefined) {
     return reason;
   }

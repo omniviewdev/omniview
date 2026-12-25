@@ -21,7 +21,7 @@ const because = (reason: string): TestResult => ({ ok: false, issues: [{ field: 
 
 describe('what a test found, in words', () => {
   it.each([
-    ['certificateUntrusted', 'The server answered with a certificate that no authority this computer trusts has signed.'],
+    ['certificateUntrusted', 'The server answered with a certificate that this computer does not trust.'],
     ['certificateWrongName', 'The server answered with a certificate for another name than the address.'],
     ['certificateExpired', 'The server answered with a certificate that has expired or is not yet valid.'],
     ['tooSlow', 'The server took too long to answer.'],
@@ -30,8 +30,17 @@ describe('what a test found, in words', () => {
     ['unexpectedAnswer', 'Something else answered at this address, such as a proxy or its sign-in page.'],
     ['notOffered', 'The server does not offer what Omniview asks for. It may be an older version.'],
     ['noPermission', 'The sign-in is accepted, but it may not read the data. It lacks a permission.'],
+    ['addressNotFound', 'The name in this address cannot be found. Check its spelling, and the network or VPN that it needs.'],
+    ['connectionRefused', 'The machine at this address refused the connection. Check the port, and that the server is running.'],
+    ['limitReached', 'The server says that a limit is reached. Try again later.'],
   ])('says the reason %s', (reason, words) => {
     expect(verdictOf(FORM, because(reason))).toBe(words);
+  });
+
+  it('says nothing of the reason of a step that passed', () => {
+    const passed: TestResult = { ok: true, issues: [], checks: [{ step: 'answered', result: 'passed', reason: 'certificateExpired' }] };
+
+    expect(verdictOf(FORM, passed)).toBeUndefined();
   });
 
   it.each(['aReasonOfLater', 'toString', ''])('says of the reason "%s" what the steps say', (reason) => {

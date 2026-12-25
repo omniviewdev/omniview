@@ -26,13 +26,16 @@ No text of a server is in an answer. A failure is said by the steps, by the reas
 | --- | --- | --- | --- | --- | --- |
 | Nothing answered | failed | skipped | skipped | | `unreachable` |
 | No answer in time | failed | skipped | skipped | `tooSlow` | `unreachable` |
+| The name of the address cannot be resolved | failed | skipped | skipped | `addressNotFound` | `unreachable` |
+| The connection is refused (not one of a proxy of the environment) | failed | skipped | skipped | `connectionRefused` | `unreachable` |
 | A certificate of an unknown issuer, or one that is refused for another reason | failed | skipped | skipped | `certificateUntrusted` | `url`, `unreachable` |
 | A certificate for another name | failed | skipped | skipped | `certificateWrongName` | `url`, `unreachable` |
 | A certificate that has expired or is not yet valid | failed | skipped | skipped | `certificateExpired` | `url`, `unreachable` |
 | The sign-in was refused (401) | passed | failed | skipped | | `unauthorized` |
 | The sign-in may not read (403 with `status: "error"`, or of a Grafana with a `message`) | passed | passed | failed | `noPermission` | `unauthorized` |
 | A sign-in, block or other page answered (403 included), or a redirect | passed | skipped | failed | `unexpectedAnswer` | `url`, `failed` |
-| The server answered with an error (429, 5xx, a cut answer) | passed | skipped or passed | failed | `serverError` | `failed` |
+| A limit is reached (429) | passed | skipped or passed | failed | `limitReached` | `failed` |
+| The server answered with an error (5xx, a cut answer) | passed | skipped or passed | failed | `serverError` | `failed` |
 | A Grafana too old to serve a data source by its UID (it answers 404, or 400 before 9) | passed | passed | failed | `notOffered` | `url`, `failed` |
 | A Grafana with no data source of the UID | passed | passed | failed | | `datasource_uid`, `failed` |
 | A Grafana that does not serve the UID and does not let its sources be listed | passed | passed | failed | `serverError` | `failed` |
@@ -41,7 +44,7 @@ No text of a server is in an answer. A failure is said by the steps, by the reas
 
 A server that checks no sign-in accepts any token: the step then says only that it did not refuse it.
 
-With no sign-in the SDK says `signedIn` as skipped, a server that wants one counts as reached and the step says `signInWanted`, and `failed` reads as `unreachable`.
+With no sign-in the SDK says `signedIn` as skipped, a server that wants one counts as reached and the step says `signInWanted`, also of one that refuses only the read, which then has no `noPermission`, and `failed` reads as `unreachable`.
 
 ## Rules
 

@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -358,14 +359,17 @@ func TestAListThatDoesNotAnswerBlamesNeitherTheUIDNorTheAddress(t *testing.T) {
 
 // A server that fails, limits or cuts its answer has answered with an error.
 func TestAServerThatAnswersWithAnErrorIsSaidTo(t *testing.T) {
-	for name, answer := range map[string]reply{
-		"an error":     {http.StatusInternalServerError, ""},
-		"unavailable":  {http.StatusServiceUnavailable, login},
-		"limited":      {http.StatusTooManyRequests, ""},
-		"an API error": {http.StatusOK, `{"status":"error"}`},
+	for name, c := range map[string]struct {
+		answer reply
+		reason string
+	}{
+		"an error":     {reply{http.StatusInternalServerError, ""}, "serverError"},
+		"unavailable":  {reply{http.StatusServiceUnavailable, login}, "serverError"},
+		"limited":      {reply{http.StatusTooManyRequests, ""}, "limitReached"},
+		"an API error": {reply{http.StatusOK, `{"status":"error"}`}, "serverError"},
 	} {
-		got := tried(t, &product{answers: refusingAll(answer.status, answer.body)}, typed("prometheus"))
-		assert.Equal(t, "answered passed, signedIn skipped, hasData failed (serverError)", results(got.Checks), name)
+		got := tried(t, &product{answers: refusingAll(c.answer.status, c.answer.body)}, typed("prometheus"))
+		assert.Equal(t, "answered passed, signedIn skipped, hasData failed ("+c.reason+")", results(got.Checks), name)
 		assert.Equal(t, []signals.SettingIssue{{Code: signals.IssueFailed}}, got.Issues, name)
 	}
 }
@@ -482,6 +486,47 @@ func TestAServerThatTakesTooLongIsNotOneThatNothingIsAt(t *testing.T) {
 		assert.Equal(t, "answered failed (tooSlow), signedIn skipped, hasData skipped", results(response.Test.Checks))
 		assert.Equal(t, []signals.SettingIssue{{Code: signals.IssueUnreachable}}, response.Test.Issues)
 	})
+}
+
+// Why nothing answered is said where it is one of the things that a person can mend.
+func TestANameThatIsNotThereAndAPortThatNothingListensOnAreSaid(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	address := "https://" + listener.Addr().String()
+	require.NoError(t, listener.Close())
+	for name, c := range map[string]struct {
+		transport http.RoundTripper
+		reason    signals.CheckReason
+	}{
+		"no such name": {failing{&net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", IsNotFound: true}}}, signals.ReasonAddressNotFound},
+		"refused":      {&http.Transport{}, signals.ReasonConnectionRefused},
+		// A proxy of the environment that refuses says nothing of the address.
+		"a proxy that refuses": {failing{&net.OpError{Op: "proxyconnect", Err: syscall.ECONNREFUSED}}, ""},
+	} {
+		got := triedOver(t, c.transport, typed("prometheus", settingURL, address))
+		assert.Equal(t, c.reason, got.Checks[0].Reason, name)
+		assert.Equal(t, signals.CheckFailed, got.Checks[0].Result, name)
+		assert.Equal(t, []signals.SettingIssue{{Code: signals.IssueUnreachable}}, got.Issues, name)
+	}
+}
+
+// failing is a way to a server that fails with the error.
+type failing struct{ err error }
+
+func (f failing) RoundTrip(*http.Request) (*http.Response, error) { return nil, f.err }
+
+// With no sign-in there is none that was accepted: a read that is refused says that one is wanted.
+func TestARefusedReadOfATestWithNoSignInSaysThatOneIsWanted(t *testing.T) {
+	unsigned := typed("prometheus")
+	unsigned.ID, unsigned.CredentialSlot = "", ""
+	got := tried(t, &product{answers: func(path, query string) reply {
+		if strings.HasSuffix(path, "/query_range") {
+			return reply{http.StatusForbidden, promRefusal}
+		}
+		return serving(path, query)
+	}}, unsigned)
+	assert.True(t, got.OK)
+	assert.Equal(t, "answered passed, signedIn skipped (signInWanted), hasData failed", results(got.Checks))
 }
 
 // A point of another time than the hour that was asked for is not what the source says now.

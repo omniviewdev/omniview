@@ -96,6 +96,12 @@ func reasonOf(err error) signals.CheckReason {
 		return signals.ReasonCertificateUntrusted
 	case errors.Is(err, errDeadline):
 		return signals.ReasonTooSlow
+	case errors.Is(err, errNoName):
+		return signals.ReasonAddressNotFound
+	case errors.Is(err, errConnectRefused):
+		return signals.ReasonConnectionRefused
+	case errors.Is(err, errLimited):
+		return signals.ReasonLimitReached
 	case errors.Is(err, errUnreachable):
 		return ""
 	case errors.Is(err, errDenied):
@@ -202,7 +208,11 @@ func (c call) missing(ctx context.Context, out *trial) *signals.TestResult {
 		if errors.Is(err, errForbidden) {
 			out.mark(signals.CheckSignedIn, signals.CheckPassed, 0)
 		}
-		out.why(signals.CheckHasData, signals.ReasonServerError)
+		reason := signals.ReasonServerError
+		if errors.Is(err, errLimited) {
+			reason = signals.ReasonLimitReached
+		}
+		out.why(signals.CheckHasData, reason)
 		return out.fail("", signals.IssueFailed)
 	}
 	out.mark(signals.CheckSignedIn, signals.CheckPassed, 0)
@@ -377,7 +387,10 @@ func (c call) read(ctx context.Context, out *trial) *signals.TestResult {
 		out.result.OK = true
 	default:
 		out.mark(signals.CheckHasData, signals.CheckFailed, time.Since(started))
-		out.why(signals.CheckHasData, reasonOf(first))
+		// With no sign-in there is no permission that one lacks.
+		if reason := reasonOf(first); c.lease != nil || reason != signals.ReasonNoPermission {
+			out.why(signals.CheckHasData, reason)
+		}
 		if errors.Is(first, errDenied) {
 			return out.fail("", signals.IssueUnauthorized)
 		}

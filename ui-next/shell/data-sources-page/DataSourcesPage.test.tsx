@@ -270,7 +270,7 @@ describe('the Data sources page', () => {
     await press('Edit Main');
     await press('Test', sheet());
 
-    expect(screen.getByRole('dialog')).toHaveTextContent('The server answered with a certificate that no authority this computer trusts has signed.');
+    expect(screen.getByRole('dialog')).toHaveTextContent('The server answered with a certificate that this computer does not trust.');
     expect(screen.getByRole('dialog')).not.toHaveTextContent('It could not be reached.');
   });
 
