@@ -508,3 +508,29 @@ describe('a ListRow of a thing that is gone', () => {
     expect(rule?.declarations).toMatchObject({ color: 'var(--ov-fg-muted)', 'text-decoration': 'line-through' });
   });
 });
+
+describe('a row with a panel', () => {
+  const rows = (words: string) => [{ id: 'ready', title: 'False', tip: words, panel: { label: 'Ready', content: <p>{words}</p> } }];
+
+  it('is one control that opens its panel beside it, with no line added to the row', () => {
+    const { container, rerender } = render(<ListRows label="Conditions" rows={rows('the valve does not answer')} />);
+    const row = screen.getByRole('button', { name: /False/ });
+    expect(row.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    // The tip is the row's control's and not the list item's, so that it is not said over the panel.
+    expect(row.getAttribute('data-ov-tip')).toBe('the valve does not answer');
+    expect(container.querySelector('li')?.hasAttribute('data-ov-tip')).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(row);
+    expect(screen.getByRole('dialog', { name: 'Ready' }).textContent).toContain('the valve does not answer');
+
+    // What the panel holds follows the row, and the panel stays open.
+    rerender(<ListRows label="Conditions" rows={rows('the valve answers again')} />);
+    expect(screen.getByRole('dialog', { name: 'Ready' }).textContent).toContain('the valve answers again');
+
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(row);
+  });
+});
