@@ -320,6 +320,31 @@ func markAsking(ctx context.Context) func() {
 	return func() { recording.setAsking(false) }
 }
 
+// openQuestion says in the record of a run that its question is before the person. The asker ends it when it has its answer or gives up, and the window may let go
+// of the question later than that, or only then get to it.
+type openQuestion struct {
+	mu       sync.Mutex
+	ended    bool
+	answered func()
+}
+
+func (q *openQuestion) begin(ctx context.Context) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.ended {
+		q.answered = markAsking(ctx)
+	}
+}
+
+func (q *openQuestion) end() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.ended = true
+	if q.answered != nil {
+		q.answered()
+	}
+}
+
 // reserveQuestion takes the place of the caller's question before the work it is about is prepared, or says why none can be asked.
 func (h *Hub) reserveQuestion(ctx context.Context) (*seat, error) {
 	request, _ := invocation.FromContext(ctx)

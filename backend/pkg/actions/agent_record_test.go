@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -292,6 +293,72 @@ func TestAnOpenQuestionIsSaidByTheRecordOfItsRun(t *testing.T) {
 		<-answered
 		require.False(t, asking(id), "after the answer")
 	}
+}
+
+// askedRecording counts how often its run was said to ask.
+type askedRecording struct {
+	Recording
+	asked int
+}
+
+func (r *askedRecording) setAsking(bool) { r.asked++ }
+
+// Only the question that the person has before them can be answered: a run whose question waits in the line asks nothing yet, and one that was held back never does.
+func TestOnlyTheQuestionThatIsPutToThePersonIsSaidByItsRun(t *testing.T) {
+	service := newRecorderTestService(t)
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+	ctx, err := invocation.NewBoundary(nil).Admit(ctx, "resource.Action", invocation.Target{Provider: "alpha"})
+	require.NoError(t, err)
+	presentation := recorderTestPresentation("alpha")
+	begin := func() Recording {
+		run, beginErr := NewRecorder(service, nil, nil).Begin(ctx, "alpha", resourcev2.ActionRequest{}, &presentation, "")
+		require.NoError(t, beginErr)
+		return run
+	}
+	first, second := begin(), begin()
+	asking := func() []string {
+		var ids []string
+		for _, record := range service.Snapshot().Records {
+			if record.Asking {
+				ids = append(ids, record.ID)
+			}
+		}
+		return ids
+	}
+	put, answer := make(chan struct{}), make(chan bool)
+	broker := NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		put <- struct{}{}
+		return <-answer, nil
+	}))
+	reasons := make(chan string, 1)
+	ask := func(question context.Context) {
+		_, reason := broker.Ask(question, access.Confirmation{Kind: string(invocation.KindWindow)})
+		reasons <- reason
+	}
+
+	go ask(askingAbout(ctx, first))
+	<-put
+	require.Equal(t, []string{first.ID()}, asking())
+	go ask(askingAbout(ctx, second))
+	require.Eventually(t, func() bool { return len(broker.person.admitted) == 2 }, time.Minute, time.Millisecond)
+	require.Equal(t, []string{first.ID()}, asking(), "the second waits for its turn")
+	answer <- true
+	require.Equal(t, confirmationApproved, <-reasons)
+	<-put
+	require.Equal(t, []string{second.ID()}, asking(), "its turn came")
+	answer <- true
+	require.Equal(t, confirmationApproved, <-reasons)
+	require.Empty(t, asking())
+
+	hub := new(Hub)
+	hub.registry = new(Registry)
+	hub.registry.now = time.Now
+	held := &pageAsk{hub: hub}
+	hub.pageDeclines.remember(held.same, time.Now(), nil)
+	third := new(askedRecording)
+	ask(context.WithValue(askingAbout(ctx, third), pageAskKey{}, held))
+	require.Equal(t, confirmationPaused, <-reasons)
+	require.Zero(t, third.asked, "nobody was asked about it")
 }
 
 func TestDenyRecordingKeepsHumanOutcomeAndPresentation(t *testing.T) {

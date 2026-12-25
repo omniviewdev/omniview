@@ -200,14 +200,10 @@ func (b *Broker) askIn(ctx context.Context, place *seat, req access.Confirmation
 	defer span.End()
 	originalScope := req.Target.Scope
 	req.Target.Scope = maps.Clone(originalScope)
-	answered := func() {}
-	// No person answers for an automation.
-	if line == b.person {
-		answered = markAsking(ctx)
-	}
-	reason := line.wait(ctx, &req, hold)
+	open := new(openQuestion)
+	reason := line.wait(ctx, &req, hold, open)
+	open.end()
 	pageAskIn(ctx).answered(reason)
-	answered()
 	if reason == confirmationApproved && req.Kind == string(invocation.KindAgent) && req.Stage == "exact" {
 		if run := agentRunFromContext(ctx); run != nil && run.origin != nil {
 			// The approver owns its copy, not the authority's admitted target.
@@ -270,7 +266,7 @@ func (l *lane) leave(hold func()) {
 	}
 }
 
-func (l *lane) wait(ctx context.Context, req *access.Confirmation, hold func()) string {
+func (l *lane) wait(ctx context.Context, req *access.Confirmation, hold func(), open *openQuestion) string {
 	presentCtx, cancel := context.WithDeadline(ctx, req.RequestedAt.Add(confirmationTimeout))
 	defer cancel()
 
@@ -283,7 +279,7 @@ func (l *lane) wait(ctx context.Context, req *access.Confirmation, hold func()) 
 
 	reply := make(chan string, 1)
 	go func() {
-		reason := l.present(ctx, presentCtx, req)
+		reason := l.present(ctx, presentCtx, req, open)
 		// The next question's turn comes with the presentation slot, and a page's own no counts for it.
 		if stop := confirmationStopReason(ctx, presentCtx); stop != "" {
 			pageAskIn(ctx).answered(stop)
@@ -308,7 +304,7 @@ func (l *lane) wait(ctx context.Context, req *access.Confirmation, hold func()) 
 	}
 }
 
-func (l *lane) present(ctx, presentCtx context.Context, req *access.Confirmation) string {
+func (l *lane) present(ctx, presentCtx context.Context, req *access.Confirmation, open *openQuestion) string {
 	if stop := confirmationStopReason(ctx, presentCtx); stop != "" {
 		return stop
 	}
@@ -319,6 +315,10 @@ func (l *lane) present(ctx, presentCtx context.Context, req *access.Confirmation
 	req.ID = uuid.NewString()
 	if shown, ok := presentCtx.Value(shownKey{}).(func()); ok {
 		shown()
+	}
+	// The run asks from here on, and not while it waits in the line or when it was held back. No person answers for an automation.
+	if req.Kind != string(invocation.KindAutomation) {
+		open.begin(ctx)
 	}
 	approved, err := l.approver.Approve(presentCtx, *req)
 	if err != nil {
