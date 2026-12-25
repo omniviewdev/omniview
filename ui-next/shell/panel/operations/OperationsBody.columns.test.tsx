@@ -65,7 +65,7 @@ type Options = { readonly document?: unknown; readonly answered?: boolean; reado
 /** The window as the screen builds it: the host's store over a stand-in for the host's saved state, started when the window is, and the body in a Profiler. */
 function mount(feed: readonly ActivityRecordLike[], { document, answered = true, provided = true, error }: Options = {}) {
   const { backend, layouts } = hostWindow(document, { answered });
-  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
   const operations = createOperations({ feed: control.feed, resolve: names().resolve });
   operations.attach();
   control.push(feed, error);

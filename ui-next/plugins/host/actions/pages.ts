@@ -430,8 +430,9 @@ export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1
   const suspend = useCallback(() => {
     if (held.current?.state === 'current') {
       held.current.state = 'suspended';
-      actions.clear(slot);
     }
+
+    actions.clear(slot);
   }, [actions, slot]);
   const revoke = useCallback((cause: Retirement) => {
     const previous = held.current;
@@ -461,7 +462,11 @@ export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1
     }
 
     previous.offRoot();
-    actions.clear(slot);
+    // A newer version of the object retires the root of the one on screen before the page draws it: the binding store takes it in at once and tells the page on its next frame. Taking the publication away here would drop the catalogs, read them
+    // again and draw the page's commands without their object in between, on every version. It stays: each use of it asks `current`, which is false from now on, and the page's next commit publishes the new record or withdraws it.
+    if (cause === 'readiness retired') {
+      actions.clear(slot);
+    }
   }, [actions, slot]);
   // The page of one object says when that object is not there; a page that is only reading it again says nothing of it.
   const absent = source.state.kind === 'not-found';
@@ -525,6 +530,11 @@ export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1
       const proof = root === undefined ? undefined : extensionRootProof(root);
       if (root !== undefined && (proof?.owner !== place.entry.id || proof.connection !== place.connection)) {
         suspend();
+        return;
+      }
+
+      // A commit before the newer version is drawn still holds the retired record. It says nothing new of the page.
+      if (anchor === undefined && previous?.state === 'root retired' && root === undefined && record !== undefined && previous.record?.target.record === record.target.record) {
         return;
       }
 

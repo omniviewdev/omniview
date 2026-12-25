@@ -12,6 +12,7 @@ import type { ConnectionNames } from './connectionName';
 import { DetailFocus } from './DetailFocus';
 import { UnlinkedPage, useHeaderMenu, type Hosted } from './DetailOutlets';
 import { DetailFact } from './DetailScalar';
+import { joinRowMenu } from './actions/project/rowMenu';
 import { bindingLabel, detailTabPoint, useDetailPoints } from './detailPlacements';
 import { detailIdentityOf, detailResourceParams, heldOf, namedBy, placeNow, useScopeAt, type DetailScope, type Named, type PlaceHost } from './detailScope';
 import type { ExtensionAuthority } from './extensionAuthority';
@@ -58,9 +59,22 @@ function upwardOf(items: readonly MenuItem[]): readonly MenuItem[] {
   return at < 0 ? items : [...items.slice(at + 1), BEFORE_LATER, ...items.slice(0, at)];
 }
 
-/** Two menus as one: the first's items and then the second's, `between` them where both have some. It is dismissed when either is. */
-function joined(first: Menu, second: Menu, between: readonly MenuItem[]): Menu {
-  const both = (a: readonly MenuItem[], b: readonly MenuItem[]) => (a.length && b.length ? [...a, ...between, ...b] : a.length ? a : b);
+const isDestructive = (item: MenuItem): boolean => 'destructive' in item && item.destructive === true;
+/** The second's items after the first's, `between` them where both have some. */
+const appended = (between: readonly MenuItem[]) => (a: readonly MenuItem[], b: readonly MenuItem[]) => (a.length && b.length ? [...a, ...between, ...b] : a.length ? a : b);
+
+/** The second's items among the first's, before its destructive group, which stays last. No separator where the first's other items end with a contributor's. */
+function beforeDestructive(a: readonly MenuItem[], b: readonly MenuItem[]): readonly MenuItem[] {
+  if (b.length === 0) {
+    return a;
+  }
+
+  const last = a.findLast((item) => item.kind !== 'separator' && !isDestructive(item));
+  return joinRowMenu(a, { regular: b.filter((item) => !isDestructive(item)), destructive: b.filter(isDestructive) }, last?.id.startsWith('extension:') ? undefined : SEPARATOR);
+}
+
+/** Two menus as one, their items put together by `both`. It is dismissed when either is. */
+function joined(first: Menu, second: Menu, both: (a: readonly MenuItem[], b: readonly MenuItem[]) => readonly MenuItem[]): Menu {
   const items = both(itemsOf(first), itemsOf(second));
   if (!('subscribe' in first) && !('subscribe' in second)) {
     return items;
@@ -202,7 +216,7 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
     'data-extension-slot': [owner?.['data-extension-slot'], 'host/resource-item'].filter(Boolean).join(' '),
     items: (own) => {
       const theirs = owner?.items(own) ?? [];
-      return joined(theirs, latest.current?.items([...own, ...itemsOf(theirs)]) ?? [], []);
+      return joined(theirs, latest.current?.items([...own, ...itemsOf(theirs)]) ?? [], appended([]));
     },
   }), [present]);
   const subject = useMemo(() => made && JSON.stringify(made.subject), [made]);
@@ -408,8 +422,8 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
 
       const made: RowOpening = { menu: contributed, need, incarnation: named.incarnation, key, release, answered: () => filled, shown: false };
       openings.add(made);
-      // A separator of their own, unless what is above them ends with items of contributors (the owner's point's) and nothing is still to come.
-      const all = joined(menu, contributed, late ? [BEFORE_LATER] : itemsOf(menu).at(-1)?.id.startsWith('extension:') ? [] : [SEPARATOR]);
+      // Items known at the opening stand before the destructive group. Items that arrive in an open menu go after what is there, so that nothing a person is about to press moves.
+      const all = joined(menu, contributed, late ? appended([BEFORE_LATER]) : beforeDestructive);
       return !('subscribe' in all) ? all : {
         items: all.items,
         subscribe: (update, upward) => {

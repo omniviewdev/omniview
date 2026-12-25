@@ -290,6 +290,8 @@ export function PluginHostScreen() {
     createActivityFeed({
       cancel: async (id) => activityClient.requestCancellation(id),
       markRead: async (id) => activityClient.setPresentation({ id, read: true }),
+      clear: async (id) => activityClient.setPresentation({ id, toastDismissed: true }),
+      restore: async (id) => activityClient.setPresentation({ id, toastDismissed: false }),
     }),
   );
 

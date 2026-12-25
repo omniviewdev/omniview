@@ -2,6 +2,7 @@
 //
 // To add examples, add `<Part>.examples.tsx` to the part directory; never edit this file or src/examples.ts.
 import * as accessChipModule from '../components/AccessChip/AccessChip.examples';
+import * as activityTrackModule from '../components/ActivityTrack/ActivityTrack.examples';
 import * as avatarModule from '../components/Avatar/Avatar.examples';
 import * as badgeModule from '../components/Badge/Badge.examples';
 import * as barChartModule from '../components/BarChart/BarChart.examples';
@@ -140,6 +141,7 @@ import * as workspaceToolbarModule from '../components/WorkspaceToolbar/Workspac
 /** The examples of every part, keyed by the part's public name and sorted by it. */
 export const partExamples = {
   AccessChip: accessChipModule,
+  ActivityTrack: activityTrackModule,
   Avatar: avatarModule,
   Badge: badgeModule,
   BarChart: barChartModule,

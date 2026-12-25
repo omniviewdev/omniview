@@ -3,6 +3,7 @@ import { exactBody, jsonToValue, type HostRecord, type ResourceType, type Value 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { applyResource, previewAction, type ActionPreview, type ApplyOutcome, type ApplyRequest } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { parseAppError } from '../../../../packages/omniviewdev-runtime/src/errors/parseAppError';
+import { withBase } from '../pageApply';
 import { changedPointers, DRAFT_TEXT_LIMIT, editRefusal, editsOf, parseYaml, pointerOf, rebase, shownPath, yamlTextOf, type Conflict, type Edit, type Kept } from './editDraft';
 import styles from './edit.module.css';
 import { Review } from './review';
@@ -211,17 +212,18 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
 
     const revision = now.record.sourceRevision ?? '';
     const { id, revision: form_ } = base.record.representation;
+    const target = { route: { connection }, reference: now.record.reference };
     return {
       revision,
       request: {
-        route: { connection },
-        reference: now.record.reference,
-        input: { kind: 'map', value: {
+        ...target,
+        // With it the object as it was read: what tells the edit from what changes before the host reads it.
+        input: withBase(plugin, { ...target, action: APPLY }, { kind: 'map', value: {
           object: document,
           expectedRevision: { kind: 'string', value: revision },
           // The form the draft was read in: the host refuses the object read in another one.
           representation: { kind: 'map', value: { id: { kind: 'string', value: id }, revision: { kind: 'string', value: form_ } } },
-        } },
+        } }, exactBody(now.record)),
       },
     };
   };
@@ -291,7 +293,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       const { code, detail } = parseAppError(error);
       setStep(EDITING);
       if (code === 'CONFLICT') {
-        setProblem({ message: `The object changed since you read it. Your draft is kept: review it again. ${detail}`, since: exactBody(latest.record) });
+        setProblem({ message: `${detail} Your draft is kept.`, since: exactBody(latest.record) });
         refresh();
       } else {
         setProblem({ message: `The change could not be reviewed: ${detail}` });

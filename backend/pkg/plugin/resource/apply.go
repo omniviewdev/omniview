@@ -55,9 +55,12 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	if err != nil {
 		return actions.ApplyPlan{}, err
 	}
-	stored, err := c.readApplyBase(ctx, source, getter, descriptor, request)
+	// An apply reads the object at whatever revision it is by now: the hub puts the edit onto it.
+	anyRevision := request
+	anyRevision.ExpectedRevision = nil
+	stored, err := c.readApplyBase(ctx, source, getter, descriptor, anyRevision)
 	if err != nil {
-		return actions.ApplyPlan{}, err
+		return actions.ApplyPlan{}, actions.ApplyUnread(err)
 	}
 	schema, withheld, cause := c.applySchema(ctx, pluginID, provider, generation, request, stored.Representation, nil)
 	if err = source.checkStamp(ctx, stamp); err != nil {
@@ -79,12 +82,10 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	}
 	plan := actions.ApplyPlan{
 		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
-		Revision: stamp.Changes, Stored: stored.Body, Representation: stored.Representation, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
+		Revision: stamp.Changes, Stored: stored.Body, StoredRevision: *stored.SourceRevision, Representation: stored.Representation, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
 		Privacy: privacy, ReadOnly: readOnly, WriteOnly: writeOnly,
 		Patches: modes.patches, Previews: modes.previews, PreviewsPatches: modes.previewsPatches, DryRun: nil,
 		Reread: func(ctx context.Context) (resourcev2.Record, error) {
-			anyRevision := request
-			anyRevision.ExpectedRevision = nil
 			record, readErr := c.readApplyBase(ctx, source, getter, descriptor, anyRevision)
 			if readErr == nil {
 				// What the plugin's refusal of the write is read against.
@@ -340,8 +341,8 @@ func applyProviderError(err error, written applyWritten) error {
 	}
 }
 
-// readApplyBase reads the object an apply replaces, as the caller, in the type's whole representation. The answer must be the whole object at the
-// expected revision: the host never diffs or fences against a projection, and never lets a write over a newer object through.
+// readApplyBase reads the object a write replaces, as the caller, in the type's whole representation. The answer must be the whole object, at the expected
+// revision where the request names one: the host never diffs or fences against a projection.
 func (c *controller) readApplyBase(ctx context.Context, source actionCatalogSource, getter resourcev2.Getter, descriptor resourcev2.ResourceType, mutation resourcev2.MutationRequest) (resourcev2.Record, error) {
 	var none resourcev2.Record
 	representation := deleteRepresentation(descriptor)
