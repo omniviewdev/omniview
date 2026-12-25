@@ -318,6 +318,11 @@ function Screen() {
   );
 }
 
+// No Go host: the host's own action list is answered here, empty. Unanswered, the window says in a toast that it could not be read (#1486), and the toast moves off the rows' buttons when they arrive (P7).
+const hostFetch = window.fetch.bind(window);
+window.fetch = (input, init) =>
+  typeof init?.body === 'string' && init.body.includes('.Service.ListHost"') ? Promise.resolve(new Response(JSON.stringify({ revision: 0, entries: [] }), { headers: { 'Content-Type': 'text/plain' } })) : hostFetch(input, init);
+
 // The window's bindings over memory: there is no host to ask, and the store over the runtime would ask again for 15 s, on timers a probe counts.
 provideKeymapBindings(window, createKeymapBindings(createHostDocument(memoryHost().client, KEYMAP_DOCUMENT), { platform: platformOf(window.navigator), nativeWindow: isNativeWindow(window) }));
 
