@@ -1,5 +1,5 @@
-import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestMenuItems, resolveColumns, useMenu, withheldMenuItems, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestMenuItems, resolveColumns, useMenu, withheldMenuItems, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject, lazy, Suspense } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
@@ -13,6 +13,9 @@ import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './F
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
 import { FailureTrace } from './FailureTrace';
 import styles from './ListPage.module.css';
+import type { RowButtonsSeatProps } from './RowButtonsSeat';
+import type { OfferedRowButton } from './rowButtons';
+import { unplaced } from './unplaced';
 import { ListSummary } from './ListSummary';
 import { filterListSummaryCoverage, hasSummary, listSummaryCoverage, type SummaryCoverage } from './summaryCoverage';
 import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
@@ -29,6 +32,8 @@ import { useStaleAnnouncement } from './useStaleAnnouncement';
 import { deriveListView, normalizeSearch } from './view';
 
 type ListMenus<TRow> = {
+  /** The buttons a person can add to the rows: which of them are drawn, and their order, is the list's layout (`columnLayout`). Each is an item of the row's menu. */
+  readonly offeredRowButtons?: readonly OfferedRowButton[] | undefined;
   /**
    * What the host adds to a row's menu: called when the menu opens, with the row and the page's own items for it (`definition.rowMenu`), and answers the items to show, or a source of them that keeps the open menu current. Absent: a row's menu is the page's own, if it has one.
    * A page that has it has a menu on every row, whatever `rowMenu` is: a row with nothing to show opens none, and the table's own contextual menu is as it was.
@@ -166,6 +171,7 @@ type FilterListProps<TRow> = ListShellProps<TRow> & {
 
 export type ListPageProps<TRow> = LegacyListProps<TRow> | FilterListProps<TRow>;
 
+const RowButtonsSeat = lazy(async () => import('./RowButtonsSeat')) as <TRow>(props: RowButtonsSeatProps<TRow>) => ReactElement | null;
 const NO_ITEMS: readonly MenuItem[] = [];
 const NO_SELECTED: ReadonlySet<string> = new Set();
 const PENDING_SCOPE = 'pending';
@@ -697,7 +703,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice,
+  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -911,7 +917,7 @@ function ListCollection<TRow>({
     latest.current = { rows: actionRows, itemsOf };
   });
 
-  const rowMenu = useMenu((key, trigger) => {
+  const menuOf = (key: string | undefined, trigger: Element) => {
     if (heldReason !== undefined || actionRows === undefined) {
       const held = key === undefined ? undefined : rows.find((candidate) => getRowKey(candidate) === key);
       if (key === undefined || held === undefined) {
@@ -957,11 +963,17 @@ function ListCollection<TRow>({
         }
       };
     }, unplaced);
-  }, rowMenuRevision);
+  };
+
+  const rowMenu = useMenu(menuOf, rowMenuRevision);
+
+  // Nothing of the buttons is loaded or made for a list whose person added none.
+  const chosen = offeredRowButtons === undefined || layout?.rowButtons === undefined || layout.rowButtons.length === 0 ? undefined : layout.rowButtons;
+  const [rowButtons, setRowButtons] = useState<DataTableRowButtons<TRow>>();
 
   const headerMenuRevision = menuRevision === undefined ? menuScope : JSON.stringify([menuScope, menuRevision]);
   const header = <PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={headerMenuRevision} onMenuRefused={() => onRowMenuNotice?.(`${definition.title} changed, so nothing was done.`)} operation={operation} stale={stale} />;
-  return (
+  return <>
     <DataView<TRow>
       label={definition.title}
       header={
@@ -998,6 +1010,7 @@ function ListCollection<TRow>({
           ? actionRows !== undefined && (definition.rowMenu !== undefined || extendRowMenu !== undefined || (ready && rowItems !== undefined))
           : definition.rowMenu !== undefined) ? rowMenu : undefined,
         rowMenuLabel,
+        rowButtons: chosen === undefined ? undefined : rowButtons,
       }}
       footer={{
         ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,
@@ -1006,11 +1019,16 @@ function ListCollection<TRow>({
       hideFooter={footer === undefined}
       state={state}
     />
-  );
+    {chosen === undefined ? null : (
+      <Suspense fallback={null}>
+        <RowButtonsSeat offered={offeredRowButtons!} chosen={chosen} menuOf={menuOf} menuRevision={rowMenuRevision} getRowKey={getRowKey} heldReason={heldReason} publish={setRowButtons}
+          rowName={(row: TRow) => rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one} />
+      </Suspense>
+    )}
+  </>;
 }
 
-/** A page's item without its place in the page's list (`ownItems`): the newer row's list may have it elsewhere. */
-const unplaced = (id: string) => id.replace(/^page:\d+:/, 'page:');
+
 
 const said = new WeakSet<Record<string, unknown>>();
 
