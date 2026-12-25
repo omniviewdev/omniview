@@ -666,7 +666,9 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
       return (
         <>
           <Slot node={node} label={label} message={message} status={status}>
-            {node.multiline || text.includes('\n') ? (
+            {node.oneLine ? (
+              <TextArea rows={text.includes('\n') ? 4 : 1} enterCommits value={text} placeholder={placeholder} invalid={message !== undefined} onValueChange={edit} onCommit={actions.submit} />
+            ) : node.multiline || text.includes('\n') ? (
               <TextArea value={text} placeholder={placeholder} invalid={message !== undefined} onValueChange={edit} onCommit={actions.submit} />
             ) : (
               <TextInput value={text} placeholder={placeholder} invalid={message !== undefined} onValueChange={edit} onCommit={actions.submit} />

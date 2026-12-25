@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { focusSearch, tryFocus } from '../../shared/entry';
+import { focusSearch, requestFocus, tryFocus } from '../../shared/entry';
 import { restoreFocus } from '../../shared/restoreFocus';
 import type { IconName } from '../Icon';
 import { opener, tabStops, wrapTarget } from './focus';
@@ -104,27 +104,29 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) {
-      return;
+      return undefined;
     }
 
     const doc = element.ownerDocument;
     const active = doc.activeElement;
-    const initialClose = provisionalClose.current && active === element.querySelector('[data-ov-part="close"]');
-    if (active && active !== doc.body && active !== element && active !== memory.current?.element && !initialClose) {
-      return;
+    // What the engine or the sheet itself focused on open, Close or another control of the head, is not a move a person made.
+    const initialHead = provisionalClose.current && element.querySelector('[data-ov-part="header"]')?.contains(active) === true;
+    if (active && active !== doc.body && active !== element && active !== memory.current?.element && !initialHead) {
+      return undefined;
     }
 
     const body = element.querySelector<HTMLElement>('[data-ov-part="body"]');
     if (!body) {
-      return;
+      return undefined;
     }
 
     if (step === undefined) {
       focusSearch(body);
-      return;
+      return undefined;
     }
 
-    tryFocus(body, SETTABLE);
+    // A form that is still loading is entered when its first control is there, unless a person acted first.
+    return requestFocus(body, (surface) => tryFocus(surface, SETTABLE));
   }, [step]);
 
   return (

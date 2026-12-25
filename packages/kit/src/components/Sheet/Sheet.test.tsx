@@ -831,6 +831,18 @@ describe('Sheet: the focus when it opens', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('First'));
   });
 
+  it('enters the content, not a control of the head, and waits for content that is on its way', async () => {
+    const form = (ready: boolean) => (
+      <Sheet title="Edit" onClose={noop} data-ov-form="" actions={<button type="button" role="radio" aria-checked="true">Form</button>}>
+        {ready ? <input aria-label="Draft" /> : <p>Loading</p>}
+      </Sheet>
+    );
+    const view = render(form(false));
+    view.rerender(form(true));
+    await act(async () => {});
+    expect(document.activeElement).toBe(screen.getByLabelText('Draft'));
+  });
+
   it('keeps a deliberate return to Close while a form loads', () => {
     const form = (ready: boolean) => (
       <Sheet title="Edit" onClose={noop} data-ov-form={ready ? 'ready' : undefined}>

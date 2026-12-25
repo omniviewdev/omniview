@@ -35,10 +35,11 @@ function itemOf(property: SchemaProperty, depth: number): SchemaFormItem {
   const { description } = property;
   const stated = defaultOf(property.default);
   switch (property.type) {
-    // A text without choices may hold line breaks (a shell argument, a script): it is several lines, and what is typed is what is sent.
+    // A text without choices may hold line breaks (a shell argument, a script), and what is typed or pasted is what is sent. A parameter's own field is one line in which Enter is
+    // the form's; the text of a list's item, an argument, is several.
     case 'string':
       return property.enum === undefined
-        ? { types: ['string'], description, default: stated, format: 'multiline' }
+        ? { types: ['string'], description, default: stated, format: depth === 0 ? 'line' : 'multiline' }
         : { types: ['string'], description, default: stated, enum: property.enum };
     // A number is a text in the draft. The form's own numbers are JavaScript's and refuse what they cannot keep exactly, and an action number is read exactly
     // (signed and unsigned 64-bit, bounds as decimal text): `readParameters` reads the text, so the form never rounds what the person typed. A whole number has steppers.
