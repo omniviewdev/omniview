@@ -1446,3 +1446,26 @@ describe('the path in WebKit', () => {
     expect(screen.getByRole('button', { name: 'Sources' }).getAttribute('tabindex')).toBe('0');
   });
 });
+
+describe('the layout slot', () => {
+  const layout = <span data-testid="layouts">switch</span>;
+  const lane = () => screen.getByRole('group', { name: 'orders-api commands' });
+
+  it('stands first in the commands lane, before the primary command, and makes a lane where there is no command', () => {
+    const { rerender } = render(header({ layout, commands: { primary: { id: 'add', label: 'Add', onSelect: () => undefined } } }));
+    expect(lane().firstElementChild?.textContent).toBe('switch');
+
+    rerender(header({ layout }));
+    expect(within(lane()).getByTestId('layouts')).toBeTruthy();
+  });
+
+  it('is counted in the lane\'s width, so that the lane drops and the switch is not cut', () => {
+    const commands = { primary: { id: 'add', label: 'Add source', onSelect: () => undefined }, utility: { id: 'refresh', label: 'Refresh', onSelect: () => undefined } };
+    const { container, rerender } = render(header({ commands }));
+    expect(container.querySelector('header')?.getAttribute('data-ov-lane')).toBe('short');
+
+    rerender(header({ commands, layout }));
+    expect(container.querySelector('header')?.getAttribute('data-ov-lane')).toBe('beside');
+  });
+});
+

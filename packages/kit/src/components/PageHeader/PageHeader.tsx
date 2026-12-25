@@ -108,6 +108,8 @@ export type PageHeaderProps = {
   readonly state?: PageHeaderState | undefined;
   /** At most four facts after the state (an id, a kind, a group, an age); more are not drawn. */
   readonly facts?: readonly PageHeaderFact[] | undefined;
+  /** The page's layout switch (`LayoutSwitch`), first in the commands lane. The lane's width counts it, so that the title is cut and not the switch; the header is the size container that draws it as glyphs when narrow. */
+  readonly layout?: ReactNode;
   /** One plain muted line instead of facts (a flow's "Name and group · step 1 of 3"). */
   readonly note?: string | undefined;
   readonly commands?: PageHeaderCommands | undefined;
@@ -286,7 +288,7 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
  * @category Page structure
  * @icon heading
  */
-export function PageHeader({ title, subtitle, level = 1, path, tile: named, state, facts, note, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, label, ...rest }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, level = 1, path, tile: named, state, facts, note, layout, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, label, ...rest }: PageHeaderProps) {
   const inherited = useContext(PageTile);
   const tile = named ?? (level === 1 ? inherited : undefined);
   if (title.trim() === '') {
@@ -316,13 +318,14 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
   const labelled = [primary, ...drawn, danger].flatMap((command) => (command === undefined ? [] : [command]));
   const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0);
   // The mark is not counted in the mode (see `stale`); a lane that holds it alone is still a lane.
-  const hasLane = labelled.length + icons > 0 || stale !== undefined;
-  const mode = labelled.length === 0 && icons === 1 ? 'icon-only' : laneMode({
+  const hasLane = labelled.length + icons > 0 || stale !== undefined || layout !== undefined;
+  const mode = labelled.length === 0 && icons === 1 && layout === undefined ? 'icon-only' : laneMode({
     labels: labelled.map((command) => command.label),
     chevrons: labelled.filter(hasTargets).length,
     icons,
     titleLength: title.length + (subtitle === undefined ? 0 : subtitle.length + 1),
     hasTile: tile !== undefined,
+    layout: layout !== undefined,
   });
 
   const reason = firstReason([primary, ...drawn, danger]);
@@ -422,6 +425,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
         {inRow ? slot : null}
         {hasLane ? (
           <div className={styles.commands} role="group" aria-label={label ?? `${title} commands`}>
+            {layout}
             {primary === undefined ? null : <Labelled command={holding(primary)} variant="primary" menuRevision={menuRevision} onRefused={onMenuRefused} />}
             {drawn.map((command) => (
               <Labelled key={command.id} command={holding(command)} variant="secondary" menuRevision={menuRevision} onRefused={onMenuRefused} />
