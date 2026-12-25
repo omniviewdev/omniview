@@ -80,7 +80,7 @@ func setConsentText(req *access.Confirmation, tool ToolInfo) {
 	}
 	if tool.Group != "" {
 		req.Label = "Continue"
-		req.Message = "Allow the agent to start the selected connection and resolve this request. This does not approve an exact resource operation."
+		req.Message = "Starts the connection. Does not approve an operation."
 		return
 	}
 
@@ -94,6 +94,6 @@ func setConsentText(req *access.Confirmation, tool ToolInfo) {
 		req.Message = strings.ReplaceAll(question.Message, "{name}", req.Target.Object)
 		req.Label = question.Label
 	} else if req.Effect == string(sdkaction.EffectDestructive) {
-		req.Message = "The agent asks to run a destructive operation. This can delete data or disrupt workloads."
+		req.Message = "Can delete data or disrupt workloads."
 	}
 }

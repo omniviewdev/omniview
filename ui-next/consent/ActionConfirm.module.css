@@ -12,7 +12,6 @@
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    gap: var(--ov-spacing-12);
     block-size: 100dvh;
     min-block-size: 0;
     padding: var(--ov-spacing-20) var(--ov-spacing-12) var(--ov-spacing-16);
@@ -21,13 +20,21 @@
     color: var(--ov-fg);
   }
 
+  /* The header is as tall as what it holds, and scrolls in a window that is too short for it: the title never leaves its top. */
   .header {
     display: flex;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
     flex-direction: column;
     gap: var(--ov-spacing-8);
     min-inline-size: 0;
     padding-inline: var(--ov-spacing-8);
+  }
+
+  /* Sections and the details stand apart from the rows; rows that go on in the scroller do not. */
+  .header:not(:has(+ .scroll > .reach)) {
+    padding-block-end: var(--ov-spacing-8);
   }
 
   .title,
@@ -54,9 +61,14 @@
     overflow-y: auto;
   }
 
+  /* What the action reaches is two rows, which stay in view however long the header is. */
+  .scroll:has(> .reach) {
+    min-block-size: calc(2 * (var(--ov-lh-16) + 2 * var(--ov-spacing-4)));
+  }
+
   .footer {
     flex: 0 0 auto;
-    padding-block-start: var(--ov-spacing-4);
+    padding-block-start: var(--ov-spacing-16);
     padding-inline: var(--ov-spacing-8);
   }
 
@@ -108,25 +120,92 @@
     font-variant-ligatures: none;
   }
 
-  /* What the question is about, in the anatomy of the kit's confirmation: the name leads, the kind and the connection follow in a muted line, and who asks stands at the end of the row. */
-  .subject {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--ov-spacing-12);
-    min-inline-size: 0;
+  /* The facts of the question, one to a row: a glyph and the host's label in a track of their own, and the value. */
+  .rows,
+  .reach {
+    margin: 0;
   }
 
-  .identity {
+  /* The rows of the scroller go on where the rows of the header end. */
+  .reach {
+    margin-block-end: var(--ov-spacing-8);
+    padding-inline: var(--ov-spacing-8);
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    column-gap: var(--ov-spacing-12);
+    padding-block: var(--ov-spacing-4);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+  }
+
+  .row > dt {
     display: flex;
-    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+  }
+
+  .row > dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ov-spacing-2) var(--ov-spacing-8);
     min-inline-size: 0;
+    margin: 0;
     overflow-wrap: anywhere;
   }
 
-  /* Who asks is never what a long name leaves room for: the mark keeps its whole width. */
-  .asks {
+  .row > dd > * {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  /* A long name gives way after two lines, and a label or a type after one. */
+  .title > *,
+  .clip {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
+
+  .line {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* An id beside a name: muted, in the code face, and an element that no name is drawn in. */
+  .id {
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    font-variant-ligatures: none;
+    overflow-wrap: anywhere;
+  }
+
+  /* A number and the names beside it stay on one line: the names give way. */
+  .row > dd:has(> [data-ov-size='small']) {
+    flex-wrap: nowrap;
+  }
+
+  .number {
+    white-space: nowrap;
+  }
+
+  .row > dd:has(> [data-ov-size='small']) > :not([data-ov-size]) {
     flex: 0 0 auto;
+  }
+
+  .unknown {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
   }
 
   /* Why the change is made and what it will change: a section of the scroller, ahead of the details. Its texts are a check's and a plugin's, so they wrap wherever they must. */
@@ -192,37 +271,6 @@
 
   .quote + * {
     margin-block-start: var(--ov-spacing-4);
-  }
-
-  /* The linked resources are up to eight rows of a sentence and its values: a taller box than a quotation's, by the height the window can grow by, and without the margins a list has of its own. */
-  .quote.linked {
-    max-block-size: calc(var(--ov-lh-16) * 5 + 146px);
-  }
-
-  .linked ul,
-  .linked dl,
-  .linked dd {
-    margin: 0;
-  }
-
-  .linked ul {
-    padding-inline-start: var(--ov-spacing-16);
-  }
-
-  .linked dl,
-  .linked dl > div {
-    display: flex;
-    flex-wrap: wrap;
-    column-gap: var(--ov-spacing-8);
-  }
-
-  .linked dl > div {
-    column-gap: var(--ov-spacing-4);
-    min-inline-size: 0;
-  }
-
-  .linked dt {
-    color: var(--ov-fg-muted);
   }
 
   .changes {
