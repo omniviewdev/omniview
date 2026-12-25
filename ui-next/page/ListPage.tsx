@@ -1024,7 +1024,7 @@ function ListCollection<TRow>({
     />
     {chosen === undefined ? null : (
       <Suspense fallback={null}>
-        <RowButtonsSeat offered={offered} chosen={chosen} menuOf={menuOf} menuRevision={rowMenuRevision} getRowKey={getRowKey} heldReason={heldReason} publish={setRowButtons}
+        <RowButtonsSeat offered={offered} chosen={chosen} menuOf={menuOf} menuRevision={rowMenuRevision} getRowKey={getRowKey} heldReason={heldReason} rows={rows} publish={setRowButtons}
           rowName={(row: TRow) => rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one} />
       </Suspense>
     )}

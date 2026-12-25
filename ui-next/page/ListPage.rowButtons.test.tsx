@@ -1,5 +1,5 @@
 import { MenuHost, type MenuItem } from '@omniviewdev/kit';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
@@ -68,6 +68,25 @@ describe('ListPage: the buttons a person added to the rows', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Run for alpha' }));
 
     expect([ran.mock.calls, screen.queryByRole('menu')]).toEqual([[['alpha']], null]);
+  });
+
+  it('looks off, before a press, on the row that has the focus where it cannot run, and still says why when pressed', async () => {
+    draw(['x:run', 'x:stop']);
+    const button = async (name: string) => screen.findByRole('button', { name });
+    const state = async (name: string) => {
+      const one = await button(name);
+      return [one.getAttribute('data-ov-row-off'), one.getAttribute('aria-description')];
+    };
+
+    (await button('Actions for beta')).focus();
+
+    await waitFor(async () => {
+      expect([await state('Run for beta'), await state('Stop for beta'), await state('Run for alpha')])
+        .toEqual([['', 'The item is stopped'], ['', 'Not available for this row.'], [null, null]]);
+    });
+    await userEvent.click(await button('Run for beta'));
+    expect(screen.getByRole('menu').textContent).toContain('The item is stopped');
+    expect(ran).not.toHaveBeenCalled();
   });
 
   it('says why at the button where the row cannot, and runs nothing', async () => {

@@ -134,6 +134,11 @@ export type DataTableRowButtons<TRow> = {
   readonly rowName: (row: TRow) => string;
   /** A press of `id` on `row`, with the button, which a menu can open at. */
   readonly onPress: (row: TRow, id: string, button: HTMLElement) => void;
+  /**
+   * The buttons of one row that cannot run now, by their id, with why. They look off and say why in the tip and in their description; they are not disabled, so that a press still reaches `onPress`, for the caller to say it. One row is told and
+   * not every row: what a row can do is found out when a person turns to it.
+   */
+  readonly off?: { readonly key: string; readonly why: Readonly<Record<string, string>> } | undefined;
 };
 
 export type DataTableProps<TRow> = {

@@ -55,4 +55,17 @@ describe('row buttons', () => {
 
     expect([button.getAttribute('aria-disabled'), button.getAttribute('aria-description'), onPress.mock.calls]).toEqual(['true', 'Loading', []]);
   });
+
+  it('draws as off the buttons of the one row it is told of, with why, and still says their press', async () => {
+    const onPress = vi.fn();
+    table({ items: [{ id: 'logs', label: 'Logs' }], rowName: (row) => row.name, onPress, off: { key: 'b', why: { logs: 'Nothing runs.' } } });
+    const [alpha, beta] = ['alpha', 'beta'].map((name) => screen.getByRole('button', { name: `Logs for ${name}` }));
+
+    await userEvent.click(beta!);
+
+    expect([alpha!.getAttribute('data-ov-row-off'), alpha!.getAttribute('aria-description'), beta!.getAttribute('data-ov-row-off'), beta!.getAttribute('aria-description'), beta!.getAttribute('aria-disabled')])
+      .toEqual([null, null, '', 'Nothing runs.', null]);
+    expect(onPress).toHaveBeenCalledExactlyOnceWith(rows[1], 'logs', beta);
+  });
 });
+

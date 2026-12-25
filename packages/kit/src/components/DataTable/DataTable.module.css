@@ -426,6 +426,7 @@
     color: var(--ov-error-fg);
   }
 
+  .row .menu[data-ov-row-off],
   .row .menu[aria-disabled] {
     background: transparent;
     color: var(--ov-icon-disabled);

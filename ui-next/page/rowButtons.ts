@@ -22,6 +22,8 @@ export function chosenButtons(offered: readonly OfferedRowButton[], chosen: read
 
 type Menu = readonly MenuItem[] | MenuSource;
 
+const NOT_OFFERED = 'Not available for this row.';
+
 function itemIn(items: readonly MenuItem[], id: string): MenuItem | undefined {
   for (const item of items) {
     const found = unplaced(item.id) === id ? item : item.kind === 'group' ? itemIn(item.items, id) : undefined;
@@ -59,7 +61,7 @@ export function rowButtonMenu(menu: Menu, button: OfferedRowButton): Menu {
   const only = (items: readonly MenuItem[]): readonly MenuItem[] => {
     const item = itemIn(items, button.item) ?? (button.waits === undefined ? undefined : itemIn(items, button.waits));
     if (item === undefined) {
-      return said({ kind: 'action', id: button.item, label: button.label, disabled: 'Not available for this row.', onSelect: () => undefined });
+      return said({ kind: 'action', id: button.item, label: button.label, disabled: NOT_OFFERED, onSelect: () => undefined });
     }
 
     return item.kind === 'submenu' ? item.items : said(item);
@@ -72,4 +74,21 @@ export function rowButtonMenu(menu: Menu, button: OfferedRowButton): Menu {
   return { items: only(menu.items), subscribe: (update, upward) => menu.subscribe((next) => {
     update(next && only(next));
   }, upward) };
+}
+
+/** Why each of the buttons cannot run on a row, as the row's menu says it now; one that can, or whose item is still being read, is not named. */
+export function offButtons(items: readonly MenuItem[], buttons: readonly OfferedRowButton[]): Readonly<Record<string, string>> {
+  const why: Record<string, string> = {};
+  for (const button of buttons) {
+    const item = itemIn(items, button.item);
+    if (item === undefined) {
+      if (button.waits === undefined || itemIn(items, button.waits) === undefined) {
+        why[button.id] = NOT_OFFERED;
+      }
+    } else if (item.kind === 'action' && typeof item.disabled === 'string') {
+      why[button.id] = item.disabled;
+    }
+  }
+
+  return why;
 }

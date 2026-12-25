@@ -36,6 +36,8 @@ type RowProps<TRow> = {
   readonly sharesMenu: boolean;
   /** The buttons before the menu's, the same array for every row. */
   readonly buttons: readonly DataTableRowButton[] | undefined;
+  /** Why buttons of this row cannot run now (`DataTableRowButtons.off`). */
+  readonly buttonsOff: Readonly<Record<string, string>> | undefined;
   /** What the row is called in the names of those buttons. */
   readonly buttonRowName: string | undefined;
   /** The row's identity (`getRowKey`), the context key of the menu. */
@@ -48,7 +50,7 @@ type RowProps<TRow> = {
 // is a function that is not made again for each row.
 const noop = () => undefined;
 
-function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins, menu, menuLabel, sharesMenu, buttons, buttonRowName, rowKey, start }: RowProps<TRow>) {
+function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins, menu, menuLabel, sharesMenu, buttons, buttonsOff, buttonRowName, rowKey, start }: RowProps<TRow>) {
   const shift = selected === undefined ? 0 : 1;
   const more = menu === undefined || menuLabel === undefined ? null : (
     <button type="button" tabIndex={0} className={styles.menu} aria-label={menuLabel} data-ov-tip="Actions" {...menuTrigger(menu, rowKey)}>
@@ -57,22 +59,28 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
   );
   const button = more === null || buttons === undefined ? more : (
     <div className={styles.commands}>
-      {buttons.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          tabIndex={0}
-          className={styles.menu}
-          aria-label={`${item.label} for ${buttonRowName ?? ''}`}
-          aria-disabled={item.disabled === undefined ? undefined : 'true'}
-          aria-description={item.disabled}
-          data-ov-tip={item.disabled ?? item.label}
-          data-ov-row-button={item.id}
-          data-ov-destructive={item.destructive === true ? '' : undefined}
-        >
-          <Icon name={item.icon ?? 'circle-dot'} />
-        </button>
-      ))}
+      {buttons.map((item) => {
+        const off = item.disabled === undefined ? buttonsOff?.[item.id] : undefined;
+        const why = item.disabled ?? off;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            tabIndex={0}
+            className={styles.menu}
+            aria-label={`${item.label} for ${buttonRowName ?? ''}`}
+            // One that is off for this row alone is not disabled: it is pressed to hear why, and a menu opens at no disabled control.
+            aria-disabled={item.disabled === undefined ? undefined : 'true'}
+            aria-description={why}
+            data-ov-tip={why ?? item.label}
+            data-ov-row-button={item.id}
+            data-ov-row-off={off === undefined ? undefined : ''}
+            data-ov-destructive={item.destructive === true ? '' : undefined}
+          >
+            <Icon name={item.icon ?? 'circle-dot'} />
+          </button>
+        );
+      })}
       {more}
     </div>
   );

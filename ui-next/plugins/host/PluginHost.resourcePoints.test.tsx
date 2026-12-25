@@ -1423,6 +1423,20 @@ describe('a backend action added as a row button', () => {
     expect(screen.queryByText(/no longer/)).toBeNull();
   });
 
+  it('looks off on the row a person turns to where the provider refuses them, before any press', async () => {
+    host.actions = GUARDED;
+    host.access.mockImplementation(async () => [{ action: 'restart', state: 'denied', reason: 'No such right.' }]);
+    await added('Restart');
+
+    (await screen.findByRole('button', { name: 'Actions for row-2' })).focus();
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Restart for row-2' }).getAttribute('aria-description')).toContain('No such right.');
+    });
+    expect(screen.getByRole('button', { name: 'Restart for row-3' }).getAttribute('data-ov-row-off')).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('says at the button why it does not run where the provider refuses the person', async () => {
     host.actions = GUARDED;
     host.access.mockImplementation(async () => [{ action: 'restart', state: 'denied', reason: 'No such right.' }]);

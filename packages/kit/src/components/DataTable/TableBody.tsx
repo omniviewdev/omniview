@@ -95,6 +95,7 @@ export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, se
             menuLabel={menuLabel?.(row.original)}
             sharesMenu={sharesMenu}
             buttons={buttons?.items}
+            buttonsOff={buttons?.off?.key === row.id ? buttons.off.why : undefined}
             buttonRowName={buttons?.rowName(row.original)}
             rowKey={row.id}
             // The first row of the table has the header above it: the rule is for the rows that follow a row of another group.
