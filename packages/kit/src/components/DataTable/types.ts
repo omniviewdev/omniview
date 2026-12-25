@@ -1,5 +1,6 @@
 import type { MouseEvent, ReactNode } from 'react';
 import type { DataAttributes } from '../../shared/dataAttributes';
+import type { IconName } from '../Icon';
 import type { TextRun } from '../TableFit/sample';
 
 export type { TextRun } from '../TableFit/sample';
@@ -107,6 +108,32 @@ export type DataTableSelection<TRow> = {
   readonly disabledReason?: string | undefined;
 };
 
+/** A button every row ends in, beside the menu's. */
+export type DataTableRowButton = {
+  /** Told back to `onPress`; unique among the table's buttons. */
+  readonly id: string;
+  /** What it does, in a word or two: its tooltip, and with the row's name its accessible name. */
+  readonly label: string;
+  /** Absent: a neutral glyph, and the label says which it is. */
+  readonly icon?: IconName | undefined;
+  /** It cannot be undone: the glyph takes the error colour under the pointer and the focus. */
+  readonly destructive?: true | undefined;
+  /** Why no row can use it now. It keeps its place, is `aria-disabled` and says this; a press is not told. */
+  readonly disabled?: string | undefined;
+};
+
+/**
+ * The buttons of a table's rows, the same ones in the same places on every row: nothing is asked of a row to draw them, so a row that cannot use one is told when it is pressed, and the owner says why at the button.
+ * The object and its parts keep their identity across renders: a new one renders every row in view.
+ */
+export type DataTableRowButtons<TRow> = {
+  readonly items: readonly DataTableRowButton[];
+  /** What a row is called: "Logs for web-1". */
+  readonly rowName: (row: TRow) => string;
+  /** A press of `id` on `row`, with the button, which a menu can open at. */
+  readonly onPress: (row: TRow, id: string, button: HTMLElement) => void;
+};
+
 export type DataTableProps<TRow> = {
   /** Names the scroll region: the table's own name ("Items"). */
   readonly label: string;
@@ -169,6 +196,8 @@ export type DataTableProps<TRow> = {
    * stays at the end edge while the table scrolls sideways.
    */
   readonly rowMenuLabel?: ((row: TRow) => string) | undefined;
+  /** With `rowMenuLabel`: buttons before the menu's, in the same column, which takes its width from how many there are and never from a row. */
+  readonly rowButtons?: DataTableRowButtons<TRow> | undefined;
   /**
    * The rows are on their way and there are none to show yet: the header stays as it will be (the columns, the sort, the selection column), and the body draws static placeholder rows as tall as real rows, so nothing around the table moves when the rows arrive.
    * The placeholders appear 250 ms after they mount (at once under reduced motion), so a fast read never flashes them. Ignored while `rows` holds rows: a refresh keeps the rows it has. A `DataView` sets it while its state is `loading`.

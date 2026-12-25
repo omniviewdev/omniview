@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { Icon } from '../Icon';
 import { menuTrigger } from '../Menu';
 import styles from './DataTable.module.css';
-import type { DataTableColumn } from './types';
+import type { DataTableColumn, DataTableRowButton } from './types';
 
 /** Which columns stick to the start edge, and which to the end. One object for the table: a row is asked to render again only when the pins change. */
 export type Pins = {
@@ -34,6 +34,10 @@ type RowProps<TRow> = {
   readonly menuLabel: string | undefined;
   /** The button stands in the last column's cell, with the row's commands. */
   readonly sharesMenu: boolean;
+  /** The buttons before the menu's, the same array for every row. */
+  readonly buttons: readonly DataTableRowButton[] | undefined;
+  /** What the row is called in the names of those buttons. */
+  readonly buttonRowName: string | undefined;
   /** The row's identity (`getRowKey`), the context key of the menu. */
   readonly rowKey: string;
   /** The first row of a group (`groupStart` of the table): it draws a rule above itself. */
@@ -44,12 +48,33 @@ type RowProps<TRow> = {
 // is a function that is not made again for each row.
 const noop = () => undefined;
 
-function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins, menu, menuLabel, sharesMenu, rowKey, start }: RowProps<TRow>) {
+function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins, menu, menuLabel, sharesMenu, buttons, buttonRowName, rowKey, start }: RowProps<TRow>) {
   const shift = selected === undefined ? 0 : 1;
-  const button = menu === undefined || menuLabel === undefined ? null : (
+  const more = menu === undefined || menuLabel === undefined ? null : (
     <button type="button" tabIndex={0} className={styles.menu} aria-label={menuLabel} data-ov-tip="Actions" {...menuTrigger(menu, rowKey)}>
       <Icon name="ellipsis" />
     </button>
+  );
+  const button = more === null || buttons === undefined ? more : (
+    <div className={styles.commands}>
+      {buttons.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          tabIndex={0}
+          className={styles.menu}
+          aria-label={`${item.label} for ${buttonRowName ?? ''}`}
+          aria-disabled={item.disabled === undefined ? undefined : 'true'}
+          aria-description={item.disabled}
+          data-ov-tip={item.disabled ?? item.label}
+          data-ov-row-button={item.id}
+          data-ov-destructive={item.destructive === true ? '' : undefined}
+        >
+          <Icon name={item.icon ?? 'circle-dot'} />
+        </button>
+      ))}
+      {more}
+    </div>
   );
   const cells = (
     <>
