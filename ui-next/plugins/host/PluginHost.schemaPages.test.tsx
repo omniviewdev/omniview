@@ -83,7 +83,7 @@ const wire = await vi.hoisted(async () => {
   const started = { checked: 'CONNECTED', start: (): { status: string; error: string } => ({ status: 'CONNECTED', error: '' }), after: undefined as (() => void) | undefined };
   // What the host holds of a resource, by address key (`ShownResource`).
   const shown = new Map<string, unknown>();
-  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, covered: (): unknown => [], views: 0, unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
+  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, covered: (): unknown => [], views: 0, authority: 'a1', unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
 });
 
 const afterwards = <T,>(given: T): T => {
@@ -108,7 +108,7 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
       const request = args[1] as { readonly type: string };
       return {
         targetId: `target-${request.type}`, catalogRevision: '1', authority: { continuity: 'connectionLocal', limitations: [] },
-        target: { route: { connection: 'north' }, provider: 'acme', authority: 'a1', type: request.type, scope: [{ dimension: 'bay', match: 'any' }], representation: 'raw' },
+        target: { route: { connection: 'north' }, provider: 'acme', authority: wire.authority, type: request.type, scope: [{ dimension: 'bay', match: 'any' }], representation: 'raw' },
       };
     }
 
@@ -319,6 +319,7 @@ beforeEach(() => {
   // The handlers stay: the runtime subscribes to the views' events once for as long as a view it holds lingers.
   wire.calls.length = 0;
   wire.types = [...TYPES];
+  wire.authority = 'a1';
   wire.writeOnly = {};
   wire.covered = () => [];
   wire.unresolved = false;
@@ -1379,6 +1380,19 @@ describe('an edit on the schema page of one object', () => {
     expect(screen.queryByRole('list', { name: 'Changed underneath' })).toBeNull();
     expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ size: int('9007199254740993'), label: text('new'), phase: text('Shut'), uid: text('u-1') }));
     expect(sent('Preview')[0]?.request.input.value.expectedRevision).toEqual(text('43'));
+  });
+
+  it('goes on with the draft on the same object when the host names it under a new authority after the reconnect', async () => {
+    const { user } = await openValve();
+    await typedLabel(user);
+    // A host issues a new authority at every connect (`connectionLocal`): the object's own identity is what stays.
+    wire.authority = 'a2';
+    const told = valve(VALVE);
+    await blip({ ...told, record: { ...told.record, reference: { ...told.record.reference, address: { ...told.record.reference.address, authority: 'a2' } } } });
+    expect(screen.queryByText(/was replaced since/)).toBeNull();
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request).toMatchObject({ reference: { incarnation: 'alpha-1', address: { authority: 'a2' } } });
   });
 
   it('is a conflict only where an edited place changed while the connection was away', async () => {
