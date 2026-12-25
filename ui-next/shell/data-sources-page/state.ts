@@ -26,7 +26,6 @@ export type Draft = {
   readonly material: ReadonlyMap<string, string>;
   readonly tried?: Tried | undefined;
   readonly precheck?: Refused | undefined;
-  readonly precheck?: Refused | undefined;
   /** The connections that will read the source, by their keys. */
   readonly share: ReadonlySet<string>;
   readonly saving: boolean;

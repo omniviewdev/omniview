@@ -56,7 +56,7 @@ const TRIES = 3;
 function inTurn(room: number) {
   const waiting: Array<() => void> = [];
   let running = 0;
-  return async <T,>(call: () => Promise<T>): Promise<T> => {
+  return async function turnOf<T>(call: () => Promise<T>): Promise<T> {
     if (running === room) {
       // Whoever ends hands its place on.
       await new Promise<void>((turn) => {

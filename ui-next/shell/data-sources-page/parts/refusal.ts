@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { Datasource, DatasourcesClient, Target, TestResult } from '../types';
 
 /** What the host refused of a source as typed, and the values it was asked of. */
@@ -10,15 +10,22 @@ export type Refused = { readonly of: string; readonly result: TestResult | null 
  */
 export function useRefusal(client: DatasourcesClient, target: Target | undefined, datasource: Datasource | undefined, address: string, held: Refused | undefined, keep: (refused: Refused) => void): TestResult | undefined {
   const of = target !== undefined && datasource !== undefined && address.toLowerCase().startsWith('http:') ? JSON.stringify([target, datasource]) : undefined;
+  const asked = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (of !== undefined && held?.of !== of) {
-      // Not answered: the test says it, as it always has.
-      void client.refusal(target!, datasource!).then((result) => {
-        keep({ of, result });
-      }, (error: unknown) => {
-        console.warn('[data-sources] the settings could not be checked', error);
-      });
+    if (of === undefined || held?.of === of || asked.current === of) {
+      return;
     }
-  }, [of, held?.of]);
+
+    asked.current = of;
+    // Not answered: the test says it, as it always has.
+    void client.refusal(target!, datasource!).then((result) => {
+      // An answer that was overtaken says nothing of what is typed now.
+      if (asked.current === of) {
+        keep({ of, result });
+      }
+    }, (error: unknown) => {
+      console.warn('[data-sources] the settings could not be checked', error);
+    });
+  }, [of, held, client, target, datasource, keep]);
   return of !== undefined && held?.of === of ? held.result ?? undefined : undefined;
 }
