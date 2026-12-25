@@ -224,7 +224,7 @@ describe('LogView: a follow session whose sources have all ended', () => {
     expect(said(view)).not.toContain('Following');
   });
 
-  it.each(['waiting', 'pending', 'connecting', 'streaming', 'reconnecting', 'failed', undefined] as const)('is not said while another source is %s: the session has something left to follow or to say', (other) => {
+  it.each(['streaming', undefined] as const)('is not said while another source is %s: the session has something left to follow', (other) => {
     const view = render(<LogView label="worker" feed={following(listed('a', 'ended'), listed('b', other))} />);
     frame();
     expect(note(view)).toBe('');
@@ -286,5 +286,52 @@ describe('LogView: a follow session whose sources have all ended', () => {
     expect(said(view)).toContain('Scrolled back');
     expect(note(view)).toBe(SENTENCE);
     expect(view.getByRole('button', { name: 'Jump to latest' })).toBeTruthy();
+  });
+});
+
+// A source that is being opened, is coming back or has failed writes nothing: a strip that read `0.0 lines/s · Following` then said the log was quiet, which nobody knows.
+describe('LogView: a follow session with sources that are not read', () => {
+  const listed = (id: string, state: LogFeedSourceState): LogFeedSource => ({ id, label: id, state });
+  const strips = (...states: readonly LogFeedSourceState[]) => {
+    const feed = new SyntheticFeed({ rate: 0, sources: states.map((state, index) => listed(`s${String(index)}`, state)) });
+    feed.push([feed.line('first line', 'info', 's0')]);
+    const view = render(<LogView label="worker" feed={feed} />);
+    frame();
+    return { feed, view, note: () => within(strip(view)).getByRole('status').textContent, said: () => strip(view).textContent ?? '' };
+  };
+
+  it.each([
+    [['reconnecting'], 'Reconnecting…'],
+    [['failed', 'reconnecting', 'connecting'], 'Reconnecting…'],
+    [['connecting', 'failed'], 'Connecting…'],
+    [['waiting', 'pending'], 'Waiting…'],
+    [['failed', 'failed'], 'Every source has failed'],
+    [['ended', 'failed'], 'Every source has ended or failed'],
+  ] as const)('says no rate and no Following while none is read: %j', (states, sentence) => {
+    const { note, said } = strips(...states);
+    expect(note()).toBe(sentence);
+    expect(said()).toContain('1 line');
+    expect(said()).not.toContain('Following');
+    expect(said()).not.toContain('lines/s');
+    expect(said()).not.toContain('No rate');
+  });
+
+  it.each([
+    [['streaming', 'failed'], '1 of 2 sources is not read'],
+    [['streaming', 'reconnecting', 'waiting', 'ended', 'available'], '2 of 4 sources are not read'],
+  ] as const)('says how many are not read beside the rate and Following: %j', (states, sentence) => {
+    const { note, said } = strips(...states);
+    expect(note()).toBe(sentence);
+    expect(said()).toContain('Following');
+  });
+
+  it('reads as it did once a source that was coming back streams', () => {
+    const { feed, note, said } = strips('reconnecting');
+    act(() => {
+      feed.setSources([listed('s0', 'streaming')]);
+    });
+    frame();
+    expect(note()).toBe('');
+    expect(said()).toContain('Following');
   });
 });
