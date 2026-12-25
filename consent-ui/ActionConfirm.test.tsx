@@ -827,6 +827,9 @@ describe('next consent window', () => {
     ];
     const { prompt } = await show({ parameters, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
     expect(parameterLines(prompt.getByRole('region', { name: 'Parameters' }))).toEqual([['Note', 'x default'], ['Force deletion', 'true'], ['Grace period seconds', '30 default']]);
+    // One glyph on every row would say nothing: a parameter's row has none, where a fact's has its own.
+    expect(prompt.getByRole('region', { name: 'Parameters' }).querySelectorAll('dt svg')).toHaveLength(0);
+    expect(factOf(prompt, 'Asked by').closest('header')?.querySelectorAll('dt svg').length).toBeGreaterThan(0);
   });
 
   it('shows the exact name beside a label that another parameter has too', async () => {

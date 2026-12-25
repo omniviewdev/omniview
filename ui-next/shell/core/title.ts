@@ -47,3 +47,12 @@ export function splitTitle(text: string, rule: SplitRule = DOCUMENT_RULE): reado
   const tail = Math.min(MAX_TAIL, Math.ceil(parts.length / 2));
   return [parts.slice(0, parts.length - tail).join(''), parts.slice(parts.length - tail).join('')];
 }
+
+// The end of a resource's name that tells it from its siblings: a last part of at most six characters (`-x2kqp`, `-0`), or a longer one with a digit in it, as a generated suffix has. A last word is none.
+const NAME_END = /[-/:](?:[^-/:]{1,6}|(?=[^-/:]*\d)[^-/:]{7,10})$/u;
+
+/** A resource's name as the head that gives way and the end that stays whole: all head where it has no such end, or where the head would be under three characters. */
+export function splitName(name: string): readonly [head: string, tail: string] {
+  const at = name.search(NAME_END);
+  return at < 3 ? [name, ''] : [name.slice(0, at), name.slice(at)];
+}

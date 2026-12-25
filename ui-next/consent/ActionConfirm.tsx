@@ -36,11 +36,11 @@ function Cutoff({ hidden }: { readonly hidden: number }) {
   return hidden === 0 ? null : <Text variant="caption" tone="muted" data-cut="">{`…${String(hidden)} more characters`}</Text>;
 }
 
-/** One fact: the label with its glyph, and the value beside it. */
-function Row({ icon, label, children }: { readonly icon: IconName; readonly label: ReactNode; readonly children: ReactNode }) {
+/** One fact: the label with its glyph, and the value beside it. A row of a group whose heading says what its rows are has no glyph, and its label stands where the others' do. */
+function Row({ icon, label, children }: { readonly icon?: IconName; readonly label: ReactNode; readonly children: ReactNode }) {
   return (
     <div className={styles.row}>
-      <dt><Icon name={icon} />{label}</dt>
+      <dt>{icon === undefined ? <span className={styles.noGlyph} /> : <Icon name={icon} />}{label}</dt>
       <dd>{children}</dd>
     </div>
   );
@@ -349,7 +349,7 @@ function ParameterRows({ label, parameters }: { readonly label: string; readonly
           const { title, exact, hidden } = nameOf(parameter);
           const shown = cut(parameter.value, VALUE_LIMIT);
           return (
-            <Row key={parameter.name} icon="sliders-horizontal" label={(
+            <Row key={parameter.name} label={(
               <span className={styles.name}>
                 <bdi>{HOST_LABELS.has(title.trim().replace(/\s+/g, ' ').toLowerCase()) ? `Parameter: ${title}` : title}</bdi>
                 {exact !== '' && <>{' '}<code className={styles.path}><bdi>{exact}</bdi></code></>}
@@ -417,7 +417,7 @@ function Given({ parameters, lent }: { readonly parameters: Parameters; readonly
       </>}
       {/* Nothing states what these will be: they are named, so that a short list is not read as all there is. Each name is a chip of its own. */}
       {unset.length > 0 && <dl className={styles.rows}>
-        <Row icon="sliders-horizontal" label="Not set">
+        <Row label="Not set">
           {/* A box of their own, which wraps: a row holds a number and its names to one line, and no name here gives way. */}
           <span className={styles.chips}>
             {unset.map(parameter => {

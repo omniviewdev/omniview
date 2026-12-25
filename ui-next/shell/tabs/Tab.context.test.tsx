@@ -70,3 +70,16 @@ describe('the card of a tab', () => {
     }
   });
 });
+
+// A narrow face cuts the title: the end of the NAME is what tells siblings apart, and the kind, which the glyph says too, is what gives way first.
+describe('the title of a tab about a resource', () => {
+  it('keeps the end of the name in its own part, ahead of the kind, and still reads whole', () => {
+    const name = 'orders-worker-7d9f8b6c5-x2kqp';
+    render(<StaticShell registration={{ plugin: { name: 'Acme' } }} tabs={staticTabs([{ title: `${name} · Worker`, icon: 'box', path: ['Acme', name], context: { ...CONTEXT, resource: { kind: 'Worker', name } } }])} />);
+    const tab = screen.getByRole('tab');
+    expect(tab.textContent).toBe(`${name} · Worker`);
+    const [ofName, ofKind] = tab.querySelectorAll('[dir="auto"] > *');
+    expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual(['orders-worker-7d9f8b6c5', '-x2kqp']);
+    expect(ofKind?.textContent).toBe(' · Worker');
+  });
+});
