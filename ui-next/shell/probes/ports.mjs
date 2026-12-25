@@ -877,11 +877,13 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
     );
 
   /** A page of the fixture (the real window, the Ports tool, the fake host; `dev` is the development build, whose React Profiler counts commits). `fonts` puts the UI face in the one the mock was measured in. */
-  async function openPage(ctx, { query = '', dev = false, fonts = false } = {}) {
+  async function openPage(ctx, { query = '', dev = false, fonts = false, silentHost = false } = {}) {
     const { browser, origin, devOrigin, viewport, control } = ctx;
     const context = await browser.newContext({ viewport, locale: 'en-US', timezoneId: 'UTC' });
     try {
       const page = await context.newPage();
+      // The fixture has no Go host. A read that fails is read again after a wait, which is work at rest that no tool did; a read that is never answered is not.
+      if (silentHost) await context.route('**/wails/runtime', () => undefined);
       page.errors = [];
       page.on('pageerror', (error) => page.errors.push(String(error.message).slice(0, 300)));
       await page.addInitScript(CLIPBOARD, { twice: control?.clipboard?.twice === true, guess: control?.clipboard?.guess === true, exposed: control?.clipboard?.exposed === true });
@@ -2286,6 +2288,8 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       await frames(page, 3);
       // The development build's profiler has to be counting, or a count of none at rest says nothing: the tool has mounted, and mounting is a commit.
       const mounted = dev ? await page.evaluate(() => window.__commits.length) : null;
+      // The window gives up once on each answer of the silent host, the last after a few seconds: that is the start of the window and not its rest.
+      await pause(4000);
       // The forwards are drawn before the rest is measured, in either build: a table that is not there costs nothing.
       const drawn = await page.evaluate(() => [...window.__t.ids()].sort());
       await page.evaluate(() => {
@@ -2305,7 +2309,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       return { ...sampled, mounted, drawn };
     };
 
-    const production = await openPage(ctx);
+    const production = await openPage(ctx, { silentHost: true });
     let made;
     try {
       made = await rest(production, false);
@@ -2313,7 +2317,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       await production.context().close();
     }
 
-    const development = await openPage(ctx, { dev: true });
+    const development = await openPage(ctx, { dev: true, silentHost: true });
     let committed;
     try {
       committed = await rest(development, true);

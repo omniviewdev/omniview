@@ -294,6 +294,8 @@ function InspectorFrame() {
       <button
         type="button"
         data-fixture="opener"
+        // The fixture's own button, in the page's colours: a browser's default face is grey on grey in a dark theme.
+        style={{ color: 'inherit', background: 'transparent' }}
         onClick={() => {
           setBare(false);
           setOpen(true);
