@@ -15,16 +15,15 @@ func TestPageRunsUnasked(t *testing.T) {
 	page := withPageLane(context.Background(), laneRun, invocation.Principal{})
 	yes := withApproval(page)
 
-	require.False(t, hub.pageRunsUnasked(withApproval(context.Background()), "acme"), "a call that no page made is not judged here")
-	require.False(t, hub.pageRunsUnasked(page, "acme"), "the window did not say the page is in front")
+	require.False(t, hub.pageRunsUnasked(withApproval(context.Background())), "a call that no page made is not judged here")
+	require.False(t, hub.pageRunsUnasked(page), "the window did not say the page is in front")
 
 	for range pageBurstLimit - 1 {
-		require.True(t, hub.pageRunsUnasked(yes, "acme"))
+		require.True(t, hub.pageRunsUnasked(yes))
 	}
-	require.False(t, hub.pageRunsUnasked(yes, "acme"), "the sixth change within two seconds is a script's")
-	require.False(t, hub.pageRunsUnasked(yes, "acme"))
-	require.True(t, hub.pageRunsUnasked(yes, "other"), "another page is counted by itself")
+	require.False(t, hub.pageRunsUnasked(yes), "the sixth change within two seconds is a script's")
+	require.False(t, hub.pageRunsUnasked(yes))
 
 	now = now.Add(pageBurstWindow)
-	require.True(t, hub.pageRunsUnasked(yes, "acme"))
+	require.True(t, hub.pageRunsUnasked(yes))
 }

@@ -27,23 +27,18 @@ func approved(ctx context.Context) bool {
 	return yes
 }
 
-type pageKey struct {
-	window invocation.Principal
-	plugin string
-}
-
-// pageBursts holds when each page made its last changes. The zero value is ready.
+// windowBursts holds when each window made its last changes, on whatever lane and for whatever plugin: what script sends is counted however it sends it. The zero value is ready.
 type pageBursts struct {
 	mu      sync.Mutex
-	changes map[pageKey][]time.Time
+	changes map[invocation.Principal][]time.Time
 }
 
-// count records one change of a page and reports whether it is not one of a burst.
-func (b *pageBursts) count(key pageKey, now time.Time) bool {
+// count records one change of a window and reports whether it is not one of a burst.
+func (b *pageBursts) count(key invocation.Principal, now time.Time) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.changes == nil {
-		b.changes = make(map[pageKey][]time.Time)
+		b.changes = make(map[invocation.Principal][]time.Time)
 	}
 	recent := b.changes[key][:0]
 	for _, at := range b.changes[key] {
@@ -61,11 +56,11 @@ func (b *pageBursts) count(key pageKey, now time.Time) bool {
 
 // pageRunsUnasked counts a change that a page asks for and reports whether it runs with no window: the window sent it as the person's ([withApproval]) and it is not one of a burst. A call that no page made is
 // never answered here. Nothing is remembered as allowed: each call is judged by itself.
-func (h *Hub) pageRunsUnasked(ctx context.Context, plugin string) bool {
+func (h *Hub) pageRunsUnasked(ctx context.Context) bool {
 	mark, ok := ctx.Value(pageLaneKey{}).(pageLaneMark)
 	if !ok {
 		return false
 	}
-	quiet := h.bursts.count(pageKey{window: mark.window, plugin: plugin}, h.registry.now())
+	quiet := h.bursts.count(mark.window, h.registry.now())
 	return quiet && (approved(ctx) || mark.front)
 }

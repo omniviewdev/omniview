@@ -3,7 +3,10 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
@@ -21,6 +24,8 @@ type askedRig struct {
 	request  resourcev2.ActionRequest
 	apart    int
 	records  *hostactivity.Service
+	hub      *Hub
+	fixture  *registryFixture
 }
 
 // newAskedRig is a window's service over one action of the given effect, confirmation or not, with an approver apart that counts its questions and approves them.
@@ -32,7 +37,7 @@ func newAskedRig(t *testing.T, effect sdkaction.Effect, confirms bool) *askedRig
 		fixture.list[0].Confirmation = nil
 	}
 	hub, provider, _ := newPipelineGuardHub(t, fixture, nil)
-	rig := &askedRig{provider: provider, request: pipelineGuardRequest(fixture), records: usePipelineGuardRecorder(t, hub)}
+	rig := &askedRig{provider: provider, request: pipelineGuardRequest(fixture), records: usePipelineGuardRecorder(t, hub), hub: hub, fixture: fixture}
 	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		rig.apart++
 		return true, nil
@@ -134,6 +139,105 @@ func TestAPagesChangeRunsUnaskedOnlyInFrontAndNotInABurst(t *testing.T) {
 	_, err = rig.service.Run(rig.window, pipelineGuardPlugin, laneFront, rig.encoded(t))
 	require.NoError(t, err)
 	require.Equal(t, 1, rig.apart, "the sixth change in two seconds is a script's")
+}
+
+// Script in the window can call any lane, so the rails are the window's and not a page's.
+func TestABurstIsAskedApartOnEveryLane(t *testing.T) {
+	rig := newAskedRig(t, sdkaction.EffectWrite, false)
+	for range pageBurstLimit {
+		_, err := rig.service.Run(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t))
+		require.NoError(t, err)
+	}
+	require.Zero(t, rig.apart)
+	_, err := rig.service.Run(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t))
+	require.NoError(t, err)
+	require.Equal(t, 1, rig.apart)
+}
+
+// A plugin that runs code in the window and has no process of its own has no access of its own: while one is enabled, what needs a yes is asked apart.
+func TestACodeOnlyPluginHasWhatNeedsAYesAskedApart(t *testing.T) {
+	rig := newAskedRig(t, sdkaction.EffectDestructive, true)
+	rig.hub.SetUnbackedUI(func() bool { return true })
+	answer, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t), "")
+	require.NoError(t, err)
+	require.Nil(t, answer.Question)
+	require.Equal(t, 1, rig.apart)
+}
+
+// A page served to a browser is no window of the host's: it has no dialog and its yes is not taken.
+func TestABrowserPageIsAskedAsBefore(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const sweep = time.Millisecond
+		page := &wailsTestPage{id: 1, client: "browser-document"}
+		var socket atomic.Pointer[wailsTestPage]
+		socket.Store(page)
+		realm := invocation.NewWindowRealm(nil, invocation.WithPageSweep(func(client string) application.Window {
+			if current := socket.Load(); current != nil && current.client == client {
+				return current
+			}
+			return nil
+		}, sweep))
+		defer func() {
+			socket.Store(nil)
+			time.Sleep(3 * sweep)
+			synctest.Wait()
+		}()
+		rig := newAskedRig(t, sdkaction.EffectDestructive, true)
+		rig.service.windows = invocation.NewAuthenticatedWindows(realm)
+		browser := invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, page), page.client)
+		answer, err := rig.service.RunApproved(browser, pipelineGuardPlugin, laneUnary, rig.encoded(t), "")
+		require.NoError(t, err)
+		require.Nil(t, answer.Question)
+		require.Equal(t, 1, rig.apart, "a browser page is asked in the host's own window")
+	})
+}
+
+// A yes to no question is a form's button: an action with nothing to enter has no form.
+func TestAnEmptyYesNeedsAForm(t *testing.T) {
+	rig := newAskedRig(t, sdkaction.EffectDestructive, true)
+	rig.hub.SetUnbackedUI(nil)
+	rig.fixture.list[0].ParamsSchema = nil
+	answer, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t), "")
+	require.NoError(t, err)
+	require.NotNil(t, answer.Question)
+	require.Zero(t, int(rig.provider.dispatches.Load()))
+}
+
+func TestAQuestionExpires(t *testing.T) {
+	rig := newAskedRig(t, sdkaction.EffectDestructive, true)
+	now := time.Unix(100, 0)
+	rig.service.asked.now = func() time.Time { return now }
+	answer, err := rig.service.Run(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t))
+	require.NoError(t, err)
+	now = now.Add(questionLife)
+	late, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t), answer.Question.ID)
+	require.NoError(t, err)
+	require.NotNil(t, late.Question)
+	require.Zero(t, int(rig.provider.dispatches.Load()))
+}
+
+// A delete's yes is to what its question showed: what has come to depend on it since is asked again, and a form's button deletes nothing.
+func TestADeletesYesIsHeldToWhatWasShown(t *testing.T) {
+	f := newWailsDeleteFixture(t)
+	f.shows = &DeleteEvidence{DependentCounts: &access.DependentCounts{Total: &access.DependentNumber{N: 3}}}
+	const reference = `{"address":{"provider":"native","authority":"bound","type":"objects","scope":[],"id":"opaque"},"incarnation":"uid"}`
+	encoded := `{"route":{"connection":"conn-1"},"targets":[{"reference":` + reference + `}],"token":"` + wailsTestDeleteToken() + `"}`
+
+	form, err := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, "")
+	require.NoError(t, err)
+	require.NotNil(t, form.Question, "a delete has no form")
+	require.Equal(t, "3 resources depend on it.", form.Question.Dependents)
+
+	f.shows = &DeleteEvidence{DependentCounts: &access.DependentCounts{Total: &access.DependentNumber{N: 4}}, Finalizers: []string{"example/keep"}}
+	changed, err := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, form.Question.ID)
+	require.NoError(t, err)
+	require.NotNil(t, changed.Question, "what the delete takes with it changed")
+	require.Zero(t, f.dispatched.Load())
+
+	done, err := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, changed.Question.ID)
+	require.NoError(t, err)
+	require.Nil(t, done.Question)
+	require.EqualValues(t, 1, f.dispatched.Load())
 }
 
 // The small dialog says one line, what depends on it only where the host knows, and takes a typed word past twenty things.
