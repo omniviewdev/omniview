@@ -173,6 +173,7 @@ func (s *Service) dropRunsLocked(removed []string) {
 	for _, id := range removed {
 		s.dropRunLocked(id)
 		delete(s.runLogs, id)
+		delete(s.runNotices, id)
 	}
 	if len(s.runs) != before {
 		s.armRunsLocked()

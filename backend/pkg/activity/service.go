@@ -151,6 +151,7 @@ type Service struct {
 	runsTimer   *time.Timer
 	runsWrite   sync.Mutex
 	runLogs     map[string]runLog
+	runNotices  map[string]runNotice
 
 	actionProgress        map[string]*pendingActionProgress
 	afterActionProgress   func(time.Duration, func()) actionProgressTimer

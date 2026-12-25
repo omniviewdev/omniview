@@ -35,6 +35,8 @@ export function createNoticesAnnouncer(): NoticesAnnouncer {
 /** The one notice of runs that ended, or wait, while the person looks elsewhere (`../activity/notice`). */
 export type RunNotices = RunNoticeActions & {
   readonly getSnapshot: () => RunNotice | undefined;
+  /** The ids of the runs that it names, or is about to: the status bar only counts them. The same set while they are the same. */
+  readonly told: () => ReadonlySet<string>;
   readonly subscribe: (listener: () => void) => () => void;
 };
 

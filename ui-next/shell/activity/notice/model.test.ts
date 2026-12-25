@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ActivityRecordLike } from '../../panel/activity';
 import { createActivityFeed } from '../../panel/activity';
 import { createOperations } from '../../panel/operations';
-import { names, stamp, T0, task, type TaskOptions } from '../../panel/operations/testing';
+import { names, stamp, task, type TaskOptions } from '../../panel/operations/testing';
 import { lineOf, noticeOf } from './model';
 
 type Run = Omit<TaskOptions, 'at'> & { readonly took?: number; readonly by?: 'you' | 'agent' | 'automation' | 'plugin'; readonly more?: Partial<ActivityRecordLike> };
@@ -19,7 +19,7 @@ function told(...records: readonly ActivityRecordLike[]) {
   const operations = createOperations({ feed: control.feed, resolve: names().resolve });
   const detach = operations.attach();
   control.push(records);
-  const notice = noticeOf(operations.getSnapshot().rows, T0);
+  const notice = noticeOf(operations.getSnapshot().rows);
   detach();
   return notice;
 }
@@ -42,7 +42,6 @@ describe('which runs are told', () => {
     ['a run that was refused', { state: 'denied', took: 600 }, false],
     ['a run that goes on', { state: 'running', took: 600 }, false],
     ['a question', asks, true],
-    ['a question just asked', { ...asks, took: 4 }, false],
     ['the failure of an agent', { state: 'failed', by: 'agent' }, false],
     ['the long success of an agent', { state: 'succeeded', by: 'agent', took: 600 }, false],
     ['the question of an agent', { ...asks, by: 'agent' }, true],

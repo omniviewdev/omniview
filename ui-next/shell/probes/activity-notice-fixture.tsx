@@ -69,12 +69,13 @@ if (scene === 'update') {
 
 const calls: string[] = [];
 Reflect.set(window, '__calls', calls);
-const notice = noticeOf(operations.getSnapshot().rows, now);
+const notice = noticeOf(operations.getSnapshot().rows);
 const say = (what: string) => () => {
   calls.push(what);
 };
 
-const notices = { store, announcer, centre, runs: { getSnapshot: () => notice, subscribe: () => () => undefined, open: say('open'), answer: say('answer'), close: say('close') } };
+const told = new Set(notice?.rows.map((row) => row.id));
+const notices = { store, announcer, centre, runs: { getSnapshot: () => notice, told: () => told, subscribe: () => () => undefined, open: say('open'), answer: say('answer'), close: say('close') } };
 const tabs = staticTabs([{ title: 'Services', icon: 'box', path: ['Acme', 'prod-us', 'Services'], scope: 'prod-us' }]);
 const registration: ShellRegistration = {
   plugin: { name: 'Acme' },

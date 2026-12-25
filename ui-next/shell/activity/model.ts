@@ -256,17 +256,19 @@ function lastOf(all: Tally): Operation | undefined {
   return last === undefined || last.dealt || isOpenFailure(last) ? undefined : last;
 }
 
-/** What the bar says: each class that has any, worst first, with a name where one stands alone; with none, the run that ended last. */
-export function segmentsOf(all: Tally): readonly Segment[] {
+const NONE_TOLD: ReadonlySet<string> = new Set();
+
+/** What the bar says: each class that has any, worst first, with a name where one stands alone; with none, the run that ended last. A run in `told` is named by a notice right above the bar, which only counts it. */
+export function segmentsOf(all: Tally, told: ReadonlySet<string> = NONE_TOLD): readonly Segment[] {
   const kinds = WORST_FIRST.filter((kind) => countOf(all, kind) > 0);
   if (kinds.length === 0) {
     const last = lastOf(all);
-    return last === undefined ? [] : [{ class: 'ended', isQuiet: last.state !== 'succeeded', text: placed(last), sub: faceOf(last).word.toLowerCase(), at: last.endedAt ?? last.startedAt }];
+    return last === undefined || told.has(last.id) ? [] : [{ class: 'ended', isQuiet: last.state !== 'succeeded', text: placed(last), sub: faceOf(last).word.toLowerCase(), at: last.endedAt ?? last.startedAt }];
   }
 
   return kinds.map((kind, index): Segment => {
     const [only, second] = counted(all, kind);
-    if (only === undefined || second !== undefined || index > 0 || countOf(all, kind) > 1 || kind === 'plugin' || kind === 'asks') {
+    if (only === undefined || second !== undefined || index > 0 || countOf(all, kind) > 1 || kind === 'plugin' || kind === 'asks' || told.has(only.id)) {
       return { class: kind, text: countWord(all, kind) };
     }
 

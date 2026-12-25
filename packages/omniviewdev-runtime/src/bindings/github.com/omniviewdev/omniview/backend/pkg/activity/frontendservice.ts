@@ -119,6 +119,15 @@ export function Subscribe(): $CancellablePromise<$models.Subscription> {
 }
 
 /**
+ * TakeNotices asks which of these runs the calling window tells the person of: that they ended, or that they wait for an answer.
+ */
+export function TakeNotices(ids: string[], question: boolean, focused: boolean): $CancellablePromise<$models.NoticeTurns> {
+    return $Call.ByID(2380225135, ids, question, focused).then(($result: any) => {
+        return $$createType6($result);
+    });
+}
+
+/**
  * Unsubscribe removes a view, never cancels work or immediately retires producers.
  */
 export function Unsubscribe(id: string): $CancellablePromise<void> {
@@ -138,3 +147,4 @@ const $$createType2 = $models.RunDetail.createFrom;
 const $$createType3 = $models.Record.createFrom;
 const $$createType4 = $models.QuestionShown.createFrom;
 const $$createType5 = $models.Subscription.createFrom;
+const $$createType6 = $models.NoticeTurns.createFrom;

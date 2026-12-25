@@ -7,13 +7,16 @@ export const NOTICE_TIMES = {
   /** Work that failed sooner failed under the eyes of the person who started it. */
   failure: 5000,
   /** A question has a window of its own: the notice is for the one that was left. */
-  asks: 5000,
+  asks: 30_000,
   /** A success is told by the bar alone, unless it took so long that the person went on to something else. */
   success: 3 * 60_000,
   /** How long a success stays. */
   shown: 8000,
   /** What ends within this time of each other is told at once. */
   gather: 1000,
+  /** When it is asked again for a run that another window may tell of first, and how often. */
+  again: 3000,
+  tries: 5,
 } as const;
 
 export type NoticeClass = 'failed' | 'unknown' | 'asks' | 'ended';
@@ -23,13 +26,13 @@ const isPerson = ({ actorLabel }: Operation): boolean => actorLabel === 'You';
 const isAgent = ({ actorLabel }: Operation): boolean => actorLabel?.startsWith('Agent') === true;
 
 /** What a run is told as, or `undefined` for one that only the bar tells of. A member of a batch is told by its batch. */
-export function classOf(row: Operation, now: number): NoticeClass | undefined {
+export function classOf(row: Operation): NoticeClass | undefined {
   if (row.batch?.kind === 'child') {
     return undefined;
   }
 
   if (row.asks) {
-    return now - row.startedAt >= NOTICE_TIMES.asks ? 'asks' : undefined;
+    return 'asks';
   }
 
   if (row.active || isAgent(row)) {
@@ -68,9 +71,9 @@ function stateOf(row: Operation): string {
 }
 
 /** The one notice of these runs, what failed first. A success says nothing beside what a person has to look at. */
-export function noticeOf(rows: readonly Operation[], now: number): RunNotice | undefined {
+export function noticeOf(rows: readonly Operation[]): RunNotice | undefined {
   const told = rows.flatMap((row) => {
-    const kind = classOf(row, now);
+    const kind = classOf(row);
     return kind === undefined ? [] : [{ row, kind }];
   });
   const open = told.filter(({ kind }) => kind !== 'ended');
@@ -83,10 +86,7 @@ export function noticeOf(rows: readonly Operation[], now: number): RunNotice | u
   const base = { class: first.kind, rows: shown.map(({ row }) => row), stays: first.kind !== 'ended' };
   if (second === undefined) {
     const { row } = first;
-    const cause = first.kind === 'asks' ? undefined : row.message;
-    // The cause needs the room more than the ends of a long name do.
-    const [name, place] = cause === undefined ? [40, 24] : [28, 16];
-    return { ...base, title: middle(nameOf(row), name), place: row.target === undefined ? undefined : middle(row.target, place), word: stateOf(row), cause, raw: row.raw };
+    return { ...base, title: nameOf(row), place: row.target === undefined ? undefined : middle(row.target, 24), word: stateOf(row), cause: first.kind === 'asks' ? undefined : row.message, raw: row.raw };
   }
 
   const counts = WORST_FIRST.flatMap((kind) => {

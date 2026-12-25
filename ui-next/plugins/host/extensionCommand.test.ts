@@ -117,6 +117,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('a command whose run is told of by the notice of runs', () => {
+  it.each([[true, 0], [false, 1]] as const)('told: %s, toasts: %i', async (isTold, toasts) => {
+    const h = await host();
+    invoke.mockReturnValueOnce({ ok: false, reason: 'exit status 1' });
+    const tells = vi.fn(async () => isTold);
+    await carryOutCommand(h.choice({ host: { name: id => id, openPage: h.openPage, tells } }), h.demand('run'));
+    expect(tells).toHaveBeenCalledWith('peer', expect.any(Number));
+    expect(h.told()).toHaveLength(toasts);
+    expect(h.released).toHaveBeenCalled();
+  });
+});
+
 describe('a command at each placement of the catalogue', () => {
   const taking = (entry: (typeof PLACEMENTS)[Placement]) => (entry.actions as readonly string[]).includes('command');
 

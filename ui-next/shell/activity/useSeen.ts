@@ -32,6 +32,12 @@ function inSight(root: HTMLElement): ReadonlySet<string> {
   return seen;
 }
 
+/** What draws runs in this window now. */
+const drawing = new Set<HTMLElement>();
+
+/** Whether a run is on screen in this window: its page, its detail or its row. */
+export const isInSight = (id: string): boolean => [...drawing].some((root) => root.getClientRects().length > 0 && inSight(root).has(id));
+
 /**
  * Marks read what was in sight for a second: each failure has its own, which ends when it leaves the screen. It is asked for once while it stays there; a mark that failed leaves it unread for the next time it is shown. A member of a
  * batch is read with its batch, whose row counts it.
@@ -43,6 +49,7 @@ export function useSeen(operations: Pick<Operations, 'getSnapshot' | 'markRead' 
       return undefined;
     }
 
+    drawing.add(element);
     /** When each unread id came in sight; `Infinity` once it was asked for. */
     const since = new Map<string, number>();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -104,6 +111,7 @@ export function useSeen(operations: Pick<Operations, 'getSnapshot' | 'markRead' 
     element.addEventListener('scroll', run, { capture: true, passive: true });
     document.addEventListener('visibilitychange', run);
     return () => {
+      drawing.delete(element);
       clearTimeout(timer);
       look.current = undefined;
       sizes?.disconnect();

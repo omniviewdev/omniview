@@ -10,6 +10,8 @@ export type RunNoticeActions = {
   readonly open: (notice: RunNotice, event: MouseEvent) => void;
   readonly answer: (notice: RunNotice) => void;
   readonly close: (notice: RunNotice) => void;
+  /** The pointer is on it, or the focus is in it: it does not go by itself. */
+  readonly hold?: ((on: boolean) => void) | undefined;
 };
 
 /** The one line that tells of runs which ended, or wait for an answer, while the person looks elsewhere. The layer it is in announces it. */
@@ -17,7 +19,11 @@ export function RunNoticeView({ notice, first, actions }: { readonly notice: Run
   const { title, place, word, cause, raw } = notice;
   const line = lineOf(notice);
   return (
-    <div className={styles.notice} role="status" tabIndex={-1} data-notices-part="toast" data-notices-run={notice.class} data-shell-focus={first ? '' : undefined} onKeyDown={(event) => {
+    <div className={styles.notice} role="status" tabIndex={-1} data-notices-part="toast" data-notices-run={notice.class} data-shell-focus={first ? '' : undefined} onPointerEnter={() => {
+      actions.hold?.(true);
+    }} onPointerLeave={() => {
+      actions.hold?.(false);
+    }} onKeyDown={(event) => {
       if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing) {
         event.preventDefault();
         actions.close(notice);
@@ -29,10 +35,10 @@ export function RunNoticeView({ notice, first, actions }: { readonly notice: Run
         <Icon name={CLASS_GLYPHS[notice.class]} />
         <span className={styles.line}>
           <span className={styles.title} dir="auto">{title}</span>{' '}
-          {place === undefined ? null : <><span className={styles.muted}>{place}</span>{' '}</>}
-          {word === undefined ? null : <><span>{word}</span>{' '}</>}
+          {place === undefined ? null : <><span className={styles.place}>{place}</span>{' '}</>}
+          {word === undefined ? null : <><span className={styles.word}>{word}</span>{' '}</>}
           {cause === undefined ? null : <span aria-hidden="true">· </span>}
-          {cause === undefined ? null : <span className={styles.muted} dir="auto">{cause}</span>}
+          {cause === undefined ? null : <span className={styles.cause} dir="auto">{cause}</span>}
         </span>
       </button>
       {notice.class === 'asks' && notice.rows.length === 1 ? (

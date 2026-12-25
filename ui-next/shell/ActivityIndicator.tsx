@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncEx
 import { activity } from './activity';
 import { CLASS_GLYPHS, counted, endedWhen, faceOf, hold, isOpenFailure, listed, nameOf, segmentsOf, successWhen, tally, trackOf, windowWorkOf, type Tally } from './activity/model';
 import { TIMING } from './core/notices';
+import { useMaybeNotices } from './notices/context';
 import { useMaybePanel } from './panel/context';
 import type { Operation, Operations, OperationsSnapshot } from './panel/operations/types';
 import { OPERATIONS_ICON, OPERATIONS_TOOL_ID, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './panel/operations/tool';
@@ -22,6 +23,8 @@ const NO_CONTACT = 'No contact';
 const NO_ROWS: Pick<OperationsSnapshot, 'rows' | 'unavailable'> = { rows: [], unavailable: undefined };
 const noRows = () => NO_ROWS;
 const never = () => () => undefined;
+const NOBODY: ReadonlySet<string> = new Set();
+const nobody = () => NOBODY;
 
 const recordOf = (row: Operation): string => row.attempt?.id ?? row.id;
 
@@ -250,7 +253,9 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
       see();
     };
   }, [open]);
-  const segments = segmentsOf(all);
+  const runs = useMaybeNotices()?.runs;
+  const told = useSyncExternalStore(runs?.subscribe ?? never, runs?.told ?? nobody);
+  const segments = segmentsOf(all, told);
   const [first] = segments;
   const when = useAge(first?.at, first?.class === 'ended' ? successWhen : endedWhen);
   if (!open && service.rows.length === 0 && work.count === 0 && work.recent.length === 0) {

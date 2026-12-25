@@ -57,18 +57,40 @@
     color: var(--ov-warning-fg);
   }
 
+  /* One line. The end of a long cause is cut first, then the place, and the name of what it is about last. */
   .line {
+    display: flex;
+    gap: var(--ov-spacing-4);
     min-inline-size: 0;
+    white-space: pre;
+  }
+
+  .title,
+  .place,
+  .word,
+  .cause {
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .title {
+    flex: 0 1 auto;
     font-weight: 600;
   }
 
-  .muted {
+  .place {
+    flex: 0 100 auto;
+    min-inline-size: 48px;
+    color: var(--ov-fg-muted);
+  }
+
+  .word {
+    flex: none;
+  }
+
+  .cause {
+    flex: 0 10000 auto;
+    min-inline-size: min(96px, max-content);
     color: var(--ov-fg-muted);
   }
 }
