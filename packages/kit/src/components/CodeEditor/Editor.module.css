@@ -47,6 +47,15 @@
     white-space: nowrap;
   }
 
+  /* The caller's commands stand at the end of the lane, as a page's do. An identity takes the spare room and puts them there itself. */
+  .essentials {
+    margin-inline-start: auto;
+  }
+
+  .identity ~ .essentials {
+    margin-inline-start: 0;
+  }
+
   .body {
     flex: 1 1 auto;
     min-width: 0;
