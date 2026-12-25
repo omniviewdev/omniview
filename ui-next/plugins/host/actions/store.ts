@@ -1,7 +1,7 @@
 import { parseAppError, type AccessRoute, type ActionDescriptor, type ActionScope, type ResourceRecord } from '@omniviewdev/runtime/ui/v2';
 import { actionDisabledReason, DEFERRED_TO_BATCH_CHECK, sameReference, type ProviderAccessState } from './availability';
 import { requiresSourceRevision } from './parameters';
-import { HOST_DELETE_ENTRY, HOST_PLUGIN, isHostActionID, type ActionItemV1, type ActionTargetV1 } from './types';
+import { HOST_DELETE_ENTRY, HOST_PLUGIN, isHostActionID, isListedAction, type ActionItemV1, type ActionTargetV1 } from './types';
 
 export type ActionStore = {
   retain(target: ActionTargetV1): () => void;
@@ -469,8 +469,7 @@ export function createActionStore(
     let actions: Catalog['actions'];
     for (const descriptor of descriptors) {
       // Catalog projections dispatch through the host service. Local presentation needs its own adapter.
-      if (isHostActionID(descriptor.id) || descriptor.hidden === true || descriptor.effect === 'open-ui' ||
-          (descriptor.effect === 'read' && descriptor.confirmation)) {
+      if (!isListedAction(descriptor)) {
         continue;
       }
 
