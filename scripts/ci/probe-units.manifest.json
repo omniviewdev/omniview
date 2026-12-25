@@ -117,10 +117,6 @@
       "frame-size"
     ]
   },
-  "packages/kit/probes/table-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
   "packages/kit/probes/theme-gallery-probe.mjs": {
     "probe": true,
     "controls": ["unpainted-axis", "missing-axis-witness"]
