@@ -308,3 +308,47 @@ describe('executeResourceDelete', () => {
     expect(transport.call).not.toHaveBeenCalled();
   });
 });
+
+describe('a delete the person is asked about in the window', () => {
+  const question = { id: 'q-1', title: 'Delete note?', label: 'Delete' };
+  const approved = `${run}Approved`;
+
+  function asked(targets = [target('one')]) {
+    const result: DeleteBatchResult = { record, outcomes: targets.map(one => ({ target: one, status: 'accepted', reference: one.reference })) };
+    transport.call.mockImplementation((method: string) => new CancellablePromise(resolve => {
+      resolve(method === approved ? { delete: result } : { question });
+    }));
+    return { targets, result };
+  }
+
+  it('sends the yes with the same batch and token, however long the person thought', async () => {
+    vi.useFakeTimers();
+    const { targets, result } = asked();
+    const yes = Promise.withResolvers<boolean>();
+    const ask = vi.fn(async () => yes.promise);
+    const deleting = executeResourceDelete({ pluginID, route, targets, current: fresh, approval: { ask } });
+    await vi.advanceTimersByTimeAsync(2_000_000);
+    expect(ask).toHaveBeenCalledExactlyOnceWith(question);
+    yes.resolve(true);
+    await expect(deleting).resolves.toEqual(result);
+    const [first, second] = transport.call.mock.calls;
+    expect([second[0], second[3], second[4]]).toEqual([approved, first[3], 'q-1']);
+  });
+
+  it('deletes nothing on a no, or on a yes given after the page moved', async () => {
+    for (const [answer, moved] of [[false, false], [true, true]] as const) {
+      transport.call.mockReset();
+      const { targets } = asked();
+      let here = true;
+      const refused = await executeResourceDelete({
+        pluginID, route, targets, current: () => here,
+        approval: { ask: async () => {
+          here = !moved;
+          return answer;
+        } },
+      }).catch((error: unknown) => error);
+      expect(refused).toMatchObject({ code: 'DECLINED', notDispatched: true });
+      expect(transport.call.mock.calls.map(([method]) => method)).not.toContain(approved);
+    }
+  });
+});
