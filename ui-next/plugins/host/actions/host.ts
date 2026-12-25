@@ -838,6 +838,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         if (!document.hidden) {
           covered = undefined;
         }
+
         const previous = publication?.slot === slot ? publication : undefined;
         if (!previous) {
           releasePage();

@@ -7,13 +7,14 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/stretchr/testify/require"
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // hubLanes puts a real hub behind the window's own binding.
@@ -63,19 +64,22 @@ func (p writingProvider) StreamActionPrepared(
 	return nil
 }
 
+// approvedLane is one write of a window, by the lane it goes and what leaves it.
+type approvedLane struct {
+	name      string
+	lane      string
+	effect    sdkaction.Effect
+	streaming bool
+	// rechecking has the window leave between the yes and the send, while the host reads the target again.
+	rechecking bool
+	// closing has the window itself close while the write is on its way.
+	closing bool
+}
+
 // Once the person has approved a write, or it has been sent, the call of the window that asked for it ends nothing: a window that went out of sight,
 // another page or a selection that changed cancels its call, and the write goes on to its own end.
 func TestAnApprovedWriteOutlivesTheCallThatAskedForIt(t *testing.T) {
-	for _, lane := range []struct {
-		name      string
-		lane      string
-		effect    sdkaction.Effect
-		streaming bool
-		// rechecking has the window leave between the yes and the send, while the host reads the target again.
-		rechecking bool
-		// closing has the window itself close while the write is on its way.
-		closing bool
-	}{
+	for _, lane := range []approvedLane{
 		{name: "approved stream", lane: laneTracked, effect: sdkaction.EffectDestructive, streaming: true},
 		{name: "sent stream", lane: laneTracked, effect: sdkaction.EffectWrite, streaming: true},
 		{name: "approved, left before it was sent", lane: laneTracked, effect: sdkaction.EffectDestructive, rechecking: true},
@@ -85,85 +89,89 @@ func TestAnApprovedWriteOutlivesTheCallThatAskedForIt(t *testing.T) {
 		{name: "approved page run, window closed", lane: laneRun, effect: sdkaction.EffectDestructive, closing: true},
 	} {
 		t.Run(lane.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				fixture := newRegistryFixture(t, 1, 1)
-				requireActionConsent(fixture, lane.streaming, lane.effect)
-				if lane.effect == sdkaction.EffectWrite {
-					fixture.list[0].Confirmation = nil
-				}
-				controller := hubLanes{wailsLaneController: &wailsLaneController{}}
-				first := &wailsDeleteWindow{id: 1}
-				var register func(application.Window)
-				realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(add func(application.Window)) {
-					register = add
-					add(first)
-				}))
-				service := NewService(&controller, invocation.NewAuthenticatedWindows(realm), nil, NewHostCatalog())
-				window := invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, first), first.ID())
-				provider := writingProvider{
-					pipelineGuardProvider: &pipelineGuardProvider{registryTestProvider: &fixture.p},
-					entered:               make(chan context.Context), release: make(chan struct{}),
-				}
-				source := fixture.source(t.Context())
-				source.Provider = provider
-				var approved atomic.Bool
-				var call context.Context
-				var leave context.CancelFunc
-				if lane.rechecking {
-					stamp := source.Stamp
-					source.Stamp = func(ctx context.Context) (Stamp, error) {
-						if approved.Load() {
-							leave()
-						}
-						return stamp(ctx)
-					}
-				}
-				hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: source}, nil)
-				controller.hub = hub
-				activities := usePipelineGuardRecorder(t, hub)
-				hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
-					approved.Store(true)
-					return true, nil
-				})))
-
-				input := pipelineGuardRequest(fixture)
-				var envelope any = input
-				if lane.lane == laneTracked {
-					envelope = sdkactivity.StartResourceActionRequest{
-						PluginID: pipelineGuardPlugin, Request: input, Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
-					}
-				}
-				encoded, err := json.Marshal(envelope)
-				require.NoError(t, err)
-				call, leave = context.WithCancel(window)
-				answered := make(chan error, 1)
-				go func() {
-					_, err := service.Run(call, pipelineGuardPlugin, lane.lane, string(encoded))
-					answered <- err
-				}()
-				var write context.Context
-				select {
-				case write = <-provider.entered:
-				case err := <-answered:
-					require.NoError(t, err, "the write was not sent")
-					answered <- nil
-					write = <-provider.entered
-				}
-
-				if lane.closing {
-					register(&wailsDeleteWindow{id: first.ID()})
-				}
-				leave()
-				synctest.Wait()
-
-				require.NoError(t, write.Err(), "the window's call ended and cut the write")
-				close(provider.release)
-				<-answered
-				synctest.Wait()
-				records := activities.Snapshot().Records
-				require.Len(t, records, 1)
-				require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)
-			})
+			synctest.Test(t, func(t *testing.T) { leaveDuringAWrite(t, lane) })
 		})
 	}
+}
+
+// leaveDuringAWrite runs the lane's write, has the window leave while the plugin makes it, and holds it to succeed.
+func leaveDuringAWrite(t *testing.T, lane approvedLane) {
+	t.Helper()
+	fixture := newRegistryFixture(t, 1, 1)
+	requireActionConsent(fixture, lane.streaming, lane.effect)
+	if lane.effect == sdkaction.EffectWrite {
+		fixture.list[0].Confirmation = nil
+	}
+	controller := hubLanes{wailsLaneController: &wailsLaneController{}}
+	first := &wailsDeleteWindow{id: 1}
+	var register func(application.Window)
+	realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(add func(application.Window)) {
+		register = add
+		add(first)
+	}))
+	service := NewService(&controller, invocation.NewAuthenticatedWindows(realm), nil, NewHostCatalog())
+	window := invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, first), first.ID())
+	provider := writingProvider{
+		pipelineGuardProvider: &pipelineGuardProvider{registryTestProvider: &fixture.p},
+		entered:               make(chan context.Context), release: make(chan struct{}),
+	}
+	source := fixture.source(t.Context())
+	source.Provider = provider
+	var approved atomic.Bool
+	var call context.Context
+	var leave context.CancelFunc
+	if lane.rechecking {
+		stamp := source.Stamp
+		source.Stamp = func(ctx context.Context) (Stamp, error) {
+			if approved.Load() {
+				leave()
+			}
+			return stamp(ctx)
+		}
+	}
+	hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: source}, nil)
+	controller.hub = hub
+	activities := usePipelineGuardRecorder(t, hub)
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		approved.Store(true)
+		return true, nil
+	})))
+
+	input := pipelineGuardRequest(fixture)
+	var envelope any = input
+	if lane.lane == laneTracked {
+		envelope = sdkactivity.StartResourceActionRequest{
+			PluginID: pipelineGuardPlugin, Request: input, Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
+		}
+	}
+	encoded, err := json.Marshal(envelope)
+	require.NoError(t, err)
+	call, leave = context.WithCancel(window)
+	answered := make(chan error, 1)
+	go func() {
+		_, runErr := service.Run(call, pipelineGuardPlugin, lane.lane, string(encoded))
+		answered <- runErr
+	}()
+	var write context.Context
+	select {
+	case write = <-provider.entered:
+	case runErr := <-answered:
+		require.NoError(t, runErr, "the write was not sent")
+		answered <- nil
+		write = <-provider.entered
+	}
+
+	if lane.closing {
+		register(&wailsDeleteWindow{id: first.ID()})
+	}
+	leave()
+	synctest.Wait()
+
+	require.NoError(t, write.Err(), "the window's call ended and cut the write")
+	close(provider.release)
+	require.NoError(t, <-answered)
+	synctest.Wait()
+	records := activities.Snapshot().Records
+	require.Len(t, records, 1)
+	require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)
 }

@@ -991,7 +991,7 @@ it.each([
   ['the action is on its way', 'running'],
   ['its form is open', 'form'],
 ] as const)('takes a window out of sight for no change of place, while %s', async (_case, at) => {
-  const form = at === 'form' ? { paramsSchema: { type: 'object', properties: { replicas: { type: 'integer', default: 2 } } } } : {};
+  const form = at === 'form' ? { paramsSchema: { type: 'object' as const } } : {};
   serveRowActions([{ ...actionBase, id: 'restart', label: 'Restart item', effect: 'write', ...form } satisfies ActionDescriptor]);
   const admission = Promise.withResolvers<{ task: { state: string } }>();
   const cancel = vi.fn(async () => undefined);
@@ -1016,6 +1016,7 @@ it.each([
       document.dispatchEvent(new Event('visibilitychange'));
     });
   };
+
   try {
     await cover(true);
     await cover(false);
@@ -1036,6 +1037,37 @@ it.each([
     admission.resolve({ task: { state: 'running' } });
   });
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('judges what changed while the window was out of sight when it shows again', async () => {
+  serveRowActions([{ ...actionBase, id: 'restart', label: 'Restart item', effect: 'write' } satisfies ActionDescriptor]);
+  const cancel = vi.fn(async () => undefined);
+  nativeActions.startResourceAction.mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel }));
+  const { set } = await mount('list', { rows: [observedRow(ROWS[0])], record: row => row.record, menu: false, outlet: false });
+  await act(async () => undefined);
+  openRow('alpha');
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Restart item' }));
+  await waitFor(() => {
+    expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
+  });
+
+  const cover = async (hidden: boolean) => {
+    await act(async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  try {
+    await cover(true);
+    set([observedRow(ROWS[0], 'new-incarnation', 'west', '3')]);
+    expect(cancel).not.toHaveBeenCalled();
+    await cover(false);
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+  }
+
+  expect(cancel).toHaveBeenCalledOnce();
 });
 
 it.each([false, true])('keeps idle readiness through the row popup and draft, but still rejects revocation (%s)', async revoke => {

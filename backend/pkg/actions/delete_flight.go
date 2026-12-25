@@ -132,7 +132,7 @@ func (d *deleteFlights) begin(ctx context.Context, key deleteFlightKey, cancel c
 	if err := d.reserveLocked(key); err != nil {
 		return err
 	}
-	d.entries[key] = deleteFlight{pending: cancel, expires: time.Time{}}
+	d.entries[key] = deleteFlight{pending: cancel, expires: time.Time{}, approved: false}
 	return nil
 }
 
@@ -173,7 +173,7 @@ func (d *deleteFlights) rememberWithdrawalLocked(key deleteFlightKey, now time.T
 	}
 	// The token is not from the future, so this covers its entire admission
 	// lifetime. Active and finished requests are acknowledged independently.
-	d.entries[key] = deleteFlight{pending: nil, expires: now.Add(deleteTokenRetention)}
+	d.entries[key] = deleteFlight{pending: nil, expires: now.Add(deleteTokenRetention), approved: false}
 	return nil
 }
 
@@ -207,7 +207,7 @@ func (d *deleteFlights) commit(ctx context.Context, key deleteFlightKey) error {
 
 func (d *deleteFlights) finish(key deleteFlightKey) {
 	d.mu.Lock()
-	d.entries[key] = deleteFlight{pending: nil, expires: time.Now().Add(deleteTokenRetention)}
+	d.entries[key] = deleteFlight{pending: nil, expires: time.Now().Add(deleteTokenRetention), approved: false}
 	d.mu.Unlock()
 }
 

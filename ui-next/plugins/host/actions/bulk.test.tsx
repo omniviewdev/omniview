@@ -400,6 +400,7 @@ describe('list bulk actions', () => {
         document.dispatchEvent(new Event('visibilitychange'));
       });
     };
+
     try {
       await cover(true);
       await cover(false);
