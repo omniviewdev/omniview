@@ -88,46 +88,48 @@ func questionOf(plan ApplyPlan, params resourcev2.Value, draft resourcev2.Mutati
 	return question, nil
 }
 
-// questionAnew makes the question again where the object has moved since the plan read it, and says whether it has.
-func questionAnew(ctx context.Context, plan *ApplyPlan, params resourcev2.Value, draft resourcev2.MutationRequest, question *applyQuestion) (bool, error) {
-	record, err := rereadApply(ctx, *plan)
-	if err != nil {
-		return false, err
+// whileMoved runs attempt, a dry run of the edit on the object of the plan, and runs it again on the object as it then is while it answers a conflict and
+// the object has moved since the plan read it. A review and a question follow this one rule.
+func whileMoved(ctx context.Context, plan *ApplyPlan, attempt func() error) error {
+	for settled := 0; ; settled++ {
+		err := attempt()
+		if resourcev2.ErrorCode(err) != applyConflictCode || settled == applyResettles {
+			return err
+		}
+		record, readErr := rereadApply(ctx, *plan)
+		switch {
+		case readErr != nil:
+			return readErr
+		case *record.SourceRevision == plan.StoredRevision:
+			return err
+		case record.Representation != plan.Representation:
+			return applyMoved()
+		}
+		plan.Stored, plan.StoredRevision = record.Body, *record.SourceRevision
 	}
-	if *record.SourceRevision == plan.StoredRevision {
-		return false, nil
-	}
-	if record.Representation != plan.Representation {
-		return false, applyMoved()
-	}
-	plan.Stored, plan.StoredRevision = record.Body, *record.SourceRevision
-	*question, err = questionOf(*plan, params, draft)
-	return true, err
 }
 
-// dryRunQuestion asks the plugin about the write. A dry run that answers a conflict of an object that has moved since it was read is made again on the
-// object as it then is, and so is the question.
+// dryRunQuestion asks the plugin about the write, as whileMoved does: the question is made again with each object that is dry-run.
 func dryRunQuestion(ctx context.Context, plan *ApplyPlan, params resourcev2.Value, draft resourcev2.MutationRequest, question *applyQuestion) error {
-	for settled := 0; ; settled++ {
-		err := reviewDryRun(ctx, *plan, question.write, question.request.Input, &question.review)
-		if err == nil {
-			return nil
-		}
-		if resourcev2.ErrorCode(err) == applyConflictCode && settled < applyResettles {
-			moved, moveErr := questionAnew(ctx, plan, params, draft, question)
-			if moveErr != nil {
-				return moveErr
+	made := true
+	var refused error
+	err := whileMoved(ctx, plan, func() error {
+		if !made {
+			again, err := questionOf(*plan, params, draft)
+			if err != nil {
+				return err
 			}
-			if moved {
-				continue
-			}
+			*question = again
 		}
-		// A dry run that was cancelled or withdrawn says nothing of the edit.
-		if flight, paged := plan.Context.Value(pageApplyFlightKey{}).(*pageApplyFlight); paged && ctx.Err() == nil {
-			flight.refuseDryRun()
-		}
-		return err
+		made = false
+		refused = reviewDryRun(ctx, *plan, question.write, question.request.Input, &question.review)
+		return refused
+	})
+	// A dry run that was cancelled or withdrawn says nothing of the edit.
+	if flight, paged := plan.Context.Value(pageApplyFlightKey{}).(*pageApplyFlight); paged && ctx.Err() == nil && refused != nil && errors.Is(err, refused) {
+		flight.refuseDryRun()
 	}
+	return err
 }
 
 const (

@@ -354,6 +354,8 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
     };
   }, [present, spoken, generation, flyingNow, ask]);
   const incarnation = held.reference.incarnation;
+  // A read that lost to a newer version of what it was reading is no failure: the host reads again for that version, and until it has, the answer there is stands. A read that stays behind is marked as not live.
+  const superseded = state.error?.reason === 'population_changed' && ready !== undefined && (state.phase === 'failed' || state.phase === 'unavailable');
   let said: RelationshipsState = { kind: 'loading' };
   if (failure !== undefined) {
     said = { kind: 'failed', problem: failure, busy };
@@ -361,11 +363,11 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
     said = { kind: 'missing' };
   } else if (state.phase === 'not-found') {
     said = { kind: 'failed', problem: { code: 'NOT_FOUND', detail: FAILED.notFound, retry: true }, busy };
-  } else if (state.phase === 'failed' || state.phase === 'unavailable' || state.phase === 'denied') {
+  } else if (!superseded && (state.phase === 'failed' || state.phase === 'unavailable' || state.phase === 'denied')) {
     const problem = problemOf(state);
     said = problem.reason === 'outside_graph' ? { kind: 'outside' } : { kind: 'failed', problem, busy };
   } else if (ready !== undefined) {
-    said = { kind: 'ready', relationships: ready.relationships, graph: state.phase === 'ready' && state.freshness !== 'paused' ? ready.graph : undefined };
+    said = { kind: 'ready', relationships: ready.relationships, graph: (superseded || state.phase === 'ready') && state.freshness !== 'paused' ? ready.graph : undefined };
   }
 
   const { address } = held.reference;

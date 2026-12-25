@@ -114,7 +114,7 @@ import { ConnectionQuestion, createConnectionActions, createConnectionsStore, cr
 import { connectionSettingsOf } from './connectionSettings';
 import { connectionsHostsOf } from './connectionsHost';
 import { createPageContext, PageContextSourceContext, readInOf, type PageContextSource, type PageFacts } from './context';
-import { admitPageApply, type PageApplyWindow } from './pageApply';
+import { admitPageApply, takenBackSentence, type PageApplyWindow } from './pageApply';
 import { createRowRecords, SelectionCleared, useSelectionClearedAfterCommit, useSelectionPublisher } from './pageSelection';
 import { choiceOfList } from './context/connection';
 import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
@@ -2512,7 +2512,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       closed: (replaced) => {
         host.notices.store.notify({
           title: 'Couldn’t apply changes', severity: 'error', initiator: 'user',
-          detail: replaced ? 'The object changed. Review again. Nothing was changed.' : 'The page or connection changed before you approved the change. Nothing was changed.',
+          detail: takenBackSentence(replaced),
         });
       },
       subscribe: (listener) => {
