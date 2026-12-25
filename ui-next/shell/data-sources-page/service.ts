@@ -57,4 +57,7 @@ export const datasourcesClient: DatasourcesClient = {
   onHealth: (listener) => Events.On('signals/health', () => {
     listener();
   }),
+  onQuestion: (listener) => Events.On('signals/asking', (event) => {
+    listener(event.data === 'true');
+  }),
 };

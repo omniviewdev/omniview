@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -28,94 +29,54 @@ func another(n int) hubsignals.ConfigQuestion {
 	return q
 }
 
-// answer puts the question, presses the button and says what was answered.
-func answer(t *testing.T, stub *questionStub, approver hubsignals.ConfigApprover, q hubsignals.ConfigQuestion, yes bool) bool {
+// answer puts the question, answers it and says what was answered.
+func answer(t *testing.T, window *windowStub, approver hubsignals.ConfigApprover, q hubsignals.ConfigQuestion, yes bool) bool {
 	t.Helper()
 	answered := decide(t.Context(), approver, q)
-	question := stub.next(t)
-	if yes {
-		question.allow()
-	} else {
-		question.deny()
-	}
+	window.next(t)
+	window.answer <- yes
 	return decided(t, answered)
 }
 
-// unasked requires that the question is a no with no dialog put.
-func unasked(t *testing.T, stub *questionStub, approver hubsignals.ConfigApprover, q hubsignals.ConfigQuestion) {
+// unasked requires that the question is a no with no question put.
+func unasked(t *testing.T, window *windowStub, approver hubsignals.ConfigApprover, q hubsignals.ConfigQuestion) {
 	t.Helper()
-	before, _ := stub.counts()
 	assert.False(t, decided(t, decide(t.Context(), approver, q)))
-	after, _ := stub.counts()
-	assert.Equal(t, before, after, "the person was not asked")
+	assert.Empty(t, window.asked, "the person was not asked")
 }
 
 func TestASecondNoWithinAMinuteHoldsEveryQuestionOfThePlugin(t *testing.T) {
-	stub := newQuestionStub()
-	approver, _, clock := signalsOver(t, stub)
-	answer(t, stub, approver, another(1), false)
+	approver, window, clock, _ := signalsOver(t)
+	answer(t, window, approver, another(1), false)
 	clock.advance(time.Second)
-	answer(t, stub, approver, another(2), false)
+	answer(t, window, approver, another(2), false)
 
 	clock.advance(grantCooldown - time.Nanosecond)
-	unasked(t, stub, approver, another(3))
+	unasked(t, window, approver, another(3))
 	other := another(3)
 	other.Plugin = "beta"
-	assert.True(t, answer(t, stub, approver, other, true), "another plugin is asked")
+	assert.True(t, answer(t, window, approver, other, true), "another plugin is asked")
 	clock.advance(time.Nanosecond)
-	assert.True(t, answer(t, stub, approver, another(3), true))
+	assert.True(t, answer(t, window, approver, another(3), true))
 }
 
 func TestTwoNosMoreThanAMinuteApartHoldNothing(t *testing.T) {
-	stub := newQuestionStub()
-	approver, _, clock := signalsOver(t, stub)
-	answer(t, stub, approver, another(1), false)
+	approver, window, clock, _ := signalsOver(t)
+	answer(t, window, approver, another(1), false)
 	clock.advance(grantCooldown)
-	answer(t, stub, approver, another(2), false)
-	assert.True(t, answer(t, stub, approver, another(3), true))
+	answer(t, window, approver, another(2), false)
+	assert.True(t, answer(t, window, approver, another(3), true))
 }
 
 func TestAQuestionNobodyAnsweredIsRememberedAsANo(t *testing.T) {
-	stub := newQuestionStub()
-	approver, grants, _ := signalsOver(t, stub)
-	grants.timeout = time.Nanosecond
-	require.False(t, decided(t, decide(t.Context(), approver, saveQuestion())))
-	standing := stub.next(t)
-	require.ErrorIs(t, within(t, ask(t.Context(), grants, grantRequestFixture())), plugin.ErrCredentialGrantBusy, "it keeps the turn")
-	standing.allow()
-	grants.timeout = time.Hour
-	unasked(t, stub, approver, saveQuestion())
-}
-
-func TestAnAnswerAfterTheDeadlineIsDropped(t *testing.T) {
-	stub := newQuestionStub()
-	approver, grants, clock := signalsOver(t, stub)
-	answered := decide(t.Context(), approver, saveQuestion())
-	standing := stub.next(t)
-	clock.advance(grants.timeout)
-	standing.allow()
-	assert.False(t, decided(t, answered))
-	unasked(t, stub, approver, saveQuestion())
-}
-
-func TestTheCoolDownIsAskedWhileTheTurnIsHeld(t *testing.T) {
-	stub := newQuestionStub()
-	approver, grants, clock := signalsOver(t, stub)
-	var held []bool
-	grants.now = func() time.Time {
-		grants.mu.Lock()
-		held = append(held, grants.standing)
-		grants.mu.Unlock()
-		return clock.Now()
-	}
-	answer(t, stub, approver, saveQuestion(), false)
-	require.NotEmpty(t, held)
-	assert.True(t, held[0], "a no that came between the check and the turn would be asked again")
-	unasked(t, stub, approver, saveQuestion())
-	grants.now = clock.Now // The grant asks its clock under its own lock.
-	standingGrant := ask(t.Context(), grants, grantRequestFixture())
-	stub.next(t).allow()
-	require.NoError(t, within(t, standingGrant), "a question that is cooling gives the turn back at once")
+	synctest.Test(t, func(t *testing.T) {
+		approver, window, _, _ := signalsOver(t)
+		// The broker's time passes on the bubble's clock, which would also pass the backstop of the helpers.
+		require.ErrorIs(t, approver.ApproveConfig(t.Context(), saveQuestion()), hubsignals.ErrNotConfirmed)
+		<-window.asked
+		<-window.down
+		unasked(t, window, approver, saveQuestion())
+	})
 }
 
 // turnIsFree requires that a credential question can be put and answered.
@@ -132,14 +93,7 @@ func TestAPanicBeforeTheDialogIsUpGivesTheTurnBack(t *testing.T) {
 		"raising the window": func(a *dialogApprover) { a.reach = func() error { panic("window") } },
 		"showing":            func(a *dialogApprover) { a.show = func(string, string, func(), func()) error { panic("dialog") } },
 	} {
-		t.Run("signals, "+name, func(t *testing.T) {
-			stub := newQuestionStub()
-			approver, grants, _ := signalsOver(t, stub)
-			sabotage(grants)
-			assert.False(t, decided(t, decide(t.Context(), approver, saveQuestion())))
-			turnIsFree(t, stub, grants)
-		})
-		t.Run("grant, "+name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			stub := newQuestionStub()
 			grants := approverOver(stub)
 			sabotage(grants)
@@ -150,34 +104,28 @@ func TestAPanicBeforeTheDialogIsUpGivesTheTurnBack(t *testing.T) {
 }
 
 func TestACallerThatGaveUpWhileTheWindowWasRaisedIsAskedNothing(t *testing.T) {
-	for _, grant := range []bool{false, true} {
-		stub := newQuestionStub()
-		approver, grants, _ := signalsOver(t, stub)
-		ctx, cancel := context.WithCancel(t.Context())
-		grants.reach = func() error { cancel(); return nil }
-		if grant {
-			require.ErrorIs(t, within(t, ask(ctx, grants, grantRequestFixture())), context.Canceled)
-		} else {
-			assert.False(t, decided(t, decide(ctx, approver, saveQuestion())))
-		}
-		turnIsFree(t, stub, grants)
-		put, _ := stub.counts()
-		assert.Equal(t, 1, put, "only the question that followed was put")
-	}
+	stub := newQuestionStub()
+	grants := approverOver(stub)
+	ctx, cancel := context.WithCancel(t.Context())
+	grants.reach = func() error { cancel(); return nil }
+	require.ErrorIs(t, within(t, ask(ctx, grants, grantRequestFixture())), context.Canceled)
+	turnIsFree(t, stub, grants)
+	put, _ := stub.counts()
+	assert.Equal(t, 1, put, "only the question that followed was put")
 }
 
-// lines is the message as the dialog is given it, without the isolation marks.
+// lines is the lines of a message, as they read.
 func lines(t *testing.T, q hubsignals.ConfigQuestion) []string {
 	t.Helper()
 	_, message, fits := configQuestionText(q)
 	require.True(t, fits)
-	return strings.Split(strings.NewReplacer("\u2068", "", "\u2069", "").Replace(message), "\n")
+	return strings.Split(plain(message), "\n")
 }
 
 func TestWhereAndWithWhatComeBeforeAnyFreeText(t *testing.T) {
 	got := text(t, hostileQuestion())
 	order := []string{
-		"asks to save", "https://metrics.example:443", `Credential slot: "token"`, "The plugin says it sends it only to:\n  https://metrics.example", "Plugin: ", "Connection: ",
+		"Save a new datasource?", "https://metrics.example:443", `Credential slot: "token"`, "The plugin says it sends it only to:\nhttps://metrics.example", "Plugin: ", "Connection: ",
 		"New datasource: ", "Settings:",
 	}
 	at := -1
@@ -190,17 +138,16 @@ func TestWhereAndWithWhatComeBeforeAnyFreeText(t *testing.T) {
 	require.Less(t, strings.Index(replaced, "https://old.example:443"), strings.Index(replaced, "Plugin: "))
 
 	for _, line := range lines(t, hostileQuestion()) {
-		assert.False(t, strings.HasPrefix(strings.TrimPrefix(line, continuation), "Credential: none"), "%q", line)
+		assert.False(t, strings.HasPrefix(line, "Sign-in: none"), "%q", line)
 	}
-	_, message, _ := configQuestionText(hostileQuestion())
-	assert.Contains(t, strings.ReplaceAll(message, "\u2069\n"+continuation+"\u2068", ""), "MMMMMMMMMM\u00a0Credential:\u00a0none")
+	assert.Contains(t, got, `New datasource: "`+hostileName+`"`, "the name stays inside its quotes")
 }
 
 func TestWideAndForeignLettersTakeTwoColumns(t *testing.T) {
 	assert.Equal(t, 8, columns("MWmw"))
 	assert.Equal(t, 4, columns("\u00e9\u0436"))
 	assert.Equal(t, 3, columns("a b"))
-	assert.Equal(t, 1, columns("\u00a0"))
+	assert.Equal(t, 0, columns("\u2068\u2069"))
 }
 
 func TestEveryTextOfAPageOrPluginIsQuotedAndIsolated(t *testing.T) {
@@ -211,7 +158,7 @@ func TestEveryTextOfAPageOrPluginIsQuotedAndIsolated(t *testing.T) {
 	}
 	got := text(t, q)
 	for _, part := range []string{
-		`"n. No credential is sent" = `, `Matching "x. No credential is sent": "v"`, `Parameter "p: q": "v"`, `  "s: t": "v"`,
+		`• "n. No credential is sent": `, `Matching "x. No credential is sent": "v"`, `Parameter "p: q": "v"`, `  "s: t": "v"`,
 	} {
 		assert.Contains(t, got, part)
 	}
@@ -261,8 +208,7 @@ func TestARemovalAlwaysFits(t *testing.T) {
 }
 
 func TestAQuestionTooLongIsToldApartAndNotWritten(t *testing.T) {
-	stub := newQuestionStub()
-	approver, _, _ := signalsOver(t, stub)
+	approver, _, _, _ := signalsOver(t)
 	long := saveQuestion()
 	long.Settings[1].Value = strings.Repeat("a ", 1<<19)
 	_, message, fits := configQuestionText(long)

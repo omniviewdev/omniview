@@ -137,6 +137,9 @@ type ReplacedDatasource struct {
 type ConfigQuestion struct {
 	Operation          ConfigOperation
 	Plugin, Connection string
+	// Session is the window that asks, and Fields the settings of the plugin's form, by which the question says the settings in words.
+	Session string
+	Fields  []signals.SettingField
 	// DatasourceID and Datasource are the id and the name of the datasource. A test of values that are not saved has no id, and the connection's own source has neither.
 	DatasourceID, Datasource string
 	// Type is the product that the datasource is of, and nil for one of a form with no products.
@@ -198,7 +201,7 @@ func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fr
 	question := ConfigQuestion{
 		Operation: "", Plugin: target.op.key.Plugin, Connection: target.op.key.Connection, DatasourceID: "", Datasource: "", Type: nil,
 		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil, Binding: nil, Subject: nil, Receiver: nil,
-		PluginName: "", SignIn: nil, SendsTo: "", Shares: nil, Stops: nil,
+		PluginName: "", SignIn: nil, SendsTo: "", Shares: nil, Stops: nil, Session: "", Fields: nil,
 	}
 	sending, stored := asksAbout(&question, request)
 	var replaced *signals.Datasource
@@ -220,6 +223,7 @@ func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fr
 		return question, err
 	}
 	form := response.Settings
+	question.Fields = form.Fields
 	// refusal is what a destination that cannot be named answers, and nothing for a removal, which sends no credential.
 	refusal := ClassInvalid
 	switch {

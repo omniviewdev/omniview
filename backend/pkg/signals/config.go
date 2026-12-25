@@ -354,7 +354,12 @@ func (h *Hub) mayAnswer(target configTarget) error {
 func (h *Hub) confirm(target configTarget, question ConfigQuestion) error {
 	verdict := ErrNotConfirmed
 	if h.approver != nil {
-		verdict = h.approver.ApproveConfig(target.op.ctx, question)
+		// A question is taken down with the window that asked.
+		ctx, cancel := context.WithCancel(target.op.ctx)
+		defer cancel()
+		defer context.AfterFunc(target.caller.WindowLifetime(), cancel)()
+		question.Session = target.caller.Owner()
+		verdict = h.approver.ApproveConfig(ctx, question)
 	}
 	if err := h.mayAnswer(target); err != nil {
 		return err

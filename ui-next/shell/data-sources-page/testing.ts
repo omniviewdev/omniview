@@ -56,6 +56,7 @@ export type World = {
 };
 
 const listening = new Set<() => void>();
+const questioned = new Set<(open: boolean) => void>();
 
 export function world(over: World = {}) {
   let saved = [...(over.saved ?? [])];
@@ -116,6 +117,12 @@ export function world(over: World = {}) {
     setPreference: vi.fn(async () => undefined),
     signals: async (about: Target) => (over.catalogue === undefined ? over.signals ?? [] : over.catalogue(about)),
     health: async () => health,
+    onQuestion: (listener: (open: boolean) => void) => {
+      questioned.add(listener);
+      return () => {
+        questioned.delete(listener);
+      };
+    },
     onHealth: (listener: () => void) => {
       listening.add(listener);
       return () => {
@@ -126,6 +133,12 @@ export function world(over: World = {}) {
   return {
     client,
     calls,
+    /** The host put a question to the person, or took it down. */
+    asks: (open: boolean) => {
+      for (const listener of questioned) {
+        listener(open);
+      }
+    },
     /** The host heard something new of a source. */
     hear: (next: Health[]) => {
       health = next;

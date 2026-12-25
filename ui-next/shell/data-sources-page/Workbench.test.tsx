@@ -193,6 +193,43 @@ describe('the Workbench', () => {
     expect(scroller().scrollTop).toBe(240);
   });
 
+  it('says that a question is open while one is, and that a source whose test was refused was not tested', async () => {
+    let refuse: () => void = () => undefined;
+    const { client, asks } = await open({ tried: async () => new Promise((_, reject) => {
+      refuse = () => {
+        reject(new Error(JSON.stringify({ type: 'about:blank', code: 'FORBIDDEN', title: 'Forbidden', status: 403, detail: 'The change was not confirmed.' })));
+      };
+    }) });
+    await click('Metrics server');
+    type(/^Address/, 'https://metrics.example');
+    await click('Test');
+    const waiting = () => screen.queryByText('Waiting for approval in the confirmation window.');
+    // A test that asks nothing says nothing of a question.
+    expect(waiting()).toBeNull();
+    await act(async () => {
+      asks(true);
+    });
+    expect(screen.getByText('Waiting for approval in the confirmation window.').closest('[role=status]')).not.toBeNull();
+    await act(async () => {
+      asks(false);
+      refuse();
+    });
+    await flush();
+    expect(waiting()).toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: /.*/ }).textContent).toBe('Metrics server was not tested');
+    expect(screen.getByText('The change was not confirmed.')).toBeTruthy();
+    expect(screen.queryByText(/did not pass/)).toBeNull();
+    expect(client.trySource).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing of a question that another window\'s change asks', async () => {
+    const { asks } = await open();
+    await act(async () => {
+      asks(true);
+    });
+    expect(screen.queryByText('Waiting for approval in the confirmation window.')).toBeNull();
+  });
+
   it('trims the spaces that an address was pasted with', async () => {
     const { client } = await open();
     await click('Metrics server');

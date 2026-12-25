@@ -1,6 +1,6 @@
 import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CONSENT_ALLOW, CONSENT_TITLE, ConsentDetails, cut, dependentsFact, dependentsRollup, linkedFact, linkedRollup, Titled, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_TITLE, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, Titled, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
@@ -385,7 +385,7 @@ function Said({ text }: { readonly text: string }) {
   const why = at < 0 ? '' : visibleText(text.slice(at + EXPLAINS.length));
   return lines.map((line, index) => (
     <Text key={index} as="p">
-      <bdi>{visibleText(line)}</bdi>
+      <bdi>{isolatedText(line)}</bdi>
       {why !== '' && index === lines.length - 1 && <>{' '}<Badge icon="circle-help" label="About this request" detail={why} /></>}
     </Text>
   ));
@@ -471,7 +471,11 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
     <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId} aria-describedby={[factsId, hasReach && reachId, message !== '' && messageId, titled.whole.length > 0 && wholeId].filter(Boolean).join(' ')}>
       <header ref={header} className={styles.header} role="group" aria-label="Question" data-ov-scroll-region="">
         <div id={titleId} className={styles.title} data-parts={titled.parts === undefined ? undefined : ''}>
-          <Text as="h1" variant="heading"><Titled title={title} parts={titled.parts} unseen={styles.said} /></Text>
+          <Text as="h1" variant="heading">
+            {titled.parts === undefined && !request.providerDeclared && request.title.trim() !== ''
+              ? <bdi>{isolatedText(request.title.trim())}</bdi>
+              : <Titled title={title} parts={titled.parts} unseen={styles.said} />}
+          </Text>
         </div>
         <dl id={factsId} className={styles.rows}>
           {borrowed !== undefined ? <>

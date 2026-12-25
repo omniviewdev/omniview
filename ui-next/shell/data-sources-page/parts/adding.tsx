@@ -186,7 +186,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
   const readers = product === undefined ? [] : readersOf(page.snapshot, page.connections, product.keeper.target);
   const shared = readers.filter((about) => draft.share.has(keyOf({ plugin: about.plugin, connection: about.key })));
 
-  const title = step === 'type' ? 'What do you want to connect?' : step === 'address' ? `Where is your ${name}?` : step === 'test' ? (wanted ? `${name} needs a sign-in` : offers ? 'Choose what to read' : failed ? `${name} did not pass the test` : passed ? `${name} works` : `Testing ${name}`) : 'Which connections use it?';
+  const title = step === 'type' ? 'What do you want to connect?' : step === 'address' ? `Where is your ${name}?` : step === 'test' ? (wanted ? `${name} needs a sign-in` : offers ? 'Choose what to read' : failed && draft.tried?.refused !== undefined ? `${name} was not tested` : failed ? `${name} did not pass the test` : passed ? `${name} works` : `Testing ${name}`) : 'Which connections use it?';
   const body = (
     <>
       {step === 'type' ? (

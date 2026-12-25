@@ -120,4 +120,6 @@ export type DatasourcesClient = {
   readonly health: () => Promise<readonly Health[]>;
   /** Calls the listener when the health of some source changed; answers what stops it. */
   readonly onHealth: (listener: () => void) => () => void;
+  /** Calls the listener when the host puts a question to the person about some change of a datasource, and when it is over; answers what stops it. */
+  readonly onQuestion: (listener: (open: boolean) => void) => () => void;
 };
