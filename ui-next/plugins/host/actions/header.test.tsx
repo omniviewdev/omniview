@@ -254,8 +254,7 @@ it('asks the provider of an action its header draws, and again for a new version
   });
   expect(asked).toHaveBeenCalledOnce();
   fireEvent.keyDown(item, { key: 'Escape' });
-  const revised: ActionTargetV1['record'] = { reference: object.reference!, sourceRevision: '2' } as ActionTargetV1['record'];
-  page.show({ ...object, record: revised });
+  page.show({ ...object, record: { reference: object.reference!, sourceRevision: '2' } satisfies Partial<NonNullable<ActionTargetV1['record']>> as never });
   const newer = await restart();
   await waitFor(() => {
     expect(newer.getAttribute('aria-disabled')).toBeNull();
