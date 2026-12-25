@@ -2,7 +2,7 @@ package signals_test
 
 import (
 	"context"
-	"fmt"
+	"strconv"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -141,7 +141,7 @@ func TestOneSlowSourceLeavesSlotsForAnother(t *testing.T) {
 		var waiting []<-chan queryReply
 		for i := range hub.MaxJobs {
 			q := current("a", "cpu")
-			q.Subjects = []signals.QuerySubject{hubtest.Subject(hubtest.Alpha, "slow", "pods", fmt.Sprint(i))}
+			q.Subjects = []signals.QuerySubject{hubtest.Subject(hubtest.Alpha, "slow", "pods", strconv.Itoa(i))}
 			waiting = append(waiting, start(t.Context(), h, host(), q))
 			synctest.Wait()
 			advance(hub.CoalesceDelay + hub.DispatchInterval)
