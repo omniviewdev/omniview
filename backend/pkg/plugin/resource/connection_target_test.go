@@ -524,9 +524,7 @@ func TestAMoveBackBeforeAnAnswerLeavesNothingToTell(t *testing.T) {
 	r.says(t, "one", "one")
 
 	require.False(t, r.moved(t))
-	states, err := ctrl.GetAllConnectionStates(testInvocationContext())
-	require.NoError(t, err)
-	require.Empty(t, states["plugin"][0].MoveID)
+	require.Empty(t, r.stateOf(t, "route").MoveID)
 }
 
 // What did not end when the move was found is tried once more at the answer, and what still does not is said: the move is taken either way,
