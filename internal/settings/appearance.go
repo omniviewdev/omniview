@@ -29,7 +29,7 @@ var Appearance = settings.Category{
 			Type:        settings.Text,
 			Label:       "Color theme",
 			Default:     "void",
-			Description: "The color theme for the application UI",
+			Description: "",
 			Validator:   validateThemeID,
 		},
 		"density": {
@@ -37,7 +37,7 @@ var Appearance = settings.Category{
 			Type:        settings.Text,
 			Label:       "Density",
 			Default:     "comfortable",
-			Description: "Choose comfortable spacing or a compact layout.",
+			Description: "",
 			Options: []settings.SettingOption{
 				{Value: "comfortable", Label: "Comfortable"},
 				{Value: "compact", Label: "Compact"},

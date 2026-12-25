@@ -213,7 +213,7 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
         <EmptyBody
           title={hasQuery ? 'No matching plugins' : browse ? 'The registry is empty' : 'No plugins installed'}
           hint={onClearThemeFilter !== undefined && entries.size === 0 ? 'No compatible releases in this catalog declare themes.'
-            : hasQuery ? 'Change the search or filters.' : browse ? 'No plugins are listed for this version of Omniview.' : 'Plugins add pages, tools and connections to Omniview.'}
+            : hasQuery ? 'Change the search or filters.' : browse ? 'No plugins are listed for this version of Omniview.' : undefined}
         />
         {hasQuery ? <Button onClick={clear}>Clear search and filters</Button> : browse ? null : <Button onClick={() => {
           onSource('registry');
