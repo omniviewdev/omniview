@@ -2,6 +2,7 @@ import { isIconName } from '@omniviewdev/kit';
 import { useEffect, useRef } from 'react';
 import { serveBodyFocus } from './bodyFocus';
 import type { SessionId } from '../core/panel';
+import { useSuspendedModals } from '../tabs/modals';
 import { usePanel } from './context';
 import { useActiveSession, useActiveTool, useIsShown, useMounted, useOpen, usePaneActive, usePaneId, usePaneIndex, usePaneLayout, usePaneSeatOf, usePaneShare, useSession, useToolItem } from './hooks';
 import { PaneRoomProvider, PaneSeatProvider } from './panes/room';
@@ -38,6 +39,8 @@ function BodySlot({ id, prefix }: SlotProps) {
       serveBodyFocus(store, id);
     }
   }, [store, id, shown]);
+  const slot = useRef<HTMLDivElement>(null);
+  useSuspendedModals(slot, shown);
   if (session === undefined) {
     return null;
   }
@@ -45,6 +48,7 @@ function BodySlot({ id, prefix }: SlotProps) {
   const placed = index >= 0 && shown;
   return (
     <div
+      ref={slot}
       id={bodyId(prefix, id)}
       className={styles.slot}
       hidden={!shown}
