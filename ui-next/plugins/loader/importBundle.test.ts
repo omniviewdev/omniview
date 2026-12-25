@@ -273,8 +273,9 @@ describe('importBundle', () => {
       });
       const deep: Record<string, unknown> = { kind: 'map', value: {} };
       (deep.value as Record<string, unknown>).self = deep;
+      // One member more than the copy's bound of 262,144 values (`pageApplyGate.ts`): many times more says nothing further, and takes a loaded machine past the time of a test.
       const wide: Record<string, unknown> = {};
-      for (let index = 0; index < 1_000_000; index++) {
+      for (let index = 0; index <= 262_144; index++) {
         wide[`m${String(index)}`] = { kind: 'null' };
       }
 
@@ -285,7 +286,7 @@ describe('importBundle', () => {
         ['a typed array as a map', { kind: 'map', value: new Uint8Array([1, 2, 3]) }],
         ['an object of a class', { kind: 'map', value: new Members() }],
         ['a cyclic object', deep],
-        ['a million members', { kind: 'map', value: wide }],
+        ['more members than the bound', { kind: 'map', value: wide }],
       ];
       try {
         const page = await load(run);
