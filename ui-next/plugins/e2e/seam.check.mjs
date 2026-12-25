@@ -1841,6 +1841,7 @@ async function checkPalette(page, base, engine) {
       'Command: Credentials, Window', // #977
       'Command: Data sources, Window',
       'Command: Dev plugins, Window', // #1011
+      'Command: Operations, Window', // #2045
       'Command: Relationships: show as Graph, Layout', 'Command: Data sources: show as Workbench, Layout', // #1963, #2015: one for each layout that is not on
     ],
     `${engine}: the other commands are the host's, and only those`,
