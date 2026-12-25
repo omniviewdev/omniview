@@ -140,6 +140,7 @@ describe('ListPage: the row actions a page declares', () => {
       end = () => {
         update(null);
       };
+
       return () => undefined;
     } }));
     const button = await screen.findByRole('button', { name: 'Into for beta' });
