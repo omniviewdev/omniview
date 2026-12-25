@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -629,6 +630,9 @@ func projectVersion(v regclient.PluginVersion, source, platform string, discover
 	reason := ""
 	if !nightly {
 		reason = compatibilityReason(v.MinIDEVersion, v.MaxIDEVersion)
+		if builtForOlderHost(v) {
+			reason = "Built for an older Omniview."
+		}
 	}
 	var platformAvailable *bool
 	artifact, available := v.Artifacts[platform]
@@ -655,6 +659,19 @@ func projectVersion(v regclient.PluginVersion, source, platform string, discover
 		CompatibilityReason: reason, DiscoverySupported: discovered, ArtifactSize: artifact.Size,
 		PlatformAvailable: platformAvailable, ArtifactChecksum: checksum, RegistrySource: source,
 	}
+}
+
+// resourceWireHost is the first Omniview that speaks today's resource wire.
+const resourceWireHost = "v0.37.0"
+
+// builtForOlderHost reports a release that this host refuses when it starts it: a resource provider built before
+// resourceWireHost. The registry records no wire version, so the published minimum stands for it: releases for this
+// wire are published with 0.37.0. Unrecorded capabilities are those of an old release. Other channels publish builds of
+// work in progress with older minimums, so only stable releases are judged.
+func builtForOlderHost(v regclient.PluginVersion) bool {
+	return (v.Channel == "" || v.Channel == "stable") &&
+		(v.Capabilities == nil || slices.Contains(v.Capabilities, "resource")) &&
+		validCompatibilityBound(v.MinIDEVersion) && semver.Compare("v"+v.MinIDEVersion, resourceWireHost) < 0
 }
 
 // IsArtifactChecksum accepts the canonical SHA-256 string used by signed registry downloads.
