@@ -20,11 +20,12 @@ describe('IconButton', () => {
     expect(button).toHaveProperty('dataset.ovVariant', 'secondary');
     expect(button).toHaveProperty('dataset.ovTone', 'neutral');
     expect(button).toHaveProperty('dataset.ovSize', 'standard');
-    // WebKit leaves a button with no tabindex out of the Tab order.
-    expect(button.getAttribute('tabindex')).toBe('0');
     for (const attribute of ['title', 'style', 'aria-disabled', 'aria-busy', 'aria-describedby', 'disabled']) {
       expect(button.hasAttribute(attribute), attribute).toBe(false);
     }
+
+    // WebKit skips a native button in the Tab order unless the attribute is there.
+    expect(button.getAttribute('tabindex')).toBe('0');
   });
 
   it('draws one decorative 16 px glyph and nothing else', () => {
@@ -136,7 +137,6 @@ describe('IconButton', () => {
     }
 
     expect(button.getAttribute('tabindex')).toBe('0');
-
     expect(button.getAttribute('type')).toBe('button');
   });
 
