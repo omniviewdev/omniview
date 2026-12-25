@@ -55,6 +55,8 @@ var (
 	errRegistryNoToken  = errors.New("The registry token is missing from the system keychain. Save it again in Settings.")
 	errRegistryLocked   = errors.New("The system keychain is locked or denied access. Unlock it and try again.")
 	errRegistryNoVault  = errors.New("The system keychain is not available on this host.")
+	errRegistryDamaged  = errors.New("The registry token in the system keychain is not one that Omniview saved. Save it again in Settings.")
+	errRegistrySlow     = &registryKeyringError{is: context.DeadlineExceeded, sentence: "The registry did not answer in time. Try again."}
 )
 
 // Registry describes a configured source without returning its token.
@@ -124,7 +126,7 @@ func (s *registrySet) entry(cfg registryConfig) configuredRegistry {
 	if cfg.HasToken {
 		account := cfg.account()
 		read = func(ctx context.Context) (string, error) {
-			token, err := s.tokens.Get(keycustody.WithoutPrompts(ctx), account)
+			token, err := s.tokens.Get(keycustody.RegistryReadContext(ctx, s.tokens), account)
 			if err != nil {
 				return "", registryKeychainError(err)
 			}
@@ -286,6 +288,21 @@ func indexOfRegistrySource(entries []configuredRegistry, source string) int {
 		current, _ := entry.client.SourceSnapshot()
 		return current == source
 	})
+}
+
+// askForToken reads the token of the client before any request is made, where a person may be asked for it: the prompt has a
+// time of its own (registryPromptTimeout), and that of the request does not begin until it is answered.
+func (pm *pluginManager) askForToken(ctx context.Context, client *registry.Client) error {
+	if pm.registries == nil || !keycustody.PromptsAllowed(keycustody.RegistryReadContext(ctx, pm.registries.tokens)) {
+		return nil
+	}
+	prompt, cancel := context.WithTimeout(ctx, registryPromptTimeout)
+	defer cancel()
+	err := client.ReadTokenAhead(prompt)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return errRegistryLocked // Nobody answered the keyring's prompt.
+	}
+	return err
 }
 
 func (pm *pluginManager) primaryRegistry() Registry {
@@ -475,16 +492,37 @@ func validRegistryToken(token string) bool {
 	})
 }
 
+// registryKeyringError is a failure of the keystore that has words of its own for what is missing, which are shown in place of
+// the general ones. It is still the failure that the registry code tells apart.
+type registryKeyringError struct {
+	is       error
+	sentence string
+}
+
+func (e *registryKeyringError) Error() string { return e.sentence }
+
+func (e *registryKeyringError) Unwrap() error { return e.is }
+
+// inKeystoreWords is general, in the words of the keystore where it has some for err.
+func inKeystoreWords(general, err error) error {
+	if sentence := keycustody.Advice(err); sentence != "" {
+		return &registryKeyringError{is: general, sentence: sentence}
+	}
+	return general
+}
+
 func registryKeychainError(err error) error {
 	switch {
 	case errors.Is(err, keycustody.ErrNoKey):
 		return errRegistryNoToken
+	case errors.Is(err, keycustody.ErrDamaged):
+		return errRegistryDamaged
 	case errors.Is(err, keycustody.ErrLocked):
-		return errRegistryLocked
+		return inKeystoreWords(errRegistryLocked, err)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	default:
-		return errRegistryNoVault
+		return inKeystoreWords(errRegistryNoVault, err)
 	}
 }
 

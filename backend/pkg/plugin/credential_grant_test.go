@@ -479,7 +479,7 @@ func TestAFailedLookupOfTheGrantsRefusesTheCallAndNothingIsAskedOrWritten(t *tes
 		kind    string
 	}{
 		"the keychain is locked": {
-			&CredentialsUnavailableError{Reason: StoredReasonCustodyLocked}, "CREDENTIAL_KEYCHAIN_LOCKED", apperror.TypeCredentialStoreUnavailable,
+			&CredentialsUnavailableError{Reason: StoredReasonCustodyLocked, Advice: ""}, "CREDENTIAL_KEYCHAIN_LOCKED", apperror.TypeCredentialStoreUnavailable,
 		},
 		"a failure that says what it read": {errors.New("read " + grantSecret), "CREDENTIAL_OPERATION_FAILED", apperror.TypeInternal},
 	} {

@@ -203,7 +203,8 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
   const hasQuery = query.trim() !== '' || filtered !== 0;
   let body: ReactNode;
   if (failed) {
-    body = <div data-pl-part="list-failed"><ErrorBody title={browse ? 'Couldn’t reach the registry' : 'Couldn\'t list the installed plugins'} onRetry={browse ? catalog.refresh : model.refresh} /></div>;
+    const unread = catalog.reason === undefined ? 'Couldn’t reach the registry' : 'Registry unavailable';
+    body = <div data-pl-part="list-failed"><ErrorBody title={browse ? unread : 'Couldn\'t list the installed plugins'} message={browse ? catalog.reason : undefined} onRetry={browse ? catalog.refresh : model.refresh} /></div>;
   } else if (loading) {
     body = <div data-pl-part="list-loading"><LoadingBody label={label.toLocaleLowerCase()} columns={2} /></div>;
   } else if (count === 0) {
@@ -266,7 +267,7 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
       </div>
       {browse ? (
         <div className={styles.lane} role="status">
-          {catalog.fetching ? 'Refreshing the registry…' : failed ? 'Registry unavailable' : catalog.failed ? `Can’t reach the registry. Showing catalog from ${formatTime.format(catalog.fetchedAt)}.` : `Registry updated ${formatTime.format(catalog.fetchedAt)}.`}
+          {catalog.fetching ? 'Refreshing the registry…' : failed ? 'Registry unavailable' : catalog.failed ? `${catalog.reason ?? 'Can’t reach the registry.'} Showing catalog from ${formatTime.format(catalog.fetchedAt)}.` : `Registry updated ${formatTime.format(catalog.fetchedAt)}.`}
         </div>
       ) : null}
       {working === undefined ? null : <div className={styles.lane} role="status">{working}</div>}

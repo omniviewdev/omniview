@@ -138,6 +138,16 @@ func NewPrivateClient(baseURL, key string, readToken func(context.Context) (stri
 	return c
 }
 
+// ReadTokenAhead reads the token of a private registry under ctx alone, before a request is made. A keyring may ask a person
+// for it, and the time that a request is given must not be running while they answer. A client with no token reads nothing.
+func (c *Client) ReadTokenAhead(ctx context.Context) error {
+	if c.readToken == nil {
+		return nil
+	}
+	_, err := c.readToken(ctx)
+	return err
+}
+
 // WithHostReleaseChannel records the host release channel for plugin selection.
 func (c *Client) WithHostReleaseChannel(channel string) *Client {
 	c.mu.Lock()

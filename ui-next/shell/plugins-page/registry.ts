@@ -26,6 +26,8 @@ export type Catalog = {
   readonly loading: boolean;
   readonly fetching: boolean;
   readonly failed: boolean;
+  /** What the host says of why a configured registry could not be read, where it failed. */
+  readonly reason: string | undefined;
   readonly fetchedAt: number;
   readonly refresh: () => void;
 };
@@ -52,7 +54,7 @@ export function watchRegistryCache(queryClient: QueryClient, events: EventSource
 export function useRegistryCatalog(client: RegistryClient | undefined, capability?: string): Catalog {
   const queryClient = useQueryClient();
   const scope = registryQueryScope(client?.registry);
-  const { data, isPending, isFetching, isError, dataUpdatedAt } = useQuery({
+  const { data, error, isPending, isFetching, isError, dataUpdatedAt } = useQuery({
     ...registryReadOptions,
     queryKey: client === undefined ? IDLE_CATALOG : scope === registryKey ? catalogKey : [...scope, 'catalog'],
     queryFn: client === undefined ? skipToken : client.catalog,
@@ -75,7 +77,9 @@ export function useRegistryCatalog(client: RegistryClient | undefined, capabilit
     void queryClient.invalidateQueries({ queryKey: registryKey }, { cancelRefetch: false });
     void queryClient.invalidateQueries({ queryKey: REGISTRY_DIRECTORY_KEY }, { cancelRefetch: false });
   }, [queryClient]);
-  return { entries, loading: client !== undefined && isPending, fetching: isFetching, failed: isError, fetchedAt: dataUpdatedAt, refresh };
+  // A configured registry is refused in fixed sentences of the host (`registryReadError`). What the primary one throws can quote a response, and is never shown.
+  const reason = client?.registry !== undefined && !client.registry.builtin && error instanceof Error ? error.message : undefined;
+  return { entries, loading: client !== undefined && isPending, fetching: isFetching, failed: isError, reason, fetchedAt: dataUpdatedAt, refresh };
 }
 
 export function useRecommendation(client: RegistryClient | undefined, id: string, installedChannel: string) {

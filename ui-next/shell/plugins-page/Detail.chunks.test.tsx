@@ -67,7 +67,7 @@ describe('a chunk of the pane that cannot be loaded', () => {
     const entry = catalogEntry('palette', { capabilities: ['themes'] });
     await open({
       id: 'palette', source: 'registry',
-      published: { entry, client, catalog: { entries: new Map([['palette', entry]]), loading: false, fetching: false, failed: false, fetchedAt: 1, refresh: () => undefined }, onChoose: () => undefined },
+      published: { entry, client, catalog: { entries: new Map([['palette', entry]]), loading: false, fetching: false, failed: false, reason: undefined, fetchedAt: 1, refresh: () => undefined }, onChoose: () => undefined },
     });
 
     expect(await screen.findByRole('button', { name: 'Install 1.0.0' })).toBeInTheDocument();

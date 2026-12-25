@@ -466,6 +466,17 @@ describe('registry', () => {
     expect(catalog).toHaveBeenCalledTimes(1);
   });
 
+  it('says what the host says of a private registry that could not be read, in place of calling it unreachable', async () => {
+    const sentence = 'The keyring was not unlocked: its password prompt was dismissed.';
+    const catalog = vi.fn<RegistryClient['catalog']>().mockRejectedValue(new Error(sentence));
+    const registry = { id: 'team', name: 'Team', url: 'https://team.example', publicKey: '', hasToken: true, builtin: false, source: 'team-source' };
+    const { user } = await mount([], { entries: [], registry: registryFixture({ catalog, registry }) });
+    await user.click(await screen.findByRole('radio', { name: 'Registry' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(sentence);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Couldn’t reach the registry');
+  });
+
   it('keeps the last registry catalog visible after an offline refresh', async () => {
     const catalog = vi.fn<RegistryClient['catalog']>()
       .mockResolvedValueOnce([catalogEntry('berry')])

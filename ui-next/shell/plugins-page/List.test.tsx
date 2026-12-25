@@ -15,7 +15,7 @@ import type { Catalog } from './registry';
 
 afterEach(cleanup);
 
-const blankCatalog: Catalog = { entries: new Map(), fetching: false, loading: false, failed: false, fetchedAt: 1, refresh: () => undefined };
+const blankCatalog: Catalog = { entries: new Map(), fetching: false, loading: false, failed: false, reason: undefined, fetchedAt: 1, refresh: () => undefined };
 const render = (children: ReactNode) => renderDOM(children, { wrapper: MenuHost });
 
 function List({ model, catalog = blankCatalog }: { readonly model: PluginsModel; readonly catalog?: Catalog }) {

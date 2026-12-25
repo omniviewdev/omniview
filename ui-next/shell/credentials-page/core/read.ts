@@ -47,10 +47,16 @@ const LEASE_FAILURES: readonly LeaseFailure[] = ['unavailable', 'access-required
 /** The most inputs of one issued credential the page keeps: an issuer declares a few. */
 const INPUT_MAX = 16;
 
-/** The state of the store: whether it can be used, why not, and whether the cause clears by itself. */
+/** The host's sentence of what the keystore of the platform is missing, cleaned and bounded, or nothing where it says none. */
+const adviceOf = (value: unknown): { readonly advice?: string } => {
+  const advice = plain(value, BOUNDS.sentence);
+  return advice === '' ? {} : { advice };
+};
+
+/** The state of the store: whether it can be used, why not, whether the cause clears by itself, and what the keystore says is missing. */
 export function statusOf(wire: unknown): StoreStatus {
   const status = looseOf(wire);
-  return { usable: status.usable === true, reason: plain(status.reason, 64), recovery: wordOf(status.recovery, RECOVERIES) ?? 'unknown' };
+  return { usable: status.usable === true, reason: plain(status.reason, 64), recovery: wordOf(status.recovery, RECOVERIES) ?? 'unknown', ...adviceOf(status.advice) };
 }
 
 /** What the answer of a reset says that it could not revoke, and, apart from that, the leases that could never be revoked: nothing where it says none of either, or says nothing (a host that does not tell it, and every status that is not the answer of a reset). */
@@ -259,7 +265,7 @@ export function eventOf(name: string, data: unknown): CredentialEvent | undefine
     case EVENTS.binding:
       return plugin === '' ? undefined : { kind: 'binding', plugin, connection: idOf(payload.connectionID), slot: plain(payload.slot, BOUNDS.slot), change: plain(payload.change, 32) };
     case EVENTS.status:
-      return { kind: 'status', status: { usable: payload.usable === true, reason: plain(payload.reason, 64), recovery: plain(payload.recovery, 16) } };
+      return { kind: 'status', status: { usable: payload.usable === true, reason: plain(payload.reason, 64), recovery: plain(payload.recovery, 16), ...adviceOf(payload.advice) } };
     case EVENTS.revocation: {
       // The entry that moved: the page reads the list again, so the id is only what says that the event is about a lease.
       const id = idOf(payload.id);

@@ -9,8 +9,10 @@
 // A custody never falls back to another. A build or session that has none uses
 // [Unavailable], whose every answer is [ErrUnavailable]. A production instance on a
 // platform whose keystore this package drives gets it from [ForProduction]: the
-// login keychain on macOS ([KindMacOSKeychain]), for a build that has cgo and is not
-// the server build; every other build gets [Unavailable]. [DevelopmentFile], which
+// login keychain on macOS ([KindMacOSKeychain]), for a build that has cgo, Credential
+// Manager on Windows ([KindWindowsCredentialManager]) and the Secret Service on Linux
+// ([KindLinuxSecretService]); every other build, and every server build, gets
+// [Unavailable]. [DevelopmentFile], which
 // keeps a key in a private file, exists for development instances only: its
 // constructor needs a [DevelopmentMarker], which only a development instance's
 // descriptor yields, and a keystore's needs a [ProductionMarker], which only a
@@ -32,8 +34,7 @@ import (
 // Kind names a custody. A store file records the kind of the custody that keyed
 // it, and only a custody of the same kind opens that file again, so a store keyed
 // in development is never read in production and the reverse. Each custody has
-// one constant: the operating-system keystores that are still to come add
-// windows-credential-manager and linux-secret-service.
+// one constant.
 type Kind string
 
 const (
@@ -44,6 +45,12 @@ const (
 	// KindMacOSKeychain is the kind of the custody that keeps its keys in the user's
 	// login keychain on macOS ([ForProduction]).
 	KindMacOSKeychain Kind = "macos-keychain"
+	// KindWindowsCredentialManager is the kind of the custody that keeps its keys in the
+	// user's Windows Credential Manager ([ForProduction]).
+	KindWindowsCredentialManager Kind = "windows-credential-manager"
+	// KindLinuxSecretService is the kind of the custody that keeps its keys in the user's
+	// Secret Service on Linux ([ForProduction]).
+	KindLinuxSecretService Kind = "linux-secret-service"
 )
 
 // PrivateToStateRoot reports whether a custody of this kind keeps its keys inside the state root of the instance that uses it, so that
@@ -65,6 +72,9 @@ const (
 	KeyIDLength = 2 * keyIDBytes
 )
 
+// A keystore that can say what is missing answers with an error that matches one of
+// the errors below and has a sentence for a person ([Advice]).
+//
 // Errors a custody answers with. They are fixed values: none carries a key, a path
 // or the text of an operating-system error.
 var (
@@ -81,6 +91,11 @@ var (
 	// whose prompt a person declined: the custody may answer when a person has unlocked it
 	// or allowed the access, so that trying again later is right.
 	ErrLocked = errors.New("keycustody: the key custody is locked or access is denied")
+	// ErrNotSeen reports, beside what else it is, that no key was found for the scope
+	// and that a place that could hold it cannot be looked in, or be made sure of, by the
+	// means that a call has. A first write, which no file needs the key of, goes on under
+	// another KeyID.
+	ErrNotSeen = errors.New("keycustody: a place that could hold the key of the scope cannot be looked in")
 	// ErrDamaged reports a stored key that cannot be trusted: it has the wrong size, is
 	// all zeros, or sits in a file that is not private to the user.
 	ErrDamaged = errors.New("keycustody: the stored key is damaged")
@@ -98,6 +113,30 @@ var (
 	// is not that of a production instance on a release channel with an absolute state root.
 	ErrNotProduction = errors.New("keycustody: the key custody of a platform requires a production instance")
 )
+
+// cause is an error of a custody that says what is missing: it matches the error of the custody that it is, and its sentence is
+// fixed text for a person. It carries nothing of a key, a path or the words of the operating system.
+type cause struct {
+	is       error
+	sentence string
+}
+
+func (c *cause) Error() string { return c.is.Error() + ": " + c.sentence }
+
+func (c *cause) Unwrap() error { return c.is }
+
+// Advice returns the sentence.
+func (c *cause) Advice() string { return c.sentence }
+
+// Advice returns the sentence of err that says what a person is missing, or "" for an error that has none. The errors of the
+// Windows and Secret Service keystores have one, and so does every error that passes theirs on.
+func Advice(err error) string {
+	var advised interface{ Advice() string }
+	if errors.As(err, &advised) {
+		return advised.Advice()
+	}
+	return ""
+}
 
 // KeyID names the scope of one key. It is random, so that Create never meets a
 // scope by accident; it is not secret, and it may be stored, logged and used in
