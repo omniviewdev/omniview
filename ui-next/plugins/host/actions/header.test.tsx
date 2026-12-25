@@ -131,8 +131,8 @@ it('refuses a form submission when the list evidence changes before the header r
   fireEvent.change(form.getByRole('textbox', { name: 'mode' }), { target: { value: 'summary' } });
 
   mounted.capture.live = false;
-  fireEvent.click(form.getByRole('button', { name: 'Continue' }));
-  const failure = await screen.findByRole('dialog', { name: 'Action failed' });
+  fireEvent.click(form.getByRole('button', { name: /^(Inspect collection|Tag item|Update item)$/ }));
+  const failure = await screen.findByRole('dialog', { name: / failed$/ });
   expect(within(failure).getByRole('alert')).toHaveTextContent('This action is no longer available for the current target.');
   expect(native.callHostAction).not.toHaveBeenCalled();
   act(mounted.dispose);
@@ -152,7 +152,7 @@ it('keeps the form of a detail page through many versions of its object, and say
     paramsSchema: { type: 'object', properties: { tag: { type: 'string' } }, required: ['tag'] },
   }, undefined, at('1'));
   fireEvent.click(await screen.findByRole('button', { name: 'Tag item' }));
-  const form = within(await screen.findByRole('dialog', { name: 'Tag item' }));
+  const form = within(await screen.findByRole('dialog', { name: /^Tag item/ }));
   fireEvent.change(form.getByRole('textbox', { name: 'tag' }), { target: { value: 'kept' } });
   for (let version = 2; version < 6; version++) {
     mounted.show(at(String(version)));
@@ -161,7 +161,7 @@ it('keeps the form of a detail page through many versions of its object, and say
   expect(form.queryByRole('alert')).toBeNull();
   expect(form.getByRole('textbox', { name: 'tag' })).toHaveValue('kept');
   await act(async () => {
-    fireEvent.click(form.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(form.getByRole('button', { name: /^(Inspect collection|Tag item|Update item)$/ }));
   });
   expect(native.callHostAction).toHaveBeenCalledOnce();
   expect(native.callHostAction.mock.calls[0]?.[0]).toMatchObject({ request: { reference, input: { value: { tag: { value: 'kept' } } } } });
@@ -179,12 +179,12 @@ it('asks to open the action again when an object without an identity gets a new 
     paramsSchema: { type: 'object', properties: { tag: { type: 'string' } } },
   }, undefined, at('1'));
   fireEvent.click(await screen.findByRole('button', { name: 'Tag item' }));
-  const form = within(await screen.findByRole('dialog', { name: 'Tag item' }));
+  const form = within(await screen.findByRole('dialog', { name: /^Tag item/ }));
   mounted.show(at('2'));
   expect(form.getByRole('alert')).toHaveTextContent(
     'This resource changed and may have been replaced by another one with the same name. Close this form and open the action again.',
   );
-  fireEvent.click(form.getByRole('button', { name: 'Continue' }));
+  fireEvent.click(form.getByRole('button', { name: /^(Inspect collection|Tag item|Update item)$/ }));
   expect(native.callHostAction).not.toHaveBeenCalled();
   act(mounted.dispose);
 });
@@ -224,7 +224,7 @@ it.each(['publication', 'commit'] as const)('cancels pending native consent when
     mounted.show({ ...before, reference: { ...reference, incarnation: 'other' }, record: { ...record, reference: { ...reference, incarnation: 'other' } } });
   }
 
-  const failure = await screen.findByRole('dialog', { name: 'Action failed' });
+  const failure = await screen.findByRole('dialog', { name: / failed$/ });
   expect(within(failure).getByRole('alert')).toHaveTextContent(kind === 'publication'
     ? 'The page, connection or selection changed, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.'
     : 'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.');
