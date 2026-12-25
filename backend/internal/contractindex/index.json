@@ -1662,7 +1662,7 @@
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:9a4dfb7ce262536374f28bed715d14a23de6b29d38096349e17864e7766d52bc",
+      "digest": "sha256:76c8861559eabd1e0c0b0ff0a1607fe9b5eb7936fe3c5e7223c409c02c250c2f",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -1775,6 +1775,10 @@
         {
           "key": "export:DetailListSection",
           "since": 0
+        },
+        {
+          "key": "export:DetailMetersSection",
+          "since": 15
         },
         {
           "key": "export:DetailOutlet",
@@ -2450,13 +2454,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 23,
+      "revision": 24,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:68fb85c4b28118b48a2732ceed036222cef898f6ecf6e7f372d3c930c266af5f",
+      "digest": "sha256:acc7c0b945e0442f17ee8b45881f6c760d503cf296e560f396cf9cb68435b6d4",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4333,6 +4337,18 @@
         {
           "key": "export:MeterReference",
           "since": 19
+        },
+        {
+          "key": "export:MeterStrip",
+          "since": 24
+        },
+        {
+          "key": "export:MeterStripItem",
+          "since": 24
+        },
+        {
+          "key": "export:MeterStripProps",
+          "since": 24
         },
         {
           "key": "export:MiddleEllipsis",

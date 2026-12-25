@@ -6,7 +6,7 @@
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:9a4dfb7ce262536374f28bed715d14a23de6b29d38096349e17864e7766d52bc",
+  "digest": "sha256:76c8861559eabd1e0c0b0ff0a1607fe9b5eb7936fe3c5e7223c409c02c250c2f",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -119,6 +119,10 @@
     {
       "key": "export:DetailListSection",
       "since": 0
+    },
+    {
+      "key": "export:DetailMetersSection",
+      "since": 15
     },
     {
       "key": "export:DetailOutlet",
@@ -1869,6 +1873,38 @@
       "since": 0
     },
     {
+      "key": "member:DetailMetersSection.action",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.count",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.id",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.items",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.kind",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.placement",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.priority",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.title",
+      "since": 15
+    },
+    {
       "key": "member:DetailOutlet.context",
       "since": 0
     },
@@ -2419,6 +2455,38 @@
     {
       "key": "member:DetailSection[kind=list].title",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=meters].action",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].count",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].id",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].items",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].kind",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].placement",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].priority",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].title",
+      "since": 15
     },
     {
       "key": "member:DetailSection[kind=stats].action",

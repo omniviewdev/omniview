@@ -1,0 +1,36 @@
+@layer ov.components {
+  /* Columns as they fit at 220 px: a value with its unit and the line of its share read whole in one. */
+  .strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    gap: var(--ov-spacing-12) var(--ov-spacing-20);
+    min-width: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .item {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  /* One line each, cut where the column is narrow: the words are whole in the tip and in the meter's name. */
+  .label,
+  .words {
+    min-block-size: var(--ov-lh-16);
+    min-width: 0;
+    color: var(--ov-fg-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
