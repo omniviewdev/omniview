@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 16,
+  "revision": 17,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:e7e46050ad2e282186ce7aa679b7f5d1e62dfd25cc89d702bea11beb78533145",
+  "digest": "sha256:75ce7daf443a242566aa3151393c48bf0b2f1c624c27f708646b5f0a0c5632b1",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -1261,6 +1261,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailBarSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailBarSection.id",
       "since": 0
     },
@@ -1307,6 +1311,10 @@
     {
       "key": "member:DetailBucketsSection.count",
       "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.covers",
+      "since": 17
     },
     {
       "key": "member:DetailBucketsSection.format",
@@ -1371,6 +1379,10 @@
     {
       "key": "member:DetailChartSection.count",
       "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.covers",
+      "since": 17
     },
     {
       "key": "member:DetailChartSection.format",
@@ -1457,6 +1469,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailDonutSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailDonutSection.id",
       "since": 0
     },
@@ -1523,6 +1539,10 @@
     {
       "key": "member:DetailKvSection.count",
       "since": 0
+    },
+    {
+      "key": "member:DetailKvSection.covers",
+      "since": 17
     },
     {
       "key": "member:DetailKvSection.id",
@@ -1845,6 +1865,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailListSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailListSection.id",
       "since": 0
     },
@@ -1879,6 +1903,10 @@
     {
       "key": "member:DetailMetersSection.count",
       "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.covers",
+      "since": 17
     },
     {
       "key": "member:DetailMetersSection.id",
@@ -2029,6 +2057,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection.format",
       "since": 0
     },
@@ -2149,6 +2181,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSectionBase.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSectionBase.id",
       "since": 0
     },
@@ -2167,6 +2203,10 @@
     {
       "key": "member:DetailSection[kind=bar].count",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=bar].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=bar].id",
@@ -2215,6 +2255,10 @@
     {
       "key": "member:DetailSection[kind=buckets].count",
       "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=buckets].format",
@@ -2271,6 +2315,10 @@
     {
       "key": "member:DetailSection[kind=chart].count",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=chart].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=chart].format",
@@ -2349,6 +2397,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=donut].covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection[kind=donut].id",
       "since": 0
     },
@@ -2393,6 +2445,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=kv].covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection[kind=kv].id",
       "since": 0
     },
@@ -2427,6 +2483,10 @@
     {
       "key": "member:DetailSection[kind=list].count",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=list].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=list].id",
@@ -2465,6 +2525,10 @@
       "since": 15
     },
     {
+      "key": "member:DetailSection[kind=meters].covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection[kind=meters].id",
       "since": 15
     },
@@ -2501,6 +2565,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=stats].covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection[kind=stats].id",
       "since": 0
     },
@@ -2535,6 +2603,10 @@
     {
       "key": "member:DetailSection[kind=table].count",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=table].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=table].getRowKey",
@@ -2579,6 +2651,10 @@
     {
       "key": "member:DetailSection[kind=tags].count",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=tags].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=tags].id",
@@ -2709,6 +2785,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailStatsSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailStatsSection.id",
       "since": 0
     },
@@ -2825,6 +2905,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailTableSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailTableSection.getRowKey",
       "since": 0
     },
@@ -2867,6 +2951,10 @@
     {
       "key": "member:DetailTagsSection.count",
       "since": 0
+    },
+    {
+      "key": "member:DetailTagsSection.covers",
+      "since": 17
     },
     {
       "key": "member:DetailTagsSection.id",
