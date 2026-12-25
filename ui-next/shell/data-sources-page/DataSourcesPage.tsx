@@ -344,7 +344,7 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
   // No command while it is not known what could be added: a reason printed under the title, and gone a moment later, moves the title.
   const addable = products.length > 0 || snapshot.phase === 'ready';
   // One primary a view: the steps that add a source and an edit have their own, and the page's commands stand aside.
-  const editing = (beside ? page.selected : opened?.key) ?? '';
+  const editing = (beside ? selected : opened?.key) ?? '';
   const busyWith = adding || view.kind !== 'native' && state.edits.has(editing);
   return (
     <ViewFrame label="Data sources" fill header={(
