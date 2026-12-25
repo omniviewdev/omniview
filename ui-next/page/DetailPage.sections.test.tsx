@@ -1274,3 +1274,19 @@ describe('a section whose data is not what its kind says', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
+
+describe('a section of meters', () => {
+  it('draws each amount against what bounds it in the kit meter, in the section card, and is left out without an item', () => {
+    const load: DetailSection = {
+      id: 'load',
+      kind: 'meters',
+      title: 'Load now',
+      items: [{ id: 'mass', label: 'Mass', value: 250, references: [{ role: 'ceiling', name: 'Rating', value: 500 }], format: (amount) => `${String(amount)} kg` }],
+    };
+    render(page([load, { id: 'none', kind: 'meters', title: 'Nothing', items: [] }]));
+
+    expect(within(section('load')).getByRole('group', { name: 'Load now' })).toBeTruthy();
+    expect(within(section('load')).getByRole('img', { name: /^Mass, 250 kg: 50% of rating \(500 kg\)/ })).toBeTruthy();
+    expect(document.querySelector('[data-detail-section="none"]')).toBeNull();
+  });
+});
