@@ -1,12 +1,12 @@
 import type { MenuItem } from '@omniviewdev/kit';
 import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
-import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
+import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { ListPageProps } from '../../page';
 import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { copyToClipboard, useMaybeNotices } from '../../shell';
 import { useActionHost } from './actions/context';
 import { ACCESS_CHECKING } from './actions/availability';
-import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
+import { actionButtons, joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { pinActionReadiness } from './actions/readiness';
 import { triggerAction, type Followed } from './actions/run';
 import { addressInActionType } from './actions/target';
@@ -35,7 +35,7 @@ type Props<TRow> = {
   /** The installed plugins, by which a contributor is named. */
   readonly entries: readonly PluginEntry[];
   readonly view: ListPageViewV1<TRow>;
-  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'onCopyValue' | 'onRowMenuNotice' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
+  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'offeredRowButtons' | 'onCopyValue' | 'onRowMenuNotice' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
 };
 
 function rowEvidence<TRow>(
@@ -81,6 +81,8 @@ function createMenuBinding<T>() {
     },
   };
 }
+
+const NOTHING_TO_HEAR = () => () => undefined;
 
 /**
  * Keep the list frame mounted while authorization changes. Menu hooks read window navigation here,
@@ -345,10 +347,14 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     [hosted, listed],
   );
   const extendMenu = useListHeaderMenu(host, entries, rows === undefined ? undefined : view, definition.title, menuScope);
+  // The backend actions a person can add as row buttons: those the page's catalogue of the type declares, once it has answered.
+  const type = actionScope === undefined ? undefined : typeTarget?.type;
+  const declared = useSyncExternalStore(actions?.store.subscribe ?? NOTHING_TO_HEAR, () => (type === undefined ? undefined : actions?.store.typeCatalog(entry.id, readIn!, type).declared));
+  const offeredRowButtons = useMemo(() => declared && actionButtons(declared), [declared]);
   // A row's extension point is resolved at opening. Only extension-enabled tables carry the owner marker.
   const tableData = owned === undefined && hosted === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
   return <>
-    {children({ commands, extendRowMenu, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice })}
+    {children({ commands, extendRowMenu, offeredRowButtons, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice })}
     {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={rows} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} /></Suspense> : null}
   </>;
 }
