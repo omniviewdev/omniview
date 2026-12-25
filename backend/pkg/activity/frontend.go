@@ -47,6 +47,8 @@ type Record struct {
 	// Unanswered says that the run never began, because nobody answered its question in time. Its saved state is "failed".
 	Unanswered bool        `json:"unanswered,omitempty"`
 	Run        *RunSummary `json:"run,omitempty"`
+	// Asking says that the run waits for the answer to its question. It is held in memory only.
+	Asking bool `json:"asking,omitempty"`
 }
 
 type Snapshot struct {

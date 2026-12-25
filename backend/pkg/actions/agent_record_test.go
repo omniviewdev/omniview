@@ -257,6 +257,43 @@ func TestAnExpiredQuestionIsNotRecordedAsAFailureOfTheWork(t *testing.T) {
 	require.True(t, records[person.ID()].Unanswered)
 }
 
+// A window is told that a run waits for its answer while the question is open.
+func TestAnOpenQuestionIsSaidByTheRecordOfItsRun(t *testing.T) {
+	service := newRecorderTestService(t)
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+	ctx, err := invocation.NewBoundary(nil).Admit(ctx, "resource.Action", invocation.Target{Provider: "alpha"})
+	require.NoError(t, err)
+	presentation := recorderTestPresentation("alpha")
+	person, err := NewRecorder(service, nil, nil).Begin(ctx, "alpha", resourcev2.ActionRequest{}, &presentation, "")
+	require.NoError(t, err)
+	agentCtx, agent, err := NewAgentRecorder(service, nil).Begin(t.Context(), access.Confirmation{PluginID: "alpha", SessionID: agentTestSession, MCPName: "alpha_resource_action"})
+	require.NoError(t, err)
+
+	asking := func(id string) bool {
+		for _, record := range service.Snapshot().Records {
+			if record.ID == id {
+				return record.Asking
+			}
+		}
+		return false
+	}
+	for id, question := range map[string]context.Context{person.ID(): askingAbout(ctx, person), agent.ID(): agentCtx} {
+		approver := heldApprover{asked: make(chan struct{})}
+		waiting, stop := context.WithCancel(question)
+		answered := make(chan struct{})
+		require.False(t, asking(id))
+		go func() {
+			defer close(answered)
+			NewBroker(approver).Ask(waiting, access.Confirmation{Kind: string(invocation.KindWindow)})
+		}()
+		<-approver.asked
+		require.True(t, asking(id))
+		stop()
+		<-answered
+		require.False(t, asking(id), "after the answer")
+	}
+}
+
 func TestDenyRecordingKeepsHumanOutcomeAndPresentation(t *testing.T) {
 	service := newRecorderTestService(t)
 	presentation := recorderTestPresentation("alpha")

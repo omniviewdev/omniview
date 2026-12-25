@@ -200,8 +200,14 @@ func (b *Broker) askIn(ctx context.Context, place *seat, req access.Confirmation
 	defer span.End()
 	originalScope := req.Target.Scope
 	req.Target.Scope = maps.Clone(originalScope)
+	answered := func() {}
+	// No person answers for an automation.
+	if line == b.person {
+		answered = markAsking(ctx)
+	}
 	reason := line.wait(ctx, &req, hold)
 	pageAskIn(ctx).answered(reason)
+	answered()
 	if reason == confirmationApproved && req.Kind == string(invocation.KindAgent) && req.Stage == "exact" {
 		if run := agentRunFromContext(ctx); run != nil && run.origin != nil {
 			// The approver owns its copy, not the authority's admitted target.

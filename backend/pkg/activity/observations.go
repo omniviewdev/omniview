@@ -478,6 +478,7 @@ func (s *Service) retire(owner string) error {
 			failures = append(failures, progressFailure{owner: v.Owner, id: id, err: progressErr})
 		}
 		delete(s.cancellations, id)
+		delete(s.asking, id)
 	}
 	return nil
 }

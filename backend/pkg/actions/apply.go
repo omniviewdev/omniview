@@ -383,7 +383,7 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 		return record, err
 	}
 	asked, write, review := question.write, question.write, question.review
-	err = h.askApply(pending, seat, plan, write, &review)
+	err = h.askApply(pending, recording, seat, plan, write, &review)
 	if err == nil {
 		write, err = settleApply(pending.ctx, plan, asked, request.Input, &review)
 		if err == nil {
@@ -474,7 +474,7 @@ func pageOf(ctx context.Context, target invocation.Target) string {
 
 // askApply puts the question to the person, in the place held for it. It always carries every change that is sent, host-built, and after a dry run every
 // difference of the server's.
-func (h *Hub) askApply(pending *pendingConsent, place *seat, plan ApplyPlan, write applyWrite, review *applyReview) error {
+func (h *Hub) askApply(pending *pendingConsent, recording Recording, place *seat, plan ApplyPlan, write applyWrite, review *applyReview) error {
 	caller, _ := invocation.FromContext(plan.Context)
 	target := caller.Target()
 	sent := write.sent
@@ -509,7 +509,7 @@ func (h *Hub) askApply(pending *pendingConsent, place *seat, plan ApplyPlan, wri
 		ServerChanges: applyRows(review.server.changes), OmittedServerChanges: review.server.unlisted(),
 	}
 	confirmation.Context = &reason
-	err = h.askSeated(pending.ctx, place, confirmation)
+	err = h.askSeated(askingAbout(pending.ctx, recording), place, confirmation)
 	pending.answered(err == nil)
 	return err
 }
