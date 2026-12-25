@@ -258,6 +258,12 @@ const oakleyGroup2 = "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A
 	"EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED" +
 	"EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE65381FFFFFFFFFFFFFFFF"
 
+const (
+	hexadecimal = 16
+	generator   = 2
+	bitsPerByte = 8
+)
+
 // transfer is a session of the service, over which values cross the bus: encrypted with block, or plain when the service has no
 // other algorithm, which only the user's own processes reach, and each of those can ask the service for the value.
 type transfer struct {
@@ -266,12 +272,12 @@ type transfer struct {
 }
 
 func (s *busSession) open(ctx context.Context) (transfer, int32) {
-	prime, ok := new(big.Int).SetString(oakleyGroup2, 16)
+	prime, ok := new(big.Int).SetString(oakleyGroup2, hexadecimal)
 	private, err := rand.Int(rand.Reader, prime)
 	if !ok || err != nil {
-		return transfer{}, secretFailed
+		return transfer{session: "", block: nil}, secretFailed
 	}
-	public := new(big.Int).Exp(big.NewInt(2), private, prime)
+	public := new(big.Int).Exp(big.NewInt(generator), private, prime)
 	var output dbus.Variant
 	var session dbus.ObjectPath
 	status := s.call(ctx, secretBusPath, secretServiceName+".OpenSession",
@@ -281,24 +287,24 @@ func (s *busSession) open(ctx context.Context) (transfer, int32) {
 		return transfer{session: session, block: nil}, status
 	}
 	if status != secretOK {
-		return transfer{}, status
+		return transfer{session: "", block: nil}, status
 	}
 	theirs, ok := output.Value().([]byte)
 	server := new(big.Int).SetBytes(theirs)
 	if !ok || server.Cmp(big.NewInt(1)) <= 0 || server.Cmp(prime) >= 0 {
-		return transfer{}, secretFailed
+		return transfer{session: "", block: nil}, secretFailed
 	}
 	// The shared secret has the length of the prime, with the zeros that lead it.
-	shared := new(big.Int).Exp(server, private, prime).FillBytes(make([]byte, (prime.BitLen()+7)/8))
+	shared := new(big.Int).Exp(server, private, prime).FillBytes(make([]byte, (prime.BitLen()+bitsPerByte-1)/bitsPerByte))
 	defer clear(shared)
 	key, err := hkdf.Key(sha256.New, shared, nil, "", aes.BlockSize)
 	if err != nil {
-		return transfer{}, secretFailed
+		return transfer{session: "", block: nil}, secretFailed
 	}
 	defer clear(key)
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		return transfer{}, secretFailed
+		return transfer{session: "", block: nil}, secretFailed
 	}
 	return transfer{session: session, block: block}, secretOK
 }
@@ -414,21 +420,29 @@ func (s *busSession) prompt(ctx context.Context, path dbus.ObjectPath, interacti
 			if !ok {
 				return secretFailed
 			}
-			// The bus sends signals of its own on every connection, and any process may send one to this one.
-			switch {
-			case signal.Sender == busName && signal.Name == ownerChanged:
-				if len(signal.Body) == 3 && signal.Body[0] == secretBusName && signal.Body[1] == owner {
-					return secretNoAnswer
-				}
-			case signal.Sender == owner && signal.Path == path && signal.Name == secretPromptCompleted && len(signal.Body) == 2:
-				if dismissed, valid := signal.Body[0].(bool); !valid || dismissed {
-					return secretDismissed
-				}
-				return secretOK
+			if answer, ended := endOfPrompt(signal, owner, path); ended {
+				return answer
 			}
 		case <-ctx.Done():
 			return secretNoAnswer
 		}
+	}
+}
+
+// endOfPrompt says whether the signal ends the wait for the prompt, and how. The bus sends signals of its own on every
+// connection, and any process may send one to this one: the sender, which the bus sets, is what tells them.
+func endOfPrompt(signal *dbus.Signal, owner string, path dbus.ObjectPath) (int32, bool) {
+	switch {
+	case signal.Sender == busName && signal.Name == ownerChanged:
+		gone := len(signal.Body) == 3 && signal.Body[0] == secretBusName && signal.Body[1] == owner
+		return secretNoAnswer, gone
+	case signal.Sender == owner && signal.Path == path && signal.Name == secretPromptCompleted && len(signal.Body) == 2:
+		if dismissed, valid := signal.Body[0].(bool); !valid || dismissed {
+			return secretDismissed, true
+		}
+		return secretOK, true
+	default:
+		return secretOK, false
 	}
 }
 

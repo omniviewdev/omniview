@@ -278,7 +278,7 @@ func (s *scriptedService) prompt(caller dbus.Sender, _ string) *dbus.Error {
 func forgeDismissal(from *dbus.Conn, caller string) error {
 	signal := &dbus.Message{
 		Type: dbus.TypeSignal,
-		Headers: map[dbus.HeaderField]dbus.Variant{
+		Headers: map[dbus.HeaderField]dbus.Variant{ //nolint:exhaustive // The headers of a signal to one connection.
 			dbus.FieldDestination: dbus.MakeVariant(caller), dbus.FieldPath: dbus.MakeVariant(scriptedPrompt),
 			dbus.FieldInterface: dbus.MakeVariant(secretPromptName), dbus.FieldMember: dbus.MakeVariant("Completed"),
 			dbus.FieldSignature: dbus.MakeVariant(dbus.SignatureOf(true, dbus.MakeVariant(""))),

@@ -151,27 +151,32 @@ func (s secretService) with(ctx context.Context, fn func(secretSession) int32) i
 	return fn(session)
 }
 
+// setFound puts the secret in every item of the name that is there, in whatever keyring it is: the default may have changed since
+// it was made, and a second item beside it could answer a later read with the old secret. It says whether there was one.
+func setFound(ctx context.Context, session secretSession, item keychainItem, secret []byte, interactive bool) (bool, int32) {
+	open, shut, status := session.search(ctx, attributesOf(item))
+	if status != secretOK {
+		return false, status
+	}
+	if len(shut) > 0 {
+		if status = session.unlock(ctx, shut, interactive); status != secretOK {
+			return false, status
+		}
+	}
+	for _, found := range append(open, shut...) {
+		if status = session.set(ctx, found, secret); status != secretOK {
+			return false, status
+		}
+	}
+	return len(open)+len(shut) > 0, secretOK
+}
+
 // put makes an item in the default keyring, which it unlocks first. With replace, an item of the name that is there takes the
-// secret, in whatever keyring it is: the default may have changed since it was made, and a second item beside it could answer a
-// later read with the old secret.
+// secret instead (setFound).
 func put(ctx context.Context, session secretSession, item keychainItem, secret []byte, replace, interactive bool) int32 {
 	if replace {
-		open, shut, status := session.search(ctx, attributesOf(item))
-		if status != secretOK {
+		if found, status := setFound(ctx, session, item, secret, interactive); found || status != secretOK {
 			return status
-		}
-		if len(shut) > 0 {
-			if status = session.unlock(ctx, shut, interactive); status != secretOK {
-				return status
-			}
-		}
-		for _, found := range append(open, shut...) {
-			if status = session.set(ctx, found, secret); status != secretOK {
-				return status
-			}
-		}
-		if len(open)+len(shut) > 0 {
-			return secretOK
 		}
 	}
 	keyring, status := session.defaultKeyring(ctx)
