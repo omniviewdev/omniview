@@ -122,6 +122,34 @@ export class PublishAnswer {
 }
 
 /**
+ * Read is a connection that the checks read.
+ */
+export class Read {
+    "plugin": string;
+    "connection": string;
+
+    /** Creates a new Read instance. */
+    constructor($$source: Partial<Read> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Read instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Read {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Read($$parsedSource as Partial<Read>);
+    }
+}
+
+/**
  * Row is one problem. Every text of it is drawn as text.
  */
 export class Row {
@@ -238,6 +266,12 @@ export class SearchAnswer {
     "leftOut": number;
     "revision": number;
 
+    /**
+     * Reads are the connections the checks read, and Checking says the list may lack what they first find of one.
+     */
+    "reads": Read[];
+    "checking": boolean;
+
     /** Creates a new SearchAnswer instance. */
     constructor($$source: Partial<SearchAnswer> = {}) {
         if (!("rows" in $$source)) {
@@ -267,6 +301,12 @@ export class SearchAnswer {
         if (!("revision" in $$source)) {
             this["revision"] = 0;
         }
+        if (!("reads" in $$source)) {
+            this["reads"] = [];
+        }
+        if (!("checking" in $$source)) {
+            this["checking"] = false;
+        }
 
         Object.assign(this, $$source);
     }
@@ -277,12 +317,16 @@ export class SearchAnswer {
     static createFrom($$source: any = {}): SearchAnswer {
         const $$createField0_0 = $$createType5;
         const $$createField2_0 = $$createType6;
+        const $$createField9_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
         }
         if ("facets" in $$parsedSource) {
             $$parsedSource["facets"] = $$createField2_0($$parsedSource["facets"]);
+        }
+        if ("reads" in $$parsedSource) {
+            $$parsedSource["reads"] = $$createField9_0($$parsedSource["reads"]);
         }
         return new SearchAnswer($$parsedSource as Partial<SearchAnswer>);
     }
@@ -310,8 +354,8 @@ export class Subject {
      * Creates a new Subject instance from a string or object.
      */
     static createFrom($$source: any = {}): Subject {
-        const $$createField4_0 = $$createType8;
-        const $$createField6_0 = $$createType10;
+        const $$createField4_0 = $$createType10;
+        const $$createField6_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField4_0($$parsedSource["reference"]);
@@ -359,7 +403,9 @@ const $$createType3 = $Create.Map($Create.Any, $Create.Any);
 const $$createType4 = Row.createFrom;
 const $$createType5 = $Create.Array($$createType4);
 const $$createType6 = Facets.createFrom;
-const $$createType7 = resourcev2$0.ResourceReference.createFrom;
-const $$createType8 = $Create.Nullable($$createType7);
-const $$createType9 = resourcev2$0.Part.createFrom;
+const $$createType7 = Read.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = resourcev2$0.ResourceReference.createFrom;
 const $$createType10 = $Create.Nullable($$createType9);
+const $$createType11 = resourcev2$0.Part.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);

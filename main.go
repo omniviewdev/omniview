@@ -1170,7 +1170,20 @@ func main() {
 	}
 	problemService, problemServiceErr := problemsdesktop.New(problemsdesktop.Config{
 		Registry: problemList, Windows: authenticatedWindows, Host: checkHost,
-		Emit: func(topic, payload string) { app.Event.Emit(topic, payload) },
+		Checks: func() ([]problemsdesktop.Read, bool) {
+			// Asked first: what waits for a rebuild of the list is not in it yet.
+			checking := checkProblems.Behind()
+			reads := checkHost.Reads()
+			read := make([]problemsdesktop.Read, len(reads))
+			for i, one := range reads {
+				read[i] = problemsdesktop.Read{Plugin: one.PluginID, Connection: one.Connection}
+				checking = checking || !one.Answered
+			}
+			return read, checking
+		},
+		// The list's rebuild follows every change of what the checks of a connection hold, one that adds no row among them.
+		FollowChecks: checkProblems.Follow,
+		Emit:         func(topic, payload string) { app.Event.Emit(topic, payload) },
 	})
 	if problemServiceErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", problemServiceErr)

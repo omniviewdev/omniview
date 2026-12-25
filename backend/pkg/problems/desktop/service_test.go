@@ -79,6 +79,13 @@ type reading struct {
 	mu       sync.Mutex
 	read     []desktop.Read
 	checking bool
+	// rechecked is what the service asked to be called with.
+	rechecked func()
+}
+
+func (r *reading) follow(rechecked func()) func() {
+	r.rechecked = rechecked
+	return func() {}
 }
 
 func (r *reading) now() ([]desktop.Read, bool) {
@@ -107,7 +114,7 @@ func newRig(t *testing.T) *rig {
 	t.Helper()
 	r := &rig{checks: &reading{}, registry: problems.New(nil), windows: newWindows(), host: &host{connected: true, serving: true}}
 	service, err := desktop.New(desktop.Config{
-		Registry: r.registry, Windows: r.windows, Host: r.host, Checks: r.checks.now,
+		Registry: r.registry, Windows: r.windows, Host: r.host, Checks: r.checks.now, FollowChecks: r.checks.follow,
 		Emit: func(topic, payload string) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -361,24 +368,24 @@ func TestAWindowIsToldWhenTheChecksHaveFirstAnswered(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, answer.Checking)
 		require.Equal(t, []desktop.Read{one}, answer.Reads)
-		r.service.Rechecked()
+		r.checks.rechecked()
 		time.Sleep(time.Second)
 		synctest.Wait()
 		told := r.sent()
 
 		r.checks.say(false, one)
-		r.service.Rechecked()
+		r.checks.rechecked()
 		time.Sleep(time.Second)
 		synctest.Wait()
 		require.Equal(t, told+1, r.sent(), "the first answer is told")
 
-		r.service.Rechecked()
+		r.checks.rechecked()
 		time.Sleep(time.Second)
 		synctest.Wait()
 		require.Equal(t, told+1, r.sent(), "nothing is told while nothing changed")
 
 		r.checks.say(false, one, desktop.Read{Plugin: "demo", Connection: "c2"})
-		r.service.Rechecked()
+		r.checks.rechecked()
 		time.Sleep(time.Second)
 		synctest.Wait()
 		require.Equal(t, told+2, r.sent(), "another connection that is read is told")
