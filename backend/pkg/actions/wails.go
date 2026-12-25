@@ -52,6 +52,7 @@ type wailsController interface {
 	GetActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
 	GetBorrowedActions(context.Context, string, string, resourcev2.AccessRoute) ([]sdkaction.Descriptor, error)
 	Action(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
+	RunPageAction(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, string, error)
 	Preview(context.Context, string, resourcev2.ActionRequest) (sdkaction.Preview, ActionObservation, error)
 	PreviewApply(context.Context, string, resourcev2.ActionRequest) (ApplyPreview, error)
 	Access(context.Context, Target, []string) ([]resourcev2.ActionAccess, ActionObservation, error)
@@ -98,6 +99,8 @@ type RunResult struct {
 	Handle string              `json:"handle,omitempty"`
 	Record *sdkactivity.Record `json:"record,omitempty"`
 	Delete *DeleteBatchResult  `json:"delete,omitempty"`
+	// ActivityID is the record of a page's run that was answered while it goes on, and empty for every other run.
+	ActivityID string `json:"activityId,omitempty"`
 }
 
 // Service binds the resource action pipeline to authenticated Wails callers.
@@ -436,13 +439,13 @@ func (s *Service) runAction(ctx context.Context, caller invocation.Principal, pl
 	}
 	if lane == laneStream {
 		handle, err := s.controller.StreamAction(ctx, pluginID, request)
-		return RunResult{Value: nil, Handle: handle, Record: nil, Delete: nil}, err
+		return RunResult{Value: nil, Handle: handle, Record: nil, Delete: nil, ActivityID: ""}, err
 	}
 	value, err := s.controller.Action(ctx, pluginID, request)
 	if err != nil {
 		return RunResult{}, withPluginFields(request.Action, err)
 	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, nil
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: ""}, nil
 }
 
 const (
@@ -557,7 +560,7 @@ func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunR
 	if result.Record.ID == "" {
 		return RunResult{}, err
 	}
-	return RunResult{Value: nil, Handle: "", Record: nil, Delete: &result}, err
+	return RunResult{Value: nil, Handle: "", Record: nil, Delete: &result, ActivityID: ""}, err
 }
 
 // runApply decodes `{route, reference, input}` strictly: no origin, context or operation id. The decode is bounded before allocation, and the object
@@ -633,7 +636,7 @@ func (s *Service) runDeleteCurrent(ctx context.Context, pluginID, encoded string
 	value := resourcev2.Value{
 		Kind: "string", Bool: false, String: current, Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil,
 	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, nil
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: ""}, nil
 }
 
 func (s *Service) runCommand(ctx context.Context, pluginID, encoded string) (RunResult, error) {
@@ -678,7 +681,7 @@ func boolRunResult(flag bool) RunResult {
 	value := resourcev2.Value{
 		Kind: "bool", Bool: flag, String: "", Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil,
 	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: ""}
 }
 
 func recordRun(record sdkactivity.Record, err error) (RunResult, error) {
@@ -686,7 +689,7 @@ func recordRun(record sdkactivity.Record, err error) (RunResult, error) {
 	if record.ID == "" {
 		return RunResult{}, err
 	}
-	return RunResult{Value: nil, Handle: "", Record: &record, Delete: nil}, err
+	return RunResult{Value: nil, Handle: "", Record: &record, Delete: nil, ActivityID: ""}, err
 }
 
 func classifyRunError(err error, notDispatched bool) error {
