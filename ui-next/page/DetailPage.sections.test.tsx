@@ -345,6 +345,33 @@ describe('a long text', () => {
     expect(console.warn).not.toHaveBeenCalled();
   });
 
+  it('opens the whole words of a list row that has a note, keeps the row one line, and copies them', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const note = `${'the valve does not answer. '.repeat(40)}end`;
+    const listed: DetailSection = {
+      id: 'conditions', kind: 'list', title: 'Conditions',
+      rows: [{ id: 'one', lead: { kind: 'status', label: 'Settled', role: 'attention' }, title: { kind: 'text', text: 'False \u00b7 Stuck' }, meta: { kind: 'age', at: Date.parse('2026-11-17T02:09:00Z') }, tip: note, note }],
+    };
+    render(page([listed]));
+
+    const row = within(section('conditions')).getByRole('button', { name: /Settled/ });
+    expect(section('conditions').querySelector('[data-ov-part="detail"]')).toBeNull();
+    fireEvent.click(row);
+    // jsdom's own style sheet hides an element with `popover`, open or not, so the card is found by what it is and not by its role.
+    const card = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Settled"]')!;
+    await vi.waitFor(() => {
+      expect(card.querySelector('[data-ov-selectable]')).toHaveTextContent(note);
+    });
+    const button = () => card.querySelector<HTMLButtonElement>('button')!;
+    expect(button()).toHaveTextContent('Copy');
+    fireEvent.click(button());
+    await vi.waitFor(() => {
+      expect(button()).toHaveTextContent('Copied');
+    });
+    expect(writeText).toHaveBeenCalledWith(`Settled\nFalse \u00b7 Stuck\n2026-11-17T02:09:00.000Z\n${note}`);
+  });
+
   it('keeps the status and its word when only its tip is over the limit, and clips the tip', () => {
     plugin.broken = false;
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);

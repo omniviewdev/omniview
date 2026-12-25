@@ -29,7 +29,7 @@ describe('the conditions of an object of a type nobody knows in advance', () => 
 
     expect(section(broken).rows[0]).toEqual({
       id: '0:Settled', lead: { kind: 'status', label: 'Settled', role: 'attention' }, title: { kind: 'text', text: 'False \u00b7 Stuck' },
-      meta: { kind: 'age', at: Date.parse('2026-11-17T02:09:00Z') }, tip: 'the valve does not answer',
+      meta: { kind: 'age', at: Date.parse('2026-11-17T02:09:00Z') }, tip: 'the valve does not answer', note: 'the valve does not answer',
     });
     expect(section(settled).rows[0]).toMatchObject({ id: '0:Settled', lead: { role: 'healthy' }, title: { text: 'True' } });
   });

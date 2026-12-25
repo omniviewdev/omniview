@@ -61,7 +61,7 @@ function conditions(body: Value, presentation: TypePresentation, hint: Condition
       lead: { kind: 'status', label: type || '\u2014', role: conditionRole(presentation, type, status) },
       title: textCell([status, read(hint.reason)].filter(Boolean).join(' \u00b7 ')),
       ...(time === undefined ? {} : { meta: time }),
-      ...(message === '' ? {} : { tip: message }),
+      ...(message === '' ? {} : { tip: message, note: message }),
     };
   });
   return { id: 'conditions', kind: 'list', title: 'Conditions', count: rows.length, rows };

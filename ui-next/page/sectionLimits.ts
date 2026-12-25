@@ -10,6 +10,8 @@ export const SECTION_LIMITS = Object.freeze({
   pairs: 128,
   /** The rows of a list section. */
   listRows: 200,
+  /** The units of a list row's note: the longest message a resource's condition states. */
+  note: 32_768,
   /** The rows of a table section. */
   tableRows: 500,
   /** The columns of a table section. */

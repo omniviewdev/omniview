@@ -1,0 +1,9 @@
+@layer ov.shell {
+  /* The words of a row's card: every line and space of them, selectable, and scrolled inside the card when they are long. */
+  .note {
+    max-height: 240px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
