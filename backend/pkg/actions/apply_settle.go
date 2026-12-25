@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -66,17 +67,21 @@ func rebase(base, now, draft resourcev2.Value) (resourcev2.Value, bool) {
 		return now, false
 	}
 	members := make(map[string]resourcev2.Value, len(now.Map))
+	maps.Copy(members, now.Map)
 	for _, key := range memberKeys(base.Map, draft.Map) {
 		was, stored := base.Map[key]
 		edited, kept := draft.Map[key]
+		if stored == kept && (!stored || sameValue(was, edited)) {
+			// The edit left it alone.
+			continue
+		}
 		current, present := now.Map[key]
 		switch {
-		case stored == kept && (!stored || sameValue(was, edited)):
-			// The edit left it alone: it is copied from now below.
-			continue
 		case stored == present && (!stored || sameValue(was, current)):
 			if kept {
 				members[key] = edited
+			} else {
+				delete(members, key)
 			}
 		case stored && kept && present:
 			value, ok := rebase(was, current, edited)
@@ -86,13 +91,6 @@ func rebase(base, now, draft resourcev2.Value) (resourcev2.Value, bool) {
 			members[key] = value
 		default:
 			return now, false
-		}
-	}
-	for key, value := range now.Map {
-		was, stored := base.Map[key]
-		edited, kept := draft.Map[key]
-		if stored == kept && (!stored || sameValue(was, edited)) {
-			members[key] = value
 		}
 	}
 	now.Map = members

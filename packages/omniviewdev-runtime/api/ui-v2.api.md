@@ -164,6 +164,7 @@ export type ActionOutcome = {
     readonly status: 'cancelled';
 } | {
     readonly status: 'denied';
+    readonly withdrawn?: true;
 };
 
 // @public (undocumented)

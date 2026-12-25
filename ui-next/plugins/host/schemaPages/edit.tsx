@@ -288,7 +288,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
         break;
       case 'conflict':
         setStep(EDITING);
-        setProblem({ message: `The object changed since you read it, so the edit was not made. Your draft is kept. ${outcome.message}`, since: sent });
+        setProblem({ message: `${outcome.message} The edit was not made. Your draft is kept.`, since: sent });
         break;
       case 'refused':
         setStep(again);

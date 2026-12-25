@@ -802,8 +802,12 @@ it('projects the evidence of a new visit of the same tab as another visit', () =
 function applyWindow() {
   const harness = windowHost();
   const { actions, facts, tabs, plugins, connections } = harness;
+  /** What the window said of a question it took back: whether because another object stood there. */
+  const closed: boolean[] = [];
   stops.push(providePageApplyGate((pluginID, ask) => admitPageApply({
-    facts, record: () => actions.applyRecord(), subscribe: (listener) => {
+    facts, record: () => actions.applyRecord(), closed: (replaced) => {
+      closed.push(replaced); 
+    }, subscribe: (listener) => {
       const unsubscribe = [tabs.subscribe(listener), actions.subscribe(listener), plugins.subscribe(listener), connections.subscribe(listener)];
       return () => {
         for (const stop of unsubscribe) {
@@ -846,7 +850,7 @@ function applyWindow() {
       return host.withdrawn;
     }),
   };
-  return { ...harness, record, apply, sent, send, host, withdrawals };
+  return { ...harness, record, apply, sent, send, host, withdrawals, closed };
 }
 
 /** The nonce the window sent with an apply (its operation id). */
@@ -919,7 +923,7 @@ it('denies an apply whose page moved before it was sent, and sends nothing', asy
     }
 
     readied();
-    await expect(outcome).resolves.toEqual({ status: 'denied' });
+    await expect(outcome).resolves.toEqual({ status: 'denied', withdrawn: true });
     expect(sent).toEqual([]);
     expect(withdrawals).toEqual([]);
     for (const stop of stops.splice(0).reverse()) {
@@ -931,8 +935,9 @@ it('denies an apply whose page moved before it was sent, and sends nothing', asy
 it('withdraws a sent apply when the page moves while the person is asked, and answers the host\'s outcome: denied when the host withdrew it, the real outcome after the yes', async () => {
   const failed: ActionOutcome = { status: 'error', code: 'CONFLICT', message: 'The resource changed since it was read.' };
   const ok: ActionOutcome = { status: 'ok', value: { kind: 'null' } };
-  for (const [hostSays, withdrawn, expected] of [[{ status: 'denied' }, true, { status: 'denied' }], [ok, false, ok], [failed, false, failed]] as const) {
-    const { actions, open, record, apply, send, sent, host, withdrawals } = applyWindow();
+  const declined: ActionOutcome = { status: 'denied' };
+  for (const [hostSays, withdrawn, expected] of [[declined, true, { status: 'denied', withdrawn: true }], [declined, false, declined], [ok, false, ok], [failed, false, failed]] as const) {
+    const { actions, open, record, apply, send, sent, host, withdrawals, closed } = applyWindow();
     const place = open('north');
     actions.publish({}, place, { instance: record('a'), current: () => true });
     const { promise: answered, resolve: answer } = Promise.withResolvers<ActionOutcome>();
@@ -953,10 +958,70 @@ it('withdraws a sent apply when the page moves while the person is asked, and an
     expect(withdrawals).toEqual([{ route: { connection: 'north' }, action: APPLY_ACTION, reference: record('a').reference, input: { kind: 'null' }, operationId: nonceOf(sent[0]) }]);
     answer(hostSays);
     await expect(outcome).resolves.toEqual(expected);
+    // The window says what it took back, and nothing of an answer that was the person's or the host's.
+    expect(closed).toEqual(withdrawn ? [false] : []);
     for (const stop of stops.splice(0).reverse()) {
       stop();
     }
   }
+});
+
+/** A sent apply whose question is open, and the window's own record of the object published under it. */
+async function openQuestion() {
+  const harness = applyWindow();
+  const { actions, open, record, apply, send, sent, host } = harness;
+  const place = open('north');
+  const slot = {};
+  let held = true;
+  const publish = (version: string, incarnation = 'first') => {
+    actions.publish(slot, place, { instance: record('a', incarnation), instanceRevision: version, current: () => true, verify: () => held });
+  };
+
+  publish('1');
+  const { promise: answered, resolve: answer } = Promise.withResolvers<ActionOutcome>();
+  const { promise: asked, resolve: ask } = Promise.withResolvers<void>();
+  host.answer = answered;
+  vi.mocked(send.apply).mockImplementationOnce(async (request, _signal, hooks) => {
+    hooks.current();
+    hooks.sent();
+    sent.push(request);
+    ask();
+    return answered;
+  });
+  const outcome = runPageRequest(owner.id, apply(), new AbortController().signal, send);
+  await asked;
+  return { ...harness, publish, answer, outcome, stale: () => {
+    held = false; 
+  } };
+}
+
+describe('an apply whose question is open', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'hidden');
+  });
+
+  it('keeps the question while the page reads a newer version of the object, and while its window is covered', async () => {
+    const { publish, stale, answer, outcome, withdrawals, closed } = await openQuestion();
+    // What the page published is behind what it now reads, then it publishes the newer version.
+    stale();
+    publish('2');
+    cover(true);
+    cover(false);
+    expect(withdrawals).toEqual([]);
+    expect(closed).toEqual([]);
+    answer({ status: 'ok', value: { kind: 'null' } });
+    await expect(outcome).resolves.toMatchObject({ status: 'ok' });
+  });
+
+  it('closes the question when another object of that name stands there, and says that the object changed, not that anyone declined', async () => {
+    const { publish, answer, outcome, host, withdrawals, closed } = await openQuestion();
+    host.withdrawn = Promise.resolve(true);
+    publish('2', 'second');
+    expect(withdrawals).toHaveLength(1);
+    answer({ status: 'denied' });
+    await expect(outcome).resolves.toEqual({ status: 'error', code: 'CONFLICT', message: 'The object changed. Review again.' });
+    expect(closed).toEqual([true]);
+  });
 });
 
 /** What the engine does to the document of a window that is covered, or shown again. */

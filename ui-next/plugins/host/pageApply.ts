@@ -6,6 +6,8 @@ import type { PageFacts } from './context';
 export type PageApplyWindow = {
   readonly facts: () => PageFacts | undefined;
   readonly record: () => AppliedRecord | undefined;
+  /** Tells the person that the window took an open question back, and whether because another object of the same name stands there. */
+  readonly closed: (replaced: boolean) => void;
   readonly subscribe: (listener: () => void) => () => void;
 };
 
@@ -18,8 +20,8 @@ function onScreen(facts: PageFacts | undefined, record: AppliedRecord | undefine
 /**
  * The window's admission of a page's apply (`../loader/pageApplyGate.ts`). The window decides it from what it drew and what the page published, never from what the page says: the page on screen is a page of
  * the plugin, read in a connection the window verified, and the page's request names exactly the record that page published as its instance, verified as an invocation of the page's own action is. The request
- * that leaves the window is built here, from the window's own record and the loader's copy of the document. `current` holds while the same page is on screen with the same record, still verified; a page in the
- * background, held, or moved on to another record is refused, and one that moves while its apply waits has it withdrawn.
+ * that leaves the window is built here, from the window's own record and the loader's copy of the document. A page in the background, held, or moved on to another record is refused. `current` then follows the
+ * object (`AppliedRecord`): newer versions of it change nothing here, and a page that is left, or shows another object, has a waiting apply withdrawn.
  *
  * The pages of one plugin share one runtime, so a page cannot be told from another page of the same plugin: what the window holds is that the record is the one the person sees. The page shares the window's
  * realm, so this is not a boundary: the Go host still reads the stored object, asks the person with the change list, and refuses another plugin's record, a missing incarnation and a stale revision.
@@ -35,6 +37,8 @@ export function admitPageApply(shown: PageApplyWindow, pluginID: string, ask: Pa
   return Object.freeze({
     request,
     current: () => onScreen(shown.facts(), record, pluginID, connection) && record.current(),
+    replaced: record.replaced,
+    closed: shown.closed,
     subscribe: shown.subscribe,
   });
 }

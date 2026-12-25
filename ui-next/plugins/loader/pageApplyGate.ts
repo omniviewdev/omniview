@@ -28,12 +28,14 @@ export type PageApplyAsk = {
 };
 
 /**
- * The window's admission of a page's apply: the request it built (frozen, from its own record), whether the page that asked is still the page on screen with that record (`current`), and a way to be told
- * when that may have changed (`subscribe`).
+ * The window's admission of a page's apply: the request it built (frozen, from its own record), whether the page that asked is still the page on screen with that object (`current`, whatever version of it),
+ * whether another object of the same name stands there (`replaced`), what tells the person that an open question was taken back (`closed`), and a way to be told when `current` may have changed (`subscribe`).
  */
 export type PageApplyAdmission = {
   readonly request: ActionRequest;
   readonly current: () => boolean;
+  readonly replaced: () => boolean;
+  readonly closed: (replaced: boolean) => void;
   readonly subscribe: (listener: () => void) => () => void;
 };
 
@@ -231,6 +233,10 @@ function applyAsk(request: Readonly<Record<string, unknown>>): PageApplyAsk {
 }
 
 const denied: ActionOutcome = Object.freeze({ status: 'denied' });
+/** What the window itself took back is told apart from a decline: nobody answered it. */
+const withdrawnByWindow: ActionOutcome = Object.freeze({ status: 'denied', withdrawn: true });
+/** Another object of the same name stands where the question was asked from: said as the host says an object that no longer holds what was shown. */
+const objectChanged: ActionOutcome = Object.freeze({ status: 'error', code: 'CONFLICT', message: 'The object changed. Review again.' });
 
 /** The request read once: a frozen snapshot of the run, or the admitted apply. `undefined` for anything that is not plain data or past a bound: the call is denied, and nothing of the page's is said. */
 function admitRequest(pluginID: string, request: unknown): { readonly run: ActionRequest } | { readonly apply: PageApplyAdmission } | undefined {
@@ -254,8 +260,9 @@ function admitRequest(pluginID: string, request: unknown): { readonly run: Actio
  * and the request that is sent is a copy of them: the action that is classified is the action that is sent. The host's apply is sent only as the window admits it, as the request the window built, and only
  * while the page that asked is the page on screen with that record.
  *
- * What the page is told is what the host knows. When the page on screen changes before the apply is sent, nothing is sent and the page reads `denied`. When it changes after, the window asks the host to
- * withdraw the question; the page reads the host's own answer: `denied` when the host withdrew it before the person's yes (nothing was written), and the apply's real outcome when the yes came first.
+ * What the page is told is what the host knows. Only a move of the page (another tab, page, connection or object) takes the apply back, never a newer version of the object: that is the host's to judge, after
+ * the person's answer. A move before the send means nothing is sent. After it, the window asks the host to withdraw the question; where the host did, before the person's yes, nothing was written and the person
+ * is told, and after the yes the page reads the apply's real outcome. What was taken back reads `denied` with `withdrawn`, and for another object of the same name, a `CONFLICT` that says so.
  */
 export async function runPageRequest(pluginID: string, request: unknown, signal: AbortSignal, transport: PageRunTransport): Promise<ActionOutcome> {
   const admitted = admitRequest(pluginID, request);
@@ -268,8 +275,9 @@ export async function runPageRequest(pluginID: string, request: unknown, signal:
   }
 
   const admission = admitted.apply;
+  const takenBack = (replaced: boolean): ActionOutcome => replaced ? objectChanged : withdrawnByWindow;
   if (!admission.current()) {
-    return denied;
+    return takenBack(admission.replaced());
   }
 
   // A fresh nonce names this apply: sent with it, and repeated on its withdrawal, so that a withdrawal meant for an earlier apply of the same record matches nothing.
@@ -278,12 +286,15 @@ export async function runPageRequest(pluginID: string, request: unknown, signal:
   const beforeSend = new AbortController();
   let sent = false;
   let moved = false;
-  let withdrawing = false;
+  /** Whether the move was to another object of the same name, as it was when the page moved. */
+  let replaced = false;
+  let withdrawal: Promise<boolean> | undefined;
   const watch = () => {
-    if (withdrawing || admission.current()) {
+    if (moved || withdrawal !== undefined || admission.current()) {
       return;
     }
 
+    replaced = admission.replaced();
     if (!sent) {
       moved = true;
       beforeSend.abort(new DOMException('The page on screen changed.', 'AbortError'));
@@ -291,9 +302,8 @@ export async function runPageRequest(pluginID: string, request: unknown, signal:
     }
 
     // Sent: only the host can say whether it was written. It is asked to withdraw what the person has not approved, and the apply answers what came of it.
-    withdrawing = true;
-    const withdrawal: ActionRequest & { readonly operationId: string } = Object.freeze({ ...admission.request, input: Object.freeze({ kind: 'null' }), operationId });
-    void transport.withdraw(withdrawal).catch(() => false);
+    const taken: ActionRequest & { readonly operationId: string } = Object.freeze({ ...admission.request, input: Object.freeze({ kind: 'null' }), operationId });
+    withdrawal = transport.withdraw(taken).catch(() => false);
   };
 
   const stop = () => {
@@ -310,14 +320,28 @@ export async function runPageRequest(pluginID: string, request: unknown, signal:
   try {
     const outcome = await transport.apply(named, beforeSend.signal, {
       current: () => {
-        moved ||= !admission.current();
+        if (!moved && !admission.current()) {
+          moved = true;
+          replaced = admission.replaced();
+        }
+
         return !moved;
       },
       sent: () => {
         sent = true;
       },
     });
-    return moved && !sent && !signal.aborted ? denied : outcome;
+    if (moved && !sent && !signal.aborted) {
+      return takenBack(replaced);
+    }
+
+    // Only the host knows whether its denial is the person's answer or the withdrawal.
+    if (outcome.status === 'denied' && await withdrawal === true) {
+      admission.closed(replaced);
+      return takenBack(replaced);
+    }
+
+    return outcome;
   } finally {
     unsubscribe();
     signal.removeEventListener('abort', stop);
