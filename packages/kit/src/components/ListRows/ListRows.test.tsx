@@ -431,9 +431,9 @@ describe('the ListRows stylesheet', () => {
   });
 
   it('adds the glyph track only when some row has a glyph, and the meta track only when some row has a meta, up to a third of the line', () => {
-    expect(rule('.root[data-ov-icon=\'true\']')['grid-template-columns']).toBe('4px auto minmax(64px, 1fr) 4px');
+    expect(rule('.root[data-ov-icon=\'true\']')['grid-template-columns']).toBe('4px fit-content(55%) minmax(64px, 1fr) 4px');
     expect(rule('.root[data-ov-meta=\'true\']')['grid-template-columns']).toBe('4px minmax(64px, 1fr) fit-content(33%) 4px');
-    expect(rule('.root[data-ov-icon=\'true\'][data-ov-meta=\'true\']')['grid-template-columns']).toBe('4px auto minmax(64px, 1fr) fit-content(33%) 4px');
+    expect(rule('.root[data-ov-icon=\'true\'][data-ov-meta=\'true\']')['grid-template-columns']).toBe('4px fit-content(55%) minmax(64px, 1fr) fit-content(33%) 4px');
   });
 
   it('numbers the line of each cell by the columns the list has', () => {

@@ -1,9 +1,9 @@
 import type { Cell } from '@omniviewdev/kit';
-import type { DetailKvRow, DetailSection, DetailTableColumn } from '@omniviewdev/runtime/ui/pages/v1';
+import type { DetailKvRow, DetailListRow, DetailSection } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ConditionsHint, ResourceAddress, TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
-import { cellAt, conditionWord, hasStatus, own, statusCell, valueAt } from './cells';
+import { cellAt, conditionRole, conditionWord, hasStatus, own, scalarText, statusCell, valueAt } from './cells';
 
 // What the Overview of the host's page of one object holds: the sections of cells, which are those of every detail page, and the fields that each get a tree. The members of a record that the page names are those the type's presentation names, which the
 // host serves only while it can tell that their values are not secret.
@@ -32,10 +32,10 @@ function identity(address: ResourceAddress, displayName: string | undefined, bod
   return { id: 'identity', kind: 'kv', title: 'Identity', rows };
 }
 
-type Condition = { readonly key: string; readonly item: unknown };
-
-/** The list of conditions where the type says they are: nothing for a record that has none, a dash for a value that is no list. */
-function conditions(body: Value, hint: ConditionsHint): DetailSection | undefined {
+/**
+ * The conditions where the type says they are, as a list of one line each: nothing for a record that has none, a dash for a value that is no list. The message is in the row's tip and in its card, so a message that comes or goes moves nothing.
+ */
+function conditions(body: Value, presentation: TypePresentation, hint: ConditionsHint): DetailSection | undefined {
   const value = valueAt(body, hint.path);
   if (value === undefined || own(value, 'kind') === 'null') {
     return undefined;
@@ -46,25 +46,26 @@ function conditions(body: Value, hint: ConditionsHint): DetailSection | undefine
     return { id: 'conditions', kind: 'kv', title: 'Conditions', rows: [{ label: 'Conditions', cell: DASH }] };
   }
 
-  const column = (id: string, header: string, member: string | undefined, cell: 'text' | 'time'): ReadonlyArray<DetailTableColumn<Condition>> =>
-    member === undefined ? [] : [{ id, header, cell: (row) => cellAt(valueAt(row.item, [member]), cell) ?? DASH }];
-  return {
-    id: 'conditions', kind: 'table', title: 'Conditions',
-    columns: [
-      ...column('type', 'Type', hint.type, 'text'),
-      ...column('status', 'Status', hint.status, 'text'),
-      ...column('reason', 'Reason', hint.reason, 'text'),
-      ...column('message', 'Message', hint.message, 'text'),
-      ...column('time', 'Time', hint.time, 'time'),
-    ],
-    rows: (items as readonly unknown[]).map((item, at) => ({ key: String(at), item })),
-    getRowKey: (row: Condition) => row.key,
-  };
+  const rows = (items as readonly unknown[]).map((item, at): DetailListRow => {
+    const read = (member: string | undefined) => (member === undefined ? '' : scalarText(valueAt(item, [member])) ?? '');
+    const type = read(hint.type);
+    const status = read(hint.status);
+    const message = read(hint.message);
+    const time = hint.time === undefined ? undefined : cellAt(valueAt(item, [hint.time]), 'age');
+    return {
+      id: String(at),
+      lead: { kind: 'status', label: type || '\u2014', role: conditionRole(presentation, type, status) },
+      title: textCell([status, read(hint.reason)].filter(Boolean).join(' \u00b7 ')),
+      ...(time === undefined ? {} : { meta: time }),
+      ...(message === '' ? {} : { tip: message }),
+    };
+  });
+  return { id: 'conditions', kind: 'list', title: 'Conditions', count: rows.length, rows };
 }
 
 /** The sections of cells. A body that is `undefined` was not read, or not whole: the address alone says what the object is. */
 export function overviewSections(address: ResourceAddress, displayName: string | undefined, body: Value | undefined, presentation: TypePresentation | undefined): readonly DetailSection[] {
-  const listed = body === undefined || presentation?.conditionsField === undefined ? undefined : conditions(body, presentation.conditionsField);
+  const listed = body === undefined || presentation?.conditionsField === undefined ? undefined : conditions(body, presentation, presentation.conditionsField);
   return [identity(address, displayName, body, presentation), ...(listed === undefined ? [] : [listed])];
 }
 

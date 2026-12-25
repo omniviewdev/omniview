@@ -1,4 +1,4 @@
-import { isStatusRole, type Cell } from '@omniviewdev/kit';
+import { isStatusRole, type Cell, type StatusRole } from '@omniviewdev/kit';
 import type { ColumnHint, FieldPath, HostRecord, TypePresentation } from '@omniviewdev/runtime/ui/v2';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
@@ -24,7 +24,7 @@ export function valueAt(body: unknown, path: FieldPath): unknown {
 }
 
 /** A scalar of the record as text; nothing for a list, a map, a null, an absent member and an empty text. */
-function scalarText(value: unknown): string | undefined {
+export function scalarText(value: unknown): string | undefined {
   const scalar = own(value, 'value');
   switch (own(value, 'kind')) {
     case 'string': case 'int64': case 'uint64': case 'timestamp': return typeof scalar === 'string' && scalar !== '' ? scalar : undefined;
@@ -108,6 +108,17 @@ export function conditionWord(read: ReadAt, presentation: TypePresentation | und
 
   const word = status === 'true' ? listed[first]?.true : status === 'false' ? listed[first]?.false : undefined;
   return word === '' ? undefined : word;
+}
+
+/**
+ * The role one condition is drawn with: the one the type declares for its word, `True` or `False` in any case of letters. A type that declares none for it is `info`, whatever the status: which way is good is never guessed from a name.
+ */
+export function conditionRole(presentation: TypePresentation, type: string, status: string | undefined): StatusRole {
+  const entry = presentation.statusConditions?.find((listed) => listed.type === type);
+  const said = status?.toLowerCase();
+  const word = said === 'true' ? entry?.true : said === 'false' ? entry?.false : undefined;
+  const role = word === undefined ? undefined : own(presentation.statusRoles, word);
+  return typeof role === 'string' && isStatusRole(role) ? role : 'info';
 }
 
 /** The status of a record: the word of a condition, or of the status field. */
