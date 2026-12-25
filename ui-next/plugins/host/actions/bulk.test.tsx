@@ -1,4 +1,5 @@
 import { MenuHost } from '@omniviewdev/kit';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ActionDescriptor, ActionRequest, HostRecord, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
@@ -113,10 +114,10 @@ function scenario(rows: readonly Row[], descriptor = restart) {
     onSync: () => () => undefined,
   };
   const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
-  render(<MenuHost><PluginHost plugins={pluginSource([entry])} inventory="ready"
+  render(<QueryClientProvider client={new QueryClient()}><MenuHost><PluginHost plugins={pluginSource([entry])} inventory="ready"
     link={{ plugin: 'acme', page: 'widgets', connection: 'north', params: {} }} connections={connections}
     activity={activity.feed} terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }}
-    onRetry={() => undefined} onRetryInventory={() => undefined} /></MenuHost>);
+    onRetry={() => undefined} onRetryInventory={() => undefined} /></MenuHost></QueryClientProvider>);
   return {
     recordOf,
     updateActivity(...records: ActivityRecordLike[]) {
@@ -182,9 +183,9 @@ function run() {
 }
 
 async function fillForm() {
-  const dialog = await screen.findByRole('dialog', { name: 'Restart' });
+  const dialog = await screen.findByRole('dialog', { name: /^Restart/ });
   fireEvent.change(within(dialog).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Rotate certificates' } });
-  return within(dialog).getByRole('button', { name: 'Continue' });
+  return within(dialog).getByRole('button', { name: 'Restart' });
 }
 
 beforeAll(installDialog);
@@ -374,7 +375,7 @@ describe('list bulk actions', () => {
     }
 
     fireEvent.click(proceed);
-    expect(await screen.findByRole('dialog', { name: 'Action failed' })).toBeVisible();
+    expect(await screen.findByRole('dialog', { name: / failed$/ })).toBeVisible();
     expect(native.runBulkAction).not.toHaveBeenCalled();
   });
 
@@ -394,7 +395,7 @@ describe('list bulk actions', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select worker' }));
 
-    expect(await screen.findByRole('dialog', { name: 'Action failed' })).toBeVisible();
+    expect(await screen.findByRole('dialog', { name: / failed$/ })).toBeVisible();
     expect(cancel).toHaveBeenCalledOnce();
     expect(screen.getByText('2 selected')).toBeVisible();
   });
@@ -421,7 +422,7 @@ describe('list bulk actions', () => {
     await selectAll();
     run();
 
-    expect(await screen.findByRole('dialog', { name: 'Action failed' })).toBeVisible();
+    expect(await screen.findByRole('dialog', { name: / failed$/ })).toBeVisible();
     expect(selected()).toBeChecked();
     expect(screen.getByText('3 selected')).toBeVisible();
   });
@@ -452,7 +453,7 @@ describe('list bulk actions', () => {
       expect(native.runBulkAction).toHaveBeenCalledOnce();
     });
     await admitted();
-    expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: / failed$/ })).toBeNull();
     updateActivity(parent('succeeded'));
     await waitFor(() => {
       expect(selected()).not.toBeChecked();

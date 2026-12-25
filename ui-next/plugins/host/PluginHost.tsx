@@ -97,6 +97,7 @@ import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, Cont
 import { canRetry } from '../loader/failure';
 import { providePageApplyGate } from '../loader/pageApplyGate';
 import { ActionDialogs } from './actions/ActionDialogs';
+import type { ActionItemV1 } from './actions/types';
 import { useBulkActions } from './actions/bulk';
 import { ActionHostContext } from './actions/context';
 import { ListActionHeader } from './actions/header';
@@ -2456,10 +2457,14 @@ function useSidebarMenuNavigation(
   }, [authority, sidebarPlacement, mountedScopeKey, shown, sidebarLocation, group, plugins, hostConnections, sidebarNodes, openView, origin, detailNavigation]);
 }
 
+// Loaded with the first dialog of an action, as its form is.
+const ActionPlace = lazy(async () => import('./actions/ActionPlace').then((module) => ({ default: module.ActionPlace }), () => ({ default: () => null })));
+
 /** The runner is replaced with its store on a React effect replay. Only its dialog outlet needs the new handle. */
-function WindowActionDialogs({ actions, pluginName }: { readonly actions: ActionHost; readonly pluginName: (id: string) => string }) {
+function WindowActionDialogs({ actions, pluginName, names }: { readonly actions: ActionHost; readonly pluginName: (id: string) => string; readonly names: ConnectionNames }) {
   const runner = useSyncExternalStore(actions.subscribe, () => actions.runner);
-  return <ActionDialogs runner={runner} pluginName={pluginName} />;
+  const where = useCallback((items: readonly ActionItemV1[]) => <Suspense fallback={null}><ActionPlace items={items} names={names} /></Suspense>, [names]);
+  return <ActionDialogs runner={runner} pluginName={pluginName} where={where} />;
 }
 
 function WindowProviders({ actions, pageContext, commands, navigation, children }: {
@@ -3253,7 +3258,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         {terminals.prompt}
         {host.verbs === undefined ? null : <ConnectionQuestion questions={host.verbs.questions} />}
         {host.connections?.signIns === undefined ? null : <SignInPrompt signIns={host.connections.signIns} connections={host.connections.store} />}
-        <WindowActionDialogs actions={host.actions} pluginName={(plugin) => contributorName(entries, authority, plugin)} />
+        <WindowActionDialogs actions={host.actions} names={host.names} pluginName={(plugin) => contributorName(entries, authority, plugin)} />
         <SlotOverlayGate slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} connection={(plugin, connection) => host.names.named(plugin, connection) ?? 'the connection'} onUnloaded={() => {
           host.notices.store.notify({ severity: 'error', title: 'Extension slots did not load', detail: 'Turn them on again to retry.', initiator: 'user' });
         }} />

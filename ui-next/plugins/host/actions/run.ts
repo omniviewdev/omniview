@@ -53,12 +53,13 @@ type ValidateInput = (input: Value) => void;
 /** The members of a result that is a map of plain values, each with its value in words; `undefined` for a null. */
 export type ResultFacts = ReadonlyArray<readonly [key: string, value: string | undefined]>;
 
-type DialogBase = { readonly id: number };
+/** What a dialog is about: the action's items, several for a batch, and the name the caller knows the target by. */
+type About = { readonly items: readonly ActionItemV1[]; readonly subject: string | undefined };
+type DialogBase = { readonly id: number; readonly about: About };
 type PreviewDialog = { readonly ask: PreviewAsk; readonly auto: boolean };
 type ActionDialog = DialogBase & (
   | {
     readonly kind: 'parameters'; readonly item: ActionItemV1; readonly validateInput: ValidateInput;
-    readonly subject: string | undefined;
     /** Why the newest version of the object cannot take the action now: the form stays and nothing is sent. */
     readonly blocked: string | undefined;
     /** Present only when the action declares a dry run. */
@@ -71,7 +72,7 @@ type ActionDialog = DialogBase & (
     readonly submit: (input: Value) => void; readonly dismiss: () => void;
   }
   /** `facts`: a result of plain values, by name. Any other shape is `text`. */
-  | { readonly kind: 'result'; readonly label: string; readonly message: string; readonly text: string | undefined; readonly facts?: ResultFacts | undefined; readonly dismiss: () => void }
+  | { readonly kind: 'result'; readonly message: string; readonly text: string | undefined; readonly facts?: ResultFacts | undefined; readonly dismiss: () => void }
   | { readonly kind: 'failure'; readonly message: string; readonly dismiss: () => void }
 );
 
@@ -670,7 +671,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
   const ask = async (
     { id, signal, cancel }: Intent, item: ActionItemV1, validateInput: ValidateInput, preview?: PreviewDialog,
-    refused?: Refused, keep: (draft: Refused['draft']) => void = () => undefined, subject?: string,
+    refused?: Refused, keep: (draft: Refused['draft']) => void = () => undefined, about: About = { items: [item], subject: undefined },
     blocked?: string, admit: (value: Value) => boolean = () => true, edit: () => void = () => undefined,
   ): Promise<Value> => {
     return new Promise<Value>((resolve, reject) => {
@@ -680,7 +681,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
       signal.addEventListener('abort', abort, { once: true });
       show({
-        id, kind: 'parameters', item, subject, blocked, validateInput, preview, refused, keep, edit, dismiss: cancel,
+        id, about, kind: 'parameters', item, blocked, validateInput, preview, refused, keep, edit, dismiss: cancel,
         submit: value => {
           if (dialog?.id !== id || dialog.kind !== 'parameters' || !admit(value)) {
             return;
@@ -695,10 +696,12 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
   async function invoke<T>(
     available: () => boolean, options: LiveOptions | undefined, work: (intent: Intent) => Promise<T>,
-    { catalogItem, showErrors = true, currentBeforeSend, release, revise }: {
+    { catalogItem, about, showErrors = true, currentBeforeSend, release, revise }: {
       /** Hears each change that leaves the run current, to bring its form up to the newest version. */
       readonly revise?: (intent: Intent) => void;
       readonly catalogItem?: ActionItemV1 | undefined;
+      /** What a failure is said to be about. Without it (a run that shows no errors) no failure dialog is shown. */
+      readonly about?: About | undefined;
       readonly showErrors?: boolean; readonly currentBeforeSend?: () => boolean; readonly release?: () => void;
     } = {},
   ): Promise<T> {
@@ -811,7 +814,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       }
 
       if (!disposed) {
-        show(issue.show ? { id, kind: 'failure', message: issue.message, dismiss: () => {
+        show(issue.show && about !== undefined ? { id, about, kind: 'failure', message: issue.message, dismiss: () => {
           dismiss(id); 
         } } : null);
       }
@@ -1010,7 +1013,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         const input = asks
           ? await ask(intent, drawn ? { ...latest, descriptor: drawn } : latest, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
             draft = value;
-          }, options?.subject, lapse?.message, admit, edit)
+          }, { items: [item], subject: options?.subject }, lapse?.message, admit, edit)
           : retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : emptyParameters(descriptor);
         verify();
         const catalogToken = tracked ? store.catalogToken(shown) : undefined;
@@ -1062,13 +1065,14 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
         check();
         resultCurrent = current;
-        show({ id, kind: 'result', label: descriptor.label, ...displayResult(item, value), dismiss: () => {
+        show({ id, about: { items: [item], subject: options?.subject }, kind: 'result', ...displayResult(item, value), dismiss: () => {
           dismiss(id); 
         } });
         return;
       }
     }, {
       catalogItem: item,
+      about: { items: [item], subject: options?.subject },
       revise: follow === undefined ? undefined : revise,
       currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,
       release: options?.release,
@@ -1100,7 +1104,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       const input = supplied !== undefined ? structuredClone(supplied) : needsParameters(descriptor)
         ? await ask(intent, first, value => {
           assertHostActionRequestBudget(pluginID, { lane: 'bulk', request: request(value) }); 
-        })
+        }, undefined, undefined, undefined, { items: selected, subject: undefined })
         : emptyParameters(descriptor);
       check();
       show(null);
@@ -1116,7 +1120,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
       show(null);
       return record;
-    }, { catalogItem: selected[0] });
+    }, { catalogItem: selected[0], about: selected.length === 0 ? undefined : { items: selected, subject: undefined } });
   }
 
   async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute }: DeleteOptions): Promise<DeleteBatchResult> {

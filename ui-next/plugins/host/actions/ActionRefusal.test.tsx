@@ -90,7 +90,7 @@ it('opens the form again with what was typed when a run that answers the window 
   const { user, form } = await open(lookup);
   await user.type(within(form()).getByRole('textbox', { name: 'Name' }), 'Loud');
 
-  await user.click(within(form()).getByRole('button', { name: 'Continue' }));
+  await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
   const name = within(form()).getByRole('textbox', { name: 'Name' });
   expect(name).toHaveValue('Loud');
@@ -99,11 +99,11 @@ it('opens the form again with what was typed when a run that answers the window 
 
   await user.clear(name);
   await user.type(name, 'quiet');
-  await user.click(within(form()).getByRole('button', { name: 'Continue' }));
+  await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
   expect(native.callHostAction).toHaveBeenCalledTimes(2);
   expect(native.callHostAction.mock.lastCall?.[0].request.input).toEqual({ kind: 'map', value: { name: { kind: 'string', value: 'quiet' } } });
-  expect(screen.getByRole('dialog', { name: 'Action result' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: 'Look up' })).toBeInTheDocument();
 });
 
 it('refreshes the catalog and says so, and reopens no stale form, when a run that refuses fields says the actions changed', async () => {
@@ -115,10 +115,10 @@ it('refreshes the catalog and says so, and reopens no stale form, when a run tha
   const { user, form, store } = await open(lookup);
   await user.type(within(form()).getByRole('textbox', { name: 'Name' }), 'x');
 
-  await user.click(within(form()).getByRole('button', { name: 'Continue' }));
+  await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
   expect(screen.queryByRole('dialog', { name: 'Look up' })).toBeNull();
-  expect(screen.getByRole('dialog', { name: 'Action failed' })).toHaveTextContent('The available actions changed.');
+  expect(screen.getByRole('dialog', { name: / failed$/ })).toHaveTextContent('The available actions changed.');
   expect(store.refreshAfterReset).toHaveBeenCalledOnce();
 });
 
@@ -146,7 +146,7 @@ it('takes the marks of an earlier preview away when the same input is previewed 
   expect(native.previewAction).toHaveBeenCalledTimes(2);
   expect(within(form()).getByRole('spinbutton', { name: 'Copies' })).not.toHaveAttribute('aria-invalid', 'true');
   expect(within(form()).queryByText(/was not accepted/)).toBeNull();
-  expect(within(form()).getByRole('button', { name: 'Continue' })).not.toHaveAttribute('aria-disabled', 'true');
+  expect(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ })).not.toHaveAttribute('aria-disabled', 'true');
 });
 
 it('keeps no mark of an earlier preview once the answer for the same input, edited while it ran, is accepted', async () => {
@@ -173,7 +173,7 @@ it('says the run failed, as before, when the refusal names no field', async () =
   const { user, form } = await open(lookup);
   await user.type(within(form()).getByRole('textbox', { name: 'Name' }), 'x');
 
-  await user.click(within(form()).getByRole('button', { name: 'Continue' }));
+  await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
-  expect(screen.getByRole('dialog', { name: 'Action failed' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: / failed$/ })).toBeInTheDocument();
 });

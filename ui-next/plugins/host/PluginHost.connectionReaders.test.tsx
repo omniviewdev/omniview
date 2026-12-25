@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -149,7 +150,7 @@ async function mount(connections: ConnectionsApi, { onRender, unnamed, plugin = 
     resourceSearch: { search: async () => ({ hits: [], limited: false, nameWordCount: 0 }), resolve: async () => undefined, changed: () => () => undefined },
   };
   const host = <PluginHost {...props} />;
-  render(onRender === undefined ? host : <Profiler id="window" onRender={onRender}>{host}</Profiler>);
+  render(<QueryClientProvider client={new QueryClient()}>{onRender === undefined ? host : <Profiler id="window" onRender={onRender}>{host}</Profiler>}</QueryClientProvider>);
   const deps = create.mock.calls[0]?.[0];
   const read = deps?.resources?.context.read;
   if (deps === undefined || read === undefined || actions === undefined) {

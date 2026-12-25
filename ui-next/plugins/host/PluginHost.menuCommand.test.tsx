@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -83,7 +84,7 @@ function mount(windows?: WindowService, options: Pick<PluginHostProps, 'openSett
   const loader: FakeEngineLoader = fakeEngineLoader();
   const terminals: TerminalsOptions = { load: loader.load, target: () => ({ plugin: PANEL_HOST, id: 'fake', title: 'Terminal', open: () => fakeTerminalFeed() }) };
   const panel = createPanelStore();
-  const view = render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={panel} terminals={terminals} windows={windows} {...options} />);
+  const view = render(<QueryClientProvider client={new QueryClient()}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={panel} terminals={terminals} windows={windows} {...options} /></QueryClientProvider>);
   return { ...view, loader, panel };
 }
 

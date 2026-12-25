@@ -537,7 +537,7 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
           statuses.delete(notify);
         };
       } }} /></ExtensionAuthorityContext.Provider></MenuHost>;
-  const root = graph ? <QueryClientProvider client={new QueryClient()}>{tree}</QueryClientProvider> : tree;
+  const root = <QueryClientProvider client={new QueryClient()}>{tree}</QueryClientProvider>;
   render(baseline === undefined ? root : <Profiler id="page-menus" onRender={() => {
     baseline.windowCommits += 1;
   }}>{root}</Profiler>);
@@ -762,7 +762,7 @@ it('combines local and contributed items with ordered row actions, and keeps des
   openRow('alpha');
   expect(screen.getByRole('menuitem', { name: 'Check item' })).not.toHaveAttribute('aria-disabled', 'true');
   await user.click(screen.getByRole('menuitem', { name: 'Check item' }));
-  expect(await screen.findByRole('dialog', { name: 'Action result' })).toBeVisible();
+  expect(await screen.findByRole('dialog', { name: /^(Report|Inspect|Check|Share)[^:]*$/ })).toBeVisible();
   expect(nativeActions.callHostAction).toHaveBeenCalledWith(expect.objectContaining({
     pluginID: 'owner',
     request: expect.objectContaining({ action: 'check', route: { connection: 'west' },
@@ -885,7 +885,7 @@ it('runs a chosen row action on the version of the object that the list has at t
   await waitFor(() => {
     expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
   });
-  expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull();
+  expect(screen.queryByRole('dialog', { name: / failed$/ })).toBeNull();
 });
 
 it.each([false, true])('admits the first tracked row action on cold readiness and cancels pending consent for a replaced object (%s)', async replaced => {
@@ -918,7 +918,7 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
   expect(cancel).not.toHaveBeenCalled();
   if (replaced) {
     set([observedRow(ROWS[0], 'new-incarnation', 'west', '3')]);
-    expect(await screen.findByRole('dialog', { name: 'Action failed' })).toHaveTextContent(
+    expect(await screen.findByRole('dialog', { name: / failed$/ })).toHaveTextContent(
       'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.',
     );
     expect(cancel).toHaveBeenCalledOnce();
@@ -953,24 +953,24 @@ it.each([false, true])('keeps idle readiness through the row popup and draft, bu
   await act(async () => {
     await vi.dynamicImportSettled();
   });
-  expect(screen.getByRole('dialog', { name: 'Report item' })).toBeVisible();
+  expect(screen.getByRole('dialog', { name: /^Report item/ })).toBeVisible();
 
   act(() => {
     vi.advanceTimersByTime(READINESS_LINGER_MS);
   });
-  const draft = screen.getByRole('dialog', { name: 'Report item' });
+  const draft = screen.getByRole('dialog', { name: /^Report item/ });
   if (revoke) {
     await act(async () => {
       invalidateConnectionReadiness('owner', 'west', true);
     });
     expect(draft).not.toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: 'Action failed' })).toHaveTextContent('This action is no longer available for the current target.');
+    expect(screen.getByRole('dialog', { name: / failed$/ })).toHaveTextContent('This action is no longer available for the current target.');
     expect(nativeActions.callHostAction).not.toHaveBeenCalled();
   } else {
     await act(async () => {
-      fireEvent.click(within(draft).getByRole('button', { name: 'Continue' }));
+      fireEvent.click(within(draft).getByRole('button', { name: 'Report item' }));
     });
-    const result = screen.getByRole('dialog', { name: 'Action result' });
+    const result = screen.getByRole('dialog', { name: /^(Report|Inspect|Check|Share)[^:]*$/ });
     fireEvent.click(within(result).getByRole('button', { name: 'Done' }));
     expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
   }
@@ -995,7 +995,7 @@ it.each(['revised in place', 'redrawn with a new row'] as const)(
     openRow('alpha');
     const user = userEvent.setup();
     await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
-    const form = screen.getByRole('dialog', { name: 'Report item' });
+    const form = screen.getByRole('dialog', { name: /^Report item/ });
     await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
     for (let version = 2; version < 6; version++) {
       const next = observedRow(ROWS[0], 'observed-a', 'west', String(version));
@@ -1008,8 +1008,8 @@ it.each(['revised in place', 'redrawn with a new row'] as const)(
     }
 
     expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
-    await user.click(within(form).getByRole('button', { name: 'Continue' }));
-    await screen.findByRole('dialog', { name: 'Action result' });
+    await user.click(within(form).getByRole('button', { name: 'Report item' }));
+    await screen.findByRole('dialog', { name: /^(Report|Inspect|Check|Share)[^:]*$/ });
     expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
     expect(nativeActions.callHostAction.mock.calls[0]?.[0]).toMatchObject({
       request: { action: 'report', reference: { incarnation: 'observed-a' }, input: { value: { note: { value: 'kept' } } } },
@@ -1021,7 +1021,7 @@ it.each([
   ['replaced', 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.'],
   ['removed', 'This resource is no longer here. It was deleted, or it left this view.'],
   ['recreated under another row key', 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.'],
-] as const)('keeps the typed text readable and Continue off when the object of a row action form is %s', async (change, message) => {
+] as const)('keeps the typed text readable and the command off when the object of a row action form is %s', async (change, message) => {
   const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
   serveRowActions([descriptor]);
   const { set } = await mount('list', { rows: [observedRow(ROWS[0]), observedRow(ROWS[1])], record: row => row.record, menu: false, outlet: false });
@@ -1029,14 +1029,14 @@ it.each([
   openRow('alpha');
   const user = userEvent.setup();
   await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
-  const form = screen.getByRole('dialog', { name: 'Report item' });
+  const form = screen.getByRole('dialog', { name: /^Report item/ });
   await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
   const again = observedRow(ROWS[0], 'new-incarnation');
   const rekeyed = { ...again, key: 'alpha-again', record: { ...again.record!, key: 'alpha-again' } };
   set(change === 'replaced' ? [again, observedRow(ROWS[1])] : change === 'removed' ? [observedRow(ROWS[1])] : [rekeyed, observedRow(ROWS[1])]);
   expect(await within(form).findByRole('alert')).toHaveTextContent(message);
   expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
-  await user.click(within(form).getByRole('button', { name: 'Continue' }));
+  await user.click(within(form).getByRole('button', { name: 'Report item' }));
   expect(nativeActions.callHostAction).not.toHaveBeenCalled();
 });
 
@@ -1051,7 +1051,7 @@ it('closes an opened action form on a retired visit', async () => {
     tabs().activate('U');
     tabs().activate('T');
   });
-  expect(await screen.findByRole('dialog', { name: 'Action failed' })).toHaveTextContent(
+  expect(await screen.findByRole('dialog', { name: / failed$/ })).toHaveTextContent(
     'This action is no longer available for the current target.',
   );
   expect(nativeActions.callHostAction).not.toHaveBeenCalled();
@@ -2376,7 +2376,7 @@ it('redraws in place an item that a newer version does not allow, and allows aga
   await act(async () => {
     fireEvent.click(check());
   });
-  await screen.findByRole('dialog', { name: 'Action result' });
+  await screen.findByRole('dialog', { name: /^(Report|Inspect|Check|Share)[^:]*$/ });
   expect(nativeActions.callHostAction.mock.calls[0]?.[0]).toMatchObject({ request: { action: 'check', reference: { incarnation: 'observed-a' } } });
 });
 

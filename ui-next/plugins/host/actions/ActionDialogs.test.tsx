@@ -42,7 +42,7 @@ it('renders caller output as inert text and removes it when dismissed', async ()
   const payload = '<img src=x onerror=alert(1)>';
   native.callHostAction.mockResolvedValue({ kind: 'map', value: { sample: { kind: 'string', value: payload } } });
   await act(async () => runner.runAction(action));
-  const dialog = screen.getByRole('dialog', { name: 'Action result' });
+  const dialog = screen.getByRole('dialog', { name: 'Preview' });
   expect(within(dialog).getByText(payload)).toBeVisible();
   expect(dialog.querySelector('img')).toBeNull();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
@@ -70,7 +70,7 @@ it('shows no dialog while the host handles confirmation, only pending state on t
     pending.resolve({ kind: 'null' });
   });
   expect(runner.pending(confirmed)).toBe(false);
-  expect(screen.getByRole('dialog', { name: 'Action result' })).toBeVisible();
+  expect(screen.getByRole('dialog', { name: 'Preview' })).toBeVisible();
   act(() => {
     runner.dispose();
   });
@@ -82,7 +82,7 @@ it('shows fixed failure text without an inline retry or provider detail', async 
   await act(async () => {
     triggerAction(runner, action); 
   });
-  const dialog = screen.getByRole('dialog', { name: 'Action failed' });
+  const dialog = screen.getByRole('dialog', { name: 'Preview failed' });
   expect(within(dialog).getByRole('alert')).toHaveTextContent('The action could not be completed.');
   expect(within(dialog).queryByText(/private value/)).toBeNull();
   expect(within(dialog).queryByRole('button', { name: 'Retry' })).toBeNull();
@@ -95,9 +95,20 @@ it('draws a result of plain values as named facts, and an absent one as absent',
   const { runner, action } = setup();
   native.callHostAction.mockResolvedValue({ kind: 'map', value: { currentReplicas: { kind: 'int64', value: '3' }, note: { kind: 'null' } } });
   await act(async () => runner.runAction(action));
-  const dialog = screen.getByRole('dialog', { name: 'Action result' });
+  const dialog = screen.getByRole('dialog', { name: 'Preview' });
   expect(within(dialog).getByText('Current replicas')).toBeVisible();
   expect(within(dialog).getByText('3')).toBeVisible();
   expect(within(dialog).getByLabelText('No note')).toBeInTheDocument();
   expect(dialog.querySelector('pre')).toBeNull();
+});
+
+it('says which action failed and on what', async () => {
+  const { runner, action } = setup();
+  const reference = { address: { provider: 'fixture', authority: 'a', type: 'gadgets', scope: [], id: 'pump' }, incarnation: '1' };
+  native.callHostAction.mockRejectedValue(new Error('refused'));
+  await act(async () => {
+    await runner.runAction({ ...action, descriptor: { ...action.descriptor, label: 'Inspect' }, ref: { action: action.ref.action, target: { pluginID: 'fixture', route: { connection: 'north' }, reference } } }).catch(() => undefined);
+  });
+  const dialog = screen.getByRole('dialog', { name: 'Inspect pump failed' });
+  expect(within(dialog).getByRole('alert')).toHaveTextContent('The action could not be completed.');
 });
