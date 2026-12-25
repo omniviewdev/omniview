@@ -3,8 +3,9 @@ package registry
 import (
 	"testing"
 
-	regclient "github.com/omniviewdev/registry"
 	"github.com/stretchr/testify/assert"
+
+	regclient "github.com/omniviewdev/registry"
 )
 
 // A catalog entry says which Omniview its latest release needs, so that the list says it before anyone opens the plugin.
