@@ -26,6 +26,8 @@ type accessProvider struct {
 	mu         sync.Mutex
 	asked      []resourcev2.ActionAccessRequest
 	answer     func(context.Context, resourcev2.ActionAccessRequest) ([]resourcev2.ActionAccess, error)
+	// catalog is the one the provider serves now, which it checks a call against as a plugin of the SDK does.
+	catalog func() resourcev2.Catalog
 }
 
 func (p *accessProvider) Action(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
@@ -41,6 +43,9 @@ func (p *accessProvider) ActionAccess(ctx context.Context, request resourcev2.Ac
 	p.mu.Lock()
 	p.asked = append(p.asked, request)
 	p.mu.Unlock()
+	if err := resourcev2.CheckCatalogRevision(ctx, p.catalog()); err != nil {
+		return nil, err
+	}
 	return p.answer(ctx, request)
 }
 
@@ -84,7 +89,7 @@ func newAccessRigFor(t testing.TB, total int, armed []int, statesTrait bool, aut
 	}
 	p := &accessProvider{registryFeatureProvider: &registryFeatureProvider{
 		registryTestProvider: &f.p, features: resourcev2.FeatureSet{Traits: traits},
-	}}
+	}, catalog: func() resourcev2.Catalog { return f.catalog.Resource }}
 	p.answer = func(_ context.Context, request resourcev2.ActionAccessRequest) ([]resourcev2.ActionAccess, error) {
 		out := make([]resourcev2.ActionAccess, len(request.Actions))
 		for i, id := range request.Actions {
