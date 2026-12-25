@@ -633,7 +633,7 @@ function geometryCard(where, M, O) {
   insides(A, where, 'first value, from its label', at(m.cardValues, 0), at(m.cardTerms, 0), rectOf(O.cardValues?.[0]), rectOf(O.cardTerms?.[0]), [0, 1, 3]);
   insides(A, where, 'second label, from the first (the 8 px between rows)', at(m.cardTerms, 1), at(m.cardTerms, 0), rectOf(O.cardTerms?.[1]), rectOf(O.cardTerms?.[0]), [0, 1, 3]);
   // The value's column fills what the label leaves in the card's 12 px inside: the card's width less 24 and less the 146 px of the label track and the gap (mock 300 px: 130; here the card is wider).
-  near(A, where, 'value column fills the card (card width less 24 less 146)', m.card[2] - 24 - 146 - at(m.cardValues, 0)[2], card === null || O.cardValues?.[0] === null ? null : card[2] - 24 - 146 - O.cardValues[0].rect[2]);
+  near(A, where, 'value column fills the card (card width less 24 less 146)', m.card[2] - 24 - 146 - at(m.cardValues, 0)[2], card === null || (O.cardValues?.[0] ?? null) === null ? null : card[2] - 24 - 146 - O.cardValues[0].rect[2]);
 }
 
 /** geometry.dialog: the Uninstall confirm. */
