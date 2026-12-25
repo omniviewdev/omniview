@@ -250,7 +250,7 @@ func TestApplyShowsWhatTheServerWouldStoreInstead(t *testing.T) {
 	require.Equal(t, []access.Change{{Path: "/replicas", Op: "replace", Before: "1", After: "3"}}, f.asked[0].Context.Changes)
 	require.Equal(t, []access.Change{
 		{Path: "/injected", Op: "add", After: "sidecar"},
-		{Path: "/password", Op: "add"},
+		{Path: "/password", Op: "add", Secret: true},
 		{Path: "/replicas", Op: "replace", Before: "3", After: "1"},
 	}, f.asked[0].Context.ServerChanges)
 	open, _, _ := strings.Cut(f.asked[0].Message, "\n\n")
@@ -979,13 +979,59 @@ func TestApplyQuestionNamesWhatAListSetWholeChanges(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []access.Change{
 		{Path: "/containers/app/args/item 2", Op: "replace", Before: "old", After: "new"},
-		{Path: "/containers/app/env", Op: "replace", Before: "DB_HOST, PORT", After: "PORT, DB_HOST"},
+		{Path: "/containers/app/env", Op: "replace", Before: "DB_HOST, PORT, OLD", After: "PORT, DB_HOST, DEBUG"},
 		{Path: "/containers/app/env/OLD", Op: "remove", Before: "x"},
 		{Path: "/containers/app/env/DB_HOST", Op: "replace", Before: "db", After: "db2"},
 		{Path: "/containers/app/env/DEBUG", Op: "add", After: `"true"`},
-		{Path: "/containers/app/password", Op: "replace"},
+		{Path: "/containers/app/password", Op: "replace", Secret: true},
 	}, f.asked[0].Context.Changes)
 	// What is sent is one list set whole, and the question carries it as it is beside what it says of it.
 	require.Equal(t, "/containers", f.asked[0].Context.Written[0].Path)
 	requireNoSecret(t, f, f.asked[0].Context)
+}
+
+// A value that may be secret by the host's one rule is in none of the question's lists, nor in the preview's: only that it changes.
+func TestApplyQuestionHidesWhatMayBeSecret(t *testing.T) {
+	const old, next = "hunter2-before", "hunter2-after"
+	env := func(value, url string) resourcev2.Value {
+		return arr(obj(map[string]resourcev2.Value{"name": str("app"), "env": arr(
+			obj(map[string]resourcev2.Value{"name": str("URL"), "value": str(url)}),
+			obj(map[string]resourcev2.Value{"name": str("PASSWORD"), "value": str(value)}),
+		)}))
+	}
+	for name, modes := range map[string]applyModes{"patch": {patch: true}, "whole object": {dryRun: true}} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			provider := f.withModes(t, modes)
+			provider.stores = func(request resourcev2.MutationRequest) (resourcev2.Value, error) {
+				return echoed(request, map[string]resourcev2.Value{"containers": env("hunter2-server", "a")}), nil
+			}
+			f.stored.Body.Map["containers"] = env(old, "a")
+			input := f.request(t, "r1", map[string]resourcev2.Value{"containers": env(next, "b"), "replicas": num("1")})
+			preview, err := f.previewApply(t, input)
+			require.NoError(t, err)
+			_, err = f.ctrl.RunApply(applyWindow(t), "p1", input)
+			require.NoError(t, err)
+			encoded, err := json.Marshal([]any{preview, f.asked[0].Context})
+			require.NoError(t, err)
+			require.NotContains(t, string(encoded), "hunter2")
+			require.Contains(t, f.asked[0].Context.Changes, access.Change{Path: "/containers/app/env/PASSWORD", Op: "replace", Secret: true})
+			require.Contains(t, f.asked[0].Context.Changes, access.Change{Path: "/containers/app/env/URL", Op: "replace", Before: "a", After: "b"})
+		})
+	}
+}
+
+// An item of a type whose values are not shown stands by its place: its name is a value of it.
+func TestApplyQuestionNamesNoItemOfASensitiveType(t *testing.T) {
+	list := func(value string) resourcev2.Value {
+		return arr(obj(map[string]resourcev2.Value{"name": str("ledger"), "value": str(value)}))
+	}
+	f := newApplyFixture(t)
+	f.withoutResolver(t)
+	f.stored.Body.Map["entries"] = list("a")
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", map[string]resourcev2.Value{"entries": list("b"), "replicas": num("1")}))
+	require.NoError(t, err)
+	encoded, err := json.Marshal(f.asked[0].Context)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "ledger")
 }

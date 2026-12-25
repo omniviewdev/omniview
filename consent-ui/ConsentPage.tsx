@@ -16,7 +16,7 @@ const requestFields = [
 // The members of access.Subject, access.Origin, access.RunContext, access.EvidenceRow and access.Change, as Go encodes them.
 const subjectFields = ['name', 'kind', 'meta'] as const;
 const originFields = ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID', 'evidenceHash', 'ofRun'] as const;
-const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'written', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'notes', 'warnings'] as const;
+const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'written', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'serverWritten', 'notes', 'warnings'] as const;
 const noteFields = ['text', 'source'] as const;
 // The host's bounds of a fix run's notes, and the SDK's of a preview's warnings.
 const MAX_NOTES = 4;
@@ -25,7 +25,7 @@ const MAX_NOTE_LENGTH = 256;
 // access.Borrowed, as Go encodes it.
 const borrowedFields = ['asks', 'asksID', 'owner', 'ownerID'] as const;
 const evidenceFields = ['label', 'value'] as const;
-const changeFields = ['path', 'op', 'before', 'after', 'fields'] as const;
+const changeFields = ['path', 'op', 'before', 'after', 'fields', 'secret'] as const;
 const changeOps = ['add', 'replace', 'remove'] as const;
 // invocation.Target is encoded with these Go field names. The values are strings, not JS numbers.
 const targetFields = ['Provider', 'Connection', 'ResourceType', 'Object', 'Action'] as const;
@@ -78,6 +78,8 @@ export type Change = {
   readonly after?: string;
   /** The places on the path, from 0, that are fields of the object's type and may be said in words. */
   readonly fields?: readonly number[];
+  /** The value may be secret: neither side of the change is said. */
+  readonly secret?: true;
 };
 
 /** Why a fix or a rollback runs. The text is from the check and the changes are from the host's own preview. */
@@ -98,6 +100,8 @@ export type RunContext = {
   readonly serverChanges?: readonly Change[];
   /** How many such differences are not listed. */
   readonly omittedServerChanges?: number;
+  /** The same differences by paths that address, where `serverChanges` names the items of lists. */
+  readonly serverWritten?: readonly Change[];
   /** The host computed the changes itself, from the stored object and the edited copy: the server has not checked them. Only with a preview. */
   readonly unchecked?: true;
   /** What else the person is told of the run. */
@@ -275,12 +279,12 @@ function decodeChanges(value: unknown): readonly Change[] | undefined {
       return undefined;
     }
 
-    const { path, op, before, after, fields } = change;
-    if ((op !== 'add' && op !== 'replace' && op !== 'remove') || (fields !== undefined && !(Array.isArray(fields) && fields.every(at => Number.isInteger(at) && (at as number) >= 0)))) {
+    const { path, op, before, after, fields, secret } = change;
+    if ((op !== 'add' && op !== 'replace' && op !== 'remove') || (secret !== undefined && secret !== true) || (fields !== undefined && !(Array.isArray(fields) && fields.every(at => Number.isInteger(at) && (at as number) >= 0)))) {
       return undefined;
     }
 
-    changes.push({ path, op, before, after, fields: fields as readonly number[] | undefined });
+    changes.push({ path, op, before, after, fields: fields as readonly number[] | undefined, secret: secret === true ? true : undefined });
   }
 
   return changes;
@@ -307,15 +311,16 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, written, unchecked, serverChanges, omittedServerChanges, notes, warnings } = value;
+  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, written, unchecked, serverChanges, omittedServerChanges, serverWritten, notes, warnings } = value;
   const rows = evidence === undefined ? undefined : decodeEvidence(evidence);
   const listed = changes === undefined ? undefined : decodeChanges(changes);
   const whole = written === undefined ? undefined : decodeChanges(written);
   const stored = serverChanges === undefined ? undefined : decodeChanges(serverChanges);
+  const addressed = serverWritten === undefined ? undefined : decodeChanges(serverWritten);
   const previewedAt = isText(value.previewedAt) ? readInstant(value.previewedAt) : undefined;
   if (!isText(checkID) || !isOptionalText(checkTitle) || !isOptionalText(message) || !isOptionalText(verification)
     || !isOptionalCount(omittedChanges) || !isOptionalCount(omittedServerChanges)
-    || (evidence !== undefined && rows === undefined) || (changes !== undefined && listed === undefined) || (written !== undefined && whole === undefined)
+    || (evidence !== undefined && rows === undefined) || (changes !== undefined && listed === undefined) || (written !== undefined && whole === undefined) || (serverWritten !== undefined && addressed === undefined)
     || (value.previewedAt !== undefined && previewedAt === undefined)
     || (notes !== undefined && !isNotes(notes))
     || (warnings !== undefined && !isWarnings(warnings))
@@ -332,7 +337,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, written: whole, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges, notes, warnings };
+  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, written: whole, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges, serverWritten: addressed, notes, warnings };
 }
 
 function decodePrompt(value: unknown): Prompt | undefined {

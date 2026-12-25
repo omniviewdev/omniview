@@ -2117,27 +2117,37 @@ describe('the next window for an apply', () => {
     expect(prompt.getByRole('button', { name: 'Apply' })).toBeVisible();
   });
 
-  it('shows the first changes, and the rest and what is sent under Details', async () => {
+  it('lists every change in the open, and by the paths that address under Details', async () => {
     const changes = Array.from({ length: 12 }, (_, at) => ({ path: `/spec/containers/app/env/E${String(at)}`, op: 'replace', before: 'db', after: 'db2' }));
     const written = [{ path: '/spec/containers', op: 'replace', before: '[1]', after: '[2]' }];
-    const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, changes, written } });
+    const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, changes, written, serverChanges: [{ path: '/spec/x', op: 'add', after: '1' }], serverWritten: [{ path: '/spec/0', op: 'add', after: '1' }], unchecked: undefined } });
     const why = within(prompt.getByRole('region', { name: 'Changes' }));
     expect(why.getByRole('heading', { level: 3, name: 'Changes (12)' })).toBeVisible();
-    const first = within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem');
-    expect(first).toHaveLength(8);
-    expect(first[0]).toHaveTextContent('Replacespec › containers › app › env › E0dbis nowdb2');
-    expect(why.getByText('+4 more in Details')).toBeVisible();
-    expect(prompt.queryByRole('list', { name: 'More changes' })).toBeNull();
+    expect(within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem')).toHaveLength(12);
     fireEvent.click(prompt.getByRole('button', { name: 'Details' }));
-    expect(within(prompt.getByRole('list', { name: 'More changes' })).getAllByRole('listitem')).toHaveLength(4);
-    // What is sent stands as it is, by the paths that address it.
     expect(within(prompt.getByRole('list', { name: 'As sent' })).getByRole('listitem')).toHaveTextContent('Replace/spec/containers[1]is now[2]');
+    expect(within(prompt.getByRole('list', { name: 'Server differences, as paths' })).getByRole('listitem')).toHaveTextContent('Also adds/spec/01');
+  });
+
+  it('gives the exact path of a fix run under Details', async () => {
+    const { prompt } = await showWire(fixRun);
+    fireEvent.click(prompt.getByRole('button', { name: 'Details' }));
+    expect(within(prompt.getByRole('list', { name: 'Paths' })).getAllByRole('listitem')[0]).toHaveTextContent('Replace/spec/replicas3is now5');
+  });
+
+  it('says of a value that may be secret that it changes, with the mark, and neither side', async () => {
+    const changes = [{ path: '/env/PASSWORD', op: 'replace', secret: true }, { path: '/env/TOKEN', op: 'add', secret: true }];
+    const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, changes } });
+    const [changed, added] = within(prompt.getByRole('list', { name: 'Changes' })).getAllByRole('listitem');
+    expect(changed).toHaveTextContent('Replaceenv › PASSWORDchanged');
+    expect(added).toHaveTextContent('Addenv › TOKENhidden');
+    expect(within(changed).queryByRole('img', { name: 'Value withheld' })).toBeNull();
   });
 
   it('says a field of the type in words, and an item or a key as it is written', async () => {
-    const changes = [{ path: '/spec/containers/app/env/DB_HOST', op: 'replace', before: 'db', after: 'db2', fields: [0, 1, 3] }];
+    const changes = [{ path: '/spec/dnsNames/app/env/DB_HOST', op: 'replace', before: 'db', after: 'db2', fields: [0, 1, 3] }];
     const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, changes } });
-    expect(within(prompt.getByRole('list', { name: 'Changes' })).getByRole('listitem')).toHaveTextContent('ReplaceSpec › Containers › app › Env › DB_HOSTdbis nowdb2');
+    expect(within(prompt.getByRole('list', { name: 'Changes' })).getByRole('listitem')).toHaveTextContent('ReplaceSpec › DNS names › app › Env › DB_HOSTdbis nowdb2');
   });
 
   it('says when a page of a plugin asked, names the plugin as text, and keeps the window\'s own apply as it was', async () => {

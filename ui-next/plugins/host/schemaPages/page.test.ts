@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { treeFields } from './fields';
 import { COVERED } from './conceal';
 import { overviewSections } from './overview';
-import { nameWords } from './words';
+import { nameWords } from '../../../../consent-ui/nameWords';
 
 const text = (value: string): Value => ({ kind: 'string', value });
 const map = (value: Record<string, Value>): Value => ({ kind: 'map', value });

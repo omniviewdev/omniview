@@ -120,3 +120,19 @@ func TestApplyWordsSayWhichSegmentsAreFields(t *testing.T) {
 	// An item is named as it is, even where its name reads like a field of the type.
 	require.Equal(t, []access.Change{{Path: "/containers/containers/env/env", Op: "replace", Before: "old", After: "new", Fields: []int{0, 2}}}, words.rows())
 }
+
+// A new item that stands before one that was there says where it goes; one added at the end needs no order.
+func TestApplyWordsSayWhereANewItemGoes(t *testing.T) {
+	steps := func(names ...string) resourcev2.Value {
+		items := make([]resourcev2.Value, len(names))
+		for i, name := range names {
+			items[i] = applyTestMap(map[string]resourcev2.Value{"name": applyTestString(name)})
+		}
+		return applyTestMap(map[string]resourcev2.Value{"init": applyTestList(items...)})
+	}
+	plan := ApplyPlan{Stored: steps("fetch", "serve")}
+	words := applyWrite{edit: steps("fetch", "wipe", "serve"), sent: resourcev2.MutationRequest{Input: steps("fetch", "wipe", "serve")}}.words(plan)
+	require.Equal(t, sdkaction.Change{Path: "/init", Op: sdkaction.ChangeReplace, Before: "fetch, serve", After: "fetch, wipe, serve"}, words.changes[0])
+	last := steps("fetch", "serve", "wipe")
+	require.Len(t, applyWrite{edit: last, sent: resourcev2.MutationRequest{Input: last}}.words(plan).changes, 1)
+}

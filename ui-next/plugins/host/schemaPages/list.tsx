@@ -11,7 +11,7 @@ import { fitsUtf8 } from '../../../shell/core/tabs/json';
 import { cellAt, hasStatus, readWhole, statusCell } from './cells';
 import { claimsDetail, listedByHost } from './claims';
 import { schemaObjectTarget } from './routes';
-import { nameWords } from './words';
+import { nameWords } from '../../../../consent-ui/nameWords';
 import type { Route } from '../../../shell';
 import type { PageFrames } from '../frameLifetime';
 import { CatalogRead, MissingType, SchemaState, useSchemaType } from './type';

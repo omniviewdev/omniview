@@ -8,7 +8,7 @@ import { copyToClipboard } from '../../../shell';
 import { useMaybeNotices } from '../../../shell/notices/context';
 import { coveredJSON, declaredKey, type Covered } from './conceal';
 import { treeFields, type Said } from './fields';
-import { nameWords } from './words';
+import { nameWords } from '../../../../consent-ui/nameWords';
 import styles from './trees.module.css';
 
 /** A tree that opens with more rows than this has a height of its own and draws the rows in view. */

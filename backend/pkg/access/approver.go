@@ -92,6 +92,8 @@ type Change struct {
 	After  string `json:"after,omitempty"`
 	// Fields are the places on the path, from 0, that are fields of the object's type and may be said in words. Every other segment is said as it is.
 	Fields []int `json:"fields,omitempty"`
+	// Secret says that the change is of a value that may be secret: neither side of it is said.
+	Secret bool `json:"secret,omitempty"`
 }
 
 // The sources of a Note: the host's own words, which the consent window says as its own, and a check pack's, which it quotes.
@@ -117,7 +119,7 @@ type RunContext struct {
 	Verification   string        `json:"verification,omitempty"`
 	Changes        []Change      `json:"changes,omitempty"`
 	OmittedChanges int           `json:"omittedChanges,omitempty"`
-	// Written is the change list as it is sent, by paths that address and with whole values, where Changes says it otherwise or not all of it.
+	// Written is the change list of an apply as it is sent, by paths that address and with whole values, beside Changes, which says it in words.
 	Written     []Change   `json:"written,omitempty"`
 	PreviewedAt *time.Time `json:"previewedAt,omitempty"`
 	// Unchecked says the host computed the changes itself, from the stored object and an edited copy, with no answer from the plugin's server.
@@ -127,6 +129,8 @@ type RunContext struct {
 	// store. It is set only for a checked apply. OmittedServerChanges counts the differences that are not listed.
 	ServerChanges        []Change `json:"serverChanges,omitempty"`
 	OmittedServerChanges int      `json:"omittedServerChanges,omitempty"`
+	// ServerWritten is that list by paths that address, where ServerChanges names the items of lists.
+	ServerWritten []Change `json:"serverWritten,omitempty"`
 	// Notes is what else the person is told of a fix or a rollback.
 	Notes []Note `json:"notes,omitempty"`
 	// Warnings is what the dry run of a fix said beside its changes: the plugin's text and the host's notices of what it left out.

@@ -113,7 +113,7 @@ func checkExplanation(reason access.RunContext) *access.RunContext {
 			return nil
 		}
 	}
-	reason.Changes, reason.OmittedChanges, reason.Written, reason.PreviewedAt, reason.ServerChanges, reason.OmittedServerChanges = nil, 0, nil, nil, nil, 0
+	reason.Changes, reason.OmittedChanges, reason.Written, reason.PreviewedAt, reason.ServerChanges, reason.OmittedServerChanges, reason.ServerWritten = nil, 0, nil, nil, nil, 0, nil
 	reason.Notes, reason.Warnings = nil, nil
 	return &reason
 }

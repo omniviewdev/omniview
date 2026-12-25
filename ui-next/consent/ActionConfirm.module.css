@@ -305,7 +305,13 @@
   }
 
   .facts,
-  .evidence,
+  .evidence {
+    display: grid;
+    grid-template-columns: fit-content(30%) minmax(0, 1fr);
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+    margin: 0;
+  }
+
   /* What a field was and what it is, on one line where they fit. */
   .sides {
     display: flex;
@@ -322,6 +328,13 @@
     min-inline-size: 0;
   }
 
+  .secret {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    font-family: var(--ov-font-ui);
+  }
+
   /* The word of the change keeps its line, and the path takes what is left. */
   .target > :first-child {
     flex: none;
@@ -332,12 +345,14 @@
     overflow-wrap: anywhere;
   }
 
-
   .facts > dt {
     font-weight: 600;
   }
 
-  .evidence > dt,
+  .evidence > dt {
+    color: var(--ov-fg-muted);
+  }
+
   .facts dd,
   .evidence dd {
     min-inline-size: 0;

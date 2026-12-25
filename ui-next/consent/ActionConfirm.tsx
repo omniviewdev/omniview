@@ -9,6 +9,7 @@ import { useArmed } from './armed';
 import { EndOperations } from './EndOperations';
 import { useContentHeight } from './contentHeight';
 import { worded } from './words';
+import { nameWords } from '../../consent-ui/nameWords';
 
 // A plugin's message, and a parameter's value and name, are cut where they are long, and the cut is said. The whole text is in Details.
 const MESSAGE_LIMIT = 300;
@@ -16,8 +17,6 @@ const VALUE_LIMIT = 300;
 const NAME_LIMIT = 100;
 // What divides the host's own message: each line ahead of it stays in the open, and what follows it explains.
 const EXPLAINS = '\n\n';
-// How many changes a question lists in the open. The rest are in Details.
-const FIRST_CHANGES = 8;
 // How many types or scopes a fact names beside its number, and how many parts of a scope have a row. The details name them all.
 const NAMED_LIMIT = 2;
 const SCOPE_LIMIT = 3;
@@ -147,7 +146,7 @@ function Path({ path, fields = [] }: { readonly path: string; readonly fields?: 
         return (
           <Fragment key={at}>
             {at > 0 && ' \u203a '}
-            <bdi>{fields.includes(at) ? worded(written) : visibleText(written)}</bdi>
+            <bdi>{visibleText(fields.includes(at) ? nameWords(written) : written)}</bdi>
           </Fragment>
         );
       })}
@@ -155,8 +154,24 @@ function Path({ path, fields = [] }: { readonly path: string; readonly fields?: 
   );
 }
 
-/** One change. One that is as it is sent says its path as it addresses. */
-function ChangeItem({ change: { path, op, before, after, fields }, words, exact }: { readonly change: Change; readonly words: typeof sentWords | typeof serverWords; readonly exact?: boolean }) {
+/** What a change was and is. A value that may be secret is neither: it says that it changes, with the mark. */
+function Sides({ change: { op, before, after, secret }, words }: { readonly change: Change; readonly words: typeof sentWords | typeof serverWords }) {
+  if (secret === true) {
+    return <span className={styles.secret}><Icon name="lock" />{op === 'replace' ? 'changed' : 'hidden'}</span>;
+  }
+
+  return (
+    <>
+      {op !== 'add' && <Value text={before} />}
+      {op === 'replace' && <><Icon name="arrow-right" /><span className={styles.said}>{words.to}</span></>}
+      {op !== 'remove' && <Value text={after} />}
+    </>
+  );
+}
+
+/** One change. An exact one says its path as it addresses. */
+function ChangeItem({ change, words, exact }: { readonly change: Change; readonly words: typeof sentWords | typeof serverWords; readonly exact?: boolean }) {
+  const { path, op, fields } = change;
   return (
     <li className={styles.change}>
       <div className={styles.target}>
@@ -164,9 +179,7 @@ function ChangeItem({ change: { path, op, before, after, fields }, words, exact 
         {exact === true ? <code className={styles.path}><bdi>{visibleText(path)}</bdi></code> : <Path path={path} fields={fields} />}
       </div>
       <div className={styles.sides}>
-        {op !== 'add' && <Value text={before} />}
-        {op === 'replace' && <><Icon name="arrow-right" /><span className={styles.said}>{words.to}</span></>}
-        {op !== 'remove' && <Value text={after} />}
+        <Sides change={change} words={words} />
       </div>
     </li>
   );
@@ -180,20 +193,18 @@ function ChangeList({ label, changes, words, exact }: { readonly label: string; 
   );
 }
 
-/** What the question holds of its changes beyond the first: the rest, and, where it is said otherwise, the list as it is sent. */
-function MoreChanges({ context: { changes = [], written } }: { readonly context: RunContext }) {
-  return (
-    <>
-      {changes.length > FIRST_CHANGES && <div className={styles.changes}>
-        <Text as="h3" variant="title">More changes</Text>
-        <ChangeList label="More changes" changes={changes.slice(FIRST_CHANGES)} words={sentWords} />
-      </div>}
-      {written !== undefined && <div className={styles.changes}>
-        <Text as="h3" variant="title">As sent</Text>
-        <ChangeList label="As sent" changes={written} words={sentWords} exact />
-      </div>}
-    </>
-  );
+/** The changes by the paths that address them: of an apply, the list as it is sent. */
+function ExactChanges({ context: { changes = [], written, serverChanges = [], serverWritten = serverChanges } }: { readonly context: RunContext }) {
+  const lists = [
+    { label: written === undefined ? 'Paths' : 'As sent', changes: written ?? changes, words: sentWords },
+    { label: `${SERVER_CHANGES}, as paths`, changes: serverWritten, words: serverWords },
+  ];
+  return lists.map(list => list.changes.length > 0 && (
+    <div key={list.label} className={styles.changes}>
+      <Text as="h3" variant="title">{list.label}</Text>
+      <ChangeList {...list} exact />
+    </div>
+  ));
 }
 
 // Why a fix or a rollback runs, and what it will change. It is a named section of its own, so that what else a question has to say beside this has a place next to it. The changes come first: they are
@@ -205,8 +216,6 @@ function Why({ context }: { readonly context: RunContext }) {
   const hasID = checkID !== '';
   // An apply has no reason to give: its changes then head the section themselves.
   const hasReason = hasTitle || hasID || Boolean(message) || Boolean(verification) || evidence.length > 0;
-  // What the list as it is sent holds is in Details too, so what is not listed here is there.
-  const inDetails = Math.max(0, changes.length - FIRST_CHANGES) + (written === undefined ? 0 : omittedChanges);
   return (
     <section className={styles.why} aria-label={hasReason ? 'Why' : 'Changes'}>
       {hasReason && <Text as="h2" variant="title">Why</Text>}
@@ -220,9 +229,8 @@ function Why({ context }: { readonly context: RunContext }) {
             </span>
           )}
         </div>
-        {changes.length > 0 && <ChangeList label="Changes" changes={changes.slice(0, FIRST_CHANGES)} words={sentWords} />}
-        {inDetails > 0 && <Text variant="caption" tone="muted">{`+${String(inDetails)} more in Details`}</Text>}
-        {omittedChanges > 0 && written === undefined && <Text variant="caption" tone="muted">{`+${String(omittedChanges)} more not shown`}</Text>}
+        {changes.length > 0 && <ChangeList label="Changes" changes={changes} words={sentWords} />}
+        {omittedChanges > 0 && <Text variant="caption" tone="muted">{`+${String(omittedChanges)} more ${written === undefined ? 'not shown' : 'in Details'}`}</Text>}
       </div>
       {serverChanges.length + omittedServerChanges > 0 && <div className={styles.changes}>
         <Text as="h3" variant="title">{`${SERVER_CHANGES} (${String(serverChanges.length + omittedServerChanges)})`}</Text>
@@ -660,7 +668,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
         {context !== undefined && <Why context={context} />}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>
-            {context !== undefined && <MoreChanges context={context} />}
+            {context !== undefined && <ExactChanges context={context} />}
             <ConsentDetails request={request} />
           </div>
         </Disclosure>

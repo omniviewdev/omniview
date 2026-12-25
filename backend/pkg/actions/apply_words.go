@@ -1,7 +1,6 @@
 package actions
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 
@@ -17,11 +16,12 @@ import (
 // words is that list of a write. What it does not list it counts, and the question then carries the change list as well.
 func (w applyWrite) words(plan ApplyPlan) applyDiff {
 	var diff applyDiff
-	diff.readable, diff.sensitive = true, plan.Sensitive
+	scope, sensitive := plan.scope(plan.Stored, w.edit)
+	diff.readable, diff.sensitive = true, sensitive
 	if w.sent.Patch != nil {
-		diff.patch(w.sent.Patch, plan.Privacy)
+		diff.patch(w.sent.Patch, scope)
 	} else {
-		diff.walk("", plan.Privacy, plan.Stored, w.sent.Input)
+		diff.walk("", scope, plan.Stored, w.sent.Input)
 	}
 	return diff
 }
@@ -29,8 +29,9 @@ func (w applyWrite) words(plan ApplyPlan) applyDiff {
 // serverWords is that list of what the server would store instead of what was asked for.
 func (plan ApplyPlan) serverWords(asked, would resourcev2.Value) applyDiff {
 	var diff applyDiff
-	diff.readable, diff.sensitive, diff.server = true, plan.Sensitive, true
-	diff.walk("", plan.Privacy, asked, would)
+	scope, sensitive := plan.scope(asked, would)
+	diff.readable, diff.sensitive, diff.server = true, sensitive, true
+	diff.walk("", scope, asked, would)
 	return diff
 }
 
@@ -50,6 +51,7 @@ func (d *applyDiff) rows() []access.Change {
 	rows := applyRows(d.changes)
 	for i := range rows {
 		path := rows[i].Path
+		rows[i].Secret = d.secret[path]
 		for at, end := 0, 1; end <= len(path) && path != ""; end++ {
 			if end < len(path) && path[end] != '/' {
 				continue
@@ -61,6 +63,27 @@ func (d *applyDiff) rows() []access.Change {
 		}
 	}
 	return rows
+}
+
+func (d *applyDiff) secretAt(path string) {
+	if d.secret == nil {
+		d.secret = map[string]bool{}
+	}
+	d.secret[path] = true
+}
+
+// names are the names of a list's items as a list of this diff may say them: none where no value of the diff is shown, or where one name is hidden.
+func (d *applyDiff) names(scope ApplyScope, items []resourcev2.Value) []string {
+	if d.sensitive {
+		return nil
+	}
+	names := itemNames(items)
+	for i := range names {
+		if named := d.memberScope(d.memberScope(scope, strconv.Itoa(i)), "name"); named != nil && named.Hidden() {
+			return nil
+		}
+	}
+	return names
 }
 
 // itemNames are the names of the items of a list, or nothing where an item has none that reads as one, or two have the same.
@@ -77,10 +100,10 @@ func itemNames(items []resourcev2.Value) []string {
 	return names
 }
 
-// walkItems compares two lists item by item: by name where every item of both has one, and by place where not. Items that are kept and stand in another
-// order are one change, of the order.
+// walkItems compares two lists item by item: by name where every item of both has one that may be said, and by place where not. Where items that are kept
+// stand in another order, or a new one stands before one of them, the two orders are one change: it says where each item goes.
 func (d *applyDiff) walkItems(path string, scope ApplyScope, before, after []resourcev2.Value) {
-	was, now := itemNames(before), itemNames(after)
+	was, now := d.names(scope, before), d.names(scope, after)
 	named := was != nil && now != nil
 	if !named {
 		was, now = make([]string, len(before)), make([]string, len(after))
@@ -96,16 +119,11 @@ func (d *applyDiff) walkItems(path string, scope ApplyScope, before, after []res
 		stored[name] = i
 	}
 	kept := make(map[string]bool, len(now))
-	var order []string
 	for _, name := range now {
 		kept[name] = true
-		if _, ok := stored[name]; ok {
-			order = append(order, name)
-		}
 	}
-	old := slices.DeleteFunc(slices.Clone(was), func(name string) bool { return !kept[name] })
-	if !slices.Equal(old, order) {
-		d.add(sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: strings.Join(old, ", "), After: strings.Join(order, ", ")})
+	if named && movesAnItem(stored, now) {
+		d.add(sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: strings.Join(was, ", "), After: strings.Join(now, ", ")})
 	}
 	for i, name := range was {
 		if !kept[name] {
@@ -118,9 +136,35 @@ func (d *applyDiff) walkItems(path string, scope ApplyScope, before, after []res
 		case !ok:
 			d.item(path, name, named, scope, i, noValue(), after[i], false, true)
 		case !sameValue(before[at], after[i]):
-			d.item(path, name, named, scope, i, before[at], after[i], true, true)
+			d.item(path, name, named, between(scope, at, i), i, before[at], after[i], true, true)
 		}
 	}
+}
+
+// movesAnItem says that an item kept from before stands out of its order, or behind one that is new.
+func movesAnItem(stored map[string]int, now []string) bool {
+	last, added := -1, false
+	for _, name := range now {
+		at, kept := stored[name]
+		switch {
+		case !kept:
+			added = true
+		case at < last || added:
+			return true
+		default:
+			last = at
+		}
+	}
+	return false
+}
+
+// between is the parent scope of an item that stood at one index and stands at another.
+func between(scope ApplyScope, was, now int) ApplyScope {
+	marks, marked := scope.(markedScope)
+	if !marked || was == now {
+		return scope
+	}
+	return moved{ApplyScope: scope, item: marks.between(strconv.Itoa(was), strconv.Itoa(now))}
 }
 
 // item lists the change of one item. An item of a name and a value, matched by its name, is its value: the path says the name.

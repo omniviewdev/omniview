@@ -192,7 +192,7 @@ func TestApplyOfACredentialShowsNeitherValue(t *testing.T) {
 	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/token", Op: sdkaction.ChangeReplace})
 	record, err := f.ctrl.RunApply(applyWindow(t), "p1", input)
 	require.NoError(t, err)
-	require.Contains(t, f.asked[0].Context.Changes, access.Change{Path: "/token", Op: "replace"})
+	require.Contains(t, f.asked[0].Context.Changes, access.Change{Path: "/token", Op: "replace", Secret: true})
 	requireNoSecret(t, f, preview, record)
 }
 
@@ -265,8 +265,8 @@ func TestApplyWithholdsCredentialNamesWithNoSchema(t *testing.T) {
 	requireNoSecret(t, f, preview)
 }
 
-// The schema's privacy is the catalog's scope: a pattern property marked write-only is withheld, and a document whose keywords the scope does not
-// model shows no value at all, while its rows still say what changed.
+// The schema's privacy is the catalog's: a document with a mark that the rule of what may be secret cannot place (a pattern property marked
+// write-only), or with keywords the scope does not model, shows no value at all, while its rows still say what changed.
 func TestApplyReadsPrivacyFromTheCatalogScope(t *testing.T) {
 	for name, tc := range map[string]struct {
 		document string
@@ -274,7 +274,7 @@ func TestApplyReadsPrivacyFromTheCatalogScope(t *testing.T) {
 	}{
 		"pattern property": {
 			`{"type":"object","properties":{"replicas":{"type":"integer"}},"patternProperties":{"^pin$":{"type":"string","writeOnly":true}}}`,
-			[]sdkaction.Change{{Path: "/pin", Op: sdkaction.ChangeReplace}, {Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"}},
+			[]sdkaction.Change{{Path: "/pin", Op: sdkaction.ChangeReplace}, {Path: "/replicas", Op: sdkaction.ChangeReplace}},
 		},
 		"unmodelled keyword": {
 			`{"type":"object","properties":{"replicas":{"type":"integer"},"pin":{"not":{"type":"integer"}}}}`,

@@ -83,7 +83,7 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	plan := actions.ApplyPlan{
 		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
 		Revision: stamp.Changes, Stored: stored.Body, StoredRevision: *stored.SourceRevision, Representation: stored.Representation, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
-		Privacy: privacy, ReadOnly: readOnly, WriteOnly: writeOnly,
+		Privacy: privacy, Covered: coveredPlaces(ctx, schema), ReadOnly: readOnly, WriteOnly: writeOnly,
 		Patches: modes.patches, Previews: modes.previews, PreviewsPatches: modes.previewsPatches, DryRun: nil,
 		Reread: func(ctx context.Context) (resourcev2.Record, error) {
 			record, readErr := c.readApplyBase(ctx, source, getter, descriptor, anyRevision)
@@ -263,6 +263,15 @@ func (c *controller) applySchema(ctx context.Context, pluginID string, provider 
 	default:
 		return nil, true, err
 	}
+}
+
+// coveredPlaces asks the host's one rule of what may be secret (see conceal.go) of an object of the applied type.
+func coveredPlaces(ctx context.Context, schema *resourcecatalog.Schema) func(resourcev2.Value) ([][]string, error) {
+	var places resourcecatalog.WriteOnly
+	if schema != nil {
+		places = schema.Sensitive(ctx)
+	}
+	return func(body resourcev2.Value) ([][]string, error) { return coveredOf(body, places) }
 }
 
 // applyScope is what an apply may show at one pointer of the object. A member is hidden, with all beneath it, when its name names a secret by either

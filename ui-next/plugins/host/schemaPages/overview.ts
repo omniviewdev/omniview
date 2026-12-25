@@ -4,7 +4,7 @@ import type { ConditionsHint, ResourceAddress, TypePresentation, Value } from '@
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
 import { COVERED } from './conceal';
-import { nameWords } from './words';
+import { nameWords } from '../../../../consent-ui/nameWords';
 import { cellAt, conditionRole, conditionWord, hasStatus, own, scalarText, statusCell, valueAt } from './cells';
 
 // What the Overview of the host's page of one object holds: the sections of cells, which are those of every detail page, and the fields that each get a tree. The members of a record that the page names are those the type's presentation names, which the

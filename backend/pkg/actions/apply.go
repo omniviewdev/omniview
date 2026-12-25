@@ -177,6 +177,8 @@ type ApplyPlan struct {
 	Representation resourcev2.Representation
 	// Privacy is the scope of the body's root: what may be shown of each member beneath it. Nil hides nothing.
 	Privacy ApplyScope
+	// Covered lists the places of an object that may be secret, each by the steps to it: the host's one rule of what is not shown unasked.
+	Covered func(resourcev2.Value) ([][]string, error)
 	// ReadOnly are the places the type says the server owns.
 	ReadOnly []resourcev2.FieldPath
 	// WriteOnly are the places the type's schema says hold values that can only be written.
@@ -211,6 +213,8 @@ type applyDiff struct {
 	readable bool
 	// declared are the paths, of the list the question draws, that end in a member the type's schema declares: a field, and not a key of a value.
 	declared map[string]bool
+	// secret are the paths of the changes whose sides are not said because they may be secret.
+	secret map[string]bool
 	// scopes and encodes count the diff's work: the scopes it asked for and the values it encoded.
 	scopes, encodes int
 }
@@ -508,20 +512,17 @@ func (h *Hub) askApply(pending *pendingConsent, recording Recording, place *seat
 	SetPlainTitle(&confirmation, applyTitle, text.Title, confirmation.Subject.Name)
 	confirmation.PageOf = pageOf(plan.Context, target)
 	words, server := write.words(plan), review.server
-	// The change list goes beside the words wherever they say it otherwise, or not all of it.
-	var whole []access.Change
-	if words.unlisted() > 0 || !slices.Equal(words.changes, review.sent.changes) {
-		whole = applyRows(review.sent.changes)
-	}
+	// The lists as they are sent and as the server differs stand beside the words: their paths address, and nothing of them is left out.
+	var serverWritten []access.Change
 	if len(server.changes) > 0 {
 		if named := plan.serverWords(review.asked, review.would); named.unlisted() == 0 {
-			server = named
+			server, serverWritten = named, review.server.rows()
 		}
 	}
 	reason := access.RunContext{
 		CheckID: "", CheckTitle: "", Message: "", Evidence: nil, Verification: "",
-		Changes: words.rows(), OmittedChanges: words.unlisted(), Written: whole, PreviewedAt: new(time.Now().UTC()), Unchecked: !review.checked,
-		ServerChanges: server.rows(), OmittedServerChanges: server.unlisted(),
+		Changes: words.rows(), OmittedChanges: words.unlisted(), Written: review.sent.rows(), PreviewedAt: new(time.Now().UTC()), Unchecked: !review.checked,
+		ServerChanges: server.rows(), OmittedServerChanges: server.unlisted(), ServerWritten: serverWritten,
 	}
 	confirmation.Context = &reason
 	err = h.askSeated(askingAbout(pending.ctx, recording), place, confirmation)
@@ -709,16 +710,18 @@ func diffApply(stored, draft resourcev2.Value, scope ApplyScope) applyDiff {
 // diff is diffApply under the plan's privacy.
 func (plan ApplyPlan) diff(before, after resourcev2.Value) applyDiff {
 	var diff applyDiff
-	diff.sensitive = plan.Sensitive
-	diff.walk("", plan.Privacy, before, after)
+	scope, sensitive := plan.scope(before, after)
+	diff.sensitive = sensitive
+	diff.walk("", scope, before, after)
 	return diff
 }
 
 // serverDiff is diff of what was asked for and what the server would store.
 func (plan ApplyPlan) serverDiff(asked, would resourcev2.Value) applyDiff {
 	var diff applyDiff
-	diff.sensitive, diff.server = plan.Sensitive, true
-	diff.walk("", plan.Privacy, asked, would)
+	scope, sensitive := plan.scope(asked, would)
+	diff.sensitive, diff.server = sensitive, true
+	diff.walk("", scope, asked, would)
 	return diff
 }
 
@@ -839,6 +842,9 @@ func (d *applyDiff) member(path string, parent ApplyScope, token string, before,
 	}
 	scope := d.memberScope(parent, token)
 	hidden := scope != nil && scope.Hidden()
+	if hidden {
+		d.secretAt(path)
+	}
 	switch {
 	case !stored:
 		change := sdkaction.Change{Path: path, Op: sdkaction.ChangeAdd, Before: "", After: ""}

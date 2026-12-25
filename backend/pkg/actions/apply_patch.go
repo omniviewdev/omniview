@@ -11,6 +11,8 @@ import (
 // applyWrite is what an apply sends: a field patch for a plugin that takes one and an edit a patch can carry, and otherwise the whole edited object.
 type applyWrite struct {
 	sent resourcev2.MutationRequest
+	// edit is the whole edited object, which a patch does not carry.
+	edit resourcev2.Value
 	// previews says that the plugin answers a dry run of sent.
 	previews bool
 }
@@ -23,17 +25,18 @@ func applyWriteOf(plan ApplyPlan, request resourcev2.MutationRequest) applyWrite
 			sent := request
 			sent.Input, sent.Patch = noValue(), patch
 			if resourcev2.ValidateMutationRequest(sent) == nil {
-				return applyWrite{sent: sent, previews: plan.PreviewsPatches}
+				return applyWrite{sent: sent, edit: request.Input, previews: plan.PreviewsPatches}
 			}
 		}
 	}
-	return applyWrite{sent: request, previews: plan.Previews}
+	return applyWrite{sent: request, edit: request.Input, previews: plan.Previews}
 }
 
 // diff is the host's own list of what the write changes in the stored object: of a patch, its changes and no other.
 func (w applyWrite) diff(plan ApplyPlan) applyDiff {
 	if w.sent.Patch != nil {
-		return diffPatch(w.sent.Patch, plan.Privacy, plan.Sensitive)
+		scope, sensitive := plan.scope(plan.Stored, w.edit)
+		return diffPatch(w.sent.Patch, scope, sensitive)
 	}
 	return plan.diff(plan.Stored, w.sent.Input)
 }
@@ -118,6 +121,9 @@ func (d *applyDiff) place(scope ApplyScope, path resourcev2.FieldPath) (patchPla
 // change lists one change of a patch at its place.
 func (d *applyDiff) change(at patchPlace, change resourcev2.FieldChange) {
 	row := sdkaction.Change{Path: at.path, Op: sdkaction.ChangeReplace, Before: "", After: ""}
+	if at.hidden {
+		d.secretAt(at.path)
+	}
 	switch {
 	case at.beneath:
 		d.add(row)
