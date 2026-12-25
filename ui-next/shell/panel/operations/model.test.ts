@@ -118,6 +118,16 @@ describe('which records are rows', () => {
 });
 
 describe('linked attempts', () => {
+  it('never lets a run on no single object give way to another by their titles, which name what the person was asked', () => {
+    const { push, row } = setup();
+    const action = { id: 'remove', label: 'Remove source', effect: 'destructive', scope: 'connection', digest: 'd' } as const;
+    const source = { pluginID: 'alpha', connectionID: 'c-1' };
+    for (const later of ['Remove source web', 'Remove source api']) {
+      push([{ ...task('failed', { state: 'failed', at: 1, title: 'Remove source web', source }), action }, { ...task('later', { state: 'succeeded', at: 2, title: later, source }), action }]);
+      expect(row('failed').dealt).toBe(false);
+    }
+  });
+
   it('uses the latest attempt even when an older record updates or the first attempt has expired', async () => {
     const { push, row, ids, snapshot, operations, markRead, cancel } = setup();
     const first = { ...task('first', { state: 'failed', at: 10 }), retryRootId: 'first', attempt: 1 };

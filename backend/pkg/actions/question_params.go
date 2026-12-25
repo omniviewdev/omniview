@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -171,4 +172,34 @@ func PlainQuestionTitle(title, label string) string {
 		return label
 	}
 	return verb
+}
+
+// questionRecordTitle is how the record of a run is called after its question, where that names a parameter: the filled title
+// without its question mark. It is empty where the record keeps the label of the action, also for a value that cannot be said. A value is cut as in the question, and
+// has no character that is not seen, and no credential: it is cleaned first, as one can be split by such a character.
+func questionRecordTitle(descriptor *sdkaction.Descriptor, object string, input resourcev2.Value) string {
+	if descriptor == nil || descriptor.Confirmation == nil || !strings.Contains(descriptor.Confirmation.Title, paramsPlaceholder) {
+		return ""
+	}
+	parts, err := questionTitle(descriptor, object, input)
+	if err != nil {
+		return "" // The question refuses the run.
+	}
+	for i := range parts {
+		if parts[i].Value {
+			if parts[i].Text = agentout.Redact(apperror.CleanDisplayText(parts[i].Text)); parts[i].Text == "" {
+				return ""
+			}
+		}
+	}
+	if last := &parts[len(parts)-1]; !last.Value {
+		last.Text = strings.TrimRight(last.Text, "? ")
+	}
+	var said access.Confirmation
+	setTitle(&said, parts)
+	title := apperror.CleanDisplayText(said.Title)
+	if len(title) > maxRecordTitle {
+		title = strings.ToValidUTF8(title[:maxRecordTitle-len("…")], "") + "…"
+	}
+	return title
 }
