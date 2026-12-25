@@ -1,7 +1,7 @@
 import { SCHEMA_FORM_BUDGETS, type SchemaFormField, type SchemaFormItem } from '@omniviewdev/kit';
 import type { Schema, SchemaProperty } from '@omniviewdev/runtime/ui/v2';
 import { EXPECTED_SOURCE_REVISION } from './parameters';
-import { worded } from './title';
+import { wordedKeys } from './title';
 
 const NUMBER_HELP = 'Use a decimal point or exponent for a floating-point value.';
 
@@ -61,15 +61,17 @@ function fieldsOf(schema: Schema, depth: number, bindsRevision: boolean): Schema
     // submit back for it, so it is not marked required for the form. `readParameters` reads the schema's own `required`.
     const container = property.type === 'object' || property.type === 'array';
     const bound = bindsRevision && needed && depth === 0 && name === EXPECTED_SOURCE_REVISION && property.type === 'string';
-    fields.push({ ...itemOf(property, depth), name, label: worded(name), required: needed && !container ? true : undefined, readOnly: bound ? true : undefined });
+    fields.push({ ...itemOf(property, depth), name, required: needed && !container ? true : undefined, readOnly: bound ? true : undefined });
   }
 
   // A name the schema requires and does not describe has no type: the form takes any JSON value for it.
   for (const name of required) {
-    fields.push({ name, label: worded(name), required: true });
+    fields.push({ name, required: true });
   }
 
-  return fields;
+  // The labels are of the keys together: two that would read alike are said as they are written.
+  const labels = wordedKeys(fields.map((field) => field.name!));
+  return fields.map((field, at) => ({ ...field, label: labels[at]! }));
 }
 
 /**

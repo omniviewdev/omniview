@@ -3667,6 +3667,7 @@ export type NumberInputProps = {
     readonly value: string;
     readonly onValueChange: (value: string) => void;
     readonly onCommit?: ((value: string) => void) | undefined;
+    readonly start?: string | undefined;
     readonly onEnter?: (() => void) | undefined;
     readonly onBlur?: (() => void) | undefined;
     readonly onRevert?: (() => void) | undefined;

@@ -1,7 +1,8 @@
 import type { HostRecord, ResourceType } from '@omniviewdev/runtime/ui/v2';
-import { FormActions, Notice, Sheet } from '@omniviewdev/kit';
+import { FormActions, LoadingRegion, Notice, Sheet } from '@omniviewdev/kit';
 import { createContext, lazy, Suspense, useContext, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
+import { reloadWindow } from '../actions/reload';
 import type { EditSheetProps } from './edit';
 
 // The edit of the object of one page, held above everything that the page is drawn through: the plugin's state, its catalog, the connection's target and the object's own read. A plugin that recovers or a connection that drops takes the page away
@@ -61,8 +62,17 @@ function Unloaded({ name, onClose }: EditSheetProps) {
   };
 
   return (
-    <Sheet title="Editor not opened" size="narrow" onClose={close} footer={<FormActions cancel={{ label: 'Close editor', onSelect: close }} autoFocus="cancel" />}>
+    <Sheet title="Editor not opened" size="narrow" onClose={close} footer={<FormActions cancel={{ label: 'Close editor', onSelect: close }} primary={{ label: 'Reload window', onSelect: reloadWindow }} autoFocus="cancel" />}>
       <Notice tone="error" live="alert">{`${name} cannot be edited now.`}</Notice>
+    </Sheet>
+  );
+}
+
+/** What stands while the editor loads: that it is coming, and the way to call it off. */
+function Coming({ onClose }: { readonly onClose: () => void }) {
+  return (
+    <Sheet title="Opening editor" size="narrow" onClose={onClose} footer={<FormActions cancel={{ label: 'Cancel', onSelect: onClose }} autoFocus="cancel" />}>
+      <LoadingRegion label="Loading the editor" />
     </Sheet>
   );
 }
@@ -108,7 +118,9 @@ export function ObjectEditorHold({ children }: { readonly children: ReactNode })
       {children}
       {editing === undefined ? null : (
         <PlacementBoundary placement="object edit" resetKey={editing.base.record.reference.incarnation ?? ''} fallback={() => null}>
-          <Suspense fallback={null}>
+          <Suspense fallback={<Coming onClose={() => {
+            setEditing(undefined);
+          }} />}>
             <EditSheet
               key={editing.base.record.reference.incarnation}
               plugin={editing.plugin}

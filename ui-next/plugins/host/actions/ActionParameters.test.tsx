@@ -474,9 +474,14 @@ it('says keys as words, draws a whole number with steppers and a yes-or-no as it
   expect(screen.queryByText('Not set')).toBeNull();
   click('Test input');
   expect(onSubmit).toHaveBeenLastCalledWith({ kind: 'map', value: {} });
-  fireEvent.click(screen.getByRole('button', { name: 'Increase Grace period seconds' }));
+  // A step invents no start: from "Default" it would have sent 0, or the minimum, which nobody asked for.
+  for (const name of ['Increase Grace period seconds', 'Decrease Grace period seconds']) {
+    expect(screen.getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByRole('button', { name }));
+  }
+
   click('Test input');
-  expect(onSubmit).toHaveBeenLastCalledWith({ kind: 'map', value: { gracePeriodSeconds: { kind: 'int64', value: '0' } } });
+  expect(onSubmit).toHaveBeenLastCalledWith({ kind: 'map', value: {} });
 });
 
 it.each([

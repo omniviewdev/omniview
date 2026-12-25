@@ -134,3 +134,15 @@ it.each(['result', 'failure'] as const)('reads where the action ran as part of t
   });
   expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/North lab/);
 });
+
+it('keeps the lines of a text in a result, says an empty one is empty, and keys that read alike as they are', async () => {
+  const { runner, action } = setup();
+  native.callHostAction.mockResolvedValue({ kind: 'map', value: { note: { kind: 'string', value: 'one\ntwo' }, blank: { kind: 'string', value: '' }, a_b: { kind: 'bool', value: true }, aB: { kind: 'bool', value: false } } });
+  await act(async () => runner.runAction(action));
+  const dialog = screen.getByRole('dialog', { name: 'Preview' });
+  expect(within(dialog).getByText((_, element) => element?.textContent === 'one\ntwo' && element.children.length === 0)).toBeVisible();
+  expect(within(dialog).getByText('Empty')).toBeVisible();
+  expect(within(dialog).queryByLabelText('No blank')).toBeNull();
+  expect(within(dialog).getByText('a_b')).toBeVisible();
+  expect(within(dialog).getByText('aB')).toBeVisible();
+});

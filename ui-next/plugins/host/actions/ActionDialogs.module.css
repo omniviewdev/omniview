@@ -1,4 +1,9 @@
 @layer ov.shell {
+  .lines {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   .result {
     margin: 0;
     padding: var(--ov-spacing-8);

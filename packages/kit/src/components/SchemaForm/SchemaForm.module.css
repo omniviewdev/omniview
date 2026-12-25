@@ -64,7 +64,10 @@
     gap: var(--ov-spacing-4);
   }
 
+  /* As wide as the column and no wider: the slider's own width follows the window, and `100%` of it needs a parent with a width. */
   .slider {
+    align-self: stretch;
+    min-width: 0;
     min-height: var(--ov-control-height);
   }
 
