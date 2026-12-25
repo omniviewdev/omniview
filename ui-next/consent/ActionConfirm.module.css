@@ -302,17 +302,23 @@
     background-color: var(--ov-bg-inline);
   }
 
-  /* One parameter to a row, its name and its value in columns of their own, its spaces kept. */
+  /* One parameter to a row, its name and its value in columns of their own, its spaces kept. A name is never more than its column, so that each row reads across. */
   .given {
+    display: grid;
+    grid-template-columns: fit-content(45%) minmax(0, 1fr);
+    column-gap: var(--ov-spacing-8);
     margin: 0;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
   }
 
   .given > div {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    column-gap: var(--ov-spacing-8);
+    display: contents;
+  }
+
+  /* What an action runs with is what a person approves: it is never held to a few lines behind a scroll of its own, as a check's text is. The window grows with it, and then the page scrolls. */
+  .quote:has(> .given) {
+    max-block-size: none;
   }
 
   .given dt {
