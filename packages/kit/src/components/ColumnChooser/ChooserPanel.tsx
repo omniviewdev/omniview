@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
 import { Checkbox } from '../Checkbox';
@@ -29,17 +29,32 @@ export type ChooserPanelProps = {
   readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
   /** Why the person cannot change anything now ("Column choices are loading"). The panel still lists the rows, but every box, move and reset is unavailable with this as its description, nothing is said to `onLayoutChange`, and the panel prints it. */
   readonly disabledReason?: string | undefined;
+  /**
+   * The list is of what a person added: the shown rows stand first under `heading` with their count, in the person's order whatever their group, and move only among themselves; the rest follow under their groups. A row that is added
+   * goes to the end of them. With `limit` of them shown no other can be, and its box says `full`. A row the person chose that is not declared now counts too.
+   */
+  readonly chosen?: { readonly heading: string; readonly limit: number; readonly full: string; readonly missing?: ((id: string) => string) | undefined } | undefined;
   /** What the rows are, in the plural and as the caller names them ("columns", "tabs"): the search field's name and the empty states are said in it. The panel has no word of its own for them. */
   readonly noun: string;
-  /** What a drag or the keys do, said under the list while more than one row can move ("Drag a column, or press Alt with Up or Down, to move it."). Absent: nothing is said. */
+  /** What a drag or the keys do: the tip of each grip and the description of each list, while more than one row can move. It is not written on the page. */
   readonly hint?: string | undefined;
+  /** A line under the list that the person has to read; `disabledReason` stands in its place. */
+  readonly note?: string | undefined;
   /** The command that forgets the choice of what is drawn and in which order (keeping the widths), and the reason it gives while there is nothing to forget. Absent: the panel has no reset. */
   readonly reset?: { readonly label: string; readonly unchanged: string } | undefined;
   /** The command that forgets the widths the person set (keeping what is drawn and in which order), and the reason it gives while there is none. Absent: the panel has no such command. */
   readonly widthReset?: { readonly label: string; readonly unchanged: string } | undefined;
 };
 
-type SectionModel = { readonly key: string; readonly heading: string | undefined; readonly rows: readonly Choice[] };
+type SectionModel = { readonly key: string; readonly heading: string | undefined; readonly rows: readonly Choice[]; readonly still?: boolean };
+
+/** The sections of a list of added things: the added first and movable, the others under their groups and still, what is not offered now last. */
+function addedSections(rows: readonly Choice[], groups: readonly string[], heading: string): SectionModel[] {
+  const added = { key: 'added', heading, rows: rows.filter((row) => row.shown && row.kind !== 'missing') };
+  const rest = sectionsOf(rows.filter((row) => !row.shown || row.kind === 'missing'), groups).map((section) => ({ ...section, still: true }));
+  // Drawn with none added too: the heading says what the list is, and how many it takes.
+  return [added, ...rest];
+}
 
 /** The rows under their headings: the rows with no group first, then each group in the order the rows declare them, then the rows that are not offered now. A heading is drawn only for a group that has rows. */
 function sectionsOf(rows: readonly Choice[], groups: readonly string[]): SectionModel[] {
@@ -63,7 +78,7 @@ function matches(row: Choice, needle: string): boolean {
  * @category Tables & lists
  * @icon eye
  */
-export function ChooserPanel({ label, columns, layout, onLayoutChange, available, disabledReason, noun, hint, reset: resetting, widthReset }: ChooserPanelProps) {
+export function ChooserPanel({ label, columns, layout, onLayoutChange, available, disabledReason, noun, hint, note, reset: resetting, widthReset, chosen }: ChooserPanelProps) {
   const [query, setQuery] = useState('');
   // Asked once, when the panel opens (it is mounted only while it is open): what the caller finds is as of that moment, and typing or choosing does not ask again.
   const [offered] = useState(() => available?.());
@@ -79,9 +94,32 @@ export function ChooserPanel({ label, columns, layout, onLayoutChange, available
     }
   };
 
+  // A row of a list of added things is drawn in another place once it is toggled, so its box is another element: the focus, and with it Escape, goes along.
+  const panel = useRef<HTMLDivElement>(null);
+  const follow = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const id = follow.current;
+    if (id !== undefined) {
+      follow.current = undefined;
+      [...panel.current!.querySelectorAll<HTMLElement>('[data-ov-column]')].find((row) => row.dataset.ovColumn === id)?.querySelector('input')?.focus();
+    }
+  });
+
   const toggle = (id: string) => {
-    say(locked ? undefined : toggled(choices, layout, id));
+    const next = locked ? undefined : toggled(choices, layout, id);
+    follow.current = chosen === undefined || next === undefined ? undefined : id;
+    if (chosen === undefined || next === undefined || next.hidden?.includes(id) === true) {
+      say(next);
+      return;
+    }
+
+    const after = readChoices(listed, next);
+    const last = after.rows.filter((row) => row.shown && row.kind === 'movable' && row.id !== id).at(-1)?.id;
+    say(last === undefined ? next : moved(after, next, id, { after: last }) ?? next);
   };
+
+  const taken = choices.rows.filter((row) => row.shown).length;
+  const full = chosen !== undefined && taken >= chosen.limit ? chosen.full : undefined;
 
   // `last` is the last row the section draws that can move: a drop past the end of what the section holds goes after it.
   const move = (id: string, before: string | undefined, last: string | undefined) => {
@@ -94,11 +132,11 @@ export function ChooserPanel({ label, columns, layout, onLayoutChange, available
   const searchable = choices.rows.length > SEARCHABLE_ABOVE;
   const needle = searchable ? query.trim().toLowerCase() : '';
   const drawn = needle === '' ? choices.rows : choices.rows.filter((row) => matches(row, needle));
-  const sections = sectionsOf(drawn, choices.groups);
+  const sections = chosen === undefined ? sectionsOf(drawn, choices.groups) : addedSections(drawn.map((row) => (row.kind === 'missing' && chosen.missing !== undefined ? { ...row, name: chosen.missing(row.id) } : row)), choices.groups, `${chosen.heading}, ${String(taken)} of ${String(chosen.limit)}`);
   const movable = choices.rows.filter((row) => row.kind === 'movable').length;
 
   return (
-    <div className={styles.panel}>
+    <div ref={panel} className={styles.panel}>
       {searchable ? (
         <div className={styles.search}>
           <SearchField label={`Search ${noun}`} value={query} onValueChange={setQuery} count={needle === '' ? '' : `${String(drawn.length)} of ${String(choices.rows.length)}`} />
@@ -107,12 +145,12 @@ export function ChooserPanel({ label, columns, layout, onLayoutChange, available
       <div className={styles.list}>
         <RovingGroup label={label} kind="column" gap={8}>
           {sections.map((section) => (
-            <Section key={section.key} heading={section.heading} rows={section.rows} onToggle={toggle} onMove={move} locked={disabledReason} />
+            <Section key={section.key} heading={section.heading} rows={section.rows} onToggle={toggle} onMove={move} locked={disabledReason} still={section.still === true} full={full} hint={movable > 1 ? hint : undefined} />
           ))}
         </RovingGroup>
         {drawn.length === 0 ? <p className={styles.empty}>{choices.rows.length === 0 ? `No ${noun}.` : `No matching ${noun}.`}</p> : null}
       </div>
-      {locked ? <p className={styles.hint}>{disabledReason}</p> : movable > 1 && hint !== undefined ? <p className={styles.hint}>{hint}</p> : null}
+      {locked || note !== undefined ? <p className={styles.hint}>{disabledReason ?? note}</p> : null}
       {resetting === undefined && widthReset === undefined ? null : (
         <div className={styles.footer}>
           {resetting === undefined ? null : (
@@ -156,10 +194,16 @@ type SectionProps = {
   readonly onMove: (id: string, before: string | undefined, last: string | undefined) => void;
   /** Why nothing here can change now. */
   readonly locked: string | undefined;
+  /** These rows have no order of their own to change. */
+  readonly still: boolean;
+  /** Why no further row can be shown. */
+  readonly full: string | undefined;
+  /** What a drag or the keys do here. */
+  readonly hint: string | undefined;
 };
 
 /** The rows of one group (or of none), one list the person drags in: a row does not leave its group. */
-function Section({ heading, rows, onToggle, onMove, locked }: SectionProps) {
+function Section({ heading, rows, onToggle, onMove, locked, still, full, hint }: SectionProps) {
   const last = rows.filter((row) => row.kind === 'movable').at(-1)?.id;
   const sortable = useSortable({
     axis: 'block',
@@ -168,9 +212,9 @@ function Section({ heading, rows, onToggle, onMove, locked }: SectionProps) {
     },
   });
   const list = (
-    <ul ref={sortable} role="list" className={styles.rows}>
+    <ul ref={sortable} role="list" className={styles.rows} aria-description={still ? undefined : hint}>
       {rows.map((row) => (
-        <ChoiceItem key={row.id} row={row} onToggle={onToggle} locked={locked} />
+        <ChoiceItem key={row.id} row={row} onToggle={onToggle} locked={locked} still={still} full={row.shown ? undefined : full} hint={hint} />
       ))}
     </ul>
   );
@@ -185,15 +229,15 @@ function Section({ heading, rows, onToggle, onMove, locked }: SectionProps) {
   );
 }
 
-type ItemProps = { readonly row: Choice; readonly onToggle: (id: string) => void; readonly locked: string | undefined };
+type ItemProps = { readonly row: Choice; readonly onToggle: (id: string) => void; readonly locked: string | undefined; readonly still: boolean; readonly full: string | undefined; readonly hint: string | undefined };
 
 /**
  * A row: the grip, the box and the name. The box is a native checkbox and the one the list's arrows rove to; a row that has none (it is required) says "Required" and, when it can move, is the stop itself, so that the keys that move
  * it reach it. Only a row that can move is a sortable item.
  */
-const ChoiceItem = memo(function ChoiceItem({ row, onToggle, locked }: ItemProps) {
+const ChoiceItem = memo(function ChoiceItem({ row, onToggle, locked, still, full, hint }: ItemProps) {
   // A row that cannot move now (the choices are locked) is not an item of the sortable list: no drag and no Alt with the arrows reach it.
-  const movable = row.kind === 'movable' && locked === undefined;
+  const movable = row.kind === 'movable' && locked === undefined && !still;
   return (
     <li
       {...dataAttributes(movable ? sortableItem(row.id) : {})}
@@ -202,9 +246,15 @@ const ChoiceItem = memo(function ChoiceItem({ row, onToggle, locked }: ItemProps
       data-ov-kind={row.kind}
       data-roving-item={row.required && movable ? '' : undefined}
     >
-      <span className={styles.grip} aria-hidden="true">
-        {movable ? <Icon name="grip-vertical" /> : null}
-      </span>
+      {movable && hint !== undefined ? (
+        <span className={styles.grip} role="img" aria-label="Drag handle" aria-description={hint} data-ov-tip={hint}>
+          <Icon name="grip-vertical" />
+        </span>
+      ) : (
+        <span className={styles.grip} aria-hidden="true">
+          {movable ? <Icon name="grip-vertical" /> : null}
+        </span>
+      )}
       {row.required ? (
         <span className={styles.fixed}>
           <span className={styles.slot} />
@@ -216,11 +266,12 @@ const ChoiceItem = memo(function ChoiceItem({ row, onToggle, locked }: ItemProps
           <Checkbox
             data-roving-item=""
             checked={row.shown}
-            disabledReason={locked ?? (row.kind === 'missing' && !row.shown ? 'Not available now.' : undefined)}
+            disabledReason={locked ?? (row.kind === 'missing' && !row.shown ? 'Not available now.' : full)}
             onCheckedChange={() => {
               onToggle(row.id);
             }}
           />
+          {row.icon === undefined ? null : <Icon name={row.icon} />}
           <span className={styles.name}>{row.name}</span>
         </label>
       )}

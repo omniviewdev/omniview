@@ -9,6 +9,8 @@ package consent
 #include <stdlib.h>
 bool omniviewIsolateConsentWebView(const char *document);
 void omniviewHideConsentFromDock(void);
+bool omniviewSystemDialogShown(void);
+void omniviewRaiseSystemDialog(void);
 */
 import "C"
 
@@ -50,3 +52,8 @@ func prepareNativeWindow(view *application.WebviewWindow, d *dialog) {
 		d.invalidate()
 	})
 }
+
+// systemDialogShown says whether the system's dialog is on screen and its main thread answers.
+func systemDialogShown() bool { return bool(C.omniviewSystemDialogShown()) }
+
+func raiseSystemDialog() { C.omniviewRaiseSystemDialog() }

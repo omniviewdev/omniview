@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 21,
+  "revision": 23,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:7983676968e3efb3e79c43621304ee0127a2278aa79c1ecc01797ad7ab18f2c8",
+  "digest": "sha256:df6e430d2fda1f73f5fa9d18a46fdb6ba81209647fc05257de7ffac83b70c985",
   "items": [
     {
       "key": "export:AccessChip",
@@ -386,6 +386,10 @@
       "since": 0
     },
     {
+      "key": "export:ConcealedValue",
+      "since": 21
+    },
+    {
       "key": "export:ConfirmDialog",
       "since": 0
     },
@@ -488,6 +492,14 @@
     {
       "key": "export:DataTableProps",
       "since": 0
+    },
+    {
+      "key": "export:DataTableRowButton",
+      "since": 22
+    },
+    {
+      "key": "export:DataTableRowButtons",
+      "since": 22
     },
     {
       "key": "export:DataTableSelection",
@@ -1875,15 +1887,15 @@
     },
     {
       "key": "export:MeterStrip",
-      "since": 21
+      "since": 23
     },
     {
       "key": "export:MeterStripItem",
-      "since": 21
+      "since": 23
     },
     {
       "key": "export:MeterStripProps",
-      "since": 21
+      "since": 23
     },
     {
       "key": "export:MiddleEllipsis",
@@ -3458,6 +3470,10 @@
       "since": 0
     },
     {
+      "key": "export:concealedValue",
+      "since": 21
+    },
+    {
       "key": "export:createLogViewControls",
       "since": 0
     },
@@ -3700,6 +3716,10 @@
     {
       "key": "export:useMenu",
       "since": 0
+    },
+    {
+      "key": "export:useOpenMenu",
+      "since": 22
     },
     {
       "key": "export:usePendingVisible",
@@ -4798,6 +4818,26 @@
       "since": 0
     },
     {
+      "key": "member:ChooserPanelProps.chosen",
+      "since": 22
+    },
+    {
+      "key": "member:ChooserPanelProps.chosen.full",
+      "since": 22
+    },
+    {
+      "key": "member:ChooserPanelProps.chosen.heading",
+      "since": 22
+    },
+    {
+      "key": "member:ChooserPanelProps.chosen.limit",
+      "since": 22
+    },
+    {
+      "key": "member:ChooserPanelProps.chosen.missing",
+      "since": 22
+    },
+    {
       "key": "member:ChooserPanelProps.columns",
       "since": 0
     },
@@ -4816,6 +4856,10 @@
     {
       "key": "member:ChooserPanelProps.layout",
       "since": 0
+    },
+    {
+      "key": "member:ChooserPanelProps.note",
+      "since": 22
     },
     {
       "key": "member:ChooserPanelProps.noun",
@@ -5202,6 +5246,10 @@
       "since": 0
     },
     {
+      "key": "member:ColumnChooserColumn.icon",
+      "since": 22
+    },
+    {
       "key": "member:ColumnChooserColumn.id",
       "since": 0
     },
@@ -5216,6 +5264,10 @@
     {
       "key": "member:ColumnChooserProps.available",
       "since": 0
+    },
+    {
+      "key": "member:ColumnChooserProps.below",
+      "since": 22
     },
     {
       "key": "member:ColumnChooserProps.columns",
@@ -5272,6 +5324,14 @@
     {
       "key": "member:CompiledThemeDefinition.parent",
       "since": 0
+    },
+    {
+      "key": "member:ConcealedValue.resetKey",
+      "since": 21
+    },
+    {
+      "key": "member:ConcealedValue.reveal",
+      "since": 21
     },
     {
       "key": "member:ConfirmDialogProps.subject",
@@ -5470,6 +5530,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableLayout.rowButtons",
+      "since": 22
+    },
+    {
       "key": "member:DataTableLayout.widths",
       "since": 0
     },
@@ -5538,6 +5602,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableProps.rowButtons",
+      "since": 22
+    },
+    {
       "key": "member:DataTableProps.rowGlyph",
       "since": 0
     },
@@ -5564,6 +5632,38 @@
     {
       "key": "member:DataTableProps.sort",
       "since": 0
+    },
+    {
+      "key": "member:DataTableRowButton.destructive",
+      "since": 22
+    },
+    {
+      "key": "member:DataTableRowButton.disabled",
+      "since": 22
+    },
+    {
+      "key": "member:DataTableRowButton.icon",
+      "since": 22
+    },
+    {
+      "key": "member:DataTableRowButton.id",
+      "since": 22
+    },
+    {
+      "key": "member:DataTableRowButton.label",
+      "since": 22
+    },
+    {
+      "key": "member:DataTableRowButtons.items",
+      "since": 22
+    },
+    {
+      "key": "member:DataTableRowButtons.onPress",
+      "since": 22
+    },
+    {
+      "key": "member:DataTableRowButtons.rowName",
+      "since": 22
     },
     {
       "key": "member:DataTableSelection.all",
@@ -5724,6 +5824,10 @@
     {
       "key": "member:DataViewProps.table.pending",
       "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.rowButtons",
+      "since": 22
     },
     {
       "key": "member:DataViewProps.table.rowGlyph",
@@ -11099,43 +11203,43 @@
     },
     {
       "key": "member:MeterStripItem.age",
-      "since": 21
+      "since": 23
     },
     {
       "key": "member:MeterStripItem.format",
-      "since": 21
+      "since": 23
     },
     {
       "key": "member:MeterStripItem.id",
-      "since": 21
+      "since": 23
     },
     {
       "key": "member:MeterStripItem.label",
-      "since": 21
+      "since": 23
     },
     {
       "key": "member:MeterStripItem.note",
-      "since": 21
+      "since": 23
     },
     {
       "key": "member:MeterStripItem.pending",
-      "since": 21
+      "since": 23
     },
     {
       "key": "member:MeterStripItem.references",
-      "since": 21
+      "since": 23
     },
     {
       "key": "member:MeterStripItem.value",
-      "since": 21
+      "since": 23
     },
     {
       "key": "member:MeterStripProps.items",
-      "since": 21
+      "since": 23
     },
     {
       "key": "member:MeterStripProps.label",
-      "since": 21
+      "since": 23
     },
     {
       "key": "member:MiddleEllipsisProps.children",
@@ -11354,6 +11458,10 @@
       "since": 0
     },
     {
+      "key": "member:NumberInputProps.onEnter",
+      "since": 22
+    },
+    {
       "key": "member:NumberInputProps.onRevert",
       "since": 0
     },
@@ -11368,6 +11476,10 @@
     {
       "key": "member:NumberInputProps.readOnly",
       "since": 0
+    },
+    {
+      "key": "member:NumberInputProps.start",
+      "since": 22
     },
     {
       "key": "member:NumberInputProps.step",
@@ -11392,6 +11504,10 @@
     {
       "key": "member:OBJECT_TREE_BUDGETS.text",
       "since": 0
+    },
+    {
+      "key": "member:ObjectCopy.hidden",
+      "since": 21
     },
     {
       "key": "member:ObjectCopy.kind",
@@ -11576,6 +11692,10 @@
     {
       "key": "member:PageHeaderProps.label",
       "since": 0
+    },
+    {
+      "key": "member:PageHeaderProps.layout",
+      "since": 22
     },
     {
       "key": "member:PageHeaderProps.level",
@@ -13538,6 +13658,14 @@
       "since": 0
     },
     {
+      "key": "member:SchemaFormField.maximum",
+      "since": 22
+    },
+    {
+      "key": "member:SchemaFormField.minimum",
+      "since": 22
+    },
+    {
       "key": "member:SchemaFormField.name",
       "since": 0
     },
@@ -13602,6 +13730,14 @@
       "since": 0
     },
     {
+      "key": "member:SchemaFormItem.maximum",
+      "since": 22
+    },
+    {
+      "key": "member:SchemaFormItem.minimum",
+      "since": 22
+    },
+    {
       "key": "member:SchemaFormItem.readOnly",
       "since": 0
     },
@@ -13648,6 +13784,10 @@
     {
       "key": "member:SchemaFormProps.submit",
       "since": 0
+    },
+    {
+      "key": "member:SchemaFormProps.unsetLabel",
+      "since": 22
     },
     {
       "key": "member:SchemaFormProps.value",
@@ -14020,6 +14160,10 @@
     {
       "key": "member:SensitiveValueProps.mono",
       "since": 0
+    },
+    {
+      "key": "member:SensitiveValueProps.onShownChange",
+      "since": 21
     },
     {
       "key": "member:SensitiveValueProps.resetKey",

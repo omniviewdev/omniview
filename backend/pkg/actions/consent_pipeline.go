@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -347,7 +349,7 @@ func consentRefusal(reason string) error {
 	case confirmationCancelled:
 		return context.Canceled
 	case confirmationTimedOut:
-		return expiredConfirmationError{resourcev2.NewError("TIMEOUT", "The confirmation expired.")}
+		return expiredConfirmationError{resourcev2.NewError("TIMEOUT", hostactivity.QuestionExpired)}
 	case confirmationBusy:
 		return resourcev2.NewError("RESOURCE_LIMIT", "Too many confirmations are waiting.")
 	case confirmationInternal:
@@ -702,8 +704,8 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 	if err := recheckActionPolicy(ctx); err != nil {
 		return nil, nil, nil, err
 	}
-	if h.runs.Blocked(target.Provider) {
-		return nil, nil, nil, unavailableAction()
+	if err := h.runs.refuses(target.Provider, "", target.Connection); err != nil {
+		return nil, nil, nil, err
 	}
 	recorder, ok := h.recorder.(batchRecorder)
 	if !ok {
@@ -854,6 +856,12 @@ func recordPredispatchFailure(ctx context.Context, recording Recording, err erro
 	if recording == nil {
 		return
 	}
+	// The record of an agent's run keeps no detail that could say why it ended: silence ends it as a refusal does.
+	var expired expiredConfirmationError
+	if run, agent := recording.(*AgentRun); agent && errors.As(err, &expired) {
+		denyRecording(run, nil)
+		return
+	}
 	request, _ := invocation.FromContext(ctx)
 	recordPredispatchSnapshot(recording, predispatchSnapshot(err, request.ID()))
 }
@@ -908,8 +916,8 @@ func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, d
 	if h.recorder == nil {
 		return input, nil, missingRecorder()
 	}
-	if h.runs.Blocked(target.Provider) {
-		return input, nil, unavailableAction()
+	if err := h.runs.refuses(target.Provider, "", target.Connection); err != nil {
+		return input, nil, err
 	}
 	pending, err := h.beginConsent(h.withTraceStageFilter(ctx), lifetime)
 	if err != nil {

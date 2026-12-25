@@ -57,6 +57,11 @@
     padding-inline: var(--ov-spacing-8);
   }
 
+  .also {
+    padding-block: var(--ov-spacing-8);
+    padding-inline: var(--ov-spacing-8);
+  }
+
   /* The only scroller of the page. It takes what the header and footer leave. */
   .scroll {
     flex: 1 1 0;

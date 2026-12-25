@@ -2720,6 +2720,11 @@ export class PluginUpdate {
      */
     "release": RegistryRelease;
 
+    /**
+     * WaitsFor is how many operations the automatic update of the plugin waits for. Zero: it does not wait.
+     */
+    "waitsFor"?: number;
+
     /** Creates a new PluginUpdate instance. */
     constructor($$source: Partial<PluginUpdate> = {}) {
         if (!("pluginID" in $$source)) {

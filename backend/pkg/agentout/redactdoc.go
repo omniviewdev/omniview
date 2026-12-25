@@ -3,6 +3,7 @@ package agentout
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"github.com/omniviewdev/omniview/internal/devdiag"
@@ -43,7 +44,26 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 	edit := redaction{doc: doc, out: nil, copied: 0}
 	spanEnd, ruledEnd := 0, 0    // the strings before spanEnd are under a key that names a credential; no key before ruledEnd is asked
 	lastKey, lastValue := "", -1 // the last key that was read, and where its value starts
+	var pairs map[int]int        // where a value that a pair names starts, and where it ends
+	depth, afterFlag := 0, -1    // afterFlag is where the item after a flag that names a credential stands
 	for i := 0; i < len(doc); {
+		if end, named := pairs[i]; named {
+			spanEnd = max(spanEnd, end)
+		}
+		switch doc[i] {
+		case '{', '[':
+			depth++
+		case '}', ']':
+			depth--
+		}
+		if doc[i] == '{' && !declarations && depth <= maxPairDepth {
+			if from, to := pairValue(doc, i); to != 0 {
+				if pairs == nil {
+					pairs = map[int]int{}
+				}
+				pairs[from] = to
+			}
+		}
 		if doc[i] != '"' {
 			i++
 			continue
@@ -66,6 +86,13 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 			continue
 		}
 		after := redactString(text, nested)
+		after = addressWithPassword.ReplaceAllString(after, "${1}"+Redacted+"${2}")
+		if i == afterFlag {
+			after = Redacted
+		}
+		if FlagNamesNext(text) {
+			afterFlag = itemAfter(doc, end)
+		}
 		isTag := lastKey == "kind" && i == lastValue && isValueTag(text)
 		if i < spanEnd && !isTag {
 			after = Redacted
@@ -82,6 +109,103 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 // name does not hide it.
 func CredentialKey(name string) bool { return SecretKey(strings.Map(dropFormat, clean(name))) }
 
+// NamesPairValue says that a text, held by the member "name" or "key" of an object, names a credential, so that the
+// member "value" beside it holds one, as in an entry of a list of settings: {"name": "DB_PASSWORD", "value": "x"}.
+func NamesPairValue(label string) bool {
+	lower := strings.ToLower(label)
+	return CredentialKey(label) || strings.Contains(lower, "passphrase") || strings.Contains(lower, "pwd")
+}
+
+// FlagNamesNext says that an argument is a flag that names a credential and holds none, so that the argument after it
+// holds one: ["--token", "x"].
+func FlagNamesNext(arg string) bool {
+	return strings.HasPrefix(arg, "-") && !strings.Contains(arg, "=") && NamesPairValue(strings.TrimLeft(arg, "-"))
+}
+
+// addressWithPassword is the address of a database as some drivers write it: user:password@tcp(host)/database.
+var addressWithPassword = regexp.MustCompile(`([^\s:/@"]+:)[^\s"](?:[^"\n]*[^\s"])?(@(?:tcp|udp|unix)\()`)
+
+// PasswordInAddress says that a text holds a password in an address of that form, which [Redact] does not read.
+func PasswordInAddress(text string) bool { return addressWithPassword.MatchString(text) }
+
+// maxPairDepth is how deep in a document the entries that name their value are looked for: each level reads what it
+// holds again.
+const maxPairDepth = 64
+
+// itemAfter is where the text of the item after the one that ends at end starts, in a list of strings or of tagged
+// values that hold strings; -1 where there is none.
+func itemAfter(doc []byte, end int) int {
+	i := skipSpace(doc, end)
+	tagged := i < len(doc) && doc[i] == '}'
+	if tagged {
+		i = skipSpace(doc, i+1)
+	}
+	if i >= len(doc) || doc[i] != ',' {
+		return -1
+	}
+	if i = skipSpace(doc, i+1); !tagged || i >= len(doc) || doc[i] != '{' {
+		return i
+	}
+	at := -1
+	for i = skipSpace(doc, i+1); i < len(doc) && doc[i] == '"'; {
+		keyEnd, key := readString(doc, i)
+		start, isKey := valueStart(doc, keyEnd)
+		if !isKey || start >= len(doc) {
+			break
+		}
+		if key == "value" {
+			at = start
+		}
+		if i = skipSpace(doc, valueEnd(doc, start)); i < len(doc) && doc[i] == ',' {
+			i = skipSpace(doc, i+1)
+		}
+	}
+	return at
+}
+
+// pairValue is where the member "value" of the object that opens at start stands, when its "name" or its "key" says
+// that it holds a credential; 0 and 0 otherwise.
+func pairValue(doc []byte, start int) (int, int) {
+	from, to, named := 0, 0, false
+	for i := skipSpace(doc, start+1); i < len(doc) && doc[i] == '"'; {
+		end, key := readString(doc, i)
+		at, isKey := valueStart(doc, end)
+		if !isKey || at >= len(doc) {
+			break
+		}
+		after := valueEnd(doc, at)
+		switch key {
+		case "value":
+			from, to = at, after
+		case "name", "key":
+			named = named || NamesPairValue(pairLabel(doc, at))
+		}
+		if i = skipSpace(doc, after); i < len(doc) && doc[i] == ',' {
+			i = skipSpace(doc, i+1)
+		}
+	}
+	if !named {
+		return 0, 0
+	}
+	return from, to
+}
+
+// pairLabel is the text of the value that starts at at: a string, or a tagged value that holds one.
+func pairLabel(doc []byte, at int) string {
+	if doc[at] == '"' {
+		_, text := readString(doc, at)
+		return text
+	}
+	var tagged struct {
+		Value any `json:"value"`
+	}
+	if doc[at] != '{' || json.Unmarshal(doc[at:valueEnd(doc, at)], &tagged) != nil {
+		return ""
+	}
+	text, _ := tagged.Value.(string)
+	return text
+}
+
 // openSpan looks at the value of the member called key, which starts at start. It answers where what stands under a name of a
 // credential ends, and where a body that ruled answers for ends; 0 for each that the member is not.
 func openSpan(doc []byte, start int, key string, ruled func(body []byte) bool) (int, int) {
@@ -93,7 +217,7 @@ func openSpan(doc []byte, start int, key string, ruled func(body []byte) bool) (
 			return 0, end
 		}
 	}
-	if !SecretKey(strings.Map(dropFormat, key)) {
+	if !NamesPairValue(strings.Map(dropFormat, key)) {
 		return 0, 0
 	}
 	return valueEnd(doc, start), 0

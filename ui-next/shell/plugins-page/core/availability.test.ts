@@ -87,7 +87,7 @@ describe('a plugin the host refused for the protocol it speaks (S4)', () => {
 
   it('is not retried and is not reloaded, and says why: the same process would say the same number, so asking again cannot help', () => {
     expect(refused()).toMatchObject({
-      retry: { available: false, reason: 'The host will not run it, and asking again cannot help.' },
+      retry: { available: false, reason: 'The host will not run it.' },
       reload: { available: false, reason: 'It is not running.' },
     });
   });
@@ -104,7 +104,7 @@ describe('a plugin the host refused for its id', () => {
   };
 
   it('is not retried, and says why: the same id would be refused again', () => {
-    expect(refused().retry).toEqual({ available: false, reason: 'The id is refused; asking again cannot help. Uninstall it, or install a release whose id follows the rule.' });
+    expect(refused().retry).toEqual({ available: false, reason: 'The id is refused. Uninstall it, or install a release whose id follows the rule.' });
     expect(refused().reload).toMatchObject({ available: false });
   });
 

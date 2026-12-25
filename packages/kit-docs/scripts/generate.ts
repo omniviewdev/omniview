@@ -324,11 +324,11 @@ function generate(mode: 'site' | 'check' | 'package') {
     { group: 'Stack', path: foundations, exportName: 'StackDefault', name: 'Default' },
     { group: 'Text', path: foundations, exportName: 'TextDefault', name: 'Default' },
   ], kit);
-  const parityParents: Record<string, string> = { DataTableParity: 'DataTable', LogViewParity: 'LogView' };
+  const groupParents: Record<string, string> = { ChooserPanel: 'ColumnChooser', DataTableParity: 'DataTable', LogViewParity: 'LogView' };
   const examplesByPart = new Map(parts.map((part) => [part, [] as ExampleSource[]]));
   const examplePath = ({ group, name }: ExampleSource) => `examples/${group}/${name}.json`;
   for (const example of examples) {
-    const owner = parityParents[example.group] ?? example.group;
+    const owner = groupParents[example.group] ?? example.group;
     const list = examplesByPart.get(owner);
     if (!list) throw new Error(`Example group ${example.group} has no public component`);
     const path = examplePath(example);
@@ -337,9 +337,9 @@ function generate(mode: 'site' | 'check' | 'package') {
     snippets.set(`${example.group}.${example.name}`, example.files);
     files.set(path, JSON.stringify({ files: example.files }, null, 2) + '\n');
   }
-  for (const [group, part] of Object.entries(parityParents)) {
+  for (const [group, part] of Object.entries(groupParents)) {
     if (!examplesByPart.get(part)?.some((example) => example.group === group)) {
-      throw new Error(`Missing parity examples for ${part}`);
+      throw new Error(`Missing examples of a second group for ${part}`);
     }
   }
   for (const part of Object.keys(guidance)) {

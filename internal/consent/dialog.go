@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 )
 
 const (
@@ -24,6 +26,7 @@ const (
 	requestPath     = "/__omniview_consent/request"
 	renderedPath    = "/__omniview_consent/rendered"
 	resizePath      = "/__omniview_consent/resize"
+	alivePath       = "/__omniview_consent/alive"
 	answerPath      = "/__omniview_consent/answer"
 	nativeWindowID  = "X-Wails-Window-ID"
 	jsonContentType = "application/json"
@@ -35,6 +38,10 @@ const (
 // renderGrace is how long the window stays hidden for a page that has its
 // prompt but has not said it drew it. A page that says so shows at once.
 const renderGrace = 250 * time.Millisecond
+
+// aliveInterval is how long the answer to a page that says it lives is held back: the page says it again on the answer. Timers of a page
+// that nobody sees run late, and its requests do not.
+const aliveInterval = time.Second
 
 type decision uint8
 
@@ -60,6 +67,10 @@ type dialog struct {
 	// onResize runs after the page reports a new content height. Set before
 	// the application runs, never changed.
 	onResize func()
+	// onRaise brings the window of a followed prompt to the front. Set as onResize is.
+	onRaise func()
+	// beat tells the parent that the window shows the question and answers. Set as onResize is.
+	beat func()
 
 	mu       sync.Mutex
 	prompt   prompt // valid once armed is closed
@@ -69,6 +80,12 @@ type dialog struct {
 	document bool
 	issued   bool
 	drawn    bool
+	followed bool
+	// change is what the page of a followed prompt was not told yet; changed closes when there is one, and is made anew.
+	change  *access.EndChange
+	changed chan struct{}
+	// lost says that the page is gone, which is no answer of the person.
+	lost bool
 }
 
 func newDialog(parent context.Context, assets fs.FS) *dialog {
@@ -76,8 +93,9 @@ func newDialog(parent context.Context, assets fs.FS) *dialog {
 	ctx, stop := context.WithCancel(parent)
 	return &dialog{
 		ctx: ctx, stop: stop, assets: assets, chosen: make(chan struct{}), ready: make(chan struct{}),
-		rendered: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, mu: sync.Mutex{},
+		rendered: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, onRaise: nil, beat: nil, mu: sync.Mutex{},
 		prompt: unarmed, anchor: nil, height: 0, decision: pending, document: false, issued: false, drawn: false,
+		followed: false, change: nil, changed: make(chan struct{}), lost: false,
 	}
 }
 
@@ -86,7 +104,7 @@ func newDialog(parent context.Context, assets fs.FS) *dialog {
 func (d *dialog) arm(frame promptFrame) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.prompt, d.anchor = frame.prompt, frame.Anchor
+	d.prompt, d.anchor, d.followed = frame.prompt, frame.Anchor, frame.Followed
 	close(d.armed)
 	time.AfterFunc(time.Until(frame.Deadline), d.stop)
 }
@@ -153,6 +171,26 @@ func (d *dialog) invalidateLocked() {
 		close(d.chosen)
 	}
 	d.decision = denied
+	d.lost = true
+}
+
+// unanswered says that the window of a followed prompt lost its page: the parent must hear that nobody answered, not a no.
+func (d *dialog) unanswered() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.followed && d.lost
+}
+
+// follow takes one change of a followed prompt. The page hears of it on its next sign of life.
+func (d *dialog) follow(change access.EndChange) {
+	d.mu.Lock()
+	d.change = &change
+	close(d.changed)
+	d.changed = make(chan struct{})
+	d.mu.Unlock()
+	if change.Raise && d.onRaise != nil {
+		d.onRaise()
+	}
 }
 
 func (d *dialog) canShow() bool {
@@ -199,6 +237,8 @@ func (d *dialog) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.serveRendered(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == resizePath:
 		d.serveResize(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == alivePath:
+		d.serveAlive(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == answerPath:
 		d.serveAnswer(w, r)
 	case r.Method == http.MethodGet:
@@ -335,6 +375,47 @@ func (d *dialog) serveRendered(w http.ResponseWriter, r *http.Request) {
 		d.onResize()
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// serveAlive hears that the page of a followed prompt lives and shows it. The answer is what changed of the question since the last one, or
+// after aliveInterval nothing.
+func (d *dialog) serveAlive(w http.ResponseWriter, r *http.Request) {
+	if !fromConsentOrigin(r) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	d.mu.Lock()
+	accepted := d.followed && d.drawn && d.decision == pending && d.live()
+	pending, changed := d.change != nil, d.changed
+	d.mu.Unlock()
+	if !accepted {
+		w.WriteHeader(http.StatusGone)
+		return
+	}
+	if d.beat != nil {
+		d.beat()
+	}
+	if !pending {
+		hold := time.NewTimer(aliveInterval)
+		defer hold.Stop()
+		select {
+		case <-changed:
+		case <-hold.C:
+		case <-r.Context().Done():
+		case <-d.ctx.Done():
+		case <-d.chosen:
+		}
+	}
+	d.mu.Lock()
+	change := d.change
+	d.change = nil
+	d.mu.Unlock()
+	if change == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	w.Header().Set("Content-Type", jsonContentType)
+	_ = json.NewEncoder(w).Encode(change)
 }
 
 // serveResize takes a new content height from the page, for instance when its

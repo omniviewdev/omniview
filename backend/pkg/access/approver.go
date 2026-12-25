@@ -271,7 +271,7 @@ type Confirmation struct {
 	Target           invocation.Target `json:"target"`
 	PolicyRevision   uint64            `json:"policyRevision"`
 	CatalogRevision  uint64            `json:"catalogRevision"`
-	Stage            string            `json:"stage"` // group, exact, settings, credential, plugin-install, command, action-batch or resource-delete
+	Stage            string            `json:"stage"` // group, exact, settings, credential, plugin-install, command, action-batch, resource-delete or end-operations
 	Title            string            `json:"title"`
 	Message          string            `json:"message"`
 	Label            string            `json:"label"`
@@ -297,6 +297,29 @@ type Confirmation struct {
 	DependentCounts *DependentCounts `json:"dependentCounts,omitempty"`
 	// LinkedEvidence is the resources that keys link to that one target, set on the same questions as DependentCounts and no others. A batch carries it for each target with the target.
 	LinkedEvidence *LinkedEvidence `json:"linkedEvidence,omitempty"`
+	// Operations is what the end of the host, a plugin or a connection would cut off: the question of the stage end-operations, which has no other fact.
+	// Stopping says that they were asked to stop and that the window shows the wait for them.
+	Operations []EndedOperation `json:"operations,omitempty"`
+	Stopping   bool             `json:"stopping,omitempty"`
+	// AlsoEnds words what else ends with them, as "2 terminals, 1 port forward".
+	AlsoEnds string `json:"alsoEnds,omitempty"`
+}
+
+// EndedOperation is one running operation of a question about an end. The title is a plugin's text, the state the host's word.
+type EndedOperation struct {
+	Title string `json:"title"`
+	State string `json:"state"`
+	// Plugin is what the host's records call the plugin that runs it, and Where the connection.
+	Plugin string `json:"plugin"`
+	Where  string `json:"where,omitempty"`
+}
+
+// EndChange is what is new for the open window of a question about an end: the operations and the title that counts them, and with Raise a
+// person who asked again, for whom the window comes to the front.
+type EndChange struct {
+	Raise      bool             `json:"raise,omitempty"`
+	Title      string           `json:"title"`
+	Operations []EndedOperation `json:"operations"`
 }
 
 // Borrowed names the two plugins of a question about an action on a borrowed connection.

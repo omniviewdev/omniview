@@ -744,6 +744,10 @@ async function commands(browser, url, where) {
   }));
   if (buttons.length === 0 || buttons.includes(false)) fail(`${where} commands`, `the row's button is not drawn at rest: ${buttons.filter(Boolean).length} of ${buttons.length} rows show it`);
 
+  // Buttons before the menu's (`rowButtons`) leave the rows as tall as a table without them: the windowed rows are placed by that one height.
+  const [plain, buttoned] = await Promise.all(['RowMenu', 'RowButtons'].map((name) => page.locator(`[data-example="DataTable/${name}"] tbody tr[data-ov-index]`).first().evaluate((row) => row.getBoundingClientRect().height)));
+  if (plain !== buttoned) fail(`${where} commands`, `a row with row buttons is ${buttoned} px tall, a row without them ${plain} px`);
+
   report.notes.push(`${where} commands: both pins whole, edged, padded and held at their edges once scrolled; the scroll left alone by the region; the focus clear of them; at 1440, 1280 and 1024 wide`);
   await context.close();
 }

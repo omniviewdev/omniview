@@ -1,0 +1,676 @@
+package actions
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+const (
+	// endQuestionLimit is the longest a question stays open. No answer is a no.
+	endQuestionLimit = 5 * time.Minute
+	// endStopLimit is the longest that the end of a process, a plugin or a connection waits for operations that were asked to stop.
+	endStopLimit = 15 * time.Second
+	// endStoppingDelay holds the window that shows the wait back from operations that stop at once.
+	endStoppingDelay = 300 * time.Millisecond
+)
+
+// EndScope is what is about to end: a connection of a plugin, a plugin, or with no member the host itself.
+type EndScope struct{ PluginID, ConnectionID string }
+
+func (s EndScope) covers(plugin, connection string) bool {
+	return (s.PluginID == "" || s.PluginID == plugin) && (s.ConnectionID == "" || s.ConnectionID == connection)
+}
+
+// stoppableRun is a run that the end of its plugin's process or connection cuts off: it changes its target, and its descriptor says that a
+// stop reaches the work itself (CancellationStop), so the work lives in the plugin. A detachable run goes on without the host, and of one
+// that declares neither the host cannot tell.
+type stoppableRun struct {
+	plugin, connection, label string
+	// owner is the plugin whose connection it is, for a run on a borrowed one: the end of either plugin's connection cuts it off.
+	owner string
+	// where names the connection for a person.
+	where     string
+	recording Recording
+	// stopOpening ends an establishment that is not committed yet. It does nothing after the commit.
+	stopOpening context.CancelFunc
+	order       uint64 // Of the start, set by track.
+}
+
+func (s EndScope) cuts(run *stoppableRun) bool {
+	return s.covers(run.plugin, run.connection) || run.owner != "" && s.covers(run.owner, run.connection)
+}
+
+// endHold admits no run in its scope. It is decided once the person allowed the end, and settled once its operations were waited for.
+type endHold struct {
+	scope   EndScope
+	settled bool
+}
+
+// RunningOperation is an operation that an end would cut off.
+type RunningOperation struct {
+	// ID is the id of its activity, empty for one that has none.
+	ID, Title, State, Where string
+	run                     *stoppableRun
+}
+
+func endsWithHost(d *sdkaction.Descriptor) bool {
+	return d != nil && d.Cancellation == sdkaction.CancellationStop &&
+		(d.Effect == sdkaction.EffectWrite || d.Effect == sdkaction.EffectDestructive)
+}
+
+func (r *stoppableRun) operation(accepted bool) RunningOperation {
+	op := RunningOperation{ID: "", Title: r.label, State: "Starting", Where: r.where, run: r}
+	if accepted {
+		op.State = "Running"
+	}
+	if r.recording == nil {
+		return op
+	}
+	op.ID = r.recording.ID()
+	record := r.recording.Current()
+	if record.Presentation.Title != "" {
+		op.Title = record.Presentation.Title
+	}
+	if record.Task != nil && record.Task.State == "paused" {
+		op.State = "Paused"
+	}
+	return op
+}
+
+// track makes a pending run one that an end asks about, just before it is dispatched. It refuses a run in a scope that is ending.
+func (r *Runs) track(reservation *actionReservation, run *stoppableRun) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.pending[reservation]; !ok || reservation.closing {
+		return unavailableAction()
+	}
+	if err := r.endingLocked(run.plugin, run.owner, run.connection); err != nil {
+		return err
+	}
+	r.tracked++
+	run.order = r.tracked
+	reservation.stoppable = run
+	r.changedLocked()
+	return nil
+}
+
+// endingLocked refuses a run in a scope that ends. owner is the plugin whose connection the run borrows, or none.
+func (r *Runs) endingLocked(plugin, owner, connection string) error {
+	for hold := range r.ending {
+		if hold.scope.covers(plugin, connection) || owner != "" && hold.scope.covers(owner, connection) {
+			return resourcev2.NewError(apperror.CodeEnding, "The action did not run: what it runs on is ending.")
+		}
+	}
+	return nil
+}
+
+// refuses says why a run cannot start now on the connection: its plugin stopped, or an end is under way.
+func (r *Runs) refuses(plugin, owner, connection string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed || r.blocked[plugin] {
+		return unavailableAction()
+	}
+	return r.endingLocked(plugin, owner, connection)
+}
+
+// refusesEnding is refuses for the target of a run that starts, whose plugin may still stop or start.
+func (r *Runs) refusesEnding(target invocation.Target) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.endingLocked(target.Provider, "", target.Connection)
+}
+
+// holdScope admits no run in the scope until release.
+func (r *Runs) holdScope(scope EndScope) *endHold {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.holdLocked(scope)
+}
+
+func (r *Runs) holdLocked(scope EndScope) *endHold {
+	hold := &endHold{scope: scope, settled: false}
+	r.ending[hold] = struct{}{}
+	return hold
+}
+
+// holdIdle holds the scope only if nothing runs there, with no moment between the look and the hold for a run to start in.
+func (r *Runs) holdIdle(scope EndScope) *endHold {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.stoppableLocked(scope)) != 0 {
+		return nil
+	}
+	hold := r.holdLocked(scope)
+	hold.settled = true
+	return hold
+}
+
+func (r *Runs) unhold(hold *endHold) func() {
+	return func() {
+		r.mu.Lock()
+		delete(r.ending, hold)
+		r.mu.Unlock()
+	}
+}
+
+func (r *Runs) settle(hold *endHold) {
+	r.mu.Lock()
+	hold.settled = true
+	r.mu.Unlock()
+}
+
+// decided says whether an end that the person allowed already covers the whole scope, and whether its operations were waited for.
+func (r *Runs) decided(scope EndScope) (bool, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	decided, settled := false, false
+	for hold := range r.ending {
+		if hold.scope.covers(scope.PluginID, scope.ConnectionID) {
+			decided, settled = true, settled || hold.settled
+		}
+	}
+	return decided, settled
+}
+
+// changedLocked wakes whoever watches which runs an end would cut off.
+func (r *Runs) changedLocked() {
+	close(r.changed)
+	r.changed = make(chan struct{})
+}
+
+// stoppable lists the runs that an end of the scope would cut off, oldest first, and a channel that closes when one starts, is accepted or ends.
+func (r *Runs) stoppable(scope EndScope) ([]endedRun, <-chan struct{}) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stoppableLocked(scope), r.changed
+}
+
+type endedRun struct {
+	*stoppableRun
+	accepted bool
+}
+
+func (r *Runs) stoppableLocked(scope EndScope) []endedRun {
+	var runs []endedRun
+	for reservation := range r.pending {
+		if run := reservation.stoppable; run != nil && scope.cuts(run) {
+			runs = append(runs, endedRun{run, false})
+		}
+	}
+	for _, handle := range r.entries {
+		if run := handle.stoppable; run != nil && !handle.closing && !handle.snapshot.Terminal && scope.cuts(run) {
+			runs = append(runs, endedRun{run, true})
+		}
+	}
+	slices.SortFunc(runs, func(a, b endedRun) int { return cmp.Compare(a.order, b.order) })
+	return runs
+}
+
+func (r *Runs) awaitStopped(ctx context.Context, scope EndScope) error {
+	for {
+		runs, changed := r.stoppable(scope)
+		if len(runs) == 0 {
+			return nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// requestStop asks the plugin to stop the run, as its own Stop does.
+func (r *Runs) requestStop(run *stoppableRun) error {
+	run.stopOpening()
+	r.mu.Lock()
+	var id string
+	for _, handle := range r.entries {
+		if handle.stoppable == run {
+			id = handle.id
+		}
+	}
+	r.mu.Unlock()
+	if id == "" {
+		return nil
+	}
+	return r.requestCancellation(id)
+}
+
+// Ending words one kind of end: "Quit", "quit".
+type Ending struct {
+	Scope EndScope
+	Verb  string // Starts the question.
+	Do    string // Ends the command.
+	// Certain says that the end must not depend on a window that asks: with none, the operations are stopped and it goes on.
+	Certain bool
+}
+
+// EndWindow is the host's window for the question of an end. It follows what changes while it is open, and fails rather than answer for a
+// window that shows nothing.
+type EndWindow interface {
+	ApproveEnd(ctx context.Context, question access.Confirmation, changes <-chan access.EndChange) (bool, error)
+}
+
+// Endings asks the person before an end cuts off running operations, stops them, and waits for them.
+type Endings struct {
+	runs *Runs
+	ask  EndWindow
+	// AlsoEnds words what else the end of a connection ends, empty where that is nothing. Nil: nothing is said. Set during native composition.
+	AlsoEnds func(pluginID, connectionID string) string
+	// PluginName is what the host's records call a plugin. Without a name that can be shown a question says the id. Set as AlsoEnds is.
+	PluginName func(pluginID string) string
+
+	mu      sync.Mutex
+	open    *openEnd
+	waiting int
+}
+
+// NewEndings asks through the host's window. A build that has none gives nil: the operations are then stopped and not asked about.
+func NewEndings(hub *Hub, ask EndWindow) *Endings {
+	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, mu: sync.Mutex{}, open: nil, waiting: 0}
+}
+
+// Running lists the operations that an end of the scope would cut off, oldest first.
+func (e *Endings) Running(scope EndScope) []RunningOperation {
+	runs, _ := e.runs.stoppable(scope)
+	return operationsOf(runs)
+}
+
+func operationsOf(runs []endedRun) []RunningOperation {
+	operations := make([]RunningOperation, len(runs))
+	for i, run := range runs {
+		operations[i] = run.operation(run.accepted)
+	}
+	return operations
+}
+
+// EndIdle admits no run any more, if nothing runs that an end of the host would cut off.
+func (e *Endings) EndIdle() bool {
+	return e.runs.holdIdle(EndScope{PluginID: "", ConnectionID: ""}) != nil
+}
+
+// Prepare makes the end of a scope possible. It asks the person once about the operations that run there. While they think, runs go on and
+// start, and the question follows them. A yes is about all of them: from then on no run starts in the scope, and those that are there are
+// stopped and waited for, at most endStopLimit. Runs start again only after the returned function, which follows the end. An error means
+// that the scope must not end. A signal on again is a person who asked again: the open window comes to the front.
+func (e *Endings) Prepare(ctx context.Context, ending Ending, again <-chan struct{}) (func(), error) {
+	release, _, err := e.prepare(ctx, ending, again)
+	return release, err
+}
+
+// endingWaitLimit is how many ends wait for the one that is asked about, or join it. A page can ask for ends without limit.
+const endingWaitLimit = 8
+
+// openEnd is the one end that has a window: it asks, and then shows the wait.
+type openEnd struct {
+	ending Ending
+	// seated ends when an end that matters more takes the window. A question is then answered with no; a wait goes on without a window.
+	seated context.Context //nolint:containedctx // It is the life of the seat, not of a call.
+	leave  context.CancelFunc
+	raise  chan struct{} // A person asked for the same end again.
+	joined []chan endOutcome
+	over   chan struct{} // Closed once it has its outcome.
+}
+
+type endOutcome struct {
+	release func()
+	err     error
+}
+
+// replaces says whether the end takes the window of another: a quit always, and the end of the host that of a part of it.
+func (ending Ending) replaces(other Ending) bool {
+	var everything EndScope
+	return ending.Certain || ending.Scope == everything && other.Scope != everything
+}
+
+// sit takes the one window. It gives nil and a channel for an end that waits: the outcome of the same end, which it joins, or else the
+// moment to try again.
+func (e *Endings) sit(ending Ending) (*openEnd, chan endOutcome, <-chan struct{}, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if open := e.open; open != nil && (ending == open.ending || !ending.replaces(open.ending)) {
+		if e.waiting == endingWaitLimit {
+			return nil, nil, nil, resourcev2.NewError("RESOURCE_LIMIT", "Too many confirmations are waiting.")
+		}
+		e.waiting++
+		if ending != open.ending {
+			return nil, nil, open.over, nil
+		}
+		outcome := make(chan endOutcome, 1)
+		open.joined = append(open.joined, outcome)
+		select {
+		case open.raise <- struct{}{}:
+		default:
+		}
+		return nil, outcome, nil, nil
+	}
+	if e.open != nil {
+		e.open.leave()
+	}
+	open := &openEnd{ending: ending, seated: nil, leave: nil, raise: make(chan struct{}, 1), joined: nil, over: make(chan struct{})}
+	open.seated, open.leave = context.WithCancel(context.Background())
+	e.open = open
+	return open, nil, nil, nil
+}
+
+// rise gives the window back and the outcome to all that joined. Each holds the scope itself: they end it in their own time.
+func (e *Endings) rise(open *openEnd, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	open.leave()
+	if e.open == open {
+		e.open = nil
+	}
+	for _, joined := range open.joined {
+		outcome := endOutcome{release: nil, err: err}
+		if err == nil {
+			hold := e.runs.holdScope(open.ending.Scope)
+			e.runs.settle(hold)
+			outcome.release = e.runs.unhold(hold)
+		}
+		joined <- outcome
+	}
+	e.waiting -= len(open.joined)
+	close(open.over)
+}
+
+func (e *Endings) stand() {
+	e.mu.Lock()
+	e.waiting--
+	e.mu.Unlock()
+}
+
+// join waits for the outcome of the end that was joined.
+func join(ctx context.Context, joined <-chan endOutcome) endOutcome {
+	select {
+	case outcome := <-joined:
+		return outcome
+	case <-ctx.Done():
+		go func() { // The outcome still comes, and may hold the scope.
+			if outcome := <-joined; outcome.release != nil {
+				outcome.release()
+			}
+		}()
+		return endOutcome{release: nil, err: endDeclined()}
+	}
+}
+
+func endDeclined() error {
+	return resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
+}
+
+// prepare also says whether anything ran there when it began, which is when the person was asked. One end at a time has a window.
+func (e *Endings) prepare(ctx context.Context, ending Ending, again <-chan struct{}) (func(), bool, error) {
+	for {
+		decided, settled := e.runs.decided(ending.Scope)
+		if settled {
+			return func() {}, true, nil
+		}
+		if !decided {
+			if hold := e.runs.holdIdle(ending.Scope); hold != nil {
+				return e.runs.unhold(hold), false, nil
+			}
+		}
+		open, joined, over, err := e.sit(ending)
+		switch {
+		case err != nil:
+			return nil, true, err
+		case joined != nil:
+			outcome := join(ctx, joined)
+			return outcome.release, true, outcome.err
+		case over != nil:
+			select {
+			case <-over:
+			case <-ctx.Done():
+			}
+			e.stand()
+			if ctx.Err() != nil {
+				return nil, true, endDeclined()
+			}
+		default:
+			release, endErr := e.conduct(ctx, open, again, decided)
+			e.rise(open, endErr)
+			return release, true, endErr
+		}
+	}
+}
+
+// conduct asks, unless the end is decided, and then stops what runs.
+func (e *Endings) conduct(ctx context.Context, open *openEnd, again <-chan struct{}, decided bool) (func(), error) {
+	ending := open.ending
+	if !decided {
+		answer, idle := e.question(ctx, open, again)
+		switch {
+		case idle != nil && answer != endDenied:
+			return e.runs.unhold(idle), nil
+		case answer == endApproved, answer == endUnasked && (ending.Certain || e.ask == nil):
+		case answer == endUnasked:
+			return nil, apperror.ConfirmationUnavailable()
+		default:
+			if idle != nil {
+				e.runs.unhold(idle)()
+			}
+			return nil, endDeclined()
+		}
+	}
+	hold := e.runs.holdScope(ending.Scope)
+	e.stop(ctx, open, again)
+	e.runs.settle(hold)
+	return e.runs.unhold(hold), nil
+}
+
+// StopNow stops every operation without a question and waits for them until ctx ends. Nothing starts after it.
+func (e *Endings) StopNow(ctx context.Context) {
+	var everything EndScope
+	hold := e.runs.holdScope(everything)
+	e.requestStops(everything)
+	_ = e.runs.awaitStopped(ctx, everything) // What is left is cut off, as the end of ctx says.
+	e.runs.settle(hold)
+}
+
+func (e *Endings) requestStops(scope EndScope) {
+	runs, _ := e.runs.stoppable(scope)
+	for _, run := range runs {
+		go func() { _ = e.runs.requestStop(run.stoppableRun) }() // A plugin that refuses is waited for as one that does not answer.
+	}
+}
+
+type endAnswer uint8
+
+const (
+	endDenied endAnswer = iota
+	endApproved
+	endUnasked // No window could ask.
+)
+
+// question asks until the person answers or nothing runs there any more: the scope is then held, and there is nothing to answer.
+func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan struct{}) (endAnswer, *endHold) {
+	if e.ask == nil {
+		return endUnasked, nil
+	}
+	ending := open.ending
+	ctx, cancel := context.WithTimeout(ctx, endQuestionLimit)
+	defer cancel()
+	verb := ending.Verb
+	if ending.Scope.PluginID != "" && ending.Scope.ConnectionID == "" {
+		verb += " “" + e.nameOf(ending.Scope.PluginID) + "”"
+	}
+	var also string
+	if e.AlsoEnds != nil && ending.Scope.ConnectionID != "" {
+		also = e.AlsoEnds(ending.Scope.PluginID, ending.Scope.ConnectionID)
+	}
+	var idle *endHold
+	answer := e.present(ctx, open, again, func() bool {
+		idle = e.runs.holdIdle(ending.Scope)
+		return idle != nil
+	}, func(c *access.Confirmation, running []RunningOperation) {
+		c.Title = fmt.Sprintf("%s and stop %s?", verb, countOf(running, "running operation"))
+		c.Label = "Stop and " + ending.Do
+		c.AlsoEnds = also
+	})
+	return answer, idle
+}
+
+// present shows one window until the person answers or idle allows its end, which is asked whenever nothing runs. The window follows the runs.
+func (e *Endings) present(
+	ctx context.Context, open *openEnd, again <-chan struct{}, idle func() bool, word func(*access.Confirmation, []RunningOperation),
+) endAnswer {
+	ending := open.ending
+	ctx, end := context.WithCancel(ctx)
+	defer end()
+	defer context.AfterFunc(open.seated, end)()
+	runs, changed := e.runs.stoppable(ending.Scope)
+	question := e.endConfirmation(ending, operationsOf(runs), word)
+	shown, hide := context.WithCancel(ctx)
+	defer hide()
+	changes, followed := make(chan access.EndChange), make(chan struct{})
+	go func() {
+		defer close(followed)
+		last, raise := question, false
+		for {
+			if len(runs) == 0 && idle() {
+				hide()
+				return
+			}
+			next := e.endConfirmation(ending, operationsOf(runs), word)
+			var send chan<- access.EndChange
+			if len(runs) != 0 && (raise || next.Title != last.Title || !slices.Equal(next.Operations, last.Operations)) {
+				send = changes
+			}
+			select {
+			case send <- access.EndChange{Raise: raise, Title: next.Title, Operations: next.Operations}:
+				last, raise = next, false
+			case <-again:
+				raise = true
+			case <-open.raise:
+				raise = true
+			case <-changed:
+				runs, changed = e.runs.stoppable(ending.Scope)
+			case <-shown.Done():
+				return
+			}
+		}
+	}()
+	approved, err := e.ask.ApproveEnd(shown, question, changes)
+	hide()
+	<-followed
+	switch {
+	case ctx.Err() != nil:
+		return endDenied
+	case err != nil:
+		return endUnasked
+	case approved:
+		return endApproved
+	}
+	return endDenied
+}
+
+// stop asks the operations of a held scope to stop and waits for them. A window shows the wait, and can end it.
+func (e *Endings) stop(ctx context.Context, open *openEnd, again <-chan struct{}) {
+	ending := open.ending
+	ctx, cancel := context.WithTimeout(ctx, endStopLimit)
+	defer cancel()
+	e.requestStops(ending.Scope)
+	quick, stopQuick := context.WithTimeout(ctx, endStoppingDelay)
+	err := e.runs.awaitStopped(quick, ending.Scope)
+	stopQuick()
+	if err == nil || ctx.Err() != nil {
+		return
+	}
+	if e.ask != nil && e.present(ctx, open, again, func() bool { return true }, func(c *access.Confirmation, running []RunningOperation) {
+		c.Title = "Stopping " + countOf(running, "operation")
+		c.Label = ending.Verb + " now"
+		c.Stopping = true
+		for i := range c.Operations {
+			c.Operations[i].State = "Stopping"
+		}
+	}) == endApproved {
+		return
+	}
+	_ = e.runs.awaitStopped(ctx, ending.Scope) // The window is gone; the wait is not.
+}
+
+func countOf(operations []RunningOperation, noun string) string {
+	if len(operations) == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", len(operations), noun)
+}
+
+// pluginNameRunes keeps the name of a plugin on one line of a question.
+const pluginNameRunes = 48
+
+// nameOf is the name of a plugin without quotation marks: they would end the quotation that it stands in.
+func (e *Endings) nameOf(pluginID string) string {
+	if e.PluginName != nil {
+		name := strings.NewReplacer("“", "", "”", "", "\"", "").Replace(e.PluginName(pluginID))
+		if name = consentText(name, pluginNameRunes); name != "" {
+			return name
+		}
+	}
+	return pluginID
+}
+
+func (e *Endings) endConfirmation(ending Ending, running []RunningOperation, word func(*access.Confirmation, []RunningOperation)) access.Confirmation {
+	var c access.Confirmation
+	c.ID = uuid.NewString()
+	c.SessionID = c.ID
+	c.RequestedAt = time.Now()
+	c.Kind = string(invocation.KindWindow)
+	c.Stage = "end-operations"
+	c.Effect = string(sdkaction.EffectWrite)
+	c.Target.Provider, c.Target.Connection, c.Target.Action = ending.Scope.PluginID, ending.Scope.ConnectionID, "end"
+	c.Operations = make([]access.EndedOperation, len(running))
+	for i, op := range running {
+		c.Operations[i] = access.EndedOperation{Title: op.Title, State: op.State, Plugin: e.nameOf(op.run.plugin), Where: op.Where}
+	}
+	word(&c, running)
+	return c
+}
+
+// PreparePlugin is Prepare for the process of a plugin.
+func (e *Endings) PreparePlugin(ctx context.Context, pluginID, verb, do string) (func(), error) {
+	release, err := e.Prepare(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: ""}, Verb: verb, Do: do, Certain: false}, nil)
+	if err != nil {
+		return nil, apperror.ForResource(err, uuid.NewString())
+	}
+	return release, nil
+}
+
+// EndPluginIdle admits no run of a plugin until release, if nothing runs that the end of its process would cut off. Otherwise release is
+// nil, and it says how much runs, and the channel closes when that may have changed. It asks nobody.
+func (e *Endings) EndPluginIdle(pluginID string) (func(), int, <-chan struct{}) {
+	scope := EndScope{PluginID: pluginID, ConnectionID: ""}
+	runs, changed := e.runs.stoppable(scope)
+	if len(runs) != 0 {
+		return nil, len(runs), changed
+	}
+	if hold := e.runs.holdIdle(scope); hold != nil {
+		return e.runs.unhold(hold), 0, changed
+	}
+	return nil, 1, changed // It started in between, so changed is closed.
+}
+
+// PrepareConnection is Prepare for a connection of a plugin. It also says whether operations ran there: only then was the person asked.
+func (e *Endings) PrepareConnection(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error) {
+	release, ran, err := e.prepare(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: connectionID}, Verb: verb, Do: do, Certain: false}, nil)
+	if err != nil {
+		return nil, ran, apperror.ForResource(err, uuid.NewString())
+	}
+	return release, ran, nil
+}

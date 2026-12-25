@@ -28,19 +28,20 @@ import { RelationshipsSlot } from '../relationships/RelationshipsSlot';
 import { useRouteGeneration } from '../useRouteGeneration';
 import { cellAt, hasStatus, readWhole, statusCell, valueAt } from './cells';
 import { claimsDetail, listOf } from './claims';
+import { cover, COVERED, useCovered } from './conceal';
 import { editRefusal } from './editDraft';
 import { useObjectEditor } from './editor';
 import { overviewSections } from './overview';
 import { SCHEMA_OBJECT_PAGE, schemaObjectOf } from './routes';
 import { useVouchedSchema } from './schema';
 import { ObjectSections } from './trees';
-import { CatalogRead, SchemaState, useSchemaType } from './type';
+import { CatalogRead, MissingType, SchemaState, useSchemaType } from './type';
 import { WITHHELD, withheldOf, withholdWriteOnly } from './withheld';
 
 // The host's page of one object of a type that no detail page of its plugin claims. It is the detail page of every object, given what the plugin's catalog says of the type and the one record of the object, read by its ID. The values of a sensitive
 // type are not the host's to show, nor are those of a type whose plugin cannot read one object by its ID: the page of either names the object from its route, says why it shows no more, and reads no part of its body: the record's identity alone, where
 // something can be done with the object (an action, a Delete or a plugin's entry), and else nothing. Of a
-// record that was read only partly it draws no value either. The record is given to what a plugin's detail page gives its own: the actions and the Delete of the object (`detailResource.ts`) and the host's points of a resource. Where the plugin
+// record that was read only partly it draws no value either. A value that may be secret is covered in the Overview until the person asks for it (`conceal.ts`); the Raw tab leaves out the write-only values alone. The record is given to what a plugin's detail page gives its own: the actions and the Delete of the object (`detailResource.ts`) and the host's points of a resource. Where the plugin
 // declares an update of the type, the object can be edited (`ObjectEditorHold`, the host's apply); where it cannot, the page says why. The schema is read by the Raw tab and by an edit alone.
 
 const Raw = lazy(async () => import('./Raw').then(({ Raw: tab }) => ({ default: tab })));
@@ -51,6 +52,7 @@ const PARTIAL = 'Only part of this object was read, so its values are not shown.
 const NOT_EDITABLE = 'It cannot be edited here.';
 const UNJUDGED = 'Reading the schema of this type before its values are shown.';
 const UNKNOWN = 'The host cannot say which values of this type are write-only, so they are not shown.';
+const UNSCREENED = 'The host cannot say which values of this object may be secret, so they are not shown.';
 const HIDDEN = { kind: 'string', value: WITHHELD } as const;
 const NOTHING = { kind: 'null' } as const;
 /** What the page takes of a record whose values it shows none of. */
@@ -97,7 +99,12 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const whole = notice === undefined && record !== undefined ? exactBody(record.record) : undefined;
   // Nothing of the body is drawn before the host says which of its values are write-only, so none is drawn and then taken away.
   const places = useMemo(() => (type.writeOnly === undefined ? undefined : withheldOf(type.writeOnly)), [type.writeOnly]);
-  const body = useMemo(() => (whole === undefined || places === undefined ? undefined : withholdWriteOnly(whole, places, HIDDEN).body), [whole, places]);
+  const held = useMemo(() => (whole === undefined || places === undefined ? undefined : withholdWriteOnly(whole, places, HIDDEN).body), [whole, places]);
+  // Nor before the host says which of them may be secret. The Raw tab is the body as it is but for its write-only values; the Overview covers those until a person asks for one.
+  const incarnation = record?.record.reference.incarnation ?? '';
+  const screen = useCovered(plugin, connection, type.type, places, incarnation, held);
+  const overview = useMemo(() => (screen?.paths === undefined ? undefined : cover(screen.body, screen.paths, COVERED)), [screen]);
+  const unscreened = screen !== undefined && screen.paths === undefined ? UNSCREENED : undefined;
   const unjudged = whole !== undefined && places === undefined;
   // While the host cannot say, the schema is read so that it can, whichever tab is shown.
   const { unread } = useVouchedSchema(plugin, connection, unjudged ? type.type : undefined);
@@ -108,7 +115,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   useReportSettled(shown || (state.phase !== 'idle' && state.phase !== 'loading'));
 
   // The header and its line are made from the record without its write-only values: none of them, and no stand-in for one, is said there.
-  const said = useMemo(() => (whole === undefined || places === undefined ? undefined : withholdWriteOnly(whole, places, NOTHING).body), [whole, places]);
+  const said = useMemo(() => (screen?.paths === undefined || places === undefined ? undefined : cover(withholdWriteOnly(screen.body, places, NOTHING).body, screen.paths, NOTHING)), [screen, places]);
   const status = said === undefined || !hasStatus(type.presentation) ? undefined : statusCell((path) => valueAt(said, path), type.presentation);
   const created = said === undefined || type.presentation?.createdField === undefined ? undefined : cellAt(valueAt(said, type.presentation.createdField), 'age');
   const age = useAge(created?.kind === 'age' ? created.at : undefined, compactAge);
@@ -147,8 +154,8 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const editable = uneditable === undefined && release === undefined && !unjudged ? record : undefined;
   // A table keeps its columns and rows while nothing they are made from changes. The address is the route's and the target's, so its parts name it.
   const sections = useMemo(
-    () => overviewSections({ provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, body, type.presentation),
-    [target, type, object, displayName, body],
+    () => overviewSections({ provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, overview, type.presentation),
+    [target, type, object, displayName, overview],
   );
   const facts = [
     { text: title },
@@ -196,9 +203,9 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
           raw: {
             kind: 'custom',
             fill: true,
-            content: body === undefined ? <Notice>{notice ?? unsaid}</Notice> : (
+            content: held === undefined ? <Notice>{notice ?? unsaid}</Notice> : (
               <Suspense fallback={<LoadingRegion label="Loading the raw object" />}>
-                <Raw plugin={plugin} connection={connection} address={address} body={body} />
+                <Raw plugin={plugin} connection={connection} address={address} body={held} />
               </Suspense>
             ),
           },
@@ -226,11 +233,11 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   );
   const relationshipsSource = graph?.relationships;
   const linked = linkedPageOf(plugin, connection, reference, relationshipsSource, names, tabId);
-  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, name, graphs.page, linked, { record: recordOf, relationships: relationshipsSource, names, filling: unjudged && !unread });
+  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, name, graphs.page, linked, { record: recordOf, relationships: relationshipsSource, names, filling: unjudged && !unread || held !== undefined && screen === undefined });
 
   // A neighbourhood is read from the collections the object stands among, so only an object whose values the page shows has one.
   const show = useGraphShow(graph, plugin, connection);
-  const relationships = relationshipsSource === undefined || record === undefined || body === undefined ? undefined : (
+  const relationships = relationshipsSource === undefined || record === undefined || held === undefined ? undefined : (
     <RelationshipsSlot source={relationshipsSource} request={{ plugin, connection, reference: record.record.reference }} refreshes={refreshes} show={state.phase === 'ready' ? show : undefined} />
   );
 
@@ -277,8 +284,9 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
             )}
             {notice === undefined ? null : <Notice>{notice}</Notice>}
             {unsaid === undefined ? null : <Notice>{unsaid}</Notice>}
+            {unscreened === undefined ? null : <Notice>{unscreened}</Notice>}
             {uneditable === undefined ? null : <Text as="p" tone="muted">{uneditable}</Text>}
-            {body === undefined ? null : <ObjectSections body={body} presentation={type.presentation} />}
+            {screen?.paths === undefined ? null : <ObjectSections body={screen.body} covered={screen.paths} incarnation={incarnation} presentation={type.presentation} />}
           </>
         )}
         relationships={relationships}
@@ -301,7 +309,7 @@ export function SchemaObject({ connection, ...page }: SchemaObjectProps) {
   const object = useMemo(() => (dimensions === undefined ? undefined : schemaObjectOf(textParamsOf(page.route), dimensions)), [page.route, dimensions]);
   const unavailable = <SchemaState title={name} state={{ kind: 'failed', message: 'A detail page for this type is not available.' }} />;
   if (!read.found) {
-    return read.state === undefined ? unavailable : <SchemaState title={name} state={read.state} />;
+    return read.state === undefined ? <MissingType name={name} /> : <SchemaState title={name} state={read.state} />;
   }
 
   const { type, target, reading } = read;

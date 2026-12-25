@@ -538,8 +538,15 @@ export type ChooserPanelProps = {
     readonly onLayoutChange: (next: DataTableLayout) => void;
     readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
     readonly disabledReason?: string | undefined;
+    readonly chosen?: {
+        readonly heading: string;
+        readonly limit: number;
+        readonly full: string;
+        readonly missing?: ((id: string) => string) | undefined;
+    } | undefined;
     readonly noun: string;
     readonly hint?: string | undefined;
+    readonly note?: string | undefined;
     readonly reset?: {
         readonly label: string;
         readonly unchanged: string;
@@ -714,6 +721,7 @@ export function ColumnChooser(input: ColumnChooserProps): JSX.Element;
 export type ColumnChooserColumn = {
     readonly id: string;
     readonly header: string;
+    readonly icon?: IconName | undefined;
     readonly required?: boolean | undefined;
     readonly defaultHidden?: true | undefined;
     readonly fit?: DataTableFit | undefined;
@@ -731,6 +739,7 @@ export type ColumnChooserProps = {
     readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
     readonly disabledReason?: string | undefined;
     readonly iconOnly?: boolean | undefined;
+    readonly below?: ReactNode;
 } & DataAttributes;
 
 // @public
@@ -751,6 +760,12 @@ export type CompiledThemeDefinition = ThemeDefinition & {
     readonly parent?: string;
     readonly missingParent?: string;
 };
+
+// @public
+export type ConcealedValue = Pick<SensitiveValueProps, 'reveal' | 'resetKey'>;
+
+// @public
+export function concealedValue(secret: ConcealedValue): Readonly<Record<string, never>>;
 
 // @public
 export function ConfirmDialog(input: ConfirmDialogProps): JSX.Element;
@@ -868,6 +883,7 @@ export type DataTableLayout = {
     readonly order?: readonly string[] | undefined;
     readonly hidden?: readonly string[] | undefined;
     readonly widths?: Readonly<Record<string, number>> | undefined;
+    readonly rowButtons?: readonly string[] | undefined;
 };
 
 // @public (undocumented)
@@ -894,9 +910,26 @@ export type DataTableProps<TRow> = {
     readonly maxHeight?: number | undefined;
     readonly rowMenu?: string | undefined;
     readonly rowMenuLabel?: ((row: TRow) => string) | undefined;
+    readonly rowButtons?: DataTableRowButtons<TRow> | undefined;
     readonly pending?: boolean | undefined;
     readonly groupStart?: ((row: TRow) => boolean) | undefined;
 } & DataAttributes;
+
+// @public
+export type DataTableRowButton = {
+    readonly id: string;
+    readonly label: string;
+    readonly icon?: IconName | undefined;
+    readonly destructive?: true | undefined;
+    readonly disabled?: string | undefined;
+};
+
+// @public
+export type DataTableRowButtons<TRow> = {
+    readonly items: readonly DataTableRowButton[];
+    readonly rowName: (row: TRow) => string;
+    readonly onPress: (row: TRow, id: string, button: HTMLElement) => void;
+};
 
 // @public
 export type DataTableSelection<TRow> = {
@@ -3688,6 +3721,8 @@ export type NumberInputProps = {
     readonly value: string;
     readonly onValueChange: (value: string) => void;
     readonly onCommit?: ((value: string) => void) | undefined;
+    readonly start?: string | undefined;
+    readonly onEnter?: (() => void) | undefined;
     readonly onBlur?: (() => void) | undefined;
     readonly onRevert?: (() => void) | undefined;
     readonly dirty?: boolean | undefined;
@@ -3710,6 +3745,7 @@ export type ObjectCopy = {
     readonly kind: 'path' | 'value';
     readonly text: string;
     readonly path: ObjectPath;
+    readonly hidden?: 'all' | 'some' | undefined;
 };
 
 // @public
@@ -3723,7 +3759,7 @@ export type ObjectField = {
 };
 
 // @public
-export type ObjectKind = 'null' | 'boolean' | 'number' | 'string' | 'bigint' | 'undefined' | 'symbol' | 'function' | 'date' | 'typed-array' | 'object' | 'array' | 'circular' | 'accessor' | 'unreadable' | 'more' | 'omitted';
+export type ObjectKind = 'null' | 'boolean' | 'number' | 'string' | 'bigint' | 'undefined' | 'symbol' | 'function' | 'date' | 'typed-array' | 'object' | 'array' | 'circular' | 'accessor' | 'unreadable' | 'more' | 'omitted' | 'concealed';
 
 // @public
 export type ObjectPath = ReadonlyArray<string | number>;
@@ -3956,6 +3992,7 @@ export type PageHeaderProps = {
     } | undefined;
     readonly state?: PageHeaderState | undefined;
     readonly facts?: readonly PageHeaderFact[] | undefined;
+    readonly layout?: ReactNode;
     readonly note?: string | undefined;
     readonly commands?: PageHeaderCommands | undefined;
     readonly menuRevision?: string | undefined;
@@ -4664,6 +4701,8 @@ export type SchemaFormItem = {
     readonly label?: string | undefined;
     readonly types?: readonly FormFieldType[] | undefined;
     readonly format?: string | undefined;
+    readonly minimum?: number | undefined;
+    readonly maximum?: number | undefined;
     readonly enum?: readonly FormScalar[] | undefined;
     readonly required?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
@@ -4694,6 +4733,7 @@ export type SchemaFormProps = {
     readonly onSubmit?: ((submission: SchemaFormSubmission) => void) | undefined;
     readonly submit?: SchemaFormSubmit | undefined;
     readonly cancel?: FormCancel | undefined;
+    readonly unsetLabel?: string | undefined;
 } & DataAttributes;
 
 // @public
@@ -4927,6 +4967,7 @@ export type SensitiveValueProps = {
     readonly encoding?: SensitiveValueEncoding | undefined;
     readonly unavailable?: string | undefined;
     readonly resetKey: string;
+    readonly onShownChange?: ((shown: boolean) => void) | undefined;
     readonly mono?: boolean | undefined;
 } & DataAttributes;
 
@@ -6322,6 +6363,9 @@ export function useHoverCard(content: HoverCardContent | undefined): HoverCardAt
 
 // @public
 export function useMenu(definition: MenuDefinition, revision?: unknown): string;
+
+// @public
+export function useOpenMenu(): (element: HTMLElement, id: string, key?: string) => void;
 
 // @public
 export function usePendingVisible(pending: boolean | PendingSource, input?: PendingVisibleOptions): boolean;

@@ -83,7 +83,7 @@ const wire = await vi.hoisted(async () => {
   const started = { checked: 'CONNECTED', start: (): { status: string; error: string } => ({ status: 'CONNECTED', error: '' }), after: undefined as (() => void) | undefined };
   // What the host holds of a resource, by address key (`ShownResource`).
   const shown = new Map<string, unknown>();
-  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, views: 0, unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
+  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, covered: (): unknown => [], views: 0, unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
 });
 
 const afterwards = <T,>(given: T): T => {
@@ -115,6 +115,7 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
     case 'Open': return { viewId: `view-${String(++wire.views)}`, mode: 'snapshotAndUpdates', pullCursor: 'cursor', targetId: 't', target: { route: { connection: 'north' } } };
     case 'Preview': return wire.preview();
     case 'Run': return wire.run();
+    case 'ConcealedValues': return wire.covered();
     case 'ShownResource': return { labels: (args[5] as unknown[]).map(() => 'yes'), resource: wire.shown.get(args[2] as string) ?? null };
     default: return {};
   }
@@ -161,6 +162,8 @@ const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => voi
 dialog.showModal ??= function showModal(this: HTMLDialogElement) {
   this.setAttribute('open', '');
 };
+
+const MISSING = 'This connection has no type with the ID \u201cnothing\u201d. It may have been removed.';
 
 const hints: TypePresentation = {
   columns: [
@@ -317,6 +320,7 @@ beforeEach(() => {
   wire.calls.length = 0;
   wire.types = [...TYPES];
   wire.writeOnly = {};
+  wire.covered = () => [];
   wire.unresolved = false;
   wire.after = undefined;
   wire.checked = 'CONNECTED';
@@ -465,10 +469,16 @@ describe('the schema list of a type no page claims', () => {
     ['a list page of the plugin names', 'widgets'],
     ['a detail page whose list is a page of the plugin names', 'grouped'],
     ['the plugin says is listed only where it lists it', 'quiet'],
-    ['the plugin does not serve', 'nothing'],
   ])('is not available for a type that %s', async (_case, type) => {
     show(at(type));
     expect(await screen.findByText('This list is not available.', undefined, LONG)).toBeVisible();
+    expect(opens()).toEqual([]);
+  });
+
+  it('is titled in words for a type the catalog does not have, with the ID beside the finding', async () => {
+    show(at('nothing'));
+    expect(await screen.findByText(MISSING, undefined, LONG)).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Type not found' })).toBeVisible();
     expect(opens()).toEqual([]);
   });
 
@@ -749,7 +759,7 @@ describe('the schema page of one object', () => {
     ['with no id', objectAt('pumps', '')],
   ])('is not available, and reads nothing, for a route %s', async (_case, route) => {
     show(route);
-    expect(await screen.findByText('A detail page for this type is not available.', undefined, LONG)).toBeVisible();
+    expect(await screen.findByText(/A detail page for this type is not available\.|has no type with the ID/, undefined, LONG)).toBeVisible();
     expect(opens()).toEqual([]);
   });
 });
@@ -1666,7 +1676,7 @@ describe('a schema page of a connection that is not started', () => {
       expect(opens()).toHaveLength(1);
     }, LONG);
     await shows(user, /nothing/);
-    await screen.findByText('This list is not available.', undefined, LONG);
+    await screen.findByText(MISSING, undefined, LONG);
 
     wire.checked = 'DISCONNECTED';
     await tell('connection/status', { pluginID: 'acme', connectionID: 'north', status: 'DISCONNECTED' });
@@ -1913,7 +1923,7 @@ describe('a type the catalog did not hold', () => {
     const user = userEvent.setup();
     wire.types = TYPES.filter(({ type }) => type !== 'cogs');
     reopen({ one: at('cogs'), two: at('sprockets') }, 'one');
-    await screen.findByText('This list is not available.', undefined, LONG);
+    await screen.findByRole('heading', { name: 'Type not found' }, LONG);
     await settled();
     expect(catalogs()).toBe(2);
     await user.click(screen.getAllByRole('tab', { name: /Sprocket|sprockets/ })[0]);
@@ -1931,9 +1941,161 @@ describe('a type the catalog did not hold', () => {
   it('is read again once, and then is not available', async () => {
     show(at('nothing'));
 
-    await screen.findByText('This list is not available.', undefined, LONG);
+    await screen.findByText(MISSING, undefined, LONG);
     await settled();
     expect(catalogs()).toBe(2);
+  });
+});
+
+describe('values that may be secret on the host page of one object', () => {
+  const PLANTED = /planted-/;
+  const SAFE = map({
+    spec: map({ password: text('planted-password'), plain: text('in-the-open'), keys: list([map({ apiKey: text('planted-key') })]) }),
+    meta: map({ annotations: map({ copy: text('{"token":"planted-copy"}') }) }),
+    checks: list([map({ name: text('Ready'), ok: text('True'), note: text('planted-message') })]),
+  });
+  const COVERED = [['spec', 'password'], ['spec', 'keys', '0', 'apiKey'], ['meta', 'annotations', 'copy'], ['checks', '0', 'note']];
+  const safeOf = (body: Value) => {
+    const told = valve(body);
+
+    return { ...told, record: { ...told.record, reference: { ...told.record.reference, address: { ...told.record.reference.address, type: 'safes' } } } };
+  };
+
+  const openSafe = async () => {
+    wire.types = [addressed('safes', 'Safe', { presentation: { conditionsField: { path: ['checks'], type: 'name', status: 'ok', message: 'note' } } })];
+
+    return openValve(SAFE, 'safes', safeOf(SAFE));
+  };
+
+  /** Everything the document holds: the text, and every name, tip and value of an attribute. */
+  const held = () => document.documentElement.outerHTML;
+  const openEveryGroup = async (user: ReturnType<typeof userEvent.setup>) => {
+    for (let closed = document.querySelector('[role="treeitem"][aria-expanded="false"] [data-ov-part="disclosure"]'); closed !== null; closed = document.querySelector('[role="treeitem"][aria-expanded="false"] [data-ov-part="disclosure"]')) {
+      await user.click(closed);
+    }
+  };
+
+  it('covers each in every part of the overview until a person asks for one', async () => {
+    wire.covered = () => COVERED;
+    const user = userEvent.setup();
+    await openSafe();
+    await waitFor(() => {
+      expect(sections()).toContain('field:spec');
+    }, LONG);
+    await openEveryGroup(user);
+    expect(held()).toContain('in-the-open');
+    expect(held()).toContain('(hidden: may be secret)');
+    expect(held()).not.toMatch(PLANTED);
+
+    await user.click(screen.getByRole('button', { name: 'Reveal password' }));
+    expect(await screen.findByRole('textbox', { name: 'password' })).toHaveTextContent('planted-password');
+    expect(held()).not.toMatch(/planted-(key|copy|message)/);
+    await user.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(held()).not.toMatch(PLANTED);
+  });
+
+  it('lets a covered condition message be revealed, in the field it is of', async () => {
+    wire.covered = () => COVERED;
+    const user = userEvent.setup();
+    await openSafe();
+    await waitFor(() => {
+      expect(sections()).toContain('field:checks');
+    }, LONG);
+    await openEveryGroup(user);
+    await user.click(screen.getByRole('button', { name: 'Reveal note' }));
+    expect(await screen.findByRole('textbox', { name: 'note' })).toHaveTextContent('planted-message');
+  });
+
+  it('draws nothing of the object that was there for one made again at its address', async () => {
+    const answers: Array<PromiseWithResolvers<unknown>> = [];
+    wire.covered = async () => {
+      answers.push(Promise.withResolvers<unknown>());
+
+      return answers.at(-1)!.promise;
+    };
+
+    wire.types = [addressed('safes', 'Safe')];
+    const of = (incarnation: string, body: Value) => {
+      const told = safeOf(body);
+
+      return { ...told, record: { ...told.record, reference: { ...told.record.reference, incarnation } } };
+    };
+
+    const shown = await openValve(SAFE, 'safes', of('one', map({ spec: map({ plain: text('of-the-old') }) })));
+    await waitFor(() => {
+      expect(answers).toHaveLength(1);
+    }, LONG);
+    await act(async () => {
+      answers[0].resolve([]);
+      await answers[0].promise;
+    });
+    await waitFor(() => {
+      expect(sections()).toContain('field:spec');
+    }, LONG);
+    await shown.later(of('two', map({ spec: map({ plain: text('of-the-new') }) })));
+    expect(sections()).not.toContain('field:spec');
+  });
+
+  it('writes no covered value to the clipboard with the object that holds it', async () => {
+    wire.covered = () => COVERED;
+    const user = userEvent.setup();
+    const written = vi.spyOn(navigator.clipboard, 'writeText');
+    await openSafe();
+    const row = await screen.findByRole('treeitem', { name: /^keys/ }, LONG);
+    fireEvent.contextMenu(row);
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy value' }));
+    await waitFor(() => {
+      expect(written).toHaveBeenCalledTimes(1);
+    });
+    expect(written.mock.calls[0]?.[0]).not.toMatch(PLANTED);
+    expect(written.mock.calls[0]?.[0]).toContain('"apiKey": "••••••••"');
+
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'password, hidden' }));
+    await screen.findByRole('menuitem', { name: 'Copy path' });
+    expect(screen.queryByRole('menuitem', { name: 'Copy value' })).toBeNull();
+  });
+
+  it('asks about the newest body when the answer on its way is in, and draws each answer', async () => {
+    const answers: Array<PromiseWithResolvers<unknown>> = [];
+    wire.covered = async () => {
+      answers.push(Promise.withResolvers<unknown>());
+
+      return answers.at(-1)!.promise;
+    };
+
+    const asked = () => wire.calls.filter((call) => call.method === 'ConcealedValues').length;
+    const shown = await openSafe();
+    await waitFor(() => {
+      expect(asked()).toBe(1);
+    }, LONG);
+    for (const [at, plain] of ['newer', 'newest'].entries()) {
+      await shown.later(safeOf(map({ spec: map({ plain: text(plain) }) })));
+      expect(asked()).toBe(at + 1);
+      await act(async () => {
+        answers[at].resolve([]);
+        await answers[at].promise;
+      });
+      await waitFor(() => {
+        expect(asked()).toBe(at + 2);
+      }, LONG);
+    }
+  });
+
+  it('draws nothing of the body before the host has said, and says so where it cannot', async () => {
+    const answered = Promise.withResolvers<unknown>();
+    wire.covered = async () => answered.promise;
+    await openSafe();
+    await waitFor(() => {
+      expect(wire.calls.some((call) => call.method === 'ConcealedValues')).toBe(true);
+    }, LONG);
+    expect(held()).not.toMatch(PLANTED);
+    expect(sections()).not.toContain('field:spec');
+    await act(async () => {
+      answered.reject(new Error('no'));
+      await answered.promise.catch(() => undefined);
+    });
+    expect(await screen.findByText('The host cannot say which values of this object may be secret, so they are not shown.')).toBeVisible();
+    expect(held()).not.toMatch(PLANTED);
   });
 });
 

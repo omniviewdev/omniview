@@ -1,7 +1,8 @@
 import type { ConfirmSubject } from '@omniviewdev/kit';
 import type { ConnectionVerbResultV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { ConnectionsApi } from './api';
-import { createQuestions, type Question, type Questions } from './questions';
+import { CANCELLED, createQuestions, type Question, type Questions } from './questions';
 import type { Reach } from './reach';
 import type { ConnectionsStore } from './store';
 import type { ConnectionBusy, HostConnection } from './types';
@@ -39,7 +40,7 @@ export type ConnectionVerbsDeps = {
   /** The window's list, which holds a connection for a verb while it runs (`store.hold`). */
   readonly store: ConnectionsStore;
   /** The host's own calls. */
-  readonly api: Pick<ConnectionsApi, 'check' | 'stop' | 'remove' | 'rename' | 'history'>;
+  readonly api: Pick<ConnectionsApi, 'check' | 'stop' | 'stopInUse' | 'remove' | 'rename' | 'history'>;
   /** What a stop would reach, asked when the question is made. */
   readonly reach: (plugin: string, key: string) => Reach;
 };
@@ -67,7 +68,7 @@ function disconnectQuestion(entry: HostConnection, { tabs, sessions }: Reach): Q
     icon: 'unplug',
     tone: 'danger',
     subject: subjectOf(entry),
-    message: reached.length === 0 ? `Stops browsing ${entry.name}. You can connect again at any time.` : `${reached.join(' and ')} of ${entry.name} will lose the connection. You can connect again at any time.`,
+    message: reached.length === 0 ? `Stops browsing ${entry.name}.` : `${reached.join(' and ')} of ${entry.name} will lose the connection.`,
     confirmLabel: 'Disconnect',
   };
 }
@@ -79,7 +80,7 @@ function removeQuestion(entry: HostConnection, clearable: boolean): Question {
     icon: 'trash',
     tone: 'danger',
     subject: subjectOf(entry),
-    message: `Removes ${entry.name} from your connection list. Nothing it points to is changed.`,
+    message: 'Nothing it points to is changed.',
     confirmLabel: 'Remove',
     option: clearable ? CLEAR_OPTION : undefined,
   };
@@ -109,7 +110,7 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
         await call();
         return OK;
       } catch (error) {
-        return { ok: false, reason: verbFailure(error, fallback) };
+        return parseAppError(error).code === 'DECLINED' ? CANCELLED : { ok: false, reason: verbFailure(error, fallback) };
       }
     });
 
@@ -137,6 +138,18 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
       const entry = askable(plugin, key);
       if (typeof entry === 'string') {
         return { ok: false, reason: entry };
+      }
+
+      // What runs on the connection is the host's to ask about, and it then asks for the whole stop: a person is never asked twice.
+      const { stopInUse } = api;
+      if (stopInUse !== undefined) {
+        let inUse = true;
+        const stopped = await confirmed(plugin, key, 'disconnecting', async () => {
+          inUse = await stopInUse(plugin, key);
+        }, STOP_FAILED);
+        if (inUse) {
+          return stopped;
+        }
       }
 
       return questions.ask(disconnectQuestion(entry, reach(plugin, key)), async () => confirmed(plugin, key, 'disconnecting', async () => api.stop(plugin, key), STOP_FAILED));

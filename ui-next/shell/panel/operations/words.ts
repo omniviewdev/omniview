@@ -15,7 +15,7 @@ export const STATE_FACES: Readonly<Record<OperationState, StateFace>> = {
   paused: { role: 'stopped', word: 'Paused' },
   succeeded: { role: 'healthy', word: 'Succeeded' },
   failed: { role: 'error', word: 'Failed' },
-  denied: { role: 'attention', word: 'Denied' },
+  denied: { role: 'stopped', word: 'Denied' },
   cancelled: { role: 'stopped', word: 'Canceled' },
   unknown: { role: 'attention', word: 'Outcome unknown' },
 };
@@ -30,6 +30,7 @@ export const BATCH_WORDS = [
 export const CANCELING = 'Canceling…';
 export const CANCELING_FACE: StateFace = { role: 'progress', queued: false, word: CANCELING };
 
+export const UNANSWERED_FACE: StateFace = { role: 'stopped', word: 'Not answered' };
 export const PARTIAL_FACE: StateFace = { role: 'error', word: 'Partially succeeded' };
 export const SKIPPED_FACE: StateFace = { role: 'stopped', word: 'Skipped' };
 export const OPENING_RETRY = 'Opening retry…';

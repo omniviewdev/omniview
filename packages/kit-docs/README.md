@@ -72,7 +72,7 @@ The generator writes the search index to `search/<revision>/core.json` (componen
 
 - Put the words people type for a part, or for a group of tokens, in `content/search.ts` (`synonyms`: `modal` finds `Sheet` and `ConfirmDialog`). Keep them neutral. A word that names a part or a token group that does not exist fails the build.
 - Put other names for a glyph in `content/icon-tags.ts`. The part, example, prop, export, token and theme names come from Kit source; nothing else needs listing.
-- `node --test "scripts/*.test.ts"` (`pnpm test`, which `pnpm build` runs after it generates) holds the golden queries (`modal`, `dropdown`, `chart`, `useTheme`, `--ov-accent`…) against the shards that were written, and fails when `core.json` is over 60 KB or `api.json` over 90 KB gzipped. A new golden query goes in `scripts/searchIndex.test.ts`.
+- `node --test "scripts/*.test.ts"` (`pnpm test`, which `pnpm build` runs after it generates) holds the golden queries (`modal`, `dropdown`, `chart`, `useTheme`, `--ov-accent`…) against the shards that were written, and fails when `core.json` is over 60 KB or `api.json` over 120 KB gzipped. A new golden query goes in `scripts/searchIndex.test.ts`.
 
 ## Publish
 

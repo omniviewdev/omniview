@@ -23,6 +23,16 @@ type ServiceWrapper struct {
 	ApproveInstall InstallApproval
 	// AuthorizeMainWindow says whether the caller is the main window. A host without it has none.
 	AuthorizeMainWindow func(context.Context) bool
+	// PrepareEnd asks the person about the operations that the end of a plugin's process would cut off, and stops them. An error means that
+	// it must not end; the returned function follows the end. verb starts the question and do ends its command. Nil asks nothing.
+	PrepareEnd func(ctx context.Context, pluginID, verb, do string) (func(), error)
+}
+
+func (s *ServiceWrapper) prepareEnd(ctx context.Context, pluginID, verb, do string) (func(), error) {
+	if s.PrepareEnd == nil {
+		return func() {}, nil
+	}
+	return s.PrepareEnd(ctx, pluginID, verb, do)
 }
 
 func (s *ServiceWrapper) permitsPrivateRegistry(ctx context.Context) bool {
@@ -59,6 +69,13 @@ func (a inventoryAudience) info(info plugintypes.PluginInfo, err error) (plugint
 }
 
 func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, id string, enabled bool) (plugintypes.PluginInfo, error) {
+	if !enabled {
+		release, err := s.prepareEnd(ctx, id, "Disable plugin", "disable")
+		if err != nil {
+			return plugintypes.PluginInfo{}, err
+		}
+		defer release()
+	}
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.SetPluginEnabled(id, enabled))
 }
 func (s *ServiceWrapper) InstallInDevMode(ctx context.Context) (*config.PluginMeta, error) {
@@ -77,6 +94,11 @@ func (s *ServiceWrapper) InstallDevPluginFromPath(ctx context.Context, path stri
 	return s.Mgr.InstallDevPluginFromPath(path)
 }
 func (s *ServiceWrapper) UnlinkDevPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
+	release, err := s.prepareEnd(ctx, id, "Unlink plugin", "unlink")
+	if err != nil {
+		return plugintypes.PluginInfo{}, err
+	}
+	defer release()
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.UnlinkDevPlugin(id))
 }
 func (s *ServiceWrapper) InstallFromPathPrompt(ctx context.Context) (*config.PluginMeta, error) {
@@ -133,12 +155,28 @@ func (s *ServiceWrapper) LoadPlugin(ctx context.Context, id string, opts *LoadPl
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.LoadPlugin(id, opts))
 }
 func (s *ServiceWrapper) ReloadPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
+	release, err := s.prepareEnd(ctx, id, "Reload plugin", "reload")
+	if err != nil {
+		return plugintypes.PluginInfo{}, err
+	}
+	defer release()
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.ReloadPlugin(id))
 }
 func (s *ServiceWrapper) RetryFailedPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
+	// It is a reload, of a plugin that may run after all.
+	release, err := s.prepareEnd(ctx, id, "Reload plugin", "reload")
+	if err != nil {
+		return plugintypes.PluginInfo{}, err
+	}
+	defer release()
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.RetryFailedPlugin(id))
 }
 func (s *ServiceWrapper) UninstallPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
+	release, err := s.prepareEnd(ctx, id, "Uninstall plugin", "uninstall")
+	if err != nil {
+		return plugintypes.PluginInfo{}, err
+	}
+	defer release()
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.UninstallPlugin(id))
 }
 func (s *ServiceWrapper) ResolveInterruptedInstall(ctx context.Context, id string, restore bool) (plugintypes.PluginInfo, error) {

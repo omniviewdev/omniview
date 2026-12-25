@@ -36,8 +36,14 @@ export type SchemaFormItem = {
   readonly label?: string | undefined;
   /** The type words of the field. `null` among them is not offered: a field cannot be set to null here. */
   readonly types?: readonly FormFieldType[] | undefined;
-  /** A format word of the schema. `textarea` and `multiline` make a text field of several lines; no other word changes the control. */
+  /**
+   * A format word of the schema. `textarea` and `multiline` make a text field of several lines. `integer` on a text is a whole number that the draft keeps as its text, so that nothing rounds it: the field has steppers. No other word changes
+   * the control.
+   */
   readonly format?: string | undefined;
+  /** The bounds of a text that is a whole number (`format`). Where both are there and near each other, a slider stands under its field once it has a value. */
+  readonly minimum?: number | undefined;
+  readonly maximum?: number | undefined;
   /** The values the field may have. At most `SCHEMA_FORM_BUDGETS.choices`. */
   readonly enum?: readonly FormScalar[] | undefined;
   /** The field must have a value: a mark after its name, and a submit with none is held back. */
@@ -165,6 +171,12 @@ export type FieldNode = {
   readonly reason: string | undefined;
   /** A number control that takes whole numbers only. */
   readonly integer: boolean;
+  /** A text control whose text is a whole number (`format`), with its bounds. */
+  readonly numeral: boolean;
+  readonly minimum: number | undefined;
+  readonly maximum: number | undefined;
+  /** A choice that is a plain yes or no. */
+  readonly boolean: boolean;
   /** A text control of several lines. */
   readonly multiline: boolean;
   /** The values a `choice` can take. */
@@ -302,6 +314,16 @@ function flagOf(source: Source, key: string, where: string): boolean {
   }
 
   return value === true;
+}
+
+/** A bound of a number: a finite number, or none. */
+function boundOf(source: Source, key: string, where: string): number | undefined {
+  const value = own(source, key, where);
+  if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
+    throw new Refusal(`${where}: "${key}" must be a finite number.`);
+  }
+
+  return value;
 }
 
 /** A text member, read up to `most` characters. */
@@ -552,6 +574,10 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
       control: 'unsupported',
       reason: undefined,
       integer: false,
+      numeral: false,
+      minimum: undefined,
+      maximum: undefined,
+      boolean: false,
       multiline: format === 'textarea' || format === 'multiline',
       choices: undefined,
       kind: undefined,
@@ -637,6 +663,7 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
     } else if (only === 'boolean') {
       draft.control = 'choice';
       draft.kind = 'choice';
+      draft.boolean = true;
       draft.choices = [
         { value: true, label: 'true' },
         { value: false, label: 'false' },
@@ -644,6 +671,11 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
     } else if (only === 'string') {
       draft.control = 'text';
       draft.kind = 'string';
+      if (format === 'integer') {
+        draft.numeral = true;
+        draft.minimum = boundOf(value, 'minimum', where);
+        draft.maximum = boundOf(value, 'maximum', where);
+      }
     } else if (kinds.length > 0 && kinds.every((type) => type === 'integer' || type === 'number')) {
       draft.control = 'number';
       draft.kind = 'number';

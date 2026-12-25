@@ -61,6 +61,34 @@ func (h *Hub) asking(j *job) bool {
 	return j.asked
 }
 
+// sourceKey is what [MaxSourceJobs] counts by: a provider's connection and the datasource of it that is read.
+type sourceKey struct {
+	provider   access.Key
+	datasource string
+}
+
+func (d *demand) sourceKey() sourceKey {
+	return sourceKey{d.key.provider, d.key.source.DatasourceUID}
+}
+
+func (d *demand) metric() bool {
+	return d.key.window.rows.Limit == 0
+}
+
+// fullLocked says that the pair is of a metric whose source holds as many places as it may. A job that was given up holds its place until its provider returns. Descriptions, logs and events are not counted.
+func (h *Hub) fullLocked(p *demand) bool {
+	if !p.metric() {
+		return false
+	}
+	held := 0
+	for j := range h.jobs {
+		if j.catalog == nil && j.pairs[0].metric() && j.pairs[0].sourceKey() == p.sourceKey() {
+			held++
+		}
+	}
+	return held >= MaxSourceJobs
+}
+
 func (j *job) retire() {
 	j.retired = true
 	j.cancel()
@@ -81,21 +109,26 @@ func earlier(a, b time.Time) time.Time {
 // One wake for the next actionable event. A full set of slots waits for a return, a deadline or a
 // queue expiry, never a polling tick. Idle caches expire lazily and keep no goroutine or timer alive.
 func (h *Hub) scheduleLocked() {
-	var first, next time.Time
+	// first is the oldest that waits, ready the oldest that can be started: its source has a place for it.
+	var first, ready, next time.Time
 	for _, d := range h.catalogs {
 		if d.job == nil && d.expires.IsZero() {
 			first = earlier(first, d.queued)
+			ready = first
 		}
 	}
 	for _, p := range h.demand {
 		if p.job == nil {
 			first = earlier(first, p.queued)
+			if !h.fullLocked(p) {
+				ready = earlier(ready, p.queued)
+			}
 		}
 	}
 	if !first.IsZero() {
 		next = first.Add(PendingTTL)
-		if len(h.jobs) < MaxJobs {
-			start := first.Add(CoalesceDelay)
+		if len(h.jobs) < MaxJobs && !ready.IsZero() {
+			start := ready.Add(CoalesceDelay)
 			if h.nextStart.After(start) {
 				start = h.nextStart
 			}
@@ -134,7 +167,10 @@ func (h *Hub) dispatch() {
 	if len(h.jobs) < MaxJobs && !now.Before(h.nextStart) {
 		if j := h.oldestLocked(now); j != nil {
 			limit := MetricDeadline
-			if j.catalog == nil && j.pairs[0].key.window.rows.Limit != 0 {
+			switch {
+			case j.catalog != nil:
+				limit = DescribeDeadline
+			case j.pairs[0].key.window.rows.Limit != 0:
 				limit = RowsDeadline
 			}
 			started := time.Now()
@@ -212,7 +248,7 @@ func (h *Hub) oldestLocked(now time.Time) *job {
 			rank = ^uint64(0)
 		}
 		if next.share == nil || rank <= next.rank {
-			next.consider(r, rank, now)
+			next.consider(h, r, rank, now)
 		}
 	}
 	if next.share == nil {
@@ -236,7 +272,7 @@ type dispatchChoice struct {
 	seed        *demand
 }
 
-func (c *dispatchChoice) consider(r *reader, rank uint64, now time.Time) {
+func (c *dispatchChoice) consider(h *Hub, r *reader, rank uint64, now time.Time) {
 	earlier := func(order uint64) bool {
 		return c.share == nil || rank < c.rank || order < c.order
 	}
@@ -247,7 +283,7 @@ func (c *dispatchChoice) consider(r *reader, rank uint64, now time.Time) {
 	}
 	for i := range r.pairs {
 		for p := range r.pairs[i].demands {
-			if p.job == nil && now.Sub(p.queued) >= CoalesceDelay && earlier(p.order) {
+			if p.job == nil && now.Sub(p.queued) >= CoalesceDelay && earlier(p.order) && !h.fullLocked(p) {
 				*c = dispatchChoice{r.share, rank, p.order, nil, p}
 			}
 		}

@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { createMenuController, type MenuController } from './controller';
 import type { MenuDefinition, MenuRegistry } from './items';
@@ -72,4 +72,16 @@ export function useMenu(definition: MenuDefinition, revision?: unknown): string 
     return typeof current === 'function' ? current(key, trigger) : current;
   }), [controller, id]);
   return id;
+}
+
+/**
+ * Opens a menu of the host at an element, from code: the answer is a function that takes the element, the id `useMenu` answered and the key its definition is asked with. It is for a button that acts when it is pressed and opens a menu only
+ * when it cannot (to say why, or to offer what there is to choose from). A button whose press always opens a menu takes `menuTrigger`.
+ * @category Overlays
+ */
+export function useOpenMenu(): (element: HTMLElement, id: string, key?: string) => void {
+  const controller = useContext(MenuContext);
+  return useCallback((element: HTMLElement, id: string, key?: string) => {
+    controller?.openAt(element, id, key);
+  }, [controller]);
 }

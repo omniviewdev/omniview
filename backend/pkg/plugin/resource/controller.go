@@ -108,6 +108,8 @@ type Controller interface {
 	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
 	// SetBroker installs the consent broker during native composition.
 	SetBroker(*actions.Broker)
+	// Endings asks, in the window, about the runs that the end of the host, a plugin or a connection would cut off.
+	Endings(actions.EndWindow) *actions.Endings
 	// SetChangeListConsent says whether the consent window of this build draws an apply's change list; without it every apply is refused.
 	SetChangeListConsent(bool)
 	// SetTraceStageFilter configures action stage tracing during native composition.
@@ -1022,6 +1024,10 @@ func (c *controller) startConnection(
 
 	return c.displayedStatus(pluginID, conn), nil
 
+}
+
+func (c *controller) Endings(ask actions.EndWindow) *actions.Endings {
+	return actions.NewEndings(c.Hub, ask)
 }
 
 func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID string) (_result types.Connection, retErr error) {

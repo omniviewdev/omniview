@@ -94,6 +94,8 @@ type Controller interface {
 	ListChannelTerminals(capabilities []string) ([]terminal.ChannelListed, error)
 	DismissChannelTerminal(capability string) error
 	ListSessions() ([]*exec.Session, error)
+	// CountSessions is how many terminals run on a connection.
+	CountSessions(pluginID, connectionID string) int
 	GetSession(sessionID string) (*exec.Session, error)
 	AttachSession(sessionID string) (*exec.Session, []byte, error)
 	DetachSession(sessionID string) (*exec.Session, error)
@@ -880,6 +882,18 @@ func (c *controller) ListSessions() (_ []*exec.Session, err error) {
 	sessions = append(sessions, c.terminalManager.ListSessions()...)
 
 	return sessions, nil
+}
+
+func (c *controller) CountSessions(pluginID, connectionID string) int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	count := 0
+	for id, session := range c.sessionIndex {
+		if session.pluginID == pluginID && session.connectionID == connectionID && !session.local && !session.ended && !isResourceProcessID(id) {
+			count++
+		}
+	}
+	return count
 }
 
 // lookupSession reads sessionIndex and clients/inChans in a single RLock.

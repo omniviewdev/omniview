@@ -279,6 +279,10 @@ describe('the Software update dialog', () => {
     const { updates } = await mount(host);
     await updates.check();
     expect(await screen.findByRole('region', { name: 'Plugins' })).toHaveTextContent('Team registry · new');
+    expect(screen.getByRole('region', { name: 'Plugins' })).not.toHaveTextContent('Waiting');
+    host.held.plugins = { available: [{ ...gadgetUpdate, waitsFor: 1 }] };
+    await updates.check();
+    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for 1 operation'));
   });
 
   it.each([

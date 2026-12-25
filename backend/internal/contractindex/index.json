@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 42,
+      "revision": 43,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:e8661e7a4dd2b8e6f8c19beb06ee6225e7250bafda0f9147bff54544c23bd6fa",
+      "digest": "sha256:461975a364dfc213a93fc6b95ccaf76f74bacf3f7670206b2568ad111e71b33c",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -1657,12 +1657,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 13,
+      "revision": 14,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:8614f30e5679cad7b5ca54812e37ec6f2f050a4489b38e1e73ad1fe0ff0d9b39",
+      "digest": "sha256:b8996e1e84db8f7e1fe388334e3b3f99afdf937a69dc9e8ddf62f2e01cc984da",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -1778,7 +1778,7 @@
         },
         {
           "key": "export:DetailMetersSection",
-          "since": 13
+          "since": 14
         },
         {
           "key": "export:DetailOutlet",
@@ -2454,13 +2454,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 21,
+      "revision": 23,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:7983676968e3efb3e79c43621304ee0127a2278aa79c1ecc01797ad7ab18f2c8",
+      "digest": "sha256:df6e430d2fda1f73f5fa9d18a46fdb6ba81209647fc05257de7ffac83b70c985",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2839,6 +2839,10 @@
           "since": 0
         },
         {
+          "key": "export:ConcealedValue",
+          "since": 21
+        },
+        {
           "key": "export:ConfirmDialog",
           "since": 0
         },
@@ -2941,6 +2945,14 @@
         {
           "key": "export:DataTableProps",
           "since": 0
+        },
+        {
+          "key": "export:DataTableRowButton",
+          "since": 22
+        },
+        {
+          "key": "export:DataTableRowButtons",
+          "since": 22
         },
         {
           "key": "export:DataTableSelection",
@@ -4328,15 +4340,15 @@
         },
         {
           "key": "export:MeterStrip",
-          "since": 21
+          "since": 23
         },
         {
           "key": "export:MeterStripItem",
-          "since": 21
+          "since": 23
         },
         {
           "key": "export:MeterStripProps",
-          "since": 21
+          "since": 23
         },
         {
           "key": "export:MiddleEllipsis",
@@ -5911,6 +5923,10 @@
           "since": 0
         },
         {
+          "key": "export:concealedValue",
+          "since": 21
+        },
+        {
           "key": "export:createLogViewControls",
           "since": 0
         },
@@ -6153,6 +6169,10 @@
         {
           "key": "export:useMenu",
           "since": 0
+        },
+        {
+          "key": "export:useOpenMenu",
+          "since": 22
         },
         {
           "key": "export:usePendingVisible",

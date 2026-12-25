@@ -678,3 +678,17 @@ func TestAPluginSendsPresentationOverTheWire(t *testing.T) {
 	f.readSchema(t, "widgets")
 	assert.Equal(t, kept, presentationOf(t, f.catalog(t), "widgets"))
 }
+
+func TestConditionsThatHaveNoStatusMemberAreServedWithNoWords(t *testing.T) {
+	declared := declaredPresentation(column("size", "spec", "size"))
+	declared.ConditionsField.Status = ""
+	declared.ConditionsField.WithoutStatus = true
+	f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false)}, presentedType("widgets", declared))
+	f.readSchema(t, "widgets")
+
+	served := presentationOf(t, f.catalog(t), "widgets")
+	require.NotNil(t, served.ConditionsField)
+	assert.True(t, served.ConditionsField.WithoutStatus)
+	assert.Equal(t, declared.ConditionsField.Message, served.ConditionsField.Message)
+	assert.Empty(t, served.StatusConditions, "there is no status to say a word of")
+}

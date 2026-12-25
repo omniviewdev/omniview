@@ -141,6 +141,9 @@ export const ImportConnectionProfile = (pluginID: string, id: string) =>
   invoke<ConnectionProfileResult>('ImportConnectionProfile', pluginID, id);
 export const ResetConnectionProfile = (pluginID: string, id: string) =>
   invoke<ConnectionProfileResult>('ResetConnectionProfile', pluginID, id);
+/** Stops a connection that operations run on, once the host has asked about them. False: none run, and nothing was asked or done. */
+export const StopConnectionInUse = (pluginID: string, id: string) =>
+  invoke<boolean>('StopConnectionInUse', pluginID, id);
 export const RemoveConnection = (pluginID: string, id: string) =>
   invoke<void>('RemoveConnection', pluginID, id);
 export const RenameConnection = (pluginID: string, id: string, name: string) =>
@@ -165,6 +168,12 @@ export const GetHealth = (pluginID: string, request: GetRequest, body: Value) =>
     pluginID,
     encodeRequestJSON({ request, body }, [pluginID]),
   );
+/**
+ * The values of a record that a page covers until the person asks for one, each as the steps to it from the root of the body: a member name, or an index of a list. The host says them for a type whose schema it has read, and
+ * answers `UNAVAILABLE` for one it has not.
+ */
+export const ConcealedValues = (pluginID: string, route: AccessRoute, type: string, body: Value) =>
+  invoke<string[][]>('ConcealedValues', pluginID, encodeRequestJSON({ route, type, body }, [pluginID]));
 export const GetResourceEvents = (pluginID: string, request: GetRequest, limit: number) =>
   invoke<ResourceEvent[]>('GetResourceEvents', pluginID, request, limit);
 function captureResourceCatalogRoute({ connection }: AccessRoute, type: string): AccessRoute {

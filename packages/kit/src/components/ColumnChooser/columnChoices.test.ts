@@ -444,3 +444,9 @@ describe('chosenOnly', () => {
     expect(chosenOnly(next, extra, layout)).toBeUndefined();
   });
 });
+
+describe('reset', () => {
+  it('keeps the row buttons of the layout: they are not columns', () => {
+    expect(reset([{ id: 'a', header: 'A' }], { order: ['a'], hidden: ['a'], rowButtons: ['x'] })).toEqual({ rowButtons: ['x'] });
+  });
+});

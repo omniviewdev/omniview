@@ -12,6 +12,9 @@ import type { HostProblems } from './store';
 /** The most rows read at once: the host's own largest page. */
 const PAGE = 500;
 
+/** Whether the host could not evaluate a row or cannot confirm it. */
+const isUnsure = (row: Row): boolean => row.stale === true || row.unknown === true;
+
 export function createProblemsList(host: HostProblems): Problems {
   const listeners = new Set<() => void>();
   let snapshot: ProblemsSnapshot = NOTHING;
@@ -21,21 +24,29 @@ export function createProblemsList(host: HostProblems): Problems {
   let refusal: string | undefined;
   let failed = false;
   let unfollow: (() => void) | undefined;
-  /** What each row was made from and as, by its id. */
+  /** The groups a person opened, and the members of each as last read. */
+  const open = new Set<string>();
+  let members: ReadonlyMap<string, readonly Row[]> = new Map();
+  /** What each row was made from and as, by its id, and by its place under a group. */
   let made = new Map<string, { readonly said: string; readonly fixes: Fixes | undefined; readonly condition: Condition }>();
 
-  function conditionOf(row: Row, next: typeof made): Condition {
+  function conditionOf(row: Row, next: typeof made, member = false): Condition {
     const name = sourceNameOf(host, row);
-    const said = JSON.stringify([row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key]);
+    const opened = !member && row.group !== undefined && open.has(row.group);
+    const said = JSON.stringify([
+      row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key, row.group, row.members, row.typeName, row.labels?.owner, opened,
+    ]);
     const fixes = row.source === 'alerts' && row.key.startsWith('alert:') ? host.offered().get(row.key.slice('alert:'.length)) : undefined;
-    const held = made.get(row.id);
+    const id = member ? `member:${row.id}` : row.id;
+    const held = made.get(id);
     if (held?.said === said && sameFixes(held.fixes, fixes)) {
-      next.set(row.id, held);
+      next.set(id, held);
       return held.condition;
     }
 
-    const condition = conditionOfRow(row, name, fixes);
-    next.set(row.id, { said, fixes, condition });
+    const one = conditionOfRow(row, name, fixes, opened);
+    const condition = member ? { ...one, member } : one;
+    next.set(id, { said, fixes, condition });
     return condition;
   }
 
@@ -50,7 +61,18 @@ export function createProblemsList(host: HostProblems): Problems {
     const rows: Condition[] = [];
     const unsure: Condition[] = [];
     for (const row of answer?.rows ?? []) {
-      (row.stale === true || row.unknown === true ? unsure : rows).push(conditionOf(row, next));
+      const doubted = isUnsure(row);
+      const into = doubted ? unsure : rows;
+      const condition = conditionOf(row, next);
+      into.push(condition);
+      if (condition.group?.open === true) {
+        // Those of the members that stand where their row does.
+        for (const one of members.get(condition.group.id) ?? []) {
+          if (isUnsure(one) === doubted) {
+            into.push(conditionOf(one, next, true));
+          }
+        }
+      }
     }
 
     made = next;
@@ -89,11 +111,23 @@ export function createProblemsList(host: HostProblems): Problems {
       }
 
       const asked = query;
+      const { api } = host;
+      const sent = asked === '' ? UNSEARCHED : asked;
       try {
-        const found = await host.api.search(JSON.stringify({ query: asked === '' ? UNSEARCHED : asked, limit: PAGE }));
+        const found = await api.search(JSON.stringify({ query: sent, limit: PAGE, fold: true }));
         // An answer to another search than the one now asked for is not shown, nor one that came too late.
         if (asked !== query || found === null || !current()) {
           return;
+        }
+
+        const opened = found.rows.flatMap((row) => (row.group !== undefined && open.has(row.group) ? [row.group] : []));
+        if (opened.length > 0) {
+          const listed = await Promise.all([...new Set(opened)].map(async (group) => [group, (await api.search(JSON.stringify({ query: sent, limit: PAGE, group })))?.rows ?? []] as const));
+          if (asked !== query || !current()) {
+            return;
+          }
+
+          members = new Map(listed);
         }
 
         answer = found;
@@ -154,6 +188,16 @@ export function createProblemsList(host: HostProblems): Problems {
       void read();
     },
     retry: () => {
+      void read();
+    },
+    toggle: (group) => {
+      if (open.delete(group)) {
+        show();
+        return;
+      }
+
+      open.add(group);
+      show();
       void read();
     },
   };

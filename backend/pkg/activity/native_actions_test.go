@@ -1201,3 +1201,26 @@ func TestNativeActionDiskValidationRejectsSpoofedLineage(t *testing.T) {
 		})
 	}
 }
+
+// A question that nobody answered is no failure of the work, which never began. A view says so, of a record that was saved before too.
+func TestViewSaysThatAQuestionWasNotAnswered(t *testing.T) {
+	s, root := newActionBaselineService(t)
+	finish := func(state, details string) string {
+		record, err := s.BeginUserActionAttempt(nativeAttemptOwner, nativeAttemptSpec(), nativeAttemptPin(sdkaction.ScopeConnection), "", nil)
+		require.NoError(t, err)
+		presentation := record.Presentation
+		presentation.Details = details
+		_, err = s.FinishOwnedTask(nativeAttemptOwner, sdk.FinishTaskRequest{ID: record.ID, State: state, Presentation: &presentation, Data: nil})
+		require.NoError(t, err)
+		return record.ID
+	}
+	expired, failed, done := finish(stateFailed, QuestionExpired), finish(stateFailed, "The operation exceeded its deadline."), finish(stateSucceeded, QuestionExpired)
+
+	reopened, err := NewService(root, nil)
+	require.NoError(t, err)
+	for _, service := range []*Service{s, reopened} {
+		require.True(t, nativeActionView(t, service.Snapshot(), expired).Unanswered)
+		require.False(t, nativeActionView(t, service.Snapshot(), failed).Unanswered)
+		require.False(t, nativeActionView(t, service.Snapshot(), done).Unanswered)
+	}
+}

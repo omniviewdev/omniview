@@ -129,7 +129,7 @@ describe('disconnect', () => {
       confirmLabel: 'Disconnect',
       tone: 'danger',
       subject: { name: 'north', kind: 'Connection', meta: 'north description', status: { label: 'Connected' } },
-      message: '2 open tabs and 1 session of north will lose the connection. You can connect again at any time.',
+      message: '2 open tabs and 1 session of north will lose the connection.',
       busy: false,
     });
     verbs.questions.cancel();
@@ -156,7 +156,7 @@ describe('disconnect', () => {
     api.stop.mockRejectedValueOnce(wails(envelope('The server did not stop in time.'))).mockResolvedValueOnce(undefined).mockRejectedValueOnce(wails(envelope('The server did not stop in time.')));
 
     const retried = verbs.disconnect('acme', 'north');
-    expect(verbs.questions.getSnapshot()?.message).toBe('Stops browsing north. You can connect again at any time.');
+    expect(verbs.questions.getSnapshot()?.message).toBe('Stops browsing north.');
     verbs.questions.confirm();
     await vi.waitFor(() => {
       expect(verbs.questions.getSnapshot()).toMatchObject(failed);
@@ -172,6 +172,43 @@ describe('disconnect', () => {
     });
     verbs.questions.cancel();
     await expect(left).resolves.toEqual({ ok: false, reason: 'The server did not stop in time.' });
+  });
+
+  it('leaves the question to the host where operations run on the connection, and asks its own where none do', async () => {
+    const { api, verbs, busyOf } = await build();
+    const answer = Promise.withResolvers<boolean>();
+    const stopInUse = vi.fn(async () => answer.promise);
+    Object.assign(api, { stopInUse });
+    const asked = verbs.disconnect('acme', 'north');
+    expect(busyOf('north')).toBe('disconnecting');
+    expect(verbs.questions.getSnapshot()).toBeNull();
+    answer.resolve(true);
+    await expect(asked).resolves.toEqual({ ok: true });
+    expect(verbs.questions.getSnapshot()).toBeNull();
+    expect(api.stop).not.toHaveBeenCalled();
+
+    stopInUse.mockRejectedValueOnce(wails({ type: 'omniview:action/declined', code: 'DECLINED', title: 'Declined', status: 499, detail: 'The request was not approved.' }));
+    await expect(verbs.disconnect('acme', 'north')).resolves.toMatchObject({ ok: false, cancelled: true });
+    expect(verbs.questions.getSnapshot()).toBeNull();
+
+    stopInUse.mockResolvedValueOnce(false);
+    const own = verbs.disconnect('acme', 'north');
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()?.title).toBe('Disconnect');
+    });
+    expect(api.stop).not.toHaveBeenCalled();
+    verbs.questions.confirm();
+    await expect(own).resolves.toEqual({ ok: true });
+    expect(api.stop).toHaveBeenCalledOnce();
+  });
+
+  it('closes the dialog with nothing to say when the person keeps what runs on the connection', async () => {
+    const { api, verbs } = await build();
+    api.stop.mockRejectedValueOnce(wails({ type: 'omniview:action/declined', code: 'DECLINED', title: 'Declined', status: 499, detail: 'The request was not approved.' }));
+    const kept = verbs.disconnect('acme', 'north');
+    verbs.questions.confirm();
+    await expect(kept).resolves.toMatchObject({ ok: false, cancelled: true });
+    expect(verbs.questions.getSnapshot()).toBeNull();
   });
 
   it('leaves the stop running when the person leaves the dialog while it does, and answers what the stop comes to', async () => {
@@ -200,7 +237,7 @@ describe('remove', () => {
     });
 
     const asked = verbs.remove('acme', 'north');
-    expect(verbs.questions.getSnapshot()).toMatchObject({ title: 'Remove connection', confirmLabel: 'Remove', tone: 'danger', message: 'Removes north from your connection list. Nothing it points to is changed.' });
+    expect(verbs.questions.getSnapshot()).toMatchObject({ title: 'Remove connection', confirmLabel: 'Remove', tone: 'danger', message: 'Nothing it points to is changed.' });
     verbs.questions.confirm();
 
     await expect(asked).resolves.toEqual({ ok: true });

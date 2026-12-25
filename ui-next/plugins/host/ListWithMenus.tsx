@@ -1,12 +1,13 @@
 import type { MenuItem } from '@omniviewdev/kit';
 import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
-import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
+import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { preloadDialogPart } from './actions/dialogPart';
 import type { ListPageProps } from '../../page';
 import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { copyToClipboard, useMaybeNotices } from '../../shell';
 import { useActionHost } from './actions/context';
 import { ACCESS_CHECKING } from './actions/availability';
-import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
+import { actionButtons, joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { pinActionReadiness } from './actions/readiness';
 import { triggerAction, type Followed } from './actions/run';
 import { addressInActionType } from './actions/target';
@@ -35,7 +36,7 @@ type Props<TRow> = {
   /** The installed plugins, by which a contributor is named. */
   readonly entries: readonly PluginEntry[];
   readonly view: ListPageViewV1<TRow>;
-  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'onCopyValue' | 'onRowMenuNotice' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
+  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'offeredRowButtons' | 'onCopyValue' | 'onRowMenuNotice' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
 };
 
 function rowEvidence<TRow>(
@@ -81,6 +82,8 @@ function createMenuBinding<T>() {
     },
   };
 }
+
+const NOTHING_TO_HEAR = () => () => undefined;
 
 /**
  * Keep the list frame mounted while authorization changes. Menu hooks read window navigation here,
@@ -234,14 +237,41 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       }
 
       const offered = store.items(actionTarget(found));
-      return offered.find(one => one.ref.action === id) ?? (offered.length === 0 ? undefined : 'withdrawn');
+      const one = offered.find(item => item.ref.action === id);
+      // A newer version the provider has not answered of yet says nothing against the run: the host asks again as it runs.
+      return one?.disabledReason === ACCESS_CHECKING ? undefined : one ?? (offered.length === 0 ? undefined : 'withdrawn');
+    };
+
+    // The provider's answer is asked for by the menu and kept by the run: let go with the menu, it would be asked again, the item off meanwhile, and the run would refuse it.
+    const watchRun = (notify: () => void) => {
+      let asked = follow() ?? evidence;
+      let release = store.requestAccess(actionTarget(asked));
+      const changed = () => {
+        const now = follow();
+        if (now !== undefined && now.record.sourceRevision !== asked.record.sourceRevision) {
+          asked = now;
+          const next = store.requestAccess(actionTarget(now));
+          release();
+          release = next;
+        }
+
+        notify();
+      };
+
+      const stopRow = watch(changed);
+      const stopStore = store.subscribe(notify);
+      return () => {
+        stopRow();
+        stopStore();
+        release();
+      };
     };
 
     const choose = (id: string, preview: boolean) => {
       const chosen = follow();
       const item = chosen && store.items(actionTarget(chosen)).find(({ descriptor }) => descriptor.id === id);
       if (item !== undefined) {
-        triggerAction(runner, item, { current: here, follow: newestOf(chosen!.row, id), watch, ...(preview ? { preview } : {}) });
+        triggerAction(runner, item, { current: here, follow: newestOf(chosen!.row, id), watch: watchRun, ...(preview ? { preview } : {}) });
       }
     };
 
@@ -266,6 +296,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       subscribe(update) {
         // Ask the provider once for the items of this opening that declare its access arm, and let the answer go when the menu closes.
         let stopAccess = store.requestAccess(target);
+        preloadDialogPart();
         const redraw = (hold = false) => {
           // An answer from the provider, or a newer version of the object, changes why an item is disabled and nothing else about the menu.
           const next = store.items(target);
@@ -332,7 +363,13 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         return (selected) => {
           stopRow();
           stopCatalog();
-          stopAccess();
+          // What was chosen is read after this: its run takes its own hold on the answer first.
+          if (selected) {
+            queueMicrotask(stopAccess);
+          } else {
+            stopAccess();
+          }
+
           stopExtension?.(selected);
         };
       },
@@ -345,10 +382,14 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     [hosted, listed],
   );
   const extendMenu = useListHeaderMenu(host, entries, rows === undefined ? undefined : view, definition.title, menuScope);
+  // The backend actions a person can add as row buttons: those the page's catalogue of the type declares, once it has answered.
+  const type = actionScope === undefined ? undefined : typeTarget?.type;
+  const declared = useSyncExternalStore(actions?.store.subscribe ?? NOTHING_TO_HEAR, () => (type === undefined ? undefined : actions?.store.typeCatalog(entry.id, readIn!, type).declared));
+  const offeredRowButtons = useMemo(() => declared && actionButtons(declared), [declared]);
   // A row's extension point is resolved at opening. Only extension-enabled tables carry the owner marker.
   const tableData = owned === undefined && hosted === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
   return <>
-    {children({ commands, extendRowMenu, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice })}
+    {children({ commands, extendRowMenu, offeredRowButtons, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice })}
     {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={rows} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} /></Suspense> : null}
   </>;
 }
