@@ -980,7 +980,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
        * again for each version, so a press can fall in between: it is held, and taken as soon as the object can be told.
        */
       const admit = (value: Value): boolean => {
-        if (!opened.current() && dialog?.kind === 'parameters') {
+        if (opened.madeAgain() && dialog?.kind === 'parameters') {
           show({ ...dialog, blocked: remade });
           return false;
         }
@@ -1087,7 +1087,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       catalogItem: item,
       about: { items: [item], subject: options?.subject },
       revise: follow === undefined ? undefined : revise,
-      interrupted: () => !opened.current(),
+      interrupted: opened.madeAgain,
       currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,
       release: options?.release,
     });

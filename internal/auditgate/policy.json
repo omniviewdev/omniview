@@ -650,6 +650,7 @@
     {"match": "exact", "name": "plugin/devtools/changed", "decision": "allow", "reason": "development plugin snapshot: phase, absolute source path, dev server address, problems with source file paths and the last error text"},
     {"match": "exact", "name": "plugin/process/log", "decision": "allow", "reason": "plugin process log lines for the log viewer, one global event for all plugins; they may contain secrets, user-approved (Q1)"},
     {"match": "prefix", "name": "internal/log/update:", "decision": "allow", "reason": "UI log tail lines (internal/log/update:ui) for the log viewer; they may contain secrets, user-approved (Q1)"},
+    {"match": "exact", "name": "connection/held", "decision": "allow", "reason": "connection state for the connections pages: a person's disconnect holds it"},
     {"match": "exact", "name": "connection/status", "decision": "allow", "reason": "connection state for the connections pages"},
     {"match": "exact", "name": "source/STATE", "decision": "allow", "reason": "source sync state; carries provider-asserted error text"},
     {"match": "exact", "name": "resource/connection/metadata", "decision": "allow", "reason": "connection metadata refresh; provider-asserted values"},
