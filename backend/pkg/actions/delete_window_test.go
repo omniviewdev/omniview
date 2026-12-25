@@ -39,7 +39,9 @@ type wailsDeleteFixture struct {
 	dispatched    atomic.Int32
 	recheck       func(context.Context) error
 	// now is what a recheck finds of the one target that the question did not show; nil is nothing.
-	now            *DeleteEvidence
+	now *DeleteEvidence
+	// shows is what the question shows of each target; nil is nothing.
+	shows          *DeleteEvidence
 	beforeDispatch func(context.Context) error
 	// onTheWire runs once a delete is past its last gate, as the plugin makes it.
 	onTheWire func(context.Context) error
@@ -121,6 +123,12 @@ func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
 // evidence is what the question shows of each target: nothing, but where a recheck is to find more than that.
 func (f *wailsDeleteFixture) evidence(targets int) []*DeleteEvidence {
 	evidence := make([]*DeleteEvidence, targets)
+	if f.shows != nil {
+		for i := range evidence {
+			shown := *f.shows
+			evidence[i] = &shown
+		}
+	}
 	if f.now != nil {
 		for i := range evidence {
 			evidence[i] = new(DeleteEvidence)

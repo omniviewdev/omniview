@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -28,7 +29,7 @@ const (
 
 // whoIsAsked reads the admitted caller and the descriptor the registry resolved and pinned, never what the request says of either. An agent's call was asked by the relay before it reached the hub, and the host's
 // own and a plugin's backend call are not asked here. A page's change counts towards its burst, so this is read once for each run.
-func (h *Hub) whoIsAsked(ctx context.Context, plugin string, descriptor *sdkaction.Descriptor) asked {
+func (h *Hub) whoIsAsked(ctx context.Context, descriptor *sdkaction.Descriptor) asked {
 	request, ok := invocation.FromContext(ctx)
 	if !ok {
 		return askNobody
@@ -45,16 +46,17 @@ func (h *Hub) whoIsAsked(ctx context.Context, plugin string, descriptor *sdkacti
 		return askApart
 	}
 	needsYes := originOf(ctx) != nil || retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
+	// The rails hold on every lane, as script in the window can call any of them: a burst is asked apart, and so is what needs a yes while a plugin with no process of its own runs code in the window.
+	if descriptor.Effect != sdkaction.EffectRead && h.burst(ctx) {
+		return askApart
+	}
+	if needsYes && h.unbacked() {
+		return askApart
+	}
 	mark, page := ctx.Value(pageLaneKey{}).(pageLaneMark)
-	if page {
-		// A page's rails. Away from the page the person is at, a change is asked apart, confirmation or not, and so is one of a burst.
-		front := mark.front || approvedCall(ctx)
-		if descriptor.Effect != sdkaction.EffectRead && (!h.bursts.count(pageKey{window: mark.window, plugin: plugin}, h.registry.now()) || !front) {
-			return askApart
-		}
-		if needsYes && !front {
-			return askApart
-		}
+	if page && !mark.front && !approvedCall(ctx) && (needsYes || descriptor.Effect != sdkaction.EffectRead) {
+		// Away from the page the person is at, a page's change is asked apart, confirmation or not.
+		return askApart
 	}
 	switch {
 	case !needsYes || approvedFor(ctx, descriptor):
@@ -72,7 +74,27 @@ func hasDialog(ctx context.Context) bool {
 	return ok
 }
 
+// burst counts a change of the calling window and reports whether it is one of a burst.
+func (h *Hub) burst(ctx context.Context) bool {
+	request, ok := invocation.FromContext(ctx)
+	if !ok || request.Principal().Kind() != invocation.KindWindow {
+		return false
+	}
+	window := request.Principal()
+	if mark, page := ctx.Value(pageLaneKey{}).(pageLaneMark); page {
+		window = mark.window
+	}
+	return !h.bursts.count(window, h.registry.now())
+}
+
+func (h *Hub) unbacked() bool { return h.unbackedUI != nil && h.unbackedUI() }
+
+// SetUnbackedUI tells the hub how to know that an enabled plugin runs code in the window with no backend of its own: such code has no access of its own, so while one is there, what needs a yes is asked apart.
+func (h *Hub) SetUnbackedUI(unbacked func() bool) { h.unbackedUI = unbacked }
+
 type approvedDigestKey struct{}
+
+type shownEvidenceKey struct{}
 
 // approvedCall says that the window sent the call as the person's yes.
 func approvedCall(ctx context.Context) bool { return approved(ctx) }
@@ -84,14 +106,35 @@ func approvedFor(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
 	}
 	bound, _ := ctx.Value(approvedDigestKey{}).(string)
 	if bound == "" {
-		return true
+		// A yes to no question is a form's button, or a plugin's review sheet on the page in front: on the host's own lanes it needs a form to have been there.
+		if _, page := ctx.Value(pageLaneKey{}).(pageLaneMark); page {
+			return true
+		}
+		return descriptor.ParamsSchema != nil && len(descriptor.ParamsSchema.Properties) > 0
 	}
 	digest, err := sdkaction.DescriptorDigest(*descriptor)
 	return err == nil && digest == bound
 }
 
-// startedFromPage is what the record of a page's change says where nobody was asked in a window.
-const startedFromPage = "Started from the page"
+// What the record of a change says of its yes where nobody was asked in a window apart: the window's dialog, a form's button, or a page.
+const (
+	confirmedInDialog = "Confirmed in the window"
+	startedFromForm   = "Started from a form"
+	startedFromPage   = "Started from the page"
+)
+
+func saidYes(ctx context.Context) string {
+	bound, _ := ctx.Value(approvedDigestKey{}).(string)
+	switch {
+	case bound != "":
+		return confirmedInDialog
+	case pageLaneOf(ctx) != "":
+		return startedFromPage
+	case approved(ctx):
+		return startedFromForm
+	}
+	return ""
+}
 
 // errAsked is the refusal of a run that needs the person's yes and has none. The window reads the question beside it and not the error.
 var errAsked = resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
@@ -102,6 +145,8 @@ type questionSlotKey struct{}
 type questionSlot struct {
 	question *Question
 	digest   string
+	// shown is what a delete's question showed, which the yes is held to.
+	shown []*DeleteEvidence
 }
 
 // putToWindow hands the question to the window and refuses the run.
@@ -143,8 +188,29 @@ func dependentsLine(counts *access.DependentCounts) string {
 	return total + " resources depend on it."
 }
 
-// questionsPerWindow bounds the questions a window holds unanswered; the oldest goes first.
-const questionsPerWindow = 32
+// questionsPerWindow bounds the questions a window holds unanswered; the oldest goes first. A question older than questionLife is no longer answered.
+const (
+	questionsPerWindow = 32
+	questionLife       = 2 * time.Minute
+)
+
+// totalDependents is the counts of several targets as one: partial where one of them was not counted.
+func totalDependents(counts []*access.DependentCounts) *access.DependentCounts {
+	total, partial, counted := 0, false, false
+	for _, one := range counts {
+		if one == nil || one.Total == nil {
+			partial = true
+			continue
+		}
+		counted = true
+		total += one.Total.N
+		partial = partial || one.Partial
+	}
+	if !counted {
+		return nil
+	}
+	return &access.DependentCounts{Total: &access.DependentNumber{N: total}, Partial: partial}
+}
 
 type askedQuestion struct {
 	window  invocation.Principal
@@ -153,15 +219,26 @@ type askedQuestion struct {
 	lane    string
 	digest  string
 	request [sha256.Size]byte
+	at      time.Time
+	shown   []*DeleteEvidence
 }
 
 // askedQuestions holds what was asked, so that a yes is good for that and once. The zero value is ready.
 type askedQuestions struct {
 	mu   sync.Mutex
 	held []askedQuestion
+	// now is the clock the life of a question is read by; nil is time.Now.
+	now func() time.Time
 }
 
-func (q *askedQuestions) add(window invocation.Principal, plugin, lane, encoded, digest string) string {
+func (q *askedQuestions) clock() time.Time {
+	if q.now != nil {
+		return q.now()
+	}
+	return time.Now()
+}
+
+func (q *askedQuestions) add(window invocation.Principal, plugin, lane, encoded string, slot *questionSlot) string {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	mine, oldest := 0, -1
@@ -177,19 +254,19 @@ func (q *askedQuestions) add(window invocation.Principal, plugin, lane, encoded,
 		q.held = append(q.held[:oldest], q.held[oldest+1:]...)
 	}
 	id := uuid.NewString()
-	q.held = append(q.held, askedQuestion{window: window, id: id, plugin: plugin, lane: lane, digest: digest, request: sha256.Sum256([]byte(encoded))})
+	q.held = append(q.held, askedQuestion{window: window, id: id, plugin: plugin, lane: lane, digest: slot.digest, shown: slot.shown, at: q.clock(), request: sha256.Sum256([]byte(encoded))})
 	return id
 }
 
-// take spends a question: it answers its declaration's digest only for the window, plugin, lane and request that were asked.
-func (q *askedQuestions) take(window invocation.Principal, id, plugin, lane, encoded string) (string, bool) {
+// take spends a question: it answers what was asked only for the window, plugin, lane and request that were asked, and while it lives.
+func (q *askedQuestions) take(window invocation.Principal, id, plugin, lane, encoded string) (askedQuestion, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for i := range q.held {
 		if held := q.held[i]; held.id == id && held.window == window {
 			q.held = append(q.held[:i], q.held[i+1:]...)
-			return held.digest, held.plugin == plugin && held.lane == lane && held.request == sha256.Sum256([]byte(encoded))
+			return held, held.plugin == plugin && held.lane == lane && held.request == sha256.Sum256([]byte(encoded)) && q.clock().Sub(held.at) < questionLife
 		}
 	}
-	return "", false
+	return askedQuestion{}, false
 }

@@ -607,7 +607,7 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	if err = h.checkProviderAccess(ctx, plugin, action); err != nil {
 		return nil, err
 	}
-	who := h.whoIsAsked(ctx, plugin, action.Request.ExpectedDescriptor)
+	who := h.whoIsAsked(ctx, action.Request.ExpectedDescriptor)
 	if who == askWindow {
 		return nil, h.askInWindow(ctx, plugin, action)
 	}
@@ -651,13 +651,13 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 				presentation = &named
 			}
 		}
-		// A page's change that no window was asked about says so in its record.
-		if !ask && pageLaneOf(ctx) != "" {
+		// The record of a change that no window apart was asked about says where the yes came from.
+		if said := saidYes(ctx); !ask && said != "" {
 			named := actionRecordPresentation(&action.Request)
 			if presentation != nil {
 				named = *presentation
 			}
-			named.Message = startedFromPage
+			named.Message = said
 			presentation = &named
 		}
 		recordCtx := ctx

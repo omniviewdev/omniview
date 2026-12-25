@@ -43,8 +43,10 @@ type Hub struct {
 	consentLifetime  context.Context
 	stopConsent      context.CancelFunc
 	consentMu        sync.Mutex
-	// bursts is when each page made its last changes, which decides whether the next one is asked.
-	bursts         pageBursts
+	// bursts is when each window made its last changes, which decides whether the next one is asked.
+	bursts pageBursts
+	// unbackedUI says that an enabled plugin runs code in the window and has no backend of its own ([Hub.SetUnbackedUI]).
+	unbackedUI     func() bool
 	pendingConsent sync.WaitGroup
 	activeBatches  sync.WaitGroup
 	pageDeclines   pageDeclines

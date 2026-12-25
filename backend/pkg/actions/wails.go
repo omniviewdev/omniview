@@ -321,18 +321,23 @@ func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, app
 	}
 	ctx, done := FollowCaller(ctx)
 	defer done()
+	// The dialog and its yes are a window of the host's: a page served to a browser is asked in the host's own window, as before.
+	if !s.windows.HostWindow(scope.Principal()) {
+		return s.dispatch(ctx, scope, pluginID, lane, encoded)
+	}
 	if approval != nil {
 		if *approval == "" {
 			ctx = withApproval(ctx)
-		} else if digest, ok := s.asked.take(scope.Principal(), *approval, pluginID, lane, encoded); ok {
-			ctx = context.WithValue(withApproval(ctx), approvedDigestKey{}, digest)
+		} else if asked, ok := s.asked.take(scope.Principal(), *approval, pluginID, lane, encoded); ok {
+			ctx = context.WithValue(withApproval(ctx), approvedDigestKey{}, asked.digest)
+			ctx = context.WithValue(ctx, shownEvidenceKey{}, asked.shown)
 		}
-		// A spent, unknown or changed question is no yes: the run is judged again and asked again.
+		// A spent, expired, unknown or changed question is no yes: the run is judged again and asked again.
 	}
-	slot := &questionSlot{question: nil, digest: ""}
+	slot := &questionSlot{question: nil, digest: "", shown: nil}
 	result, err := s.dispatch(context.WithValue(ctx, questionSlotKey{}, slot), scope, pluginID, lane, encoded)
 	if slot.question != nil {
-		slot.question.ID = s.asked.add(scope.Principal(), pluginID, lane, encoded, slot.digest)
+		slot.question.ID = s.asked.add(scope.Principal(), pluginID, lane, encoded, slot)
 		return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: slot.question}, nil
 	}
 	return result, err

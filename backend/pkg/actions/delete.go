@@ -310,7 +310,15 @@ func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.
 	if err := h.deletions.begin(ctx, key, cancel); err != nil {
 		return DeleteBatchResult{}, err
 	}
-	defer h.deletions.finish(key)
+	// A call that was only answered with the question spends no token: the person's yes comes with the same one.
+	onlyAsked := false
+	defer func() {
+		if onlyAsked {
+			h.deletions.release(key)
+			return
+		}
+		h.deletions.finish(key)
+	}()
 	stopWindow := watchCancellation(key.owner.WindowLifetime(), cancel)
 	defer stopWindow()
 	stopHub := watchCancellation(h.consentLifetime, cancel)
@@ -325,7 +333,9 @@ func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.
 		return DeleteBatchResult{}, err
 	}
 	defer plan.Release()
-	return h.confirmNativeDeleteBatch(plan, requests, key, cancel)
+	result, err := h.confirmNativeDeleteBatch(plan, requests, key, cancel)
+	onlyAsked = errors.Is(err, errAsked)
+	return result, err
 }
 
 func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourcev2.MutationRequest, key deleteFlightKey, cancel context.CancelFunc) (DeleteBatchResult, error) {
@@ -336,8 +346,32 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 	if err != nil {
 		return result, err
 	}
-	if hasDialog(ctx) && !approved(ctx) {
-		return result, putToWindow(ctx, &confirmation, len(requests))
+	if hasDialog(ctx) {
+		// The yes of a delete is to its question, and to what that showed: a form's button is none, and what has changed since is asked again.
+		shown, _ := ctx.Value(shownEvidenceKey{}).([]*DeleteEvidence)
+		changed := ""
+		if shown != nil {
+			changed = deleteChanges(shown, DeleteRecheck{Evidence: plan.Evidence, Lost: nil}, plan.TypeName)
+		}
+		if !approved(ctx) || shown == nil || changed != "" {
+			counts := make([]*access.DependentCounts, len(plan.Evidence))
+			for i, evidence := range plan.Evidence {
+				if evidence != nil {
+					counts[i] = evidence.DependentCounts
+				}
+			}
+			confirmation.DependentCounts = totalDependents(counts)
+			if changed != "" {
+				confirmation.Message = changed + " " + confirmation.Message
+			}
+			if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
+				slot.shown = plan.Evidence
+			}
+			return result, putToWindow(ctx, &confirmation, len(requests))
+		}
+		if h.burst(ctx) || h.unbacked() {
+			ctx = context.WithValue(ctx, approvedKey{}, false)
+		}
 	}
 	parent, children, approval, err := h.confirmBatch(ctx, plan.Lifetime, confirmation, records, nil)
 	if err == nil {

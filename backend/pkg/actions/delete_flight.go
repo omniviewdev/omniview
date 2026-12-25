@@ -138,6 +138,18 @@ func (d *deleteFlights) begin(ctx context.Context, key deleteFlightKey, cancel c
 	return nil
 }
 
+// release forgets a flight that did nothing but answer its question, unless the window withdrew it meanwhile.
+func (d *deleteFlights) release(key deleteFlightKey) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if entry, exists := d.entries[key]; exists && entry.pending != nil {
+		delete(d.entries, key)
+		return
+	}
+	// Withdrawn: the token stays spent.
+	d.entries[key] = deleteFlight{pending: nil, expires: time.Now().Add(deleteTokenRetention), approved: false, withdrawn: false}
+}
+
 func (d *deleteFlights) withdraw(key deleteFlightKey) error {
 	d.mu.Lock()
 	now := time.Now()

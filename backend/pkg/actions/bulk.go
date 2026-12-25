@@ -85,8 +85,20 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 	if err != nil {
 		return sdkactivity.Record{}, err
 	}
-	if hasDialog(admitted) && !approvedFor(admitted, first.ExpectedDescriptor) {
-		return sdkactivity.Record{}, putToWindow(admitted, &confirmation, len(requests))
+	if hasDialog(admitted) {
+		if !approvedFor(admitted, first.ExpectedDescriptor) {
+			counts := make([]*access.DependentCounts, len(evidence))
+			for i := range evidence {
+				counts[i] = &evidence[i].Counts
+			}
+			confirmation.DependentCounts = totalDependents(counts)
+			err = putToWindow(admitted, &confirmation, len(requests))
+			return sdkactivity.Record{}, err
+		}
+		// A batch is one change of the window's burst: a burst, or a plugin with no process of its own, has it asked apart after all.
+		if h.burst(admitted) || h.unbacked() {
+			admitted = context.WithValue(admitted, approvedKey{}, false)
+		}
 	}
 	parent, children, approval, err := h.confirmBatch(admitted, pin.key.stamp.Generation, confirmation, requests, nil)
 	if err != nil {
