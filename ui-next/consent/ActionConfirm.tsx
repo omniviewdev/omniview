@@ -7,7 +7,7 @@ import styles from './ActionConfirm.module.css';
 import { useArmed } from './armed';
 import { EndOperations } from './EndOperations';
 import { useContentHeight } from './contentHeight';
-import { wordedKeys } from '../plugins/host/actions/title';
+import { wordedKeys } from './words';
 
 // A plugin's message, and a parameter's value and name, are cut where they are long, and the cut is said. The whole text is in Details.
 const MESSAGE_LIMIT = 300;

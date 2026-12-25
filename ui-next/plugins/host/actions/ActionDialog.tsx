@@ -4,7 +4,8 @@ import type { ConnectionNames } from '../connectionName';
 import { ActionParameters } from './ActionParameters';
 import { ActionSheet } from './ActionPlace';
 import type { ActionDialog as Dialog, ResultFacts } from './run';
-import { actionTitle, drawnText, wordedKeys } from './title';
+import { drawnText, wordedKeys } from '../../../consent/words';
+import { actionTitle } from './title';
 import styles from './ActionDialogs.module.css';
 
 export type ActionDialogProps = { readonly dialog: Dialog; readonly pluginName?: ((id: string) => string) | undefined; readonly names?: ConnectionNames | undefined };

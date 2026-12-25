@@ -13,7 +13,7 @@ import { ActionSheet } from './ActionPlace';
 import type { ConnectionNames } from '../connectionName';
 import { actionTitle, actionVerb } from './title';
 import { schemaAdditional, schemaFields } from './schemaModel';
-import { worded } from './title';
+import { worded } from '../../../consent/words';
 import type { ActionItemV1 } from './types';
 import styles from './ActionParameters.module.css';
 

@@ -1,7 +1,7 @@
 import { SCHEMA_FORM_BUDGETS, type SchemaFormField, type SchemaFormItem } from '@omniviewdev/kit';
 import type { Schema, SchemaProperty } from '@omniviewdev/runtime/ui/v2';
 import { EXPECTED_SOURCE_REVISION } from './parameters';
-import { wordedKeys } from './title';
+import { wordedKeys } from '../../../consent/words';
 
 const NUMBER_HELP = 'Use a decimal point or exponent for a floating-point value.';
 
