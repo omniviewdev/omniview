@@ -221,6 +221,65 @@ export class DeleteBatchTarget {
 }
 
 /**
+ * Question is what the window asks the person in its own dialog before a change that needs their yes.
+ */
+export class Question {
+    /**
+     * ID is what [Service.RunApproved] is sent back with: the yes is good for what was asked, once.
+     */
+    "id": string;
+    "title": string;
+
+    /**
+     * Message is at most one line.
+     */
+    "message"?: string;
+
+    /**
+     * Label is the verb of the button.
+     */
+    "label": string;
+
+    /**
+     * Destructive says that data is lost: the dialog starts on Cancel.
+     */
+    "destructive"?: boolean;
+
+    /**
+     * TypedName is what the person types before the verb works; empty where nothing is typed.
+     */
+    "typedName"?: string;
+
+    /**
+     * Dependents is one quiet line of what else it takes with it, where the host knows.
+     */
+    "dependents"?: string;
+
+    /** Creates a new Question instance. */
+    constructor($$source: Partial<Question> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Question instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Question {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Question($$parsedSource as Partial<Question>);
+    }
+}
+
+/**
  * RunResult carries the result of one action lane.
  */
 export class RunResult {
@@ -234,6 +293,11 @@ export class RunResult {
      */
     "activityId"?: string;
 
+    /**
+     * Question is what the window asks the person before this run: nothing has run and nothing is recorded ([Service.RunApproved]).
+     */
+    "question"?: Question | null;
+
     /** Creates a new RunResult instance. */
     constructor($$source: Partial<RunResult> = {}) {
 
@@ -246,12 +310,16 @@ export class RunResult {
     static createFrom($$source: any = {}): RunResult {
         const $$createField2_0 = $$createType11;
         const $$createField3_0 = $$createType13;
+        const $$createField5_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
         }
         if ("delete" in $$parsedSource) {
             $$parsedSource["delete"] = $$createField3_0($$parsedSource["delete"]);
+        }
+        if ("question" in $$parsedSource) {
+            $$parsedSource["question"] = $$createField5_0($$parsedSource["question"]);
         }
         return new RunResult($$parsedSource as Partial<RunResult>);
     }
@@ -272,3 +340,5 @@ const $$createType10 = $Create.Array($$createType9);
 const $$createType11 = $Create.Nullable($$createType8);
 const $$createType12 = DeleteBatchResult.createFrom;
 const $$createType13 = $Create.Nullable($$createType12);
+const $$createType14 = Question.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);

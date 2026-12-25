@@ -98,6 +98,16 @@ export function Run(pluginID: string, lane: string, encoded: string): $Cancellab
     });
 }
 
+/**
+ * RunApproved is [Service.Run] with the person's yes: the button of a form, the verb of the window's dialog (question is that [Question.ID]; empty for a form), or, for a page's call, that the page is on screen in
+ * the focused window. Only an authenticated window may call it, as Run.
+ */
+export function RunApproved(pluginID: string, lane: string, encoded: string, question: string): $CancellablePromise<$models.RunResult> {
+    return $Call.ByID(3337075821, pluginID, lane, encoded, question).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
 // Private type creation functions
 const $$createType0 = $models.ActionSnapshot.createFrom;
 const $$createType1 = $models.RunResult.createFrom;

@@ -27,6 +27,9 @@ import (
 // host's own namespace), asked and recorded as a row menu's run is, with a bound on what a page can put in front of the person.
 const laneRun = "run"
 
+// laneFront is [laneRun] from the page the person is at: on screen in the focused window. A change that needs their yes is asked by the window's own dialog ([Question]) and not in a window apart.
+const laneFront = "front"
+
 // laneRead is the lane of a plugin page's `callAction`, the quiet read. It is the same window's unary run, narrowed the same way (no connection as its target, no id of the
 // host), and the host holds its meaning too: it runs an action whose descriptor, as the host holds it, says that it reads, and no other.
 const laneRead = "read"

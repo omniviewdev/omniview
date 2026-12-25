@@ -100,6 +100,25 @@ type RunResult struct {
 	Delete *DeleteBatchResult  `json:"delete,omitempty"`
 	// ActivityID is the record of a page's run that was answered while it goes on, and empty for every other run.
 	ActivityID string `json:"activityId,omitempty"`
+	// Question is what the window asks the person before this run: nothing has run and nothing is recorded ([Service.RunApproved]).
+	Question *Question `json:"question,omitempty"`
+}
+
+// Question is what the window asks the person in its own dialog before a change that needs their yes.
+type Question struct {
+	// ID is what [Service.RunApproved] is sent back with: the yes is good for what was asked, once.
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Message is at most one line.
+	Message string `json:"message,omitempty"`
+	// Label is the verb of the button.
+	Label string `json:"label"`
+	// Destructive says that data is lost: the dialog starts on Cancel.
+	Destructive bool `json:"destructive,omitempty"`
+	// TypedName is what the person types before the verb works; empty where nothing is typed.
+	TypedName string `json:"typedName,omitempty"`
+	// Dependents is one quiet line of what else it takes with it, where the host knows.
+	Dependents string `json:"dependents,omitempty"`
 }
 
 // Service binds the resource action pipeline to authenticated Wails callers.
@@ -299,6 +318,8 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 	switch lane {
 	case laneUnary, laneStream, laneChosen:
 		return s.runAction(ctx, scope.Principal(), pluginID, lane, encoded)
+	case laneFront:
+		return s.runPageLane(ctx, scope.Principal(), pluginID, laneRun, encoded)
 	case laneRun, laneRead:
 		return s.runPageLane(ctx, scope.Principal(), pluginID, lane, encoded)
 	case laneRunWithdraw:
@@ -322,6 +343,12 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 	default:
 		return RunResult{}, invalidRun("Unknown resource action lane.")
 	}
+}
+
+// RunApproved is [Service.Run] with the person's yes: the button of a form, the verb of the window's dialog (question is that [Question.ID]; empty for a form), or, for a page's call, that the page is on screen in
+// the focused window. Only an authenticated window may call it, as Run.
+func (s *Service) RunApproved(ctx context.Context, pluginID, lane, encoded, question string) (RunResult, error) {
+	return s.Run(withApproval(ctx), pluginID, lane, encoded)
 }
 
 // withPluginFields adds the provider's field map to the refusal of a plugin's own action ([apperror.WithFields]). It is asked for
