@@ -972,6 +972,18 @@ describe('an edit on the schema page of one object', () => {
     expect(screen.queryByText(/as the plugin stores it/)).toBeNull();
   });
 
+  it.each(['Review', 'Continue'])('brings what refused %s to the person, whose press was at the foot of the form', async (refused) => {
+    wire[refused === 'Review' ? 'preview' : 'run'] = failure('UNSUPPORTED', { notDispatched: true });
+    const { user } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    if (refused === 'Continue') {
+      await press(user, 'Continue');
+    }
+
+    await waitFor(() => expect(document.activeElement).toHaveTextContent('The host\'s sentence.'));
+  });
+
   it.each([
     ['declined', failure('DECLINED', { notDispatched: true }), 'Not approved. Nothing was changed. Your draft is kept.'],
     ['refused before it was sent', failure('UNSUPPORTED', { notDispatched: true }), 'Nothing was changed. The host\'s sentence.'],
