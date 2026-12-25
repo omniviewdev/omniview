@@ -84,6 +84,11 @@ export type LogViewProps = {
    * stays at the end when the width changes; a reader who scrolled back keeps the line they are looking at, and how far into it, when the width, the density or the sources shown change and when the head goes. Changing it keeps the lines the view holds.
    */
   readonly wrap?: boolean | undefined;
+  /**
+   * The last lines of a log as a part of another page: as high as its lines, up to this many rows, with no find bar, level filter or status strip. `defaultQuery`, `readOptions`, `sources` and `statusNote` are not used.
+   * Absent: the whole view, as high as its place.
+   */
+  readonly excerpt?: number | undefined;
 } & DataAttributes;
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -102,7 +107,8 @@ const OPENING_SAID_MS = 1000;
  * takes Enter and Shift+Enter for the next and previous match. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Logs & history
  */
-export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, readOptions, sources, emptyNotice, statusNote, wrap = false, ...rest }: LogViewProps) {
+export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, readOptions, sources, emptyNotice, statusNote, wrap = false, excerpt, ...rest }: LogViewProps) {
+  const whole = excerpt === undefined;
   // The view of a feed is made once for it: the feed gives each line once, so a view made again would have lost every line it had already given. The cap is told to the view that
   // exists in the layout phase of the commit that changes it, which no animation frame comes between: a frame that read in the gap between that commit and its passive effects would
   // find the old cap and evict lines the new one keeps, which cannot be given back. The view is made with the cap this component first had.
@@ -147,7 +153,7 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
   const opening = useThrottled(snapshot.opening, OPENING_SAID_MS);
   // The strip's note of the rows a long line shows is one too: a log that grows while it is too tall lowers the cap a row at a time, and the words that say it come once, and change at most once a second.
   const wrapNote = useThrottled(wrapCapNote(snapshot.wrap?.cap), OPENING_SAID_MS);
-  const [options, setOptions] = useState<SearchOptions>({ query: defaultQuery, regex: false, caseSensitive: false });
+  const [options, setOptions] = useState<SearchOptions>({ query: whole ? defaultQuery : '', regex: false, caseSensitive: false });
   const listRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -178,6 +184,11 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
   }, [model]);
 
   const onRootKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // An excerpt has no find bar: the chord is the page's.
+    if (!whole) {
+      return;
+    }
+
     // Find in logs: ⌘F on macOS, Ctrl+Shift+F elsewhere (the mock's `host.panel.find`), from anywhere in the view.
     const chord = MAC ? event.metaKey && !event.ctrlKey && !event.shiftKey : event.ctrlKey && event.shiftKey && !event.metaKey;
     if (chord && !event.altKey && event.key.toLowerCase() === 'f') {
@@ -209,28 +220,40 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
     );
 
   return (
-    <div {...dataAttributes(rest)} ref={rootRef} className={styles.root} role="group" aria-label={`Log, ${label}`} data-ov-timestamps={timestamps} onKeyDown={onRootKeyDown}>
-      <div className={styles.filters} role="group" aria-label="Log filters">
-        <FindBar
-          options={options}
-          onOptionsChange={(next) => {
-            setOptions(next);
-            model.setSearch(next);
-          }}
-          search={snapshot.search}
-          model={model}
-          listRef={listRef}
-        />
-        <LevelFilter rank={snapshot.minRank} onChange={chooseLevel} />
-        {readOptions === undefined ? null : (
-          <div className={styles.readOptions} data-ov-part="read-options">
-            {readOptions}
-          </div>
-        )}
-        {sources === undefined ? null : <SourceTagsContext.Provider value={strip}>{sources}</SourceTagsContext.Provider>}
-      </div>
+    <div
+      {...dataAttributes(rest)}
+      ref={rootRef}
+      className={styles.root}
+      role="group"
+      aria-label={`Log, ${label}`}
+      data-ov-timestamps={timestamps}
+      data-ov-excerpt={whole ? undefined : 'true'}
+      style={{ '--_most': excerpt }}
+      onKeyDown={onRootKeyDown}
+    >
+      {whole ? (
+        <div className={styles.filters} role="group" aria-label="Log filters">
+          <FindBar
+            options={options}
+            onOptionsChange={(next) => {
+              setOptions(next);
+              model.setSearch(next);
+            }}
+            search={snapshot.search}
+            model={model}
+            listRef={listRef}
+          />
+          <LevelFilter rank={snapshot.minRank} onChange={chooseLevel} />
+          {readOptions === undefined ? null : (
+            <div className={styles.readOptions} data-ov-part="read-options">
+              {readOptions}
+            </div>
+          )}
+          {sources === undefined ? null : <SourceTagsContext.Provider value={strip}>{sources}</SourceTagsContext.Provider>}
+        </div>
+      ) : null}
       <div className={styles.main}>
-        <LogList model={model} snapshot={snapshot} label={label} listRef={listRef} timestamps={timestamps} />
+        <LogList model={model} snapshot={snapshot} label={label} listRef={listRef} timestamps={timestamps} levelColumn={whole || snapshot.leveled} grows={!whole} />
         {empty === undefined ? null : (
           <div className={styles.overlay}>
             {failureIsBody ? (
@@ -263,24 +286,26 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
         )}
         {failed !== undefined && !failureIsBody ? <div className={styles.failure}>{failure}</div> : null}
       </div>
-      <StatusStrip
-        model={model}
-        state={status.state}
-        paused={status.paused}
-        hostNote={statusNote}
-        wrapNote={wrapNote}
-        sources={status.sources}
-        following={snapshot.following}
-        onResume={() => {
-          feed.resume();
-          // The button goes with the pause: the focus it held goes to the list, as it does for Jump to latest.
-          listRef.current?.focus();
-        }}
-        onJumpToLatest={() => {
-          model.jumpToLatest();
-          listRef.current?.focus();
-        }}
-      />
+      {whole ? (
+        <StatusStrip
+          model={model}
+          state={status.state}
+          paused={status.paused}
+          hostNote={statusNote}
+          wrapNote={wrapNote}
+          sources={status.sources}
+          following={snapshot.following}
+          onResume={() => {
+            feed.resume();
+            // The button goes with the pause: the focus it held goes to the list, as it does for Jump to latest.
+            listRef.current?.focus();
+          }}
+          onJumpToLatest={() => {
+            model.jumpToLatest();
+            listRef.current?.focus();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

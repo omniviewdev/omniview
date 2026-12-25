@@ -11,6 +11,11 @@ const NOTHING = /[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 /** What an action is called: its label as it can be drawn, or its id where the label draws nothing. */
 const actionName = ({ descriptor: { label, id } }: ActionItemV1): string => drawnText(label.replaceAll(NOTHING, '') === '' ? id : label.trim());
 
+/** The words of a key of code: an initialism stays one word in the plural too (`URLs`, `CIDRs`), and so does a version of the protocol (`IPv4`). */
+const WORD = /IPv\d|[A-Z]{2,}s(?![a-z])|[A-Z]+(?![a-z])\d*|[A-Z]?[a-z]+\d*|\d+/g;
+/** A word that keeps its capitals. */
+const INITIALISM = /^(?:IPv\d|[A-Z][A-Z0-9]+|[A-Z]{2,}s)$/;
+
 /**
  * A key of an action's input or output as words (`gracePeriodSeconds`: "Grace period seconds"). A key that is not one word of code (`app.example/note`, a path, a sentence) is left as it is: nothing is guessed of it.
  */
@@ -19,15 +24,24 @@ export function worded(key: string): string {
     return drawnText(key);
   }
 
-  const words = key.replaceAll(/[_-]+/g, ' ').replaceAll(/([a-z0-9])([A-Z])/g, '$1 $2').replaceAll(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').split(' ');
-  // An initialism keeps its capitals.
-  return words.map((word, at) => {
-    if (/^[A-Z][A-Z0-9]+$/.test(word)) {
+  return (key.match(WORD) ?? [key]).map((word, at) => {
+    if (INITIALISM.test(word)) {
       return word;
     }
 
     return at === 0 ? `${word.charAt(0).toUpperCase()}${word.slice(1).toLowerCase()}` : word.toLowerCase();
   }).join(' ');
+}
+
+/** The labels of keys that stand beside each other, in their order. Where two would read alike, each is said as it is written: a person has to tell them apart. */
+export function wordedKeys(keys: readonly string[]): readonly string[] {
+  const labels = keys.map(worded);
+  const seen = new Map<string, number>();
+  for (const label of labels) {
+    seen.set(label, (seen.get(label) ?? 0) + 1);
+  }
+
+  return labels.map((label, at) => ((seen.get(label) ?? 0) > 1 ? drawnText(keys[at]) : label));
 }
 
 /**

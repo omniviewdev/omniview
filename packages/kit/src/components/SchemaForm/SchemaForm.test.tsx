@@ -238,7 +238,10 @@ describe('SchemaForm', () => {
     // Nothing is known, so no slider claims a place.
     expect(screen.queryByRole('slider')).toBeNull();
     expect(spin('Grace').placeholder).toBe('Default');
+    // A step invents no start: with nothing known it does nothing.
     await userEvent.click(screen.getByRole('button', { name: 'Increase Replicas' }));
+    expect(seen).not.toHaveBeenCalled();
+    fireEvent.change(spin('Replicas'), { target: { value: '1' } });
     expect(seen).toHaveBeenLastCalledWith({ replicas: '1' });
     expect(screen.getByRole<HTMLInputElement>('slider', { name: 'Replicas' }).value).toBe('1');
     expect(screen.queryByRole('slider', { name: 'Grace' })).toBeNull();
@@ -848,5 +851,23 @@ describe('SchemaForm examples', () => {
     const { container } = render(<Example />);
     const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(results.violations).toEqual([]);
+  });
+
+  it('steps a number with no value only from a default that is stated, and says nothing of one for an empty element of a list', () => {
+    const seen = vi.fn();
+    render(<Draft
+      fields={[
+        { name: 'grace', label: 'Grace', types: ['string'], format: 'integer', minimum: -1 },
+        { name: 'retries', label: 'Retries', types: ['string'], format: 'integer', default: '3' },
+        { name: 'args', label: 'Args', types: ['array'], items: { label: 'Item', types: ['string'] } },
+      ]}
+      seen={seen} unsetLabel="Default"
+    />);
+    expect(screen.getByRole('button', { name: 'Increase Grace' }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Grace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Retries' }));
+    expect(seen).toHaveBeenCalledExactlyOnceWith({ retries: '4' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Args' }));
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Item 1' }).placeholder).toBe('');
   });
 });

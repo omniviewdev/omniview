@@ -10,6 +10,9 @@ vi.mock('./edit', () => ({
   },
 }));
 
+const window_ = vi.hoisted(() => ({ reloadWindow: vi.fn() }));
+vi.mock('../actions/reload', () => window_);
+
 beforeAll(installDialog);
 afterEach(cleanup);
 
@@ -30,6 +33,8 @@ it('says that the editor did not open when its part does not load, and can be cl
   });
   const dialog = await screen.findByRole('dialog', { name: 'Editor not opened' });
   expect(dialog).toHaveTextContent('pump cannot be edited now.');
+  fireEvent.click(screen.getByRole('button', { name: 'Reload window' }));
+  expect(window_.reloadWindow).toHaveBeenCalledOnce();
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
   });

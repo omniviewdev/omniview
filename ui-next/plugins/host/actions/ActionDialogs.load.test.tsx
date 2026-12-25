@@ -11,6 +11,9 @@ vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (origi
 const part = vi.hoisted(() => ({ loadDialogPart: vi.fn(), preloadDialogPart: vi.fn() }));
 vi.mock('./dialogPart', () => part);
 
+const window_ = vi.hoisted(() => ({ reloadWindow: vi.fn() }));
+vi.mock('./reload', () => window_);
+
 beforeAll(installDialog);
 beforeAll(async () => {
   await import('./ActionDialog');
@@ -64,6 +67,9 @@ it('says what was not started when its dialog did not load, and loads it again f
   await open(runner, action(form));
   const failed = await screen.findByRole('dialog', { name: 'Action not started' });
   expect(failed).toHaveTextContent('Scale api was not started.');
+  // The native window never fetches a part of its own again: the way out is to load the window anew.
+  fireEvent.click(within(failed).getByRole('button', { name: 'Reload window' }));
+  expect(window_.reloadWindow).toHaveBeenCalledOnce();
   await act(async () => {
     fireEvent.click(within(failed).getByRole('button', { name: 'Cancel' }));
   });

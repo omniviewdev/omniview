@@ -153,6 +153,8 @@ export type ViewSnapshot = {
   readonly minRank: number;
   /** The view has heard of more than one source (a line named it, or the feed lists it): every row draws its source. Once true it stays true, so the shape of the log never changes under a reader. */
   readonly sourceColumn: boolean;
+  /** A line of the log had a level. Once true it stays true, as `sourceColumn` does. An excerpt has no level column until then. */
+  readonly leveled: boolean;
   /**
    * The first screen is held until the sources that were started at open have caught up (LOGS-MS 4.2): how many have, of how many. Undefined once it is shown, and for a log that holds nothing for it. While
    * it is set the list has no row, and says "Loading the latest lines of N of M sources".
@@ -432,6 +434,7 @@ export class LogViewModel {
   private lastRate = 0;
   /** Lines the feed dropped before the view read them: the sum of what its batches said. */
   private unread = 0;
+  private leveled = false;
   /** The strip has been told of lines: the first lines are told at once, the rest by the clock. */
   private toldLines = false;
   constructor(feed: LogFeed, options: ViewModelOptions) {
@@ -1650,6 +1653,7 @@ export class LogViewModel {
     const shows = this.view.shows(entry);
     const evicted = this.buffer.push(entry);
     if (entry.kind === 'line') {
+      this.leveled ||= entry.level !== undefined;
       this.added += 1;
       this.counters.add((entry.sourceIndex ?? -1) + 1);
       if (!this.following && shows) {
@@ -2072,6 +2076,7 @@ export class LogViewModel {
       scroll: this.command,
       minRank: this.view.rank,
       sourceColumn,
+      leveled: this.leveled,
       opening: this.opening.progress,
       sourcesHidden: this.view.length === 0 && this.hidesEverything(),
       sourceTags: this.sources.tags(),

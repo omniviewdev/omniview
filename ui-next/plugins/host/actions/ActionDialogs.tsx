@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useSyncExternalStore, type ComponentType } f
 import { connectionNameOf, type ConnectionNames } from '../connectionName';
 import type { ActionDialogProps } from './ActionDialog';
 import { loadDialogPart } from './dialogPart';
+import { reloadWindow } from './reload';
 import type { ActionRunner } from './run';
 
 /**
@@ -23,7 +24,7 @@ function Unshown({ dialog, names }: ActionDialogProps) {
   };
 
   return (
-    <Sheet title={asks ? 'Action not started' : dialog.kind === 'result' ? 'Action finished' : 'Action failed'} size="narrow" onClose={close} footer={<FormActions cancel={{ label: asks ? 'Cancel' : 'Done', onSelect: close }} autoFocus="cancel" />}>
+    <Sheet title={asks ? 'Action not started' : dialog.kind === 'result' ? 'Action finished' : 'Action failed'} size="narrow" onClose={close} footer={<FormActions cancel={{ label: asks ? 'Cancel' : 'Done', onSelect: close }} primary={{ label: 'Reload window', onSelect: reloadWindow }} autoFocus="cancel" />}>
       {name === undefined ? null : <Text><bdi>{name}</bdi></Text>}
       {asks ? <div role="alert"><Text>{said} was not started.</Text></div> : (
         <>

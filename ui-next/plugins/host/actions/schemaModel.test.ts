@@ -120,3 +120,13 @@ it('says a key as words, and leaves a key that is not one word of code as it is'
     'Grace period seconds', 'Set values', 'Dry run', 'Use HTTP proxy', 'CPU', 'app.example/note', 'two words',
   ]);
 });
+
+const labelled = (...keys: string[]) => schemaFields({ type: 'object', properties: Object.fromEntries(keys.map((key) => [key, { type: 'string' } as const])) }, false).map((field) => field.label);
+
+it('keeps an initialism in the plural whole, and a version of the protocol', () => {
+  expect(labelled('maxURLs', 'clusterIPs', 'subnetCIDRs', 'IPv4', 'ipv6Address')).toEqual(['Max URLs', 'Cluster IPs', 'Subnet CIDRs', 'IPv4', 'Ipv6 address']);
+});
+
+it('says a key as it is written where two keys would read alike', () => {
+  expect(labelled('fooBar', 'foo_bar', 'FooBar', 'other')).toEqual(['fooBar', 'foo_bar', 'FooBar', 'Other']);
+});

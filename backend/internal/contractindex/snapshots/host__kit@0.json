@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 20,
+  "revision": 21,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:3686a6cca6a262a3543665c7c17ff1fd10716ead1e4b986eb396adb4710f41ad",
+  "digest": "sha256:ce22e948b380287ebc8e2497c8c14d7ed58a4a58f11233fbe287220ac46312a9",
   "items": [
     {
       "key": "export:AccessChip",
@@ -10086,6 +10086,10 @@
       "since": 0
     },
     {
+      "key": "member:LogViewProps.excerpt",
+      "since": 20
+    },
+    {
       "key": "member:LogViewProps.feed",
       "since": 0
     },
@@ -11299,7 +11303,7 @@
     },
     {
       "key": "member:NumberInputProps.onEnter",
-      "since": 20
+      "since": 21
     },
     {
       "key": "member:NumberInputProps.onRevert",
@@ -11316,6 +11320,10 @@
     {
       "key": "member:NumberInputProps.readOnly",
       "since": 0
+    },
+    {
+      "key": "member:NumberInputProps.start",
+      "since": 21
     },
     {
       "key": "member:NumberInputProps.step",
@@ -13487,11 +13495,11 @@
     },
     {
       "key": "member:SchemaFormField.maximum",
-      "since": 20
+      "since": 21
     },
     {
       "key": "member:SchemaFormField.minimum",
-      "since": 20
+      "since": 21
     },
     {
       "key": "member:SchemaFormField.name",
@@ -13559,11 +13567,11 @@
     },
     {
       "key": "member:SchemaFormItem.maximum",
-      "since": 20
+      "since": 21
     },
     {
       "key": "member:SchemaFormItem.minimum",
-      "since": 20
+      "since": 21
     },
     {
       "key": "member:SchemaFormItem.readOnly",
@@ -13615,7 +13623,7 @@
     },
     {
       "key": "member:SchemaFormProps.unsetLabel",
-      "since": 20
+      "since": 21
     },
     {
       "key": "member:SchemaFormProps.value",

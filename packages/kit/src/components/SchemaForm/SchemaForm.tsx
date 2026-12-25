@@ -421,6 +421,7 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
       min={minimum}
       max={maximum}
       placeholder={placeholder}
+      start={node.placeholder}
       invalid={message !== undefined}
       onValueChange={(next) => {
         actions.set(path, next === '' && !element ? REMOVE : next);
@@ -470,7 +471,8 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
       />
     </div>
   ) : null;
-  const blank = node.placeholder ?? (node.required && unsetLabel !== undefined ? undefined : (unsetLabel ?? 'Not set'));
+  // An element of a list that is empty is not left out, and is asked for: only a default it states is said of it.
+  const blank = node.placeholder ?? (element || (node.required && unsetLabel !== undefined) ? undefined : (unsetLabel ?? 'Not set'));
   const placeholder = value === undefined ? blank : undefined;
 
   switch (node.control) {
@@ -525,6 +527,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
           <NumberInput
             value={text}
             placeholder={node.placeholder}
+            start={node.placeholder}
             invalid={message !== undefined}
             onValueChange={(next) => {
               actions.number(path, node.integer, next, element);
