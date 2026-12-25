@@ -113,10 +113,17 @@ func TestABindingOfNamesThatTheListCannotServeAsksThePlugin(t *testing.T) {
 
 // A plugin that says that it reads by name and answers more than the name is not believed.
 func TestABindingOfOneNameIsToldNothingElseThatThePluginAnswers(t *testing.T) {
+	for name, teams := range map[string][]string{"in one team": {"blue"}, "in two teams": {"blue", "red"}, "in every team": nil} {
+		t.Run(name, func(t *testing.T) { answersMoreThanTheName(t, teams) })
+	}
+}
+
+func answersMoreThanTheName(t *testing.T, teams []string) {
+	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, namedTeamsCatalog)
 		_, ctx := rig.window(t)
-		view := rig.openTeams(ctx, t, namedScope([]string{"blue"}, []string{"b"}))
+		view := rig.openTeams(ctx, t, namedScope(teams, []string{"b"}))
 		open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
 		target := open.request.Target
 		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{
@@ -142,6 +149,25 @@ func TestABindingOfOneNameLeavesAListThatCannotTellOfItsRow(t *testing.T) {
 		again := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
 		sourceSend(again.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{inTeam(again.request.Target, "blue", "b")}}})
 		sourceSend(again.stream, sourceBoundary(resourcev2.EnumerationPartial))
+		synctest.Wait()
+		require.Equal(t, sourceResetReopen, rig.lastReset(t, view))
+	})
+}
+
+// A list goes on under a new authority. The rows that a binding named are of the former one, and are not said to be gone.
+func TestABindingOfOneNameIsAskedToOpenAgainUnderAnotherAuthority(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		catalog := newBumpableCatalog(t)
+		named, err := namedTeamsCatalog(t.Context(), resourcev2.CatalogRequest{})
+		require.NoError(t, err)
+		named.Revision = catalog.catalog.Revision
+		catalog.catalog = named
+		rig := newAudienceRig(t, catalog.get)
+		_, ctx := rig.window(t)
+		rig.heldNamed(ctx, t)
+		view := rig.openTeams(ctx, t, namedScope([]string{"blue"}, []string{"a"}))
+		require.Empty(t, rig.provider.opens)
+		catalog.rebind(t, rig)
 		synctest.Wait()
 		require.Equal(t, sourceResetReopen, rig.lastReset(t, view))
 	})

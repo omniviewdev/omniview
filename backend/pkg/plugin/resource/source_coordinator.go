@@ -528,7 +528,7 @@ func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID,
 	// how the type is read: what else such a binding requires is checked at every frame of a session of its own (objectReadFencedLocked).
 	if interest.joinPolicy == joinWiderList && mode == resourcev2.SourceModeSnapshotAndUpdates && (object == nil || interest.unconditional && !object.guarded) {
 		want := sourceCover{pluginID: pluginID, window: "", audience: audience, generation: generation, binding: binding, target: target, exact: false, names: false}
-		var named []string
+		var named map[string]struct{}
 		if object == nil {
 			named = namedRowKeys(target, &binding.Descriptor)
 		}

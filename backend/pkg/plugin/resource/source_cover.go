@@ -149,7 +149,7 @@ func (sc *sourceCoordinator) attachCover(opctx context.Context, interest *source
 // rows it asked for. The host is asked first whether it may show the reader all that the session reads, as it asks at every frame. A reader that it may not, reads a session of its own.
 // An object is read so only while the session holds it. Whether an object that a list lacks exists is a question for the plugin.
 // The same holds for the rows that a list names by their IDs (namedRowKeys): each is held, or the reader has a session of its own.
-func (sc *sourceCoordinator) joinWider(opctx context.Context, interest *sourceInterest, want sourceCover, object *sourceObject, named []string) (bool, error) {
+func (sc *sourceCoordinator) joinWider(opctx context.Context, interest *sourceInterest, want sourceCover, object *sourceObject, named map[string]struct{}) (bool, error) {
 	for _, s := range sc.coverCandidates(want) {
 		s.mu.Lock()
 		sc.mu.Lock()
@@ -181,35 +181,55 @@ func (s *sourceSession) holdsWholeLocked() bool {
 }
 
 // holdsRowsLocked says that the session holds every one of the rows. The caller holds the session's lock.
-func (s *sourceSession) holdsRowsLocked(keys []string) bool {
-	return !slices.ContainsFunc(keys, func(key string) bool { return s.members[key].header == nil })
+func (s *sourceSession) holdsRowsLocked(keys map[string]struct{}) bool {
+	for key := range keys {
+		if s.members[key].header == nil {
+			return false
+		}
+	}
+	return true
 }
 
-// namedRowKeys are the keys of the rows that the target names by their IDs, on the dimension that selects the ID (Dimension.SelectsID), within one value of every identity dimension. It is nil for
-// a target that names no such rows. The plugin is to read those rows and no other, and the host tells no other, whatever the plugin or a wider list answers.
-func namedRowKeys(target resourcev2.ReadTarget, descriptor *resourcev2.ResourceType) []string {
+// namedIDs are the IDs that the scope names on the dimension that selects the ID of a row (Dimension.SelectsID), and nil where it names none. The plugin is to read those rows and no other, and
+// the host tells no other, whatever the plugin or a wider list answers.
+func namedIDs(scope resourcev2.QueryScope, descriptor *resourcev2.ResourceType) []string {
 	at := slices.IndexFunc(descriptor.QueryDimensions, func(d resourcev2.Dimension) bool { return d.SelectsID })
 	if at < 0 {
 		return nil
 	}
-	ids := scopeConstraintOf(target.Scope, descriptor.QueryDimensions[at].Name)
-	if ids == nil || ids.Match != resourcev2.ScopeOneOf || ids.Values == nil {
+	if ids := scopeConstraintOf(scope, descriptor.QueryDimensions[at].Name); ids != nil && ids.Match == resourcev2.ScopeOneOf && ids.Values != nil {
+		return *ids.Values
+	}
+	return nil
+}
+
+// namedRowKeys are the keys of the rows that the target names by their IDs within one value of every identity dimension, and nil for a target that names no such rows. A key holds the
+// provider and the authority of the target.
+func namedRowKeys(target resourcev2.ReadTarget, descriptor *resourcev2.ResourceType) map[string]struct{} {
+	ids := namedIDs(target.Scope, descriptor)
+	if len(ids) == 0 {
 		return nil
 	}
-	target.Scope = slices.Clone(target.Scope)
-	one := scopeConstraintOf(target.Scope, ids.Dimension)
-	var keys []string
-	for _, id := range *ids.Values {
-		one.Values = &[]string{id}
-		address, ok := resourcev2.PointReadAddress(target, *descriptor)
-		if !ok {
-			return nil
+	// Every other dimension is of the same words for each name, so the target of the first says whether the scope names rows.
+	first := target
+	first.Scope = slices.Clone(target.Scope)
+	for _, dimension := range descriptor.QueryDimensions {
+		if dimension.SelectsID {
+			scopeConstraintOf(first.Scope, dimension.Name).Values = &[]string{ids[0]}
 		}
+	}
+	address, ok := resourcev2.PointReadAddress(first, *descriptor)
+	if !ok {
+		return nil
+	}
+	keys := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		address.ID = id
 		key, err := resourcev2.AddressKey(address)
 		if err != nil {
 			return nil
 		}
-		keys = append(keys, key)
+		keys[key] = struct{}{}
 	}
 	return keys
 }

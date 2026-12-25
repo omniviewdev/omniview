@@ -259,7 +259,7 @@ type sourcePart struct {
 	// scope is the scope of a list.
 	scope resourcev2.QueryScope
 	// named are the keys of the rows, for a list that names them by their IDs (namedRowKeys), and nil for any other.
-	named []string
+	named map[string]struct{}
 	// object is the one object, with its phase in what the session holds, and nil for a list. The session's lock guards the phase.
 	object *sourceObject
 }
@@ -272,7 +272,8 @@ func (v *sourceView) holds(header *sourceMemberHeader) bool {
 	case v.part.object != nil:
 		return header.key == v.part.object.key && v.part.object.phase == viewdata.PhaseReady
 	case v.part.named != nil:
-		return slices.Contains(v.part.named, header.key)
+		_, named := v.part.named[header.key]
+		return named
 	default:
 		return addressWithinScope(header.reference.Address, v.part.scope)
 	}
@@ -284,7 +285,8 @@ func (p *sourcePart) selects(ref resourcev2.ResourceReference) bool {
 		return addressWithinScope(ref.Address, p.scope)
 	}
 	key, err := sourceReferenceKey(ref)
-	return err == nil && slices.Contains(p.named, key)
+	_, named := p.named[key]
+	return err == nil && named
 }
 
 // rowsLocked are the rows of the session that the reader asked for, and how many there are. The caller holds the session's lock.
@@ -297,6 +299,13 @@ func (v *sourceView) rowsLocked() (iter.Seq[sourceMember], int) {
 		members = map[string]sourceMember{}
 		if member := v.session.members[object.key]; member.header != nil {
 			members[object.key] = member
+		}
+	} else if named := v.part.named; named != nil {
+		members = make(map[string]sourceMember, len(named))
+		for key := range named {
+			if member := v.session.members[key]; member.header != nil {
+				members[key] = member
+			}
 		}
 	}
 	count := 0
