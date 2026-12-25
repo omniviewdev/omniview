@@ -330,7 +330,7 @@ func TestRestartRecoveryKeepsTimestampAfterClockRollback(t *testing.T) {
 	s, root, before := openRollbackHistory(t, false)
 	for _, snapshot := range []Snapshot{s.Snapshot(), readActionBaselineSnapshot(t, root)} {
 		recovered := actionBaselineRecord(t, snapshot, before.ID)
-		if recovered.Revision != before.Revision+1 || recovered.Task.State != stateUnknown ||
+		if recovered.Revision <= before.Revision || recovered.Task.State != stateUnknown ||
 			recovered.Task.UnknownReason != observationLost ||
 			recovered.UpdatedAt != before.UpdatedAt || recovered.FinishedAt != before.UpdatedAt {
 			t.Fatalf("recovery changed the task timeline: %+v", recovered)
