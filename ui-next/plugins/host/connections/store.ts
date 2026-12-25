@@ -1,7 +1,7 @@
 import { nameText } from '../connectionName';
 import type { ConnectionsApi, StateRecord } from './api';
 import type { ConnectionBusy, ConnectOutcome, HostConnection } from './types';
-import { detailOf, failureOf, labelsOf, NOT_LISTED, nameOf, outcomeOfStatus, refusalOf, sameLabels, stateOfReadiness } from './words';
+import { detailOf, failureOf, labelsOf, NOT_LISTED, nameOf, outcomeOfStatus, refusalOf, sameLabels, stateOfReadiness, MOVED } from './words';
 
 // What the window knows of the connections of every plugin (HM1), and what it does to learn more: one list, read from the host, with a start of this window that is running shown as connecting. Framework-free, like `pluginStore.ts`:
 // React reads it through `useSyncExternalStore` (`getSnapshot` is the same object until something in it changes), and the host is injected (`ConnectionsApi`), so the rules here are tests with no runtime and no host.
@@ -50,6 +50,8 @@ export type ConnectionsStore = {
    * the list says, and the store keeps nothing of a failed start of its own. Calls for the same connection that overlap share one start. A connection that a verb holds is not started: the answer is a failure that says so. Never rejects.
    */
   readonly connect: (plugin: string, key: string) => Promise<ConnectOutcome>;
+  /** A person's Reconnect of a moved connection: the answer about the move that the notice named, before it connects. */
+  readonly accept: (plugin: string, key: string, move: string) => Promise<unknown>;
   /**
    * Holds a connection for a verb (`busy`): it is listed with what the verb is doing and nothing else runs on it, until `release`, which reads the list again and only then lets go. Not held, and told why in a sentence: the connection
    * is not listed, another verb holds it, or it is connecting.
@@ -112,7 +114,7 @@ function flatten(answer: Readonly<Record<string, readonly StateRecord[]>>): Host
       const source = nameText(record.sourceName);
       const found = record.readinessSince === undefined ? Number.NaN : Date.parse(record.readinessSince);
       const since = state === 'connected' || Number.isNaN(found) ? undefined : found;
-      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), ...(source === undefined ? {} : { sourceName: source }), ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, ...(record.held ? { held: true as const } : {}), reason, ...(code === undefined ? {} : { code }), ...(since === undefined ? {} : { since }) });
+      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), ...(source === undefined ? {} : { sourceName: source }), ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, ...(record.held ? { held: true as const } : {}), reason, ...(code === undefined ? {} : { code }), ...(since === undefined ? {} : { since }), ...(record.moved === true && record.moveID !== undefined ? { moved: record.moveID } : {}) });
     }
   }
 
@@ -128,7 +130,7 @@ function reuse(previous: readonly HostConnection[], next: readonly HostConnectio
 
   const kept = next.map((entry) => {
     const before = held.get(idOf(entry.plugin, entry.key));
-    return before?.name === entry.name && before.sourceName === entry.sourceName && before.unnamed === entry.unnamed && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.held === entry.held && before.reason === entry.reason && before.code === entry.code && before.since === entry.since && before.busy === entry.busy ? before : entry;
+    return before?.name === entry.name && before.sourceName === entry.sourceName && before.unnamed === entry.unnamed && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.held === entry.held && before.reason === entry.reason && before.code === entry.code && before.since === entry.since && before.busy === entry.busy && before.moved === entry.moved ? before : entry;
   });
   return kept.length === previous.length && kept.every((entry, index) => entry === previous[index]) ? previous : kept;
 }
@@ -433,6 +435,11 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       return { status: 'failed', state: 'failed', reason: refusal };
     }
 
+    // Asked by a page on its own, it would connect to what nobody has seen.
+    if (entry?.moved !== undefined) {
+      return { status: 'failed', state: 'failed', reason: MOVED, moved: true };
+    }
+
     if (entry?.state === 'connected') {
       return CONNECTED;
     }
@@ -527,6 +534,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     refresh,
     changed,
     connect,
+    accept: api.accept,
     hold,
     reload,
     attach,

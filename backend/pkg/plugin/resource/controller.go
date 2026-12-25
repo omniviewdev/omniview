@@ -107,6 +107,8 @@ const (
 type Controller interface {
 	plugintypes.LifecycleController
 	Run(context.Context)
+	// OnConnectionMoved ends what the host itself runs on a connection that reaches another system now.
+	OnConnectionMoved(end func(pluginID, connectionID string))
 	Service
 	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
 	// SetBroker installs the consent broker during native composition.
@@ -331,7 +333,9 @@ type controller struct {
 
 	onCrashCallback  func(pluginID string, backend plugintypes.PluginBackend)
 	onFatalTransport func(string, plugintypes.PluginBackend, func(func()) bool)
-	pluginStoreFn    func(pluginID string) (*appstate.ScopedRoot, error)
+	// targets is what the connections reach (connection_target.go).
+	targets       connectionTargets
+	pluginStoreFn func(pluginID string) (*appstate.ScopedRoot, error)
 	// lastKnown is the host's copy of what each plugin's connections last answered as metadata, kept across restarts. Its mutex is a
 	// leaf lock: take it after pluginsMu and profilesMu, never before them, and never call into the controller while holding it.
 	lastKnown *lastKnownMetadata
@@ -526,6 +530,10 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	}
 	// A plugin that starts has its names read before its connections are listed.
 	c.names.start(pluginID)
+	// The store is read again: an uninstall takes it away.
+	c.targets.mu.Lock()
+	delete(c.targets.accepted, pluginID)
+	c.targets.mu.Unlock()
 	c.lifecycleMu.Lock()
 	c.Runs().StopPlugin(pluginID)
 
@@ -868,8 +876,8 @@ func (c *controller) startConnection(
 		restart.declined = true
 		return _result, nil
 	}
-	if c.connectionHeld(pluginID, connectionID) {
-		return _result, resource.NewError("CONNECTION_ERROR", "The connection is disconnected.")
+	if refused := c.mayStart(pluginID, connectionID); refused != nil {
+		return types.ConnectionStatus{}, refused
 	}
 	if release := c.beginMetricConnectionChange(pluginID, connectionID); release != nil {
 		defer release()
@@ -1020,6 +1028,7 @@ func (c *controller) startConnection(
 		})
 	}
 	if conn.Status == types.ConnectionStatusConnected {
+		c.acceptTarget(pluginID, connectionID)
 		c.startConnectionUpdatesAfterReady(pluginID, resource.AccessRoute{Connection: connectionID})
 		// A scope watch the plugin refused for want of a started connection opens again now.
 		c.scopeWatches.connectionReady(pluginID, connectionID)
@@ -1320,6 +1329,8 @@ func (c *controller) connectionState(ctx context.Context, pluginID string, conn 
 		if retErr == nil {
 			c.withStartFailure(pluginID, &state)
 			c.withHealth(pluginID, &state)
+			state.MoveID = c.moveID(pluginID, conn.ID)
+			state.Moved = state.MoveID != ""
 		}
 	}()
 	state = ConnectionState{
@@ -1404,6 +1415,8 @@ func (c *controller) GetConnection(ctx context.Context, pluginID, connectionID s
 	}
 	for _, conn := range conns {
 		if conn.ID == connectionID {
+			// The list keeps what a connection reaches for the host to compare; nothing else reads it (connection_target.go).
+			conn.Target = ""
 			return conn, nil
 		}
 	}

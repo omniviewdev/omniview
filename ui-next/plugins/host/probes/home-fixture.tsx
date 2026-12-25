@@ -34,6 +34,7 @@ function createStore(initial: readonly HostConnection[]): ConnectionsStore & { r
     },
     refresh: async () => Promise.resolve(),
     connect: async () => Promise.resolve({ status: 'connected' as const }),
+    accept: async () => Promise.resolve(),
     changed: async () => Promise.resolve(),
     hold: () => ({ ok: false, reason: 'This probe does not hold connections.' }),
     reload: async () => Promise.resolve(),

@@ -27,6 +27,7 @@ function fakeApi(overrides: Partial<ConnectionsApi> = {}) {
   const syncListeners = new Map<string, Set<() => void>>();
   const api: ConnectionsApi = {
     ...unusedVerbs,
+    accept: async () => undefined,
     states: async () => {
       const read = deferred<Answer>();
       reads.push(read);

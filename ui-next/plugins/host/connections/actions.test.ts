@@ -197,6 +197,14 @@ describe('going to a connection from anywhere', () => {
     expect(w.open).not.toHaveBeenCalled();
   });
 
+  it('opens the page of a connection that now points elsewhere without it, where a person is told', async () => {
+    const w = world(undefined, { status: 'failed', state: 'failed', reason: 'This connection now points at another cluster.', moved: true });
+
+    await expect(w.actions.go('acme', 'south', { how: 'smart' })).resolves.toEqual({ ok: true });
+
+    expect(w.open).toHaveBeenCalledWith({ route: route('items', 'south') }, { how: 'smart' });
+  });
+
   it('from the palette switches the tab on screen when it is the plugin\'s, and opens a tab when it is another plugin\'s', async () => {
     const mine = world(route('jobs', 'north'));
     await mine.actions.goOrSwitch('acme', 'south');

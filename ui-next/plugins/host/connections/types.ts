@@ -38,12 +38,15 @@ export type HostConnection = {
   readonly code?: string | undefined;
   /** What this window is doing to it now (`connecting` while a start of this window runs, else the verb that holds it). Absent when it is doing nothing: while it is set, no other verb runs on the connection. */
   readonly busy?: ConnectionBusy | undefined;
+  /** It now reaches another system than the one a person last had it connected to: the host starts it only once they have said so (`reconnect`). */
+  readonly moved?: string | undefined;
 };
 
 /** How a start ended. */
 export type ConnectOutcome =
   | { readonly status: 'connected' }
-  | { readonly status: 'failed'; readonly state: Exclude<ConnectionState, 'connected' | 'connecting' | 'disconnected'>; readonly reason: string };
+  /** `moved`: nothing was asked of the host, the connection waits for a person (`HostConnection.moved`). */
+  | { readonly status: 'failed'; readonly state: Exclude<ConnectionState, 'connected' | 'connecting' | 'disconnected'>; readonly reason: string; readonly moved?: true | undefined };
 
 /** The word and the role a state is drawn with (`words.ts`). */
 export type StateFace = { readonly role: StatusRole; readonly word: string };

@@ -1450,6 +1450,7 @@ func main() {
 		return mode
 	}, activeWorkLister(execController, logsController, networkerController, activityService, endings))
 	endings.AlsoEnds = endsWithConnection(execController, networkerController)
+	resourceController.OnConnectionMoved(networkerController.CloseSessionsOf)
 	endings.PluginName = func(id string) string {
 		name, _ := pluginName(id) // Without a name the question says the id.
 		return name

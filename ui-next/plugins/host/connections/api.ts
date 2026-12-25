@@ -24,6 +24,10 @@ export type StateRecord = {
   readonly readinessSince?: string | undefined;
   /** A person disconnected it: the host starts it for no one until they connect it (`ConnectConnection`). */
   readonly held?: boolean | undefined;
+  /** The connection now reaches another system than the one a person last had it connected to (`ConnectionState.moved`). */
+  readonly moved?: boolean | undefined;
+  /** Names the move that `moved` is of (`ConnectionState.moveID`). */
+  readonly moveID?: string | undefined;
 };
 
 /** What a start or a check answered, when it answered. A call that could not run rejects instead, with the host's error. */
@@ -55,6 +59,8 @@ export type ConnectionsApi = SignInSource & {
   readonly check: (plugin: string, key: string) => Promise<StartStatus>;
   /** Disconnects a connection for a person (`DisconnectConnection`): resolves when the host has, rejects with its error. A connection that is not started is stopped all the same, and a start that failed is forgotten. */
   readonly stop: (plugin: string, key: string) => Promise<unknown>;
+  /** A person's answer to the notice of a moved connection: accepts the move it named, and no later one (`AcceptConnectionTarget`). */
+  readonly accept: (plugin: string, key: string, move: string) => Promise<unknown>;
   /** Disconnects a connection that operations run on (`DisconnectConnection`, in use only): the host asks about them in its own window, and that is the only question. False: none run, and the host asked and did nothing. Absent: the host has no such question. */
   readonly stopInUse?: ((plugin: string, key: string) => Promise<boolean>) | undefined;
   /** Removes a connection from the plugin's list (`RemoveConnection`): resolves when the host has, rejects with its error (a plugin that cannot, a connection that is not its own). */
@@ -97,6 +103,7 @@ export const productionApi: ConnectionsApi = {
   check: async (plugin, key) => ResourceClient.CheckConnection(plugin, key),
   stop: async (plugin, key) => ResourceClient.DisconnectConnection(plugin, key, false),
   stopInUse: async (plugin, key) => ResourceClient.DisconnectConnection(plugin, key, true),
+  accept: async (plugin, key, move) => ResourceClient.AcceptConnectionTarget(plugin, key, move),
   remove: async (plugin, key) => ResourceClient.RemoveConnection(plugin, key),
   removeInUse: async (plugin, key) => ResourceClient.RemoveConnectionInUse(plugin, key),
   rename: async (plugin, key, name) => ResourceClient.RenameConnection(plugin, key, name),

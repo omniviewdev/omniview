@@ -276,3 +276,7 @@ export function refusalOf(connection: HostConnection): string | undefined {
   const busy = connection.busy ?? (connection.state === 'connecting' ? 'connecting' : undefined);
   return busy === undefined ? undefined : `${connection.name} is ${BUSY_WORDS[busy]}. Try again when it has finished.`;
 }
+
+/** What is said of a connection that now reaches another system than a person had it connected to, and the command that connects to it. */
+export const MOVED = 'This connection now points at another cluster.';
+export const RECONNECT = 'Reconnect';

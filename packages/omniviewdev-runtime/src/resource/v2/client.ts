@@ -142,6 +142,10 @@ export const ImportConnectionProfile = (pluginID: string, id: string) =>
 export const ResetConnectionProfile = (pluginID: string, id: string) =>
   invoke<ConnectionProfileResult>('ResetConnectionProfile', pluginID, id);
 /** Stops a connection that operations run on, once the host has asked about them. False: none run, and nothing was asked or done. */
+/** A person's answer to the notice of a moved connection: accepts the move that it named, and no later one. */
+export const AcceptConnectionTarget = (pluginID: string, id: string, move: string) =>
+  invoke<void>('AcceptConnectionTarget', pluginID, id, move);
+
 export const StopConnectionInUse = (pluginID: string, id: string) =>
   invoke<boolean>('StopConnectionInUse', pluginID, id);
 /** What else a disconnect of the connection ends, in the host's words, empty where that is nothing. */

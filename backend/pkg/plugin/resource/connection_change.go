@@ -401,6 +401,8 @@ func (c *controller) publishListedConnections(ctx context.Context, pluginID stri
 	if err := c.publishProfileConnections(ctx, pluginID, generation, native, listed); err != nil {
 		return err
 	}
+	c.noteTargets(pluginID, native, listed)
+	c.endMovedConnections(pluginID)
 	generation.listed.Store(true)
 	c.connsMu.Lock()
 	delete(c.lostConnections, pluginID)

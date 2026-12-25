@@ -28,6 +28,10 @@ import * as types$0 from "../../../../../plugin-sdk/pkg/types/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+export function AcceptConnectionTarget(pluginID: string, connectionID: string, moveID: string): $CancellablePromise<void> {
+    return $Call.ByID(736503448, pluginID, connectionID, moveID);
+}
+
 export function Catalog(pluginID: string, request: resourcev2$0.CatalogRequest): $CancellablePromise<$models.WindowCatalog> {
     return $Call.ByID(1024282280, pluginID, request).then(($result: any) => {
         return $$createType0($result);

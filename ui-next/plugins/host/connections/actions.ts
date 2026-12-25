@@ -125,7 +125,8 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
         return { ok: true };
       }
 
-      if (outcome.status === 'failed') {
+      // A connection that waits for a person is gone to all the same: its page tells them.
+      if (outcome.status === 'failed' && outcome.moved !== true) {
         return { ok: false, reason: outcome.reason };
       }
 
@@ -186,7 +187,7 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
     }
 
     const outcome = await connections.connect(plugin, key);
-    if (outcome.status === 'failed') {
+    if (outcome.status === 'failed' && outcome.moved !== true) {
       return { ok: false, reason: outcome.reason };
     }
 

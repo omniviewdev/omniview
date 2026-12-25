@@ -23,6 +23,7 @@ func NewClient(conn grpc.ClientConnInterface) *resourceplugin.Client {
 	client.Announce(
 		resourcev2.FeatureActivityRun,     // The actions host takes the run out of every event before it records or passes one on: see splitRun there.
 		resourcev2.FeatureActionFormHints, // A window reads the titles, the defaults and the read of an action's form.
+		resourcev2.FeatureConnectionTarget,
 	)
 	return client
 }

@@ -88,6 +88,9 @@ type Controller interface {
 
 	// ClosePortForwardSession closes a port forward session
 	ClosePortForwardSession(sessionID string) (*networker.PortForwardSession, error)
+
+	// CloseSessionsOf closes every port forward of a connection.
+	CloseSessionsOf(pluginID, connectionID string)
 }
 
 // make it easy for us to lookup sessions by ID, without having to know
@@ -670,4 +673,20 @@ func (c *controller) ClosePortForwardSession(
 	}
 
 	return session, nil
+}
+
+// CloseSessionsOf ends every port forward of a connection. A forward keeps the address it was started with, so those of a connection that now
+// reaches another system would go on at the old one. A close that fails is logged by the close and keeps its session.
+func (c *controller) CloseSessionsOf(pluginID, connectionID string) {
+	c.mu.RLock()
+	var ids []string
+	for id, session := range c.sessionIndex {
+		if session.pluginID == pluginID && session.connectionID == connectionID {
+			ids = append(ids, id)
+		}
+	}
+	c.mu.RUnlock()
+	for _, id := range ids {
+		_, _ = c.ClosePortForwardSession(id)
+	}
 }
