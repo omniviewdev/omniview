@@ -13,7 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -74,6 +77,7 @@ type shellTestProvider struct {
 	getHook    func()
 	closes     []string
 	resizes    []string
+	resizeErr  error
 	attachHook func(*sdkexec.Session)
 	replay     []byte // what the first attach replays; nil is "before attach"
 	closed     chan struct{}
@@ -135,7 +139,7 @@ func (p *shellTestProvider) ResizeSession(_ *sdktypes.PluginContext, id string, 
 		return resourcev2.NewError("INVALID_REQUEST", "Incorrect resize.")
 	}
 	p.resizes = append(p.resizes, id)
-	return nil
+	return p.resizeErr
 }
 
 type shellTestWindow struct {
@@ -561,4 +565,20 @@ func TestResourceShellMenuBindsEntireAdmittedReferenceAndRoute(t *testing.T) {
 		})
 	}
 	require.True(t, s.w.CheckResourceShell(s.ctx, s.id, a.Attachment, root))
+}
+
+// A resize that finds the process gone says what every other send to an ended shell says, so that the window takes it for no failure; the last output is still read.
+func TestResourceShellResizeOfAProcessThatJustExitedSaysThatTheSessionIsGone(t *testing.T) {
+	s := newShellTest(t)
+	a := s.launch()
+	s.p.resizeErr = status.Error(codes.NotFound, "session not found")
+	var app *apperror.AppError
+	require.ErrorAs(t, s.w.ResizeResourceShell(s.ctx, s.id, a.Attachment, 30, 90), &app)
+	require.Equal(t, apperror.TypeSessionNotFound, app.Type)
+	s.frame(endedFixturePlugin, aStdoutFrame(s.p.session.ID, "last"))
+	s.frame(endedFixturePlugin, aCloseSignal(s.p.session.ID))
+	frame, err := s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
+	require.NoError(t, err)
+	require.Equal(t, shellEnded, frame.State)
+	require.Equal(t, "last", string(frame.Data))
 }

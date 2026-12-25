@@ -516,7 +516,13 @@ func (c *controller) resizeResourceShell(ctx context.Context, owner shellOwner, 
 	if err := s.guard(ctx); err != nil {
 		return err
 	}
-	return s.provider.ResizeSession(pc, s.process, int32(cols), int32(rows))
+	err := s.provider.ResizeSession(pc, s.process, int32(cols), int32(rows))
+	if sessionGone(err) {
+		// The process ended under the resize: the window is told what any send to an ended shell is told, and the read says how it ended.
+		c.resourceProcessGone(s)
+		return shellUnavailable()
+	}
+	return err
 }
 
 func (c *controller) closeResourceShell(ctx context.Context, owner shellOwner, id, attachment string) error {

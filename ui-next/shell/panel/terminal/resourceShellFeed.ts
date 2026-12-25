@@ -143,6 +143,16 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
     void Promise.resolve(finish({ state: 'failed', cause: { stage, message } }, true)).catch(() => undefined);
   }
 
+  /**
+   * What the window sends a shell (its input and its size; it takes no signal) is refused once the shell has ended, which is no failure of the terminal: the pending read says how it ended, with its last output, and a failure here
+   * would close it and drop that output. Any other refusal is a failure.
+   */
+  function refused(error: unknown, stage: TerminalFeedCause['stage'], message: string) {
+    if (parseAppError(error).type !== ErrorTypes.SESSION_NOT_FOUND) {
+      fail(stage, message);
+    }
+  }
+
   async function receive() {
     if (!attachment || reading) {
       return;
@@ -221,8 +231,8 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
           }
         }
       }
-    } catch {
-      fail('input', 'Input could not reach this resource shell.');
+    } catch (error) {
+      refused(error, 'input', 'Input could not reach this resource shell.');
     } finally {
       sending = false;
     }
@@ -251,8 +261,8 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
         const { cols, rows } = size; size = undefined;
         await native.resize(id, attachment, rows, cols);
       }
-    } catch {
-      // The size did not reach the shell, which says nothing of it: a shell that has just ended refuses it too, and the read says how it ended. Failing here would close it and drop its last output.
+    } catch (error) {
+      refused(error, 'session', 'The resource shell could not resize.');
     } finally {
       resizing = false;
     }

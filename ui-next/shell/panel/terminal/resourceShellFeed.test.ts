@@ -58,19 +58,39 @@ describe('native resource shell feed', () => {
     expect(service.read).toHaveBeenCalledTimes(1); expect(service.close).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the last output of a shell that ends while a resize is on its way: the read says how it ended, not the resize', async () => {
-    const { service, open, attach, frames } = transport(); const { feed, ready } = open(); attach(); await ready;
-    const refused = Promise.withResolvers<undefined>();
-    service.resize.mockImplementationOnce(async () => refused.promise);
-    feed.resize(80, 24);
-    refused.reject(new Error('The resource shell is no longer available.'));
-    await refused.promise.catch(() => undefined);
-    await Promise.resolve();
-    frames[0].resolve({ state: 'ended', data: btoa('why it ended') });
-    await service.read.mock.results[0].value;
-    expect(feed.getSnapshot()).toMatchObject({ state: 'ended' });
-    expect(feed.read().chunks.map(chunk => String.fromCharCode(...chunk))).toEqual(['before', 'why it ended']);
-    expect(service.close).not.toHaveBeenCalled();
+  it.each([
+    ['input', 'write', 'Input could not reach this resource shell.'],
+    ['its size', 'resize', 'The resource shell could not resize.'],
+  ] as const)('keeps the last output of a shell that has just ended and refuses %s: the read says how it ended; another refusal is a failure', async (_, send, words) => {
+    const use = (feed: ReturnType<ReturnType<typeof transport>['open']>['feed']) => {
+      if (send === 'write') {
+        feed.write('x');
+      } else {
+        feed.resize(80, 24);
+      }
+    };
+
+    const refusing = async (error: Error) => {
+      const made = transport(); const opened = made.open(); made.attach(); await opened.ready;
+      const refused = Promise.withResolvers<undefined>();
+      made.service[send].mockImplementationOnce(async () => refused.promise);
+      use(opened.feed);
+      refused.reject(error);
+      await refused.promise.catch(() => undefined);
+      await Promise.resolve();
+      return { ...made, feed: opened.feed };
+    };
+
+    const ended = await refusing(hostError({ type: 'omniview:session/not-found', status: 404 }));
+    ended.frames[0].resolve({ state: 'ended', data: btoa('why it ended') });
+    await ended.service.read.mock.results[0].value;
+    expect(ended.feed.getSnapshot()).toMatchObject({ state: 'ended' });
+    expect(ended.feed.read().chunks.map(chunk => String.fromCharCode(...chunk))).toEqual(['before', 'why it ended']);
+    expect(ended.service.close).not.toHaveBeenCalled();
+
+    const broken = await refusing(hostError({ type: 'omniview:resource/forbidden', status: 403 }));
+    expect(broken.feed.getSnapshot()).toMatchObject({ state: 'failed', cause: { message: words } });
+    expect(broken.service.close).toHaveBeenCalledTimes(1);
   });
 
   it('sends no close after the host\'s final failed frame, which forgot the shell with it; a live shell is still closed', async () => {
