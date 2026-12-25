@@ -174,7 +174,7 @@ var errPluginNeverIdle = errors.New("the plugin was in use each time")
 
 // replaceIdle is prepareReplace for an update that nobody asked for.
 func (pm *pluginManager) replaceIdle(_ context.Context, pluginID string) (func(), error) {
-	release, _, _ := pm.replaceWhenIdle(pluginID)
+	release, _, _, _ := pm.replaceWhenIdle(pluginID)
 	if release == nil {
 		return nil, errPluginInUse
 	}
@@ -323,18 +323,18 @@ func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 func (pm *pluginManager) idleUpdates(waiting []hostChannelCandidate, borrows map[string][]string) ([]hostChannelCandidate, <-chan struct{}) {
 	var ready []hostChannelCandidate
 	var first <-chan struct{}
-	inUse := make(map[string]int)
+	inUse := make(map[string]updateWait)
 	before := make(map[string]bool)
 	for _, plugin := range waiting {
-		release, running, changed := pm.replaceWhenIdle(plugin.id)
+		release, operations, tabs, changed := pm.replaceWhenIdle(plugin.id)
 		if first == nil {
 			first = changed
 		}
 		if release != nil {
 			release()
 		}
-		if running != 0 {
-			inUse[plugin.id] = running
+		if operations+tabs != 0 {
+			inUse[plugin.id] = updateWait{operations: operations, tabs: tabs}
 		} else if !slices.ContainsFunc(borrows[plugin.id], func(owner string) bool { return before[owner] }) {
 			ready = append(ready, plugin)
 		}

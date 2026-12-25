@@ -49,6 +49,8 @@ function moveInstalledFocus(event: KeyboardEvent<HTMLDivElement>): void {
   next?.focus();
 }
 
+const NEWER = 'Newer release published';
+
 const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selected, choose, releaseBusy }: { readonly model: PluginsModel; readonly plugin: CatalogPlugin; readonly registry?: RegistryRef | undefined; readonly selected: boolean; readonly choose: (id: string) => void; readonly releaseBusy: boolean }) {
   const installed = registryInstallation(useRow(model, plugin.id), registry);
   const unverified = unverifiedInstallation(installed);
@@ -56,7 +58,7 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
   const row = unverified === undefined ? installed : undefined;
   const update = hasNewerPublication(row, plugin);
   const word = row?.state.word;
-  const status = releaseBusy ? 'Changing release…' : unverified ?? (word === undefined || word === '' ? update ? 'Newer release published' : row === undefined ? '' : 'Installed' : word);
+  const status = releaseBusy ? 'Changing release…' : unverified ?? (word === undefined || word === '' ? update ? NEWER : row === undefined ? '' : 'Installed' : word);
   const localVersion = row?.plugin.version;
   const version = localVersion === undefined || localVersion === '' ? plugin.latest_version : localVersion;
   const name = plugin.name || plugin.id;
@@ -72,8 +74,8 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
           {version === '' ? null : <>{' '}<span className={rowStyles.version}>{version}</span></>}
         </span>
         {' '}
-        <Line gap={6}>
-          {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <span>{status}{status === unverified ? ' ' : ' · '}</span>}
+        <Line gap={6} data-pl-part="row-line2">
+          {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <span data-pl-part={status === NEWER ? 'row-update' : undefined}>{status}{status === unverified ? ' ' : ' · '}</span>}
           <span className={rowStyles.clip} data-ov-clip="">{[plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
         </Line>
       </span>

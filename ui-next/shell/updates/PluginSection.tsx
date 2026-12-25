@@ -4,7 +4,7 @@ import { RELEASE_REFUSALS } from '../plugins-page/releaseRefusals';
 import type { Updates, UpdatesSnapshot } from './store';
 import type { PluginUpdate, PluginUpdateRefusal } from './types';
 import styles from './UpdatesDialog.module.css';
-import { channelName } from './words';
+import { channelName, waitedFor } from './words';
 
 // The plugins' part of the Software update dialog. It is a chunk of its own: most windows never open the dialog with a plugin to say something of.
 
@@ -59,7 +59,7 @@ export default function PluginSection({ updates, snapshot, main, onReview, reloa
               <div>
                 <Text>{`${item.name}  ${item.installedVersion} → ${item.version}`}</Text>
                 {' '}
-                <Text tone="muted">{[item.registry, channelName(item.channel), item.waitsFor === 0 ? '' : `Waiting for ${item.waitsFor} ${item.waitsFor === 1 ? 'operation' : 'operations'}`].filter(Boolean).join(' · ')}</Text>
+                <Text tone="muted">{[item.registry, channelName(item.channel), waitedFor(item) === '' ? '' : `Waiting for ${waitedFor(item)}`].filter(Boolean).join(' · ')}</Text>
               </div>
               <Button size="row" description={item.name} disabledReason={updating ? 'The plugins are being updated.' : undefined} onClick={() => {
                 onReview(item);

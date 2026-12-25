@@ -2,7 +2,7 @@ import { ConfirmDialog, Text } from '@omniviewdev/kit';
 import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { TabsStore } from '../core/tabs';
+import type { TabRoute, TabsStore } from '../core/tabs';
 import { usePageLocation } from '../tabs/drawn';
 import { usePageMemory } from '../../plugins/host/pageMemory';
 import type { EventSource } from '../../plugins/host/lifecycle';
@@ -59,6 +59,8 @@ export type PluginsPageDeps = {
     readonly client: (registry: ConfiguredRegistry) => RegistryClient;
   } | undefined;
   readonly readInstalledReadme?: ((id: string, revision: string) => Promise<string>) | undefined;
+  /** The routes of the tabs that are open in the other windows. Absent: there is one window. */
+  readonly elsewhere?: (() => Promise<readonly TabRoute[]>) | undefined;
   readonly local?: {
     /** The host shows its own file dialog, asks in its own consent window and installs: the page names no file. */
     readonly installFile: () => Promise<{ readonly id: string; readonly name: string; readonly version: string } | null>;
@@ -301,6 +303,11 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
       return;
     }
 
+    // The person kept what runs, or what is unsaved, in the plugin: their own answer, and nothing to report.
+    if (problem.type === 'omniview:action/declined') {
+      return;
+    }
+
     // Any other refusal is said in the host's words: they name what is wrong with the file.
     const { title, detail } = manifestRefusal(problem, false) ?? (problem.type === 'omniview:plugin/selection-changed'
       ? { title: 'Nothing was added', detail: 'What you chose, or the installed plugin, changed while you were asked. Choose it again.' }
@@ -499,6 +506,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
             id={target.id}
             tabs={Object.values(tabs.getSnapshot().tabs).filter((tab) => tab.location.route.plugin === target.id).length}
             kept={deps.kept}
+            elsewhere={deps.elsewhere}
             onConfirm={() => {
               setConfirming(null);
               model.uninstall(target.id);

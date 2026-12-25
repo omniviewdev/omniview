@@ -1,10 +1,11 @@
-import { DevServerManager, PluginManager } from '@omniviewdev/runtime/api';
-import { Events } from '@omniviewdev/runtime/runtime';
+import { DevServerManager, PluginManager, WindowClient } from '@omniviewdev/runtime/api';
+import { Events, Window } from '@omniviewdev/runtime/runtime';
 import type { QueryClient } from '@tanstack/react-query';
 import * as RegistryService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/registryservice';
 import { INVENTORY_KEY } from '../../plugins/host/useInstalledPlugins';
 import { isNativeWindow } from '../core/native';
 import { readRegistryDirectory, type ConfiguredRegistry } from '../registryDirectory';
+import { resolveWindowName, SESSION_SLOT } from '../session/window';
 import { channelOf, isPortableTheme, type RegistryClient, type ReleaseHistory } from './core/catalog';
 import type { PluginActions } from './core/model';
 import type { InventoryEntry } from './core/types';
@@ -112,8 +113,14 @@ const development: DevelopmentClient = {
   rebuild: async (id) => DevServerManager.RebuildPlugin(id),
 };
 
+/** The routes of the tabs of the other windows, from the sessions they saved: read when an uninstall is asked about. */
+const elsewhere = async () => {
+  const [own, states, { savedRoutes }] = await Promise.all([resolveWindowName({ name: async () => Window.Name(), list: async () => WindowClient.List() }), WindowClient.ListStates(), import('../session/savedRoutes')]);
+  return Object.entries(states).flatMap(([name, slots]) => (name === own ? [] : savedRoutes(slots?.[SESSION_SLOT])));
+};
+
 export const productionDeps: PluginsPageDeps = {
-  read, actions, events: Events, seed, registry: primary, development,
+  read, actions, events: Events, seed, registry: primary, development, elsewhere: isNativeWindow() ? elsewhere : undefined,
   kept: {
     read: async () => (await PluginManager.ListKeptPluginFiles()) ?? [],
     remove: async (id) => PluginManager.DeleteKeptPluginFiles(id),

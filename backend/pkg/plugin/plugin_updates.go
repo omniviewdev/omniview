@@ -41,8 +41,10 @@ type PluginUpdate struct {
 	// Release is what InstallRegistryRelease takes to install exactly this, and only over the installation it was
 	// offered for.
 	Release RegistryRelease `json:"release"`
-	// WaitsFor is how many running operations and tabs with unsaved changes the automatic update of the plugin waits for. Zero: it does not wait.
-	WaitsFor int `json:"waitsFor,omitempty"`
+	// WaitsFor is how many running operations the automatic update of the plugin waits for, and WaitsForTabs how many tabs with unsaved
+	// changes. Both zero: it does not wait.
+	WaitsFor     int `json:"waitsFor,omitempty"`
+	WaitsForTabs int `json:"waitsForTabs,omitempty"`
 }
 
 // PluginAutoUpdate is an update the start-up sync installed.
@@ -87,7 +89,7 @@ type pluginSyncResults struct {
 	mu      sync.Mutex
 	applied map[string]PluginAutoUpdate
 	failed  map[string]PluginUpdateFailure
-	waiting map[string]int // How many operations and unsaved tabs each waiting update waits for.
+	waiting map[string]updateWait // What each waiting update waits for.
 	changed bool           // since the last takeChanged
 }
 
@@ -112,7 +114,10 @@ func (r *pluginSyncResults) recordFailed(failure PluginUpdateFailure) {
 	r.changed = true
 }
 
-func (r *pluginSyncResults) recordWaiting(waiting map[string]int) {
+// updateWait is what an automatic update waits for.
+type updateWait struct{ operations, tabs int }
+
+func (r *pluginSyncResults) recordWaiting(waiting map[string]updateWait) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.changed = r.changed || !maps.Equal(r.waiting, waiting)
@@ -355,7 +360,8 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 	}
 	if pm.installsUpdatesAutomatically() {
 		for i := range result.Available {
-			result.Available[i].WaitsFor = pm.syncResults.waiting[result.Available[i].PluginID]
+			wait := pm.syncResults.waiting[result.Available[i].PluginID]
+			result.Available[i].WaitsFor, result.Available[i].WaitsForTabs = wait.operations, wait.tabs
 		}
 	}
 	pm.syncResults.mu.Unlock()

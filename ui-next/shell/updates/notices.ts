@@ -1,6 +1,8 @@
 import type { NoticesStore } from '../../shell';
 import type { NoticeInput, NoticesState } from '../core/notices/types';
 import type { Updates } from './store';
+import type { PluginUpdate } from './types';
+import { waitedFor } from './words';
 
 // What the window's notices say of updates: one for each version and phase, and one for each set of plugin updates. A phase the person watches in the open dialog, and one a restored record already said, raises none.
 
@@ -12,11 +14,14 @@ const titles = {
 };
 
 const VIEW_UPDATES = 'View updates';
+/** How long an automatic update is held before the window says so: what holds it may be forgotten, or never end. */
+const HELD_MS = 2 * 60 * 60 * 1000;
 type Posted = NoticesState['recent'][number];
 
 // The records this feature posts, by what it writes on them: the app's titles, and for plugins a title of availability over its own action.
 const isAppRecord = (record: Posted): boolean => /^Omniview \S+ is (available|ready to install)$/u.test(record.name);
 const isPluginRecord = (record: Posted): boolean => /(is|are) available$/u.test(record.name) && record.actions.some((action) => action.label === VIEW_UPDATES);
+const isHeldRecord = (record: Posted): boolean => / is waiting for /u.test(record.name) && record.actions.some((action) => action.label === 'Update');
 const isAppliedRecord = (record: Posted): boolean => /plugins? (was|were) updated$/u.test(record.name) && record.actions.some((action) => action.label === VIEW_UPDATES);
 
 /** Watches `updates` and posts to `notices`; answers what ends the watch. */
@@ -47,7 +52,7 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
     }
 
     swept = true;
-    remove((record) => !mine.has(record.id) && (isAppRecord(record) || isPluginRecord(record) || isAppliedRecord(record)));
+    remove((record) => !mine.has(record.id) && (isAppRecord(record) || isPluginRecord(record) || isAppliedRecord(record) || isHeldRecord(record)));
   };
 
   const app = (): void => {
@@ -89,8 +94,39 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
     updates.request();
   } }];
 
+  // The automatic updates that are held, by plugin and version: what the window will say of one, and the timer until it does.
+  const holds = new Map<string, { readonly said: string; readonly timer: ReturnType<typeof setTimeout> }>();
+  const keyOf = (item: PluginUpdate): string => `${item.pluginID}@${item.version}`;
+  const held = (available: readonly PluginUpdate[]): void => {
+    const waiting = new Map(available.filter((item) => waitedFor(item) !== '').map((item) => [keyOf(item), item]));
+    for (const [key, { said, timer }] of holds) {
+      if (!waiting.has(key)) {
+        clearTimeout(timer);
+        holds.delete(key);
+        remove((record) => isHeldRecord(record) && record.name.startsWith(said));
+      }
+    }
+
+    for (const [key, item] of waiting) {
+      if (holds.has(key)) {
+        continue;
+      }
+
+      const said = `${item.name} ${item.version} is waiting for `;
+      holds.set(key, { said, timer: setTimeout(() => {
+        const now = updates.getSnapshot().plugins.available.find((one) => keyOf(one) === key);
+        if (now !== undefined) {
+          post(`${said}${waitedFor(now)}`, [{ id: 'update', label: 'Update', primary: true, run: () => {
+            updates.request();
+          } }]);
+        }
+      }, HELD_MS) });
+    }
+  };
+
   const plugins = (): void => {
     const { plugins: { available, applied }, open } = updates.getSnapshot();
+    held(available);
     if (available.length === 0) {
       remove(isPluginRecord);
     }
@@ -126,7 +162,7 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
   };
 
   evaluate();
-  return updates.subscribe(() => {
+  const unwatch = updates.subscribe(() => {
     const now = updates.getSnapshot();
     const changed = now.status !== seen.status || now.plugins !== seen.plugins || now.open !== seen.open;
     seen = now;
@@ -134,4 +170,10 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
       evaluate();
     }
   });
+  return () => {
+    unwatch();
+    for (const { timer } of holds.values()) {
+      clearTimeout(timer);
+    }
+  };
 }

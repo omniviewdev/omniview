@@ -69,16 +69,16 @@ func TestAnAutomaticUpdateWaitsForUnsavedChanges(t *testing.T) {
 	endings := NewEndings(f.hub, newEndWindow())
 	held := pluginDrafts(endings)
 
-	release, waits, changed := endings.EndPluginIdle("kube")
+	release, operations, tabs, changed := endings.EndPluginIdle("kube")
 	require.Nil(t, release, "an update that nobody asked for dropped a draft")
-	require.Equal(t, 1, waits)
+	require.Equal(t, [2]int{0, 1}, [2]int{operations, tabs}, "what it waits for is said for what it is")
 
 	held.hold()
 	endings.UnsavedChanged()
 	receiveConsentTest(t, changed)
-	release, waits, _ = endings.EndPluginIdle("kube")
+	release, operations, tabs, _ = endings.EndPluginIdle("kube")
 	require.NotNil(t, release)
-	require.Zero(t, waits)
+	require.Zero(t, operations+tabs)
 	release()
 }
 
