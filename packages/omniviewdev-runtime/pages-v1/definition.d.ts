@@ -106,7 +106,7 @@ export type ListPageDefinition<TRow> = {
   /**
    * The extension point a row's menu has, and the facts of the row for it: the point's local ID and the declared fields as strings, numbers and lists of strings. The host calls it when a row's menu opens, with the row that is already in memory (nothing is read for it), and
    * adds what contributors offer for the point after the page's own items, behind a separator. While the menu is open it is called again when the rows change, so that facts that changed under it are placed again; `undefined`: this row's menu has no point. The scope key of the
-   * placement is `getRowKey(row)`.
+   * placement is `getRowKey(row)`. It is called of one row, too, when a person opens the list's Columns command: the point it names says which of other plugins' items can be added to the rows as buttons.
    */
   readonly rowOutlet?: ((row: TRow) => MenuOutlet | undefined) | undefined;
   /**
