@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:3686a6cca6a262a3543665c7c17ff1fd10716ead1e4b986eb396adb4710f41ad",
+  "digest": "sha256:100ea3fb565178221df2594fca8c2863892018e26cc92385e1cbadc861ff2a5f",
   "items": [
     {
       "key": "export:AccessChip",
@@ -10086,6 +10086,10 @@
       "since": 0
     },
     {
+      "key": "member:LogViewProps.excerpt",
+      "since": 20
+    },
+    {
       "key": "member:LogViewProps.feed",
       "since": 0
     },
@@ -11296,10 +11300,6 @@
     {
       "key": "member:NumberInputProps.onCommit",
       "since": 0
-    },
-    {
-      "key": "member:NumberInputProps.onEnter",
-      "since": 20
     },
     {
       "key": "member:NumberInputProps.onRevert",
@@ -13486,14 +13486,6 @@
       "since": 0
     },
     {
-      "key": "member:SchemaFormField.maximum",
-      "since": 20
-    },
-    {
-      "key": "member:SchemaFormField.minimum",
-      "since": 20
-    },
-    {
       "key": "member:SchemaFormField.name",
       "since": 0
     },
@@ -13558,14 +13550,6 @@
       "since": 0
     },
     {
-      "key": "member:SchemaFormItem.maximum",
-      "since": 20
-    },
-    {
-      "key": "member:SchemaFormItem.minimum",
-      "since": 20
-    },
-    {
       "key": "member:SchemaFormItem.readOnly",
       "since": 0
     },
@@ -13612,10 +13596,6 @@
     {
       "key": "member:SchemaFormProps.submit",
       "since": 0
-    },
-    {
-      "key": "member:SchemaFormProps.unsetLabel",
-      "since": 20
     },
     {
       "key": "member:SchemaFormProps.value",

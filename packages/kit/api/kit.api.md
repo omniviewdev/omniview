@@ -3226,6 +3226,7 @@ export type LogViewProps = {
     readonly emptyNotice?: string | undefined;
     readonly statusNote?: string | undefined;
     readonly wrap?: boolean | undefined;
+    readonly excerpt?: number | undefined;
 } & DataAttributes;
 
 // @public
