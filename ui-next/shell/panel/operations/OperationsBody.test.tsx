@@ -396,11 +396,11 @@ describe('a person in the list', () => {
     act(() => {
       screen.getByRole('button', { name: 'b' }).focus();
     });
-    push([run('new', 'running', 9), run('a', 'failed', 3), run('b', 'running', 2), run('c', 'running', 1)]);
+    push([run('new', 'running', 9), run('a', 'running', 3), run('b', 'failed', 2), run('c', 'running', 1)]);
     expect(titles()).toEqual(['a', 'b', 'c']);
-    expect(stateOf('a').word).toBe('Failed');
+    expect(stateOf('b').word).toBe('Failed');
     await user.click(screen.getByRole('button', { name: '1 new' }));
-    expect(titles()).toEqual(['new', 'b', 'c', 'a']);
+    expect(titles()).toEqual(['new', 'a', 'c', 'b']);
     expect(document.activeElement).toHaveAttribute('data-run', 'new');
   });
 
@@ -523,6 +523,19 @@ describe('the focus in the list', () => {
     await user.keyboard('{ArrowDown}');
     expect(titles()).toEqual(['a', 'q']);
     expect(headings()).toEqual(['Running2']);
+    expect(document.activeElement).toHaveAttribute('data-run', 'a');
+  });
+
+  it('does not hold a refused run, nor the next question, when it is on another one', async () => {
+    const at = (id: string, state: TaskState, asking: boolean, started: number): ActivityRecordLike => ({ ...run(id, state, started), asking });
+    const { push, user } = mount([at('q', 'starting', true, 1), at('next', 'starting', false, 2), run('a', 'running', 3)]);
+    await settleByKeys(user);
+    // The host says first that the question is closed, then how the run ended, then that the next one is asked.
+    push([at('q', 'starting', false, 1), at('next', 'starting', false, 2), run('a', 'running', 3)]);
+    push([at('q', 'denied', false, 1), at('next', 'starting', false, 2), run('a', 'running', 3)]);
+    push([at('q', 'denied', false, 1), at('next', 'starting', true, 2), run('a', 'running', 3)]);
+    expect(titles()).toEqual(['next', 'a', 'q']);
+    expect(headings()[0]).toBe('Needs an answer1');
     expect(document.activeElement).toHaveAttribute('data-run', 'a');
   });
 

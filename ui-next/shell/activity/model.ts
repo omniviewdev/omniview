@@ -226,9 +226,9 @@ export type Segment = {
 
 const placed = (row: Operation): string => [middle(nameOf(row), 40), row.target === undefined ? '' : middle(row.target, 24)].filter((part) => part !== '').join(' ');
 
-/** Where work that goes on is, in its producer's words: a run with parts says its phase, else what it says of itself; the name of a step is for work that says no more. */
+/** Where work that goes on is, in its producer's words: a run with parts says its phase, else what it says of itself; the name of a step is for work that says no more, and a count for work that has no steps. */
 function standsAt({ progress, message, run }: Operation): string | undefined {
-  return progress === undefined ? (message ?? run?.phase) : ((run === undefined ? undefined : (run.phase ?? message)) ?? progress.step ?? progress.text);
+  return progress === undefined ? (message ?? run?.phase) : (run?.phase ?? (run === undefined && progress.step === undefined ? undefined : message) ?? progress.step ?? progress.text);
 }
 
 function leftOf(row: Operation): string | undefined {

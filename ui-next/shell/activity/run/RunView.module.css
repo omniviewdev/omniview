@@ -249,8 +249,13 @@
     color: var(--ov-fg-muted);
   }
 
+  /* The name keeps its room: what is said of it gives way first. */
   .groupName small {
+    flex-shrink: 1000;
+    min-inline-size: 0;
+    overflow: hidden;
     font-size: var(--ov-fs-12);
+    text-overflow: ellipsis;
   }
 
   .count {
@@ -324,7 +329,6 @@
     }
   }
 
-  /* No room beside the commands: the name of the run has a line of its own. */
   /* Too narrow for every name: what matters keeps its words, and the rest says them on hover. */
   @container (max-width: 900px) {
     .phases[data-many] > li:not([data-state='failed'], [data-state='running'], [data-state='blocked'], [data-state='unknown']) > :is(span, small) {
@@ -333,11 +337,16 @@
   }
 
   @container (max-width: 520px) {
+    .groupLine {
+      grid-template-columns: 24px 16px minmax(0, 2fr) 64px 48px minmax(0, 1fr);
+    }
+
     .phases > li:not([data-state='failed'], [data-state='running'], [data-state='blocked'], [data-state='unknown']) > :is(span, small) {
       display: none;
     }
   }
 
+  /* No room beside the commands: the name of the run has a line of its own. */
   @container (max-width: 480px) {
     .head {
       grid-template-columns: minmax(0, 1fr);
