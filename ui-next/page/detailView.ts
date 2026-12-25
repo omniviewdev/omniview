@@ -206,7 +206,7 @@ export function hasContent(section: DetailSection): boolean {
     case 'donut':
       return !Array.isArray(section.parts) || section.parts.length > 0;
     case 'chart':
-      return section.needsSource !== undefined || !Array.isArray(section.series) || section.series.length > 0;
+      return section.needsSource !== undefined || section.loading === true || !Array.isArray(section.series) || section.series.length > 0;
     case 'buckets':
       return !Array.isArray(section.series) || section.series.length > 0;
   }

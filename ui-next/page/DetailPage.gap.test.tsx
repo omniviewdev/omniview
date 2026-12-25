@@ -25,6 +25,11 @@ describe('a chart that says it needs a source', () => {
     expect(screen.queryByRole('radio', { name: 'Table' })).toBeNull();
   });
 
+  it('has the host draw in its place while its readings are on their way, also with no series at all', () => {
+    page(chart({ loading: true }));
+    expect(screen.getByText('the way in')).toBeTruthy();
+  });
+
   it('is drawn as a chart once it has one, and when it says nothing of a source', () => {
     page(chart({ needsSource: 'metrics', series: [{ ...unread, points: [{ timeMs: 1_000, value: 2 }] }] }));
     expect(screen.queryByText('the way in')).toBeNull();

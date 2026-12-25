@@ -166,7 +166,7 @@ function ChartSection({ section, cut, actions }: { readonly section: Extract<Det
     </SectionCard>
   );
   // The card as it is drawn stands while the host's way in is loaded.
-  return gap !== undefined && section.kind === 'chart' && section.needsSource === 'metrics' && !section.series.some(({ points }) => points.some(({ value }) => value !== null))
+  return gap !== undefined && section.kind === 'chart' && (section.needsSource === 'metrics' || section.loading === true) && !section.series.some(({ points }) => points.some(({ value }) => value !== null))
     ? <Suspense fallback={drawn}>{gap(section, drawn)}</Suspense>
     : drawn;
 }

@@ -82,6 +82,18 @@ const SECTION = { id: 'history', kind: 'chart', title: 'CPU, last hour', series:
 const health = (over: Partial<Health>): Health => ({ pluginId: 'alpha', connection: 'default', datasource: 'ds-1', lastGood: 0, since: 0, class: '', stopped: [], unansweredSince: 0, ...over });
 
 describe('the way in from a chart', () => {
+  it('shows the loading placeholder in the place of a chart whose readings are on their way, and asks the host nothing', async () => {
+    const made = world();
+    const asked = vi.spyOn(made.client, 'providers');
+    render(<SourceGap about={ABOUT} client={made.client} connections={fakeConnections([EAST]).source} tabs={tabs().strip} tabId="charted" section={{ id: 'history', kind: 'chart', title: 'CPU, last hour', series: [], loading: true }} drawn={<div>the chart</div>} />);
+    await flush();
+
+    expect(screen.getByRole('status', { name: 'Loading history' })).toBeTruthy();
+    expect(screen.queryByText('No history yet')).toBeNull();
+    expect(asDrawn()).toBe(false);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
   it('shows that it reads, with the card\'s title and no chart to read', async () => {
     await gap();
     expect(screen.getByText('CPU, last hour')).toBeTruthy();

@@ -255,6 +255,11 @@ export type DetailChartSection = DetailSectionBase & {
    * source reads well, the chart is as given. A host that does not know the member draws the chart as given.
    */
   readonly needsSource?: 'metrics' | undefined;
+  /**
+   * The chart's readings are on their way. Give it with the series, the thresholds and the height it has when drawn, with no points: the host shows its loading placeholder in the plot's place, at that height. A host that does not know the
+   * member draws the chart as given.
+   */
+  readonly loading?: boolean | undefined;
 };
 
 /**

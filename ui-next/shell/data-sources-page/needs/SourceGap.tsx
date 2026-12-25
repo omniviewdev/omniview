@@ -43,7 +43,12 @@ export function SourceGap({ about: { plugin, connection }, client, connections, 
   }, []);
   useEffect(() => client.onHealth(readAgain), [client, readAgain]);
   const shape = listed.map((each) => `${each.plugin}\n${each.key}`).join('\n');
+  const waiting = section.loading === true;
   useEffect(() => {
+    if (waiting) {
+      return undefined;
+    }
+
     let current = true;
     needOf(client, connections.getSnapshot().connections, { plugin, connection }, delays).then(
       (next) => {
@@ -61,7 +66,7 @@ export function SourceGap({ about: { plugin, connection }, client, connections, 
     return () => {
       current = false;
     };
-  }, [client, connections, plugin, connection, delays, shape, heard]);
+  }, [client, connections, plugin, connection, delays, shape, heard, waiting]);
 
   /** Shares the saved source with this connection; the host asks first. */
   const use = ({ target, id }: Offer): void => {
@@ -82,19 +87,19 @@ export function SourceGap({ about: { plugin, connection }, client, connections, 
     openHostPage(tabs, dataSourcesPage, 'chart', 'new');
   };
 
-  if (need?.kind === 'none') {
+  if (need?.kind === 'none' && !waiting) {
     return drawn;
   }
 
   const { range, format, min, max, thresholds, height, series } = section;
-  const offered = need?.kind === 'add' ? need.use : undefined;
+  const offered = !waiting && need?.kind === 'add' ? need.use : undefined;
   return (
     <SectionCard title={section.title} count={section.count} actions={<span className={styles.unseen} inert aria-hidden="true"><SegmentedControl label={`${section.title} view`} options={VIEWS} value="chart" onValueChange={() => undefined} /></span>} pad data-detail-section={section.id}>
       <div className={styles.gap}>
         <div className={styles.unseen} inert aria-hidden="true">
           <LineChart label={section.label ?? section.title} view="chart" inspection={NO_TIME} series={series} range={range} format={format} min={min} max={max} thresholds={thresholds} height={height} />
         </div>
-        {need === undefined ? <LoadingRegion label="data sources" lines={5} /> : (
+        {waiting ? <LoadingRegion label="history" lines={5} /> : need === undefined ? <LoadingRegion label="data sources" lines={5} /> : (
           <div className={styles.said}>
             <Stack gap={8}>
               {need === null ? <Text as="p" variant="title">Could not read the data sources</Text> : need.kind === 'add' ? <Text as="p" variant="title">No history yet</Text> : (
