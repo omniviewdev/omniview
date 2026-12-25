@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 43,
+      "revision": 44,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:461975a364dfc213a93fc6b95ccaf76f74bacf3f7670206b2568ad111e71b33c",
+      "digest": "sha256:ae969afee18ef2cbbcf2dd7c99b110cd765b419c3d3bc76fc26c33ee5b9c2439",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -2450,13 +2450,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 22,
+      "revision": 23,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:99ac213d9d10f9773e29a90ccb3dac0f729d94e2e28c7afeb785e283f67cf05f",
+      "digest": "sha256:68fb85c4b28118b48a2732ceed036222cef898f6ecf6e7f372d3c930c266af5f",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4481,6 +4481,14 @@
         {
           "key": "export:PageLinkTarget",
           "since": 0
+        },
+        {
+          "key": "export:PageLiveChoice",
+          "since": 23
+        },
+        {
+          "key": "export:PageLiveProvider",
+          "since": 23
         },
         {
           "key": "export:PageOperation",

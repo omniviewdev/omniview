@@ -3,13 +3,14 @@
  * series that did not change keeps its object.
  */
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SignalStatus, UnitId } from '@omniviewdev/kit';
 import { Query } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
 import { parseAppError } from '../errors/parseAppError';
 import type { AppError } from '../errors/types';
 import { useOwnerPluginId } from '../hooks/boundPlugin';
 import { forget, recall, remember, type LastSignal } from './lastSeen';
+import { paced, useLiveSignals } from './live';
 import { decodeFrame, type SignalField, type SignalFrame, type SignalLabel, type SignalSubject } from './frame';
 import { admitSignals, admitSubject, admitSubjects, own, refusalOf, SignalRequestError, subjectKey, type AdmittedSubject, type SignalSubjectRequest } from './request';
 import { openSession, type EndCause, type NoData, type Session, type SessionState } from './session';
@@ -61,7 +62,9 @@ export interface SignalQuery {
   readonly stale: boolean;
   /** The result of a subject and a signal that were asked for, and `undefined` while there is none. */
   readonly resultOf: (subject: SignalSubjectRequest, signal: string) => SignalResult | undefined;
-  /** Reads once more. Of a watch: asks again after it ended or failed, and does nothing while it runs. */
+  /** The person switched live values off: nothing is watched and `resultOf` has nothing. `lastOf` has what was read before, or since at a person's asking. */
+  readonly off: boolean;
+  /** Reads once more. Of a watch: asks again after it ended or failed, and does nothing while it runs. While `off`, reads once, for `lastOf`. */
   readonly refresh: () => void;
   /** What this window last read of a current value of a subject, whether this query asked for it or not: for while `resultOf` has no value. One that is `old` is to be shown as old. */
   readonly lastOf: (subject: SignalSubjectRequest, signal: string) => LastSignal | undefined;
@@ -73,6 +76,8 @@ export interface AskedSignals {
   readonly signals: readonly string[];
   readonly window: SignalRange | undefined;
   readonly intervalMs: number | undefined;
+  /** Of a read made once while live values are off: which asking it answers, so that each is a read of its own. `intervalMs` then says how long what it reads is current. */
+  readonly once?: string | undefined;
 }
 
 type Results = ReadonlyMap<string, SignalResult>;
@@ -239,7 +244,7 @@ function resultsOf({ subjects, signals }: AskedSignals, frames: readonly SignalF
 }
 
 /** Keeps the current values that an answer holds for the window's next reader. An object without an incarnation cannot be told from one made again, and is not kept. */
-function keep({ subjects, signals, window, intervalMs }: AskedSignals, data: Results): void {
+function keep({ subjects, signals, window, intervalMs, once }: AskedSignals, data: Results): void {
   for (const subject of window === undefined ? subjects : []) {
     for (const signal of subject.reference?.incarnation ? signals : []) {
       const key = pairKey(subject, signal);
@@ -250,7 +255,7 @@ function keep({ subjects, signals, window, intervalMs }: AskedSignals, data: Res
       }
       // As long as two reads apart, a value is what the source says now. A single read says nothing of how long, and only takes away.
       if (intervalMs !== undefined || result?.status !== 'ok') {
-        remember(key, owner, result, 2 * (intervalMs ?? 0));
+        remember(key, owner, result, 2 * (intervalMs ?? 0), once !== undefined);
       }
     }
   }
@@ -384,16 +389,24 @@ const keyPrefix = 'query ';
 /** The key holds the admitted request whole. */
 function openQuery(key: string, publish: (snapshot: QuerySnapshot) => void): Running {
   const asked = JSON.parse(key.slice(keyPrefix.length)) as AskedSignals;
-  return asked.intervalMs === undefined ? querySignals(asked, publish) : watchSignals(asked, publish);
+  return asked.intervalMs === undefined || asked.once !== undefined ? querySignals(asked, publish) : watchSignals(asked, publish);
 }
 
 /** What was last read of one pair, by a subject as a caller gives it: nothing of one that cannot be asked. */
-export function lastSignal(subject: SignalSubjectRequest, owner: string | undefined, signal: string): LastSignal | undefined {
+export function lastSignal(subject: SignalSubjectRequest, owner: string | undefined, signal: string, off: boolean): LastSignal | undefined {
   try {
-    return recall(pairKey(admitSubject(subject, owner), signal));
+    return recall(pairKey(admitSubject(subject, owner), signal), off);
   } catch {
     return undefined;
   }
+}
+
+/**
+ * `lastOf` of one query: another function after each answer, so that what draws it draws again, and once more when a value a person asked for has grown old. While live values are off that is all that changes; the two are parameters
+ * for that alone, which the compiler's memoisation then keeps.
+ */
+function lastReader(owner: string | undefined, off: boolean, _answers: Results | undefined, _aged: Results | undefined): SignalQuery['lastOf'] {
+  return (subject, signal) => lastSignal(subject, owner, signal, off);
 }
 
 /**
@@ -411,8 +424,8 @@ export function lastSignal(subject: SignalSubjectRequest, owner: string | undefi
  * The current value of a signal: `resultOf(subject, 'cpu.usage')?.series[0]?.values[0]`. Where there is none it is `null` or the result has no series, and `status` says why.
  */
 export function useSignalQuery(options: SignalQueryOptions): SignalQuery {
-  const { phase, error, stale, resultOf, refresh, lastOf } = useHeardSignalQuery(options);
-  return useMemo(() => ({ phase, error, stale, resultOf, refresh, lastOf }), [phase, error, stale, resultOf, refresh, lastOf]);
+  const { phase, error, stale, off, resultOf, refresh, lastOf } = useHeardSignalQuery(options);
+  return useMemo(() => ({ phase, error, stale, off, resultOf, refresh, lastOf }), [phase, error, stale, off, resultOf, refresh, lastOf]);
 }
 
 /** `useSignalQuery`, for a reader that must hear of each snapshot as it is published and know when it was answered (`useTableSignalDemand`): `heard` is stable. */
@@ -428,28 +441,67 @@ export function useHeardSignalQuery(options: SignalQueryOptions, heard?: (snapsh
     }
   }
 
-  const wanted = asked !== undefined && asked.subjects.length > 0 && asked.signals.length > 0;
-  const key = wanted ? `${keyPrefix}${JSON.stringify(asked)}` : undefined;
-  const [snapshot, refresh] = useShared(key, key === undefined ? idle : loading, openQuery, heard);
+  const readable = asked !== undefined && asked.subjects.length > 0 && asked.signals.length > 0;
+  // A read that repeats follows the person's choice of how live values are: none at all when it is off.
+  const repeats = readable && asked?.intervalMs !== undefined;
+  const { cadence, asked: askings } = useLiveSignals(repeats);
+  const off = repeats && cadence === 'off';
+  // Off, a read is made once for each time a person asks: of the current values asked then, never of a range. A reader that comes later, or asks for other rows, reads nothing, also when it asks for the first rows again.
+  const base = off && asked?.window === undefined ? JSON.stringify(asked) : undefined;
+  const [once, setOnce] = useState(() => ({ askings, own: 0, of: undefined as string | undefined }));
+  if (once.askings !== askings || (once.of !== undefined && once.of !== base)) {
+    setOnce({ askings, own: once.own, of: once.askings === askings ? undefined : base });
+  }
+  const read = base !== undefined && once.of === base ? `${String(once.askings)}.${String(once.own)}` : undefined;
+  if (read !== undefined) {
+    asked = { ...(asked as AskedSignals), once: read };
+  } else if (repeats && !off) {
+    asked = { ...(asked as AskedSignals), intervalMs: paced((asked as AskedSignals).intervalMs as number, cadence) };
+  }
+  const key = readable && (!off || read !== undefined) ? `${keyPrefix}${JSON.stringify(asked)}` : undefined;
+  const [snapshot, again] = useShared(key, key === undefined ? idle : loading, openQuery, heard);
   const { data } = snapshot;
+  const refresh = useCallback(() => {
+    if (off) {
+      setOnce((before) => ({ ...before, own: before.own + 1, of: base }));
+    } else {
+      again();
+    }
+  }, [off, base, again, setOnce]);
   const resultOf = useCallback((subject: SignalSubjectRequest, signal: string): SignalResult | undefined => {
     try {
-      return data?.get(pairKey(admitSubject(subject, owner), signal));
+      return off ? undefined : data?.get(pairKey(admitSubject(subject, owner), signal));
     } catch {
       return undefined;
     }
-  }, [data, owner]);
+  }, [data, owner, off]);
 
-  const lastOf = useCallback((subject: SignalSubjectRequest, signal: string) => lastSignal(subject, owner, signal), [owner]);
+  // What a person asked for is current for two intervals: what drew it draws again when that has passed, and nothing else would tell it.
+  const [held, setHeld] = useState<{ readonly data: Results; readonly liveMs: number }>();
+  if (read !== undefined && data !== undefined && held?.data !== data) {
+    setHeld({ data, liveMs: 2 * (asked?.intervalMs as number) });
+  }
+  const [aged, setAged] = useState<Results>();
+  useEffect(() => {
+    if (held === undefined) {
+      return undefined;
+    }
+    const due = setTimeout(() => { setAged(held.data); }, held.liveMs + 1);
+    return () => { clearTimeout(due); };
+  }, [held]);
+
+  const lastOf = useMemo(() => lastReader(owner, cadence === 'off', data, aged), [owner, cadence, data, aged]);
 
   return useMemo(() => ({
     lastOf,
     answeredAt: snapshot.answeredAt,
     tookMs: snapshot.tookMs,
-    phase: refused === undefined ? snapshot.phase : 'error',
-    error: refused ?? snapshot.error,
-    stale: refused === undefined && snapshot.stale,
+    // Off stays idle, also once a person's asking has been read: what was read is `lastOf`'s to say.
+    phase: refused !== undefined ? 'error' : off ? 'idle' : snapshot.phase,
+    error: refused ?? (off ? undefined : snapshot.error),
+    stale: refused === undefined && !off && snapshot.stale,
+    off,
     resultOf,
     refresh,
-  }), [refused, snapshot.phase, snapshot.error, snapshot.stale, snapshot.answeredAt, snapshot.tookMs, resultOf, lastOf, refresh]);
+  }), [refused, snapshot.phase, snapshot.error, snapshot.stale, snapshot.answeredAt, snapshot.tookMs, off, resultOf, lastOf, refresh]);
 }
