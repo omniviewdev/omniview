@@ -1,7 +1,9 @@
-/** Loads the part that draws an action's dialogs: asked where actions are offered, so that it is there when one is chosen. A load that failed is forgotten and tried again at the next ask. */
-let part: Promise<typeof import('./ActionDialog')> | undefined;
+import type * as Part from './ActionDialog';
 
-export function loadDialogPart(): Promise<typeof import('./ActionDialog')> {
+/** Loads the part that draws an action's dialogs: asked where actions are offered, so that it is there when one is chosen. A load that failed is forgotten and tried again at the next ask. */
+let part: Promise<typeof Part> | undefined;
+
+export async function loadDialogPart(): Promise<typeof Part> {
   part ??= import('./ActionDialog').catch((error: unknown) => {
     part = undefined;
     throw error;

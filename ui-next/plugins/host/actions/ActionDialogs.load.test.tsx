@@ -59,7 +59,7 @@ it('keeps the text of a result it could not draw as a dialog of its own', async 
 });
 
 it('says what was not started when its dialog did not load, and loads it again for the next action', async () => {
-  part.loadDialogPart.mockRejectedValueOnce(new Error('offline')).mockImplementation(() => import('./ActionDialog'));
+  part.loadDialogPart.mockRejectedValueOnce(new Error('offline')).mockImplementation(async () => import('./ActionDialog'));
   const runner = setup();
   await open(runner, action(form));
   const failed = await screen.findByRole('dialog', { name: 'Action not started' });
