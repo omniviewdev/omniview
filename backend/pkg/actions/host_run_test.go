@@ -237,12 +237,12 @@ func TestHostLaneCommitsNothingWithoutAYes(t *testing.T) {
 			},
 			code: "expired",
 		},
-		"no approver": {broker: func() *Broker { return NewBroker(nil) }, code: "unavailable"},
+		"no approver": {broker: func() *Broker { return NewBroker(nil) }, code: "could not ask for a confirmation"},
 		"an approver fails": {
 			broker: func() *Broker {
 				return NewBroker(brokerTestApprover(func(context.Context, access.Confirmation) (bool, error) { return true, errors.New("private-detail") }))
 			},
-			code: "unavailable",
+			code: "could not ask for a confirmation",
 		},
 	}
 	for name, test := range tests {
