@@ -135,7 +135,11 @@ it('keeps everything running on Escape, and does nothing on it while the operati
   expect(answers).toEqual([]);
   cleanup();
   ask(NextConfirm, question);
-  await screen.findByRole('button', { name: 'Keep running' });
+  // The page listens for Escape from an effect, which may not have run when the button is found: the focus comes from the same effects.
+  const keep = await screen.findByRole('button', { name: 'Keep running' });
+  await waitFor(() => {
+    expect(keep).toHaveFocus();
+  });
   fireEvent.keyDown(window, { key: 'Escape' });
   await screen.findByText('Decision sent.');
   expect(answers).toEqual([false]);

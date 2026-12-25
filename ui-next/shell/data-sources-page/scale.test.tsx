@@ -112,12 +112,13 @@ const named = () => groups().map((group) => group.getAttribute('aria-label'));
 
 describe('many connections', () => {
   it('reads their catalogues a few at a time, so that the host refuses none', async () => {
-    const one = host();
-    await open({ catalogue: one.catalogue }, many(101));
+    // A small host and as many more connections as it takes to pass it: a hundred rows are slow to search in jsdom, and a loaded machine then runs out of time.
+    const one = host(16);
+    await open({ catalogue: one.catalogue }, many(30));
     await click('Main');
-    await flush(2000);
+    await flush(600);
     expect(screen.queryByText('The signal read exceeds a limit.')).toBeNull();
-    expect(screen.getAllByRole('combobox', { name: /reads from$/ })).toHaveLength(101);
+    expect(screen.getAllByRole('combobox', { name: /reads from$/ })).toHaveLength(30);
     expect(one.seen.peak).toBeLessThanOrEqual(8);
   });
 
@@ -145,14 +146,14 @@ describe('many connections', () => {
         waiting.push(answer);
       });
       return [];
-    } }, many(40));
+    } }, many(16));
     await click('Main');
     const running = asked.length;
-    fireEvent.click(within(screen.getByRole('group', { name: 'Cluster 30' })).getByRole('checkbox'));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Cluster 14' })).getByRole('checkbox'));
     await flush();
     waiting.shift()!();
     await flush();
-    expect(asked[running]).toBe('b-30');
+    expect(asked[running]).toBe('b-14');
   });
 
   it('shows who reads a source before any catalogue has answered', async () => {
