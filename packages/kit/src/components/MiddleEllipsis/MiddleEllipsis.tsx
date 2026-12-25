@@ -36,12 +36,15 @@ const CUT = 'data-ov-cut';
 
 let watcher: ResizeObserver | undefined;
 
-/** Every name is measured by one observer, all the widths read before any is written. The width of the root is that of the whole name whichever way it is drawn. */
+/** Every name is measured by one observer, all the widths read before any is written. The width of the root is that of the whole name whichever way it is drawn.
+ *  It is done in the next frame: drawing the halves can change the size of another observed box, which WebKit reports as a resize loop when it happens while sizes are being delivered. */
 function measure(entries: readonly ResizeObserverEntry[]): void {
-  const cut = entries.map(({ target }) => target.scrollWidth > target.clientWidth);
-  for (const [index, { target }] of entries.entries()) {
-    target.toggleAttribute(CUT, cut[index] === true);
-  }
+  requestAnimationFrame(() => {
+    const cut = entries.map(({ target }) => target.scrollWidth > target.clientWidth);
+    for (const [index, { target }] of entries.entries()) {
+      target.toggleAttribute(CUT, cut[index] === true);
+    }
+  });
 }
 
 export type MiddleEllipsisProps = {

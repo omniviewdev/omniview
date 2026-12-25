@@ -593,9 +593,11 @@ async function commands(browser, url, where) {
       const [start, end] = ['0', 'end'].map((pin) => box.querySelector(`tbody td[data-ov-pin="${pin}"]`));
       if (start === null || end === null) return { pinned: false, width: box.clientWidth, scrolls: box.scrollWidth, pins: [...box.querySelectorAll('tbody tr:first-child td')].map((cell) => cell.dataset.ovPin ?? '-').join() };
       const edges = (element) => ({ left: element.getBoundingClientRect().left, right: element.getBoundingClientRect().right });
-      const pins = () => ({ region: edges(box), start: edges(start), end: edges(end) });
+      // The room the region shows, inside its scrollbar: WebKit's takes 8 px of it.
+      const shown = () => { const left = box.getBoundingClientRect().left + box.clientLeft; return { left, right: left + box.clientWidth }; };
+      const pins = () => ({ region: shown(), start: edges(start), end: edges(end) });
       const style = getComputedStyle(box);
-      const rest = { region: edges(box), commands: edges(end.querySelector('button')) };
+      const rest = { region: shown(), commands: edges(end.querySelector('button')) };
       box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
       const midway = box.scrollLeft;
       const scrolled = pins();
