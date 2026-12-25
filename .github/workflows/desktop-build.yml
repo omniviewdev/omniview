@@ -468,11 +468,18 @@ jobs:
           retention-days: 1
 
   # ─────────────────────────────────────────────────────────────────────────────
-  # Windows (windows/amd64)
+  # Windows (windows/amd64, windows/arm64), each built and smoke-tested on its own architecture
   # ─────────────────────────────────────────────────────────────────────────────
   build-windows:
     environment: desktop-history
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: windows-latest, cgo: "1" }
+          # The host has no C code. The C compiler of this image makes x64 code, so cgo is off.
+          - { arch: arm64, runner: windows-11-arm, cgo: "0" }
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -531,6 +538,8 @@ jobs:
 
       - name: Build Omniview
         shell: bash
+        env:
+          CGO_ENABLED: ${{ matrix.cgo }}
         run: |
           go build -mod=readonly -modfile="$HISTORY_MODFILE" -overlay="$HISTORY_OVERLAY" -tags "$HOST_BUILD_TAGS" -trimpath -buildvcs=false \
             -ldflags "-w -s -H windowsgui \
@@ -546,7 +555,7 @@ jobs:
 
       - name: Rename executable
         working-directory: ./bin
-        run: Rename-Item -Path "Omniview.exe" -NewName "Omniview_${env:BUILD_VERSION}_windows_amd64.exe"
+        run: Rename-Item -Path "Omniview.exe" -NewName "Omniview_${env:BUILD_VERSION}_windows_${{ matrix.arch }}.exe"
 
       - name: Install NSIS
         run: |
@@ -555,18 +564,18 @@ jobs:
 
       - name: Build setup
         shell: bash
-        run: bash build/windows/installer/build-installer.sh "bin/Omniview_${{ inputs.version }}_windows_amd64.exe" "${{ inputs.version }}" bin
+        run: bash build/windows/installer/build-installer.sh "bin/Omniview_${{ inputs.version }}_windows_${{ matrix.arch }}.exe" "${{ inputs.version }}" bin
 
       - name: Smoke-test setup
-        run: ./build/windows/installer/smoke.ps1 -Setup "bin/Omniview_${{ inputs.version }}_windows_amd64_setup.exe" -ExpectedExe "bin/Omniview_${{ inputs.version }}_windows_amd64.exe"
+        run: ./build/windows/installer/smoke.ps1 -Setup "bin/Omniview_${{ inputs.version }}_windows_${{ matrix.arch }}_setup.exe" -ExpectedExe "bin/Omniview_${{ inputs.version }}_windows_${{ matrix.arch }}.exe"
 
       # The updater installs the bare .exe; the setup is published for download, to the update service and GitHub Releases.
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.artifact-prefix }}windows-binary
+          name: ${{ inputs.artifact-prefix }}windows-${{ matrix.arch }}-binary
           path: |
-            bin/Omniview_${{ inputs.version }}_windows_amd64.exe
-            bin/Omniview_${{ inputs.version }}_windows_amd64_setup.exe
+            bin/Omniview_${{ inputs.version }}_windows_${{ matrix.arch }}.exe
+            bin/Omniview_${{ inputs.version }}_windows_${{ matrix.arch }}_setup.exe
           if-no-files-found: error
           retention-days: 1

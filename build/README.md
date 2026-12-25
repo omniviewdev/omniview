@@ -186,8 +186,9 @@ build with `wails build`.
 
 ### Release downloads
 
-Windows releases include `Omniview_<version>_windows_amd64_setup.exe` next to the bare
-`Omniview_<version>_windows_amd64.exe`. The setup installs Omniview for the current user in
+Windows releases include `Omniview_<version>_windows_<arch>_setup.exe` next to the bare
+`Omniview_<version>_windows_<arch>.exe`, for `amd64` and `arm64`. Each setup runs only on Windows of
+its own architecture. The setup installs Omniview for the current user in
 `%LOCALAPPDATA%\Programs\Omniview` without administrator rights, adds a Start Menu shortcut and
 an entry in Settings > Apps. Omniview then updates itself in place. Uninstalling removes the
 program folder and keeps your settings and data.

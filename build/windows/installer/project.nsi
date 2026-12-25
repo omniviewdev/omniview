@@ -1,11 +1,11 @@
-# Builds Omniview_<version>_windows_amd64_setup.exe, the per-user Windows installer.
+# Builds Omniview_<version>_windows_<arch>_setup.exe, the per-user Windows installer.
 #
 # Omniview updates itself by renaming Omniview.exe aside and moving the new
 # executable into the same folder without elevation, so the installer puts it in
 # a folder the user owns (%LOCALAPPDATA%\Programs\Omniview) and never asks for admin.
 #
 # Build it with build/windows/installer/build-installer.sh, which supplies:
-#   makensis -WX -DOMNIVIEW_EXE=<Omniview.exe> -DOMNIVIEW_VERSION=<version> \
+#   makensis -WX -DOMNIVIEW_EXE=<Omniview.exe> -DOMNIVIEW_ARCH=<amd64|arm64> -DOMNIVIEW_VERSION=<version> \
 #     -DOMNIVIEW_FILE_VERSION=<a.b.c.d> -DWEBVIEW2_BOOTSTRAPPER=<MicrosoftEdgeWebview2Setup.exe> \
 #     -DOUTFILE=<setup.exe> build/windows/installer/project.nsi
 
@@ -13,8 +13,8 @@ Unicode true
 ManifestDPIAware true
 SetCompressor /SOLID lzma
 
-!ifndef OMNIVIEW_EXE | OMNIVIEW_VERSION | OMNIVIEW_FILE_VERSION | WEBVIEW2_BOOTSTRAPPER | OUTFILE
-  !error "Define OMNIVIEW_EXE, OMNIVIEW_VERSION, OMNIVIEW_FILE_VERSION, WEBVIEW2_BOOTSTRAPPER and OUTFILE"
+!ifndef OMNIVIEW_EXE | OMNIVIEW_ARCH | OMNIVIEW_VERSION | OMNIVIEW_FILE_VERSION | WEBVIEW2_BOOTSTRAPPER | OUTFILE
+  !error "Define OMNIVIEW_EXE, OMNIVIEW_ARCH, OMNIVIEW_VERSION, OMNIVIEW_FILE_VERSION, WEBVIEW2_BOOTSTRAPPER and OUTFILE"
 !endif
 
 !define INSTALL_DIR "$LOCALAPPDATA\Programs\Omniview"
@@ -59,11 +59,19 @@ Function .onInit
     SetErrorLevel 64
     Abort
   ${EndIf}
-  ${IfNot} ${IsNativeAMD64}
-    MessageBox MB_OK|MB_ICONSTOP "Omniview requires 64-bit (x64) Windows." /SD IDOK
+!if "${OMNIVIEW_ARCH}" == "arm64"
+  ${IfNot} ${IsNativeARM64}
+    MessageBox MB_OK|MB_ICONSTOP "This setup is for Windows on Arm. Download the windows_amd64 setup of Omniview." /SD IDOK
     SetErrorLevel 65
     Abort
   ${EndIf}
+!else
+  ${IfNot} ${IsNativeAMD64}
+    MessageBox MB_OK|MB_ICONSTOP "This setup requires 64-bit (x64) Windows. For Windows on Arm, download the windows_arm64 setup of Omniview." /SD IDOK
+    SetErrorLevel 65
+    Abort
+  ${EndIf}
+!endif
   SetShellVarContext current
   SetRegView 64
   StrCpy $INSTDIR "${INSTALL_DIR}"
