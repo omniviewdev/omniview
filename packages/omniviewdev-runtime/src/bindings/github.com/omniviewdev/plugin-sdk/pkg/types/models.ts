@@ -92,6 +92,25 @@ export class Connection {
     "formerIds"?: FormerIDs;
 
     /**
+     * Target says which system the connection points at, as opaque text of at most [MaxConnectionTargetBytes] bytes of
+     * visible ASCII: a digest of the parts of the configuration that choose the system, such as "sha256:..." of a
+     * cluster's server address and the public keys of its certificate authority. It never holds a secret and needs no
+     * address, but it is treated as the address is: not logged, sent as telemetry, recorded or shown to an agent.
+     * 
+     * The same ID with another Target now reaches another system: a host that sees it change ends the connection and
+     * does not connect it again by itself. Empty says that the plugin does not know, and nothing follows from it, so a
+     * host compares with the last Target it knew for the connection: one that was unknown in between is still a change.
+     * 
+     * The plugin computes it from its own configuration, without a call to the target, so it is known while the
+     * connection is not connected. It changes exactly when the system does: a new credential, user, namespace or
+     * display name leaves it as it is. It is the plugin's: a host never writes it, and it travels only to a host that
+     * announced resourcev2.FeatureConnectionTarget. An override that keeps the client configuration of a native
+     * connection keeps its Target, as it keeps its Keys; one that changes the configuration has none.
+     * +optional
+     */
+    "target"?: string;
+
+    /**
      * ID is the unique identifier for the connection that makes sense to the plugin implementation.
      * +required
      */
