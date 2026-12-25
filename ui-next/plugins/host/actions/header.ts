@@ -1,5 +1,5 @@
 import type { PageHeaderCommands } from '@omniviewdev/kit';
-import { useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { useActionHost } from './context';
 import type { ActionHost } from './host';
 import { projectHeader } from './project/header';
@@ -100,6 +100,21 @@ export function useActionHeader(
   }
 
   const offered = target !== undefined ? items : kept?.[0] === shown ? kept?.[1] : undefined;
+  // The provider is asked of the actions the header draws, for as long as it draws them: without an answer such an action is never on. An answer is of one version of the object, so a new one is asked of again.
+  const armed = offered?.some(({ descriptor }) => descriptor.availability?.provider !== undefined) === true;
+  const held = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => {
+    // A page that names no target for a moment keeps the answer it has; the new hold is taken before the old one goes, so that the same version is not asked of twice.
+    if (target !== undefined) {
+      const next = armed ? store?.requestAccess(target) : undefined;
+      held.current?.();
+      held.current = next;
+    }
+  }, [armed, store, target]);
+  useLayoutEffect(() => () => {
+    held.current?.();
+    held.current = undefined;
+  }, []);
   const runner = host?.runner;
   const waiting = useSyncExternalStore(runner?.subscribe ?? idle, runner?.getPending ?? noPending);
   const [authority] = useState(createHeaderAuthority);
