@@ -18,7 +18,7 @@ function factValue(value: string) {
 
 function factRows(facts: ResultFacts) {
   const labels = wordedKeys(facts.map(([key]) => key));
-  return facts.map(([key, value], at) => ({ id: key, label: labels[at]!, value: value === undefined ? undefined : factValue(value) }));
+  return facts.map(([key, value], at) => ({ id: key, label: labels[at], value: value === undefined ? undefined : factValue(value) }));
 }
 
 /** What an action answered, or why it did not. */

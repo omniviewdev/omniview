@@ -70,8 +70,8 @@ function fieldsOf(schema: Schema, depth: number, bindsRevision: boolean): Schema
   }
 
   // The labels are of the keys together: two that would read alike are said as they are written.
-  const labels = wordedKeys(fields.map((field) => field.name!));
-  return fields.map((field, at) => ({ ...field, label: labels[at]! }));
+  const labels = wordedKeys(fields.map((field) => field.name));
+  return fields.map((field, at) => ({ ...field, label: labels[at] }));
 }
 
 /**

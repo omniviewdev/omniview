@@ -4,7 +4,7 @@ import { installDialog } from '../../../shell/palette/testing';
 import { ObjectEditorHold, useObjectEditor, type EditTarget } from './editor';
 
 // A part that is slow to come.
-vi.mock('./edit', () => new Promise(() => undefined));
+vi.mock('./edit', async () => new Promise(() => undefined));
 
 beforeAll(installDialog);
 afterEach(cleanup);

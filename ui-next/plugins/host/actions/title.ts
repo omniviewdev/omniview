@@ -41,7 +41,7 @@ export function wordedKeys(keys: readonly string[]): readonly string[] {
     seen.set(label, (seen.get(label) ?? 0) + 1);
   }
 
-  return labels.map((label, at) => ((seen.get(label) ?? 0) > 1 ? drawnText(keys[at]!) : label));
+  return labels.map((label, at) => ((seen.get(label) ?? 0) > 1 ? drawnText(keys[at]) : label));
 }
 
 /**
