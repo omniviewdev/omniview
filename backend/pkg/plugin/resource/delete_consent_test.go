@@ -68,7 +68,7 @@ func testNativeDeleteRefusal(t *testing.T, brokerAvailable bool) {
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	request := deleteConsentRequest(t, ctrl)
-	code, outcome := "UNAVAILABLE", sdkaction.OutcomeFailed
+	code, outcome := "CONFIRMATION_UNAVAILABLE", sdkaction.OutcomeFailed
 	if brokerAvailable {
 		code, outcome = "DECLINED", sdkaction.OutcomeDenied
 		ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
