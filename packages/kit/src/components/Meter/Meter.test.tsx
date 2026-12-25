@@ -6,7 +6,7 @@ import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
-import { Meter, type MeterProps } from './Meter';
+import { Meter, usageScale, type MeterProps, type MeterReference } from './Meter';
 import * as examples from './Meter.examples';
 
 const meter = (name = 'Memory') => screen.getByRole('img', { name: new RegExp(`^${name}`, 'u') });
@@ -199,9 +199,93 @@ describe('the Meter examples', () => {
   });
 });
 
+const mebibytes = (value: number) => `${String(value)} MiB`;
+const bounds: readonly MeterReference[] = [
+  { role: 'target', name: 'Request', value: 128 },
+  { role: 'ceiling', name: 'Limit', value: 512 },
+];
+/** A usage in a table row, as a consumer draws it. */
+const usage = (value: number | undefined, references: readonly MeterReference[] = bounds, age?: string) => (
+  <Meter label="Memory" size="micro" valuePlace="above" valueText={value === undefined ? undefined : mebibytes(value)} age={age} {...usageScale(value, references, mebibytes)} />
+);
+const fill = () => parts(meter())[0]?.style.getPropertyValue('--_size');
+const markPlaces = () => marks(meter()).map((mark) => [mark.getAttribute('data-ov-tip'), custom(mark, '--_at')]);
+
+describe('usageScale', () => {
+  it('scales to the ceiling and marks the target and the ceiling', () => {
+    render(usage(256));
+    expect(fill()).toBe('50');
+    expect(markPlaces()).toEqual([['Request 128 MiB', '25'], ['Limit 512 MiB', '100']]);
+    expect(meter().getAttribute('data-ov-cap')).toBe('reserved');
+    expect(meter().getAttribute('aria-label')).toBe('Memory, 256 MiB: 50% of limit (512 MiB); Request 128 MiB; Limit 512 MiB');
+  });
+
+  it('keeps the marks where they are however far the usage goes, and says that it is over', () => {
+    const { rerender } = render(usage(256));
+    const before = markPlaces();
+    rerender(usage(40_000));
+    expect(markPlaces()).toEqual(before);
+    expect(fill()).toBe('100');
+    expect(meter().getAttribute('data-ov-cap')).toBe('error');
+    expect(meter().getAttribute('aria-label')).toContain('7813% of limit');
+  });
+
+  it('moves a mark only when its definition changes', () => {
+    const { rerender } = render(usage(256));
+    rerender(usage(256, [bounds[0]!, { role: 'ceiling', name: 'Limit', value: 1024 }]));
+    expect(markPlaces()).toEqual([['Request 128 MiB', '12.5'], ['Limit 1024 MiB', '100']]);
+    expect(fill()).toBe('25');
+  });
+
+  it('scales to the target without a ceiling: open ended, unmarked, and over it in a neutral way', () => {
+    const { rerender } = render(usage(64, [bounds[0]!]));
+    expect(meter().getAttribute('data-ov-end')).toBe('open');
+    expect(fill()).toBe('50');
+    expect(marks(meter())).toEqual([]);
+
+    rerender(usage(192, [bounds[0]!]));
+    expect(meter().getAttribute('data-ov-cap')).toBe('neutral');
+    expect(parts(meter())[0]?.hasAttribute('data-ov-tone')).toBe(false);
+  });
+
+  it('draws no scale without a positive reference, and keeps the room of one', () => {
+    render(usage(72, [{ role: 'ceiling', name: 'Limit', value: 0 }, { role: 'target', name: 'Request', value: Number.NaN }]));
+    expect(meter().getAttribute('data-ov-end')).toBe('none');
+    expect(parts(meter())).toEqual([]);
+    expect(meter().getAttribute('data-ov-cap')).toBe('reserved');
+  });
+
+  it.each([[357, null], [359, 'warning'], [461, 'error']] as const)('tones %d of 512 as %s', (value, tone) => {
+    render(usage(value));
+    expect(parts(meter())[0]?.getAttribute('data-ov-tone')).toBe(tone);
+  });
+});
+
+describe('Meter with its value above', () => {
+  it('has the shape of a value while there is none yet', () => {
+    render(usage(undefined));
+    expect(screen.getByRole('img', { name: 'Memory, reading' })).toBeTruthy();
+    expect(meter().querySelector('[data-ov-part="value"]')).not.toBeNull();
+    expect(meter().querySelector('[data-ov-part="track"]')).not.toBeNull();
+    expect(meter().getAttribute('data-ov-cap')).toBe('reserved');
+  });
+
+  it('dims an old value and says its age', () => {
+    render(usage(256, bounds, '2 min ago'));
+    expect(meter().hasAttribute('data-ov-old')).toBe(true);
+    expect(meter().getAttribute('aria-label')).toContain('read 2 min ago');
+    expect(meter().querySelector('[data-ov-part="value"]')?.getAttribute('data-ov-tip')).toBe('Read 2 min ago');
+  });
+});
+
 const css = await readFile(path.join(import.meta.dirname, 'Meter.module.css'), 'utf8');
 
 describe('the Meter stylesheet', () => {
+  it('sets a value above its bar in figures of one width, and moves the fill over the short duration, 0 ms under reduced motion', () => {
+    expect(declarationsOf(css, '.value')).toMatchObject({ 'font-variant-numeric': 'tabular-nums' });
+    expect(declarationsOf(css, '.part')?.transition).toContain('var(--ov-duration-short)');
+  });
+
   it('writes only into the component layer', () => {
     expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
   });
