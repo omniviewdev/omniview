@@ -29,6 +29,16 @@ export const entries = {
       'Indeterminate progress uses a stripe by default. Set indeterminateMotion to sweep for a moving segment. Both respect reduced motion.',
     ],
   },
+  ActivityTrack: {
+    summary: 'How far a piece of work of many parts is: finished, under way, failed and set aside, on one thin track.',
+    guidance: [
+      'Name the work with label. It is not visible, so place the name and the status beside the track.',
+      'Pass total and the count of each part with its word. The parts are drawn in one order, finished first, whatever order they come in; what is left of the total stays empty. Up to 16 are drawn piece by piece, more by their share.',
+      'Leave total out when nobody knows it: the track is hatched and claims no value. Use valueText for units such as “2 of 5 files”; without it the counts and their words are the value and the tip.',
+      'Set still when the counts are the last that were seen, as for paused work or a source that is silent. Nothing in the track moves by itself.',
+      'Use ProgressBar for one measured share, and StackBar for amounts with a legend.',
+    ],
+  },
   LoadingRegion: {
     summary: 'The placeholder of a region whose content waits for data and has no table: static bars after 250 ms.',
     guidance: [
