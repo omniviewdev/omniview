@@ -1378,4 +1378,5 @@ window.fetch = (input, init) => {
   // `backend/pkg/settings.Binding.GetSnapshot`, by the generated binding's id.
   return call.includes('"methodID":3969198041,') ? Promise.resolve(Response.json({ categories: {} })) : pageFetch(input, init);
 };
+
 void mount();
