@@ -148,6 +148,8 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
         made = await client.setUp(product.keeper.target, datasource, signIn, share, signal);
       } catch (error) {
         if (signal.aborted) {
+          // The yes may have come as the Cancel was pressed: the list says what is saved.
+          await page.reread(product.keeper.target);
           return;
         }
 

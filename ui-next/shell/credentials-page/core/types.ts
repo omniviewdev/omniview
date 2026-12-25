@@ -250,7 +250,7 @@ export type CredentialsClient = {
   /** `RenameCredential`: gives a credential another label. Rejects with the host's error. */
   readonly rename: (plugin: string, id: string, label: string) => Promise<void>;
   /** `SetCredentialBinding`: binds a slot of a plugin's connection to a credential of the plugin, in place of the one it was bound to; `apply` says when a connection that runs takes it. Answers what became of the connection; rejects with the host's error. */
-  readonly bind: (plugin: string, connection: string, slot: string, credential: string, apply: ApplyMode) => Promise<WireBindingResult>;
+  readonly bind: (plugin: string, connection: string, slot: string, credential: string, apply: ApplyMode, signal?: AbortSignal) => Promise<WireBindingResult>;
   /** `ClearCredentialBinding`: binds the slot to nothing (a damaged record of the connection's bindings is removed by it, whatever slot is given). Answers and rejects as `bind` does. */
   readonly unbind: (plugin: string, connection: string, slot: string, apply: ApplyMode) => Promise<WireBindingResult>;
   /** `ListCredentialIssuers`: the issuers the plugins that run declare, and whether the host serves each. */

@@ -459,9 +459,10 @@ func (h *Hub) beginApplyRecording(pending *pendingConsent, plan ApplyPlan, reque
 }
 
 const (
-	// applyPageQuestion is the title of a page's apply, and applyPageRecord what its activity operation says of where it came from.
-	applyPageQuestion = "A page of %s asks to apply changes"
-	applyPageRecord   = "Started by a page of the plugin."
+	// applyTitle is the title of an apply, whoever asks: the action and the object first, and who asks on the line under it (PageOf).
+	applyTitle = "Apply changes to " + namePlaceholder + "?"
+	// applyPageRecord is what the activity operation of a page's apply says of where it came from.
+	applyPageRecord = "Started by a page of the plugin."
 )
 
 // pageOf is the plugin whose page started this run, or empty for the window's own.
@@ -496,13 +497,10 @@ func (h *Hub) askApply(pending *pendingConsent, recording Recording, place *seat
 		return invalidApply("The apply cannot be confirmed.")
 	}
 	text := sdkaction.Confirmation{Title: "Apply changes", Message: review.message(write), Label: applyLabel}
-	page := pageOf(plan.Context, target)
-	if page != "" {
-		text.Title = fmt.Sprintf(applyPageQuestion, page)
-	}
 	confirmation := humanConfirmation(target, plan.Generation, plan.Digest, string(argumentsJSON), plan.Revision, sdkaction.EffectWrite, text, sent.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, plan.DisplayName, 1)
-	confirmation.PageOf = page
+	SetPlainTitle(&confirmation, applyTitle, text.Title, confirmation.Subject.Name)
+	confirmation.PageOf = pageOf(plan.Context, target)
 	reason := access.RunContext{
 		CheckID: "", CheckTitle: "", Message: "", Evidence: nil, Verification: "",
 		Changes: applyRows(review.sent.changes), OmittedChanges: 0, PreviewedAt: new(time.Now().UTC()), Unchecked: !review.checked,

@@ -390,7 +390,7 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
   const busyWith = adding || view.kind !== 'native' && state.edits.has(editing);
   return (
     <ViewFrame label="Data sources" fill header={(
-      <div className={styles.top} data-page-top="">
+      <div className={styles.headerArea} data-page-top="">
         <PageHeader title="Data sources" tile={{ icon: 'cable' }} layout={<LayoutSwitch page="Data sources" layouts={LAYOUT_OPTIONS} value={layout ?? ''} onValueChange={choose} />} commands={busyWith ? undefined : {
           primary: addable ? { id: 'add', label: 'Add source', icon: 'plus', disabledReason: products.length === 0 ? 'No installed plugin takes one.' : undefined, onSelect: () => {
             add();

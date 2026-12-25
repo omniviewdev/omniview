@@ -1,9 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -17,6 +22,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/builtinplugins/grafana"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
@@ -253,4 +259,174 @@ type connectedForHost struct {
 // Permits implements signals.Policy.
 func (p connectedForHost) Permits(caller invocation.Principal, key access.Key) bool {
 	return p.policy.Permits(caller, key) && (caller.Kind() != invocation.KindHost || p.connected(key))
+}
+
+// datasourceReads is how the host reads a built-in's data sources.
+type datasourceReads interface {
+	Settings(ctx context.Context, request string) (*signalsdesktop.SettingsAnswer, error)
+	ListDatasources(ctx context.Context, request string) (*signalsdesktop.DatasourceListAnswer, error)
+}
+
+const (
+	// grantReads is how often a read of a data source for a grant's question is tried, and grantReadPause how long between: the connection runs one call at a time.
+	grantReads     = 5
+	grantReadPause = 100 * time.Millisecond
+)
+
+// grantAbout fills what the host knows of where a credential would be used: what a person calls the connection, and of a built-in's data source its name, where it
+// sends and which other settings may name an address. It fails where that cannot be told, so that nobody is asked to allow what is not known.
+func grantAbout(
+	names func(context.Context, string, string) (string, string, error), datasources datasourceReads,
+) func(context.Context, *plugin.GrantRequest) error {
+	return func(ctx context.Context, request *plugin.GrantRequest) error {
+		if request.ConnectionID == "" {
+			return nil
+		}
+		if !request.Datasources {
+			_, name, err := names(ctx, request.Plugin, request.ConnectionID)
+			if err != nil {
+				return plugin.ErrCredentialGrantTargetUnread
+			}
+			request.ConnectionName = name
+			return nil
+		}
+		fields, list, err := readDatasources(ctx, datasources, request.Plugin)
+		for tried := 1; err != nil && tried < grantReads; tried++ {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(grantReadPause):
+			}
+			fields, list, err = readDatasources(ctx, datasources, request.Plugin)
+		}
+		if err != nil {
+			return plugin.ErrCredentialGrantTargetUnread
+		}
+		at := slices.IndexFunc(list, func(d signalsdesktop.Datasource) bool { return d.ID == request.ConnectionID })
+		if at < 0 {
+			return plugin.ErrCredentialGrantTargetUnknown
+		}
+		request.ConnectionName = list[at].Name
+		if err = grantDestinations(request, fields, list[at].Settings); err != nil {
+			return err
+		}
+		request.Covered = namedAlready(fields, list, request)
+		return nil
+	}
+}
+
+// readDatasources is the built-in's data sources, and the form that says what their settings are.
+func readDatasources(
+	ctx context.Context, datasources datasourceReads, pluginID string,
+) ([]signalsdesktop.SettingField, []signalsdesktop.Datasource, error) {
+	fixed, ok := fixedConnections()[pluginID]
+	if !ok {
+		return nil, nil, plugin.ErrCredentialGrantTargetUnread
+	}
+	ask, err := json.Marshal(map[string]string{"pluginId": pluginID, "connection": fixed.ID})
+	if err != nil {
+		return nil, nil, err
+	}
+	form, err := datasources.Settings(ctx, string(ask))
+	if err != nil {
+		return nil, nil, err
+	}
+	list, err := datasources.ListDatasources(ctx, string(ask))
+	if err != nil {
+		return nil, nil, err
+	}
+	return form.Fields, list.Datasources, nil
+}
+
+// namedAlready says whether the source of the request sends only where the data sources that have the credential already do: a yes, or the question of a change of
+// one of them, named each of those addresses. A source with no address was never named by one.
+func namedAlready(fields []signalsdesktop.SettingField, list []signalsdesktop.Datasource, request *plugin.GrantRequest) bool {
+	var named plugin.GrantRequest
+	for _, source := range list {
+		// One whose address cannot be written adds nothing that was named.
+		if slices.Contains(request.Bound, source.ID) {
+			_ = grantDestinations(&named, fields, source.Settings)
+		}
+	}
+	return len(request.SendsTo) != 0 && !slices.ContainsFunc(request.SendsTo, func(origin string) bool { return !slices.Contains(named.SendsTo, origin) }) &&
+		!slices.ContainsFunc(request.MayName, func(setting access.FactValue) bool { return !slices.Contains(named.MayName, setting) }) &&
+		!slices.ContainsFunc(request.Other, func(setting access.FactValue) bool { return !slices.Contains(named.Other, setting) })
+}
+
+// grantDestinations says where the settings send, by their origins as the host writes them (credential.Origin), and names the others that may name an address. An
+// address of the form that has no origin to write is not known.
+func grantDestinations(request *plugin.GrantRequest, fields []signalsdesktop.SettingField, settings []signalsdesktop.Setting) error {
+	for _, setting := range settings {
+		var kind signals.SettingType
+		name := setting.Name
+		if at := slices.IndexFunc(fields, func(f signalsdesktop.SettingField) bool { return f.Name == setting.Name }); at >= 0 {
+			kind, name = signals.SettingType(fields[at].Type), cmp.Or(fields[at].Display, name)
+		}
+		origin, ok := originOfSetting(setting.Value)
+		switch {
+		case ok:
+			if !slices.Contains(request.SendsTo, origin) {
+				request.SendsTo = append(request.SendsTo, origin)
+			}
+		case kind == signals.SettingURL && setting.Value != "":
+			return plugin.ErrCredentialGrantTargetUnread
+		case mayNameAnAddress(kind, setting.Value):
+			request.MayName = append(request.MayName, access.FactValue{Text: setting.Value, Was: "", Note: name, Help: "", Warn: "", Address: false})
+		case setting.Value != "":
+			request.Other = append(request.Other, access.FactValue{Text: saidValue(kind, setting.Value), Was: "", Note: name, Help: "", Warn: "", Address: false})
+		}
+	}
+	return nil
+}
+
+// originOfSetting is the origin of a setting's value that is a URL.
+func originOfSetting(value string) (string, bool) {
+	address, err := url.Parse(value)
+	if err != nil || address.Scheme == "" || address.Host == "" {
+		return "", false
+	}
+	claim, err := credential.Origin(address.Scheme + "://" + address.Host)
+	return claim.Value, err == nil
+}
+
+// boundRecordsReader is what boundCredential reads of the credential service.
+type boundRecordsReader interface {
+	ListCredentialBindings(ctx context.Context, pluginID, connectionID string) ([]plugin.CredentialBindingView, error)
+	ListCredentials(ctx context.Context) ([]plugin.CredentialInfo, error)
+}
+
+// boundCredential is what the question's slot holds: nothing, a credential by the name that a person gave it with its type and when it was saved, or an error where
+// the host cannot say. An installed plugin's slot is bound to its connection; a built-in that the host lends each data source's sign-in to (lends) has it bound to
+// the data source.
+func boundCredential(service boundRecordsReader, lends func(pluginID string) bool) func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
+	return func(ctx context.Context, q *hubsignals.ConfigQuestion) (*boundSignIn, error) {
+		nothing := &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false, OfConnection: false}
+		holder, ofConnection := q.Connection, !lends(q.Plugin)
+		if !ofConnection {
+			// A data source that is not saved yet has none of its own.
+			if holder = q.DatasourceID; holder == "" {
+				return nothing, nil
+			}
+		}
+		bindings, err := service.ListCredentialBindings(ctx, q.Plugin, holder)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(bindings, func(b plugin.CredentialBindingView) bool { return b.Damaged }) {
+			return nil, errBoundUnknown
+		}
+		slot := slices.IndexFunc(bindings, func(b plugin.CredentialBindingView) bool { return b.Slot == q.CredentialSlot })
+		if slot < 0 {
+			return nothing, nil
+		}
+		credentials, err := service.ListCredentials(ctx)
+		if err != nil {
+			return nil, err
+		}
+		at := slices.IndexFunc(credentials, func(c plugin.CredentialInfo) bool { return c.ID == bindings[slot].Credential })
+		if at < 0 || credentials[at].Label == "" {
+			return nil, errBoundUnknown
+		}
+		return &boundSignIn{Name: credentials[at].Label, Type: credentials[at].Type, Created: credentials[at].Created, Unread: false, OfConnection: ofConnection}, nil
+	}
 }

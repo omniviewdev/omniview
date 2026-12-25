@@ -171,6 +171,20 @@
     max-inline-size: 100%;
   }
 
+  /* Each value of a row of the host's has a line of its own, with what is said of it beside it. */
+  .row > dd > .fact {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ov-spacing-2) var(--ov-spacing-8);
+  }
+
+  .fact > * {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
   /* A long name gives way after two lines, and a label or a type after one. */
   /* A mark for assistive technology that draws nothing. */
   .said {

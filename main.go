@@ -902,7 +902,11 @@ func main() {
 	presenter := consent.NewPresenter(app, func() consent.Theme {
 		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), pluginManager.BuiltinTheme)
 	})
-	broker := actions.NewBroker(presenter)
+	// A page's question names its plugin as the plugin manager knows it; without a name it says the id.
+	broker := actions.NewBroker(presenter, actions.WithPluginNames(func(id string) string {
+		meta, _ := pluginManager.GetPluginMeta(id)
+		return meta.Name
+	}))
 	endings := resourceController.Endings(presenter)
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)
@@ -1013,16 +1017,20 @@ func main() {
 		log, settingsProvider, resourceController, resourceUIRealm,
 	)
 	var windowService *window.Service
-	// Credential grants use a dialog on the main window, which is not ready until the window service is created below.
 	raiseMainWindow := func() error {
 		if windowService == nil {
 			return errors.New("the window service is not ready")
 		}
 		return windowService.Focus(window.MainWindowName)
 	}
-	// Who answers a grant and a question of datasource settings: a development instance's approver says yes, and every other instance asks a person, a grant in a dialog
-	// and the settings in the consent window.
-	approver := credentialApprover(profile.Descriptor, raiseMainWindow)
+	// Who answers a grant and a question of datasource settings: a development instance's approver says yes, and every other instance asks a person in the consent window.
+	approver := credentialApprover(profile.Descriptor, broker, func(ctx context.Context) (invocation.Principal, error) {
+		_, scope, admitErr := authenticatedWindows.AdmitCaller(ctx)
+		if admitErr != nil {
+			return invocation.Principal{}, admitErr
+		}
+		return scope.Principal(), nil
+	})
 	// The question about a binding names plugins as the plugin manager knows them.
 	pluginName := func(id string) (string, error) {
 		meta, metaErr := pluginManager.GetPluginMeta(id)
@@ -1038,15 +1046,22 @@ func main() {
 	// connection change and source retirement. The checks, which are built below, say what is connected.
 	var checkHost *resource.CheckHost
 	connected := func(key access.Key) bool { return checkHost.Connected(key.Plugin, key.Connection) }
+	sourceQuestions := configApproverFor(approver, broker, func(open bool) { app.Event.Emit(askingTopic, strconv.FormatBool(open)) })
 	signals, err := newHostSignals(log, graphAccess, connected, authenticatedWindows,
 		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
 		// Every window and socket is sent every event: a session's topic says which session a payload is of.
-		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), configApproverFor(approver, broker, func(open bool) { app.Event.Emit(askingTopic, strconv.FormatBool(open)) }), settingsStore, names, pluginName)
+		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), sourceQuestions, settingsStore, names, pluginName)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)
 	}
-	signals.retireOnConnectionChanges(resourceController, metricController.BeginConnectionChange)
+	// A grant's question about a connection goes with the connection.
+	closed := newClosings()
+	resourceController.OnCatalogRetired(closed.closed)
+	signals.retireOnConnectionChanges(resourceController, func(pluginID, connectionID string) func() {
+		closed.closed(pluginID, connectionID)
+		return metricController.BeginConnectionChange(pluginID, connectionID)
+	})
 	app.OnShutdown(signals.close)
 	// Checks read the connected connections through followers of their own, whether or not their history is recorded.
 	var checkDatabase checksettings.Database
@@ -1530,7 +1545,21 @@ func main() {
 	}
 	// The credential service is what the frontend reaches of the credential records that wireCredentialStore gave the manager, and
 	// tells the windows what changes in them. It asks a person before a plugin may read a credential that it has no grant of: a
-	// development instance's approver says yes, and every other instance's puts the question in a dialog (credentialApprover).
+	// development instance's approver says yes, and every other instance's asks in the consent window (credentialApprover).
+	if grants, ok := approver.(*grantApprover); ok {
+		grants.about = grantAbout(names, signals.service)
+		grants.watch = closed.watch
+		if plugins, told := pluginManager.(pluginPhases); told {
+			ends := pluginEnds(plugins)
+			grants.watch = func(pluginID, connectionID string, gone func()) func() {
+				endWatch, closeWatch := ends(pluginID, connectionID, gone), closed.watch(pluginID, connectionID, gone)
+				return func() {
+					endWatch()
+					closeWatch()
+				}
+			}
+		}
+	}
 	credentialService := plugin.NewCredentialService(
 		pluginManager, resource.NewAppEmitter(app), approver,
 		// The address of a sign-in is opened as every address of the page is: by the host's opener, with its checks.
@@ -1538,6 +1567,10 @@ func main() {
 			result, openErr := appService.OpenExternalURL(address)
 			return openErr == nil && result.Opened
 		})
+	// A question about a data source names the credential that its slot holds.
+	if asked, ok := sourceQuestions.(*signalsApprover); ok {
+		asked.bound = boundCredential(credentialService, plugin.NewDatasourceSignIns(pluginManager).Lends)
+	}
 	// What a plugin may borrow follows which plugins run, so the relay lists its tools by the connections the manager answers and is told when a plugin's phase changes: its tool list follows changes and no clock.
 	var borrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 	var borrowedChanged func(changed func()) (stop func())

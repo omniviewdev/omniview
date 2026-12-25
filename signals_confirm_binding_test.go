@@ -223,9 +223,10 @@ func TestTheBindingQuestionSaysWhoIsToldWhatBeforeAnyName(t *testing.T) {
 	got := text(t, q)
 	said := strings.Index(got, "the names, kinds and scopes of its resources leave one connection and are told to another plugin")
 	require.GreaterOrEqual(t, said, 0, got)
-	assert.Less(t, said, strings.Index(got, "MMMMMMMMMM"))
+	_, facts, _ := strings.Cut(got, "\n")
+	assert.Less(t, strings.Index(facts, "leave one connection"), strings.Index(facts, "MMMMMMMMMM"))
 	for _, part := range []string{
-		"Share resource names with a plugin?", `Receives the names: plugin "MMMMMMMMMM Nothing is sent"`, `its id "beta"`, `connection "metrics"`, `its id "b1"`,
+		"Share resource names with MMMMMMMMMM Nothing is sent?", `Receives the names: plugin "MMMMMMMMMM Nothing is sent"`, `its id "beta"`, `connection "metrics"`, `its id "b1"`,
 		`Whose names: plugin "Atlas"`, `its id "atlas"`, `connection "production"`, `its id "a1"`, `Datasource: "main"`, `its id "ds-1"`,
 		"Only this datasource is asked about this connection's resources.", "until you remove this sharing",
 		"That plugin also runs queries that the plugin of those resources wrote, with the credentials of its own connection.",
@@ -234,7 +235,7 @@ func TestTheBindingQuestionSaysWhoIsToldWhatBeforeAnyName(t *testing.T) {
 		assert.Contains(t, got, part)
 	}
 	assert.Less(t, strings.Index(got, "Receives the names: "), strings.Index(got, "Whose names: "))
-	assert.Less(t, strings.Index(got, "pass the names on"), strings.Index(got, "MMMMMMMMMM"))
+	assert.Less(t, strings.Index(facts, "pass the names on"), strings.Index(facts, "MMMMMMMMMM"))
 
 	none := bindQuestion()
 	none.DatasourceID, none.Datasource = "", ""
