@@ -1,4 +1,6 @@
 import { facetsOf, nameOf, titleOf } from '../../page';
+import type { IconName } from '@omniviewdev/kit';
+import { readTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import type { Contributions, Description, Route, RouteInput } from '../../shell';
 import type { TabRoute } from '../../shell/core/tabs';
 import type { ContributionV1, CustomPageV1, DetailPageDefinition, FrameV1, OverviewPageDefinition, PageV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -179,10 +181,20 @@ export type ContributionsDeps = {
   readonly choice?: ((plugin: string) => PluginChoice | undefined) | undefined;
 };
 
+/** The glyph of the sidebar entry that opens a page, for a page the host draws in the place of the plugin's. */
+export const iconOfPage = (contribution: ContributionV1, page: string): IconName => openerOf(skeletonOf(contribution.sidebar), page)?.icon ?? 'box';
+
 /** The sidebar entry that opens a page: its glyph is the page's own before the page's hook has said another, and its visual the page's. */
 function openerOf(nodes: readonly SidebarNodeV1[], page: string): SidebarNodeV1 | undefined {
   for (const node of nodes) {
-    const found = node.children === undefined ? (node.id === page ? node : undefined) : openerOf(node.children, page);
+    let found: SidebarNodeV1 | undefined;
+    if (node.children === undefined) {
+      const opens = readTarget(node);
+      found = 'target' in opens && opens.target.kind === 'page' && opens.target.page === page ? node : undefined;
+    } else {
+      found = openerOf(node.children, page);
+    }
+
     if (found !== undefined) {
       return found;
     }
