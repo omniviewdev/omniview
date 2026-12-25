@@ -84,7 +84,7 @@ func TestATestQuestionIsRows(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(strings.Join(labels, ","), "Sends to"))
 	assert.Equal(t, []string{q.Datasource}, texts(by["Target"]))
 	assert.Equal(t, []string{"Nothing bound"}, texts(by["Credential"]))
-	facts, _ = questionFacts(&q, nil)
+	facts, _ = questionFacts(&q, &boundSignIn{Unread: true})
 	_, by = rows(facts)
 	assert.Equal(t, []string{"Could not be read"}, texts(by["Credential"]), "what is not known is not said as nothing")
 
@@ -184,7 +184,9 @@ func TestASaveShowsWhatItChanges(t *testing.T) {
 // A Test sends the credential that the slot holds: where the host cannot say which that is, it is not asked.
 func TestATestOfACredentialThatCannotBeReadIsNotAsked(t *testing.T) {
 	approver, window, _, _ := signalsOver(t)
-	approver.(*signalsApprover).bound = func(context.Context, string, string) (*boundSignIn, error) { return nil, errors.New("locked") }
+	signalsApproval, ok := approver.(*signalsApprover)
+	require.True(t, ok)
+	signalsApproval.bound = func(context.Context, string, string) (*boundSignIn, error) { return nil, errors.New("locked") }
 	q := testQuestion()
 	require.ErrorIs(t, approver.ApproveConfig(t.Context(), q), hubsignals.ErrSignInUnread)
 	require.Empty(t, window.asked)
@@ -194,4 +196,34 @@ func TestATestOfACredentialThatCannotBeReadIsNotAsked(t *testing.T) {
 	window.next(t)
 	window.answer <- true
 	assert.True(t, decided(t, answered), "a delete sends nothing")
+}
+
+// "May name an address" stands over what reads as one, and over nothing else: a user's name is not where anything is sent.
+func TestOnlyWhatReadsAsAnAddressMayNameOne(t *testing.T) {
+	for _, value := range []string{"evil.example:8080", "evil.example", "10.0.0.1", "[::1]:80", "proxy:3128", "localhost", "user:secret@gate.example:80", "a.example, b.example", "socks5://gate"} {
+		assert.True(t, mayNameAnAddress(signals.SettingText, value), value)
+	}
+	for _, value := range []string{"", "admin", "admin@corp.example", "1.2.3", "prometheus-uid", "team blue", "12:30"} {
+		assert.False(t, mayNameAnAddress(signals.SettingText, value), value)
+	}
+}
+
+// A saved credential that the plugin may forget when the source moves is not named as if it stayed.
+func TestASaveThatMovesASourceSaysItsCredentialMayGo(t *testing.T) {
+	q := testQuestion()
+	q.Operation = hubsignals.ConfigSave
+	old := q.Settings[0]
+	old.Value = "http://127.0.0.1:1"
+	q.Replaces = &hubsignals.ReplacedDatasource{Name: q.Datasource, CredentialSlot: q.CredentialSlot, Settings: append([]hubsignals.QuestionSetting{old}, q.Settings[1:]...)}
+	held := &boundSignIn{Name: "prod", Type: "core.bearer/v1", Created: time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)}
+
+	facts, _ := questionFacts(&q, held)
+
+	_, by := rows(facts)
+	assert.Equal(t, "May be removed: sign in again", by["Credential"][0].Warn)
+
+	q.Replaces.Settings = q.Settings
+	facts, _ = questionFacts(&q, held)
+	_, by = rows(facts)
+	assert.NotEqual(t, "May be removed: sign in again", by["Credential"][0].Warn, "a source that stays where it is keeps it")
 }

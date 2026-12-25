@@ -1202,6 +1202,12 @@ describe('next consent window', () => {
     expect(prompt.getByText(/Plugin: grafana/)).toBeVisible();
   });
 
+  it('keeps every letter of a long name of a row, and lets it wrap', async () => {
+    const name = `cluster-fuer-den-europaeischen-raum-${'x'.repeat(80)}-end`;
+    const { prompt } = await show({ stage: 'settings', providerDeclared: false, facts: [{ label: 'Shared with', values: [{ text: name }] }] });
+    expect(within(factOf(prompt, 'Shared with')).getByText(name)).toBeInTheDocument();
+  });
+
   it('draws a change as what was and what is, with an arrow of the host\'s own', async () => {
     const { prompt } = await show({ stage: 'settings', providerDeclared: false, facts: [{ label: 'Changes', values: [{ text: 'yes', was: 'no', note: 'Skip verify' }] }] });
     expect(factOf(prompt, 'Changes')).toHaveTextContent('nois nowyesSkip verify');

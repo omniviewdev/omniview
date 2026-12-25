@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -55,7 +57,7 @@ func configApproverFor(grants plugin.GrantApprover, window *actions.Broker, aski
 		return approver
 	case *grantApprover:
 		return &signalsApprover{questionGate: newQuestionGate(window), asking: asking, bound: func(context.Context, string, string) (*boundSignIn, error) {
-			return &boundSignIn{Name: "", Type: "", Created: time.Time{}}, nil
+			return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false}, nil
 		}}
 	}
 	return nil
@@ -96,10 +98,10 @@ func (a *signalsApprover) ApproveConfig(ctx context.Context, question hubsignals
 	return hubsignals.ErrNotConfirmed
 }
 
-// held is what the datasource's slot holds, where the question says it: nil where the host cannot, which refuses every operation that would send it.
+// held is what the datasource's slot holds, where the question says it. Where the host cannot, every operation that would send it is refused.
 func (a *signalsApprover) held(ctx context.Context, q *hubsignals.ConfigQuestion) (*boundSignIn, error) {
 	if q.SignIn != nil || q.CredentialSlot == "" || q.DatasourceID == "" {
-		return &boundSignIn{Name: "", Type: "", Created: time.Time{}}, nil
+		return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false}, nil
 	}
 	held, err := a.bound(ctx, q.Plugin, q.DatasourceID)
 	if err == nil {
@@ -108,7 +110,7 @@ func (a *signalsApprover) held(ctx context.Context, q *hubsignals.ConfigQuestion
 	if q.Operation == hubsignals.ConfigTest || q.Operation == hubsignals.ConfigDiscover || q.Operation == hubsignals.ConfigPreview {
 		return nil, hubsignals.ErrSignInUnread
 	}
-	return nil, nil
+	return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: true}, nil
 }
 
 // configConfirmation is the question as the consent window shows it: the host's title and lines, and in the details the ids and the settings by their own names.
@@ -694,10 +696,39 @@ func writeMayName(out *questionLines, q *hubsignals.ConfigQuestion) {
 	}
 }
 
-// mayNameAnAddress says whether a setting with no address that was read may still name one, as a proxy's host does: any text may, and a yes, a no or a number
-// cannot.
+// mayNameAnAddress says whether a setting with no address that was read may still name one, as a proxy's host does: a value that reads as a host or an address,
+// or a list of them. A bare word is not one, being as likely a user's name, and a yes, a no or a number cannot be.
 func mayNameAnAddress(kind signals.SettingType, value string) bool {
-	return value != "" && kind != signals.SettingBoolean && kind != signals.SettingInteger
+	return kind != signals.SettingBoolean && kind != signals.SettingInteger &&
+		slices.ContainsFunc(strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ';' || unicode.IsSpace(r) }), readsAsHost)
+}
+
+// readsAsHost says whether a word is a URL, an IP address, localhost, a host with a port, or a name of two labels or more that ends in one with a letter.
+func readsAsHost(word string) bool {
+	if strings.Contains(word, "://") {
+		return true
+	}
+	word, _, _ = strings.Cut(word, "/")
+	at := strings.LastIndexByte(word, '@')
+	host, port, err := net.SplitHostPort(word[at+1:])
+	ported := err == nil
+	switch {
+	case ported:
+		if _, err = strconv.ParseUint(port, 10, 16); err != nil {
+			return false
+		}
+	case at >= 0:
+		return false // A name at a domain is a user's.
+	default:
+		host = strings.Trim(word, "[]")
+	}
+	if net.ParseIP(host) != nil || host == "localhost" {
+		return true
+	}
+	labels := strings.Split(strings.TrimSuffix(host, "."), ".")
+	odd := func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_' }
+	return (ported || len(labels) > 1) && strings.ContainsFunc(labels[len(labels)-1], unicode.IsLetter) &&
+		!slices.ContainsFunc(labels, func(label string) bool { return label == "" || strings.ContainsFunc(label, odd) })
 }
 
 // writeDestination writes where one setting's value sends, and answers whether it named an address or said that it could not.

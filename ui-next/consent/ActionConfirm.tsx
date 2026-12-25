@@ -359,8 +359,8 @@ function FactLine({ label, value: { text, was, note = '', help = '', warn = '', 
   return (
     <span className={styles.fact}>
       {/* The arrow is the host's, and each side an element of its own: no value writes a change that is not one. */}
-      {was !== undefined && <><Named text={was} /><Icon name="arrow-right" /><span className={styles.said}>is now</span></>}
-      {address === true ? <span className={styles.path}><bdi>{breakableAfterDots(visibleText(text))}</bdi></span> : <Text variant={label === 'Target' || label === 'Credential' ? 'title' : 'body'}><Named text={text} /></Text>}
+      {was !== undefined && <><bdi>{visibleText(was)}</bdi><Icon name="arrow-right" /><span className={styles.said}>is now</span></>}
+      {address === true ? <span className={styles.path}><bdi>{breakableAfterDots(visibleText(text))}</bdi></span> : <Text variant={label === 'Target' || label === 'Credential' ? 'title' : 'body'}><bdi>{visibleText(text)}</bdi></Text>}
       {note !== '' && <Text variant="caption" tone="muted"><bdi>{visibleText(note)}</bdi></Text>}
       {warn !== '' && <Chip size="small" tone="warning">{warn}</Chip>}
       {help !== '' && <Badge icon="circle-help" label={`About ${label}`} detail={help} />}

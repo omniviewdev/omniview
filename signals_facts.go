@@ -64,10 +64,11 @@ func questionTitleParts(q *hubsignals.ConfigQuestion) []access.TitlePart {
 	return []access.TitlePart{words("Change data source settings?")}
 }
 
-// boundSignIn is what a datasource's slot holds: a credential, or nothing where Name is empty.
+// boundSignIn is what a datasource's slot holds: a credential, nothing where Name is empty, or what could not be read.
 type boundSignIn struct {
 	Name, Type string
 	Created    time.Time
+	Unread     bool
 }
 
 // errBoundUnknown is a slot whose binding the host cannot name.
@@ -239,15 +240,31 @@ func credentialFacts(out *factList, q *hubsignals.ConfigQuestion, bound *boundSi
 func slotFacts(out *factList, q *hubsignals.ConfigQuestion, bound *boundSignIn) {
 	value := access.FactValue{Text: "Nothing bound", Was: "", Note: "", Help: "", Warn: "", Address: false}
 	switch {
-	case bound == nil:
+	case bound.Unread:
 		value.Text = "Could not be read"
 	case bound.Name != "":
 		value.Text, value.Note = bound.Name, plugin.CredentialTypeTitle(bound.Type)+", saved "+bound.Created.UTC().Format(time.DateOnly)
 		if len(q.Origins) == 0 {
 			value.Warn = "Pinned to no address"
 		}
+		if q.Replaces != nil && moves(q) {
+			// A plugin may forget a credential that was bound for where a source was until now.
+			value.Warn = "May be removed: sign in again"
+		}
 	}
 	out.add("Credential", value)
+}
+
+// moves says whether a save changes a source's kind, or a setting that can say where it goes or as whom: a yes, a no and a number cannot.
+func moves(q *hubsignals.ConfigQuestion) bool {
+	says := func(of, in []hubsignals.QuestionSetting) bool {
+		return slices.ContainsFunc(of, func(setting hubsignals.QuestionSetting) bool {
+			_, kind := settingName(q, setting.Name)
+			return kind != signals.SettingBoolean && kind != signals.SettingInteger &&
+				!slices.ContainsFunc(in, func(s hubsignals.QuestionSetting) bool { return s.Name == setting.Name && s.Value == setting.Value })
+		})
+	}
+	return q.Replaces.TypeChanged || says(q.Settings, q.Replaces.Settings) || says(q.Replaces.Settings, q.Settings)
 }
 
 // changeFacts is what a save changes of the datasource that it replaces, each setting with what it was; nothing changed is no row.

@@ -395,7 +395,7 @@ func boundCredential(service *plugin.CredentialService) func(context.Context, st
 		case err != nil:
 			return nil, err
 		case len(bindings) == 0:
-			return &boundSignIn{Name: "", Type: "", Created: time.Time{}}, nil
+			return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false}, nil
 		case len(bindings) != 1 || bindings[0].Damaged:
 			return nil, errBoundUnknown
 		}
@@ -407,6 +407,6 @@ func boundCredential(service *plugin.CredentialService) func(context.Context, st
 		if at < 0 || credentials[at].Label == "" {
 			return nil, errBoundUnknown
 		}
-		return &boundSignIn{Name: credentials[at].Label, Type: credentials[at].Type, Created: credentials[at].Created}, nil
+		return &boundSignIn{Name: credentials[at].Label, Type: credentials[at].Type, Created: credentials[at].Created, Unread: false}, nil
 	}
 }
