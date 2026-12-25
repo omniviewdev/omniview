@@ -44,19 +44,19 @@ describe('UsageMeter scale and marks', () => {
 
   it('moves a mark only when its definition changes', () => {
     const { rerender } = render(show(256));
-    rerender(show(256, [bounds[0] as UsageReference, { role: 'ceiling', name: 'Limit', value: 1024 }]));
+    rerender(show(256, [bounds[0]!, { role: 'ceiling', name: 'Limit', value: 1024 }]));
     expect(marks()).toEqual([['Request 128 MiB', '12.5'], ['Limit 1024 MiB', '100']]);
     expect(fill()).toBe('25');
   });
 
   it('is scaled to the target without a ceiling: open ended, unmarked, and over it in a neutral way', () => {
-    const { rerender } = render(show(64, [bounds[0] as UsageReference]));
+    const { rerender } = render(show(64, [bounds[0]!]));
     expect(document.querySelector('[data-ov-part="meter"]')?.getAttribute('data-ov-end')).toBe('open');
     expect(fill()).toBe('50');
     expect(marks()).toEqual([]);
     expect(cap()).toBe('reserved');
 
-    rerender(show(192, [bounds[0] as UsageReference]));
+    rerender(show(192, [bounds[0]!]));
     expect(cap()).toBe('neutral');
     expect(root()?.hasAttribute('data-ov-tone')).toBe(false);
   });
