@@ -41,20 +41,19 @@ export function RunNoticeView({ notice, first, late = false, actions }: { readon
         actions.close(notice);
       }
     }}>
-      <button type="button" tabIndex={0} className={styles.face} aria-label={line} {...tip(raw ?? line)} onClick={(event) => {
+      <button type="button" tabIndex={0} className={styles.face} aria-label={line} {...tip(raw === undefined ? line : `${line}\n${raw}`)} onClick={(event) => {
         actions.open(notice, event);
       }}>
         <Icon name={CLASS_GLYPHS[notice.class]} />
         <span className={styles.line}>
-          <span className={styles.name}>
-            <span className={styles.verb} dir="auto">{before}</span>
-            {object === '' ? null : <span className={styles.object} dir="auto">{object}</span>}
-            {after === '' ? null : <span className={styles.verb} dir="auto">{after}</span>}
-          </span>
-          {place === '' ? null : <span className={styles.place} dir="auto">{place}</span>}
-          {word === '' ? null : <span className={styles.word}>{word}</span>}
-          {cause === '' ? null : <span aria-hidden="true">·</span>}
-          {cause === '' ? null : <span className={styles.cause} dir="auto">{cause}</span>}
+          <b className={styles.name}>
+            <span dir="auto">{before}</span>
+            {object === '' ? null : <span dir="auto">{object}</span>}
+            {after === '' ? null : <span dir="auto">{after}</span>}
+          </b>
+          {place === '' ? null : <> <span className={styles.muted} dir="auto">{place}</span></>}
+          {word === '' ? null : ` ${word}`}
+          {cause === '' ? null : <><span aria-hidden="true">{'\u00A0· '}</span><span className={styles.muted} dir="auto">{cause}</span></>}
         </span>
       </button>
       {notice.class === 'asks' && notice.rows.length === 1 ? (
