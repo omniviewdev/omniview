@@ -2,8 +2,12 @@ package mcprelay
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -268,4 +272,23 @@ func TestCatalogBuiltinWinsEarlierPluginCollision(t *testing.T) {
 	require.True(t, catalog[1].BuiltIn)
 	require.Equal(t, StatusOK, catalog[1].Status)
 	require.Equal(t, catalog[0].MCPName, catalog[1].MCPName)
+}
+
+// The catalog is ordered by name, then by plugin, and entries that are alike in both keep the order they came in: enough of them that a sort which did not keep it would show.
+func TestFinalizeCatalogKeepsTheOrderOfEntriesThatShareANameAndAPlugin(t *testing.T) {
+	const entries = 64
+	catalog := make([]ToolInfo, 0, entries)
+	for i := range entries {
+		catalog = append(catalog, ToolInfo{MCPName: "tool_" + strconv.Itoa(3-i%4), PluginID: "plugin_" + strconv.Itoa(i%2), Title: strconv.Itoa(i)})
+	}
+	want := slices.Clone(catalog)
+	slices.SortStableFunc(want, func(a, b ToolInfo) int {
+		return cmp.Or(strings.Compare(a.MCPName, b.MCPName), strings.Compare(a.PluginID, b.PluginID))
+	})
+
+	finalizeCatalog(catalog)
+
+	for i := range want {
+		require.Equal(t, want[i].Title, catalog[i].Title, "place %d", i)
+	}
 }
