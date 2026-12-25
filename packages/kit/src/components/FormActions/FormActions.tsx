@@ -1,6 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { tip } from '../TooltipHost';
 import { Button, type ButtonTone } from '../Button';
 import type { IconName } from '../Icon';
 import styles from './FormActions.module.css';
@@ -54,7 +53,7 @@ function Command({ action, variant, tone }: CommandProps) {
       busy={action.busy}
       disabledReason={action.disabledReason}
       // The reason is at the command too, for a person whose eyes are there: the page prints it where it is read.
-      {...tip(action.disabledReason)}
+      data-ov-tip={action.disabledReason}
       data-ov-part={variant}
       onClick={() => {
         action.onSelect();
