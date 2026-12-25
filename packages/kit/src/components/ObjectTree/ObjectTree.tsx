@@ -328,7 +328,7 @@ export function ObjectTree({ label, value, field, labelOf: words, onCopy, expand
   const asked = useDeferredValue(query);
   const matcher = useMemo(() => (asked === '' ? undefined : (createMatcher(asked) as Matcher)), [asked]);
   const marker = useMemo(() => (matcher === undefined ? undefined : markLimited(matcher)), [matcher]);
-  const found = useMemo(() => (matcher === undefined ? undefined : searchOf(snapshot, matcher)), [snapshot, matcher]);
+  const found = useMemo(() => (matcher === undefined ? undefined : searchOf(snapshot, matcher, view)), [snapshot, matcher, view]);
   // A group the person closed while a search had it open stays closed until the search or the value changes.
   const [shut, setShut] = useState<{ readonly of: Snapshot; readonly asked: string; readonly ids: ReadonlySet<string> }>({ of: snapshot, asked: '', ids: NONE });
   const closed = shut.asked === asked && shut.of === snapshot ? shut.ids : NONE;

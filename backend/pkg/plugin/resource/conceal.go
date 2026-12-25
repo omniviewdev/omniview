@@ -25,24 +25,99 @@ import (
 // It is a rule of names, marks and shapes, and not a guarantee: a secret in a plain sentence under a plain name is
 // not found.
 
-// ConcealedValues lists the values of a record of the type that a page covers, each as the steps to it from the root of
-// the body: a member name for each object on the way, and an index for each list. It answers for a type whose schema
-// the host has read, as the write-only values of the catalog do, and for no other: what the host has not judged is not
-// shown.
-func (c *controller) ConcealedValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, body resourcev2.Value) ([][]string, error) {
+// Concealed is what a page is told of one record: the values it covers, and the names that are the type's own. Each is
+// the steps to it from the root of the body: a member name for each object on the way, and an index for each list.
+type Concealed struct {
+	Covered [][]string `json:"covered"`
+	// Declared are the members whose name the schema declares. Any other name is a key of a value, which a page draws as
+	// it is written.
+	Declared [][]string `json:"declared"`
+}
+
+// ConcealedValues answers for a type whose schema the host has read, as the write-only values of the catalog do, and for
+// no other: what the host has not judged is not shown.
+func (c *controller) ConcealedValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, body resourcev2.Value) (Concealed, error) {
+	var none Concealed
 	if err := resourcev2.ValidateValue(body); err != nil {
-		return nil, err
+		return none, err
 	}
-	places, known := c.sensitivePlaces(pluginID, route.Connection, typ)
+	places, schema, known := c.sensitivePlaces(pluginID, route.Connection, typ)
 	if !known {
-		return nil, resourcev2.NewError("UNAVAILABLE", "The host has not read the schema of this type.")
+		return none, errUnreadSchema()
 	}
+	covered, err := coveredOf(body, places)
+	if err != nil {
+		return none, err
+	}
+	declared := [][]string{}
+	if schema != nil {
+		// One budget is spent on all the names of a record, so it is wider than that of one pointer.
+		policy := resourcecatalog.DefaultPolicy()
+		policy.MaxNavigationVisits = maxNameVisits
+		privacy := resourcecatalog.NewPointerPrivacy(ctx, schema, policy)
+		declared = declaredNames(privacy, privacy.Root(), body, nil, declared)
+	}
+	return Concealed{Covered: covered, Declared: declared}, ctx.Err()
+}
+
+// ConcealedRows lists the values to cover of each of several records of one type, or of the parts of them that a list
+// draws: an answer for each body, in their order.
+func (c *controller) ConcealedRows(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, bodies []resourcev2.Value) ([][][]string, error) {
+	if len(bodies) > maxConcealedRows {
+		return nil, resourcev2.NewError("RESOURCE_LIMIT", "More records were asked about than the host answers for at once.")
+	}
+	places, _, known := c.sensitivePlaces(pluginID, route.Connection, typ)
+	if !known {
+		return nil, errUnreadSchema()
+	}
+	rows := make([][][]string, len(bodies))
+	for i := range bodies {
+		if err := resourcev2.ValidateValue(bodies[i]); err != nil {
+			return nil, err
+		}
+		covered, err := coveredOf(bodies[i], places)
+		if err != nil {
+			return nil, err
+		}
+		rows[i] = covered
+	}
+	return rows, ctx.Err()
+}
+
+func errUnreadSchema() error {
+	return resourcev2.NewError("UNAVAILABLE", "The host has not read the schema of this type.")
+}
+
+func coveredOf(body resourcev2.Value, places resourcecatalog.WriteOnly) ([][]string, error) {
 	found := concealer{found: [][]string{}, path: nil}
 	found.walk(body, places.Paths, 0, places.Everything, false)
 	if len(found.found) > maxCovered {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "This record has more values to cover than the host lists.")
 	}
-	return found.found, ctx.Err()
+	return found.found, nil
+}
+
+// declaredNames adds to found the members beneath value whose name the schema declares, up to the bound of an answer.
+func declaredNames(privacy *resourcecatalog.PointerPrivacy, at resourcecatalog.PrivacyScope, value resourcev2.Value, path []string, found [][]string) [][]string {
+	for i := range value.List {
+		if len(found) >= maxCovered {
+			return found
+		}
+		step := strconv.Itoa(i)
+		found = declaredNames(privacy, privacy.Child(at, step), value.List[i], append(path, step), found)
+	}
+	for name, member := range value.Map {
+		if len(found) >= maxCovered {
+			return found
+		}
+		if privacy.Declares(at, name) {
+			found = append(found, append(slices.Clone(path), name))
+		}
+		if len(member.Map) > 0 || len(member.List) > 0 {
+			found = declaredNames(privacy, privacy.Child(at, name), member, append(path, name), found)
+		}
+	}
+	return found
 }
 
 // The members that name what an entry or a reference holds, and the kind of yes and no.
@@ -54,6 +129,12 @@ const (
 
 // maxCovered bounds the answer: past it a page draws nothing of the body.
 const maxCovered = 5000
+
+// maxConcealedRows bounds the records one question of a list is about.
+const maxConcealedRows = 500
+
+// maxNameVisits bounds the reading of a schema for the names of one record.
+const maxNameVisits = 1 << 17
 
 type concealer struct {
 	found [][]string

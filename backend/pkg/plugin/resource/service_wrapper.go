@@ -287,7 +287,7 @@ func (s *ServiceWrapper) GetHealth(ctx context.Context, pluginID string, encoded
 }
 
 // ConcealedValues takes {route, type, body} in the text that keeps the kinds of the body's values.
-func (s *ServiceWrapper) ConcealedValues(ctx context.Context, pluginID string, encoded string) ([][]string, error) {
+func (s *ServiceWrapper) ConcealedValues(ctx context.Context, pluginID string, encoded string) (Concealed, error) {
 	var args struct {
 		Route resourcev2.AccessRoute `json:"route"`
 		Type  string                 `json:"type"`
@@ -295,9 +295,23 @@ func (s *ServiceWrapper) ConcealedValues(ctx context.Context, pluginID string, e
 	}
 	if err := transportjson.Decode(encoded, &args, pluginID); err != nil {
 		s.h3DecodeFailure(ctx, "resource.ConcealedValues", pluginID, err)
-		return nil, err
+		return Concealed{}, err
 	}
 	return s.Ctrl.ConcealedValues(s.realmContext(ctx), pluginID, args.Route, args.Type, args.Body)
+}
+
+// ConcealedRows takes {route, type, bodies}, as ConcealedValues takes one body.
+func (s *ServiceWrapper) ConcealedRows(ctx context.Context, pluginID string, encoded string) ([][][]string, error) {
+	var args struct {
+		Route  resourcev2.AccessRoute `json:"route"`
+		Type   string                 `json:"type"`
+		Bodies []resourcev2.Value     `json:"bodies"`
+	}
+	if err := transportjson.Decode(encoded, &args, pluginID); err != nil {
+		s.h3DecodeFailure(ctx, "resource.ConcealedRows", pluginID, err)
+		return nil, err
+	}
+	return s.Ctrl.ConcealedRows(s.realmContext(ctx), pluginID, args.Route, args.Type, args.Bodies)
 }
 func (s *ServiceWrapper) GetResourceEvents(ctx context.Context, pluginID string, request resourcev2.GetRequest, limit uint32) ([]resourcev2.ResourceEvent, error) {
 	return s.Ctrl.GetResourceEvents(s.realmContext(ctx), pluginID, request, limit)

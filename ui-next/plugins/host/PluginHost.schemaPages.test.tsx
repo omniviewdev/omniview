@@ -83,13 +83,28 @@ const wire = await vi.hoisted(async () => {
   const started = { checked: 'CONNECTED', start: (): { status: string; error: string } => ({ status: 'CONNECTED', error: '' }), after: undefined as (() => void) | undefined };
   // What the host holds of a resource, by address key (`ShownResource`).
   const shown = new Map<string, unknown>();
-  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, covered: (): unknown => [], views: 0, authority: 'a1', unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
+  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, covered: (): unknown => [], declared: (body: unknown): string[][] => everyName(body), rows: (bodies: readonly unknown[]): string[][][] => bodies.map(() => []), views: 0, authority: 'a1', unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
 });
 
 const afterwards = <T,>(given: T): T => {
   wire.after?.();
   return given;
 };
+
+/** Every member of a transported body, as a host whose schema declares them all says them. */
+function everyName(body: unknown, at: readonly string[] = []): string[][] {
+  if (typeof body !== 'object' || body === null) {
+    return [];
+  }
+
+  const { map, list, value } = body as { readonly map?: object; readonly list?: unknown[]; readonly value?: unknown };
+  const members = map ?? (typeof value === 'object' && value !== null && !Array.isArray(value) ? value : undefined);
+  const items = list ?? (Array.isArray(value) ? value : []);
+  return [
+    ...items.flatMap((item, index) => everyName(item, [...at, String(index)])),
+    ...Object.entries(members ?? {}).flatMap(([name, member]) => [[...at, name], ...everyName(member, [...at, name])]),
+  ];
+}
 
 const answer = (method: string, args: readonly unknown[]): unknown => {
   switch (method) {
@@ -115,7 +130,12 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
     case 'Open': return { viewId: `view-${String(++wire.views)}`, mode: 'snapshotAndUpdates', pullCursor: 'cursor', targetId: 't', target: { route: { connection: 'north' } } };
     case 'Preview': return wire.preview();
     case 'Run': return wire.run();
-    case 'ConcealedValues': return wire.covered();
+    case 'ConcealedValues': {
+      const { body } = JSON.parse(args[1] as string) as { readonly body: unknown };
+      return Promise.resolve(wire.covered()).then((covered) => ({ covered, declared: wire.declared(body) }));
+    }
+
+    case 'ConcealedRows': return wire.rows((JSON.parse(args[1] as string) as { readonly bodies: unknown[] }).bodies);
     case 'ShownResource': return { labels: (args[5] as unknown[]).map(() => 'yes'), resource: wire.shown.get(args[2] as string) ?? null };
     default: return {};
   }
@@ -322,6 +342,8 @@ beforeEach(() => {
   wire.authority = 'a1';
   wire.writeOnly = {};
   wire.covered = () => [];
+  wire.declared = everyName;
+  wire.rows = (bodies) => bodies.map(() => []);
   wire.unresolved = false;
   wire.after = undefined;
   wire.checked = 'CONNECTED';
@@ -408,6 +430,22 @@ describe('the schema list of a type no page claims', () => {
     await waitFor(() => {
       expect(headers(screen.getByRole('region', { name: 'Cog' }))).toEqual(['Name', 'Bay', 'Teeth']);
     }, LONG);
+  });
+
+  it('draws no text of a column that the host covers, and none before the host has said', async () => {
+    wire.types = [typed('cogs', 'Cog', { columns: [{ id: 'link', title: 'Link', path: ['config', 'link'], cell: 'text', priority: 0 }] }), ...TYPES.slice(2)];
+    let answer = (): void => undefined;
+    const said = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    wire.rows = (bodies) => said.then(() => bodies.map(() => [['config', 'link']])) as unknown as string[][][];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ config: map({ link: text('postgres://admin:hunter2@db/x') }) }))]);
+    await screen.findByText('beta', undefined, LONG);
+    expect(document.body.textContent).not.toContain('hunter2');
+    answer();
+    expect(await screen.findByText('(hidden: may be secret)', undefined, LONG)).toBeVisible();
+    expect(document.body.textContent).not.toContain('hunter2');
   });
 
   it('takes back the rows it was told of a list that is still read, when the host does', async () => {
@@ -2123,8 +2161,8 @@ describe('values that may be secret on the host page of one object', () => {
       expect(sections()).toContain('field:checks');
     }, LONG);
     await openEveryGroup(user);
-    await user.click(screen.getByRole('button', { name: 'Reveal note' }));
-    expect(await screen.findByRole('textbox', { name: 'note' })).toHaveTextContent('planted-message');
+    await user.click(screen.getByRole('button', { name: 'Reveal Note' }));
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveTextContent('planted-message');
   });
 
   it('draws nothing of the object that was there for one made again at its address', async () => {

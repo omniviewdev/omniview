@@ -1,3 +1,4 @@
+import { EmptyState, PageHeader, ViewFrame } from '@omniviewdev/kit';
 import type { ListSourceState } from '@omniviewdev/runtime/ui/pages/v1';
 import { useConnectionReadiness, useResolvedResourceTarget, useResourceTypes, type ReadTarget, type ResourceType } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
@@ -147,7 +148,15 @@ export function MissingType({ name, frames, route }: { readonly name: string; re
       frames.publish(routeKey(route), { tab: { title: 'Type not found', icon: 'box' }, path: ['Type not found'] });
     }
   }, [frames, route]);
-  return <SchemaState title="Type not found" state={{ kind: 'failed', message: `This connection has no type with the ID \u201c${clipText(name, CELL_LIMITS.text)}\u201d. It may have been removed.` }} />;
+  useReportSettled(true);
+  return (
+    <>
+      <SelectionCleared />
+      <ViewFrame label="Type not found" header={<PageHeader title="Type not found" tile={{ icon: 'box' }} />}>
+        <EmptyState icon="box" title="Nothing to list" hint={`This connection has no type with the ID \u201c${clipText(name, CELL_LIMITS.text)}\u201d. It may have been removed.`} />
+      </ViewFrame>
+    </>
+  );
 }
 
 /**

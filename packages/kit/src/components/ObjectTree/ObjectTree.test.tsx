@@ -752,6 +752,15 @@ describe('ObjectTree names', () => {
     fireEvent.copy(screen.getByRole('treeitem', { name: /^Dns names/ }));
     expect(copied[0]?.path).toEqual(['dnsNames']);
   });
+
+  it('finds a member by the words on screen and by its own name', () => {
+    render(<Harness value={{ dnsNames: 'a.example', other: 'b' }} labelOf={(at) => (at.join() === 'dnsNames' ? 'DNS names' : undefined)} />);
+    for (const query of ['dns names', 'dnsNames']) {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: query } });
+      expect(screen.getByRole('treeitem', { name: /^DNS names/ })).toBeDefined();
+      expect(screen.queryByRole('treeitem', { name: /^other/ })).toBeNull();
+    }
+  });
 });
 
 describe('ObjectTree concealed values', () => {

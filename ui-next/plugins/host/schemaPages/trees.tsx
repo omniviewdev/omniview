@@ -6,7 +6,7 @@ import { clipText } from '../../../page/sectionClip';
 import { SECTION_LIMITS } from '../../../page/sectionLimits';
 import { copyToClipboard } from '../../../shell';
 import { useMaybeNotices } from '../../../shell/notices/context';
-import { coveredJSON, type Covered } from './conceal';
+import { coveredJSON, declaredKey, type Covered } from './conceal';
 import { treeFields } from './fields';
 import { nameWords } from './words';
 import styles from './trees.module.css';
@@ -31,16 +31,15 @@ function openRows(value: unknown): number {
   return rows;
 }
 
-/** A member of a field is said in words; what lies deeper may be a key of a value, and is said as it is written. */
-const memberWords = (path: ReadonlyArray<string | number>): string | undefined => (path.length === 1 && typeof path[0] === 'string' ? nameWords(path[0]) : undefined);
-
 /**
  * One tree for each top-level field of the body that no section of cells draws, as many as a view draws sections. The values at `covered` are drawn as a mask until the person reveals one. `said` is the words the identity section has said of
  * the object.
  */
-export function ObjectSections({ body, covered, incarnation, presentation, said }: {
+export function ObjectSections({ body, covered, declared, incarnation, presentation, said }: {
   readonly body: Value;
   readonly covered: Covered;
+  /** The names that are the type's own, as `declaredKey` writes their paths: they are said in words. */
+  readonly declared: ReadonlySet<string>;
   readonly incarnation: string;
   readonly presentation: TypePresentation | undefined;
   readonly said: readonly string[];
@@ -73,13 +72,17 @@ export function ObjectSections({ body, covered, incarnation, presentation, said 
   return (
     <>
       {fields.map(({ name, value, at, aside }) => {
-        const title = clipText(nameWords(name), CELL_LIMITS.word);
+        const title = clipText(at.length === 0 || declared.has(declaredKey(at)) ? nameWords(name) : name, CELL_LIMITS.word);
+        const words = (path: ReadonlyArray<string | number>): string | undefined => {
+          const last = path.at(-1);
+          return typeof last === 'string' && declared.has(declaredKey([...at, ...path])) ? nameWords(last) : undefined;
+        };
         const rows = openRows(value);
         const tall = !aside && rows > TALL_ROWS;
         return (
           <SectionCard key={name} title={title} data-detail-section={`field:${clipText(name, CELL_LIMITS.word)}`}>
             <div className={tall ? styles.tall : undefined}>
-              <ObjectTree label={title} value={value} labelOf={memberWords} expandDepth={aside ? 0 : 1} onCopy={(copied) => {
+              <ObjectTree label={title} value={value} labelOf={words} expandDepth={aside ? 0 : 1} onCopy={(copied) => {
                 copy(at, copied);
               }} search={!aside && rows > SEARCH_ROWS} height={tall ? 'fill' : 'content'} />
             </div>

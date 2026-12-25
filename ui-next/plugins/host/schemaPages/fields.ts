@@ -15,13 +15,26 @@ export type TreeField = {
 
 const isGroup = (value: Value): boolean => value.kind === 'map' || value.kind === 'list';
 
-/** `value` at `at` without the members the server owns that a person does not read: what it keeps of its own bookkeeping is in the Raw tab. A member that is covered stays, so that it can be revealed. */
+const size = (value: Value): number => (value.kind === 'map' ? Object.keys(value.value).length : value.kind === 'list' ? value.value.length : 1);
+
+/**
+ * `value` at `at` without what the server owns that a person does not read, and without what is said above: all of it is in the Raw tab. A member that is covered stays, so that it can be revealed. A group that this empties goes too.
+ */
 function without(value: Value, at: readonly string[], hidden: (path: readonly string[], member: Value) => boolean): Value {
   if (value.kind !== 'map') {
     return value;
   }
 
-  return { kind: 'map', value: Object.fromEntries(Object.entries(value.value).filter(([name, member]) => !hidden([...at, name], member))) };
+  const kept = Object.entries(value.value).flatMap(([name, member]) => {
+    const path = [...at, name];
+    if (hidden(path, member)) {
+      return [];
+    }
+
+    const narrowed = without(member, path, hidden);
+    return size(narrowed) === 0 && size(member) > 0 ? [] : [[name, narrowed] as const];
+  });
+  return { kind: 'map', value: Object.fromEntries(kept) };
 }
 
 /**
@@ -37,13 +50,15 @@ export function treeFields(body: Value | undefined, presentation: TypePresentati
   // A status field that a condition's word stands in for is drawn by no section of cells.
   const status = conditionWord((path) => valueAt(body, path), presentation) === undefined ? presentation?.statusField : undefined;
   const drawn = [presentation?.createdField, status, presentation?.conditionsField?.path];
+  // What the identity and the header say already is not said again below in the same words.
+  const above = new Set([status, ...(presentation?.columns ?? []).filter((column) => (column.priority ?? 0) === 0).map((column) => column.path)].flatMap((path) => (path === undefined ? [] : [JSON.stringify(path)])));
   const owned = new Set((presentation?.readOnlyPaths ?? []).map((path) => JSON.stringify(path)));
   const isCovered = (path: readonly string[]) => covered.some((found) => path.every((step, at) => found[at] === step));
   // The conditions have a section of their own wherever they lie.
   const listed = presentation?.conditionsField === undefined ? undefined : JSON.stringify(presentation.conditionsField.path);
   const bookkeeping = presentation?.createdField !== undefined && presentation.createdField.length > 1 ? presentation.createdField[0] : undefined;
   const hidden = (path: readonly string[], member: Value): boolean => !isCovered(path)
-    && (owned.has(JSON.stringify(path)) || JSON.stringify(path) === listed || path[0] === bookkeeping && path.length === 2 && member.kind === 'string' && said.includes(member.value));
+    && (owned.has(JSON.stringify(path)) || above.has(JSON.stringify(path)) || JSON.stringify(path) === listed || path[0] === bookkeeping && path.length === 2 && member.kind === 'string' && said.includes(member.value));
 
   const bare: Array<readonly [string, Value]> = [];
   const written: TreeField[] = [];
@@ -61,7 +76,7 @@ export function treeFields(body: Value | undefined, presentation: TypePresentati
     }
 
     const kept = without(value, at, hidden);
-    if (kept.kind === 'map' && Object.keys(kept.value).length === 0) {
+    if (size(kept) === 0) {
       continue;
     }
 

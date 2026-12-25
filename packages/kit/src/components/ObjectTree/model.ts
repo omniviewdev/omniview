@@ -889,14 +889,14 @@ const NOTHING: ReadonlySet<string> = new Set();
  * The hits of a query in a snapshot: a member name, or the whole text of a leaf (a cell of a table row is a member, so a column's name and a cell's value hit).
  * One pass over the entries admission made, asking the matcher at most twice for each: bounded by the node budget, whatever the value was.
  */
-export function searchOf(snapshot: Snapshot, matcher: Matcher): Found {
+export function searchOf(snapshot: Snapshot, matcher: Matcher, view?: View): Found {
   const shown = new Set<string>();
   const opened = new Set<string>();
   const whole = new Set<string>();
   let hits = 0;
   for (const entry of snapshot.entries) {
     const group = isGroup(entry);
-    const self = (typeof entry.segment === 'string' && matcher.test(entry.segment)) || (!group && matcher.test(entry.text));
+    const self = (typeof entry.segment === 'string' && matcher.test(entry.segment)) || (view?.words !== undefined && matcher.test(labelOf(view, entry))) || (!group && matcher.test(entry.text));
     if (!self) {
       continue;
     }

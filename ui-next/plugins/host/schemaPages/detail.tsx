@@ -295,7 +295,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
             {uneditable === undefined ? null : <Text as="p" tone="muted">{uneditable}</Text>}
             {screen?.paths === undefined ? null : (
               <Suspense fallback={null}>
-                <ObjectSections body={screen.body} covered={screen.paths} incarnation={incarnation} presentation={type.presentation} said={identified} />
+                <ObjectSections body={screen.body} covered={screen.paths} declared={screen.declared} incarnation={incarnation} presentation={type.presentation} said={identified} />
               </Suspense>
             )}
           </>

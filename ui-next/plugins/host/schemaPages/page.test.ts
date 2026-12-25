@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { treeFields } from './fields';
 import { overviewSections } from './overview';
-import { pluralOf, nameWords } from './words';
+import { nameWords } from './words';
 
 const text = (value: string): Value => ({ kind: 'string', value });
 const map = (value: Record<string, Value>): Value => ({ kind: 'map', value });
@@ -53,8 +53,22 @@ describe('the overview of an object of a type nobody knows in advance', () => {
     expect(meta.kind === 'map' && Object.keys(meta.value)).toContain('journal');
   });
 
-  it('says a name in words and a type in the plural', () => {
-    expect(['spec', 'dnsNames', 'caURL', 'example.com/key', 'Kept'].map(nameWords)).toEqual(['Spec', 'Dns names', 'Ca URL', 'example.com/key', 'Kept']);
-    expect(['Valve', 'Address', 'PumpPolicy', 'Gateway', 'Endpoints', 'Batch'].map(pluralOf)).toEqual(['Valves', 'Addresses', 'PumpPolicies', 'Gateways', 'Endpoints', 'Batches']);
+  it('draws no card for an empty value and does not repeat a column the identity says', () => {
+    const typed: TypePresentation = { ...presentation, columns: [{ id: 'size', title: 'Size', path: ['config', 'size'], type: 'text' }] };
+    const told = map({ config: map({ size: text('small'), hosts: list([]) }), targets: list([]), extra: map({ inner: map({ gone: list([]) }) }) });
+    const fields = treeFields(told, typed);
+    expect(fields.map(({ name }) => name)).toEqual(['config', 'extra']);
+    expect(fields[0]?.value).toEqual(map({ hosts: list([]) }));
+  });
+
+  it('says a name in words, with its abbreviations in capitals', () => {
+    expect(['spec', 'dnsNames', 'caURL', 'podIPs', 'externalURLs', 'allowedCIDRs', 'subnetIDs', 'maxCPUs', 'urlPath', 'caBundle', 'tls', 'issuerRef', 'myVMs'].map(nameWords))
+      .toEqual(['Spec', 'DNS names', 'CA URL', 'Pod IPs', 'External URLs', 'Allowed CIDRs', 'Subnet IDs', 'Max CPUs', 'URL path', 'CA bundle', 'TLS', 'Issuer ref', 'My VMs']);
+  });
+
+  it('leaves a name that does not split cleanly into words as it is written', () => {
+    for (const name of ['eBPF', 'IPv6', 'ipv6Address', 's3Bucket', 'example.com/key', 'Kept', 'snake_case']) {
+      expect(nameWords(name)).toBe(name);
+    }
   });
 });
