@@ -6,6 +6,7 @@ import { useRecordingActivity } from '../../graph/recordingActivity';
 import { lazy, Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
 import { TEXT_SIZE_UNSAVED, TextSizeFailures } from '../../textSizeFailures';
+import { PageLiveMetrics } from '../../shell/live-metrics/LiveMetrics';
 import { DetailPage, headingOf, ListPage, PageLayer, PlacementBoundary, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ColumnLayoutsContext, layoutScope, useColumnLayoutWait, type ColumnLayoutBinding, type ColumnLayoutStore, type DetailLayoutBinding, type PageLayoutStore } from '../../page/columnLayout';
@@ -2095,7 +2096,11 @@ function RouteTile({ entries, plugin, face, children }: { readonly entries: read
     setHad(face);
   }
 
-  return <PageTileProvider tile={pageTile(entries, plugin, face ?? had)}>{children}</PageTileProvider>;
+  return (
+    <PageTileProvider tile={pageTile(entries, plugin, face ?? had)}>
+      <PageLiveMetrics>{children}</PageLiveMetrics>
+    </PageTileProvider>
+  );
 }
 
 /** The page the host draws for a state of a plugin or of its page (`PlaceholderPage`), which settles with it: a state that waits for something (the plugin is loading) holds the page before it for as long as the tab does, one that does not is shown at once. */

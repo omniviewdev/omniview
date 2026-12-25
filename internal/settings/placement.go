@@ -255,6 +255,7 @@ func generalGroups() []settings.Group {
 		{ID: "language-region", Label: "Language & Region"},
 		{ID: "startup", Label: "Startup"},
 		{ID: groupUpdates, Label: "Updates"},
+		{ID: groupMetrics, Label: "Metrics"},
 	})
 }
 
@@ -262,6 +263,7 @@ func generalRows() []row {
 	return []row{
 		newRow(settingLanguage, "language-region"),
 		newRow(settingRestoreSession, "startup"),
+		newRow(settingLiveMetrics, groupMetrics).asDisplay(settings.DisplayRadio),
 		newRow(settingUpdateMode, groupUpdates).asDisplay(settings.DisplayRadio),
 		newRow(settingCheckInterval, groupUpdates).withUnit("h").withRange(1.0, float64(MaxCheckIntervalHours)).enabledIf(&settings.Condition{Setting: settingUpdateMode, NotEquals: UpdateModeManual}).disabledBecause("Choose Automatic or Check only to check in the background."),
 	}

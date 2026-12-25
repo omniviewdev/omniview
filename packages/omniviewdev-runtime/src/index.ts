@@ -57,3 +57,5 @@ export {
   MetricViewPreferences,
   ResourceMetricsCatalogRequest,
 } from './models';
+export { LiveSignalsScope } from './signals/live';
+export type { LiveCadence, LiveSignalsScopeProps } from './signals/live';

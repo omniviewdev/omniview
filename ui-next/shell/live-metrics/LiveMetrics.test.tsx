@@ -77,7 +77,7 @@ describe('live metrics', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Slower' }));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('menuitemradio', { name: 'Off' }));
+      fireEvent.click(screen.getByRole('menuitemradio', { name: 'Off', hidden: true }));
     });
     await flush();
 

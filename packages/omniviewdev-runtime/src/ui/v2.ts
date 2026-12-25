@@ -263,8 +263,6 @@ export type { SignalCatalog, SignalClaim, SignalFailure, SignalSourceClaim } fro
 export { useSignalQuery } from '../signals/useSignalQuery';
 export type { SignalQuery, SignalQueryOptions, SignalRange, SignalResult, SignalSeries } from '../signals/useSignalQuery';
 // The signals of the rows of a table that are in view, watched as one request. As above.
-export { LiveSignalsScope } from '../signals/live';
-export type { LiveCadence, LiveSignalsScopeProps } from '../signals/live';
 export { useTableSignalDemand } from '../signals/useTableSignalDemand';
 export type { TableSignalDemand, UseTableSignalDemandOptions } from '../signals/useTableSignalDemand';
 // The events of a subject as rows that the kit's `EventList` draws. As above.

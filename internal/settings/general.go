@@ -14,7 +14,16 @@ const (
 	settingUpdateMode     = "update_mode"
 	settingRestoreSession = "restoreSession"
 	settingCheckInterval  = "check_interval_hours"
+	settingLiveMetrics    = "live_metrics"
+	groupMetrics          = "metrics"
 	groupUpdates          = "updates"
+)
+
+// Choices of general.live_metrics: how often the window reads the values of metrics that it shows.
+const (
+	LiveMetricsNormal = "normal"
+	LiveMetricsSlower = "slower"
+	LiveMetricsOff    = "off"
 )
 
 // Bounds of general.check_interval_hours: an hour to a week.
@@ -60,6 +69,18 @@ var General = settings.Category{
 			Label:       "Reopen tabs on launch",
 			Default:     true,
 			Description: "Bring back the tabs you had open when the app starts. When off, the app starts with no tab open.",
+		},
+		settingLiveMetrics: {
+			ID:      settingLiveMetrics,
+			Type:    settings.Text,
+			Label:   "Live metrics",
+			Default: LiveMetricsNormal,
+			Options: []settings.SettingOption{
+				{Value: LiveMetricsNormal, Label: "Normal", Description: ""},
+				{Value: LiveMetricsSlower, Label: "Slower", Description: ""},
+				{Value: LiveMetricsOff, Label: "Off", Description: ""},
+			},
+			Validator: validateLiveMetrics,
 		},
 		// Language setting
 		"language": {

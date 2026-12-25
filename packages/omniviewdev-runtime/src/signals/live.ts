@@ -3,7 +3,11 @@
  * take the choice from here. Outside a scope the choice is `normal`.
  */
 
-import { createContext, createElement, useContext, useEffect, useMemo, type ReactNode } from 'react';
+import type { StackProps } from '@omniviewdev/kit';
+import { createContext, createElement, useContext, useEffect, useMemo } from 'react';
+
+/** What a scope draws: the kit's word for it, since the plugin entry's declarations import no other library's. */
+type Drawn = StackProps['children'];
 
 /** `slower` reads no more often than every minute; `off` watches nothing. */
 export type LiveCadence = 'normal' | 'slower' | 'off';
@@ -22,10 +26,10 @@ export interface LiveSignalsScopeProps {
   readonly cadence: LiveCadence;
   /** Told of each reader of live values below, whatever the choice: a page that has one shows the choice. Keep it the same function. */
   readonly onReading?: (() => () => void) | undefined;
-  readonly children?: ReactNode;
+  readonly children?: Drawn;
 }
 
-export function LiveSignalsScope({ cadence, onReading, children }: LiveSignalsScopeProps) {
+export function LiveSignalsScope({ cadence, onReading, children }: LiveSignalsScopeProps): Drawn {
   const scope = useMemo(() => ({ cadence, onReading }), [cadence, onReading]);
   return createElement(Live, { value: scope }, children);
 }
