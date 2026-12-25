@@ -191,7 +191,8 @@
 
   .partBody {
     min-width: 0;
-    padding-inline-start: 34px;
+    margin-inline-start: var(--ov-spacing-8);
+    padding-inline-start: var(--ov-spacing-24);
   }
 
   .go {

@@ -181,105 +181,105 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
   const title = step === 'type' ? 'What do you want to connect?' : step === 'address' ? `Where is your ${name}?` : step === 'test' ? (wanted ? `${name} needs a sign-in` : offers ? 'Choose what to read' : failed ? `${name} did not pass the test` : passed ? `${name} works` : `Testing ${name}`) : 'Which connections use it?';
   const body = (
     <>
-            {step === 'type' ? (
-              <RovingGroup label="Type of source" gap={8} wrap align="stretch">
-                {page.products.map((each) => (
-                  <ChoiceCard
-                    key={each.key}
-                    title={productName(each)}
-                    note={makerOf(page.products, each)}
-                    description={each.type === undefined ? undefined : nameOf(each.type.description)}
-                    icon={page.iconOf(each)}
-                    gives={givesOf(each.type?.kinds ?? [])}
-                    chosen={each.key === draft.product}
-                    onSelect={() => {
-                      store.write((now) => (now.product === each.key ? {} : { ...draftOf(page, each), step: 'type' }));
-                    }}
-                  />
-                ))}
-              </RovingGroup>
-            ) : null}
-            {step === 'address' && product !== undefined ? (
-              <Stack gap={12}>
-                <Stack gap={12}>
-                  <Text as="h3" variant="title">Where it is</Text>
-                  {fields.filter((field) => field.type === 'url').map((field) => {
-                    const value = draft.values.get(field.name) ?? '';
-                    return (
-                      <TypeField key={field.name} field={field} value={value} error={(startsAnAddress(value) ? undefined : addressProblem(value)) ?? refusal?.get(field.name)} onChange={(next) => {
-                        store.write((now) => ({ values: new Map(now.values).set(field.name, next), tried: undefined }));
-                      }} />
-                    );
-                  })}
-                  <Field label="Name" required>
-                    <TextInput label="Name" value={draft.name} onValueChange={(value) => {
-                      store.write(() => ({ name: value, tried: undefined }));
-                    }} />
-                  </Field>
-                  {fields.filter((field) => field.type !== 'url').map((field) => (
-                    <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} error={refusal?.get(field.name)} onChange={(value) => {
-                      store.write((now) => ({ values: new Map(now.values).set(field.name, value), tried: undefined }));
-                    }} />
-                  ))}
-                </Stack>
-                {slotOf(product.form, product.type) === '' || product.type?.triesSignIn !== true ? null : (
-                  <Stack gap={12}>
-                    <Text as="h3" variant="title">Sign-in</Text>
-                    <SignInFields
-                      snapshot={page.credentials}
-                      product={product}
-                      choice={draft.signIn}
-                      material={draft.material}
-                      onChoice={(signIn) => {
-                        store.write(() => ({ signIn, material: new Map(), tried: undefined }));
-                      }}
-                      onMaterial={(field, value) => {
-                        store.write((now) => ({ material: new Map(now.material).set(field, value), tried: undefined }));
-                      }}
-                    />
-                  </Stack>
-                )}
-                {address === '' ? null : (
-                  <Text as="p" variant="caption" tone="muted">
-                    {`Test contacts ${nameOf(hostOf(address))}${sent !== undefined ? ` and sends \u201c${sent}\u201d` : signInNeeded === undefined ? ' and sends no sign-in' : ''}.`}
-                  </Text>
-                )}
-              </Stack>
-            ) : null}
-            {step === 'test' && product !== undefined ? (
-              draft.tried === undefined ? <Text as="p" tone="muted">Nothing was tested since the last change.</Text> : <TestOutcome form={product.form} tried={draft.tried} onChoose={(field, value) => {
-                test([field, value]);
+      {step === 'type' ? (
+        <RovingGroup label="Type of source" gap={8} wrap align="stretch">
+          {page.products.map((each) => (
+            <ChoiceCard
+              key={each.key}
+              title={productName(each)}
+              note={makerOf(page.products, each)}
+              description={each.type === undefined ? undefined : nameOf(each.type.description)}
+              icon={page.iconOf(each)}
+              gives={givesOf(each.type?.kinds ?? [])}
+              chosen={each.key === draft.product}
+              onSelect={() => {
+                store.write((now) => (now.product === each.key ? {} : { ...draftOf(page, each), step: 'type' }));
+              }}
+            />
+          ))}
+        </RovingGroup>
+      ) : null}
+      {step === 'address' && product !== undefined ? (
+        <Stack gap={12}>
+          <Stack gap={12}>
+            <Text as="h3" variant="title">Where it is</Text>
+            {fields.filter((field) => field.type === 'url').map((field) => {
+              const value = draft.values.get(field.name) ?? '';
+              return (
+                <TypeField key={field.name} field={field} value={value} error={(startsAnAddress(value) ? undefined : addressProblem(value)) ?? refusal?.get(field.name)} onChange={(next) => {
+                  store.write((now) => ({ values: new Map(now.values).set(field.name, next), tried: undefined }));
+                }} />
+              );
+            })}
+            <Field label="Name" required>
+              <TextInput label="Name" value={draft.name} onValueChange={(value) => {
+                store.write(() => ({ name: value, tried: undefined }));
               }} />
-            ) : null}
-            {step === 'use' && product !== undefined ? (
-              <Stack gap={8}>
-                {readers.length === 0 ? <Text as="p" tone="muted">No connection can read it yet.</Text> : null}
-                {readers.map((about) => {
-                  const key = keyOf({ plugin: about.plugin, connection: about.key });
-                  return (
-                    <Checkbox key={key} label={nameOf(about.name)} checked={draft.share.has(key)} onCheckedChange={(on) => {
-                      store.write((now) => {
-                        const share = new Set(now.share);
-                        if (on) {
-                          share.add(key);
-                        } else {
-                          share.delete(key);
-                        }
+            </Field>
+            {fields.filter((field) => field.type !== 'url').map((field) => (
+              <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} error={refusal?.get(field.name)} onChange={(value) => {
+                store.write((now) => ({ values: new Map(now.values).set(field.name, value), tried: undefined }));
+              }} />
+            ))}
+          </Stack>
+          {slotOf(product.form, product.type) === '' || product.type?.triesSignIn !== true ? null : (
+            <Stack gap={12}>
+              <Text as="h3" variant="title">Sign-in</Text>
+              <SignInFields
+                snapshot={page.credentials}
+                product={product}
+                choice={draft.signIn}
+                material={draft.material}
+                onChoice={(signIn) => {
+                  store.write(() => ({ signIn, material: new Map(), tried: undefined }));
+                }}
+                onMaterial={(field, value) => {
+                  store.write((now) => ({ material: new Map(now.material).set(field, value), tried: undefined }));
+                }}
+              />
+            </Stack>
+          )}
+          {address === '' ? null : (
+            <Text as="p" variant="caption" tone="muted">
+              {`Test contacts ${nameOf(hostOf(address))}${sent !== undefined ? ` and sends \u201c${sent}\u201d` : signInNeeded === undefined ? ' and sends no sign-in' : ''}.`}
+            </Text>
+          )}
+        </Stack>
+      ) : null}
+      {step === 'test' && product !== undefined ? (
+        draft.tried === undefined ? <Text as="p" tone="muted">Nothing was tested since the last change.</Text> : <TestOutcome form={product.form} tried={draft.tried} onChoose={(field, value) => {
+          test([field, value]);
+        }} />
+      ) : null}
+      {step === 'use' && product !== undefined ? (
+        <Stack gap={8}>
+          {readers.length === 0 ? <Text as="p" tone="muted">No connection can read it yet.</Text> : null}
+          {readers.map((about) => {
+            const key = keyOf({ plugin: about.plugin, connection: about.key });
+            return (
+              <Checkbox key={key} label={nameOf(about.name)} checked={draft.share.has(key)} onCheckedChange={(on) => {
+                store.write((now) => {
+                  const share = new Set(now.share);
+                  if (on) {
+                    share.add(key);
+                  } else {
+                    share.delete(key);
+                  }
 
-                        return { share };
-                      });
-                    }} />
-                  );
-                })}
-                {shared.length === 0 ? null : <Text as="p" variant="caption" tone="muted">{`${nameOf(draft.name)} will be told the names of the resources in ${shared.map((about) => nameOf(about.name)).join(', ')}, to find their data.`}</Text>}
-              </Stack>
-            ) : null}
-            {draft.refused === undefined ? null : <Notice tone="error" live="alert">{draft.refused}</Notice>}
+                  return { share };
+                });
+              }} />
+            );
+          })}
+          {shared.length === 0 ? null : <Text as="p" variant="caption" tone="muted">{`${nameOf(draft.name)} will be told the names of the resources in ${shared.map((about) => nameOf(about.name)).join(', ')}, to find their data.`}</Text>}
+        </Stack>
+      ) : null}
+      {draft.refused === undefined ? null : <Notice tone="error" live="alert">{draft.refused}</Notice>}
     </>
   );
   const back = step === 'type' || failed && step === 'test' ? null : <Button disabledReason={working} onClick={() => {
-          go(step === 'address' ? 'type' : step === 'test' ? 'address' : 'test');
-        }}>Back</Button>;
+    go(step === 'address' ? 'type' : step === 'test' ? 'address' : 'test');
+  }}>Back</Button>;
   const actions = (
     <>
       {step === 'type' ? <Button variant="primary" disabledReason={product === undefined ? 'Choose a type.' : undefined} onClick={() => {
