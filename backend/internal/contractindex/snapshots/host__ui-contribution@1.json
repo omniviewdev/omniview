@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 12,
+  "revision": 13,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:5836ce546a1e9fc5cba18708ab2c9b2dbcba079f5d8a731907f4643121a7cfc5",
+  "digest": "sha256:06c2e734c09f42557fcc9c3180593aa1ec8f350b5ff2af614ed284726ac9043f",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -3129,6 +3129,22 @@
       "since": 0
     },
     {
+      "key": "member:ListFilterDefinition.rowActions",
+      "since": 13
+    },
+    {
+      "key": "member:ListFilterDefinition.rowActions.icon",
+      "since": 13
+    },
+    {
+      "key": "member:ListFilterDefinition.rowActions.id",
+      "since": 13
+    },
+    {
+      "key": "member:ListFilterDefinition.rowActions.label",
+      "since": 13
+    },
+    {
       "key": "member:ListFilterDefinition.rowDetail",
       "since": 0
     },
@@ -3719,6 +3735,22 @@
     {
       "key": "member:ListPageDefinition.refreshNotice",
       "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.rowActions",
+      "since": 13
+    },
+    {
+      "key": "member:ListPageDefinition.rowActions.icon",
+      "since": 13
+    },
+    {
+      "key": "member:ListPageDefinition.rowActions.id",
+      "since": 13
+    },
+    {
+      "key": "member:ListPageDefinition.rowActions.label",
+      "since": 13
     },
     {
       "key": "member:ListPageDefinition.rowDetail",
