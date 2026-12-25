@@ -136,7 +136,7 @@ func (m *DevServerManager) RebuildPluginGeneration(ctx context.Context, id, gene
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return inst.TriggerRebuild()
+	return inst.TriggerRebuild(ReloadGate(ctx))
 }
 
 func (m *DevServerManager) WatchedGoDirectories(id string) []string {

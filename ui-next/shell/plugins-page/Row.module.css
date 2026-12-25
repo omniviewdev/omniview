@@ -85,8 +85,8 @@
     color: var(--ov-fg-muted);
   }
 
-  /* The chip keeps its width: the line's columns share a short line's room equally, which cuts into a chip that is wider than half. */
-  [data-pl-part='row-line2']:has(> [data-pl-part='row-chip']) {
+  /* The chip, and the word of a newer release, keep their width: the line's columns share a short line's room equally, which cuts into a chip that is wider than half, and wraps words onto the line above. */
+  [data-pl-part='row-line2']:has(> [data-pl-part='row-chip'], > [data-pl-part='row-update']) {
     grid-template-columns: max-content;
   }
 

@@ -510,7 +510,7 @@ func (m *DevServerManager) RebuildPlugin(pluginID string) error {
 			fmt.Sprintf("No dev server is running for plugin '%s'.", pluginID))
 	}
 
-	return inst.TriggerRebuild()
+	return inst.TriggerRebuild(nil)
 }
 
 // GetDevServerState returns the current state of the dev server for a single plugin.

@@ -798,7 +798,7 @@ func (pm *pluginManager) installArchiveCandidate(
 		if verification.automatic {
 			prepare = pm.replaceIdle
 		}
-		release, endErr := prepare(ctx, metadata.ID)
+		release, endErr := prepare(ctx, metadata.ID, "Update plugin", "update")
 		if endErr != nil {
 			return false, endErr
 		}
