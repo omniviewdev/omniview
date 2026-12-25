@@ -314,6 +314,11 @@ describe('MiddleEllipsis while it is cut', () => {
         observed.push(document.body);
       }
     });
+    // The mark is written in the next frame: the frame here is now.
+    vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => {
+      frame(0);
+      return 0;
+    });
     const { container, rerender } = render(<MiddleEllipsis>payments-reconciliation-worker</MiddleEllipsis>);
     const root = container.firstElementChild!;
     const size = (scroll: number) => {
@@ -329,6 +334,12 @@ describe('MiddleEllipsis while it is cut', () => {
     size(100);
     expect(root.hasAttribute('data-ov-cut')).toBe(false);
     expect(root.textContent).toBe('short-but-split');
+    // Upright (a Matrix column), the name is cut along its height, and its width says nothing.
+    (root as HTMLElement).style.writingMode = 'vertical-rl';
+    Object.defineProperty(root, 'scrollHeight', { configurable: true, value: 200 });
+    Object.defineProperty(root, 'clientHeight', { configurable: true, value: 100 });
+    size(100);
+    expect(root.hasAttribute('data-ov-cut')).toBe(true);
     vi.unstubAllGlobals();
   });
 });
