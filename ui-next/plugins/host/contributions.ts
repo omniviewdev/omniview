@@ -143,6 +143,8 @@ export function askedPage(pages: Readonly<Record<string, PageV1>>, plugin: strin
 export type PluginSource = {
   readonly getSnapshot: () => readonly PluginEntry[];
   readonly subscribe: (listener: () => void) => () => void;
+  /** What an installed plugin is called, whether or not it is on. */
+  readonly nameOf?: ((id: string) => string | undefined) | undefined;
 };
 
 /** What the window knows of a plugin's connections (`ContributionsDeps.choice`). */

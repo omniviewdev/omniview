@@ -1,4 +1,5 @@
 import { formatUnit, type ActivityTrackPart, type IconName } from '@omniviewdev/kit';
+import { failureText } from '../core/failure';
 import type { RecentActivity, RunningActivity, WindowActivity } from '../activity';
 import { HOST_SOURCE } from '../panel/activity';
 import type { BatchParent, Operation, OperationsSnapshot } from '../panel/operations/types';
@@ -50,10 +51,13 @@ function rowOfWork(work: RunningActivity): Operation {
   };
 }
 
-const rowOfEnd = (work: RecentActivity): Operation => ({
-  ...rowOfWork(work), state: OUTCOMES[work.outcome], active: false, progress: undefined, endedAt: work.startedAt + work.elapsed, dealt: work.dealt,
-  unread: work.outcome === 'failed' && !work.dealt && !work.seen ? 'error' : undefined, message: [stepOf(work), work.detail].filter((part) => part !== '').join(' · ') || undefined,
-});
+const rowOfEnd = (work: RecentActivity): Operation => {
+  const { text, raw } = failureText(work.detail);
+  return {
+    ...rowOfWork(work), state: OUTCOMES[work.outcome], active: false, progress: undefined, endedAt: work.startedAt + work.elapsed, dealt: work.dealt,
+    unread: work.outcome === 'failed' && !work.dealt && !work.seen ? 'error' : undefined, message: [stepOf(work), text].filter((part) => part !== '').join(' · ') || undefined, ...(raw === undefined ? {} : { raw }),
+  };
+};
 
 /** This window's own work as rows, the running first. */
 const rowsOfWork = ({ running, recent }: WindowActivity): readonly Operation[] => [...running.map((work) => kept(work, rowOfWork)), ...recent.map((work) => kept(work, rowOfEnd))];
@@ -305,6 +309,22 @@ export function trackOf(row: Operation): TrackFace | undefined {
 
   const { progress } = row;
   return { total: progress?.fraction === undefined ? undefined : 1, parts: [{ role: 'good', count: progress?.fraction ?? 0, label: '' }], text: progress?.step ?? progress?.text };
+}
+
+/** What a run that did not reach its end came to: a batch counts what was done and what was left, other work says what its producer says of it, else how far it was. */
+export function reachedOf(row: Operation): string | undefined {
+  if (row.active || row.state === 'succeeded' || row.unanswered) {
+    return undefined;
+  }
+
+  if (!isParent(row.batch)) {
+    return row.progress?.text;
+  }
+
+  const { total, states } = row.batch;
+  const told = (['succeeded', 'failed', 'unknown'] as const).filter((state) => states[state] > 0);
+  const rest = total - told.reduce((sum, state) => sum + states[state], 0);
+  return [...told.map((state) => `${String(states[state])} ${state}`), ...(rest > 0 ? [`${String(rest)} left`] : [])].join(', ');
 }
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;

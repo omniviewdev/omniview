@@ -374,10 +374,11 @@ describe('the progress of a row', () => {
     expect(row('t1').progress).toEqual({ text: '2 of 5', fraction: 0.4, step: 'Compile' });
   });
 
-  it.each<TaskState>(['succeeded', 'failed', 'cancelled', 'unknown'])('is none for a task that is %s: the work that finished is not "6 of 14" any more', (state) => {
+  it('is none for a task that succeeded, and how far it was for one that did not', () => {
     const { push, row } = setup();
-    push([task('t1', { state, progress: units('6', '14', 'files') })]);
+    push([task('t1', { state: 'succeeded', progress: units('6', '14', 'files') }), task('t2', { state: 'cancelled', progress: units('6', '14', 'files') })]);
     expect(row('t1').progress).toBeUndefined();
+    expect(row('t2').progress?.text).toBe('6 of 14 files');
   });
 
   it('is none for work that cannot be measured, and for no progress', () => {

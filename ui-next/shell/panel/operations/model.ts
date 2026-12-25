@@ -1,5 +1,6 @@
 import { retryableActivity, subjectOf, type ActivityRecordLike, type ActivitySeverity, type SourceResolver } from '../activity';
 import type { ToolBadge } from '../badge';
+import { failureText } from '../../core/failure';
 import { cleanText } from '../../core/fields/text';
 import { progressOf } from './progress';
 import type { BatchParent, CancelFailure, Operation, OperationState, Operations, OperationsDeps, OperationsSnapshot } from './types';
@@ -181,6 +182,7 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
   const active = ACTIVE[state];
   const { title, message, details } = record.presentation;
   const said = message ?? (active ? undefined : (details ?? (task.unknownReason ? CONTACT_LOST : undefined)));
+  const cause = said === undefined ? undefined : failureText(cleanText(said, MESSAGE));
   const scope = scopeOf(record);
   const { actor } = record;
   const actorLabel = actor?.kind === 'agent' ? (actor.sessionLabel ? `Agent · Session ${actor.sessionLabel}` : 'Agent')
@@ -200,7 +202,7 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     own: plugin !== undefined && actor === undefined && record.action === undefined,
     state,
     active,
-    progress: active ? progressOf(record.presentation.progress) : undefined,
+    progress: state === 'succeeded' ? undefined : progressOf(record.presentation.progress),
     source: resolve.plugin(plugin),
     target,
     ...(plugin === undefined || connection === undefined || target === undefined ? {} : { connection: { kind: 'connection', plugin, connection } }),
@@ -210,7 +212,8 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     cancel: batch?.kind === 'child' ? 'none' : cancelOf(task, active, requested),
     unread: dealt ? undefined : unreadOf(record, state, active),
     subject: subjectOf(record.source, resolve),
-    message: said === undefined ? undefined : cleanText(said, MESSAGE),
+    message: cause?.text,
+    ...(cause?.raw === undefined ? {} : { raw: cause.raw }),
   };
 }
 
@@ -458,6 +461,22 @@ export function createOperations(deps: OperationsDeps): Operations {
     return done;
   }
 
+  async function answer(id: string): Promise<void> {
+    const isAsking = () => entries.get(id)?.row.asks === true;
+    const entry = entries.get(id);
+    if (entry === undefined || !isAsking()) {
+      return;
+    }
+
+    const shown = await asked(async () => feed.showQuestion(entry.record.id)).catch((error: unknown) => {
+      console.warn(`The question of "${entry.row.title}" could not be shown`, error);
+      return false;
+    });
+    if (!shown && isAsking()) {
+      deps.unanswerable?.(entry.row.title);
+    }
+  }
+
   async function markRead(ids: readonly string[]): Promise<void> {
     const answers = await Promise.allSettled(ids.map(async (id) => asked(async () => feed.markRead(id))));
     answers.forEach((answer, index) => {
@@ -504,6 +523,7 @@ export function createOperations(deps: OperationsDeps): Operations {
       derive(true);
     },
     cancel,
+    answer,
     retry,
     markRead,
     clear: async (ids) => refusedOf(ids, feed.clear),

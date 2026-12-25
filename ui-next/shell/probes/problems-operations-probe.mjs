@@ -1079,8 +1079,8 @@ async function layoutSection({ browser, engine, vpName, viewport, production }) 
         const read = await page.evaluate(READ_LAYOUT);
         report.layout[`${where} ${kind}`] = { rows: read.rows, texts: read.texts, heads: read.heads, long: read.long, cut: read.cut, widths: read.widths, region: read.region, cutNoEllipsis: read.cutNoEllipsis.length, spills: read.spills.length, overlaps: read.overlaps.length };
         // The words that are longer than their cell are in the body of EACH column that draws words (not in the table in all, where they could all be in one column): the Condition, Source and Target of Problems, the Operation, Connection,
-        // Plugin and Progress of Operations. A column with none is a column where `layout.clip` and `layout.overlap` have nothing to see.
-        const named = kind === 'problems' ? ['Condition', 'Source', 'Target'] : ['Operation', 'Connection', 'Plugin', 'Progress'];
+        // Plugin and Progress of Operations, where the width has room for them. A column with none is a column where `layout.clip` and `layout.overlap` have nothing to see.
+        const named = kind === 'problems' ? ['Condition', 'Source', 'Target'] : ['Operation', 'Connection', 'Plugin', 'Progress'].filter((column) => read.heads.includes(column));
         const longIn = (column) => read.long[read.heads.indexOf(column)] ?? 0;
         const lacking = named.filter((column) => longIn(column) === 0);
         check('layout.premise', where, lacking.length === 0 && read.rows >= 5, () => `${kind}: the cells of the body with a word longer than their cell, by column: ${named.map((column) => `${column} ${String(longIn(column))}`).join(', ')} (in ${String(read.rows)} rows), wanted at least one in each${lacking.length === 0 ? '' : ` (none in ${lacking.join(', ')})`} and 5 rows: the long words are not in each of those columns, so a clipping defect there would not be seen`);

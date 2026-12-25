@@ -76,7 +76,7 @@ import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStor
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
-import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
+import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
 import type { ProblemsApi } from './problems/api';
 import { createHostProblems, type HostProblems } from './problems/store';
@@ -163,7 +163,7 @@ import { contextResolver, type PageAbout } from './tabContext';
 import { createResourceDeletes, listDeleteActions, listDeleteTarget, listRowWitness, matchesDeleteSelection, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
-import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, resolverOf, subjectOpener, type ProblemActionOwners } from './panelTools';
+import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, questionNotShown, resolverOf, subjectOpener, type ProblemActionOwners } from './panelTools';
 import { openExternal } from './openExternal';
 import { portNamesOf } from './portNames';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
@@ -837,6 +837,8 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined }).feed;
   const operations = createOperations({ feed, resolve, retry: createOperationRetry(actions), fail: (failure) => {
     cancelFailed(notices.store, failure);
+  }, unanswerable: (title) => {
+    questionNotShown(notices.store, title);
   } });
   const settings = createSettingsControl({
     load: async () => import('../../shell/settings/surface'),
@@ -2323,6 +2325,9 @@ const PageSharing = lazy(async () => import('./context/PageSharing'));
 /** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
 const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
 
+/** The same for the Operations tool. */
+const OperationsTool = lazy(async () => ({ default: (await import('../../shell/panel/operations/OperationsBody')).OperationsBody }));
+
 /**
  * The owner's facts for one mount of its sidebar point, contained: a hook that throws or suspends costs the entries with a condition and nothing else (`NoFacts`), never the window. The boundary is made anew for each generation of the plugin, because another load can call another
  * number of hooks, and a hook that threw is asked again at the next visit (`visit`, compared by identity).
@@ -3131,7 +3136,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
         return toolId === OPERATIONS_TOOL_ID ? (
           <PlacementBoundary placement="operations tool" fallback={(retry) => <ErrorBody title={`Couldn't show ${OPERATIONS_WORDS.name}`} onRetry={retry} />}>
-            <OperationsBody operations={host.operations} open={host.openers.operations} />
+            <Suspense fallback={null}>
+              <OperationsTool operations={host.operations} open={host.openers.operations} />
+            </Suspense>
           </PlacementBoundary>
         ) : undefined;
       },

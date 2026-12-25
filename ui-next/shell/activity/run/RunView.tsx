@@ -1,9 +1,9 @@
-import { ActivityTrack, Button, Icon, IconButton, tip, useAge } from '@omniviewdev/kit';
+import { ActivityTrack, Button, Disclosure, Icon, IconButton, tip, useAge } from '@omniviewdev/kit';
 import { useState, type MouseEvent } from 'react';
 import type { Operation } from '../../panel/operations/types';
 import type { Subject } from '../../panel/subject';
-import { CANCELING, ENDED, OPEN_ICON, OPENING_RETRY } from '../../panel/operations/words';
-import { endedWhen, nameOf, trackOf } from '../model';
+import { ANSWER, CANCELING, ENDED, OPEN_ICON, OPENING_RETRY } from '../../panel/operations/words';
+import { endedWhen, nameOf, reachedOf, trackOf } from '../model';
 import { OperationState } from '../OperationState';
 import { clock, RUN_FACES, runningFor, type RunDetail, type RunItem } from './model';
 import { placeOf } from './StopQuestion';
@@ -11,6 +11,8 @@ import styles from './RunView.module.css';
 
 /** What a person can do with a run. Only Stop changes anything, and it asks first. */
 export type RunCommands = {
+  /** Brings the question the run waits for to the front. */
+  readonly answer: (row: Operation) => void;
   readonly stop: (row: Operation) => void;
   readonly retry: (row: Operation) => void;
   /** Opens what the run is about: its object, else its connection or plugin. */
@@ -29,7 +31,7 @@ function Item({ item, commands }: { readonly item: RunItem; readonly commands: R
         commands.open(item, event);
       }}>{item.title}</button>}
       <span className={styles.reason}>{item.reason ?? (item.state === 'failed' ? face.word : '')}</span>
-      <span className={styles.message} data-ov-clip="">{item.message}</span>
+      <span className={styles.message} data-ov-clip="" {...tip(item.raw)}>{item.message}</span>
     </li>
   );
 }
@@ -54,12 +56,16 @@ export function RunView({ row, run, commands, onClose }: RunViewProps) {
   }
 
   const track = trackOf(row);
+  const reached = reachedOf(row);
   const facts = [placeOf(row), row.source.name, row.actorLabel ?? '', row.attempt !== undefined && row.attempt.number > 1 ? `Attempt ${String(row.attempt.number)}` : ''].filter((fact) => fact !== '');
   return (
     <section className={styles.root} aria-label={name} data-run-shown={row.id}>
       <header className={styles.head}>
         <h2 className={styles.title} data-ov-clip="">{name}</h2>
         <span className={styles.commands}>
+          {row.asks ? <Button size="compact" variant="primary" description={name} onClick={() => {
+            commands.answer(row);
+          }}>{ANSWER}</Button> : null}
           {row.retry === undefined ? null : <Button size="compact" icon="rotate-cw" description={name} disabledReason={row.retry === 'requested' ? OPENING_RETRY : undefined} onClick={() => {
             commands.retry(row);
           }}>Retry</Button>}
@@ -69,7 +75,7 @@ export function RunView({ row, run, commands, onClose }: RunViewProps) {
           {row.subject === undefined ? null : <Button size="compact" icon={OPEN_ICON} onClick={(event) => {
             commands.open(row, event);
           }}>{openLabel(row)}</Button>}
-          <IconButton icon="close" variant="ghost" size="row" label="Close" {...tip('Close')} onClick={onClose} />
+          <IconButton icon="close" variant="ghost" size="row" label="Close" data-close="" {...tip('Close')} onClick={onClose} />
         </span>
         <p className={styles.facts}>
           <OperationState row={row} />
@@ -78,6 +84,8 @@ export function RunView({ row, run, commands, onClose }: RunViewProps) {
         </p>
       </header>
       {row.message === undefined || row.asks ? null : <p className={styles.cause} data-tone={row.state === 'failed' ? 'bad' : undefined}>{row.message}</p>}
+      {reached === undefined || reached === row.message ? null : <p className={styles.reached}>{reached}</p>}
+      {row.raw === undefined || row.asks ? null : <Disclosure title="Details"><pre className={styles.raw} data-ov-selectable="">{row.raw}</pre></Disclosure>}
       {track === undefined || row.asks ? null : <div className={styles.progress}><ActivityTrack label={name} total={track.total} parts={track.parts} valueText={track.text} />{track.text === undefined ? null : <span>{track.text}</span>}</div>}
       {run === undefined || run.items.length === 0 ? null : <ul className={styles.items} aria-label="Items">{run.items.map((item) => <Item key={item.id} item={item} commands={commands} />)}</ul>}
       {run === undefined || run.moreItems === 0 ? null : <p className={styles.more}>{`${String(run.moreItems)} more`}</p>}

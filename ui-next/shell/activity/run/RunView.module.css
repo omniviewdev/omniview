@@ -69,6 +69,20 @@
     color: var(--ov-error-fg);
   }
 
+  .raw {
+    margin: 0;
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .reached {
+    margin: 0;
+    color: var(--ov-fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
   .progress {
     display: grid;
     grid-template-columns: minmax(0, 240px) auto;

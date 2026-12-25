@@ -3,7 +3,7 @@ import { loadNewer } from '@omniviewdev/runtime/internal/extensions-v2';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../shell';
 import { makeNotices } from '../../shell/core/notices/testing';
-import { createActivityFeed, HOST_SOURCE, type ActivityRecordLike } from '../../shell/panel/activity';
+import { createActivityFeed, HOST_SOURCE, subjectOf, type ActivityRecordLike } from '../../shell/panel/activity';
 import { createOperations, OPERATIONS_TOOL_ID } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL_ID } from '../../shell/panel/problems';
 import { createProblems } from '../../shell/panel/problems/testing';
@@ -821,6 +821,15 @@ describe('choosing a row', () => {
       await settle();
       expect(store.getSnapshot().recent.reduce((count, record) => count + record.count, 0)).toBe(2);
     });
+  });
+
+  it('names a plugin that is turned off, and offers nothing to open of it', () => {
+    const plugins = { ...source([ready('alpha', 'Alpha Cloud')]), nameOf: (id: string) => ({ alpha: 'Alpha', beta: 'Beta Works' })[id] };
+    const resolve = resolverOf(plugins, undefined);
+    expect(resolve.plugin('beta')).toEqual({ id: 'beta', name: 'Beta Works' });
+    expect(resolve.plugin('alpha').name).toBe('Alpha Cloud');
+    expect(subjectOf({ pluginID: 'beta' }, resolve)).toBeUndefined();
+    expect(subjectOf({ pluginID: 'alpha' }, resolve)).toEqual({ kind: 'plugin', plugin: 'alpha' });
   });
 
   describe('a plugin that cannot be opened', () => {

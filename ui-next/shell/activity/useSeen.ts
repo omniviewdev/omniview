@@ -16,7 +16,8 @@ function inSight(root: HTMLElement): ReadonlySet<string> {
   }
 
   const region = root.querySelector('[data-ov-scroll-region]');
-  if (region !== null) {
+  // Beside a run in a narrow view the list is there and is not drawn.
+  if (region?.closest('[data-narrow]') === null) {
     const { bottom } = region.getBoundingClientRect();
     const top = region.querySelector('thead th')?.getBoundingClientRect().bottom ?? 0;
     for (const row of region.querySelectorAll<HTMLElement>('[data-run]')) {

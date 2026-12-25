@@ -1,9 +1,9 @@
 import { ActivityTrack, Button, Chip, DataView, ErrorBody, IconButton, SearchField, SegmentedControl, Select, tip, useAge, type DataTableColumn } from '@omniviewdev/kit';
-import { createContext, useContext, useDeferredValue, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, useDeferredValue, useLayoutEffect, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { activity } from '../../activity';
-import { endedWhen, nameOf, trackOf } from '../../activity/model';
+import { endedWhen, isOpenFailure, nameOf, reachedOf, trackOf } from '../../activity/model';
 import { OperationState } from '../../activity/OperationState';
 import { countKind, isSection, keyOf, narrowed, NO_FILTERS, pluginsOf, rowsOf, runsOf, targetsOf, type Filters, type Kind, type Row } from '../../activity/rows';
 import { runningFor, runOfBatch } from '../../activity/run/model';
@@ -19,7 +19,7 @@ import { stampOf } from './stamp';
 import styles from './Operations.module.css';
 import { OPERATIONS_EMPTY, OPERATIONS_ICON, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './tool';
 import type { Operation, Operations } from './types';
-import { CANCELING, OPEN_ICON, OPENING_RETRY } from './words';
+import { ANSWER, CANCELING, OPEN_ICON, OPENING_RETRY } from './words';
 
 // The Operations tool: every run of every plugin in one list, by what a person has to do about it (needs an answer, running, ended today, earlier), and the one that is chosen beside it. It draws what the models say
 // (`./model.ts`, `../../activity/rows.ts`) and decides nothing. The columns a person chose are the host's own (`HOST_SCOPES.operations`), so the ids of the columns are never changed.
@@ -56,9 +56,16 @@ function NameCell({ row }: { readonly row: Operation }) {
 }
 
 function ProgressCell({ row }: { readonly row: Operation }) {
+  const { commands } = useList();
+  if (row.asks) {
+    return <Button size="compact" description={nameOf(row)} onClick={() => {
+      commands.answer(row);
+    }}>{ANSWER}</Button>;
+  }
+
   const track = trackOf(row);
-  if (track === undefined || row.asks) {
-    return <Muted>{row.asks === true || row.state === 'succeeded' ? undefined : row.message}</Muted>;
+  if (track === undefined) {
+    return <Muted>{row.state === 'succeeded' ? undefined : row.batch === undefined ? (row.message ?? reachedOf(row)) : (reachedOf(row) ?? row.message)}</Muted>;
   }
 
   return (
@@ -122,25 +129,74 @@ function ActionsCell({ row }: { readonly row: Operation }) {
 
 const run = (cell: (row: Operation) => ReactElement) => (row: Row): ReactElement | null => (isSection(row) ? null : cell(row));
 
-/** The room of the progress, the same whatever the runs say: a run that ends must not move the columns under a pointer. */
-const PROGRESS_ROOM = 'The words of a run';
-
-/** One list for the life of the module: the table's cells and its fit are made from it once. */
+/** One list for the life of the module: the table's cells and its fit are made from it once. Every column but the name has its width, and the name takes the rest: nothing a run says moves a column. */
 const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
   {
     id: 'operation', header: 'Operation', fit: 'id', lead: 12, text: (row) => (isSection(row) ? row.title : `${nameOf(row)}${row.actorLabel === 'You' || row.actorLabel === undefined ? '' : ` ${row.actorLabel}`}`),
     cell: (row) => (isSection(row) ? <span className={styles.section}><strong>{row.title}</strong>{row.count === 0 ? null : <span>{row.count.toLocaleString('en-US')}</span>}</span> : <NameCell row={row} />),
   },
   { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: run((row) => <OperationState row={row} />) },
-  { id: 'progress', header: 'Progress', fit: 'flex', text: () => PROGRESS_ROOM, cell: run((row) => <ProgressCell row={row} />) },
+  { id: 'progress', header: 'Progress', fit: 'fixed', width: 240, cell: run((row) => <ProgressCell row={row} />) },
   { id: 'target', header: 'Connection', fit: 'fixed', width: 176, cell: run((row) => <PlaceCell row={row} />) },
   { id: 'source', header: 'Plugin', fit: 'fixed', width: 128, cell: run(({ source }) => <Muted>{source.name === '' ? 'Omniview' : source.name}</Muted>) },
   { id: 'started', header: 'Time', fit: 'fixed', width: 96, align: 'end', cell: run((row) => <TimeCell row={row} />) },
   { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 100, cell: run((row) => <ActionsCell row={row} />) },
 ];
 
+const without = (...ids: readonly string[]) => COLUMNS.filter(({ id }) => !ids.includes(id));
+
 /** Beside the run that is shown, which says the rest. */
-const BESIDE = COLUMNS.filter(({ id }) => id === 'operation' || id === 'state' || id === 'started');
+const BESIDE = without('progress', 'target', 'source', 'actions');
+
+/** What a view of at least this width has room for, the name included. Under the last one the run that is shown takes the place of the list. */
+const ROOMS = [[1080, COLUMNS], [960, without('source')], [760, without('source', 'target')], [0, without('source', 'target', 'progress')]] as const;
+const NARROW = 760;
+
+/** The step of `ROOMS` that the view has, which changes only from step to step. A view that is not laid out has room for all. */
+function useRoom(view: HTMLElement | null): (typeof ROOMS)[number] {
+  const [step, setStep] = useState(0);
+  useLayoutEffect(() => {
+    if (view === null) {
+      return undefined;
+    }
+
+    let last = -1;
+    const read = () => {
+      const width = view.clientWidth;
+      const next = width > 0 ? ROOMS.findIndex(([least]) => width >= least) : last;
+      // To set the state it has may draw the body once more.
+      if (next !== last) {
+        last = next;
+        setStep(next);
+      }
+    };
+
+    read();
+    if (typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const sizes = new ResizeObserver(read);
+    sizes.observe(view);
+    return () => {
+      sizes.disconnect();
+    };
+  }, [view]);
+  return ROOMS[step] ?? ROOMS[0];
+}
+
+/** The runs that ended badly and that nobody had looked at, since the tool was opened: to be read must not move a row. */
+function useFresh(runs: readonly Operation[]): ReadonlySet<string> {
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
+  const added = runs.filter((row) => row.unread !== undefined && isOpenFailure(row) && !fresh.has(row.id));
+  if (added.length === 0) {
+    return fresh;
+  }
+
+  const next = new Set([...fresh, ...added.map(({ id }) => id)]);
+  setFresh(next);
+  return next;
+}
 
 const startOfToday = (): number => new Date().setHours(0, 0, 0, 0);
 
@@ -163,7 +219,8 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
   const runs = useMemo(() => runsOf(snapshot, work), [snapshot, work]);
   const left = useMemo(() => narrowed(runs, snapshot.rows, { ...filters, words }), [runs, snapshot.rows, filters, words]);
   const midnight = startOfToday();
-  const wanted = useMemo(() => rowsOf(left, filters.kind, midnight), [left, filters.kind, midnight]);
+  const unseen = useFresh(runs);
+  const wanted = useMemo(() => rowsOf(left, filters.kind, midnight, unseen), [left, filters.kind, midnight, unseen]);
   const listed = useMemo(() => new Set(wanted.map(keyOf)), [wanted]);
   const focus = useListFocus(view, listed);
   const { rows, fresh, moved, update } = useSteadyRows(wanted, runs, focus.busy, JSON.stringify([filters.kind, filters.plugin, filters.target, words]));
@@ -179,10 +236,22 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
   const plugins = useMemo(() => pluginsOf(runs), [runs]);
   const targets = useMemo(() => targetsOf(runs), [runs]);
   const shown = chosen === undefined ? undefined : runs.find(({ id }) => id === chosen);
+  const [least, room] = useRoom(view);
+  const isNarrow = least < NARROW;
+  const replaced = isNarrow && shown !== undefined;
+  // The run that takes the place of its list takes the focus with it.
+  useLayoutEffect(() => {
+    if (replaced && document.activeElement?.closest('[data-ov-scroll-region]') != null && view?.contains(document.activeElement)) {
+      view.querySelector<HTMLElement>('[data-run-shown] [data-close]')?.focus();
+    }
+  }, [replaced, view]);
   const detail = useMemo(() => (shown === undefined ? undefined : runOfBatch(shown, snapshot.rows)), [shown, snapshot.rows]);
 
   const commands = useMemo<RunCommands>(() => ({
     stop: setStopping,
+    answer: (row) => {
+      void operations.answer(row.id);
+    },
     retry: (row) => {
       void operations.retry(row.id, row.attempt?.id ?? row.id);
     },
@@ -192,7 +261,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
       }
     },
   }), [operations, open]);
-  const context = useMemo<List>(() => ({ commands, chosen, choose: setChosen }), [commands, chosen]);
+  const context = useMemo<List>(() => ({ commands, chosen: shown?.id, choose: setChosen }), [commands, shown?.id]);
 
   const frame = (content: ReactNode): ReactElement => (
     <div className={styles.operations}>
@@ -209,13 +278,15 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
   }
 
   const close = () => {
-    setChosen(undefined);
+    flushSync(() => {
+      setChosen(undefined);
+    });
     focus.focusRun(chosen);
   };
 
-  /** Escape closes the run that is shown, wherever the focus is but in a field. */
+  /** Escape closes the run that is shown, wherever the focus is but in a field. A question that is open is closed first, by itself. */
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === 'Escape' && shown !== undefined && !event.defaultPrevented && !(event.target instanceof HTMLInputElement)) {
+    if (event.key === 'Escape' && stopping === undefined && shown !== undefined && !event.defaultPrevented && !(event.target instanceof HTMLInputElement)) {
       event.preventDefault();
       event.stopPropagation();
       close();
@@ -258,10 +329,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
     setFilters((before) => ({ ...before, ...change }));
   };
 
-  const option = (value: Kind, label: string) => {
-    const count = countKind(left, value);
-    return { value, label: count === 0 ? label : `${label} ${count.toLocaleString('en-US')}` };
-  };
+  const option = (value: Kind, label: string) => ({ value, label, count: countKind(left, value) });
 
   const isFiltered = filters.kind !== 'all' || filters.plugin !== '' || filters.target !== '' || filters.words !== '';
   const waiting = fresh > 0 ? `${fresh.toLocaleString('en-US')} new` : moved && focus.byKeys ? 'Update list' : undefined;
@@ -291,13 +359,13 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
             {targets.length < 2 && filters.target === '' ? null : <Select label="Connection" value={filters.target} options={[{ value: '', label: 'All connections' }, ...targets.map((name) => ({ value: name, label: name }))]} onValueChange={(target) => {
               set({ target });
             }} />}
-            {isFiltered ? <Button size="compact" variant="ghost" onClick={() => {
+            <span className={styles.clear}>{isFiltered ? <Button size="compact" variant="ghost" onClick={() => {
               setFilters(NO_FILTERS);
-            }}>Clear filters</Button> : null}
+            }}>Clear filters</Button> : null}</span>
           </div>
         </div>
       </div>
-      <div className={styles.split} data-detail={shown === undefined ? undefined : ''}>
+      <div className={styles.split} data-detail={shown === undefined ? undefined : ''} data-narrow={replaced ? '' : undefined}>
         <div className={styles.list} onKeyDownCapture={onRunKey} {...focus.list}>
           {columns.waiting ? null : (
             <ListContext value={context}>
@@ -305,7 +373,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
                 label={OPERATIONS_WORDS.name}
                 state={rows.length > 0 ? { kind: 'ready' } : { kind: 'no-match', title: 'No match' }}
                 table={{
-                  rows, getRowKey: keyOf, columns: shown === undefined ? COLUMNS : BESIDE, layout: columns.layout, onLayoutChange: shown === undefined ? columns.onLayoutChange : undefined, lines: 1, rowsAreImmutable: true,
+                  rows, getRowKey: keyOf, columns: shown === undefined || isNarrow ? room : BESIDE, layout: columns.layout, onLayoutChange: shown === undefined && room === COLUMNS ? columns.onLayoutChange : undefined, lines: 1, rowsAreImmutable: true,
                   onRowActivate: (row) => {
                     if (!isSection(row)) {
                       context.choose(row.id);

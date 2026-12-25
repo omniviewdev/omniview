@@ -6,7 +6,7 @@ import { nameOf } from '../model';
 export type RunState = 'waiting' | 'running' | 'blocked' | 'done' | 'failed' | 'skipped';
 
 /** One thing a run is about to finish. */
-export type RunItem = { readonly id: string; readonly title: string; /** Where its name goes. */ readonly subject?: Subject | undefined; readonly state: RunState; readonly reason?: string | undefined; readonly message?: string | undefined };
+export type RunItem = { readonly id: string; readonly title: string; /** Where its name goes. */ readonly subject?: Subject | undefined; readonly state: RunState; readonly reason?: string | undefined; readonly message?: string | undefined; /** The text `message` came in, where it says it in other words. */ readonly raw?: string | undefined };
 export type RunDetail = { readonly items: readonly RunItem[]; readonly moreItems: number };
 
 export type RunFace = { readonly role: StatusRole; readonly queued?: boolean | undefined; readonly word: string };
@@ -39,7 +39,7 @@ export function runOfBatch(row: Operation, rows: readonly Operation[]): RunDetai
     }
 
     const [state, word] = MEMBER[member.state];
-    return [{ id: member.id, title: member.object ?? nameOf(member), subject: member.subject, state, reason: member.batch.skipped ? 'Skipped' : word, message: member.message }];
+    return [{ id: member.id, title: member.object ?? nameOf(member), subject: member.subject, state, reason: member.batch.skipped ? 'Skipped' : word, message: member.message, ...(member.raw === undefined ? {} : { raw: member.raw }) }];
   }).sort(byTrouble);
   return { items, moreItems: Math.max(0, row.batch.total - items.length) };
 }

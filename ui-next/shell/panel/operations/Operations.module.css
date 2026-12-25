@@ -44,6 +44,8 @@
     min-inline-size: 96px;
   }
 
+  /* The room of a command that comes and goes, so that nothing beside it moves. */
+  .clear,
   .waiting {
     display: inline-flex;
     flex: none;
@@ -68,6 +70,23 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 
+  /* No room for both: the run stands over its list, which keeps its place. */
+  .split[data-narrow] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .split[data-narrow] > * {
+    grid-area: 1 / 1;
+  }
+
+  .split[data-narrow] > .list {
+    visibility: hidden;
+  }
+
+  .split[data-narrow] > .detail {
+    border-inline-start: 0;
+  }
+
   .list {
     display: grid;
     min-inline-size: 0;
@@ -78,6 +97,7 @@
   .list [data-ov-scroll-region] {
     scroll-padding-block-start: var(--ov-table-header-height);
     scroll-snap-type: y proximity;
+    overflow-y: scroll;
   }
 
   .list tbody > tr {
@@ -90,6 +110,14 @@
 
   .list:focus-within tr:has([data-current]) > td {
     background-color: var(--ov-selection-active);
+  }
+
+  /* The system draws one ground for every row there: a line says which one is shown. */
+  @media (forced-colors: active) {
+    .list tr:has([data-current]) > td:first-child {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 
   .detail {
@@ -156,7 +184,7 @@
   }
 
   .bar {
-    flex: 0 0 96px;
+    flex: 0 0 72px;
   }
 
   .time {

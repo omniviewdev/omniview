@@ -1,6 +1,6 @@
 import type { WindowActivity } from '../activity';
 import type { Operation, OperationsSnapshot } from '../panel/operations/types';
-import { listed, nameOf, tally } from './model';
+import { isOpenFailure, listed, nameOf, tally } from './model';
 
 /** The kinds of run a person can ask for. */
 export type Kind = 'all' | 'asks' | 'running' | 'failed' | 'unknown' | 'ended';
@@ -8,12 +8,14 @@ export type Filters = { readonly kind: Kind; readonly plugin: string; readonly t
 export const NO_FILTERS: Filters = { kind: 'all', plugin: '', target: '', words: '' };
 
 /** The heading of a part of the list. */
-export type Section = { readonly section: 'asks' | 'running' | 'today' | 'earlier'; readonly title: string; readonly count: number };
+export type Section = { readonly section: 'asks' | 'running' | 'look' | 'today' | 'earlier'; readonly title: string; readonly count: number };
 export type Row = Operation | Section;
 export const isSection = (row: Row): row is Section => 'section' in row;
 export const keyOf = (row: Row): string => (isSection(row) ? `section:${row.section}` : row.id);
 
-const TITLES: Readonly<Record<Section['section'], string>> = { asks: 'Needs an answer', running: 'Running', today: 'Ended today', earlier: 'Earlier' };
+const NOBODY: ReadonlySet<string> = new Set();
+
+const TITLES: Readonly<Record<Section['section'], string>> = { asks: 'Needs an answer', running: 'Running', look: 'Needs a look', today: 'Ended today', earlier: 'Earlier' };
 
 /** A heading that says the same is the same row. */
 const headings = new Map<Section['section'], Section>();
@@ -43,7 +45,7 @@ const words = new WeakMap<Operation, string>();
 function wordsOf(row: Operation): string {
   let text = words.get(row);
   if (text === undefined) {
-    text = [nameOf(row), row.source.name, row.target, row.scope, row.actorLabel, row.message].filter((part) => part !== undefined).join(' ').toLowerCase();
+    text = [nameOf(row), row.source.name, row.target, row.scope, row.actorLabel, row.message, row.raw].filter((part) => part !== undefined).join(' ').toLowerCase();
     words.set(row, text);
   }
 
@@ -75,16 +77,16 @@ export function narrowed(runs: readonly Operation[], rows: readonly Operation[],
 
 export const countKind = (runs: readonly Operation[], kind: Kind): number => runs.reduce((sum, row) => sum + Number(isKind(row, kind)), 0);
 
-/** The list in its parts. `midnight` is the start of today. */
-export function rowsOf(runs: readonly Operation[], kind: Kind, midnight: number): readonly Row[] {
-  const parts: Record<Section['section'], Operation[]> = { asks: [], running: [], today: [], earlier: [] };
+/** The list in its parts. `midnight` is the start of today, and `fresh` the runs that nobody had looked at: those that ended badly stand above what ended later. */
+export function rowsOf(runs: readonly Operation[], kind: Kind, midnight: number, fresh: ReadonlySet<string> = NOBODY): readonly Row[] {
+  const parts: Record<Section['section'], Operation[]> = { asks: [], running: [], look: [], today: [], earlier: [] };
   for (const row of runs) {
     if (isKind(row, kind)) {
-      parts[row.active ? (row.asks === true ? 'asks' : 'running') : (row.endedAt ?? row.startedAt) >= midnight ? 'today' : 'earlier'].push(row);
+      parts[row.active ? (row.asks === true ? 'asks' : 'running') : fresh.has(row.id) && isOpenFailure(row) ? 'look' : (row.endedAt ?? row.startedAt) >= midnight ? 'today' : 'earlier'].push(row);
     }
   }
 
-  return (['asks', 'running', 'today', 'earlier'] as const).flatMap((section): readonly Row[] => (parts[section].length === 0 ? [] : [headingOf(section, parts[section].length), ...parts[section]]));
+  return (['asks', 'running', 'look', 'today', 'earlier'] as const).flatMap((section): readonly Row[] => (parts[section].length === 0 ? [] : [headingOf(section, parts[section].length), ...parts[section]]));
 }
 
 /** What a filter offers: the names the runs have, in order. */

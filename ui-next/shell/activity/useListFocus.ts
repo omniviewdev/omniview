@@ -27,8 +27,8 @@ export function useListFocus(view: HTMLElement | null, listed: ReadonlySet<strin
   const [pointed, setPointed] = useState(false);
   const [keyed, setKeyed] = useState(false);
   const byPointer = useRef(false);
-  /** The run whose control has the focus, or nothing for another control; `null` when the focus is not in the view. */
-  const had = useRef<string | undefined | null>(null);
+  /** The control of the view that has the focus and its run, if it is one of a run; `null` once the person has moved the focus. */
+  const had = useRef<{ readonly element: HTMLElement; readonly run: string | undefined } | null>(null);
   useEffect(() => {
     const press = ({ target }: PointerEvent) => {
       byPointer.current = true;
@@ -39,8 +39,11 @@ export function useListFocus(view: HTMLElement | null, listed: ReadonlySet<strin
       }
     };
 
-    const key = () => {
+    const key = (event: globalThis.KeyboardEvent) => {
       byPointer.current = false;
+      if (event.key === 'Tab') {
+        had.current = null;
+      }
     };
 
     window.addEventListener('pointerdown', press, true);
@@ -51,8 +54,18 @@ export function useListFocus(view: HTMLElement | null, listed: ReadonlySet<strin
     };
   }, []);
   useLayoutEffect(() => {
-    if (had.current !== null && document.activeElement === document.body) {
-      focusRun(view, had.current, listed);
+    if (had.current === null || document.activeElement !== document.body) {
+      return;
+    }
+
+    // A row that was moved loses the focus and is still there; one that was removed has no element to give it to.
+    const { element, run } = had.current;
+    if (element.isConnected) {
+      element.focus({ preventScroll: true });
+    }
+
+    if (document.activeElement === document.body) {
+      focusRun(view, run, listed);
     }
   });
 
@@ -84,11 +97,11 @@ export function useListFocus(view: HTMLElement | null, listed: ReadonlySet<strin
     },
     view: {
       onFocus: ({ target }) => {
-        had.current = target.closest('tr')?.querySelector<HTMLElement>('[data-run]')?.dataset.run ?? target.closest<HTMLElement>('[data-run-shown]')?.dataset.runShown;
+        had.current = { element: target, run: target.closest('tr')?.querySelector<HTMLElement>('[data-run]')?.dataset.run ?? target.closest<HTMLElement>('[data-run-shown]')?.dataset.runShown };
       },
-      onBlur: ({ currentTarget, relatedTarget }) => {
-        // Nothing takes the focus when what had it is removed: then it is still the view's to give.
-        if (relatedTarget instanceof Node && !currentTarget.contains(relatedTarget)) {
+      onBlur: ({ relatedTarget }) => {
+        // Nothing takes the focus when what had it is removed: then it is still the view's to give. What takes it says so itself, and a draw may come between the two.
+        if (relatedTarget instanceof Node) {
           had.current = null;
         }
       },
