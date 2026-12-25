@@ -61,6 +61,8 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
   const version = localVersion === undefined || localVersion === '' ? plugin.latest_version : localVersion;
   const name = plugin.name || plugin.id;
   const rating = ratingOf(plugin);
+  // A release this Omniview cannot run says which one it needs, in the room of the rating: nothing here can be installed.
+  const needs = row === undefined ? plugin.compatibility_reason : undefined;
   return (
     <button type="button" className={rowStyles.row} data-pl-part="row" data-pl-id={plugin.id} data-pl-selected={selected ? 'true' : 'false'} aria-current={selected ? 'true' : undefined} onClick={() => {
       choose(plugin.id);
@@ -74,13 +76,15 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
         {' '}
         <Line gap={6} data-pl-part="row-line2">
           {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <span data-pl-part={update ? 'row-update' : undefined}>{status}{status === unverified ? ' ' : ' · '}</span>}
-          <span className={rowStyles.clip} data-ov-clip="">{(row === undefined ? plugin.compatibility_reason : undefined) || [plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
+          <span className={rowStyles.clip} data-ov-clip="">{needs || [plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
         </Line>
       </span>
-      <span className={styles.score}>
-        {rating === undefined ? null : <><Rating value={rating} /><span aria-hidden="true">·</span></>}
-        <span role="img" aria-label={`${plugin.download_count.toLocaleString('en-US')} downloads`}>{compactCount(plugin.download_count)}</span>
-      </span>
+      {needs ? null : (
+        <span className={styles.score}>
+          {rating === undefined ? null : <><Rating value={rating} /><span aria-hidden="true">·</span></>}
+          <span role="img" aria-label={`${plugin.download_count.toLocaleString('en-US')} downloads`}>{compactCount(plugin.download_count)}</span>
+        </span>
+      )}
     </button>
   );
 });
