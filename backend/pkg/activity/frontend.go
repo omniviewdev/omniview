@@ -85,6 +85,8 @@ type FrontendService struct {
 	Realm   invocation.ContextScope
 	// Feeds are the ones that the emit of Service delivers to. Without them the emit hears each change by itself.
 	Feeds *WindowFeeds
+	// Front brings the window of the question that is asked now to the front. Without it this build shows none.
+	Front func() bool
 
 	mu       sync.Mutex
 	sessions map[string]frontendSession
@@ -409,6 +411,15 @@ func (f *FrontendService) ClearHistory(ctx context.Context) error {
 		return err
 	}
 	return f.Service.ClearHistory()
+}
+
+// ShowQuestion brings the window that asks about a run to the front, for the person to answer there, and says whether one is shown. It takes no answer. Questions
+// are asked one after another, so the one in front may be of an earlier run.
+func (f *FrontendService) ShowQuestion(ctx context.Context, id string) (bool, error) {
+	if _, err := f.caller(ctx); err != nil {
+		return false, err
+	}
+	return f.Front != nil && f.Service.isAsking(id) && f.Front(), nil
 }
 
 func (f *FrontendService) RequestCancellation(ctx context.Context, id string) (Record, error) {

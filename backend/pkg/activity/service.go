@@ -1005,8 +1005,13 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 		if err = validateTaskPresentation(presentation, owner); err != nil {
 			return sdk.Record{}, err
 		}
+		progress := v.Record.Presentation.Progress
 		s.takeRunLocked(req.ID, owner, &presentation)
 		v.Record.Presentation = storedPresentation(presentation)
+		// How far work was that did not reach its end is what a person asks next, and the last report has it.
+		if v.Record.Presentation.Progress == nil && req.State != stateSucceeded {
+			v.Record.Presentation.Progress = progress
+		}
 	}
 	v.Record.Task.State = req.State
 	switch req.State {
@@ -1034,6 +1039,12 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	delete(s.cancellations, req.ID)
 	delete(s.asking, req.ID)
 	return cloneRecord(r), nil
+}
+
+func (s *Service) isAsking(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asking[id]
 }
 
 // SetOwnedTaskAsking tells the windows that a task waits for the answer to its question, or no longer does. No file has it.

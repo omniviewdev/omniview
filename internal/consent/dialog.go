@@ -67,7 +67,7 @@ type dialog struct {
 	// onResize runs after the page reports a new content height. Set before
 	// the application runs, never changed.
 	onResize func()
-	// onRaise brings the window of a followed prompt to the front. Set as onResize is.
+	// onRaise brings the window to the front. Set as onResize is.
 	onRaise func()
 	// beat tells the parent that the window shows the question and answers. Set as onResize is.
 	beat func()
