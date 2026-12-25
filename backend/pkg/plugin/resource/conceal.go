@@ -54,7 +54,7 @@ func (c *controller) ConcealedValues(ctx context.Context, pluginID string, route
 		// One budget is spent on all the names of a record, so it is wider than that of one pointer.
 		policy := resourcecatalog.DefaultPolicy()
 		policy.MaxNavigationVisits = maxNameVisits
-		privacy := resourcecatalog.NewPointerPrivacy(ctx, schema, policy)
+		privacy := resourcecatalog.NewDeclaredNames(ctx, schema, policy)
 		declared = declaredNames(privacy, privacy.Root(), body, nil, declared)
 	}
 	return Concealed{Covered: covered, Declared: declared}, ctx.Err()
@@ -124,32 +124,110 @@ func (c *concealer) walk(value resourcev2.Value, places [][]resourcecatalog.Writ
 }
 
 func (c *concealer) items(list []resourcev2.Value, places [][]resourcecatalog.WriteOnlyStep, depth int, secret, reference bool) {
-	flagged := false
 	for i := range list {
-		beneath, marked := resourcecatalog.Under(places, depth, "", true)
-		// The items of a list of references are references, and a text that a reference lists is none of its names.
-		c.value(list[i], strconv.Itoa(i), beneath, depth+1, secret || marked || flagged || reference && len(list[i].Map) == 0, reference)
-		flagged = agentout.FlagNamesNext(list[i].String)
+		beneath, covered := judgeItem(list, i, places, depth, secret, reference)
+		c.value(list[i], strconv.Itoa(i), beneath, depth+1, covered, reference)
 	}
 }
 
+// judgeItem says whether the item at i of a list may be secret, and which places of the schema lead on into it.
+func judgeItem(list []resourcev2.Value, i int, places [][]resourcecatalog.WriteOnlyStep, depth int, secret, reference bool) ([][]resourcecatalog.WriteOnlyStep, bool) {
+	beneath, marked := resourcecatalog.Under(places, depth, "", true)
+	flagged := i > 0 && agentout.FlagNamesNext(list[i-1].String)
+	// The items of a list of references are references, and a text that a reference lists is none of its names.
+	return beneath, secret || marked || flagged || reference && len(list[i].Map) == 0
+}
+
 func (c *concealer) members(members map[string]resourcev2.Value, places [][]resourcecatalog.WriteOnlyStep, depth int, secret, reference bool) {
-	paired := agentout.NamesPairValue(members[memberName].String) || agentout.NamesPairValue(members[memberKey].String)
 	for name, member := range members {
-		beneath, marked := resourcecatalog.Under(places, depth, name, false)
-		covered := secret || marked || paired && name == "value" || namedPayload(name, member)
-		if reference {
-			covered = covered || !namesInReference(name, member.String)
-		} else {
-			covered = covered || secretMemberName(name, depth) && !namesSecret(name, member)
-		}
-		// What a reference holds is judged member by member.
-		refers := !reference && refersToSecret(name) && len(member.Map) > 0
-		if refers || !reference && namesSecrets(name, member) {
-			covered = secret || marked
-			refers = true
-		}
+		beneath, covered, refers := judgeMember(members, name, member, places, depth, secret, reference)
 		c.value(member, name, beneath, depth+1, covered, refers)
+	}
+}
+
+// judgeMember says whether a member may be secret, by its name, its place and what stands beside it, which places of the
+// schema lead on into it, and whether it refers to a secret.
+func judgeMember(
+	members map[string]resourcev2.Value, name string, member resourcev2.Value, places [][]resourcecatalog.WriteOnlyStep,
+	depth int, secret, reference bool,
+) ([][]resourcecatalog.WriteOnlyStep, bool, bool) {
+	beneath, marked := resourcecatalog.Under(places, depth, name, false)
+	covered := secret || marked ||
+		name == "value" && (agentout.NamesPairValue(members[memberName].String) || agentout.NamesPairValue(members[memberKey].String)) ||
+		namedPayload(name, member)
+	if reference {
+		covered = covered || !namesInReference(name, member.String)
+	} else {
+		covered = covered || secretMemberName(name, depth) && !namesSecret(name, member)
+	}
+	// What a reference holds is judged member by member.
+	refers := !reference && refersToSecret(name) && len(member.Map) > 0
+	if refers || !reference && namesSecrets(name, member) {
+		return beneath, secret || marked, true
+	}
+	return beneath, covered, refers
+}
+
+// coverFields takes out of body every value that may be secret at or beneath the fields, each the steps to one from the
+// root, and answers their RFC 6901 pointers. It judges them by the whole body, and reads nothing of it beside the way to
+// each field and what the field holds.
+func coverFields(body *resourcev2.Value, fields [][]string, places resourcecatalog.WriteOnly) []string {
+	// Every field is judged before any is emptied: what one value is depends on what stands beside it.
+	var found [][]string
+	for _, steps := range fields {
+		found = append(found, coveredAt(*body, steps, places)...)
+	}
+	var covered []string
+	for _, path := range found {
+		setNull(body, path)
+		var pointer strings.Builder
+		for _, step := range path {
+			pointer.WriteByte('/')
+			pointer.WriteString(strings.ReplaceAll(strings.ReplaceAll(step, "~", "~0"), "/", "~1"))
+		}
+		covered = append(covered, pointer.String())
+	}
+	return covered
+}
+
+// coveredAt lists the values to cover at or beneath the field at steps of body.
+func coveredAt(body resourcev2.Value, steps []string, places resourcecatalog.WriteOnly) [][]string {
+	value, beneath, secret, reference := body, places.Paths, places.Everything, false
+	for depth, step := range steps {
+		if member, ok := value.Map[step]; ok {
+			beneath, secret, reference = judgeMember(value.Map, step, member, beneath, depth, secret, reference)
+			value = member
+			continue
+		}
+		i, err := strconv.Atoi(step)
+		if err != nil || i < 0 || i >= len(value.List) {
+			return nil
+		}
+		beneath, secret = judgeItem(value.List, i, beneath, depth, secret, reference)
+		value = value.List[i]
+	}
+	// The path is the field's own steps, which appending the last writes back where it was: nothing is made for a value
+	// that holds nothing to cover, which most of a list's are.
+	found := concealer{found: nil, path: steps[:len(steps)-1]}
+	found.value(value, steps[len(steps)-1], beneath, len(steps), secret, reference)
+	return found.found
+}
+
+// setNull replaces the value at path of a tree that its caller owns by nothing.
+func setNull(value *resourcev2.Value, path []string) {
+	if len(path) == 0 {
+		var nothing resourcev2.Value
+		nothing.Kind = packedSourceNullKind
+		*value = nothing
+		return
+	}
+	if member, ok := value.Map[path[0]]; ok {
+		setNull(&member, path[1:])
+		value.Map[path[0]] = member
+		return
+	}
+	if i, err := strconv.Atoi(path[0]); err == nil && i >= 0 && i < len(value.List) {
+		setNull(&value.List[i], path[1:])
 	}
 }
 

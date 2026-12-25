@@ -42,6 +42,49 @@ export class Actor {
 }
 
 /**
+ * NoticeTurns says what a window does about runs that it asked to tell of. A run that is in neither has been told of, or has nothing to tell.
+ */
+export class NoticeTurns {
+    /**
+     * Mine are the ones that this window tells of. No window is given them again.
+     */
+    "mine": string[];
+
+    /**
+     * Later are the ones that another window may tell of first: this one asks again.
+     */
+    "later": string[];
+
+    /** Creates a new NoticeTurns instance. */
+    constructor($$source: Partial<NoticeTurns> = {}) {
+        if (!("mine" in $$source)) {
+            this["mine"] = [];
+        }
+        if (!("later" in $$source)) {
+            this["later"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new NoticeTurns instance from a string or object.
+     */
+    static createFrom($$source: any = {}): NoticeTurns {
+        const $$createField0_0 = $$createType0;
+        const $$createField1_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("mine" in $$parsedSource) {
+            $$parsedSource["mine"] = $$createField0_0($$parsedSource["mine"]);
+        }
+        if ("later" in $$parsedSource) {
+            $$parsedSource["later"] = $$createField1_0($$parsedSource["later"]);
+        }
+        return new NoticeTurns($$parsedSource as Partial<NoticeTurns>);
+    }
+}
+
+/**
  * QuestionShown says what became of the wish to see the question of a run.
  */
 export class QuestionShown {
@@ -124,6 +167,11 @@ export class Record {
      */
     "asking"?: boolean;
 
+    /**
+     * AnsweredAt is when the question before the run was answered: the work began then. It is held in memory only.
+     */
+    "answeredAt"?: string;
+
     /** Creates a new Record instance. */
     constructor($$source: Partial<Record> = {}) {
         if (!("id" in $$source)) {
@@ -161,16 +209,16 @@ export class Record {
      * Creates a new Record instance from a string or object.
      */
     static createFrom($$source: any = {}): Record {
-        const $$createField2_0 = $$createType0;
-        const $$createField10_0 = $$createType1;
-        const $$createField11_0 = $$createType3;
-        const $$createField12_0 = $$createType5;
-        const $$createField13_0 = $$createType7;
-        const $$createField15_0 = $$createType8;
-        const $$createField16_0 = $$createType10;
-        const $$createField17_0 = $$createType12;
-        const $$createField22_0 = $$createType14;
-        const $$createField28_0 = $$createType16;
+        const $$createField2_0 = $$createType1;
+        const $$createField10_0 = $$createType2;
+        const $$createField11_0 = $$createType4;
+        const $$createField12_0 = $$createType6;
+        const $$createField13_0 = $$createType8;
+        const $$createField15_0 = $$createType9;
+        const $$createField16_0 = $$createType11;
+        const $$createField17_0 = $$createType13;
+        const $$createField22_0 = $$createType15;
+        const $$createField28_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField2_0($$parsedSource["source"]);
@@ -226,7 +274,7 @@ export class RunDetail {
      * Creates a new RunDetail instance from a string or object.
      */
     static createFrom($$source: any = {}): RunDetail {
-        const $$createField1_0 = $$createType18;
+        const $$createField1_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("run" in $$parsedSource) {
             $$parsedSource["run"] = $$createField1_0($$parsedSource["run"]);
@@ -302,7 +350,7 @@ export class Snapshot {
      * Creates a new Snapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): Snapshot {
-        const $$createField1_0 = $$createType20;
+        const $$createField1_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField1_0($$parsedSource["records"]);
@@ -331,7 +379,7 @@ export class Subscription {
      * Creates a new Subscription instance from a string or object.
      */
     static createFrom($$source: any = {}): Subscription {
-        const $$createField1_0 = $$createType21;
+        const $$createField1_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("snapshot" in $$parsedSource) {
             $$parsedSource["snapshot"] = $$createField1_0($$parsedSource["snapshot"]);
@@ -341,25 +389,26 @@ export class Subscription {
 }
 
 // Private type creation functions
-const $$createType0 = activity$0.Source.createFrom;
-const $$createType1 = resourcev2$0.ActivityPresentation.createFrom;
-const $$createType2 = activity$0.Task.createFrom;
-const $$createType3 = $Create.Nullable($$createType2);
-const $$createType4 = activity$0.Alert.createFrom;
-const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = activity$0.ActionPin.createFrom;
-const $$createType7 = $Create.Nullable($$createType6);
-const $$createType8 = activity$0.Visibility.createFrom;
-const $$createType9 = Actor.createFrom;
-const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = access$0.Origin.createFrom;
-const $$createType12 = $Create.Nullable($$createType11);
-const $$createType13 = resourcev2$0.TypeActionTarget.createFrom;
-const $$createType14 = $Create.Nullable($$createType13);
-const $$createType15 = RunSummary.createFrom;
-const $$createType16 = $Create.Nullable($$createType15);
-const $$createType17 = resourcev2$0.ActivityRun.createFrom;
-const $$createType18 = $Create.Nullable($$createType17);
-const $$createType19 = Record.createFrom;
-const $$createType20 = $Create.Array($$createType19);
-const $$createType21 = Snapshot.createFrom;
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = activity$0.Source.createFrom;
+const $$createType2 = resourcev2$0.ActivityPresentation.createFrom;
+const $$createType3 = activity$0.Task.createFrom;
+const $$createType4 = $Create.Nullable($$createType3);
+const $$createType5 = activity$0.Alert.createFrom;
+const $$createType6 = $Create.Nullable($$createType5);
+const $$createType7 = activity$0.ActionPin.createFrom;
+const $$createType8 = $Create.Nullable($$createType7);
+const $$createType9 = activity$0.Visibility.createFrom;
+const $$createType10 = Actor.createFrom;
+const $$createType11 = $Create.Nullable($$createType10);
+const $$createType12 = access$0.Origin.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);
+const $$createType14 = resourcev2$0.TypeActionTarget.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = RunSummary.createFrom;
+const $$createType17 = $Create.Nullable($$createType16);
+const $$createType18 = resourcev2$0.ActivityRun.createFrom;
+const $$createType19 = $Create.Nullable($$createType18);
+const $$createType20 = Record.createFrom;
+const $$createType21 = $Create.Array($$createType20);
+const $$createType22 = Snapshot.createFrom;

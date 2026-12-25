@@ -38,6 +38,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.ShowQuestion", "decision": "deny", "reason": "brings the window that asks a person to the front"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.Snapshot", "decision": "allow", "reason": "in-memory activity feed subscription or snapshot; changes flow as activity/change/* events"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.Subscribe", "decision": "allow", "reason": "in-memory activity feed subscription or snapshot; changes flow as activity/change/* events"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.TakeNotices", "decision": "deny", "reason": "takes the notice of a run from the window of the person"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.Unsubscribe", "decision": "allow", "reason": "in-memory activity feed subscription or snapshot; changes flow as activity/change/* events"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.UpsertAlert", "decision": "deny", "reason": "writes or clears persisted activity messages, alerts or presentation state"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop.Service.Publish", "decision": "deny", "reason": "keeps what a person has on screen for agents; only a window of the host says what it shows"},

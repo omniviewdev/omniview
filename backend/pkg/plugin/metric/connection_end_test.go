@@ -19,7 +19,10 @@ func TestEndConnectionForgetsItsDataSourcesAndNoOthers(t *testing.T) {
 		require.NoError(t, err)
 	}
 
+	require.True(t, c.HasDataSources("kubernetes", "moved"))
+	require.False(t, c.HasDataSources("kubernetes", "never"))
 	require.NoError(t, c.EndConnection("kubernetes", "moved"))
+	require.False(t, c.HasDataSources("kubernetes", "moved"))
 
 	gone, err := c.GetMetricBindings("kubernetes", "moved")
 	require.NoError(t, err)

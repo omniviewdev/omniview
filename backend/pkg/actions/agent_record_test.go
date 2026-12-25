@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
@@ -152,7 +153,7 @@ func TestAgentActivityRedactsConsentAndProviderPayload(t *testing.T) {
 	require.Equal(t, run.ID(), records[0].ID)
 	require.Equal(t, "failed", records[0].Task.State)
 	require.Equal(t, "alpha_resource_action", records[0].Presentation.Title)
-	require.Empty(t, records[0].Presentation.Message)
+	require.Empty(t, records[0].Presentation.Details)
 	require.Equal(t, &hostactivity.Actor{Kind: "agent", SessionLabel: ""}, records[0].Actor, "a snapshot that no window of the host asked for shows the kind and no session label")
 	require.Equal(t, sdkactivity.Source{PluginID: "alpha", ConnectionID: "cluster", Resource: nil}, records[0].Source)
 	persisted, err := root.ReadFile("activity-history.json")
@@ -379,3 +380,45 @@ func TestDenyRecordingKeepsHumanOutcomeAndPresentation(t *testing.T) {
 	require.Equal(t, presentation, records[0].Presentation)
 	require.Equal(t, &hostactivity.Actor{Kind: "you", SessionLabel: ""}, records[0].Actor)
 }
+
+// A run that ends without having been done says why in its activity.
+func TestAgentActivitySaysWhyARunEndedUndone(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	hub, _, ctx := newPipelineGuardHub(t, fixture, invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
+	service := usePipelineGuardRecorder(t, hub)
+	_, run, err := NewAgentRecorder(service, newTestRunHistory()).Begin(invocation.NewScope(invocation.KindAgent).Context(ctx), access.Confirmation{
+		PluginID: pipelineGuardPlugin, ConnectionID: "north",
+		SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite), Target: invocation.Target{Action: "custom"},
+	})
+	require.NoError(t, err)
+
+	run.Explain("North now points at another cluster.")
+	require.NoError(t, run.Finish(sdkaction.OutcomeCancelled))
+
+	records := service.Snapshot().Records
+	require.Len(t, records, 1)
+	require.Equal(t, "North now points at another cluster.", records[0].Presentation.Details)
+}
+
+// The window that a person starts a run in is kept for its notice: another window waits for it.
+func TestARunOfAPersonKeepsTheWindowItWasStartedIn(t *testing.T) {
+	service := newRecorderTestService(t)
+	started := invocation.NewScope(invocation.KindWindow)
+	ctx, err := invocation.NewBoundary(nil).Admit(started.Context(t.Context()), "resource.Action", invocation.Target{Provider: "alpha"})
+	require.NoError(t, err)
+	presentation := recorderTestPresentation("alpha")
+	recorder := NewRecorder(service, nil, nil)
+	for name, begun := range map[string]context.Context{"later": ctx, "mine": t.Context()} {
+		recording, beginErr := recorder.Begin(begun, "alpha", resourcev2.ActionRequest{}, &presentation, "")
+		require.NoError(t, beginErr)
+		id := recording.Current().ID
+		_, err = service.FinishOwnedTask(nativeActionOwnerPrefix+"alpha", sdkactivity.FinishTaskRequest{ID: id, State: "failed"})
+		require.NoError(t, err)
+		frontend := &hostactivity.FrontendService{Service: service, Realm: invocation.NewScope(invocation.KindWindow)}
+		turns, turnErr := frontend.TakeNotices(context.WithValue(t.Context(), application.WindowKey, noticeWindow{}), []string{id}, false, true, true)
+		require.NoError(t, turnErr)
+		require.Equal(t, name == "mine", len(turns.Mine) == 1, name)
+	}
+}
+
+type noticeWindow struct{ application.Window }

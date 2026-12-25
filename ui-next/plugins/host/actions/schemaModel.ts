@@ -67,7 +67,10 @@ function itemOf(property: SchemaProperty, depth: number): SchemaFormItem {
 function fieldsOf(schema: Schema, depth: number, bindsRevision: boolean): SchemaFormField[] {
   const required = new Set(schema.required);
   const fields: SchemaFormField[] = [];
-  for (const [name, property] of Object.entries(schema.properties ?? {})) {
+  // A schema says no order of its own that reaches a window (its properties are a map), so the form makes one of what it knows: what must be filled in, then the switches together, then the rest.
+  const rank = ([name, property]: readonly [string, SchemaProperty]) => (required.has(name) ? 0 : property.type === 'boolean' ? 1 : 2);
+  const properties = Object.entries(schema.properties ?? {}).map((entry) => [rank(entry), entry] as const).sort(([a], [b]) => a - b);
+  for (const [, [name, property]] of properties) {
     const needed = required.delete(name);
     // An object or a list that is required is always sent (empty when nobody touched it), and what it owes is asked of its members: the form must not hold the
     // submit back for it, so it is not marked required for the form. `readParameters` reads the schema's own `required`.
@@ -87,7 +90,7 @@ function fieldsOf(schema: Schema, depth: number, bindsRevision: boolean): Schema
 }
 
 /**
- * The kit's field model for an action's parameter schema, in the schema's order. A plugin wrote the schema: it passes to the form unread beyond its own keys, and
+ * The kit's field model for an action's parameter schema: required fields, then yes-or-no ones, then the rest, each in the schema's order. A plugin wrote the schema: it passes to the form unread beyond its own keys, and
  * the form's admission applies its budgets and draws every text as escapes. `bindsRevision` is an instance action that requires `expectedSourceRevision`: the host
  * sends the revision of the resource on display, so the field is read-only (not drawn) at the top level only. A text without choices is several lines. An open
  * object takes members by name, and a value or an element the schema gives no type takes any JSON value. D4 has no secret, default, condition or format keyword,

@@ -1,4 +1,4 @@
-import { Button, LineChart, LoadingRegion, SectionCard, SegmentedControl, Stack, StatusMark, Text } from '@omniviewdev/kit';
+import { Button, LineChart, LoadingRegion, SectionCard, SegmentedControl, StatusMark, Text } from '@omniviewdev/kit';
 import type { DetailChartSection } from '@omniviewdev/runtime/ui/pages/v1';
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { openHostPage } from '../../../plugins/host/hostPages';
@@ -30,7 +30,7 @@ export type SourceGapProps = {
   readonly delays?: readonly number[] | undefined;
 };
 
-/** What the host draws for a chart that needs a source: the card itself where there is nothing to say, and else a card of its height with one line and one button. The chart and the card's switch are there unseen: they are what its height comes from. */
+/** What the host draws for a chart that needs a source: the card itself where there is nothing to say, and else a card of one line. While the readings are on their way it keeps the chart's height, from the chart and the card's switch drawn unseen. */
 export function SourceGap({ about: { plugin, connection }, client, connections, tabs, tabId, section, drawn, delays }: SourceGapProps): ReactNode {
   const { connections: listed } = useSyncExternalStore(connections.subscribe, connections.getSnapshot);
   // `null`: it could not be read, which is said; it is never taken for nothing to say.
@@ -93,52 +93,57 @@ export function SourceGap({ about: { plugin, connection }, client, connections, 
     return drawn;
   }
 
-  const { range, format, min, max, thresholds, height, series } = section;
   const offered = said?.kind === 'add' ? said.use : undefined;
-  return (
-    <SectionCard title={section.title} count={section.count} actions={<span className={styles.unseen} inert aria-hidden="true"><SegmentedControl label={`${section.title} view`} options={VIEWS} value="chart" onValueChange={() => undefined} /></span>} pad data-detail-section={section.id}>
-      <div className={styles.gap}>
-        <div className={styles.unseen} inert aria-hidden="true">
-          <LineChart label={section.label ?? section.title} view="chart" inspection={NO_TIME} series={series} range={range} format={format} min={min} max={max} thresholds={thresholds} height={height} />
-        </div>
-        {said === undefined ? <LoadingRegion label={waiting ? 'history' : 'data sources'} lines={5} /> : (
-          <div className={styles.said}>
-            <Stack gap={8}>
-              {said === null ? <Text as="p" variant="title">Could not read the data sources</Text> : said.kind === 'add' ? <Text as="p" variant="title">No history yet</Text> : (
-                <>
-                  <Text as="p" variant="title"><bdi>{said.name}</bdi></Text>
-                  <Text as="p" tone="muted">
-                    <StatusMark role={said.standing.role} />
-                    {` ${said.standing.word}`}
-                  </Text>
-                </>
-              )}
-              <div className={styles.ways}>
-                {said === null ? <Button onClick={() => {
-                  setNeed(undefined);
-                  readAgain();
-                }}>Try again</Button> : said.kind === 'add' ? (
-                  <>
-                    {offered === undefined ? null : <Button variant="primary" busy={using} onClick={() => {
-                      use(offered);
-                    }}>{offered.maker === undefined ? `Use ${offered.name}` : `Use ${offered.name} ${offered.maker}`}</Button>}
-                    <Button variant={offered === undefined ? 'primary' : undefined} icon="plus" onClick={() => {
-                      go({ kind: 'add', about: { plugin, connection }, back: () => {
-                        tabs.activate(tabId);
-                      } });
-                    }}>Add source</Button>
-                  </>
-                ) : (
-                  <Button onClick={() => {
-                    go({ kind: 'open', target: said.target, id: said.id });
-                  }}>Open source</Button>
-                )}
-              </div>
-              {refused === undefined ? null : <Text as="p" tone="muted">{refused}</Text>}
-            </Stack>
+  const ways = said === undefined ? null : said === null ? <Button size="compact" onClick={() => {
+    setNeed(undefined);
+    readAgain();
+  }}>Try again</Button> : said.kind === 'add' ? (
+    <>
+      {offered === undefined ? null : <Button size="compact" variant="primary" busy={using} onClick={() => {
+        use(offered);
+      }}>{offered.maker === undefined ? `Use ${offered.name}` : `Use ${offered.name} ${offered.maker}`}</Button>}
+      <Button size="compact" variant={offered === undefined ? 'primary' : undefined} icon="plus" onClick={() => {
+        go({ kind: 'add', about: { plugin, connection }, back: () => {
+          tabs.activate(tabId);
+        } });
+      }}>Add source</Button>
+    </>
+  ) : (
+    <Button size="compact" onClick={() => {
+      go({ kind: 'open', target: said.target, id: said.id });
+    }}>Open source</Button>
+  );
+
+  // Readings that are on their way keep the chart's height, which the chart and its switch give unseen: they are expected to stand there.
+  if (waiting) {
+    const { series, range, format, min, max, thresholds, height } = section;
+    return (
+      <SectionCard title={section.title} count={section.count} actions={<span className={styles.unseen} inert aria-hidden="true"><SegmentedControl label={`${section.title} view`} options={VIEWS} value="chart" onValueChange={() => undefined} /></span>} pad data-detail-section={section.id}>
+        <div className={styles.gap}>
+          <div className={styles.unseen} inert aria-hidden="true">
+            <LineChart label={section.label ?? section.title} view="chart" inspection={NO_TIME} series={series} range={range} format={format} min={min} max={max} thresholds={thresholds} height={height} />
           </div>
+          <LoadingRegion label="history" lines={5} />
+        </div>
+      </SectionCard>
+    );
+  }
+
+  // With nothing to draw no chart takes room: one line says why, with the way to mend it.
+  return (
+    <SectionCard title={section.title} count={section.count} pad data-detail-section={section.id}>
+      <div className={styles.line}>
+        {said === undefined ? <LoadingRegion label="data sources" lines={1} /> : said === null ? <Text as="p">Could not read the data sources</Text> : said.kind === 'add' ? <Text as="p">No history yet</Text> : (
+          <Text as="p">
+            <bdi>{said.name}</bdi>
+            {' '}
+            <StatusMark role={said.standing.role} />
+            {` ${said.standing.word}`}
+          </Text>
         )}
+        {ways}
       </div>
+      {refused === undefined ? null : <Text as="p" tone="muted">{refused}</Text>}
     </SectionCard>
   );
 }

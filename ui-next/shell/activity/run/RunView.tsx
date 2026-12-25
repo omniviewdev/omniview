@@ -6,7 +6,7 @@ import { OPERATIONS_ICON } from '../../panel/operations/tool';
 import type { Operation } from '../../panel/operations/types';
 import type { Subject } from '../../panel/subject';
 import { ANSWER, CANCELING, OPEN_ICON, OPENING_RETRY, STOP } from '../../panel/operations/words';
-import { endedWhen, nameOf, reachedOf, trackOf } from '../model';
+import { endedWhen, nameOf, reachedOf, trackOf, workedSince } from '../model';
 import { OperationState, stateOf } from '../OperationState';
 import { clock, endedAs, inTrouble, PART_OF, partsOf, rowsOfPhases, RUN_FACES, runningFor, viewOf } from './model';
 import { placeOf } from './StopQuestion';
@@ -151,7 +151,7 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
   const name = nameOf(row);
   const state = stateOf(row);
   const view = useMemo(() => (run === undefined ? undefined : viewOf(run, told)), [run, told]);
-  const elapsed = useAge(row.active ? row.startedAt : undefined, runningFor);
+  const elapsed = useAge(row.active ? workedSince(row) : undefined, runningFor);
   const ended = useAge(row.active ? undefined : (row.endedAt ?? row.startedAt), endedWhen);
   // Stop keeps its place when the run ends, so that no other command comes under a pointer that is on its way to it.
   const [stoppable, setStoppable] = useState(row.cancel !== 'none');
@@ -162,7 +162,7 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
   const reached = reachedOf(row);
   // What was said in other words: of the run itself, and of the members of a batch.
   const raw = [row.raw, ...(run?.items ?? []).map((item) => (item.raw === undefined ? undefined : `${item.title}: ${item.raw}`))].filter((text) => text !== undefined).join('\n');
-  const took = row.active ? elapsed : row.endedAt === undefined ? '' : clock(row.endedAt - row.startedAt);
+  const took = row.active ? elapsed : row.endedAt === undefined ? '' : clock(row.endedAt - workedSince(row));
   const track = row.asks === true || (run !== undefined && row.batch?.kind !== 'parent') ? undefined : trackOf(row);
   const facts = [placeOf(row), row.source.name, row.actorLabel ?? '', row.attempt !== undefined && row.attempt.number > 1 ? `Attempt ${String(row.attempt.number)}` : ''].filter((fact) => fact !== '');
   const stopping = row.cancel === 'requested' ? CANCELING : undefined;

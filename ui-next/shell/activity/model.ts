@@ -205,6 +205,9 @@ function countWord(all: Tally, kind: (typeof WORST_FIRST)[number]): string {
   }
 }
 
+/** Since when a run has worked: the time that its question waited is not its own. */
+export const workedSince = (row: Pick<Operation, 'startedAt' | 'answeredAt'>): number => row.answeredAt ?? row.startedAt;
+
 /** What an activity is called where there is one line for it: what is done to what. */
 export const nameOf = ({ title, object }: Operation): string => (object === undefined || title.split(' ').includes(object) ? title : `${title} ${object}`);
 
@@ -242,13 +245,13 @@ function leftOf(row: Operation): string | undefined {
 }
 
 /**
- * The run that ended last, however it ended: an older success in its place would say what is not so. A failure that was seen or cleared is not named again, and neither is anything before it. This window's own work is left out: no
+ * The run that ended last, however it ended: an older success in its place would say what is not so. A failure that was seen or cleared is not named again, and neither is anything before it. A run that the person said no to never began, and is left out. So is this window's own work: no
  * other window has it, nor this one after a restart.
  */
 function lastOf(all: Tally): Operation | undefined {
   let last: Operation | undefined;
   for (const row of [...all.failed, ...all.unknown, ...all.ended]) {
-    if (!row.own && windowWorkOf(row) === undefined && (last === undefined || timeOf(row) > timeOf(last))) {
+    if (!row.own && row.declined !== true && windowWorkOf(row) === undefined && (last === undefined || timeOf(row) > timeOf(last))) {
       last = row;
     }
   }
@@ -256,17 +259,19 @@ function lastOf(all: Tally): Operation | undefined {
   return last === undefined || last.dealt || isOpenFailure(last) ? undefined : last;
 }
 
-/** What the bar says: each class that has any, worst first, with a name where one stands alone; with none, the run that ended last. */
-export function segmentsOf(all: Tally): readonly Segment[] {
+const NONE_TOLD: ReadonlySet<string> = new Set();
+
+/** What the bar says: each class that has any, worst first, with a name where one stands alone; with none, the run that ended last. A run in `told` is named by a notice right above the bar, which only counts it. */
+export function segmentsOf(all: Tally, told: ReadonlySet<string> = NONE_TOLD): readonly Segment[] {
   const kinds = WORST_FIRST.filter((kind) => countOf(all, kind) > 0);
   if (kinds.length === 0) {
     const last = lastOf(all);
-    return last === undefined ? [] : [{ class: 'ended', isQuiet: last.state !== 'succeeded', text: placed(last), sub: faceOf(last).word.toLowerCase(), at: last.endedAt ?? last.startedAt }];
+    return last === undefined || told.has(last.id) ? [] : [{ class: 'ended', isQuiet: last.state !== 'succeeded', text: placed(last), sub: faceOf(last).word.toLowerCase(), at: last.endedAt ?? last.startedAt }];
   }
 
   return kinds.map((kind, index): Segment => {
     const [only, second] = counted(all, kind);
-    if (only === undefined || second !== undefined || index > 0 || countOf(all, kind) > 1 || kind === 'plugin' || kind === 'asks') {
+    if (only === undefined || second !== undefined || index > 0 || countOf(all, kind) > 1 || kind === 'plugin' || kind === 'asks' || told.has(only.id)) {
       return { class: kind, text: countWord(all, kind) };
     }
 

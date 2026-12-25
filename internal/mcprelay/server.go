@@ -132,16 +132,19 @@ type Relay struct {
 	// copied is the last credential that was put on the clipboard.
 	copied string
 	// unsaved says that a change in force could not be saved, so the stored document is behind.
-	unsaved              bool
-	log                  logging.Logger
-	store                ConfigStore
-	connections          resource.Service
-	version              string
-	gens                 *generations // the servers that sessions are served by, newest last (generations.go)
-	listing              toolListing  // the tools that the live generations list: one change is made to each, which a test may look at
-	notifier             Notifier
-	authority            *Authority
-	broker               *actions.Broker
+	unsaved     bool
+	log         logging.Logger
+	store       ConfigStore
+	connections resource.Service
+	version     string
+	gens        *generations // the servers that sessions are served by, newest last (generations.go)
+	listing     toolListing  // the tools that the live generations list: one change is made to each, which a test may look at
+	notifier    Notifier
+	authority   *Authority
+	broker      *actions.Broker
+	// asking are the questions that wait for a person, by what ends each, with the connection it is about (confirm.go).
+	askingMu             sync.Mutex
+	asking               map[*context.CancelCauseFunc]reached
 	recorder             *actions.AgentRecorder
 	logs                 ResourceLogsReader
 	logsV2               ResourceLogsV2Reader

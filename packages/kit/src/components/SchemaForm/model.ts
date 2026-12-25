@@ -137,8 +137,6 @@ export const SCHEMA_FORM_BUDGETS: SchemaFormBudgets = Object.freeze({
 export const LABEL_AT = 120;
 /** The most characters of a description the form keeps. */
 export const DESCRIPTION_AT = 1024;
-/** The most characters of a description that stands under its field; a longer one is behind the field's information mark. */
-export const HELP_AT = 140;
 /** The most characters of a placeholder. */
 export const PLACEHOLDER_AT = 80;
 

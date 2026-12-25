@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createTabsStore, type TabsStore } from '../../shell';
+import { createNoticesStore, createTabsStore, type TabsStore } from '../../shell';
 import type { FrameV1, PaletteCommandV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
-import { contributorName, createHostNotices, failureNotice, toastMsOf, type HostNotices } from './notices';
+import { contributorName, createHostNotices, failureNotice, mutedPlugins, toastMsOf, type HostNotices } from './notices';
 import { setting } from '../../shell/settings/model/testing';
 import type { HostCategory } from '../../shell/settings/model/types';
 import { createHostPalette, type HostPalette } from './palette';
@@ -391,5 +391,25 @@ describe('the toast duration in the host\'s notices', () => {
 
     detach();
     expect(stopped).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the plugins that are muted, for the notice of a run', () => {
+  it('says which, and says so only when that changes', async () => {
+    vi.useFakeTimers();
+    const store = createNoticesStore();
+    const muted = mutedPlugins(store);
+    const heard = vi.fn();
+    const stop = muted.subscribe(heard);
+    store.notify({ title: 'Something else', source: { plugin: 'west' } } as never);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(heard).not.toHaveBeenCalled();
+    store.mute('West-Cloud');
+    await vi.advanceTimersByTimeAsync(50);
+    expect([muted.has('West-Cloud'), muted.has('west'), heard.mock.calls.length]).toEqual([true, false, 1]);
+    await vi.advanceTimersByTimeAsync(3_600_050);
+    expect([muted.has('West-Cloud'), heard.mock.calls.length]).toEqual([false, 2]);
+    stop();
+    vi.useRealTimers();
   });
 });

@@ -245,3 +245,12 @@ it('an item of a group that was left out is listed all the same', () => {
   const view = viewOf({ items: [{ id: '1', group: 'gone', title: 'one', state: 'running' }] });
   expect(view.rest).toHaveLength(1);
 });
+
+describe('how long a run took', () => {
+  it('counts from the answer to its question', async () => {
+    const { user } = mount({ ...task('a', { title: 'Update', state: 'failed' }), createdAt: '2026-11-24T10:00:00Z', answeredAt: '2026-11-24T10:01:00Z', finishedAt: '2026-11-24T10:01:02Z' }, async () => ({ revision: 1 }));
+    await user.click(screen.getByRole('button', { name: 'Update' }));
+    await screen.findByRole('region', { name: 'Update' });
+    expect(/Took [\d:]+/u.exec(document.querySelector('[data-run-shown]')!.outerHTML)?.[0]).toBe('Took 0:02');
+  });
+});

@@ -28,6 +28,8 @@ export type StateRecord = {
   readonly moved?: boolean | undefined;
   /** Names the last move of the connection since the application started (`ConnectionState.moveID`): it stays once a person has answered it. */
   readonly moveID?: string | undefined;
+  /** What the host knows of a move that waits (`ConnectionState.moveCause`): `replaced` or `unchecked`; none where only what the connection reaches differs. */
+  readonly moveCause?: string | undefined;
 };
 
 /** What a start or a check answered, when it answered. A call that could not run rejects instead, with the host's error. */
@@ -41,7 +43,20 @@ export type ConnectionHistoryApi = {
   readonly clear: (plugin: string, key: string) => Promise<unknown>;
 };
 
+/** What a window had told its person of one connection's moves: the move it had seen (none of one still to tell), and the address it last knew as that connection's. */
+export type SeenMove = { readonly seen: string; readonly at?: string | undefined };
+
+/** What a window's record holds, and whether another window made this one: what it lists first then counts as seen. */
+export type SeenRecord = { readonly seen: Readonly<Record<string, SeenMove>>; readonly made: boolean };
+
+/** The record of those, kept with the window. `read` answers nothing where the record cannot be read. */
+export type SeenMoves = {
+  readonly read: () => Promise<SeenRecord | undefined>;
+  readonly write: (seen: Readonly<Record<string, SeenMove>>) => void;
+};
+
 export type ConnectionsApi = SignInSource & {
+  readonly seenMoves?: SeenMoves | undefined;
   /**
    * Signs a connection in through its plugin's issuer that signs in its connections (`CredentialService.SignInConnection`): the host opens the sign-in page in the browser and tells every window the code (`signIn.ts`). Resolves when the host tells
    * that the sign-in is over (`signInThrough`), and never rejects. Absent: the host offers no sign-in.

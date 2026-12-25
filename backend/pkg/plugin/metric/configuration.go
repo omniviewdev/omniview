@@ -329,10 +329,27 @@ func (c *controller) EndConnection(plugin, connection string) error {
 	if err := s.load(); err != nil {
 		return err
 	}
+	next := without(s.data, plugin, connection)
+	if reflect.DeepEqual(next, s.data) {
+		return nil
+	}
+	return s.save(next)
+}
+
+// HasDataSources says that a person gave a connection a data source, or chose it as one. What cannot be read may have been.
+func (c *controller) HasDataSources(plugin, connection string) bool {
+	s := c.state()
+	s.Lock()
+	defer s.Unlock()
+	return s.load() != nil || !reflect.DeepEqual(without(s.data, plugin, connection), s.data)
+}
+
+// without is data with nothing that was given for a connection.
+func without(data persistedMetrics, plugin, connection string) persistedMetrics {
 	of := func(source *sdk.MetricSourceRef) bool {
 		return source != nil && source.PluginID == plugin && source.ConnectionID == connection
 	}
-	next := copyJSON(s.data)
+	next := copyJSON(data)
 	next.Bindings = slices.DeleteFunc(next.Bindings, func(b sdk.MetricBinding) bool {
 		return b.ResourcePluginID == plugin && b.ResourceConnectionID == connection || of(&b.Source)
 	})
@@ -345,11 +362,9 @@ func (c *controller) EndConnection(plugin, connection string) error {
 	if of(next.Defaults.Source) {
 		next.Defaults = sdk.MetricSourceDefaults{Source: nil, Revision: uuid.NewString()}
 	}
-	if reflect.DeepEqual(next, s.data) {
-		return nil
-	}
-	return s.save(next)
+	return next
 }
+
 func (c *controller) DeleteMetricBinding(plugin, connection, id string) error {
 	finish := c.beginMetricConfigurationChange(finiteConfigurationKey{kind: "binding", plugin: plugin, connection: connection})
 	defer finish()

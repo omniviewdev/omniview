@@ -164,6 +164,8 @@ type AgentRun struct {
 	traceStageFilter TraceStageFilter
 	finished         bool
 	finishErr        error
+	// why is what the activity says of a run that ends without having been done (Explain).
+	why string
 }
 
 // An Activity row proves only that the relay admitted an attempt. Only the
@@ -281,7 +283,13 @@ func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 		// dropped mu to reserve it. In that case reuse its storage result.
 		if !r.finished {
 			span = r.diagnostic.terminalSpan()
-			_, r.finishErr = r.finish(r.outcome, nil)
+			var said *resourcev2.ActivityPresentation
+			if r.why != "" {
+				presentation := r.committed.Presentation
+				presentation.Details = r.why
+				said = &presentation
+			}
+			_, r.finishErr = r.finish(r.outcome, said)
 			r.finished = true
 			finish = r.takeFinishedRun()
 		}
@@ -291,4 +299,11 @@ func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 	finish.publish()
 	endActionStage(span, err)
 	return err
+}
+
+// Explain keeps why the run ends without having been done, which its activity then says.
+func (r *AgentRun) Explain(why string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.why = why
 }

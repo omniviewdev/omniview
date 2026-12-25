@@ -1013,7 +1013,17 @@ func predispatchSnapshot(err error, requestID string) ActionSnapshot {
 
 func recordPredispatchSnapshot(recording Recording, snapshot ActionSnapshot) {
 	if snapshot.Event.Error != nil && deniedBeforeDispatch(snapshot.Event.Error.Code) {
-		denyRecording(recording, snapshot.Event.Activity)
+		presentation := snapshot.Event.Activity
+		if snapshot.Event.Error.Code == actionDeclinedCode {
+			// The saved reason is what tells the person's own no from a policy's.
+			said := recording.Current().Presentation
+			if presentation != nil {
+				said = *presentation
+			}
+			said.Details = hostactivity.QuestionDeclined
+			presentation = &said
+		}
+		denyRecording(recording, presentation)
 		return
 	}
 	recordActionSnapshot(recording, snapshot)

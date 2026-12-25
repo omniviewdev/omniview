@@ -132,6 +132,9 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 	if lent != nil {
 		r.service.LendOwnedTask(owner, started.ID, lent.record.owner, lent.record.connectionID)
 	}
+	if user {
+		r.service.StartedIn(started.ID, caller.Principal())
+	}
 	recording := r.recording(ctx, owner, started)
 	recording.diagnostic, recording.title = diagnostic, via
 	if (user || automation) && r.history != nil {
@@ -238,6 +241,7 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 	if err != nil {
 		return nil, nil, err
 	}
+	r.service.StartedIn(started.ID, caller.Principal())
 	var evidence RunStart
 	if r.history != nil {
 		// The batch gate admitted one descriptor and parameter set for all

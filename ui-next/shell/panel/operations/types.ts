@@ -58,6 +58,8 @@ export type Operation = {
   readonly target: string | undefined;
   /** When the host first had the record (`Date.parse(createdAt)`). */
   readonly startedAt: number;
+  /** When its question was answered, which its work began with; absent for a run that asked nothing, or where the host does not know it any more. */
+  readonly answeredAt?: number | undefined;
   /** When it ended; `undefined` while it is active, and for a record that does not say. */
   readonly endedAt: number | undefined;
   /** Nothing is left to do about how it ended: a person cleared it, or a later run of the same work on the same object succeeded. */

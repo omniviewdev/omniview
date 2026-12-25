@@ -3,7 +3,7 @@ import { createContext, useContext, useDeferredValue, useLayoutEffect, useMemo, 
 import { flushSync } from 'react-dom';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { activity } from '../../activity';
-import { endedWhen, isOpenFailure, nameOf, reachedOf, trackOf } from '../../activity/model';
+import { endedWhen, isOpenFailure, nameOf, reachedOf, trackOf, workedSince } from '../../activity/model';
 import { OperationState } from '../../activity/OperationState';
 import { countKind, isSection, keyOf, narrowed, NO_FILTERS, pluginsOf, rowsOf, runsOf, targetsOf, type Filters, type Kind, type Row } from '../../activity/rows';
 import { runningFor, runOfBatch } from '../../activity/run/model';
@@ -98,7 +98,7 @@ function ProgressCell({ row }: { readonly row: Operation }) {
 
 /** How long a run goes on, or when it ended; when it began is the tip. */
 function TimeCell({ row }: { readonly row: Operation }) {
-  const running = useAge(row.active ? row.startedAt : undefined, runningFor);
+  const running = useAge(row.active ? workedSince(row) : undefined, runningFor);
   const ended = useAge(row.active ? undefined : (row.endedAt ?? row.startedAt), endedWhen);
   return Number.isFinite(row.startedAt) ? <time className={styles.time} dateTime={new Date(row.startedAt).toISOString()} {...tip(`Started ${stampOf(row.startedAt)}`)}>{row.active ? running : ended}</time> : null;
 }

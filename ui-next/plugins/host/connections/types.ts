@@ -42,6 +42,8 @@ export type HostConnection = {
   readonly moved?: string | undefined;
   /** The last move of it the host knows (`StateRecord.moveID`), which a person may have answered: what a window compares. */
   readonly latest?: string | undefined;
+  /** What the host knows of the move that waits (`StateRecord.moveCause`). */
+  readonly cause?: string | undefined;
   /** A word and role in the place of the state's: of one that moved. */
   readonly face?: StateFace | undefined;
   /** What this window still has to tell of a move, until its person dismisses it: no page of the connection is drawn meanwhile. It stays when another window reconnected. */
@@ -54,6 +56,8 @@ export type MoveNotice = {
   readonly from?: string | undefined;
   readonly to?: string | undefined;
   readonly discarded?: true | undefined;
+  /** `HostConnection.cause` as it was when the move was last read waiting. */
+  readonly cause?: string | undefined;
 };
 
 /** How a start ended. */

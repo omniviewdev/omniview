@@ -26,6 +26,9 @@ type ConnectionState struct {
 	// MoveID names the last move of the connection since the application started, at random: a person's answer to the notice says it
 	// (AcceptConnectionTarget), and it stays after the answer, so that a window that did not give it sees that the connection moved.
 	MoveID string `json:"moveID,omitempty"`
+	// MoveCause says of a move that waits what the host knows of it: "replaced", another system was found behind the same address;
+	// "unchecked", what the connection reached before is not known, so that it may be the same. Empty where only its target differs.
+	MoveCause string `json:"moveCause,omitempty"`
 
 	// Registered native-client state, not network health. UNKNOWN is not stopped.
 	// A connection whose last start failed reads FAILED here, whatever else the provider reports

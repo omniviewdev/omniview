@@ -175,6 +175,17 @@ func (s *ServiceWrapper) updateSettings(ctx context.Context, change settingsChan
 	return err
 }
 
+// HasConnectionGrants says that saved rules give agents something on a connection. Rules that are not loaded may.
+func (r *Relay) HasConnectionGrants(pluginID, connectionID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.loaded {
+		return true
+	}
+	ended := r.cfg.clone()
+	return ended.endGrants(pluginID, connectionID, r.readTools())
+}
+
 // EndConnectionGrants ends what the rules of a connection give agents (Config.endGrants): it was given for the system that the connection
 // reached before. It asks no one, being a narrowing, and fails where the change could not be saved: a restart would give it back.
 func (r *Relay) EndConnectionGrants(ctx context.Context, pluginID, connectionID string) error {

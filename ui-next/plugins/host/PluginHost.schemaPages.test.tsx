@@ -379,7 +379,7 @@ describe('the schema list of a type no page claims', () => {
 
     expect(opens()).toEqual([{
       binding: expect.objectContaining({ source: 'resources', plugin: 'acme', connection: 'north', type: 'sprockets' }),
-      projection: { noBody: true, fields: ['/made', '/config/size', '/phase', '/config/owner', '/constructor'], displayName: true },
+      projection: { noBody: true, fields: ['/made', '/config/size', '/phase', '/config/owner', '/constructor'], displayName: true, conceal: true },
     }]);
     expect(wire.calls.map((call) => call.method).filter((method) => /schema/i.test(method))).toEqual([]);
   });
@@ -430,6 +430,21 @@ describe('the schema list of a type no page claims', () => {
     }, LONG);
   });
 
+  it('says a value the host left out of a row is hidden, and has no value of it to search or copy', async () => {
+    wire.types = [typed('cogs', 'Cog', { columns: [{ id: 'link', title: 'Link', path: ['config', 'link'], cell: 'text', priority: 0 }] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([Object.assign(record('cogs', 'beta', map({ config: map({ link: { kind: 'null' } }) })), { covered: ['/config/link'] })]);
+    expect(await screen.findByRole('img', { name: 'Hidden: may be secret' }, LONG)).toBeVisible();
+    expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/config/link'], displayName: true, conceal: true });
+  });
+
+  it('says a status the host left out is hidden, and no dash that would say there is none', async () => {
+    wire.types = [typed('cogs', 'Cog', { statusField: ['phase'] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([Object.assign(record('cogs', 'beta', map({ phase: { kind: 'null' } })), { covered: ['/phase'] })]);
+    expect(await screen.findByRole('img', { name: 'Hidden: may be secret' }, LONG)).toBeVisible();
+  });
+
   it('takes back the rows it was told of a list that is still read, when the host does', async () => {
     show(at('cogs'));
     await waitFor(() => {
@@ -451,7 +466,7 @@ describe('the schema list of a type no page claims', () => {
     show(at('stamps'));
     await rows([record('stamps', 'gamma', map({ made: text('2026-12-20T00:00:00Z') }))]);
     expect(headers(await table('Stamp'))).toEqual(['Name', 'Bay', 'Age']);
-    expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/made'], displayName: true });
+    expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/made'], displayName: true, conceal: true });
   });
 
   it('draws one age where a hint is the age of the creation time', async () => {
@@ -1780,7 +1795,7 @@ describe('the status of a type that reads it from conditions', () => {
     expect(headers(region)).toEqual(['Name', 'Bay', 'Status']);
     expect(['one', 'two', 'three', 'four', 'five', 'six'].map((name) => cellsOf(region, name).at(-1))).toEqual(['Ready', 'Waiting', 'Odd', 'Held', 'Bare', 'Quiet']);
     expect(within(region).getByText('Waiting').closest('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
-    expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/phase', '/checks'], displayName: true });
+    expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/phase', '/checks'], displayName: true, conceal: true });
   });
 
   it('draws one status where a hint is the status field', async () => {

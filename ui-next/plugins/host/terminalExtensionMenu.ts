@@ -222,7 +222,8 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
         window.removeEventListener('blur', close); // A person who looks away from the window does not drop the question that is showing.
         runChosen({
           authority, notices: notify, current: () => phase === 'selected' && chosen === binding && current(),
-          host: { name, openPage: (contributor, page, params, on) => navigation?.openPage(contributor, page, params, on) === true },
+          host: { name, openPage: (contributor, page, params, on) => navigation?.openPage(contributor, page, params, on) === true,
+            tells: async (contributor, since) => (await navigation?.tells?.(contributor, since)) === true },
           authorize: verifyFacts,
           ...held,
         }, demand);

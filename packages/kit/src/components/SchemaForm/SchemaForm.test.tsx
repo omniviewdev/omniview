@@ -996,7 +996,7 @@ describe('SchemaForm with what is true now', () => {
     expect(spin('Replicas').value).toBe('1');
   });
 
-  it('names a default with its value, and a yes-or-no with a default has the same three answers as one without', () => {
+  it('names a default with its value, and a yes-or-no stands on its default as a switch', () => {
     const seen = vi.fn();
     render(<Draft
       fields={[
@@ -1006,13 +1006,14 @@ describe('SchemaForm with what is true now', () => {
       ]}
       seen={seen} unsetLabel="Default"
     />);
-    expect(spin('Retries').placeholder).toBe('Default (3)');
+    expect(spin('Retries').placeholder).toBe('3');
+    expect(described(spin('Retries')).trim()).toBe('default');
     expect(input('Mode').placeholder).toBe('Default (fast)');
-    const force = screen.getByRole('radiogroup', { name: 'Force' });
-    expect(within(force).getAllByRole('radio').map((answer) => answer.textContent)).toEqual(['Default (on)', 'On', 'Off']);
-    fireEvent.click(within(force).getByRole('radio', { name: 'Off' }));
+    const force = screen.getByRole('switch', { name: 'Force' });
+    expect(force.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(force);
     expect(seen).toHaveBeenLastCalledWith({ force: false });
-    fireEvent.click(within(force).getByRole('radio', { name: 'Default (on)' }));
+    fireEvent.click(force);
     expect(seen).toHaveBeenLastCalledWith({});
   });
 });
@@ -1043,3 +1044,28 @@ describe('what the caller says at a field', () => {
     expect(screen.getByRole('button', { name: 'Unset spec' }).closest('legend')).toBe(group.querySelector('legend'));
   });
 });
+
+describe('what a field is for, and what it is when nothing is sent', () => {
+  it('keeps a description, short or long, off the page: behind the mark beside the label, and as the description of its control', () => {
+    render(<Draft fields={[{ name: 'wait', label: 'Wait', types: ['string'], description: 'Seconds to wait.' }]} />);
+    const control = screen.getByRole('textbox', { name: 'Wait' });
+
+    expect(screen.getByRole('img', { name: 'About Wait' }).getAttribute('tabindex')).toBe('0');
+    expect([described(control).trim(), screen.getAllByText('Seconds to wait.').every((copy) => copy.closest('[hidden]') !== null)]).toEqual(['Seconds to wait.', true]);
+  });
+
+  it('stands a yes or no with a default on it, marked so, sends nothing for it, and takes it back when it is pressed back', async () => {
+    const seen = vi.fn();
+    render(<Draft fields={[{ name: 'skip', label: 'Skip', types: ['boolean'], default: true }]} seen={seen} unsetLabel="Default" />);
+    const control = screen.getByRole('switch', { name: 'Skip' });
+    const mark = screen.getByText('default');
+    const at = () => [control.getAttribute('aria-checked'), mark.hasAttribute('data-ov-unsaid'), described(control).trim()];
+
+    expect(at()).toEqual(['true', false, 'default']);
+    await userEvent.click(control);
+    expect([at(), seen.mock.lastCall?.[0]]).toEqual([['false', true, ''], { skip: false }]);
+    await userEvent.click(control);
+    expect([at(), seen.mock.lastCall?.[0]]).toEqual([['true', false, 'default'], {}]);
+  });
+});
+

@@ -1451,11 +1451,7 @@ func main() {
 		return mode
 	}, activeWorkLister(execController, logsController, networkerController, activityService, endings))
 	endings.AlsoEnds = endsWithConnection(execController, networkerController)
-	execController.SetMovedConnections(resourceController.TargetMoved)
-	resourceController.OnConnectionMoved(func(pluginID, connectionID string) error {
-		execController.CloseSessionsOf(pluginID, connectionID)
-		return networkerController.CloseSessionsOf(pluginID, connectionID)
-	})
+	execController.SetMovedConnections(resourceController.MovedWords)
 	endings.PluginName = func(id string) string {
 		name, _ := pluginName(id) // Without a name the question says the id.
 		return name
@@ -1680,6 +1676,14 @@ func main() {
 	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), resourceController.CountsArm(), readViews, graphViews)
 
 	// What a person gave a connection was given for the system it reached then.
+	resourceController.OnConnectionMoved(func(pluginID, connectionID string) error {
+		mcpRelay.ConnectionMoved(pluginID, connectionID, resourceController.MovedWords(pluginID, connectionID))
+		execController.CloseSessionsOf(pluginID, connectionID)
+		return networkerController.CloseSessionsOf(pluginID, connectionID)
+	})
+	resourceController.SetGivenConnections(func(pluginID, connectionID string) bool {
+		return mcpRelay.HasConnectionGrants(pluginID, connectionID) || metricController.HasDataSources(pluginID, connectionID)
+	})
 	resourceController.OnConnectionAccepted(func(pluginID, connectionID string) error {
 		return errors.Join(mcpRelay.EndConnectionGrants(context.Background(), pluginID, connectionID), metricController.EndConnection(pluginID, connectionID))
 	})
