@@ -6,10 +6,10 @@ import (
 	regclient "github.com/omniviewdev/registry"
 )
 
-// A resource plugin built before 0.37 speaks a resource wire this host refuses. The registry says only the minimum
-// Omniview it was published with, which is no proof: the release stays installable and is not called compatible.
-func TestReleaseThatIsNotKnownToRunStaysInstallable(t *testing.T) {
-	const older, unstated = "Built for an older Omniview. It may not run here.", "No minimum Omniview declared."
+// A plugin that runs a process and was built before 0.37 speaks a resource wire, and a manifest, that this host refuses: it is not offered. What the registry
+// cannot tell, a release with no minimum, stays installable.
+func TestAReleaseBuiltForAnOlderPluginFormatDoesNotFit(t *testing.T) {
+	const older, unstated = "No version for Omniview 0.37 yet", "No minimum Omniview declared."
 	resource, theme := []string{"ui", "resource"}, []string{"themes"}
 	for _, tc := range []struct {
 		name         string
@@ -32,8 +32,8 @@ func TestReleaseThatIsNotKnownToRunStaysInstallable(t *testing.T) {
 			got := projectVersion(regclient.PluginVersion{
 				Version: "1.0.0", Channel: tc.channel, MinIDEVersion: tc.minimum, Capabilities: tc.capabilities,
 			}, "source", "darwin_arm64", false, tc.nightly)
-			if !got.Compatible || got.CompatibilityReason != tc.want {
-				t.Fatalf("compatible=%v reason=%q, want installable with %q", got.Compatible, got.CompatibilityReason, tc.want)
+			if got.Compatible == (tc.want == older) || got.CompatibilityReason != tc.want {
+				t.Fatalf("compatible=%v reason=%q, want %q", got.Compatible, got.CompatibilityReason, tc.want)
 			}
 		})
 	}

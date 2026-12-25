@@ -291,7 +291,9 @@ func offeredTarget(
 	if target.Channel == releasechannel.Stable && !stableVersion(target.Version) {
 		return none, false
 	}
-	if !client.Compatible(target.MinIDEVersion, target.MaxIDEVersion) || !validChannelVersion(target.Channel, target.Version) ||
+	// An answer to an update check names no capabilities: the installation says whether a process runs.
+	older := !plugin.dataOnly && client.HostReleaseChannel() != "nightly" && registry.OlderFormat(target.Channel, target.MinIDEVersion)
+	if older || !client.Compatible(target.MinIDEVersion, target.MaxIDEVersion) || !validChannelVersion(target.Channel, target.Version) ||
 		!semver.IsValid(next) || semver.Compare(next, installed) <= 0 {
 		return none, false
 	}

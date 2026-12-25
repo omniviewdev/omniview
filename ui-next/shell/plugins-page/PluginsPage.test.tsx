@@ -1396,6 +1396,8 @@ describe('registry', () => {
       { severity: 'error', title: 'Nothing was added', text: 'What you chose, or the installed plugin, changed while you were asked. Choose it again.' }],
     ['a manifest the host cannot read', JSON.parse(manifestError) as Record<string, unknown>,
       { severity: 'error', title: manifestTitle, text: 'plugin.yaml: line 6 (at requires.connections[0].type). Nothing was installed.' }],
+    ['a package of an older plugin format', { type: 'omniview:validation', code: 'PLUGIN_BUILT_FOR_OLDER_OMNIVIEW', title: 'No version for Omniview 0.37 yet', status: 422, detail: 'invalid plugin.yaml: plugin.yaml: line 38: (at theme)' },
+      { severity: 'error', title: 'No version for Omniview 0.37 yet', text: 'Nothing was installed.' }],
   ])('words %s', async (_name, problem, record) => {
     const { notices } = await mount([], { entries: [], local: hostAlone({ installFile: vi.fn<Local['installFile']>().mockRejectedValue(new Error(JSON.stringify(problem))) }) });
     await fromFile();
@@ -1629,6 +1631,20 @@ describe('registry', () => {
     expect(within(page).getByRole('status')).toHaveTextContent(new RegExp(`^${reason}$`));
     expect(install).toHaveAccessibleDescription(reason);
     expect(document.querySelector('[data-pl-id="berry"]')).toHaveTextContent(reason);
+  });
+
+  it('offers nothing to press for a plugin whose releases are all of an older format, however many there are', async () => {
+    const reason = 'No version for Omniview 0.37 yet';
+    await mount([], { entries: [], registry: registryFixture({
+      catalog: async () => [catalogEntry('berry', { compatibility_reason: reason })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0', { compatible: false, compatibility_reason: reason, built_for_older: true })], effectiveChannel: 'stable', more: true }),
+    }) });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('radio', { name: 'Registry 1' }));
+
+    const page = await screen.findByRole('region', { name: 'Berry' });
+    await within(page).findByText(reason);
+    expect(within(page).queryByRole('button', { name: /Install|Choose version/ })).toBeNull();
   });
 
   it('offers a late host-channel release on refresh but only follows it after installation is confirmed', async () => {

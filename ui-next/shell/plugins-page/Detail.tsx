@@ -262,8 +262,10 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
           working={working}
           onVersions={alternatives ? openVersions : undefined}
           onOpenLink={onOpenLink}
+          // A release of an older plugin format leaves nothing to press: every release before it is older still.
           action={row !== undefined ? updateAction
-            : recommended !== undefined ? { label: `Install ${recommended.version}`, reason: actionBlocked, run: () => {
+            : recommended === undefined && currentRelease?.built_for_older === true ? undefined
+              : recommended !== undefined ? { label: `Install ${recommended.version}`, reason: actionBlocked, run: () => {
               choose(recommended, true);
             } }
               : alternatives ? { label: 'Choose version', run: openVersions }

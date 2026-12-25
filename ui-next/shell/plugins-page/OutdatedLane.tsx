@@ -43,6 +43,12 @@ function noUpdate(published: Published, row: RowView, offered: Release | undefin
     return undefined;
   }
 
+  // The newest release cannot run here either: its reason says which is needed.
+  const newest = answer.data.versions[0];
+  if (newest?.compatible === false && newest.compatibility_reason !== '') {
+    return newest.built_for_older === true ? `${newest.compatibility_reason}.` : newest.compatibility_reason;
+  }
+
   // With more releases behind the first page and none to recommend on it, the answer does not say that there is none newer.
   return answer.data.more === true && recommendedRelease(answer.data) === undefined
     ? `Look for a newer release in ${versions}.` : `The registry has no newer release of ${release} yet.`;

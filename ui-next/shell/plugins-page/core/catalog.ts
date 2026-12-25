@@ -74,6 +74,8 @@ export type Release = {
   readonly published_at?: string | null | undefined;
   readonly compatible: boolean;
   readonly compatibility_reason: string;
+  /** It was built for the plugin format before this Omniview's: no older release fits either. */
+  readonly built_for_older?: boolean | undefined;
   readonly artifact_size: number;
   readonly artifact_checksum: string;
   readonly registry_source: string;

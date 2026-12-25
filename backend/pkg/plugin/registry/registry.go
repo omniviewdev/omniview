@@ -82,8 +82,10 @@ type VersionInfo struct {
 	DiscoverySupported  bool      `json:"discovery_supported"`
 	ArtifactSize        int64     `json:"artifact_size"`
 	ArtifactChecksum    string    `json:"artifact_checksum"`
-	PlatformAvailable   *bool     `json:"platform_available,omitempty"`
-	RegistrySource      string    `json:"registry_source"`
+	// BuiltForOlder says that the release is of the plugin format before this host's, so that no earlier one fits either.
+	BuiltForOlder     bool   `json:"built_for_older,omitempty"`
+	PlatformAvailable *bool  `json:"platform_available,omitempty"`
+	RegistrySource    string `json:"registry_source"`
 }
 
 // Review represents a plugin review for the frontend.
@@ -424,7 +426,7 @@ func toAvailablePlugin(p regclient.Plugin, nightly bool) AvailablePlugin {
 	incompatible := ""
 	if v := p.Version; v != nil && v.Version == p.LatestVersion {
 		if !nightly {
-			incompatible = compatibilityReason(v.MinIDEVersion, v.MaxIDEVersion)
+			incompatible = releaseRefusal(*v)
 		}
 		if incompatible == "" && v.Capabilities != nil {
 			capabilities := v.Capabilities
@@ -649,10 +651,11 @@ func projectVersion(v regclient.PluginVersion, source, platform string, discover
 	reason := ""
 	compatible := true
 	if !nightly {
-		reason = compatibilityReason(v.MinIDEVersion, v.MaxIDEVersion)
+		reason = releaseRefusal(v)
 		compatible = reason == ""
-		if reason == "" {
-			reason = compatibilityDoubt(v)
+		// What is not known refuses nothing.
+		if compatible && v.MinIDEVersion == "" && v.MaxIDEVersion == "" {
+			reason = "No minimum Omniview declared."
 		}
 	}
 	var platformAvailable *bool
@@ -678,12 +681,15 @@ func projectVersion(v regclient.PluginVersion, source, platform string, discover
 		MinIDEVersion: v.MinIDEVersion, MaxIDEVersion: v.MaxIDEVersion, Capabilities: declarations,
 		CreatedAt: v.CreatedAt.Format("2006-01-02T15:04:05Z"), PublishedAt: published, Compatible: compatible,
 		CompatibilityReason: reason, DiscoverySupported: discovered, ArtifactSize: artifact.Size,
-		PlatformAvailable: platformAvailable, ArtifactChecksum: checksum, RegistrySource: source,
+		PlatformAvailable: platformAvailable, ArtifactChecksum: checksum, RegistrySource: source, BuiltForOlder: reason == NoVersionYet,
 	}
 }
 
-// resourceWireHost is the first Omniview that speaks today's resource wire.
+// resourceWireHost is the first Omniview that speaks today's resource wire and reads today's manifest.
 const resourceWireHost = "v0.37.0"
+
+// NoVersionYet is what a person is told of a release built for the plugin format before this host's.
+const NoVersionYet = "No version for Omniview 0.37 yet"
 
 // runsProcess reports a capability that is more than pages and declarations. A name the SDK no longer has, such as
 // Flux's "tools", was served by a process.
@@ -691,18 +697,20 @@ func runsProcess(name string) bool {
 	return name != string(capability.UI) && !capability.Capability(name).IsData()
 }
 
-// compatibilityDoubt says what is not known of a release whose declared bounds admit this host. It refuses nothing:
-// the registry records no wire version, so only the start of the plugin can. A stable release with a process, published with a
-// minimum before resourceWireHost was likely built for the older wire; unrecorded capabilities are those of an old
-// release. Other channels publish builds of work in progress with older minimums.
-func compatibilityDoubt(v regclient.PluginVersion) string {
-	switch {
-	case v.MinIDEVersion == "" && v.MaxIDEVersion == "":
-		return "No minimum Omniview declared."
-	case (v.Channel == "" || v.Channel == "stable") &&
-		(v.Capabilities == nil || slices.ContainsFunc(v.Capabilities, runsProcess)) &&
-		v.MinIDEVersion != "" && semver.Compare("v"+v.MinIDEVersion, resourceWireHost) < 0:
-		return "Built for an older Omniview. It may not run here."
+// OlderFormat reports a stable release published with a minimum before resourceWireHost: one that runs a process was
+// built for the older plugin format. Other channels publish builds of work in progress with older minimums.
+func OlderFormat(channel, minimum string) bool {
+	return (channel == "" || channel == "stable") && minimum != "" && semver.Compare("v"+minimum, resourceWireHost) < 0
+}
+
+// releaseRefusal says why this host cannot run the release, and is empty where it may: its bounds, or a process built
+// for the older format. Unrecorded capabilities are those of an old release.
+func releaseRefusal(v regclient.PluginVersion) string {
+	if reason := compatibilityReason(v.MinIDEVersion, v.MaxIDEVersion); reason != "" {
+		return reason
+	}
+	if OlderFormat(v.Channel, v.MinIDEVersion) && (v.Capabilities == nil || slices.ContainsFunc(v.Capabilities, runsProcess)) {
+		return NoVersionYet
 	}
 	return ""
 }

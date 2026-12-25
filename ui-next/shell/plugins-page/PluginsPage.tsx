@@ -102,6 +102,12 @@ const HELD_BACK_UPDATE: ReleaseFailure = {
 
 // Show the SDK's line and key path, never arbitrary host or plugin diagnostics.
 function manifestRefusal(problem: AppError, installed: boolean): ReleaseFailure | undefined {
+  const kept = installed ? 'The installed version was kept.' : 'Nothing was installed.';
+  // A package of an older plugin format says so in the host's words; the line that refused it stays in the host's log.
+  if (problem.type === 'omniview:validation' && problem.code === 'PLUGIN_BUILT_FOR_OLDER_OMNIVIEW') {
+    return { title: problem.title, detail: kept };
+  }
+
   if (problem.type !== 'omniview:validation' || problem.code !== 'INVALID_PLUGIN_MANIFEST') {
     return undefined;
   }
@@ -110,7 +116,7 @@ function manifestRefusal(problem: AppError, installed: boolean): ReleaseFailure 
   const where = location === null ? '' : `plugin.yaml: ${location[1]} (at ${location[2]}). `;
   return {
     title: 'The plugin’s manifest is not valid for this version of Omniview',
-    detail: where + (installed ? 'The installed version was kept.' : 'Nothing was installed.'),
+    detail: where + kept,
   };
 }
 

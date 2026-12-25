@@ -774,6 +774,9 @@ func incompatibleManifestError(err error) error {
 	}
 	problem := apperror.Wrap(err, apperror.TypeValidation, http.StatusUnprocessableEntity, "Incompatible plugin manifest")
 	problem.Code = "INVALID_PLUGIN_MANIFEST"
+	if errors.Is(err, errBuiltForOlderOmniview) {
+		problem.Code, problem.Title = "PLUGIN_BUILT_FOR_OLDER_OMNIVIEW", registry.NoVersionYet
+	}
 	return problem.WithSuggestions("Install a version of the plugin built for this Omniview release, or ask its publisher for one")
 }
 
