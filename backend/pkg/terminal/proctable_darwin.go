@@ -8,16 +8,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// noTerminal is the controlling terminal of a process that has none (e_tdev is -1).
-const noTerminal = ^uint32(0)
-
-// session is the key of the process's session: XNU leaves e_sess empty, so it is the controlling terminal's device, which every
-// process of a session has and a process that called setsid has not (it is 0, which no session is).
-func sessionOf(p *unix.KinfoProc) uint64 {
-	if dev := uint32(p.Eproc.Tdev); dev != noTerminal && dev != 0 { //nolint:gosec // the bits of a device number
-		return uint64(dev)
+// sessionOf is the id of the process's session, which is the pid of its leader: the shell's own for what is in its terminal. XNU leaves e_sess empty, so the system is asked. The
+// controlling terminal's device is no key of a session: it is given to the next terminal as soon as this one's master is closed. Zero, which no session is, where the system does not say.
+func sessionOf(pid int) uint64 {
+	sid, err := unix.Getsid(pid)
+	if err != nil || sid <= 0 {
+		return 0
 	}
-	return 0
+	return uint64(sid)
 }
 
 func startOf(p *unix.KinfoProc) uint64 {
@@ -26,9 +24,6 @@ func startOf(p *unix.KinfoProc) uint64 {
 
 // listingSupported: see lineage.listing.
 const listingSupported = true
-
-// sessionKeyIsStable: see lineage.stableSession.
-const sessionKeyIsStable = false
 
 // sstop is the P_stat of a process that a signal stopped.
 const sstop = 4
@@ -57,7 +52,7 @@ func processTable() ([]procInfo, bool) {
 			continue
 		}
 		table = append(table, procInfo{
-			pid: int(p.Proc.P_pid), ppid: int(p.Eproc.Ppid), pgid: int(p.Eproc.Pgid), session: sessionOf(p), start: startOf(p), tty: sessionOf(p), state: stateOf(p),
+			pid: int(p.Proc.P_pid), ppid: int(p.Eproc.Ppid), pgid: int(p.Eproc.Pgid), session: sessionOf(int(p.Proc.P_pid)), start: startOf(p), tty: 0, state: stateOf(p),
 		})
 	}
 	return table, true
@@ -79,5 +74,5 @@ func ptyHolders(*os.File) ([]int, uint64) { return nil, 0 }
 // treeRows: the system is not asked for a shell's descendants alone here, and a scan reads the whole table (see lineage.tree).
 func treeRows(int, []int) ([]procInfo, bool) { return nil, false }
 
-// sessionPids: the key of a session is not stable here (see lineage.stableSession), and none is listed.
+// sessionPids: the system is not asked for a session's processes alone here; a scan reads the whole table (see lineage.tree).
 func sessionPids(uint64) ([]int, bool) { return nil, true }

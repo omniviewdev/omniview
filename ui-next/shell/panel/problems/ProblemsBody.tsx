@@ -10,7 +10,7 @@ import { sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
 import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
 import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot } from './types';
-import { DETAILS_ICON, detailsLabel, leftOutLabel, membersLabel, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
+import { DETAILS_ICON, detailsLabel, leftOutLabel, membersLabel, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
 // the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. Above it, the search (the host's query language, sent as it is typed and judged by the
@@ -80,7 +80,7 @@ function GroupButton({ condition, group }: { readonly condition: Condition; read
   return (
     <IconButton
       icon={group.open ? 'chevron-down' : 'chevron-right'}
-      label={membersLabel(group)}
+      label={membersLabel(group, condition.connection)}
       variant="ghost"
       size="row"
       pressed={group.open}
@@ -191,7 +191,7 @@ function Unsure({ rows, total }: { readonly rows: readonly Condition[]; readonly
       <ul aria-label={UNSURE_LABEL}>
         {rows.map((row) => (
           <li key={row.key}>
-            <span className={row.member === true ? styles.member : undefined}>{row.title}</span>
+            <span className={row.member === true ? styles.member : undefined}>{row.connection === undefined ? row.title : `${row.title} (${row.connection})`}</span>
             <span className={styles.actions}>
               <FirstButton condition={row} />
               <DetailsButton condition={row} />
@@ -235,6 +235,25 @@ const COMMAND_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
   { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 72, cell: (row) => <ProblemCommands condition={row} /> },
 ];
 
+/** The columns while a row says which connection it is of: a column of its own, so that the name is read whole beside a long target. */
+function withConnection(columns: ReadonlyArray<DataTableColumn<Condition>>): ReadonlyArray<DataTableColumn<Condition>> {
+  const connection: DataTableColumn<Condition> = {
+    id: 'connection',
+    header: 'Connection',
+    fit: 'fixed',
+    width: 160,
+    cell: (row) => (row.connection === undefined ? <MissingValue name={NO_CONNECTION} /> : (
+      <span className={styles.clip} data-ov-clip="">
+        {row.connection}
+      </span>
+    )),
+  };
+  return [...columns.slice(0, 2), connection, ...columns.slice(2)];
+}
+
+const NAMED_COLUMNS = withConnection(COLUMNS);
+const NAMED_COMMAND_COLUMNS = withConnection(COMMAND_COLUMNS);
+
 const keyOf = (row: Condition): string => row.key;
 
 /** Where the focus was on a row: the button's command, its row, and its place among the buttons of that command. */
@@ -264,8 +283,10 @@ type ProblemsBodyProps = {
 
 export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
-  const { rows, unsure, total, unsureTotal, leftOut, query, answered, failed, loaded } = snapshot;
-  const columns = useHostColumns(HOST_SCOPES.problems, COLUMNS, 'tools');
+  const { rows, unsure, total, unsureTotal, leftOut, query, answered, failed, loaded, checking } = snapshot;
+  const named = rows.some((row) => row.connection !== undefined);
+  // The chooser knows the column of connections whether or not a row names one now.
+  const columns = useHostColumns(HOST_SCOPES.problems, NAMED_COLUMNS, 'tools');
   const fixMenu = useMenu((key): MenuSource | undefined => {
     const readFixes = () => problems.getSnapshot().rows.find((row) => row.key === key)?.fixes;
     const fixes = readFixes();
@@ -358,6 +379,11 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
       return null;
     }
 
+    // Not known comes first: what could not be evaluated is listed below it.
+    if (checking !== undefined && query === '' && !failed) {
+      return <PanelEmpty icon="loader" title={checking} />;
+    }
+
     // What could not be evaluated is listed below: neither sentence of emptiness stands beside it.
     if (unsureTotal > 0) {
       return null;
@@ -369,7 +395,7 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
 
     return failed
       ? <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={READ_FAILED} />
-      : <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY.title} hint={PROBLEMS_EMPTY.hint} />;
+      : <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY} />;
   };
 
   // While the host's first read of the person's choices is out (at most `FIRST_READ_MS`) the table is not drawn: it is never drawn with the columns it declares and then moved.
@@ -388,7 +414,9 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
                     table={{
                       rows,
                       getRowKey: keyOf,
-                      columns: rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined) ? COMMAND_COLUMNS : COLUMNS,
+                      columns: rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined)
+                        ? (named ? NAMED_COMMAND_COLUMNS : COMMAND_COLUMNS)
+                        : (named ? NAMED_COLUMNS : COLUMNS),
                       layout: columns.layout,
                       onLayoutChange: columns.onLayoutChange,
                       lines: 1,

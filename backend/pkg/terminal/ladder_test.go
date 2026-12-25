@@ -315,28 +315,6 @@ func TestALineageDoesNotTakeAProcessThatHasTheShellsPidButNotItsStartTime(t *tes
 	assert.Empty(t, k.all())
 }
 
-// Terminal A's shell is gone and a terminal B has taken the tty (the key of the session): A's kill reaches A's survivors only, found
-// while its shell lived, and never B (on macOS the key is the tty's device, which another terminal gets once A's master is closed).
-func TestALineageNeverSignalsATerminalThatTookTheSessionKeyAfterItsShellWasGone(t *testing.T) {
-	table := []procInfo{
-		{pid: 100, ppid: 50, pgid: 100, session: 777, start: 10},
-		{pid: 101, ppid: 1, pgid: 101, session: 777, start: 11},
-	}
-	k := &kills{}
-	l := lineageOn(&table, k)
-	l.stableSession = false // the key is a tty's device, which another terminal gets
-	require.True(t, l.signalWith(syscall.SIGHUP, true, false, true, false, 0))
-
-	table = []procInfo{
-		{pid: 101, ppid: 1, pgid: 101, session: 777, start: 11},
-		{pid: 300, ppid: 50, pgid: 300, session: 777, start: 30},
-		{pid: 301, ppid: 300, pgid: 301, session: 777, start: 31},
-	}
-	k.sent = nil
-	require.True(t, l.signalWith(syscall.SIGKILL, false, false, true, false, 0))
-	assert.Equal(t, []string{"-101 9"}, k.all(), "only A's survivor: B has the session key now, and is not A")
-}
-
 // A process that holds the terminal's pts counts only when it has no controlling terminal (a daemon) or this terminal's: another
 // terminal's shell, or a watcher in its group, that holds this pts is that terminal's, and is not signalled.
 func TestALineageTakesAHolderThatHasNoTerminalOrThisOnesAndNotAnotherTerminalsShell(t *testing.T) {
@@ -354,17 +332,16 @@ func TestALineageTakesAHolderThatHasNoTerminalOrThisOnesAndNotAnotherTerminalsSh
 	assert.Equal(t, []string{"-100 9", "302 9"}, k.all())
 }
 
-// Where the key of a session is stable, a process that forks into the session after the shell is gone is found while a member that was
+// A process that forks into the session after the shell is gone is found while a member that was
 // seen before is still there: its parent may have exited and its descriptors of the terminal may be closed, so no tree and no holder
 // names it.
-func TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterItsShellWasGone(t *testing.T) {
+func TestALineageFindsAProcessThatForkedIntoTheSessionAfterItsShellWasGone(t *testing.T) {
 	table := []procInfo{
 		{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10},
 		{pid: 101, ppid: 1, pgid: 101, session: 100, start: 11},
 	}
 	k := &kills{}
 	l := lineageOn(&table, k)
-	l.stableSession = true
 	require.True(t, l.signalWith(syscall.SIGHUP, true, false, true, false, 0))
 
 	table = []procInfo{
@@ -391,13 +368,12 @@ func TestALineageOnAStableSessionKeyFindsAProcessThatForkedIntoTheSessionAfterIt
 	assert.Empty(t, k.all(), "nothing of the session was left: the key may be a stranger's")
 }
 
-// The quick look reads the processes of the session too, where its key is stable, by pid (a cheap listing, not the table): what the
+// The quick look reads the processes of the session too, by pid (a cheap listing, not the table): what the
 // shell's death orphaned is in no tree and holds no descriptor of the terminal, and the end of a ladder does not wait for the kill that
 // it needs.
 func TestAnEmptyQuickLookIsNotTheEndWhileAProcessOfTheSessionLives(t *testing.T) {
 	table := []procInfo{}
 	l := lineageOn(&table, &kills{})
-	l.stableSession = true
 	l.session = 100
 	l.holders = func() ([]int, uint64) { return nil, 0 }
 	orphan := procInfo{pid: 160, ppid: 1, pgid: 160, session: 100, start: 60}
@@ -771,7 +747,6 @@ func TestALineageForgetsASessionWhoseLeaderPidHasComeBackAsAStrangersLeader(t *t
 	}
 	k := &kills{}
 	l := lineageOn(&table, k)
-	l.stableSession = true
 	require.True(t, l.signalWith(syscall.SIGTERM, true, true, true, false, 0)) // the session is learned from the shell
 
 	// Everything of A has died; pid 100 is a new session leader, with a member of its own.
@@ -785,7 +760,6 @@ func TestALineageForgetsASessionWhoseLeaderPidHasComeBackAsAStrangersLeader(t *t
 
 	// A table without pid 100 says nothing: the old session may live on, and its members are found.
 	l = lineageOn(&table, k)
-	l.stableSession = true
 	table = []procInfo{{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10}, {pid: 101, ppid: 100, pgid: 101, session: 100, start: 11}}
 	require.True(t, l.signalWith(syscall.SIGTERM, true, true, true, false, 0))
 	table = []procInfo{{pid: 160, ppid: 1, pgid: 160, session: 100, start: 60}}
@@ -819,7 +793,6 @@ func TestAPartialTableDoesNotMakeTheLineageForgetWhatItSaw(t *testing.T) {
 func TestAFailedSessionListingIsNotAnEmptySession(t *testing.T) {
 	table := []procInfo{}
 	l := lineageOn(&table, &kills{})
-	l.stableSession = true
 	l.session = 100
 	l.holders = func() ([]int, uint64) { return nil, 0 }
 	l.tree = func(int, []int) ([]procInfo, bool) { return []procInfo{}, true }

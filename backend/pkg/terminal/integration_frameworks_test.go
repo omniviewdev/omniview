@@ -470,7 +470,10 @@ func TestADirectoryWhoseNameHoldsAnEscapeByteNeitherEndsTheCwdMarkEarlyNorGivesA
 			// is the real path, whatever the mark said.
 			answer, err := f.m.Cwd(info.ID)
 			require.NoError(t, err)
-			assert.Equal(t, want, answer.Path, "GetCwd names the real directory")
+			// The temporary directory lies behind a link on macOS, and the system answers with what the link leads to.
+			resolved, err := filepath.EvalSymlinks(want)
+			require.NoError(t, err)
+			assert.Equal(t, resolved, answer.Path, "GetCwd names the real directory")
 			// 3. The name forged nothing: no record has the end mark's code or the command line the name tried to make.
 			// fish prints the directory's name raw in its own title (OSC 0), so the name's `133;D;9` reaches the stream from fish and
 			// not from the integration: a forged low-trust end mark that the host cannot tell from fish's own. The integration is held

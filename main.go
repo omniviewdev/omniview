@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -1012,14 +1013,15 @@ func main() {
 		log, settingsProvider, resourceController, resourceUIRealm,
 	)
 	var windowService *window.Service
-	// Credential grants and the questions of datasource settings use a dialog on the main window, which is not ready until the window service is created below.
+	// Credential grants use a dialog on the main window, which is not ready until the window service is created below.
 	raiseMainWindow := func() error {
 		if windowService == nil {
 			return errors.New("the window service is not ready")
 		}
 		return windowService.Focus(window.MainWindowName)
 	}
-	// Who answers both: a development instance's approver says yes, and every other instance's puts the question in a dialog, one at a time (credentialApprover).
+	// Who answers a grant and a question of datasource settings: a development instance's approver says yes, and every other instance asks a person, a grant in a dialog
+	// and the settings in the consent window.
 	approver := credentialApprover(profile.Descriptor, raiseMainWindow)
 	// The question about a binding names plugins as the plugin manager knows them.
 	pluginName := func(id string) (string, error) {
@@ -1035,7 +1037,7 @@ func main() {
 	signals, err := newHostSignals(log, graphAccess, connected, authenticatedWindows,
 		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
 		// Every window and socket is sent every event: a session's topic says which session a payload is of.
-		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), configApproverFor(approver), settingsStore, names, pluginName)
+		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), configApproverFor(approver, broker, func(open bool) { app.Event.Emit(askingTopic, strconv.FormatBool(open)) }), settingsStore, names, pluginName)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)
@@ -1170,7 +1172,20 @@ func main() {
 	}
 	problemService, problemServiceErr := problemsdesktop.New(problemsdesktop.Config{
 		Registry: problemList, Windows: authenticatedWindows, Host: checkHost,
-		Emit: func(topic, payload string) { app.Event.Emit(topic, payload) },
+		Checks: func() ([]problemsdesktop.Read, bool) {
+			// Asked first: what waits for a rebuild of the list is not in it yet.
+			checking := checkProblems.Behind()
+			reads := checkHost.Reads()
+			read := make([]problemsdesktop.Read, len(reads))
+			for i, one := range reads {
+				read[i] = problemsdesktop.Read{Plugin: one.PluginID, Connection: one.Connection, Answered: one.Answered}
+				checking = checking || !one.Answered
+			}
+			return read, checking
+		},
+		// The list's rebuild follows every change of what the checks of a connection hold, one that adds no row among them.
+		FollowChecks: checkProblems.Follow,
+		Emit:         func(topic, payload string) { app.Event.Emit(topic, payload) },
 	})
 	if problemServiceErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", problemServiceErr)

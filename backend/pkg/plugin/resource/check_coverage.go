@@ -108,6 +108,50 @@ func (h *CheckHost) Watched() []CheckWatched {
 	})
 }
 
+// CheckRead is a connection that checks read, and whether they have said all they first find of it.
+type CheckRead struct {
+	PluginID, Connection string
+	Answered             bool
+}
+
+// Reads lists the connections that are connected and that a check reads, in order. One is answered when every type the
+// checks follow of it has had its first pass, or says why it is not read: until then an empty list of problems says
+// nothing of it.
+func (h *CheckHost) Reads() []CheckRead {
+	h.mu.Lock()
+	live := make([]ingestConnectionKey, 0, len(h.connections))
+	for key := range h.connections {
+		if h.liveLocked(key) != nil {
+			live = append(live, key)
+		}
+	}
+	h.mu.Unlock()
+	slices.SortFunc(live, func(a, b ingestConnectionKey) int {
+		return cmp.Or(strings.Compare(a.pluginID, b.pluginID), strings.Compare(a.connection, b.connection))
+	})
+	reads := make([]CheckRead, 0, len(live))
+	for _, key := range live {
+		coverage := h.Coverage(key.pluginID, key.connection)
+		if coverage.Off || len(coverage.Reads) == 0 {
+			continue
+		}
+		reads = append(reads, CheckRead{PluginID: key.pluginID, Connection: key.connection, Answered: h.answered(key, &coverage)})
+	}
+	return reads
+}
+
+func (h *CheckHost) answered(key ingestConnectionKey, coverage *CheckConnectionCoverage) bool {
+	if coverage.Unread == CheckCoverageWaiting ||
+		slices.ContainsFunc(coverage.Types, func(one CheckTypeCoverage) bool { return one.Reason == CheckCoverageWaiting }) ||
+		slices.ContainsFunc(coverage.Engine.Rows, func(row checks.CoverageRow) bool {
+			return row.First && !row.Quarantined && len(row.Refused) == 0
+		}) {
+		return false
+	}
+	// A type is listed before the engine begins its first pass, which is when it has a row.
+	return len(coverage.Engine.Rows) != 0 || len(h.tableOf(key).followers) == 0
+}
+
 // servedID is the id the engine knows a connection by, while its findings are served: it is connected, checks read it,
 // and the engine watches it.
 func (h *CheckHost) servedID(key ingestConnectionKey) (string, bool) {

@@ -42,6 +42,8 @@ export type Page = {
   readonly usersOf: (source: Source) => readonly string[];
   /** A change is under way: nothing else is begun until it answers. */
   readonly busy: boolean;
+  /** The change waits for a person's answer to the host's question: nothing was done or checked yet. */
+  readonly asking: boolean;
   /** Makes a change, one at a time, and keeps the host's sentence when it is refused. */
   readonly act: (call: (signal: AbortSignal) => Promise<void>) => void;
   /** Gives up the change under way: its signal ends it where it can be ended, and nothing waits for it. */
