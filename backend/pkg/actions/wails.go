@@ -342,9 +342,7 @@ func (s *Service) dispatch(ctx context.Context, scope *invocation.Scope, pluginI
 	switch lane {
 	case laneUnary, laneStream, laneChosen:
 		return s.runAction(ctx, scope.Principal(), pluginID, lane, encoded)
-	case laneFront:
-		return s.runPageLane(ctx, scope.Principal(), pluginID, laneRun, encoded)
-	case laneRun, laneRead:
+	case laneFront, laneRun, laneRead:
 		return s.runPageLane(ctx, scope.Principal(), pluginID, lane, encoded)
 	case laneRunWithdraw:
 		return s.runPageWithdraw(ctx, scope.Principal(), pluginID, encoded)

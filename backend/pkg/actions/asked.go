@@ -90,6 +90,9 @@ func approvedFor(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
 	return err == nil && digest == bound
 }
 
+// startedFromPage is what the record of a page's change says where nobody was asked in a window.
+const startedFromPage = "Started from the page"
+
 // errAsked is the refusal of a run that needs the person's yes and has none. The window reads the question beside it and not the error.
 var errAsked = resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
 

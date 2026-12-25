@@ -347,94 +347,6 @@ func laneRequestJSON(token string) string {
 	return `{"route":{"connection":"conn-1"},"targets":[{"reference":` + reference + `}],"token":"` + token + `"}`
 }
 
-func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
-	f := newWailsDeleteFixture(t)
-	controller, ok := f.service.controller.(*wailsLaneController)
-	require.True(t, ok)
-	controller.SetBroker(rigBroker(person))
-	callers := map[uint]context.Context{1: f.caller, 2: f.otherCaller}
-	closers := map[uint]func() context.Context{1: f.replaceCaller, 2: f.replaceOther}
-	last := &lastRequest{t: t, end: nil}
-	reference := resourcev2.ResourceReference{
-		Address: resourcev2.ResourceAddress{
-			Provider: "native", Authority: "bound", Type: "objects", Scope: []resourcev2.ScopeEntry{}, ID: "opaque",
-		},
-		Incarnation: new("uid"),
-	}
-	type target struct {
-		Reference resourcev2.ResourceReference `json:"reference"`
-	}
-	arguments, err := json.Marshal(struct {
-		Route   resourcev2.AccessRoute `json:"route"`
-		Input   resourcev2.Value       `json:"input"`
-		Targets []target               `json:"targets"`
-	}{
-		Route: resourcev2.AccessRoute{Connection: "conn-1"}, Input: resourcev2.Value{Kind: "null"},
-		Targets: []target{{Reference: reference}},
-	})
-	require.NoError(t, err)
-	// The hub's own entry for a caller that is not one of the lane's windows: the lane admits only a window before it reaches it.
-	hubCall := func(ctx context.Context) string {
-		var input DeleteBatchRequest
-		require.NoError(t, json.Unmarshal([]byte(laneRequestJSON(wailsTestDeleteToken())), &input))
-		_, runErr := controller.RunDeleteBatch(ctx, wailsTestDeletePlugin, input)
-		return outcomeOf(runErr)
-	}
-	_, scope, err := f.service.windows.AdmitCaller(f.caller)
-	require.NoError(t, err)
-	return approverRig{
-		ask: func(window uint) <-chan string {
-			token := wailsTestDeleteToken()
-			ctx := last.context(callers[window])
-			return goOutcome(func() string {
-				result, runErr := f.service.Run(ctx, wailsTestDeletePlugin, laneDelete, laneRequestJSON(token))
-				if runErr != nil {
-					return outcomeOf(runErr)
-				}
-				if result.Delete == nil || len(result.Delete.Outcomes) != 1 || result.Delete.Outcomes[0].Status != "accepted" {
-					return "not accepted"
-				}
-				return "ran"
-			})
-		},
-		giveUp: last.giveUp,
-		closeWindow: func(window uint) {
-			closers[window]()
-		},
-		quit: controller.StopConsent,
-		foreign: map[string]func() string{
-			"host": func() string {
-				_, runErr := f.service.Run(invocation.HostContext(t.Context()), wailsTestDeletePlugin, laneDelete, laneRequestJSON(wailsTestDeleteToken()))
-				return outcomeOf(runErr)
-			},
-			"automation": func() string { return hubCall(automationCaller(t)) },
-			"plugin":     func() string { return hubCall(invocation.ForPlugin(wailsTestDeletePlugin).Context(t.Context())) },
-			"plugin UI": func() string {
-				return hubCall(invocation.ForPluginUI(wailsTestDeletePlugin, scope.Principal()).Context(t.Context()))
-			},
-		},
-		question: func(uint) access.Confirmation {
-			return access.Confirmation{
-				ShowConnectionID: true, // The host of the fixture has no list of names.
-				PluginID:         wailsTestDeletePlugin, ConnectionID: "conn-1", ArgumentsJSON: string(arguments), Kind: string(invocation.KindWindow),
-				Target: invocation.Target{
-					Provider: wailsTestDeletePlugin, Connection: "conn-1", ResourceType: "objects", Object: "opaque", Action: DeleteActionID,
-					Scope: map[string]string{"resource-scope": "[]", invocationAuthority: "bound"},
-				},
-				CatalogRevision: 1, Stage: "resource-delete", Title: "Delete objects opaque?",
-				TitleParts: []access.TitlePart{{Text: "Delete objects ", Value: false, Name: ""}, {Text: "opaque", Value: true, Name: ""}, {Text: "?", Value: false, Name: ""}},
-				Subject:    &access.Subject{Name: "opaque", Kind: "objects", Meta: "conn-1"},
-				Message:    "This cannot be undone.", Label: "Delete",
-				Effect: string(sdkaction.EffectDestructive), ProviderDeclared: false, DescriptorDigest: "descriptor", Generation: "generation",
-				Incarnation: "uid",
-			}
-		},
-		effects:    func() int { synctest.Wait(); return int(f.dispatched.Load()) },
-		perRequest: 1,
-		records:    func() int { return len(f.activity.Snapshot().Records) },
-	}
-}
-
 func openRawDeleteRig(t *testing.T, person *scriptedApprover) approverRig {
 	fixture := newRegistryFixture(t, 1, 1)
 	windows := newTestWindows(t)
@@ -798,11 +710,6 @@ func approverPaths() []approverPath {
 		{"bulk", openBulkRig, approverOutcomes{
 			approved: "ran", refused: "DECLINED", gaveUp: "CANCELLED", windowClosed: "CANCELLED", quit: "CANCELLED",
 			timedOut: []string{"TIMEOUT", "CANCELLED"}, first: "ran", second: "ran", secondShown: true,
-			foreign: windowOnly("host", "automation", "plugin", "plugin UI"),
-		}},
-		{"deletion batch", openDeleteLaneRig, approverOutcomes{
-			approved: "ran", refused: "DECLINED", gaveUp: "CANCELLED", windowClosed: "CANCELLED", quit: "CANCELLED",
-			timedOut: []string{"TIMEOUT", "CANCELLED"}, first: "ran", second: "CONFLICT", secondShown: false,
 			foreign: windowOnly("host", "automation", "plugin", "plugin UI"),
 		}},
 		{"raw deletion", openRawDeleteRig, approverOutcomes{

@@ -651,6 +651,15 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 				presentation = &named
 			}
 		}
+		// A page's change that no window was asked about says so in its record.
+		if !ask && pageLaneOf(ctx) != "" {
+			named := actionRecordPresentation(&action.Request)
+			if presentation != nil {
+				named = *presentation
+			}
+			named.Message = startedFromPage
+			presentation = &named
+		}
 		recordCtx := ctx
 		if action.consent != nil {
 			recordCtx = action.consent.recordingContext(ctx, sdkaction.OutcomeCancelled)
