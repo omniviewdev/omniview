@@ -20,6 +20,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/omniview/internal/credentialstore"
+	"github.com/omniviewdev/omniview/internal/keycustody"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
@@ -229,6 +230,9 @@ func invalidCredential(reason StoredReason, field string) error {
 // read. It says why, as a fixed code: nothing of the store's own error, a path or a record is in it.
 type CredentialsUnavailableError struct {
 	Reason StoredReason
+	// Advice is what the keystore of the platform says is missing (keycustody.Advice), a fixed sentence, or "". The frontend
+	// is told it in place of the sentence of the reason.
+	Advice string
 }
 
 func (e *CredentialsUnavailableError) Error() string {
@@ -504,7 +508,7 @@ func (s *StoredCredentials) Create(ctx context.Context, in NewCredential) (crede
 		told = CredentialChangedPayload{CredentialID: id, Change: CredentialChangeCreated}
 		return id, err
 	}
-	return "", &CredentialsUnavailableError{Reason: StoredReasonUnavailable}
+	return "", &CredentialsUnavailableError{Reason: StoredReasonUnavailable, Advice: ""}
 }
 
 // Replace replaces the material of the credential, and returns its new revision. The credential keeps its type, and the material is
@@ -738,7 +742,7 @@ func storedFailure(err error) error {
 	case errors.Is(err, credentialstore.ErrStoreFull):
 		return ErrCredentialLimit
 	default:
-		return &CredentialsUnavailableError{Reason: unavailableReason(err)}
+		return &CredentialsUnavailableError{Reason: unavailableReason(err), Advice: keycustody.Advice(err)}
 	}
 }
 

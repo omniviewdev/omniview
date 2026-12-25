@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/keycustody"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -74,17 +75,19 @@ func validChannelVersion(channel, version string) bool {
 }
 
 func (pm *pluginManager) InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error) {
-	return pm.installPluginChannelVersion(pluginID, channel, version, true)
+	return pm.installPluginChannelVersion(pluginID, channel, version, true, keycustody.Person{})
 }
 
-func (pm *pluginManager) installPluginChannelVersion(pluginID, channel, version string, allowPrivate bool) (*config.PluginMeta, error) {
+func (pm *pluginManager) installPluginChannelVersion(
+	pluginID, channel, version string, allowPrivate bool, person keycustody.Person,
+) (*config.PluginMeta, error) {
 	if !validChannelVersion(channel, version) {
 		return nil, errors.New("invalid channel or version")
 	}
 	installMu := pm.installOpsLock(pluginID)
 	installMu.Lock()
 	defer installMu.Unlock()
-	return pm.installPluginVersionLocked(pluginID, version, channel, nil, allowPrivate)
+	return pm.installPluginVersionLocked(pluginID, version, channel, nil, allowPrivate, person)
 }
 
 type hostChannelCandidate struct{ id, version, revision string }
@@ -152,7 +155,7 @@ func (pm *pluginManager) installHostChannelRelease(ctx context.Context, plugin h
 	if !eligible {
 		return nil
 	}
-	_, err := pm.installPluginVersionLocked(plugin.id, version.Version, "", &selection, true)
+	_, err := pm.installPluginVersionLocked(plugin.id, version.Version, "", &selection, true, keycustody.Person{})
 
 	pm.recordHostChannelInstall(plugin, version.Version, err)
 	return err

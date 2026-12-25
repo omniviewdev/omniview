@@ -251,7 +251,12 @@ var (
 // and the error of the cause, and says what the cause says.
 type lockedError struct {
 	cause error
+	// advice is what the custody said is missing (keycustody.Advice), or "".
+	advice string
 }
+
+// Advice makes keycustody.Advice of the error answer what the custody said.
+func (e *lockedError) Advice() string { return e.advice }
 
 func (e *lockedError) Error() string { return e.cause.Error() }
 
@@ -278,5 +283,5 @@ func (s State) lockError() error {
 	default:
 		cause = ErrDamaged
 	}
-	return &lockedError{cause: cause}
+	return &lockedError{cause: cause, advice: ""}
 }

@@ -87,6 +87,13 @@ jobs:
         env:
           GOWORK: "off"
           GOFLAGS: ""
+      - name: Test the key custody in Windows Credential Manager
+        if: ${{ !cancelled() }}
+        run: go test ./internal/keycustody -run '^(TestWindows|TestTheCredentialManager|TestForProduction)' -count=1 -v
+        env:
+          GOWORK: "off"
+          GOFLAGS: ""
+          OMNIVIEW_TEST_CREDENTIAL_MANAGER: "1"
       - name: List the tests Windows skipped, with their reasons
         if: ${{ !cancelled() }}
         shell: bash

@@ -736,6 +736,14 @@ async function commands(browser, url, where) {
     if (why) fail(`${where} commands at ${width}`, why);
   }
 
+  // The button a table ends each row in (`rowMenuLabel`) is drawn at rest, on every row: with no pointer on the table and no focus in it, a person can see that a row has actions.
+  await page.mouse.move(0, 0);
+  const buttons = await page.locator('[data-example="DataTable/RowMenu"] tbody button[data-ov-menu]').evaluateAll((elements) => elements.map((button) => {
+    const style = getComputedStyle(button);
+    return style.opacity === '1' && style.visibility === 'visible' && button.getBoundingClientRect().width > 0;
+  }));
+  if (buttons.length === 0 || buttons.includes(false)) fail(`${where} commands`, `the row's button is not drawn at rest: ${buttons.filter(Boolean).length} of ${buttons.length} rows show it`);
+
   report.notes.push(`${where} commands: both pins whole, edged, padded and held at their edges once scrolled; the scroll left alone by the region; the focus clear of them; at 1440, 1280 and 1024 wide`);
   await context.close();
 }
