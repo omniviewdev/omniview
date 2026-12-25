@@ -141,6 +141,9 @@ export const ImportConnectionProfile = (pluginID: string, id: string) =>
   invoke<ConnectionProfileResult>('ImportConnectionProfile', pluginID, id);
 export const ResetConnectionProfile = (pluginID: string, id: string) =>
   invoke<ConnectionProfileResult>('ResetConnectionProfile', pluginID, id);
+/** Stops a connection that operations run on, once the host has asked about them. False: none run, and nothing was asked or done. */
+export const StopConnectionInUse = (pluginID: string, id: string) =>
+  invoke<boolean>('StopConnectionInUse', pluginID, id);
 export const RemoveConnection = (pluginID: string, id: string) =>
   invoke<void>('RemoveConnection', pluginID, id);
 export const RenameConnection = (pluginID: string, id: string, name: string) =>

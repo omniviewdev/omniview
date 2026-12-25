@@ -268,11 +268,13 @@ type EndWindow interface {
 type Endings struct {
 	runs *Runs
 	ask  EndWindow
+	// AlsoEnds words what else the end of a connection ends, empty where that is nothing. Nil: nothing is said. Set during native composition.
+	AlsoEnds func(pluginID, connectionID string) string
 }
 
 // NewEndings asks through the host's window. A build that has none gives nil: the operations are then stopped and not asked about.
 func NewEndings(hub *Hub, ask EndWindow) *Endings {
-	return &Endings{runs: hub.runs, ask: ask}
+	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil}
 }
 
 // Running lists the operations that an end of the scope would cut off, oldest first.
@@ -299,32 +301,38 @@ func (e *Endings) EndIdle() bool {
 // stopped and waited for, at most endStopLimit. Runs start again only after the returned function, which follows the end. An error means
 // that the scope must not end. A signal on again is a person who asked again: the open window comes to the front.
 func (e *Endings) Prepare(ctx context.Context, ending Ending, again <-chan struct{}) (func(), error) {
+	release, _, err := e.prepare(ctx, ending, again)
+	return release, err
+}
+
+// prepare also says whether anything ran there when it began, which is when the person was asked.
+func (e *Endings) prepare(ctx context.Context, ending Ending, again <-chan struct{}) (func(), bool, error) {
 	decided, settled := e.runs.decided(ending.Scope)
 	if settled {
-		return func() {}, nil
+		return func() {}, true, nil
 	}
 	if !decided {
 		if hold := e.runs.holdIdle(ending.Scope); hold != nil {
-			return e.runs.unhold(hold), nil
+			return e.runs.unhold(hold), false, nil
 		}
 		answer, idle := e.question(ctx, ending, again)
 		switch {
 		case idle != nil && answer != endDenied:
-			return e.runs.unhold(idle), nil
+			return e.runs.unhold(idle), true, nil
 		case answer == endApproved, answer == endUnasked && (ending.Certain || e.ask == nil):
 		case answer == endUnasked:
-			return nil, apperror.ConfirmationUnavailable()
+			return nil, true, apperror.ConfirmationUnavailable()
 		default:
 			if idle != nil {
 				e.runs.unhold(idle)()
 			}
-			return nil, resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
+			return nil, true, resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
 		}
 	}
 	hold := e.runs.holdScope(ending.Scope)
 	e.stop(ctx, ending, again)
 	e.runs.settle(hold)
-	return e.runs.unhold(hold), nil
+	return e.runs.unhold(hold), true, nil
 }
 
 // StopNow stops every operation without a question and waits for them until ctx ends. Nothing starts after it.
@@ -358,6 +366,10 @@ func (e *Endings) question(ctx context.Context, ending Ending, again <-chan stru
 	}
 	ctx, cancel := context.WithTimeout(ctx, endQuestionLimit)
 	defer cancel()
+	var also string
+	if e.AlsoEnds != nil && ending.Scope.ConnectionID != "" {
+		also = e.AlsoEnds(ending.Scope.PluginID, ending.Scope.ConnectionID)
+	}
 	var idle *endHold
 	answer := e.present(ctx, ending, again, func() bool {
 		idle = e.runs.holdIdle(ending.Scope)
@@ -365,6 +377,7 @@ func (e *Endings) question(ctx context.Context, ending Ending, again <-chan stru
 	}, func(c *access.Confirmation, running []RunningOperation) {
 		c.Title = fmt.Sprintf("%s and stop %s?", ending.Verb, countOf(running, "running operation"))
 		c.Label = "Stop and " + ending.Do
+		c.AlsoEnds = also
 	})
 	return answer, idle
 }
@@ -459,10 +472,7 @@ func endConfirmation(ending Ending, running []RunningOperation, word func(*acces
 	c.Target.Provider, c.Target.Connection, c.Target.Action = ending.Scope.PluginID, ending.Scope.ConnectionID, "end"
 	c.Operations = make([]access.EndedOperation, len(running))
 	for i, op := range running {
-		c.Operations[i] = access.EndedOperation{Title: op.Title, State: op.State, Where: ""}
-		if ending.Scope.ConnectionID == "" {
-			c.Operations[i].Where = op.Where
-		}
+		c.Operations[i] = access.EndedOperation{Title: op.Title, State: op.State, Where: op.Where}
 	}
 	word(&c, running)
 	return c
@@ -470,7 +480,11 @@ func endConfirmation(ending Ending, running []RunningOperation, word func(*acces
 
 // PreparePlugin is Prepare for the process of a plugin.
 func (e *Endings) PreparePlugin(ctx context.Context, pluginID, verb, do string) (func(), error) {
-	return e.prepareCall(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: ""}, Verb: verb, Do: do, Certain: false})
+	release, err := e.Prepare(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: ""}, Verb: verb, Do: do, Certain: false}, nil)
+	if err != nil {
+		return nil, apperror.ForResource(err, uuid.NewString())
+	}
+	return release, nil
 }
 
 // EndPluginIdle admits no run of a plugin until release, if nothing runs that the end of its process would cut off. Otherwise release is
@@ -487,15 +501,11 @@ func (e *Endings) EndPluginIdle(pluginID string) (func(), int, <-chan struct{}) 
 	return nil, 1, changed // It started in between, so changed is closed.
 }
 
-// PrepareConnection is Prepare for a connection of a plugin.
-func (e *Endings) PrepareConnection(ctx context.Context, pluginID, connectionID, verb, do string) (func(), error) {
-	return e.prepareCall(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: connectionID}, Verb: verb, Do: do, Certain: false})
-}
-
-func (e *Endings) prepareCall(ctx context.Context, ending Ending) (func(), error) {
-	release, err := e.Prepare(ctx, ending, nil)
+// PrepareConnection is Prepare for a connection of a plugin. It also says whether operations ran there: only then was the person asked.
+func (e *Endings) PrepareConnection(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error) {
+	release, ran, err := e.prepare(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: connectionID}, Verb: verb, Do: do, Certain: false}, nil)
 	if err != nil {
-		return nil, apperror.ForResource(err, uuid.NewString())
+		return nil, ran, apperror.ForResource(err, uuid.NewString())
 	}
-	return release, nil
+	return release, ran, nil
 }

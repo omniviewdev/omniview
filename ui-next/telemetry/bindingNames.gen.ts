@@ -139,6 +139,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   1199317127: 'PluginManager.PickNewLocalPlugin',
   1208356149: '_plugin_registryservice.GetRegistryReadme',
   1212190993: '_logs_servicewrapper.SendCommand',
+  1214853869: '_resource_servicewrapper.StopConnectionInUse',
   1222385526: '_resource_servicewrapper.QueryOnce',
   1225273610: '_resource_graphhistoryadminservice.RetryClearing',
   1234328115: '_activity_frontendservice.SetPresentation',

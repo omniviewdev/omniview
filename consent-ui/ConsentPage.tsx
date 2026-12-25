@@ -125,7 +125,7 @@ type Confirmation = BaseConfirmation & (
   | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' | 'plugin-install' }
   | { readonly stage: NativeStage; readonly details: NativeDetails }
   /** What an end of the app, a plugin or a connection would cut off. `stopping`: they were asked to stop, and the window shows the wait. */
-  | { readonly stage: 'end-operations'; readonly operations: readonly EndedOperation[]; readonly stopping: boolean }
+  | { readonly stage: 'end-operations'; readonly operations: readonly EndedOperation[]; readonly stopping: boolean; /** What else ends, in the host's words. */ readonly alsoEnds: string }
 );
 
 /** The title is a plugin's text, the state the host's word, and `where` the name of a connection. */
@@ -314,7 +314,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     return undefined;
   }
 
-  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly operations?: unknown; readonly stopping?: unknown };
+  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly operations?: unknown; readonly stopping?: unknown; readonly alsoEnds?: unknown };
   const { stage } = data;
   if ((data.kind !== 'window' && data.kind !== 'agent')
     || typeof data.providerDeclared !== 'boolean'
@@ -355,9 +355,9 @@ function decodePrompt(value: unknown): Prompt | undefined {
   }
 
   if (stage === 'end-operations') {
-    const { operations, stopping } = data;
-    return request.kind === 'window' && areEndedOperations(operations) && (stopping === undefined || stopping === true)
-      ? { challenge, request: { ...request, stage, operations, stopping: stopping === true } } : undefined;
+    const { operations, stopping, alsoEnds = '' } = data;
+    return request.kind === 'window' && areEndedOperations(operations) && (stopping === undefined || stopping === true) && isText(alsoEnds)
+      ? { challenge, request: { ...request, stage, operations, stopping: stopping === true, alsoEnds } } : undefined;
   }
 
   if ((stage !== 'action-batch' && stage !== 'resource-delete' && stage !== 'command')

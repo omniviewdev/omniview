@@ -82,6 +82,26 @@ func activePortForwards(controller networker.Controller) []ActiveWork {
 	return work
 }
 
+// endsWithConnection words the terminals and port forwards that the end of a connection ends.
+func endsWithConnection(terminals, forwards interface{ CountSessions(string, string) int }) func(string, string) string {
+	return func(plugin, connection string) string {
+		var ends []string
+		for _, kind := range []struct {
+			count int
+			noun  string
+		}{{terminals.CountSessions(plugin, connection), "terminal"}, {forwards.CountSessions(plugin, connection), "port forward"}} {
+			switch kind.count {
+			case 0:
+			case 1:
+				ends = append(ends, "1 "+kind.noun)
+			default:
+				ends = append(ends, fmt.Sprintf("%d %ss", kind.count, kind.noun))
+			}
+		}
+		return strings.Join(ends, ", ")
+	}
+}
+
 // activeTasks leaves out the operations that the host asks about itself before a restart (UpdateService.Restart).
 func activeTasks(service *activity.Service, endings *actions.Endings) []ActiveWork {
 	asked := make(map[string]bool)

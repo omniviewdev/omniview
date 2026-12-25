@@ -174,6 +174,34 @@ describe('disconnect', () => {
     await expect(left).resolves.toEqual({ ok: false, reason: 'The server did not stop in time.' });
   });
 
+  it('leaves the question to the host where operations run on the connection, and asks its own where none do', async () => {
+    const { api, verbs, busyOf } = await build();
+    const answer = Promise.withResolvers<boolean>();
+    const stopInUse = vi.fn(async () => answer.promise);
+    Object.assign(api, { stopInUse });
+    const asked = verbs.disconnect('acme', 'north');
+    expect(busyOf('north')).toBe('disconnecting');
+    expect(verbs.questions.getSnapshot()).toBeNull();
+    answer.resolve(true);
+    await expect(asked).resolves.toEqual({ ok: true });
+    expect(verbs.questions.getSnapshot()).toBeNull();
+    expect(api.stop).not.toHaveBeenCalled();
+
+    stopInUse.mockRejectedValueOnce(wails({ type: 'omniview:action/declined', code: 'DECLINED', title: 'Declined', status: 499, detail: 'The request was not approved.' }));
+    await expect(verbs.disconnect('acme', 'north')).resolves.toMatchObject({ ok: false, cancelled: true });
+    expect(verbs.questions.getSnapshot()).toBeNull();
+
+    stopInUse.mockResolvedValueOnce(false);
+    const own = verbs.disconnect('acme', 'north');
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()?.title).toBe('Disconnect');
+    });
+    expect(api.stop).not.toHaveBeenCalled();
+    verbs.questions.confirm();
+    await expect(own).resolves.toEqual({ ok: true });
+    expect(api.stop).toHaveBeenCalledOnce();
+  });
+
   it('closes the dialog with nothing to say when the person keeps what runs on the connection', async () => {
     const { api, verbs } = await build();
     api.stop.mockRejectedValueOnce(wails({ type: 'omniview:action/declined', code: 'DECLINED', title: 'Declined', status: 499, detail: 'The request was not approved.' }));

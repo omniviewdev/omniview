@@ -45,7 +45,10 @@ export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
       <h1 id={titleId} className={styles.title}>{ending?.title ?? CONSENT_TITLE}</h1>
       <section className={styles.details} aria-label="Request details" tabIndex={0}>
         {ending !== undefined ? (
-          <ul id={messageId}>{ending.operations.map(({ title, state, where = '' }, index) => <li key={index}><bdi>{visibleText(title)}</bdi> ·{where !== '' && <> <bdi>{visibleText(where)}</bdi> ·</>} {state}</li>)}</ul>
+          <>
+            <ul id={messageId}>{ending.operations.map(({ title, state, where = '' }, index) => <li key={index}><bdi>{visibleText(title)}</bdi> ·{where !== '' && <> <bdi>{visibleText(where)}</bdi> ·</>} {state}</li>)}</ul>
+            {ending.alsoEnds !== '' && <p>Also ends: {ending.alsoEnds}</p>}
+          </>
         ) : <>
           <p id={messageId}>{CONSENT_MESSAGE}</p>
           <ConsentDetails request={request} />

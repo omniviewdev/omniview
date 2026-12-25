@@ -301,6 +301,8 @@ type Confirmation struct {
 	// Stopping says that they were asked to stop and that the window shows the wait for them.
 	Operations []EndedOperation `json:"operations,omitempty"`
 	Stopping   bool             `json:"stopping,omitempty"`
+	// AlsoEnds words what else ends with them, as "2 terminals, 1 port forward".
+	AlsoEnds string `json:"alsoEnds,omitempty"`
 }
 
 // EndedOperation is one running operation of a question about an end. The title is a plugin's text, the state the host's word.

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -47,12 +48,16 @@ func (d *dialog) askSystem(app *application.App) {
 	d.mu.Lock()
 	d.document, d.issued = true, true
 	d.mu.Unlock()
+	var also string
+	if ends := d.prompt.Request.AlsoEnds; ends != "" {
+		also = "Also ends: " + ends
+	}
 	question := app.Dialog.Question()
 	// macOS draws the title as the question; the other systems draw it in the title bar.
 	if runtime.GOOS == "darwin" {
-		question.SetTitle(d.prompt.Request.Title)
+		question.SetTitle(d.prompt.Request.Title).SetMessage(also)
 	} else {
-		question.SetTitle("Omniview").SetMessage(d.prompt.Request.Title)
+		question.SetTitle("Omniview").SetMessage(strings.TrimSpace(d.prompt.Request.Title + "\n" + also))
 	}
 	question.AddButton(d.prompt.Request.Label).OnClick(func() { d.choose(true) })
 	keep := question.AddButton(keepRunning).OnClick(func() { d.choose(false) })

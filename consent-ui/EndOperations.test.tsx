@@ -65,6 +65,11 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
     expect(answers).toEqual([false]);
   });
 
+  it('says what else ends', async () => {
+    ask(Confirm, { ...question, alsoEnds: '2 terminals, 1 port forward' });
+    expect(await screen.findByText('Also ends: 2 terminals, 1 port forward')).toBeVisible();
+  });
+
   it('stops only by its command', async () => {
     ask(Confirm, question);
     fireEvent.click(await screen.findByRole('button', { name: 'Stop and quit' }));

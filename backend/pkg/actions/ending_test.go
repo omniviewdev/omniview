@@ -326,3 +326,30 @@ func TestAnAutomaticUpdateHoldsAPluginOnlyWhileNothingRunsThere(t *testing.T) {
 	release()
 	require.NoError(t, r.refuses("another", "", "c"))
 }
+
+func TestADisconnectNamesItsConnectionAndWhatElseEnds(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window := newEndWindow()
+	endings := NewEndings(f.hub, window)
+	connection := f.request.Request.Route.Connection
+	endings.AlsoEnds = func(_, id string) string { return "2 terminals on " + id }
+	type result struct {
+		ran bool
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		_, ran, err := endings.PrepareConnection(t.Context(), pipelineGuardPlugin, connection, "Disconnect", "disconnect")
+		done <- result{ran, err}
+	}()
+	require.Equal(t, "2 terminals on "+connection, receiveConsentTest(t, window.shown).AlsoEnds)
+	window.answer <- false
+	kept := receiveConsentTest(t, done)
+	require.True(t, kept.ran)
+	require.Error(t, kept.err)
+
+	release, ran, err := endings.PrepareConnection(t.Context(), pipelineGuardPlugin, "another", "Disconnect", "disconnect")
+	require.NoError(t, err)
+	require.False(t, ran)
+	release()
+}

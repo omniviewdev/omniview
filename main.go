@@ -1415,6 +1415,7 @@ func main() {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode
 	}, activeWorkLister(execController, logsController, networkerController, activityService, endings))
+	endings.AlsoEnds = endsWithConnection(execController, networkerController)
 	updateService.prepareEnd = func(ctx context.Context) (func(), error) {
 		return endings.Prepare(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: ""}, Verb: "Restart", Do: "restart", Certain: false}, nil)
 	}
