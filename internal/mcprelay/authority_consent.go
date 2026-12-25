@@ -133,3 +133,21 @@ func (a *Authority) Policy(ctx context.Context) (Config, error) {
 	}
 	return c.config.clone(), nil
 }
+
+// reaches is the connection that the admitted call is about, of the plugin that owns it.
+func (a *Authority) reaches(ctx context.Context) reached {
+	c, _ := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if c == nil {
+		return reached{}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	tool := c.tool
+	if c.resolved != nil {
+		tool = *c.resolved
+	}
+	if tool.ConnectionOwner != "" {
+		return reached{plugin: tool.ConnectionOwner, connection: c.connection}
+	}
+	return reached{plugin: tool.PluginID, connection: c.connection}
+}

@@ -13,28 +13,32 @@ import (
 
 // A shell that is over because its connection now reaches another system says so on its screen, after its own output.
 func TestAShellOfAMovedConnectionSaysWhyItIsOver(t *testing.T) {
-	moved := false
-	c := &controller{moved: func(string, string) bool { return moved }}
+	words := ""
+	c := &controller{moved: func(string, string) string { return words }}
 	s := &resourceShell{plugin: "plugin"}
 	require.Equal(t, shellRead([]byte("$ "), shellDetached), c.toldMoved(s, shellRead([]byte("$ "), shellDetached)))
 
-	moved = true
-	require.Equal(t, shellRead([]byte("$ "+shellMovedLine), shellEnded), c.toldMoved(s, shellRead([]byte("$ "), shellDetached)))
+	words = "North now points at another cluster."
+	require.Equal(t, shellRead([]byte("$ \r\nNorth now points at another cluster.\r\n"), shellEnded), c.toldMoved(s, shellRead([]byte("$ "), shellDetached)))
 }
 
 // The shells of a moved connection are ended with it, and say why also when a person has answered the move by the time their window reads.
 func TestCloseSessionsOfAMovedConnectionEndsItsResourceShells(t *testing.T) {
 	s := newShellTest(t)
 	a := s.launch()
+	words := "North now points at another cluster."
+	s.ctrl.SetMovedConnections(func(string, string) string { return words })
 
 	s.ctrl.CloseSessionsOf(endedFixturePlugin, endedFixtureConnection)
 
+	// The person answers before the window reads.
+	words = ""
 	require.Len(t, s.p.closes, 1, "its process is closed with the plugin")
 	require.Error(t, s.w.WriteResourceShell(s.ctx, s.id, a.Attachment, []byte("ls\n")))
 	frame, err := s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
 	require.NoError(t, err)
 	require.Equal(t, shellEnded, frame.State)
-	require.Contains(t, string(frame.Data), shellMovedLine)
+	require.Contains(t, string(frame.Data), "North now points at another cluster.")
 }
 
 type aPluginOvertaken struct {

@@ -30,7 +30,19 @@ const (
 	// connectionTargetsStoreName is the file of a plugin's store that holds what its connections reached when a person last
 	// had them connected, so that a change made while the application was closed is seen too.
 	connectionTargetsStoreName = "connection-targets-v1"
-	maxConnectionTargetsBytes  = 1 << 20
+	// connectionMovesStoreName holds, by connection, the id of the last move that a person answered: a window that was closed when it
+	// was answered still learns of it.
+	connectionMovesStoreName  = "connection-moves-v1"
+	maxConnectionTargetsBytes = 1 << 20
+	// everyOtherConnection is the entry of the targets written over a damaged file that stands for each connection with none of its
+	// own: where it was is not known. No connection has an empty id.
+	everyOtherConnection = ""
+)
+
+// The causes a move that waits is known by (ConnectionState.MoveCause).
+const (
+	moveReplaced  = "replaced"
+	moveUnchecked = "unchecked"
 )
 
 type connectionTargets struct {
@@ -38,9 +50,9 @@ type connectionTargets struct {
 	// listed is what each connection last said it reaches, native what the plugin last read of it itself, accepted what a
 	// person last had it connected to: by plugin and connection. accepted is read from a plugin's store when first asked for.
 	listed, native, accepted map[string]map[string]string
-	// damaged names the plugins whose file of accepted targets could not be read: where a person had their connections is not known.
-	damaged map[string]bool
-	// moves is the last move of each connection that moved since the application started, by plugin and connection.
+	// answered is the last answered move of each connection, by plugin and connection, read from a plugin's store when first asked for.
+	answered map[string]map[string]string
+	// moves are the moves that wait for a person, by plugin and connection.
 	moves map[[2]string]connectionMove
 	// ends ends what the host itself runs on a connection that moved (OnConnectionMoved), and revokes what was given for the
 	// system it reached before (OnConnectionAccepted).
@@ -142,13 +154,9 @@ func (c *controller) acceptedLocked(pluginID string) map[string]string {
 		return accepted
 	}
 	accepted := map[string]string{}
-	err := c.readAcceptedTargets(pluginID, &accepted)
-	if c.targets.damaged == nil {
-		c.targets.damaged = map[string]bool{}
-	}
-	c.targets.damaged[pluginID] = err != nil
-	if err != nil {
-		accepted = map[string]string{}
+	if err := c.readConnectionTexts(pluginID, connectionTargetsStoreName, &accepted); err != nil {
+		// Written over at the first answer or start, and still saying that nothing is known of the others.
+		accepted = map[string]string{everyOtherConnection: unknownTarget}
 		c.logger.Warnw(context.Background(), "what the connections reached could not be read",
 			"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 	}
@@ -159,12 +167,31 @@ func (c *controller) acceptedLocked(pluginID string) map[string]string {
 	return accepted
 }
 
-func (c *controller) readAcceptedTargets(pluginID string, into *map[string]string) error {
+// answeredLocked is the last answered move of each connection of a plugin. A file that cannot be read names none: at worst a window that
+// was closed is not told of a move that another one answered. The caller holds targets.mu.
+func (c *controller) answeredLocked(pluginID string) map[string]string {
+	if answered, read := c.targets.answered[pluginID]; read {
+		return answered
+	}
+	answered := map[string]string{}
+	if err := c.readConnectionTexts(pluginID, connectionMovesStoreName, &answered); err != nil {
+		answered = map[string]string{}
+		c.logger.Warnw(context.Background(), "the answered moves of the connections could not be read",
+			"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+	}
+	if c.targets.answered == nil {
+		c.targets.answered = map[string]map[string]string{}
+	}
+	c.targets.answered[pluginID] = answered
+	return answered
+}
+
+func (c *controller) readConnectionTexts(pluginID, name string, into *map[string]string) error {
 	root, err := c.pluginStoreFn(pluginID)
 	if err != nil {
 		return err
 	}
-	file, err := root.OpenFile(connectionTargetsStoreName, os.O_RDONLY, 0)
+	file, err := root.OpenFile(name, os.O_RDONLY, 0)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -182,8 +209,8 @@ func (c *controller) readAcceptedTargets(pluginID string, into *map[string]strin
 	return err
 }
 
-// TargetMoved says that a connection reaches another system than the one a person last had it connected to.
-func (c *controller) TargetMoved(pluginID, connectionID string) bool {
+// targetMoved says that a connection reaches another system than the one a person last had it connected to.
+func (c *controller) targetMoved(pluginID, connectionID string) bool {
 	_, waits := c.move(pluginID, connectionID)
 	return waits
 }
@@ -191,7 +218,7 @@ func (c *controller) TargetMoved(pluginID, connectionID string) bool {
 // mayStart is the one question of whether a connection may be started, whoever asks: a page, the start on discovery, an agent or the host.
 func (c *controller) mayStart(pluginID, connectionID string) error {
 	// A connection that moved says so also where a person disconnected it: its notice is what they are to answer.
-	if c.TargetMoved(pluginID, connectionID) {
+	if c.targetMoved(pluginID, connectionID) {
 		return connectionMoved()
 	}
 	if c.connectionHeld(pluginID, connectionID) {
@@ -200,8 +227,8 @@ func (c *controller) mayStart(pluginID, connectionID string) error {
 	return nil
 }
 
-// connectionMove is a move to a target, under the id that its notice says. The target is empty once nothing waits for it.
-type connectionMove struct{ target, id string }
+// connectionMove is a move that waits: to what, under the id that its notice says, and what the host knows of it (MoveCause).
+type connectionMove struct{ target, id, cause string }
 
 // unknownTarget stands for where a connection was, after the file that said it could not be read or another system was found behind its
 // address: it is no digest of a target.
@@ -277,7 +304,11 @@ func (c *controller) answerMove(ctx context.Context, pluginID, connectionID, mov
 	delete(c.targets.replaced, key)
 	c.acceptTargetLocked(pluginID, connectionID, c.targets.listed[pluginID][connectionID])
 	// Answered: the id stays, for the windows that have not dismissed it, and the next move is a new one, also one to the same target.
-	c.targets.moves[key] = connectionMove{target: "", id: id}
+	c.answeredLocked(pluginID)[connectionID] = id
+	delete(c.targets.moves, key)
+	if err := c.writeConnectionTexts(pluginID, connectionMovesStoreName, c.targets.answered[pluginID]); err != nil {
+		c.logger.Warnw(context.Background(), "the answered move could not be saved", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+	}
 	if left != nil {
 		// The answer is taken: a forward that cannot be closed holds nobody, and it is listed with the others.
 		return resourcev2.NewError("CONNECTION_ERROR", "A port forward could not be stopped. Stop it in Ports.")
@@ -336,36 +367,61 @@ func (c *controller) moveLocked(pluginID, connectionID string) (string, bool) {
 	key := [2]string{pluginID, connectionID}
 	now := c.targets.listed[pluginID][connectionID]
 	// mark is what the move that waits is to: empty where none does.
-	mark := ""
+	mark, cause := "", ""
 	if c.targets.replaced[key] {
-		mark = "replaced " + now
+		mark, cause = "replaced "+now, moveReplaced
 	} else if now != "" {
 		// What says nothing now is compared with nothing, and the store is not read for it.
-		was := c.acceptedLocked(pluginID)[connectionID]
-		if was == "" && c.targets.damaged[pluginID] {
-			was = unknownTarget
+		accepted := c.acceptedLocked(pluginID)
+		was := accepted[connectionID]
+		if was == "" {
+			was = accepted[everyOtherConnection]
 		}
 		if was != "" && was != now {
 			mark = now
+			if was == unknownTarget {
+				cause = moveUnchecked
+			}
 		}
+	}
+	if mark == "" {
+		// A move that is undone before anyone answered it leaves nothing: what a window may still have to tell is the answered one.
+		delete(c.targets.moves, key)
+		return c.answeredLocked(pluginID)[connectionID], false
 	}
 	move := c.targets.moves[key]
-	if mark == "" {
-		if move.target != "" {
-			// It is back where it was accepted and nobody answered: there is nothing left to tell of the move.
-			delete(c.targets.moves, key)
-			return "", false
-		}
-		return move.id, false
-	}
 	if move.target != mark {
-		move = connectionMove{target: mark, id: uuid.NewString()}
+		move = connectionMove{target: mark, id: uuid.NewString(), cause: cause}
 		if c.targets.moves == nil {
 			c.targets.moves = map[[2]string]connectionMove{}
 		}
 		c.targets.moves[key] = move
 	}
 	return move.id, true
+}
+
+// moveCause is what the host knows of the move that waits.
+func (c *controller) moveCause(pluginID, connectionID string) string {
+	c.targets.mu.Lock()
+	defer c.targets.mu.Unlock()
+	return c.targets.moves[[2]string{pluginID, connectionID}].cause
+}
+
+// MovedWords is what is said of a connection that waits for a person, in one sentence; nothing of another.
+func (c *controller) MovedWords(pluginID, connectionID string) string {
+	name := c.connectionNameOf(pluginID, connectionID)
+	if name == "" {
+		name = connectionID
+	}
+	c.targets.mu.Lock()
+	defer c.targets.mu.Unlock()
+	if _, waits := c.moveLocked(pluginID, connectionID); !waits {
+		return ""
+	}
+	if c.targets.moves[[2]string{pluginID, connectionID}].cause == moveUnchecked {
+		return "Could not check whether " + name + " is the same cluster."
+	}
+	return name + " now points at another cluster."
 }
 
 // listedTarget is what the connection says it reaches now.
@@ -380,7 +436,8 @@ func (c *controller) listedTarget(pluginID, connectionID string) string {
 func (c *controller) keepFirstTarget(pluginID, connectionID, reached string) {
 	c.targets.mu.Lock()
 	defer c.targets.mu.Unlock()
-	if c.acceptedLocked(pluginID)[connectionID] == "" {
+	// Nor where a damaged file left unknown where it was.
+	if accepted := c.acceptedLocked(pluginID); accepted[connectionID] == "" && accepted[everyOtherConnection] == "" {
 		c.acceptTargetLocked(pluginID, connectionID, reached)
 	}
 }
@@ -394,26 +451,12 @@ func (c *controller) acceptTargetLocked(pluginID, connectionID, target string) {
 		return
 	}
 	accepted[connectionID] = target
-	if c.targets.damaged[pluginID] {
-		// The file is written anew: what it cannot say of the others stays said.
-		for id := range c.targets.listed[pluginID] {
-			if accepted[id] == "" {
-				accepted[id] = unknownTarget
-			}
-		}
-		c.targets.damaged[pluginID] = false
-	}
 	c.saveAcceptedLocked(pluginID)
 }
 
 // saveAcceptedLocked writes what a person has the connections of a plugin connected to. The caller holds targets.mu.
 func (c *controller) saveAcceptedLocked(pluginID string) {
-	root, err := c.pluginStoreFn(pluginID)
-	if err == nil {
-		// A map of texts always encodes.
-		data, _ := json.Marshal(c.targets.accepted[pluginID])
-		_, err = writeStoreFile(root, connectionTargetsStoreName, data)
-	}
+	err := c.writeConnectionTexts(pluginID, connectionTargetsStoreName, c.targets.accepted[pluginID])
 	if c.targets.unsaved == nil {
 		c.targets.unsaved = map[string]bool{}
 	}
@@ -473,4 +516,15 @@ func (c *controller) endMovedConnection(pluginID, connectionID string) {
 				"pluginID", pluginID, "connection_id", connectionID, "errorClass", telemetryutil.ErrorClass(err))
 		}
 	}()
+}
+
+func (c *controller) writeConnectionTexts(pluginID, name string, texts map[string]string) error {
+	root, err := c.pluginStoreFn(pluginID)
+	if err != nil {
+		return err
+	}
+	// A map of texts always encodes.
+	data, _ := json.Marshal(texts)
+	_, err = writeStoreFile(root, name, data)
+	return err
 }

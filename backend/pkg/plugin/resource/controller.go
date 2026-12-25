@@ -111,8 +111,8 @@ type Controller interface {
 	OnConnectionMoved(end func(pluginID, connectionID string) error)
 	// OnConnectionAccepted revokes what was given for the system a moved connection reached before.
 	OnConnectionAccepted(revoke func(pluginID, connectionID string) error)
-	// TargetMoved says that a connection reaches another system than the one a person last had it connected to.
-	TargetMoved(pluginID, connectionID string) bool
+	// MovedWords is what is said of a connection that waits for a person because it reaches another system, or may; nothing of another.
+	MovedWords(pluginID, connectionID string) string
 	Service
 	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
 	// SetBroker installs the consent broker during native composition.
@@ -1333,6 +1333,7 @@ func (c *controller) connectionState(ctx context.Context, pluginID string, conn 
 			c.withStartFailure(pluginID, &state)
 			c.withHealth(pluginID, &state)
 			state.MoveID, state.Moved = c.move(pluginID, conn.ID)
+			state.MoveCause = c.moveCause(pluginID, conn.ID)
 		}
 	}()
 	state = ConnectionState{
