@@ -1,7 +1,6 @@
 package actions
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -54,6 +53,8 @@ const (
 	applyWindowOnly    = "Apply requires an admitted window."
 	applyObjectParam   = "object"
 	applyRevisionParam = "expectedRevision"
+	// applyBaseParam is the object as the caller read it at that revision: what tells its edit from what changed since.
+	applyBaseParam = "base"
 	// applyFormParam is the representation the caller says it read the object in: applyFormID and applyFormRevision, or nothing.
 	applyFormParam    = "representation"
 	applyFormID       = "id"
@@ -61,7 +62,7 @@ const (
 	// applyReadElsewhere is what an apply answers for an object that is no longer read in the representation its edit was made in.
 	applyReadElsewhere = "The resource is now read in another form than the one this edit was made in."
 	// applyParameters is what an apply refuses any other set of parameters with.
-	applyParameters = "Apply takes an object, the revision it was read at and, if the caller says it, the form it was read in."
+	applyParameters = "Apply takes an object, the revision it was read at and, if the caller says them, the form it was read in and the object as it was read."
 	// applyMutation is the mutation an apply sends: the update operation the catalog admits under its mutationUpdate capability.
 	applyMutation = "update"
 	// applyAdmission is the operation a run of an apply is admitted as: the caller's own mutation of the target.
@@ -93,6 +94,7 @@ func ApplyHubEntry() HubEntry {
 				applyObjectParam:   applyParam(sdkaction.SchemaObject, "The whole edited object."),
 				applyRevisionParam: applyParam(sdkaction.SchemaString, "The revision the object was read at."),
 				applyFormParam:     applyFormProperty(),
+				applyBaseParam:     applyParam(sdkaction.SchemaObject, "The object as it was read at that revision. An edit of it is put onto a newer one."),
 			},
 			Required: []string{applyObjectParam, applyRevisionParam}, Description: "", AdditionalProperties: new(false),
 		}.Ptr(),
@@ -145,7 +147,8 @@ func applyParam(typ sdkaction.SchemaType, description string) sdkaction.SchemaPr
 	}
 }
 
-// ApplyRequest names one object and carries the parameters of the apply entry: the whole edited object and the revision it was read at. A window
+// ApplyRequest names one object and carries the parameters of the apply entry: the whole edited object, the revision it was read at and, where the
+// caller has it, the object as it was read. A window
 // cannot supply consent, an origin, a context or an operation id.
 type ApplyRequest struct {
 	Route     resourcev2.AccessRoute       `json:"route"`
@@ -153,8 +156,8 @@ type ApplyRequest struct {
 	Input     resourcev2.Value             `json:"input"`
 }
 
-// ApplyPlan is assembled by the resource controller, not decoded from a window. Stored is the body of the whole stored record at the expected revision:
-// the controller refuses a projection of it and a record with another revision. Recheck runs after consent and before dispatch; Dispatch sends the exact
+// ApplyPlan is assembled by the resource controller, not decoded from a window. Stored is the body of the whole stored record as it is when it is read,
+// at StoredRevision: the controller refuses a projection of it. An edit of another revision is put onto it (see onto). Recheck runs after consent and before dispatch; Dispatch sends the exact
 // update or patch. Release drops the captured provider generation.
 type ApplyPlan struct {
 	Context     context.Context
@@ -164,7 +167,9 @@ type ApplyPlan struct {
 	DisplayName string
 	Revision    uint64
 	Stored      resourcev2.Value
-	Sensitive   bool
+	// StoredRevision is the revision of Stored.
+	StoredRevision string
+	Sensitive      bool
 	// Representation is the one the stored object was read in.
 	Representation resourcev2.Representation
 	// Privacy is the scope of the body's root: what may be shown of each member beneath it. Nil hides nothing.
@@ -233,13 +238,17 @@ func ownApply(input ApplyRequest) (resourcev2.MutationRequest, error) {
 	if pinned {
 		members++
 	}
+	base, based := params.Map[applyBaseParam]
+	if based {
+		members++
+	}
 	object, hasObject := params.Map[applyObjectParam]
 	revision, hasRevision := params.Map[applyRevisionParam]
 	if params.Kind != mcpMapKind || len(params.Map) != members || !hasObject || !hasRevision {
 		return resourcev2.MutationRequest{}, invalidApply(applyParameters)
 	}
-	if object.Kind != mcpMapKind {
-		return resourcev2.MutationRequest{}, invalidApply("The applied object must be an object.")
+	if object.Kind != mcpMapKind || based && base.Kind != mcpMapKind {
+		return resourcev2.MutationRequest{}, invalidApply("The applied object, and the one that was read, must be objects.")
 	}
 	if revision.Kind != applyStringKind || revision.String == "" {
 		return resourcev2.MutationRequest{}, invalidApply("The applied object needs the revision it was read at.")
@@ -300,9 +309,9 @@ func applyProblem(ctx context.Context, err error, sent bool) error {
 	return problem
 }
 
-// RunNativeApply runs the host's apply for an admitted window: it reads the stored object through prepare, holds the question's place, dry-runs the write
-// where the plugin declares it, asks the person with every change, reads the object again (see settleApply), and sends one update or patch fenced by the
-// revision read then. The run is recorded as an activity operation and an ActionRun. A stale revision is refused by prepare, and an edit of what the server owns or one that cannot
+// RunNativeApply runs the host's apply for an admitted window: it reads the stored object through prepare, puts the edit onto it, holds the question's
+// place, dry-runs the write where the plugin declares it, asks the person with every change, reads the object again (see settleApply), and sends one update
+// or patch fenced by the revision read then. The run is recorded as an activity operation and an ActionRun. An edit that no longer holds on the object, one of what the server owns or one that cannot
 // all be shown by the host, before anyone is asked; nothing is written without the person's yes.
 func (h *Hub) RunNativeApply(ctx context.Context, pluginID string, input ApplyRequest, prepare func(context.Context, resourcev2.MutationRequest) (ApplyPlan, error)) (sdkactivity.Record, error) {
 	run := func(ctx context.Context) (sdkactivity.Record, error) {
@@ -346,11 +355,11 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	if err = readElsewhere(input.Input, plan.Representation); err != nil {
 		return record, err
 	}
-	write := applyWriteOf(plan, request)
-	var review applyReview
-	review.sent = write.diff(plan)
-	if refusal := cmp.Or(ownedRefusal(plan, request.Input), WriteOnlyRefusal(plan.WriteOnly, plan.Stored, write.sent.Patch), review.sent.refusal()); refusal != "" {
-		return record, invalidApply(refusal)
+	// draft is the edit as it came, of the revision the caller read.
+	draft := request
+	question, err := questionOf(plan, input.Input, draft)
+	if err != nil {
+		return record, err
 	}
 	// The question's place is held before the plugin is asked anything for it, and a page's apply can be withdrawn from here on.
 	seat, err := h.reserveQuestion(plan.Context)
@@ -363,20 +372,22 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 		return record, err
 	}
 	defer pending.end()
-	if err = reviewDryRun(pending.ctx, plan, write, request.Input, &review); err != nil {
+	if err = dryRunQuestion(pending.ctx, &plan, input.Input, draft, &question); err != nil {
 		return record, err
 	}
+	request = question.request
 	recording, err := h.beginApplyRecording(pending, plan, request)
 	if err != nil {
 		return record, err
 	}
-	asked := write
+	asked, write, review := question.write, question.write, question.review
 	err = h.askApply(pending, seat, plan, write, &review)
 	if err == nil {
 		write, err = settleApply(pending.ctx, plan, asked, request.Input, &review)
-	}
-	if err == nil {
-		err = plan.Recheck(pending.ctx, write.sent)
+		if err == nil {
+			err = plan.Recheck(pending.ctx, write.sent)
+		}
+		err = unsaved(err, applyUnsavedSentence)
 	}
 	if err == nil && h.runs.Blocked(pluginID) {
 		err = unavailableAction()
@@ -426,10 +437,6 @@ func reviewDryRun(ctx context.Context, plan ApplyPlan, write applyWrite, draft r
 		err = ctx.Err()
 	}
 	if err != nil {
-		// A dry run that was cancelled or withdrawn says nothing of the edit.
-		if flight, paged := plan.Context.Value(pageApplyFlightKey{}).(*pageApplyFlight); paged && ctx.Err() == nil {
-			flight.refuseDryRun()
-		}
 		return err
 	}
 	review.server, review.checked = plan.serverDiff(draft, would), true
@@ -557,6 +564,9 @@ func (h *Hub) PreviewNativeApply(ctx context.Context, pluginID string, input res
 	}
 	defer plan.Release()
 	if err = readElsewhere(input.Input, plan.Representation); err != nil {
+		return none, err
+	}
+	if request, _, err = writeOnto(plan, input.Input, request); err != nil {
 		return none, err
 	}
 	return h.previewApplyPlan(plan, request)
