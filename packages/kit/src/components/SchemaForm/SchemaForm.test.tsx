@@ -1016,3 +1016,22 @@ describe('SchemaForm with what is true now', () => {
     expect(seen).toHaveBeenLastCalledWith({});
   });
 });
+
+describe('what the caller says at a field', () => {
+  const SPEC: readonly SchemaFormField[] = [{ name: 'spec', label: 'spec', types: ['object'], children: [{ name: 'farbe', label: 'farbe', types: ['string'] }, { name: 'form', label: 'form', types: ['string'] }] }];
+
+  it('draws a note within the field of its pointer, and one whose field is not drawn above the form under its path', () => {
+    render(<Draft fields={SPEC} initial={{ spec: { farbe: 'blau' } }} notes={{ '/spec/farbe': <p>Theirs: gruen</p>, '/spec/gone/a~1b': <p>Theirs: nothing</p> }} />);
+    const farbe = screen.getByRole('textbox', { name: 'farbe' });
+    expect(screen.getByText('Theirs: gruen').closest('[data-ov-at]')).toBe(farbe.closest('[data-ov-at]'));
+    const above = screen.getByRole('group', { name: 'spec › gone › a/b' });
+    expect(above.textContent).toContain('Theirs: nothing');
+    expect(above.closest('[data-ov-at]')).toBeNull();
+  });
+
+  it('names a group by its label alone where the command that unsets it stands in its heading', () => {
+    render(<Draft fields={SPEC} initial={{ spec: { farbe: 'blau' } }} />);
+    const group = screen.getByRole('group', { name: 'spec' });
+    expect(screen.getByRole('button', { name: 'Unset spec' }).closest('legend')).toBe(group.querySelector('legend'));
+  });
+});

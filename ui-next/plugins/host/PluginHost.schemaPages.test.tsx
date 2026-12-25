@@ -901,8 +901,8 @@ describe('an edit on the schema page of one object', () => {
   });
 
   it.each([
-    ['a path the type names', 'uid: u-1', 'uid: u-2', /changes \/uid, which the server owns/],
-    ['a field the schema marks', 'label: old', 'label: old\nseal: mine', /changes \/seal, which the server owns/],
+    ['a path the type names', 'uid: u-1', 'uid: u-2', /changes uid, which the server owns/],
+    ['a field the schema marks', 'label: old', 'label: old\nseal: mine', /changes seal, which the server owns/],
   ])('refuses a change of %s before the host is asked, and names the path', async (_case, from, to, refusal) => {
     const { user } = await openValve();
     type(await editYaml(user, SCHEMA), from, to);
@@ -926,7 +926,7 @@ describe('an edit on the schema page of one object', () => {
     expect(sent('Preview')).toEqual([]);
     await press(user, 'Review');
     await says('The server has not checked this change.');
-    expect(screen.getByLabelText('Changes of this edit')).toHaveTextContent('/label');
+    expect(screen.getByLabelText('Changes of this edit')).toHaveTextContent('label');
     const asked = sent('Preview');
     expect(asked).toHaveLength(1);
     expect(asked[0]?.args).toEqual(['acme']);
@@ -1184,7 +1184,7 @@ describe('an edit on the schema page of one object', () => {
     await press(user, 'Continue');
     await says(/The edit was not made\. Your draft is kept\./);
     await later(valve(map({ size: int('9007199254740993'), label: text('old'), phase: text('Shut'), uid: text('u-1') }), '42'));
-    await says('Changed since you read it: /phase');
+    await says('Changed since you read it: phase');
     expect(editor.value).toContain('label: new');
     expect(editor.value).toContain('phase: Open');
   });
@@ -1214,7 +1214,7 @@ describe('an edit on the schema page of one object', () => {
     const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
     // The place, what the person typed and what is there now.
     await waitFor(() => {
-      expect(both.textContent).toMatch(/\/label.*Mine.*new.*Theirs.*theirs/);
+      expect(both.textContent).toMatch(/label.*Mine.*new.*Theirs.*theirs/);
     }, LONG);
     expect(sent('Preview')).toEqual([]);
     await press(user, 'Keep my value');
@@ -1381,7 +1381,7 @@ describe('an edit on the schema page of one object', () => {
     const { user } = await openRack();
     type(await editYaml(user, RACK_SCHEMA), 'mark: m', 'mark: mine');
     await press(user, 'Review');
-    await says(/changes \/mark, which the server owns/);
+    await says(/changes mark, which the server owns/);
     expect(sent('Preview')).toEqual([]);
   });
 
@@ -1396,7 +1396,7 @@ describe('an edit on the schema page of one object', () => {
     expect(screen.getAllByText('The schema of this type is too complex to read whole, so there is no form and the page may miss a read-only field. Edit the object as YAML.')).not.toHaveLength(0);
     type(editor, 'uid: u-1', 'uid: u-2');
     await press(user, 'Review');
-    await says(/changes \/uid, which the server owns/);
+    await says(/changes uid, which the server owns/);
     expect(sent('Preview')).toEqual([]);
   });
 
@@ -1579,10 +1579,13 @@ describe('an edit on the schema page of one object', () => {
     const formChoice = () => screen.getByRole('radio', { name: 'Form' });
     expect(formChoice()).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText('Comments in the YAML are not saved.')).toBeVisible();
+    // The choice of how to edit stands at the end of the sheet's head, and Discard with the commands at its foot.
+    expect(formChoice().closest('[data-ov-part="header"]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Discard changes' }).closest('[data-ov-part="footer"]')).not.toBeNull();
     await press(user, 'Discard changes');
     expect(editor.value).toContain('label: old');
     expect(formChoice()).not.toHaveAttribute('aria-disabled', 'true');
-    expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('asks before Escape throws a changed draft away, and not for one with no change', async () => {
@@ -2340,6 +2343,21 @@ describe('write-only values on the host pages of one object', () => {
     expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), token: text('typed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
   });
 
+  it('stands a conflict at its field, and the count at the foot takes the person to it', async () => {
+    const { later } = await editing();
+    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    await user.clear(label);
+    await user.type(label, 'new');
+    const changed = safe(map({ label: text('theirs'), token: text('hush-token'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+    await later({ ...changed, record: { ...changed.record, sourceRevision: '42' } });
+    await press(user, 'Review');
+    const at = await screen.findByRole('group', { name: 'label changed underneath' }, LONG);
+    expect(at.closest('[data-ov-at]')).toBe(label.closest('[data-ov-at]'));
+    expect(screen.queryByRole('list', { name: 'Changed underneath' })).toBeNull();
+    await press(user, '1 conflict');
+    expect(within(at).getByRole('button', { name: 'Keep my value' })).toHaveFocus();
+  });
+
   it('draws neither side of a write-only value in a conflict, and taking theirs takes the typed one out', async () => {
     const { later } = await editing();
     const token = await screen.findByLabelText('token', { selector: 'input' }, LONG);
@@ -2347,9 +2365,9 @@ describe('write-only values on the host pages of one object', () => {
     const changed = safe(map({ label: text('old'), token: text('hush-changed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
     await later({ ...changed, record: { ...changed.record, sourceRevision: '42' } });
     await press(user, 'Review');
-    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    const both = await screen.findByRole('group', { name: 'token changed underneath' }, LONG);
     await waitFor(() => {
-      expect(both.textContent).toMatch(/token.*Mine.*Hidden.*Theirs.*Hidden/);
+      expect(both.textContent).toMatch(/Mine.*Hidden.*Theirs.*Hidden/);
     }, LONG);
     expect(both.textContent).not.toMatch(/typed|hush/);
     await press(user, 'Take theirs');
@@ -2373,7 +2391,7 @@ describe('write-only values on the host pages of one object', () => {
     await user.clear(name);
     await user.type(name, 'dev');
     await press(user, 'Review');
-    await says('Not sent: this edit would write over /accounts, which holds a write-only value that is not shown here.');
+    await says('Not sent: this edit would write over accounts, which holds a write-only value that is not shown here.');
     expect(sent('Preview')).toEqual([]);
   });
 
