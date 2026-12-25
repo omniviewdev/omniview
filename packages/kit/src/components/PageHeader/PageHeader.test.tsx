@@ -1456,13 +1456,13 @@ describe('the choice of how live the page is', () => {
     onChange: chosen,
   };
   const withChoice = (props: Partial<PageHeaderProps> = {}) => <PageLiveProvider choice={choice}>{header(props)}</PageLiveProvider>;
-  const refresh: PageHeaderCommands = { utility: { id: 'refresh', label: 'Refresh Pods', onSelect: () => undefined } };
+  const refresh: PageHeaderCommands = { utility: { id: 'refresh', label: 'Refresh machines', onSelect: () => undefined } };
 
   it('stands before Refresh, says what is chosen, and offers the others in a menu', async () => {
     render(withChoice({ commands: refresh }));
     const control = screen.getByRole('button', { name: 'Live' });
 
-    expect([...screen.getByRole('group', { name: 'orders-api commands' }).querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Live', 'Refresh Pods']);
+    expect([...screen.getByRole('group', { name: 'orders-api commands' }).querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Live', 'Refresh machines']);
     expect(control.getAttribute('data-ov-tip')).toBe('Live metrics: Normal');
     await act(async () => {
       fireEvent.click(control);
