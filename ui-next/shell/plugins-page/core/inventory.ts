@@ -1,6 +1,6 @@
 import { brandMarkOfIconName } from '@omniviewdev/kit';
 import type { Installed, InventoryEntry } from './types';
-import { readsSentence, sharesSentence } from './words';
+import { readsSentence, sharesSentence, typesWords } from './words';
 
 // What the page keeps of the host's inventory (`PluginManager.ListPlugins`). The inventory comes over the wire from Go, so a list that is empty may arrive as `null`; the text in it is the plugin's own (its manifest's name,
 // description and author), so it is read as text and cut to what a row and a card can hold. The member that holds the text of the last error (`lastError`) is not read at all (`types.ts`).
@@ -94,6 +94,7 @@ export function installedOf(entry: InventoryEntry, nameOf: (id: string) => strin
   const { metadata } = entry;
   const reads = readsOf(entry, nameOf);
   const shares = sharesOf(entry);
+  const lent = wordsOf(entry.metadata.exports?.connections?.resource_types, BOUNDS.type, BOUNDS.types);
   const name = bounded(metadata.name, BOUNDS.name);
   const brand = brandMarkOfIconName(metadata.icon);
   const idRefusal = typeof entry.idRefused?.rule === 'string' ? bounded(entry.idRefused.rule, BOUNDS.description) : '';
@@ -115,6 +116,7 @@ export function installedOf(entry: InventoryEntry, nameOf: (id: string) => strin
     requires: wordsOf(metadata.requires?.connections?.map((connection) => connection.plugin), BOUNDS.required, BOUNDS.requires),
     ...(reads === '' ? {} : { reads }),
     ...(shares === '' ? {} : { shares }),
+    ...(shares.startsWith(`${String(lent.length)} types`) ? { sharesTypes: typesWords(lent) } : {}),
     capabilities: wordsOf(metadata.capabilities, BOUNDS.capability, BOUNDS.capabilities),
     declarationsKnown: entry.declarationsKnown,
     undeclaredCapabilities: wordsOf(entry.undeclaredCapabilities, BOUNDS.capability, BOUNDS.capabilities),

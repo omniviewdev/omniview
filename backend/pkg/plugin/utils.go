@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -150,12 +152,33 @@ func decodePluginManifest(manifest []byte) (*config.PluginMeta, error) {
 	// loads (installedMetadataForLoad), not once per read of the manifest.
 	decoded, err := themepack.DecodeManifest(manifest)
 	if err != nil {
+		if refusedForRetiredKey(manifest, err) {
+			return nil, fmt.Errorf("%w: %w: %w", errInvalidPluginManifest, errBuiltForOlderOmniview, err)
+		}
 		return nil, fmt.Errorf("%w: %w", errInvalidPluginManifest, err)
 	}
 	if needed := neededHost(decoded.MinIDEVersion); needed != nil {
 		return nil, newerHostRefusal(shownName(decoded.Meta.Name, decoded.Meta.ID), needed)
 	}
 	return &decoded.Meta, nil
+}
+
+// errBuiltForOlderOmniview marks a manifest that has a key the format no longer has.
+var errBuiltForOlderOmniview = errors.New("plugin.yaml is of an older plugin format")
+
+// refusedForRetiredKey reports that what refused the manifest is a key it had once and has no more: another mistake in a manifest that also carries one, such
+// as the empty list that is let through, is that mistake.
+func refusedForRetiredKey(manifest []byte, refusal error) bool {
+	var keys map[string]yaml.Node
+	if yaml.Unmarshal(manifest, &keys) != nil {
+		return false
+	}
+	for key := range keys {
+		if sentence, retired := config.RetiredKey(key); retired && strings.Contains(refusal.Error(), sentence) {
+			return true
+		}
+	}
+	return false
 }
 
 // sanitize archive file pathing from G305.

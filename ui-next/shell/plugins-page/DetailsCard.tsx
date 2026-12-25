@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Button, KeyValue, SectionCard, Stack } from '@omniviewdev/kit';
-import { capabilityWord } from './capabilityWords';
+import { Button, KeyValue, SectionCard, Stack, tip } from '@omniviewdev/kit';
+import { capabilityList } from './capabilityWords';
 import { channelOf, dateLabel, type CatalogPlugin, type Release } from './core/catalog';
 import { pluginWebAddress } from './core/inventory';
 import type { Installed } from './core/types';
@@ -71,11 +71,11 @@ export function DetailsCard({ plugin, release, update, onOpenSettings }: {
     { label: 'Works with', value: worksWith },
     { label: 'Requires', value: installed?.requires.join(', ') ?? '' },
     { label: 'Reads', value: installed?.reads ?? '' },
-    { label: 'Shares', value: installed?.shares ?? '' },
+    { label: 'Shares', value: installed?.sharesTypes === undefined ? installed?.shares ?? '' : <span tabIndex={0} data-ov-tip-target="" {...tip(installed.sharesTypes)}>{installed.shares}</span> },
     { label: 'Source', value: installed === undefined ? 'Registry' : sourceOf(installed) },
     { label: 'Installed', value: dateLabel(installed?.installedAt ?? '') },
     { label: 'Channel', value: channel },
-    { label: 'Provides', value: installed === undefined ? '' : [...new Set(installed.capabilities.map(capabilityWord))].join(', ') },
+    { label: 'Provides', value: installed === undefined ? '' : capabilityList(installed.capabilities) },
     { label: 'Website', value: installed?.website ?? pluginWebAddress(published?.url), mono: true },
   ];
 

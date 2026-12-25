@@ -1,4 +1,4 @@
-import { stampOf } from './text';
+import { localOf } from './text';
 import type { Face, ResetLoss } from './types';
 import { entryOf } from './words';
 
@@ -282,7 +282,7 @@ export function stakesOf(entries: readonly RevocationFacts[], now: number): Revo
 /** One thing the dialog says of the leases: a sentence, and whether it is what the person should weigh (`warning`) or what the host does about it (`info`). */
 export type RevocationSaid = { readonly tone: 'info' | 'warning'; readonly text: string };
 
-const until = (count: number, at: number | undefined, may = false): string => (at === undefined ? '' : ` ${count === 1 ? (may ? 'It may stay' : 'It stays') : may ? 'They may stay' : 'They stay'} valid until ${stampOf(at)} at the latest.`);
+const until = (count: number, at: number | undefined, may = false): string => (at === undefined ? '' : ` ${count === 1 ? (may ? 'It may stay' : 'It stays') : may ? 'They may stay' : 'They stay'} valid until ${localOf(at)} at the latest.`);
 
 /** What the host first does about the leases it holds that are in use or waiting, in a sentence: it ends them and asks the issuers to revoke them, for a while, and what is not revoked by then stays valid, with nobody left to revoke it. */
 const askedSaid = (stakes: RevocationStakes, when: string, seconds: number, gone: string): RevocationSaid => {
@@ -305,7 +305,7 @@ export const resetLossSaid = (loss: ResetLoss): string => {
 
   if (loss.unrevocable > 0) {
     const them = loss.unrevocable === 1 ? 'it' : 'them';
-    const last = loss.unrevocableUntil === undefined ? '' : `, ${stampOf(loss.unrevocableUntil)} at the latest`;
+    const last = loss.unrevocableUntil === undefined ? '' : `, ${localOf(loss.unrevocableUntil)} at the latest`;
     said.push(
       `${leases(loss.unrevocable)} that could never be revoked (the issuer cannot revoke ${them}, or Omniview gave up on ${them}) ${loss.unrevocable === 1 ? 'is' : 'are'} not counted as lost, and may stay valid until ${loss.unrevocable === 1 ? 'it expires' : 'they expire'}${last}.`,
     );

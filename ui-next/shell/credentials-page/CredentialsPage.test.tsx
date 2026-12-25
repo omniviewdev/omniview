@@ -19,7 +19,7 @@ import { createNoticesAnnouncer } from '../notices/host';
 import { installPopover, teardown } from '../notices/testing';
 import type { WireCredential, WireDeclarations, WireIssuer, WireStatus, WireSuggestion } from './core/types';
 import { revocationsOf } from './core/read';
-import { stampOf } from './core/text';
+import { localOf } from './core/text';
 import { createCredentialsPage } from './CredentialsPage';
 import { ResetDialog } from './ResetDialog';
 import { warningOf } from './core/formats';
@@ -44,6 +44,12 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 } });
 
 const NOW = Date.UTC(2026, 11, 7, 10, 0, 0);
+/** An instant as this machine's clock says it: `2026-11-14 12:03`. */
+const clock = (instant: string): string => {
+  const at = new Date(instant);
+  const two = (part: number): string => String(part).padStart(2, '0');
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+};
 
 beforeAll(() => {
   installPopover();
@@ -304,7 +310,12 @@ describe('the detail', () => {
       expect(detail.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent).toBe(value);
     }
 
-    expect(detail.getByText('Created', { selector: 'dt' }).nextElementSibling?.textContent).toBe('2026-11-20 08:00 UTC');
+    const created = detail.getByText('Created', { selector: 'dt' }).nextElementSibling;
+    // The person's own clock, with the instant in UTC in the tooltip.
+    expect(created?.textContent).toBe(clock('2026-11-20T08:00:00Z'));
+    expect(created?.firstElementChild).toHaveAttribute('data-ov-tip', '2026-11-20 08:00 UTC');
+    // The tip shows on focus, so the time takes it.
+    expect(created?.firstElementChild).toHaveAttribute('tabindex', '0');
     const used = within(detail.getByRole('list', { name: 'What uses this credential' }));
     expect(used.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['ProductionConnected \u00b7 Slot api', 'StagingDisconnected \u00b7 Slot api']);
     expect(detail.queryByText('Lease')).toBeNull();
@@ -316,7 +327,7 @@ describe('the detail', () => {
     const lease = within(detailOf()).getByRole('heading', { level: 3, name: 'Lease' }).closest<HTMLElement>('[data-cu-part="lease"]')!;
     const row = (label: string) => within(lease).getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
     expect(row('State')).toBe('Active');
-    expect(row('Expires')).toBe('in 42m 2026-12-07 10:42 UTC');
+    expect(row('Expires')).toBe(`in 42m ${clock('2026-12-07T10:42:00Z')}`);
     expect(row('Issuer')).toBe('Delta Vault · tokens');
     expect(row('Candidate')).toBe('renewable');
     expect(row('Longest lease')).toBe('1 hour (host default)');
@@ -732,18 +743,18 @@ describe('a lease that moves', () => {
     const { twin, clock: timers } = await drawn();
     press('Show details of deploy token');
     const expires = () => within(detailOf()).getByText('Expires', { selector: 'dt' }).nextElementSibling?.textContent;
-    expect(expires()).toBe('in 42m 2026-12-07 10:42 UTC');
+    expect(expires()).toBe(`in 42m ${clock('2026-12-07T10:42:00Z')}`);
     // A renewal installs a lease that ends later: the window is told that it moved, and nothing else.
     twin.set(withLease(twin.world(), 'atlas', 'cr-active', { state: 'active', expires: new Date(NOW + 90 * 60_000).toISOString() }));
     vi.setSystemTime(NOW + 5 * 60_000);
-    expect(expires()).toContain('2026-12-07 10:42 UTC');
+    expect(expires()).toContain(clock('2026-12-07T10:42:00Z'));
     await act(async () => {
       twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-active' });
       timers.fire(COALESCE_MS);
     });
     await flush();
-    expect(expires()).toContain('2026-12-07 11:30 UTC');
-    expect(expires()).not.toContain('10:42');
+    expect(expires()).toContain(clock('2026-12-07T11:30:00Z'));
+    expect(expires()).not.toContain(clock('2026-12-07T10:42:00Z'));
     expect(within(rowOf('deploy token')).queryByText('in 42m')).toBeNull();
   });
 
@@ -753,7 +764,7 @@ describe('a lease that moves', () => {
     const expires = () => within(detailOf()).getByText('Expires', { selector: 'dt' }).nextElementSibling?.textContent;
     // What the page reads when it is shown, but the list of plugins and what they declare (asked once): the status, then each plugin.
     const shown = twin.calls.filter((call) => !['plugins', 'declarations', 'issuers'].includes(call.name)).map((call) => call.name);
-    expect(expires()).toBe('in 42m 2026-12-07 10:42 UTC');
+    expect(expires()).toBe(`in 42m ${clock('2026-12-07T10:42:00Z')}`);
     // The window was hidden, and what the host said of the renewal was never heard: the service holds the lease that ends later, and nothing told the page.
     twin.set(withLease(twin.world(), 'atlas', 'cr-active', { state: 'active', expires: new Date(NOW + 90 * 60_000).toISOString() }));
     const before = twin.calls.length;
@@ -766,7 +777,7 @@ describe('a lease that moves', () => {
     });
     await flush();
     expect(twin.calls.length).toBe(before);
-    expect(expires()).toContain('10:42');
+    expect(expires()).toContain(clock('2026-12-07T10:42:00Z'));
     visibility('visible');
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
@@ -775,7 +786,7 @@ describe('a lease that moves', () => {
     });
     await flush();
     expect(twin.calls.slice(before).map((call) => call.name)).toEqual(shown);
-    expect(expires()).toContain('2026-12-07 11:30 UTC');
+    expect(expires()).toContain(clock('2026-12-07T11:30:00Z'));
   });
 });
 
@@ -1006,7 +1017,7 @@ describe('resetting the credential store', () => {
     expect(resetCalls(twin)).toBe(1);
     expect(panelOf()).toHaveAttribute('data-cu-state', 'reset');
     expect(panelOf()).toHaveAttribute('data-cu-tone', 'warning');
-    expect(panelOf()).toHaveTextContent(`Store resetEvery stored credential is erased. 1 lease could not be confirmed revoked before the store was erased, and nothing records it any more. It may stay valid until ${stampOf(NOW + 47 * 60_000)} at the latest.`);
+    expect(panelOf()).toHaveTextContent(`Store resetEvery stored credential is erased. 1 lease could not be confirmed revoked before the store was erased, and nothing records it any more. It may stay valid until ${localOf(NOW + 47 * 60_000)} at the latest.`);
   });
 
   it('keeps the dialog, busy and not dismissable, while the reset runs, and then says in the main area that the store was reset, reading everything again', async () => {
@@ -3621,7 +3632,7 @@ describe('the leases of the issuers that revoke', () => {
       expect(blocks.map((block) => block.dataset.cuLease)).toEqual(['serving', 'owed', 'revoked', 'revoked']);
       expect(squash(cardOf()!.querySelector('[data-cu-part="revocation-earlier"]'))).toBe('Earlier: 2 revoked, 1 ended by itself.');
       expect(squash(blocks[0])).toContain('In use');
-      expect(squash(blocks[0])).toContain(stampOf(at(47)));
+      expect(squash(blocks[0])).toContain(localOf(at(47)));
       expect(squash(blocks[2])).toContain('Revoked');
       expect(squash(blocks[2])).not.toContain('Valid until');
     });
@@ -3633,9 +3644,9 @@ describe('the leases of the issuers that revoke', () => {
       const text = squash(owed);
       expect(owed.querySelector('[data-ov-icon-motion]')).toBeNull();
       expect(text).toContain('Revocation pending');
-      expect(within(owed).getByText('Ended').nextElementSibling).toHaveTextContent(`6m ago ${stampOf(at(-6))}A newer one took over.`);
-      expect(within(owed).getByText('Next try').nextElementSibling).toHaveTextContent(`in 2m ${stampOf(at(2))}`);
-      expect(within(owed).getByText('Valid until').nextElementSibling).toHaveTextContent(`in 54m ${stampOf(at(54))}`);
+      expect(within(owed).getByText('Ended').nextElementSibling).toHaveTextContent(`6m ago ${localOf(at(-6))}A newer one took over.`);
+      expect(within(owed).getByText('Next try').nextElementSibling).toHaveTextContent(`in 2m ${localOf(at(2))}`);
+      expect(within(owed).getByText('Valid until').nextElementSibling).toHaveTextContent(`in 54m ${localOf(at(54))}`);
       expect(within(owed).getByText('Tries').nextElementSibling).toHaveTextContent('3 tries');
       expect(within(owed).getByText('Why').nextElementSibling).toHaveTextContent('The issuer can\'t be reached. Omniview tries again.');
     });
@@ -3646,7 +3657,7 @@ describe('the leases of the issuers that revoke', () => {
       const [unknown] = blocksOf(cardOf()!);
       expect(unknown?.dataset.cuLease).toBe('unknown');
       expect(squash(unknown)).toContain('Revocation unknown');
-      expect(within(unknown).getByText('Valid until').nextElementSibling).toHaveTextContent(`in 1h ${stampOf(at(95))}`);
+      expect(within(unknown).getByText('Valid until').nextElementSibling).toHaveTextContent(`in 1h ${localOf(at(95))}`);
       expect(squash(unknown)).toContain('The issuer can\'t end this kind of lease.');
       expect(squash(unknown)).not.toContain('Revoked');
       expect(unknown?.querySelector('[data-ov-role="healthy"]')).toBeNull();
@@ -3659,7 +3670,7 @@ describe('the leases of the issuers that revoke', () => {
       const [failed] = blocksOf(cardOf()!);
       expect(squash(failed)).toContain('Revocation failed');
       expect(squash(failed)).toContain('The issuer refused to revoke it.');
-      expect(squash(failed)).toContain(stampOf(at(30)));
+      expect(squash(failed)).toContain(localOf(at(30)));
       expect(squash(failed)).toContain('You deleted the credential.');
       show('release token');
       const [unreadable] = blocksOf(cardOf()!);
@@ -3795,9 +3806,9 @@ describe('the leases of the issuers that revoke', () => {
       await drawn(revoking(NOW));
       ask('vault login');
       expect(said()).toContain(
-        `Before it is deleted, Omniview ends 2 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 10 seconds. What is not revoked by then can't be once it is gone. They stay valid until ${stampOf(at(54))} at the latest.`,
+        `Before it is deleted, Omniview ends 2 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 10 seconds. What is not revoked by then can't be once it is gone. They stay valid until ${localOf(at(54))} at the latest.`,
       );
-      expect(said()).toContain(`1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${stampOf(at(95))} at the latest.`);
+      expect(said()).toContain(`1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${localOf(at(95))} at the latest.`);
       expect(said()).not.toContain('could not be revoked');
     });
 
@@ -3838,7 +3849,7 @@ describe('the leases of the issuers that revoke', () => {
       });
       await flush();
       press('Reset store');
-      expect(squash(dialogOf().querySelector('[data-cu-part="reset-revocations"]'))).toBe(`The store can't be read, so Omniview may not be able to revoke 6 leases before it is erased. They may stay valid until ${stampOf(at(120))} at the latest.`);
+      expect(squash(dialogOf().querySelector('[data-cu-part="reset-revocations"]'))).toBe(`The store can't be read, so Omniview may not be able to revoke 6 leases before it is erased. They may stay valid until ${localOf(at(120))} at the latest.`);
     });
 
     it('says nothing of leases where the journal was never read, which is the store of a first reset', async () => {
@@ -3852,10 +3863,10 @@ describe('the leases of the issuers that revoke', () => {
       render(<ResetDialog revocations={view} usable pending={false} onConfirm={vi.fn()} onCancel={vi.fn()} />);
       const said = squash(dialogOf().querySelector('[data-cu-part="reset-revocations"]'));
       expect(said).toContain(
-        `Before the store is erased, Omniview ends 3 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 15 seconds. What is not revoked by then can't be once the store is erased. They stay valid until ${stampOf(at(120))} at the latest.`,
+        `Before the store is erased, Omniview ends 3 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 15 seconds. What is not revoked by then can't be once the store is erased. They stay valid until ${localOf(at(120))} at the latest.`,
       );
-      expect(said).toContain(`2 leases could not be revoked. They stay valid until ${stampOf(at(30))} at the latest.`);
-      expect(said).toContain(`1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${stampOf(at(95))} at the latest.`);
+      expect(said).toContain(`2 leases could not be revoked. They stay valid until ${localOf(at(30))} at the latest.`);
+      expect(said).toContain(`1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${localOf(at(95))} at the latest.`);
     });
   });
 });

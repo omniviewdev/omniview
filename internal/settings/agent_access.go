@@ -9,7 +9,7 @@ import "github.com/omniviewdev/plugin-sdk/settings"
 var AgentAccess = settings.Category{
 	ID:          "agentAccess",
 	Label:       "Agent access",
-	Description: "The agent server, and which connections agents may use.",
+	Description: "",
 	Icon:        "LuShield",
 	Order:       orderAgentAccess,
 	Page:        "host:agent-access",

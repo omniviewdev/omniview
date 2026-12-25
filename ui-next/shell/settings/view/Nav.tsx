@@ -114,10 +114,12 @@ function pathOf(page: PageView, byId: ReadonlyMap<string, PageView>): string {
 }
 
 /** Pages, groups, setting labels and the words that name them: everything a search can reach, with where it is. Settings that can become visible later are kept; `searchOf` drops the hidden ones. */
-function candidatesOf(pages: readonly PageView[], matcher: Matcher | undefined): readonly Hit[] {
+function candidatesOf(pages: readonly PageView[], matcher: Matcher | undefined): { readonly named: readonly Hit[]; readonly described: readonly Hit[] } {
   const hits: Hit[] = [];
+  // Settings that only their description finds: shown where no name does, so that a word of a sentence never crowds out the setting of that name.
+  const described: Hit[] = [];
   if (matcher === undefined) {
-    return hits;
+    return { named: hits, described };
   }
 
   const byId = new Map(pages.map((page) => [page.id, page]));
@@ -168,23 +170,25 @@ function candidatesOf(pages: readonly PageView[], matcher: Matcher | undefined):
       }
 
       const group = owner === undefined ? undefined : sectionOf.get(owner)?.label;
-      if (field !== undefined && (matcher.test(field.label) || reads(field.spec.keywords))) {
-        hits.push({ page, title: field.label, field: id, needs: [id], path: group === undefined ? path : `${path} › ${group}` });
+      if (field !== undefined) {
+        const found = matcher.test(field.label) || reads(field.spec.keywords) ? hits : matcher.test(field.help) ? described : undefined;
+        found?.push({ page, title: field.label, field: id, needs: [id], path: group === undefined ? path : `${path} › ${group}` });
       }
     }
   }
 
-  return hits;
+  return { named: hits, described };
 }
 
 function searchOf(pages: readonly PageView[], matcher: Matcher | undefined) {
-  const candidates = candidatesOf(pages, matcher);
+  const { named, described } = candidatesOf(pages, matcher);
+  const shown = (hit: Hit) => hit.needs === undefined || hit.needs.some((id) => hit.page.form.field(id)?.visible === true);
   let hits: readonly Hit[] = [];
 
   return {
     subscribe: (changed: () => void) => {
       const stops: Array<() => void> = [];
-      for (const { page: { form }, needs } of candidates) {
+      for (const { page: { form }, needs } of [...named, ...described]) {
         if (needs !== undefined) {
           stops.push(form.subscribeTo(() => needs.some((id) => form.field(id)?.visible === true), changed));
         }
@@ -199,11 +203,9 @@ function searchOf(pages: readonly PageView[], matcher: Matcher | undefined) {
     read: () => {
       let next: Hit[] | undefined;
       let index = 0;
-      for (const hit of candidates) {
-        if (hit.needs !== undefined && !hit.needs.some((id) => hit.page.form.field(id)?.visible === true)) {
-          continue;
-        }
-
+      // A hidden setting of that name is no result, and so keeps no description from being one.
+      const visible = named.filter(shown);
+      for (const hit of visible.length > 0 ? visible : described.filter(shown)) {
         if (next === undefined && hits[index] !== hit) {
           next = hits.slice(0, index);
         }

@@ -23,7 +23,7 @@ export default function FirstStart(props: FirstStartProps): ReactNode {
 
   return (
     <StatePage title="Plugins">
-      <EmptyState icon="puzzle" title="No plugins yet" hint="Plugins add what Omniview can work with." action={{ label: 'Browse plugins', onSelect: props.onBrowse }} />
+      <EmptyState icon="puzzle" title="Add a plugin" action={{ label: 'Browse plugins', onSelect: props.onBrowse }} />
     </StatePage>
   );
 }

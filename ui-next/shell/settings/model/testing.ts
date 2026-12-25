@@ -41,15 +41,16 @@ export function recordedState(chosen: readonly RecordedConnection[] = [], rest: 
 
 const file = { enabled: true, allowFolders: false, multiple: false, extensions: [] as readonly string[], relative: false };
 
-export const GENERAL = category('general', 'General', 'General settings for the application', 'LuSettings2', [
-  setting('language', 'text', 'Language', 'The language of the interface.', 'en', { options: opts(['en', 'English'], ['es', 'Spanish']), group: 'language-region', order: 1 }),
-  setting('restoreSession', 'toggle', 'Reopen tabs on launch', 'Bring back the tabs you had open when the app starts. When off, the app starts with no tab open.', true, { group: 'startup', order: 2 }),
-  setting('update_mode', 'text', 'Update mode', 'Automatic downloads updates in the background and asks to restart. Check only tells you when an update is available. Manual checks only when you ask.', 'check_only', { options: [{ value: 'automatic', label: 'Automatic', description: 'Download updates in the background and ask to restart' }, { value: 'check_only', label: 'Check only', description: 'Tell you when an update is available. Nothing is downloaded until you ask.' }, { value: 'manual', label: 'Manual', description: 'Check only when you ask' }], group: 'updates', order: 3, display: 'radio' }),
-  setting('check_interval_hours', 'integer', 'Check every', 'How often the background check looks for an update. It does not apply in Manual mode.', 6, { group: 'updates', order: 4, unit: 'h', min: 1, max: 168, enabledWhen: { setting: 'update_mode', notEquals: 'manual' }, disabledReason: 'Choose Automatic or Check only to check in the background.' }),
-], { order: 30, groups: [{ id: 'language-region', label: 'Language & Region', order: 1 }, { id: 'startup', label: 'Startup', order: 2 }, { id: 'updates', label: 'Updates', order: 3 }] });
+export const GENERAL = category('general', 'General', '', 'LuSettings2', [
+  setting('language', 'text', 'Language', '', 'en', { options: opts(['en', 'English'], ['es', 'Spanish']), group: 'language-region', order: 1 }),
+  setting('restoreSession', 'toggle', 'Reopen tabs on launch', '', true, { group: 'startup', order: 2 }),
+  setting('update_mode', 'text', 'Update mode', '', 'check_only', { options: [{ value: 'automatic', label: 'Automatic', description: 'Download updates in the background and ask to restart' }, { value: 'check_only', label: 'Check only', description: 'Tell you when an update is available. Nothing is downloaded until you ask.' }, { value: 'manual', label: 'Manual', description: 'Check only when you ask' }], group: 'updates', order: 4, display: 'radio' }),
+  setting('check_interval_hours', 'integer', 'Check every', '', 6, { group: 'updates', order: 5, unit: 'h', min: 1, max: 168, enabledWhen: { setting: 'update_mode', notEquals: 'manual' }, disabledReason: 'Choose Automatic or Check only to check in the background.' }),
+  setting('live_metrics', 'text', 'Live metrics', 'Slower reads once a minute.', 'normal', { options: opts(['normal', 'Normal'], ['slower', 'Slower'], ['off', 'Off']), group: 'metrics', order: 3, display: 'radio' }),
+], { order: 30, groups: [{ id: 'language-region', label: 'Language & Region', order: 1 }, { id: 'startup', label: 'Startup', order: 2 }, { id: 'updates', label: 'Updates', order: 3 }, { id: 'metrics', label: 'Metrics', order: 4 }] });
 
 
-export const APPEARANCE = category('appearance', 'Appearance', 'Customize the look and feel of the application', 'LuPaintbrush', [
+export const APPEARANCE = category('appearance', 'Appearance', '', 'LuPaintbrush', [
   setting('themeMode', 'text', 'Theme mode', 'Use one theme, or switch between a dark and a light theme with the system appearance.', 'fixed', { options: opts(['fixed', 'Fixed'], ['system', 'Follow system']), group: 'theme', order: 1, display: 'segmented' }),
   setting('theme', 'text', 'Color theme', '', 'void', { group: 'theme', order: 2, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', notEquals: 'system' } }),
   setting('themeDark', 'text', 'Dark theme', 'Used while the system appearance is dark.', 'void', { group: 'theme', order: 3, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
@@ -63,61 +64,61 @@ export const APPEARANCE = category('appearance', 'Appearance', 'Customize the lo
   setting('contentOpacity', 'integer', 'Sidebar and page opacity', 'How solid the sidebar, page, inspector and bottom panel are. The window frame lies under them, so the desktop shows only if both are see-through.', 94, { group: 'opacity', order: 11, display: 'slider', unit: '%', min: 0, max: 100, enabledWhen: { setting: 'windowMaterial', in: ['translucent', 'glass'] }, disabledReason: 'Requires a translucent material.' }),
   setting('menuOpacity', 'integer', 'Menu and picker opacity', 'How solid menus, pickers and the filter panel are. 0 shows what is behind them, 100 is solid.', 90, { group: 'opacity', order: 12, display: 'slider', unit: '%', min: 0, max: 100, enabledWhen: { setting: 'windowMaterial', in: ['translucent', 'glass'] }, disabledReason: 'Requires a translucent material.' }),
   setting('sheetOpacity', 'integer', 'Dialog and sheet opacity', 'How solid dialogs, sheets, popovers, hover cards, the command palette and the Settings window are. 0 shows what is behind them, 100 is solid.', 96, { group: 'opacity', order: 13, display: 'slider', unit: '%', min: 0, max: 100, enabledWhen: { setting: 'windowMaterial', in: ['translucent', 'glass'] }, disabledReason: 'Requires a translucent material.' }),
-  setting('motion', 'text', 'Motion', 'Follow the system accessibility preference or choose animation behavior.', 'system', { options: opts(['system', 'Follow system'], ['normal', 'Normal'], ['reduced', 'Reduced']), group: 'accessibility', order: 14 }),
+  setting('motion', 'text', 'Motion', '', 'system', { options: opts(['system', 'Follow system'], ['normal', 'Normal'], ['reduced', 'Reduced']), group: 'accessibility', order: 14 }),
   setting('reduceTransparency', 'toggle', 'Reduce transparency', 'Draw every surface of the window solid, whatever its material and opacity settings say. Those choices are kept for when this is off.', false, { group: 'accessibility', order: 15 }),
 ], { order: 10, groups: [{ id: 'theme', label: 'Theme', order: 1 }, { id: 'layout-text', label: 'Layout & Text', order: 2 }, { id: 'window-material', label: 'Window Material', order: 3 }, { id: 'opacity', label: 'Opacity', parent: 'window-material', order: 1 }, { id: 'accessibility', label: 'Accessibility', order: 4 }] });
 
-export const TERMINAL = category('terminal', 'Terminal', 'Customize the behavior of the terminal', 'LuSquareTerminal', [
-  setting('defaultShell', 'text', 'Startup shell', 'The default shell to use when opening a terminal', '/bin/zsh', { group: 'shell', order: 1 }),
+export const TERMINAL = category('terminal', 'Terminal', '', 'LuSquareTerminal', [
+  setting('defaultShell', 'text', 'Startup shell', '', '/bin/zsh', { group: 'shell', order: 1 }),
   setting('remoteShells', 'text', 'Remote shells', 'The shells to try, in order, when a terminal opens inside a resource such as a container. The first one the resource has starts, and sh is tried last. Names or absolute paths, separated by spaces.', 'bash zsh ash sh', { group: 'shell', order: 2 }),
   setting('shellIntegration', 'toggle', 'Shell integration', 'Let the shell tell the terminal where each command starts and ends, and in which directory. Applies to terminals opened after the change; the shell\'s startup files are never edited.', true, { group: 'shell', order: 3 }),
   setting('nativeApplication', 'text', 'External terminal app', 'macOS application for a fresh external resource shell. Built-in terminals are unchanged.', 'terminal', { group: 'shell', order: 4, editor: 'host:native-terminal' }),
-  setting('theme', 'text', 'Color scheme', 'The color theme for the terminal', 'application', { options: opts(['application', 'Application'], ['dracula', 'Dracula'], ['solarized-dark', 'Solarized Dark'], ['solarized-light', 'Solarized Light'], ['one-dark-pro', 'One Dark Pro'], ['monokai', 'Monokai'], ['nord', 'Nord'], ['gruvbox-dark', 'Gruvbox Dark'], ['tokyo-night', 'Tokyo Night'], ['catppuccin-mocha', 'Catppuccin Mocha'], ['github-dark', 'GitHub Dark'], ['github-light', 'GitHub Light'], ['material-dark', 'Material Dark'], ['cobalt2', 'Cobalt2'], ['ayu-dark', 'Ayu Dark'], ['synthwave-84', 'Synthwave \'84'], ['rose-pine', 'Rose Pine'], ['kanagawa', 'Kanagawa'], ['everforest-dark', 'Everforest Dark'], ['one-light', 'One Light']), group: 'appearance', order: 5 }),
+  setting('theme', 'text', 'Color scheme', '', 'application', { options: opts(['application', 'Application'], ['dracula', 'Dracula'], ['solarized-dark', 'Solarized Dark'], ['solarized-light', 'Solarized Light'], ['one-dark-pro', 'One Dark Pro'], ['monokai', 'Monokai'], ['nord', 'Nord'], ['gruvbox-dark', 'Gruvbox Dark'], ['tokyo-night', 'Tokyo Night'], ['catppuccin-mocha', 'Catppuccin Mocha'], ['github-dark', 'GitHub Dark'], ['github-light', 'GitHub Light'], ['material-dark', 'Material Dark'], ['cobalt2', 'Cobalt2'], ['ayu-dark', 'Ayu Dark'], ['synthwave-84', 'Synthwave \'84'], ['rose-pine', 'Rose Pine'], ['kanagawa', 'Kanagawa'], ['everforest-dark', 'Everforest Dark'], ['one-light', 'One Light']), group: 'appearance', order: 5 }),
   setting('fontFamily', 'text', 'Font', 'Font names for the terminal, separated by commas, tried in order before the theme\'s monospace face. Empty uses the theme\'s face.', '', { group: 'appearance', order: 6, display: 'mono' }),
-  setting('fontSize', 'integer', 'Font size', 'The size of the font in the terminal, in pixels, from 6 to 72.', 12, { group: 'appearance', order: 7, unit: 'px' }),
+  setting('fontSize', 'integer', 'Font size', '', 12, { group: 'appearance', order: 7, unit: 'px' }),
   setting('lineHeight', 'float', 'Line height', 'The height of a row as a multiple of the font size, from 1 to 2. A row is never shorter than the font\'s own line height.', 1.5, { group: 'appearance', order: 8 }),
-  setting('cursorStyle', 'text', 'Cursor style', 'The style of the cursor in the terminal', 'block', { options: opts(['block', 'Block'], ['underline', 'Underline'], ['bar', 'Bar']), group: 'cursor', order: 9, display: 'segmented' }),
+  setting('cursorStyle', 'text', 'Cursor style', '', 'block', { options: opts(['block', 'Block'], ['underline', 'Underline'], ['bar', 'Bar']), group: 'cursor', order: 9, display: 'segmented' }),
   setting('blinkingCursor', 'toggle', 'Blinking cursor', 'Whether the cursor blinks in the new terminal. A blinking cursor keeps a timer running while the terminal has the focus, so it is off unless you turn it on.', false, { group: 'cursor', order: 10 }),
-  setting('cursorBlink', 'toggle', 'Cursor blink', 'Whether the cursor should blink in the terminal', true, { group: 'cursor', order: 11, deprecated: 'Superseded by Blinking cursor.' }),
-  setting('scrollback', 'integer', 'Scrollback lines', 'Lines the terminal keeps above the screen, from 0 to 100000. A larger value uses more memory for each terminal.', 5000, { group: 'behavior', order: 12 }),
-  setting('copyOnSelect', 'toggle', 'Copy on select', 'Copy the selected text to the clipboard when you finish selecting it with the mouse.', false, { group: 'behavior', order: 13 }),
+  setting('cursorBlink', 'toggle', 'Cursor blink', '', true, { group: 'cursor', order: 11, deprecated: 'Superseded by Blinking cursor.' }),
+  setting('scrollback', 'integer', 'Scrollback lines', '', 5000, { group: 'behavior', order: 12 }),
+  setting('copyOnSelect', 'toggle', 'Copy on select', '', false, { group: 'behavior', order: 13 }),
   setting('multiLinePasteWarning', 'text', 'Warn on multi-line paste', 'Ask before pasting text of more than one line. Automatic asks only when the program has not asked for bracketed paste.', 'auto', { options: opts(['auto', 'Automatic'], ['always', 'Always ask'], ['never', 'Never ask']), group: 'behavior', order: 14 }),
   setting('macOptionIsMeta', 'text', 'Use Option as Meta', 'Whether the Option key acts as Meta (Alt+B moves back a word) instead of typing a character. Automatic turns it on for the US and US International layouts.', 'auto', { options: opts(['auto', 'Automatic'], ['on', 'On'], ['off', 'Off']), group: 'behavior', order: 15 }),
   setting('bell', 'text', 'Bell', 'What the terminal does when a program rings the bell. The terminal never makes a sound.', 'visual', { options: opts(['off', 'Off'], ['visual', 'Visual']), group: 'behavior', order: 16 }),
-  setting('confirmOnExit', 'toggle', 'Confirm closing running sessions', 'Ask before closing a terminal that has a program running in it. When off, closing a terminal ends its program at once.', true, { group: 'behavior', order: 17 }),
-  setting('wordSeparators', 'text', 'Word separators', 'The characters that end a word when you double-click in the terminal to select it.', ' ()[]{}\',"`', { group: 'behavior', order: 18, display: 'mono' }),
+  setting('confirmOnExit', 'toggle', 'Confirm closing running sessions', 'When off, closing a terminal ends its program.', true, { group: 'behavior', order: 17 }),
+  setting('wordSeparators', 'text', 'Word separators', 'Double-click selects up to one of these characters.', ' ()[]{}\',"`', { group: 'behavior', order: 18, display: 'mono' }),
   setting('gpuAcceleration', 'text', 'GPU rendering', 'Whether the terminal draws with the GPU. Automatic uses it while the terminal is shown and falls back to the slower renderer if it fails.', 'auto', { options: opts(['auto', 'Automatic'], ['on', 'On'], ['off', 'Off']), group: 'performance', order: 19 }),
 ], { order: 50, groups: [{ id: 'shell', label: 'Shell', order: 1 }, { id: 'appearance', label: 'Appearance', order: 2 }, { id: 'cursor', label: 'Cursor', order: 3 }, { id: 'behavior', label: 'Behavior', order: 4 }, { id: 'performance', label: 'Performance', order: 5 }] });
 
-export const EDITOR = category('editor', 'Editor', 'Change settings within the code editor', 'LuCode', [
+export const EDITOR = category('editor', 'Editor', '', 'LuCode', [
   setting('theme', 'text', 'Color scheme', '', 'application', { options: opts(['application', 'Application'], ['brilliance-black', 'Brilliance Black'], ['github-dark', 'GitHub Dark']), group: 'appearance', order: 1 }),
-  setting('fontSize', 'integer', 'Font size', 'The size of the editor font, in pixels.', 11, { group: 'font', order: 2, unit: 'px' }),
+  setting('fontSize', 'integer', 'Font size', '', 11, { group: 'font', order: 2, unit: 'px' }),
   setting('fontWeight', 'text', 'Font weight', 'The weight of the editor font, such as normal, bold or 500.', 'normal', { group: 'font', order: 3 }),
   setting('lineHeight', 'integer', 'Line height', '', 1, { group: 'font', order: 4 }),
   setting('formatOnPaste', 'toggle', 'Format on paste', '', false, { group: 'code-editing', order: 5 }),
   setting('formatOnType', 'toggle', 'Format on type', '', false, { group: 'code-editing', order: 6 }),
   setting('lineNumbers', 'text', 'Line numbers', '', 'on', { options: opts(['on', 'On'], ['off', 'Off'], ['relative', 'Relative'], ['interval', 'Interval']), group: 'gutter', order: 7 }),
   setting('lineNumbersMinChars', 'integer', 'Line number width', 'The fewest digits the gutter reserves room for.', 5, { group: 'gutter', order: 8 }),
-  setting('folding', 'toggle', 'Code folding', 'Collapse and expand blocks of code from the gutter.', true, { group: 'gutter', order: 9 }),
-  setting('foldingHighlight', 'toggle', 'Highlight folded regions', 'Shade the lines of a collapsed block so it stands out.', true, { group: 'gutter', order: 10, enabledWhen: { setting: 'folding' } }),
-  setting('minimapEnabled', 'toggle', 'Show minimap', 'Draw a small overview of the file beside the code.', true, { group: 'minimap', order: 11 }),
+  setting('folding', 'toggle', 'Code folding', '', true, { group: 'gutter', order: 9 }),
+  setting('foldingHighlight', 'toggle', 'Highlight folded regions', '', true, { group: 'gutter', order: 10, enabledWhen: { setting: 'folding' } }),
+  setting('minimapEnabled', 'toggle', 'Show minimap', '', true, { group: 'minimap', order: 11 }),
   setting('minimapSide', 'text', 'Side', '', 'right', { options: opts(['right', 'Right'], ['left', 'Left']), group: 'minimap', order: 12, display: 'segmented', enabledWhen: { setting: 'minimapEnabled' } }),
   setting('minimapSize', 'text', 'Size', 'How the minimap is sized against the file.', 'actual', { options: opts(['actual', 'Actual'], ['proportional', 'Proportional'], ['fill', 'Fill'], ['fit', 'Fit']), group: 'minimap', order: 13, enabledWhen: { setting: 'minimapEnabled' } }),
   setting('minimapScale', 'integer', 'Scale', 'Size of the minimap text relative to the editor.', 1, { group: 'minimap', order: 14, enabledWhen: { setting: 'minimapEnabled' } }),
   setting('minimapShowSlider', 'text', 'Show slider', 'When the slider that marks the visible part shows.', 'mouseover', { options: opts(['mouseover', 'Mouseover'], ['always', 'Always']), group: 'minimap', order: 15, display: 'segmented', enabledWhen: { setting: 'minimapEnabled' } }),
 ], { order: 40, groups: [{ id: 'appearance', label: 'Appearance', order: 1 }, { id: 'font', label: 'Font', order: 2 }, { id: 'code-editing', label: 'Code Editing', order: 3 }, { id: 'gutter', label: 'Gutter', order: 4 }, { id: 'minimap', label: 'Minimap', order: 5 }] });
 
-export const DEVELOPER = category('developer', 'Advanced', 'Settings for developing or writing plugins within Omniview', 'LuBeaker', [
-  setting('show_feature_channels', 'toggle', 'Show feature channels', 'List feature branch release channels for the app and plugins.', false, { group: 'general', order: 1 }),
+export const DEVELOPER = category('developer', 'Advanced', '', 'LuBeaker', [
+  setting('show_feature_channels', 'toggle', 'Show feature channels', 'Offers releases built from feature branches.', false, { group: 'general', order: 1 }),
   setting('ui_inspection_enabled', 'toggle', 'Web inspector', 'Inspect this app from Safari Develop after restarting. Captures can expose sensitive application data.', false, { requiresRestart: true, group: 'diagnostics', order: 2 }),
   setting('pprof_enabled', 'toggle', 'Host profiling', 'Enable unauthenticated profiling on 127.0.0.1 after restarting Omniview. Captures can expose sensitive process data. Do not forward this endpoint.', false, { requiresRestart: true, group: 'profiling', order: 3 }),
   setting('plugin_pprof_enabled', 'toggle', 'Plugin profiling', 'Enable unauthenticated plugin profiling on 127.0.0.1 after restarting Omniview. Captures can expose sensitive process data. Do not forward these endpoints.', false, { requiresRestart: true, group: 'profiling', order: 4 }),
   setting('pprof_port', 'integer', 'Profiling port', 'Local pprof port after restarting Omniview. Use 0 to select an available port.', 6060, { requiresRestart: true, group: 'profiling', order: 5, enabledWhen: { any: [{ setting: 'pprof_enabled' }, { setting: 'plugin_pprof_enabled' }] }, disabledReason: 'Turn on host or plugin profiling to set a port.' }),
   setting('registry_url', 'text', 'Registry URL', 'Base URL for the plugin registry API. Change this to point to a staging or self-hosted instance.', 'https://mkt.omniview.dev', { group: 'marketplace', order: 6 }),
   setting('registry_public_key', 'text', 'Signing key', 'Hex-encoded Ed25519 public key used to verify plugin artifacts. Leave empty to use the built-in key; set it when the registry URL points to a staging or self-hosted instance that signs with its own key.', '', { group: 'marketplace', order: 7, display: 'mono', advanced: true }),
-  setting('gopath', 'text', 'Go', 'Path to the Go executable.', '', { fileSelection: file, group: 'toolchain', order: 8 }),
+  setting('gopath', 'text', 'Go', '', '', { fileSelection: file, group: 'toolchain', order: 8 }),
   setting('pnpmpath', 'text', 'pnpm', 'PNPM binary for standalone plugin development. Named workspaces require their owned launcher; select native pnpm with OMNIVIEW_PNPM_EXECUTABLE when starting the workspace instead.', '', { fileSelection: file, group: 'toolchain', order: 9 }),
-  setting('nodepath', 'text', 'Node', 'Path to the Node executable.', '', { fileSelection: file, group: 'toolchain', order: 10 }),
+  setting('nodepath', 'text', 'Node', '', '', { fileSelection: file, group: 'toolchain', order: 10 }),
 ], { order: 90, groups: [{ id: 'general', label: 'General', order: 1 }, { id: 'diagnostics', label: 'Diagnostics', order: 2 }, { id: 'profiling', label: 'Profiling', order: 3 }, { id: 'marketplace', label: 'Marketplace', order: 4 }, { id: 'toolchain', label: 'Toolchain Paths', order: 5 }] });
 
 export const TELEMETRY = category('telemetry', 'Privacy & Diagnostics', 'Choose what Omniview shares to help find crashes, errors and slow spots', 'LuActivity', [
@@ -130,11 +131,11 @@ export const TELEMETRY = category('telemetry', 'Privacy & Diagnostics', 'Choose 
 ], { order: 80, groups: [{ id: 'sharing', label: 'Data Sharing', order: 1 }, { id: 'export', label: 'Export Endpoint', collapsed: true, order: 2 }] });
 
 /** The Keyboard page's category: one text setting, the document the page edits itself (`internal/settings/keymap.go`). */
-export const NOTIFICATIONS = category('notifications', 'Notifications', 'How the app tells you things', 'LuBell', [
-  setting('toastDuration', 'integer', 'Notification duration', 'How long a notice stays on screen before it closes by itself. Failures and notices that ask for a decision stay until you close them.', 8, { group: 'toasts', order: 1, unit: 's', min: 2, max: 60 }),
+export const NOTIFICATIONS = category('notifications', 'Notifications', '', 'LuBell', [
+  setting('toastDuration', 'integer', 'Notification duration', 'Failures and questions stay until closed.', 8, { group: 'toasts', order: 1, unit: 's', min: 2, max: 60 }),
 ], { parent: 'general', order: 10, groups: [{ id: 'toasts', label: 'Toasts', order: 1 }] });
 
-export const NETWORK = category('network', 'Network & Proxy', 'How the app reaches the network', 'LuNetwork', [
+export const NETWORK = category('network', 'Network & Proxy', '', 'LuNetwork', [
   setting('proxyMode', 'text', 'Proxy', 'The proxy the app\'s own requests go through (marketplace, updates, telemetry export). Chart icons use their own connection and are not affected. System follows the HTTP_PROXY, HTTPS_PROXY and NO_PROXY variables the app was started with. Plugins make their own connections and are not affected. Connections already open keep their route until they close.', 'system', { options: [{ value: 'none', label: 'None', description: 'Connect directly' }, { value: 'system', label: 'System', description: 'Use the proxy environment variables' }, { value: 'manual', label: 'Manual', description: 'Use the proxy entered below' }], group: 'proxy', order: 1, display: 'radio' }),
   setting('proxyUrl', 'text', 'Proxy URL', 'The address of the proxy, such as http://proxy.example.com:3128. http, https, socks5 and socks5h are accepted. A proxy that asks for a password needs the System setting; no password is kept here. Requests fail while this is empty or not valid.', '', { group: 'proxy', order: 2, display: 'mono', visibleWhen: { setting: 'proxyMode', equals: 'manual' } }),
   setting('noProxy', 'text', 'Bypass proxy for', 'Host names, domains, addresses and networks, separated by commas, that are reached directly, such as internal.example.com, .corp.example.com, 10.0.0.0/8. Local addresses are always reached directly.', '', { group: 'proxy', order: 3, display: 'mono', visibleWhen: { setting: 'proxyMode', equals: 'manual' } }),
@@ -169,7 +170,7 @@ export function withKeymap(client: SettingsClient): SettingsClient {
 }
 
 /** The Agent access page as the Go side declares it (`internal/settings/agent_access.go`): a view of the host draws it, and it holds no setting. */
-export const AGENT_ACCESS = category('agentAccess', 'Agent access', 'The agent server, and which connections agents may use.', 'LuShield', [], { order: 75, page: 'host:agent-access', pageOnly: true });
+export const AGENT_ACCESS = category('agentAccess', 'Agent access', '', 'LuShield', [], { order: 75, page: 'host:agent-access', pageOnly: true });
 
 /** A host that declares the Agent access page. */
 export function withAgentAccess(client: SettingsClient): SettingsClient {
