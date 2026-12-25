@@ -59,11 +59,11 @@
     --_fg: var(--ov-fg-disabled);
   }
 
-  /* The field itself has no face: the group has it. 6 characters of the code face (more where its placeholder is longer), in tabular figures, centred, without the browser's spin buttons. */
+  /* The field itself has no face: the group has it. 6 characters of the code face (10 where its placeholder is longer, so that it is read whole), in tabular figures, centred, without the browser's spin buttons. */
   .field {
-    flex: 0 1 calc(var(--_chars, 6) * 1ch);
+    flex: 0 1 6ch;
     box-sizing: border-box;
-    width: calc(var(--_chars, 6) * 1ch);
+    width: 6ch;
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -82,6 +82,11 @@
     text-align: center;
     outline: 0;
     appearance: textfield;
+  }
+
+  .field[data-ov-wide] {
+    flex-basis: 10ch;
+    width: 10ch;
   }
 
   .field::placeholder {

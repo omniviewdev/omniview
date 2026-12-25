@@ -196,7 +196,7 @@ export function NumberInput({
         value={value}
         placeholder={placeholder}
         // A placeholder is read whole: the field is as wide as it where it is longer than the 6 characters.
-        style={placeholder !== undefined && placeholder.length > 6 ? { '--_chars': placeholder.length } : undefined}
+        data-ov-wide={placeholder !== undefined && placeholder.length > 6 ? 'true' : undefined}
         readOnly={control.locked}
         required={control.required}
         autoComplete="off"
