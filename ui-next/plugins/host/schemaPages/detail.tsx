@@ -34,7 +34,7 @@ import { overviewSections } from './overview';
 import { SCHEMA_OBJECT_PAGE, schemaObjectOf } from './routes';
 import { useVouchedSchema } from './schema';
 import { ObjectSections } from './trees';
-import { CatalogRead, SchemaState, useSchemaType } from './type';
+import { CatalogRead, MissingType, SchemaState, useSchemaType } from './type';
 import { WITHHELD, withheldOf, withholdWriteOnly } from './withheld';
 
 // The host's page of one object of a type that no detail page of its plugin claims. It is the detail page of every object, given what the plugin's catalog says of the type and the one record of the object, read by its ID. The values of a sensitive
@@ -301,7 +301,7 @@ export function SchemaObject({ connection, ...page }: SchemaObjectProps) {
   const object = useMemo(() => (dimensions === undefined ? undefined : schemaObjectOf(textParamsOf(page.route), dimensions)), [page.route, dimensions]);
   const unavailable = <SchemaState title={name} state={{ kind: 'failed', message: 'A detail page for this type is not available.' }} />;
   if (!read.found) {
-    return read.state === undefined ? unavailable : <SchemaState title={name} state={read.state} />;
+    return read.state === undefined ? <MissingType name={name} /> : <SchemaState title={name} state={read.state} />;
   }
 
   const { type, target, reading } = read;
