@@ -198,13 +198,61 @@ describe('SchemaForm', () => {
     expect(within(screen.getByRole('combobox', { name: 'Tier' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['gold', 'silver']);
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Tier' }).value).toBe('');
     expect(within(screen.getByRole('combobox', { name: 'Size' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Not set', '1', '2', '3']);
-    expect(within(screen.getByRole('combobox', { name: 'On' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Not set (default: true)', 'true', 'false']);
+    // A yes-or-no that states what the server uses is a switch that shows it, and nothing is sent until it is pressed.
+    expect(screen.getByRole('switch', { name: 'On' }).getAttribute('aria-checked')).toBe('true');
     fireEvent.change(screen.getByRole('combobox', { name: 'Size' }), { target: { value: '2' } });
     expect(seen).toHaveBeenLastCalledWith({ size: 3 });
     fireEvent.change(screen.getByRole('combobox', { name: 'Size' }), { target: { value: '' } });
     expect(seen).toHaveBeenLastCalledWith({});
-    fireEvent.change(screen.getByRole('combobox', { name: 'On' }), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('switch', { name: 'On' }));
     expect(seen).toHaveBeenLastCalledWith({ on: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Unset On' }));
+    expect(seen).toHaveBeenLastCalledWith({});
+  });
+
+  it('offers a yes-or-no that states no default as its three answers, and claims neither on nor off', () => {
+    const seen = vi.fn();
+    render(<Draft fields={[{ name: 'force', label: 'Force', types: ['boolean'] }, { name: 'sure', label: 'Sure', types: ['boolean'], required: true }]} seen={seen} unsetLabel="Default" />);
+    const answers = within(screen.getByRole('radiogroup', { name: 'Force' })).getAllByRole('radio');
+    expect(answers.map((answer) => answer.textContent)).toEqual(['Default', 'On', 'Off']);
+    expect(answers[0]!.getAttribute('aria-checked')).toBe('true');
+    const required = within(screen.getByRole('radiogroup', { name: /^Sure/ })).getAllByRole('radio');
+    expect(required.map((answer) => answer.textContent)).toEqual(['On', 'Off']);
+    expect(required.filter((answer) => answer.getAttribute('aria-checked') === 'true')).toEqual([]);
+    fireEvent.click(answers[2]!);
+    expect(seen).toHaveBeenLastCalledWith({ force: false });
+    fireEvent.click(answers[0]!);
+    expect(seen).toHaveBeenLastCalledWith({});
+  });
+
+  it('steps a whole number kept as its text, draws a slider where the bounds are near, and submits on Enter and not on a step', async () => {
+    const seen = vi.fn();
+    const sent = vi.fn();
+    render(<Draft
+      fields={[
+        { name: 'replicas', label: 'Replicas', types: ['string'], format: 'integer', minimum: 0, maximum: 10 },
+        { name: 'grace', label: 'Grace', types: ['string'], format: 'integer', minimum: -1, maximum: 9_000_000 },
+      ]}
+      seen={seen} onSubmit={sent} unsetLabel="Default"
+    />);
+    // Nothing is known, so no slider claims a place.
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(spin('Grace').placeholder).toBe('Default');
+    // A step invents no start: with nothing known it does nothing.
+    await userEvent.click(screen.getByRole('button', { name: 'Increase Replicas' }));
+    expect(seen).not.toHaveBeenCalled();
+    fireEvent.change(spin('Replicas'), { target: { value: '1' } });
+    expect(seen).toHaveBeenLastCalledWith({ replicas: '1' });
+    expect(screen.getByRole<HTMLInputElement>('slider', { name: 'Replicas' }).value).toBe('1');
+    expect(screen.queryByRole('slider', { name: 'Grace' })).toBeNull();
+    fireEvent.change(screen.getByRole('slider', { name: 'Replicas' }), { target: { value: '7' } });
+    expect(seen).toHaveBeenLastCalledWith({ replicas: '7' });
+    expect(spin('Replicas').value).toBe('7');
+    expect(sent).not.toHaveBeenCalled();
+    fireEvent.keyDown(spin('Replicas'), { key: 'Enter' });
+    expect(sent).toHaveBeenCalledExactlyOnceWith(submitted({ replicas: '7' }));
+    fireEvent.change(spin('Replicas'), { target: { value: '' } });
+    expect(seen).toHaveBeenLastCalledWith({});
   });
 
   it('holds a submit back until a required field has a value, and puts the focus on it', async () => {
@@ -803,5 +851,23 @@ describe('SchemaForm examples', () => {
     const { container } = render(<Example />);
     const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(results.violations).toEqual([]);
+  });
+
+  it('steps a number with no value only from a default that is stated, and says nothing of one for an empty element of a list', () => {
+    const seen = vi.fn();
+    render(<Draft
+      fields={[
+        { name: 'grace', label: 'Grace', types: ['string'], format: 'integer', minimum: -1 },
+        { name: 'retries', label: 'Retries', types: ['string'], format: 'integer', default: '3' },
+        { name: 'args', label: 'Args', types: ['array'], items: { label: 'Item', types: ['string'] } },
+      ]}
+      seen={seen} unsetLabel="Default"
+    />);
+    expect(screen.getByRole('button', { name: 'Increase Grace' }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Grace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Retries' }));
+    expect(seen).toHaveBeenCalledExactlyOnceWith({ retries: '4' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Args' }));
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Item 1' }).placeholder).toBe('');
   });
 });

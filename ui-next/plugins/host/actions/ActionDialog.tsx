@@ -1,13 +1,25 @@
-import { FormActions, Notice, Text } from '@omniviewdev/kit';
+import { FormActions, KeyValue, Notice, Text } from '@omniviewdev/kit';
 import { useId } from 'react';
 import type { ConnectionNames } from '../connectionName';
 import { ActionParameters } from './ActionParameters';
 import { ActionSheet } from './ActionPlace';
-import type { ActionDialog as Dialog } from './run';
-import { actionTitle } from './title';
+import type { ActionDialog as Dialog, ResultFacts } from './run';
+import { actionTitle, drawnText, wordedKeys } from './title';
 import styles from './ActionDialogs.module.css';
 
 export type ActionDialogProps = { readonly dialog: Dialog; readonly pluginName?: ((id: string) => string) | undefined; readonly names?: ConnectionNames | undefined };
+
+/** A result's text as it is drawn: its lines stay lines, and an empty text is said, since no value is another thing. */
+function factValue(value: string) {
+  return value === ''
+    ? <Text as="span" tone="muted">Empty</Text>
+    : <span className={styles.lines}>{value.split(/\r?\n/).map((line) => drawnText(line.replaceAll('\t', ' '))).join('\n')}</span>;
+}
+
+function factRows(facts: ResultFacts) {
+  const labels = wordedKeys(facts.map(([key]) => key));
+  return facts.map(([key, value], at) => ({ id: key, label: labels[at], value: value === undefined ? undefined : factValue(value) }));
+}
 
 /** What an action answered, or why it did not. */
 function Outcome({ dialog, names }: { readonly dialog: Exclude<Dialog, { readonly kind: 'parameters' }>; readonly names: ConnectionNames | undefined }) {
@@ -26,7 +38,10 @@ function Outcome({ dialog, names }: { readonly dialog: Exclude<Dialog, { readonl
       footer={<FormActions cancel={{ label: 'Done', onSelect: dialog.dismiss }} autoFocus="cancel" />}
     >
       <div id={messageId}>{failed ? <Notice tone="error" live="alert">{dialog.message}</Notice> : <Text>{dialog.message}</Text>}</div>
-      {dialog.kind === 'result' && dialog.text !== undefined ? <pre className={styles.result}>{dialog.text}</pre> : null}
+      {dialog.kind === 'result' && dialog.facts === undefined && dialog.text !== undefined ? <pre className={styles.result}>{dialog.text}</pre> : null}
+      {dialog.kind === 'result' && dialog.facts !== undefined
+        ? <KeyValue rows={factRows(dialog.facts)} />
+        : null}
     </ActionSheet>
   );
 }

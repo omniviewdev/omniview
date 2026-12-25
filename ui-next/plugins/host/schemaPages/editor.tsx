@@ -1,7 +1,9 @@
 import type { HostRecord, ResourceType } from '@omniviewdev/runtime/ui/v2';
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { FormActions, LoadingRegion, Notice, Sheet } from '@omniviewdev/kit';
+import { createContext, lazy, Suspense, useContext, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
-import { EditSheet } from './edit';
+import { lazyPart } from '../lazyPart';
+import type { EditSheetProps } from './edit';
 
 // The edit of the object of one page, held above everything that the page is drawn through: the plugin's state, its catalog, the connection's target and the object's own read. A plugin that recovers or a connection that drops takes the page away
 // and brings it back; the draft, and what the last write came to, stay. The page is of one object, and goes with the draft when the tab goes elsewhere. All of it is in memory.
@@ -51,6 +53,38 @@ export function useObjectEditor(): ObjectEditor {
   return editor;
 }
 
+/** `retry` forgets an editor that did not load, so that it is asked for again. */
+type PartProps = EditSheetProps & { readonly retry: () => void };
+
+/** The editor that did not load says so; nothing was changed. */
+function Unloaded({ name, onClose, retry }: PartProps) {
+  const close = () => {
+    // The next edit asks for the editor again.
+    retry();
+    onClose(false);
+  };
+
+  return (
+    <Sheet title="Editor not opened" size="narrow" onClose={close} footer={<FormActions cancel={{ label: 'Close editor', onSelect: close }} primary={{ label: 'Try again', onSelect: retry }} autoFocus="cancel" />}>
+      <Notice tone="error" live="alert">{`${name} cannot be edited now.`}</Notice>
+    </Sheet>
+  );
+}
+
+/** What stands while the editor loads: that it is coming, and the way to call it off. */
+function Coming({ onClose }: { readonly onClose: () => void }) {
+  return (
+    <Sheet title="Opening editor" size="narrow" onClose={onClose} footer={<FormActions cancel={{ label: 'Cancel', onSelect: onClose }} autoFocus="cancel" />}>
+      <LoadingRegion label="Loading the editor" />
+    </Sheet>
+  );
+}
+
+// The editor, its draft and its form load with the first edit: nothing of a dialog is in the entry but what opens it.
+const loadEditor = lazyPart(async () => import('./edit'));
+const editPart = () => lazy<ComponentType<PartProps>>(async () => loadEditor().then((module) => ({ default: module.EditSheet })).catch(() => ({ default: Unloaded })));
+let shared = editPart();
+
 export function ObjectEditorHold({ children }: { readonly children: ReactNode }) {
   const [live, setLive] = useState<LiveObject>();
   // The type as the page last read it: what the draft is drawn by while the page is away.
@@ -58,6 +92,8 @@ export function ObjectEditorHold({ children }: { readonly children: ReactNode })
   const [editing, setEditing] = useState<EditTarget>();
   const [came, setCame] = useState<Came>();
   const [released, setReleased] = useState(false);
+  // The editor's part is the module's, held in state so that a new one is drawn.
+  const [EditSheet, setEditSheet] = useState(() => shared);
   // Only a read at another revision is of the object with the write in it: the write was fenced, so nothing else is between the two.
   const fresh = came?.kind === 'saved' && live?.record !== undefined && live.record.record.sourceRevision !== came.from;
   const held = came?.kind === 'saved' && !fresh && !released;
@@ -88,32 +124,40 @@ export function ObjectEditorHold({ children }: { readonly children: ReactNode })
       {children}
       {editing === undefined ? null : (
         <PlacementBoundary placement="object edit" resetKey={editing.base.record.reference.incarnation ?? ''} fallback={() => null}>
-          <EditSheet
-            key={editing.base.record.reference.incarnation}
-            plugin={editing.plugin}
-            connection={editing.connection}
-            name={editing.name}
-            type={live?.type ?? seen ?? editing.type}
-            base={editing.base}
-            latest={live?.record}
-            gone={live?.gone ?? false}
-            refresh={() => {
-              void live?.refresh();
-            }}
-            onClose={(unsure) => {
-              setEditing(undefined);
-              if (unsure) {
-                setCame({ kind: 'unsure' });
+          <Suspense fallback={<Coming onClose={() => {
+            setEditing(undefined);
+          }} />}>
+            <EditSheet
+              retry={() => {
+                shared = editPart();
+                setEditSheet(() => shared);
+              }}
+              key={editing.base.record.reference.incarnation}
+              plugin={editing.plugin}
+              connection={editing.connection}
+              name={editing.name}
+              type={live?.type ?? seen ?? editing.type}
+              base={editing.base}
+              latest={live?.record}
+              gone={live?.gone ?? false}
+              refresh={() => {
                 void live?.refresh();
-              }
-            }}
-            onSaved={(from) => {
-              setEditing(undefined);
-              setCame({ kind: 'saved', from });
-              setReleased(false);
-              void live?.refresh();
-            }}
-          />
+              }}
+              onClose={(unsure) => {
+                setEditing(undefined);
+                if (unsure) {
+                  setCame({ kind: 'unsure' });
+                  void live?.refresh();
+                }
+              }}
+              onSaved={(from) => {
+                setEditing(undefined);
+                setCame({ kind: 'saved', from });
+                setReleased(false);
+                void live?.refresh();
+              }}
+            />
+          </Suspense>
         </PlacementBoundary>
       )}
     </Context.Provider>
