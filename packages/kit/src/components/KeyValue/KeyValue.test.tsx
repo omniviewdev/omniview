@@ -440,3 +440,15 @@ describe('the KeyValue stylesheet', () => {
     expect(css).not.toMatch(/!important|#[0-9a-fA-F]{3,8}\b/);
   });
 });
+
+describe('a value in one of several columns', () => {
+  const rows = [{ label: 'Replicas', value: '0/1 ready' }, { label: 'Selector', value: 'app: cart-api', wide: true }];
+  const values = (container: HTMLElement) => [...container.querySelectorAll('[data-ov-part="value"]')].map((value) => [value.hasAttribute('data-ov-line'), value.hasAttribute('data-ov-clip')]);
+
+  it('is one line, whole in the tip while it is cut, so that a value that grows moves nothing; a wide one and a single column wrap', () => {
+    const { container, rerender } = render(<KeyValue columns={2} rows={rows} />);
+    expect(values(container)).toEqual([[true, true], [false, false]]);
+    rerender(<KeyValue rows={rows} />);
+    expect(values(container)).toEqual([[false, false], [false, false]]);
+  });
+});

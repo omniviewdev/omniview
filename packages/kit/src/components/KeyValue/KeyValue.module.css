@@ -92,6 +92,15 @@
     overflow-wrap: anywhere;
   }
 
+  /* A value beside another column: one line, cut with an ellipsis, whole in the tooltip. The gutter of the focus ring of a link in it is kept inside the clip and taken back, so nothing moves. */
+  .value[data-ov-line] {
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
+    overflow: clip;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
   /* An identifier or a selector: the code face, 12/16, without ligatures. */
   .code {
     font-family: var(--ov-font-code);

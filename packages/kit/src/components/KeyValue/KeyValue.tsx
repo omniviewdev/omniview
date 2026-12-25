@@ -59,12 +59,15 @@ export function KeyValue({ rows, columns = 1, labelWidth = 130, ...rest }: KeyVa
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="key-value" data-ov-columns={columns} data-ov-label-width={labelWidth}>
       <dl className={styles.list}>
-        {keyed(rows).map(({ key, row }) => (
+        {keyed(rows).map(({ key, row }) => {
+          // Beside another column a value has one line: a second one that comes with a longer value would move every row under it.
+          const line = columns !== undefined && columns > 1 && row.wide !== true ? '' : undefined;
+          return (
           <div key={key} className={styles.row} data-ov-part="row" data-ov-wide={row.wide === true ? 'true' : undefined}>
             <dt className={styles.label} data-ov-part="label">
               {row.label}
             </dt>
-            <dd className={styles.value} data-ov-part="value" data-ov-selectable>
+            <dd className={styles.value} data-ov-part="value" data-ov-selectable data-ov-line={line} data-ov-clip={line}>
               {row.value === undefined || row.value === null || row.value === '' ? (
                 <MissingValue name={`No ${row.label.toLowerCase()}`} />
               ) : row.mono === true ? (
@@ -74,7 +77,8 @@ export function KeyValue({ rows, columns = 1, labelWidth = 130, ...rest }: KeyVa
               )}
             </dd>
           </div>
-        ))}
+        );
+        })}
       </dl>
     </div>
   );
