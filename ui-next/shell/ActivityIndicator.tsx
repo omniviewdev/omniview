@@ -330,8 +330,8 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
         onOpenChange={setOpen}
         data-shell-part="activity"
         face={shown.length === 0 ? <><Icon name={OPERATIONS_ICON} />{OPERATIONS_WORDS.name}</> : shown.map((segment) => (
-          <span key={segment.class} className={styles.activitySegment} data-class={segment.class}>
-            <Icon name={CLASS_GLYPHS[segment.class]} motion={segment.class === 'running' ? 'spin' : undefined} />
+          <span key={segment.class} className={styles.activitySegment} data-class={segment.isQuiet ? 'quiet' : segment.class}>
+            <Icon name={segment.isQuiet ? 'circle-minus' : CLASS_GLYPHS[segment.class]} motion={segment.class === 'running' ? 'spin' : undefined} />
             <span className={styles.activityCaption}>{segment.text}</span>{' '}
             {segment.sub === undefined ? null : <span className={styles.activityStep}>{segment.sub}{segment.at === undefined ? '' : ` ${when}`}</span>}{' '}
           </span>

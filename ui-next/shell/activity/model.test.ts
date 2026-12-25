@@ -66,13 +66,15 @@ describe('a failure', () => {
     expect(all.ended.map((row) => [faceOf(row), isOpenFailure(row)])).toEqual([[{ role: 'stopped', word: 'Not answered' }, false], [{ role: 'stopped', word: 'Denied' }, false]]);
   });
 
-  it('is repaired by a later success of the same action on the same object, and by nothing else', () => {
+  it('gives way to a later success on the same object, whatever the action, and to nothing else', () => {
     const failed = run('a', { state: 'failed', at: 10 });
     const kept = { failed: 1, ended: 1 };
     expect(counts(read([failed, run('b', { state: 'succeeded', at: 20 })]))).toEqual({ ended: 2 });
     expect(counts(read([failed, run('b', { state: 'succeeded', at: 5 })])), 'an earlier success').toEqual(kept);
     expect(counts(read([failed, run('b', { state: 'succeeded', at: 20, object: 'api' })])), 'another object').toEqual(kept);
-    expect(counts(read([failed, run('b', { state: 'succeeded', at: 20, action: 'scale' })])), 'another action').toEqual(kept);
+    expect(counts(read([failed, run('b', { state: 'succeeded', at: 20, action: 'rollback' })])), 'another action').toEqual({ ended: 2 });
+    const looked = run('b', { state: 'succeeded', at: 20, action: 'view' });
+    expect(counts(read([failed, { ...looked, action: { id: 'view', label: 'View', scope: 'instance', effect: 'read', digest: '' } }])), 'one that changes nothing').toEqual(kept);
     expect(counts(read([failed, run('b', { at: 20 })])), 'a run that goes on').toEqual({ failed: 1, running: 1 });
   });
 });
@@ -129,9 +131,20 @@ describe('the words of the bar', () => {
     expect(trackOf(all.running[0])?.text).toBe('Readiness');
   });
 
-  it('names the last success when nothing else is there, and never a plugin\'s own', () => {
-    const all = read([run('a', { state: 'succeeded', ended: 10 }), run('b', { object: 'b', state: 'succeeded', ended: 20 }), task('c', { state: 'succeeded', at: 90 })]);
-    expect(said(all)).toEqual(['Restart b north succeeded']);
+  it('names the run that ended last when nothing else is there, and never a plugin\'s own', () => {
+    const done = run('a', { state: 'succeeded', ended: 10 });
+    const own = task('c', { state: 'succeeded', at: 90 });
+    expect(said(read([done, run('b', { object: 'b', state: 'succeeded', ended: 20 }), own]))).toEqual(['Restart b north succeeded']);
+    expect(said(read([done, run('b', { object: 'b', state: 'cancelled', ended: 20 }), own])), 'a person stopped it').toEqual(['Restart b north canceled']);
+    expect(said(read([done, run('b', { object: 'b', state: 'failed', read: true, ended: 20 })])), 'a failure that was seen is not named again, and nothing older in its place').toEqual([]);
+  });
+
+  it('says the same after a restart, which keeps no work of the window', () => {
+    const records = [run('b', { state: 'cancelled', ended: 20 })];
+    const window = createActivity();
+    window.start('Read the list', 'c-1').finish('done');
+    expect(said(read(records, window.getSnapshot()))).toEqual(said(read(records)));
+    expect(said(read(records))).toEqual(['Restart web north canceled']);
   });
 
   it('says a name once, and cuts a long one in its middle', () => {

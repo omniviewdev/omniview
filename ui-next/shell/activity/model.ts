@@ -18,7 +18,7 @@ export const CLASS_GLYPHS: Readonly<Record<ActivityClass, IconName>> = {
   failed: 'status-error', unknown: 'circle-help', look: 'status-warning', lost: 'cloud-off', running: 'loader-circle', plugin: 'plug', ended: 'status-success',
 };
 
-/** How long a success stays in the bar when nothing else is there. */
+/** How long the run that ended last stays in the bar when nothing else is there. */
 export const SUCCESS_SHOWN_MS = 10 * 60_000;
 
 /** An id of this window's own work, which the activity service does not know. */
@@ -200,6 +200,8 @@ export type Segment = {
   readonly class: ActivityClass;
   readonly text: string;
   readonly sub?: string | undefined;
+  /** It ended, and not well: a person stopped or refused it. */
+  readonly isQuiet?: boolean | undefined;
   /** When it ended, for one that did. */
   readonly at?: number | undefined;
 };
@@ -215,12 +217,27 @@ function leftOf(row: Operation): string | undefined {
   return `${String(states.running + states.starting + states.paused + Math.max(0, total - row.batch.observed))} of ${String(total)} left`;
 }
 
-/** What the bar says: each class that has any, worst first, with a name where one stands alone; with none, the last success. */
+/**
+ * The run that ended last, however it ended: an older success in its place would say what is not so. A failure that was seen or cleared is not named again, and neither is anything before it. This window's own work is left out: no
+ * other window has it, nor this one after a restart.
+ */
+function lastOf(all: Tally): Operation | undefined {
+  let last: Operation | undefined;
+  for (const row of [...all.failed, ...all.unknown, ...all.ended]) {
+    if (!row.own && windowWorkOf(row) === undefined && (last === undefined || timeOf(row) > timeOf(last))) {
+      last = row;
+    }
+  }
+
+  return last === undefined || last.dealt || isOpenFailure(last) ? undefined : last;
+}
+
+/** What the bar says: each class that has any, worst first, with a name where one stands alone; with none, the run that ended last. */
 export function segmentsOf(all: Tally): readonly Segment[] {
   const kinds = WORST_FIRST.filter((kind) => countOf(all, kind) > 0);
   if (kinds.length === 0) {
-    const last = all.ended.find((row) => row.state === 'succeeded' && !row.own);
-    return last === undefined ? [] : [{ class: 'ended', text: placed(last), sub: 'succeeded', at: last.endedAt ?? last.startedAt }];
+    const last = lastOf(all);
+    return last === undefined ? [] : [{ class: 'ended', isQuiet: last.state !== 'succeeded', text: placed(last), sub: faceOf(last).word.toLowerCase(), at: last.endedAt ?? last.startedAt }];
   }
 
   return kinds.map((kind, index): Segment => {
@@ -302,7 +319,7 @@ export function endedWhen(date: Date, now: number): { readonly text: string; rea
   return { text: days <= 0 ? time : days < 7 ? `${DAYS[date.getDay()] ?? ''} ${time}` : `${String(date.getFullYear())}-${two(date.getMonth() + 1)}-${two(date.getDate())}`, changesAt: midnight };
 }
 
-/** The same for a success in the bar, which is news for ten minutes and then says nothing. */
+/** The same for the last run in the bar, which is news for ten minutes and then says nothing. */
 export function successWhen(date: Date, now: number): { readonly text: string; readonly changesAt: number } {
   const until = date.getTime() + SUCCESS_SHOWN_MS;
   return now < until ? { text: endedWhen(date, now).text, changesAt: until } : { text: '', changesAt: Infinity };

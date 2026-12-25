@@ -77,7 +77,7 @@ function countBatches(tasks: ReadonlyMap<string, TaskRecord>): ReadonlyMap<strin
   return counts;
 }
 
-/** What a task does and to what: two runs with one key are the same work. An action on no single object has none, because its record does not say on which. */
+/** What a task is about: its object, or for a report with none what it does. An action on no single object has none, because its record does not say on which. */
 const keys = new WeakMap<TaskRecord, string>();
 
 function keyOfWork(record: TaskRecord): string | undefined {
@@ -89,18 +89,18 @@ function keyOfWork(record: TaskRecord): string | undefined {
   let key = keys.get(record);
   if (key === undefined) {
     const { provider, authority, type, scope, id } = resource?.reference.address ?? {};
-    key = JSON.stringify([pluginID, connectionID, action?.id, action === undefined ? presentation.title : undefined, provider, authority, type, scope?.map(({ dimension, value }) => [dimension, value]), id]);
+    key = JSON.stringify([pluginID, connectionID, resource === undefined ? presentation.title : undefined, provider, authority, type, scope?.map(({ dimension, value }) => [dimension, value]), id]);
     keys.set(record, key);
   }
 
   return key;
 }
 
-/** When the last run that succeeded began, for each piece of work: it repairs the failures before it. */
+/** When the last run that succeeded began, for each object: the failures before it give way to it, a failed update to its rollback too. An action that only reads repairs nothing. */
 function repairsOf(tasks: ReadonlyMap<string, TaskRecord>): ReadonlyMap<string, number> {
   const repairs = new Map<string, number>();
   for (const record of tasks.values()) {
-    const key = record.task.state === 'succeeded' ? keyOfWork(record) : undefined;
+    const key = record.task.state === 'succeeded' && record.action?.effect !== 'read' ? keyOfWork(record) : undefined;
     if (key !== undefined) {
       repairs.set(key, Math.max(repairs.get(key) ?? 0, Date.parse(record.createdAt)));
     }
