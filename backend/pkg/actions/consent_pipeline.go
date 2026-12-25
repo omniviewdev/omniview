@@ -344,7 +344,7 @@ func (e expiredConfirmationError) Unwrap() error { return e.error }
 // consentRefusal is the error a question that was not approved ends its run with, by the reason the broker gives.
 func consentRefusal(reason string) error {
 	switch reason {
-	case confirmationDenied:
+	case confirmationDenied, confirmationPaused:
 		return resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
 	case confirmationCancelled:
 		return context.Canceled
@@ -369,7 +369,7 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 	if subject == nil {
 		return nil
 	}
-	if h.pluginNames != nil && subject.Kind == pluginSubjectKind && subject.Name == confirmation.PluginID {
+	if h.pluginNames != nil && subject.Kind == pluginSubjectKind && subject.Name == confirmation.PluginID && isOfPlugin(confirmation.Target) {
 		if name, shown := apperror.PublicText(h.pluginNames(confirmation.PluginID), subjectLabelRunes); shown {
 			subject.Name = name
 		}
@@ -457,6 +457,11 @@ func NameTypeTarget(confirmation *access.Confirmation, typ *resourcev2.ResourceT
 			confirmation.Subject.Name = name
 		}
 	}
+}
+
+// isOfPlugin says whether a question is about the plugin itself: no connection, type or object is its target.
+func isOfPlugin(target invocation.Target) bool {
+	return target.Connection == "" && target.ResourceType == "" && target.Object == ""
 }
 
 func resourceSubject(target invocation.Target, displayName string, count int) *access.Subject {

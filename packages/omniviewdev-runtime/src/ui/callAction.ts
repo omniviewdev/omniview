@@ -101,7 +101,7 @@ function beforeSending(cause: unknown, ready: boolean): AppError {
  * asked or recorded, with FORBIDDEN and a sentence that says to use `runAction` (an action with no effect, or one this host does not know, is never admitted to the catalog: it answers
  * INVALID_REQUEST). That is a breaking change for a page that ran a write through this call. A read that declares a confirmation still asks the person first, as it did. The host holds the
  * questions that pages' calls put to the person to a share of its queue (at most half of it for one window), and a confirmation that the person declined is answered again as declined,
- * without a question, for a short time.
+ * without a question, for a short time: the problem (`parseAppError`) then has `retryAfterSeconds`, and a page says `Paused`.
  */
 export function callAction(input: CallActionOptions): Promise<Value> {
   return callOnce(input, 'read', true).then(valueOf);

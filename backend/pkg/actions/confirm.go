@@ -30,6 +30,8 @@ const (
 	confirmationCancelled   = "cancelled"
 	confirmationBusy        = "busy"
 	confirmationTimedOut    = "timeout"
+	// confirmationPaused is the reason of a page's question that was not put to the person, because they refused the like of it a moment ago (pageAsk).
+	confirmationPaused = "paused"
 	// confirmationInternal is the reason of a question that does not match its caller: the host built it wrongly, and nobody is asked.
 	confirmationInternal = "internal"
 )
@@ -199,6 +201,7 @@ func (b *Broker) askIn(ctx context.Context, place *seat, req access.Confirmation
 	originalScope := req.Target.Scope
 	req.Target.Scope = maps.Clone(originalScope)
 	reason := line.wait(ctx, &req, hold)
+	pageAskIn(ctx).answered(reason)
 	if reason == confirmationApproved && req.Kind == string(invocation.KindAgent) && req.Stage == "exact" {
 		if run := agentRunFromContext(ctx); run != nil && run.origin != nil {
 			// The approver owns its copy, not the authority's admitted target.
@@ -275,6 +278,12 @@ func (l *lane) wait(ctx context.Context, req *access.Confirmation, hold func()) 
 	reply := make(chan string, 1)
 	go func() {
 		reason := l.present(ctx, presentCtx, req)
+		// The next question's turn comes with the presentation slot, and a page's own no counts for it.
+		if stop := confirmationStopReason(ctx, presentCtx); stop != "" {
+			pageAskIn(ctx).answered(stop)
+		} else {
+			pageAskIn(ctx).answered(reason)
+		}
 		// Hold the presentation slot until Approve returns, even if Ask has
 		// already timed out. An uncooperative approver cannot pile up workers.
 		l.leave(hold)
@@ -296,6 +305,10 @@ func (l *lane) wait(ctx context.Context, req *access.Confirmation, hold func()) 
 func (l *lane) present(ctx, presentCtx context.Context, req *access.Confirmation) string {
 	if stop := confirmationStopReason(ctx, presentCtx); stop != "" {
 		return stop
+	}
+	// The person refused the like of it while it waited: they are not asked again so soon.
+	if pageAskIn(ctx).paused() {
+		return confirmationPaused
 	}
 	req.ID = uuid.NewString()
 	if shown, ok := presentCtx.Value(shownKey{}).(func()); ok {

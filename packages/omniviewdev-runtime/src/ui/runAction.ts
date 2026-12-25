@@ -19,13 +19,14 @@ export type RunActionOptions = CallActionOptions;
  * - `denied`: the action did not run because it was not approved. The person declined the confirmation, or let it expire, or the host's rules refused the request before it was sent (an action that is not
  *   of the page's own plugin, an action of the host other than the apply, an apply of a record the page on screen does not show, a target that is not a resource, a permission the host refused), or the
  *   window withdrew an apply because the page on screen changed while it waited. That last one has `withdrawn`: nobody declined anything, and a page says so. The others it cannot tell apart, and is not meant
- *   to. A decline is remembered for a short time: the same call is `denied` again without asking the person again.
+ *   to. A decline is remembered for a short time: the same request is `denied` again without asking the person, and so is every request of the action after three of them were declined.
+ *   Such an answer has `code: 'PAUSED'` and `retryAfterSeconds`: show `Paused` with the time that is left, since the press looks dead otherwise.
  */
 export type ActionOutcome =
   | { readonly status: 'ok'; readonly value: Value; readonly activityId?: string }
   | { readonly status: 'error'; readonly code: string; readonly message: string; readonly fields?: Readonly<Record<string, string>> }
   | { readonly status: 'cancelled' }
-  | { readonly status: 'denied'; readonly withdrawn?: true };
+  | { readonly status: 'denied'; readonly withdrawn?: true; readonly code?: 'PAUSED'; readonly retryAfterSeconds?: number };
 
 /**
  * The outcome that a rejection of the run lane means. The host decides the classes: the person's decline or silence is `DECLINED`, and a refusal of permission before dispatch is `FORBIDDEN`
@@ -40,7 +41,8 @@ function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutco
   }
 
   if (code === 'DECLINED' || (problem.notDispatched === true && (code === 'FORBIDDEN' || code === 'UNAUTHORIZED'))) {
-    return { status: 'denied' };
+    const { retryAfterSeconds } = problem;
+    return { status: 'denied', ...(code === 'DECLINED' && retryAfterSeconds !== undefined ? { code: 'PAUSED', retryAfterSeconds } : undefined) };
   }
 
   // The outcome holds the class, the host's public sentence of the problem and the plugin's field map and nothing else: not the request, not the answer, not the text of a transport failure.

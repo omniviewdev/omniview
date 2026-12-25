@@ -37,7 +37,7 @@ const laneRead = "read"
 const actionPageRunQuota = 4
 
 // pageDeclineMemory is how long a page's call that the person declined (or let expire) is answered as a denial without asking again. Without it a page that loops
-// on `runAction` or on a confirming `callAction` would put up a prompt for each pass. The key is the window, plugin, action and target, not the lane. The person's own
+// on `runAction` or on a confirming `callAction` would put up a prompt for each pass. The key is the window, plugin, action, target and input, not the lane, and pageDeclineLimit bounds the questions of one action whatever its input (page_pause.go). The person's own
 // press is never held back by it: only a call of a page lane is.
 const pageDeclineMemory = 30 * time.Second
 
@@ -232,6 +232,8 @@ func nullValue() resourcev2.Value {
 type pageDeclines struct {
 	mu   sync.Mutex
 	held map[pageDeclineKey]pageMemory
+	// ofAction holds, for each window and action, until when its last refused questions count, the oldest first and at most pageDeclineLimit.
+	ofAction map[pageDeclineKey][]time.Time
 }
 
 type pageMemory struct {
@@ -243,7 +245,7 @@ type pageMemory struct {
 type pageDeclineKey struct {
 	principal invocation.Principal
 	place     string
-	// edit is the digest of what a refused dry run was asked about; a decline's is zero.
+	// edit is the digest of the input that a decline is of, or of what a refused dry run was asked about.
 	edit [sha256.Size]byte
 }
 
@@ -257,8 +259,7 @@ func pageEditKeyOf(key pageDeclineKey, input ApplyRequest) (pageDeclineKey, bool
 	return key, true
 }
 
-// pageDeclineKeyOf names what a page asks for, without its input or the incarnation it saw: asking again with other input is asking the same question. A request
-// that cannot be named is held against no one.
+// pageDeclineKeyOf names the place of what a page asks for: the window, the plugin, the action and the target, without the input or the incarnation the page saw.
 func pageDeclineKeyOf(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (pageDeclineKey, bool) {
 	var none pageDeclineKey
 	mark, _ := ctx.Value(pageLaneKey{}).(pageLaneMark)
@@ -290,12 +291,6 @@ func pageDeclineKeyOf(ctx context.Context, pluginID string, request resourcev2.A
 		return none, false
 	}
 	return pageDeclineKey{principal: mark.window, place: string(place), edit: [sha256.Size]byte{}}, true
-}
-
-func (d *pageDeclines) holds(key pageDeclineKey, now time.Time) bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return now.Before(d.held[key].until)
 }
 
 // refused is a copy of the refusal remembered for key, or nil.
@@ -436,12 +431,14 @@ func (h *Hub) WithdrawPageApply(ctx context.Context, pluginID string, input Appl
 // (WithdrawPageApply): the run is then a denial before dispatch, which is no decline to remember.
 func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest, run func(context.Context) (sdkactivity.Record, error)) (sdkactivity.Record, error) {
 	var none sdkactivity.Record
-	key, named := pageDeclineKeyOf(ctx, pluginID, resourcev2.ActionRequest{
+	request := resourcev2.ActionRequest{
 		Route: input.Route, Reference: input.Reference, TypeTarget: nil, Action: ApplyActionID, Input: input.Input, OperationID: "", ExpectedDescriptor: nil,
 		DelegationToken: nil,
-	})
-	if named && h.pageDeclines.holds(key, h.registry.now()) {
-		return none, pageDenied(pageDeclinedText)
+	}
+	key, named := pageDeclineKeyOf(ctx, pluginID, request)
+	ctx, ask, err := h.askingPage(ctx, pluginID, request)
+	if err != nil {
+		return none, err
 	}
 	// An edit whose dry run was refused a moment ago is answered with that refusal: the plugin is not asked again, and another edit is.
 	var edit pageDeclineKey
@@ -480,12 +477,8 @@ func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest
 	switch {
 	case errors.As(err, &expired):
 		err = pageDenied(pageExpiredText)
-	case errors.As(err, &app) && app.Code == actionDeclinedCode:
-	default:
-		return record, err
-	}
-	if named {
-		h.pageDeclines.remember(key, h.registry.now(), nil)
+	case ask != nil && ask.held.Load() > 0:
+		err = pagePaused(ask)
 	}
 	return record, err
 }
@@ -496,25 +489,20 @@ func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest
 // the host's own deadlines (an expired confirmation is a denial, the same class as a decline; a deadline of the host's work keeps its class), and remembers a
 // decline. Time is the registry's clock, so that a test sets it.
 func (h *Hub) RunPageAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (resourcev2.Value, string, error) {
-	key, named := pageDeclineKeyOf(ctx, pluginID, input)
-	if named && h.pageDeclines.holds(key, h.registry.now()) {
-		return resourcev2.Value{}, "", pageDenied(pageDeclinedText)
+	ctx, ask, err := h.askingPage(ctx, pluginID, input)
+	if err != nil {
+		return resourcev2.Value{}, "", err
 	}
 	value, activityID, err := h.action(ctx, pluginID, input)
 	if err == nil {
 		return value, activityID, nil
 	}
 	var expired expiredConfirmationError
-	var app *apperror.AppError
 	switch {
 	case errors.As(err, &expired):
 		err = pageDenied(pageExpiredText)
-	case errors.As(err, &app) && app.Code == actionDeclinedCode:
-	default:
-		return resourcev2.Value{}, "", err
-	}
-	if named {
-		h.pageDeclines.remember(key, h.registry.now(), nil)
+	case ask != nil && ask.held.Load() > 0:
+		err = pagePaused(ask)
 	}
 	return resourcev2.Value{}, "", err
 }

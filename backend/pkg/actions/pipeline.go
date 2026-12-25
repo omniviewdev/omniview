@@ -70,7 +70,7 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 		host: host, runs: newRuns(emit), deletions: deleteFlights{mu: sync.Mutex{}, entries: nil},
 		registry: registry, recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
 		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, countSlots: countSlots{mu: sync.Mutex{}, total: 0, byOwner: nil}, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
-		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, held: nil}, pageRefusals: pageDeclines{mu: sync.Mutex{}, held: nil},
+		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, held: nil, ofAction: nil}, pageRefusals: pageDeclines{mu: sync.Mutex{}, held: nil, ofAction: nil},
 		accessDeadline: actionAccessDeadline, bulkAccessDeadline: bulkAccessDeadline,
 		delegator: nil, borrowing: nil, pluginNames: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil}, changeListConsent: false,
 	}

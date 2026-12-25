@@ -2,12 +2,17 @@ package actions
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -115,4 +120,119 @@ func TestAQuestionAboutAPluginFallsBackToItsID(t *testing.T) {
 	_, _, err := hub.RunPageAction(pageRunContext(ctx), pipelineGuardPlugin, request)
 	require.NoError(t, err)
 	require.Equal(t, pipelineGuardPlugin, (<-presented).Subject.Name)
+}
+
+// declineFixture is a page that asks about an action of its plugin, of a type or of an object while the person says no each time.
+func declineFixture(t *testing.T) (func(input string) error, *atomic.Int32, *time.Time) {
+	t.Helper()
+	hub, provider, ctx, request, _ := pagePluginFixture(t, sdkaction.EffectDestructive, true)
+	t.Cleanup(func() { require.Zero(t, provider.dispatches.Load()) })
+	usePipelineGuardRecorder(t, hub)
+	now := time.Unix(3_000_000, 0)
+	var clock sync.Mutex
+	hub.registry.now = func() time.Time { clock.Lock(); defer clock.Unlock(); return now }
+	var asked atomic.Int32
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		asked.Add(1)
+		return false, nil
+	})))
+	page := pageRunContext(ctx)
+	return func(input string) error {
+		one := request
+		one.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": {Kind: "string", String: input}}}
+		_, _, err := hub.RunPageAction(page, pipelineGuardPlugin, one)
+		return err
+	}, &asked, &now
+}
+
+func pausedFor(t *testing.T, err error) int {
+	t.Helper()
+	requirePipelineCode(t, err, "DECLINED")
+	var refusal *apperror.AppError
+	require.ErrorAs(t, err, &refusal)
+	require.True(t, refusal.NotDispatched)
+	return refusal.RetryAfterSeconds
+}
+
+// A no to one request is no answer to another one of the same action: the person is asked about it. The same request is held for the pause, and the page is told for how long.
+func TestADeclineHoldsBackTheSameRequestAlone(t *testing.T) {
+	ask, asked, now := declineFixture(t)
+	require.Zero(t, pausedFor(t, ask("a")), "the person said no to this one")
+	*now = now.Add(10 * time.Second)
+	require.Equal(t, 20, pausedFor(t, ask("a")))
+	require.EqualValues(t, 1, asked.Load())
+	require.Zero(t, pausedFor(t, ask("b")))
+	require.EqualValues(t, 2, asked.Load(), "another input is another question")
+}
+
+// A page that changes its input to ask again is held after three refused questions of the action, until the first of them is a pause old.
+func TestAPageThatAsksOnWithOtherInputIsPaused(t *testing.T) {
+	ask, asked, now := declineFixture(t)
+	for _, input := range []string{"a", "b", "c"} {
+		require.Zero(t, pausedFor(t, ask(input)))
+		*now = now.Add(5 * time.Second)
+	}
+	require.Equal(t, 15, pausedFor(t, ask("d")))
+	require.EqualValues(t, 3, asked.Load())
+	*now = now.Add(15 * time.Second)
+	require.Zero(t, pausedFor(t, ask("d")))
+	require.EqualValues(t, 4, asked.Load())
+	require.Positive(t, pausedFor(t, ask("e")), "the last three are refused again")
+}
+
+// Questions that were in the line when the third no came are not put to the person either.
+func TestQuestionsInTheLineCountToo(t *testing.T) {
+	ask, asked, _ := declineFixture(t)
+	answers := make(chan error, confirmationPagePerWindow)
+	for _, input := range []string{"a", "b", "c", "d"} {
+		go func() { answers <- ask(input) }()
+	}
+	paused := 0
+	for range cap(answers) {
+		if pausedFor(t, <-answers) > 0 {
+			paused++
+		}
+	}
+	require.EqualValues(t, 3, asked.Load())
+	require.Equal(t, 1, paused)
+}
+
+// The limit is of the action, whatever object or type the page names.
+func TestTheLimitOfRefusalsIsOfTheActionOnEveryTarget(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	request := pipelineGuardRequest(fixture)
+	var declines pageDeclines
+	at := time.Unix(1, 0)
+	page := pageRunContext(t.Context())
+	for i, namespace := range []string{"a", "b", "c"} {
+		target := *request.TypeTarget
+		target.Scope = resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: new([]string{namespace})}}
+		request.TypeTarget = &target
+		ask, named := pageAskOf(page, pipelineGuardPlugin, request)
+		require.True(t, named)
+		require.Zero(t, declines.pause(ask, at), i)
+		declines.decline(ask, at)
+	}
+	object := request
+	object.TypeTarget, object.Reference = nil, resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "p", Authority: "a", Type: "t", ID: "one"}}
+	ask, named := pageAskOf(page, pipelineGuardPlugin, object)
+	require.True(t, named)
+	require.Equal(t, pageDeclineMemory, declines.pause(ask, at))
+	object.Action = "another"
+	ask, _ = pageAskOf(page, pipelineGuardPlugin, object)
+	require.Zero(t, declines.pause(ask, at))
+}
+
+// Only a question about the plugin itself says the plugin's name: an object that has the plugin's id for a name keeps it.
+func TestAnObjectNeverGetsThePluginsName(t *testing.T) {
+	hub := New(nil, nil)
+	hub.SetPluginNames(func(string) string { return "Acme Tools" })
+	for _, target := range []invocation.Target{{Provider: "acme", Object: "acme"}, {Provider: "acme", ResourceType: "acme"}, {Provider: "acme", Connection: "acme"}} {
+		question := access.Confirmation{PluginID: "acme", ConnectionID: target.Connection, Target: target, Subject: &access.Subject{Name: "acme", Kind: "Plugin", Meta: ""}}
+		if target.Connection != "" {
+			hub.host = diagnosticHost{}
+		}
+		require.NoError(t, hub.cleanSubject(&question))
+		require.Equal(t, "acme", question.Subject.Name)
+	}
 }

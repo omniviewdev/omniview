@@ -117,6 +117,14 @@ describe('runAction', () => {
       expect(await outcomeOf(error)).toEqual({ status: 'denied' });
     });
 
+    it('says for how long the host asks nobody, and takes no other word for it', async () => {
+      const declined = (retryAfterSeconds: unknown) => problem('DECLINED', 'The request was not approved.', { type: ErrorTypes.ACTION_DECLINED, status: 499, notDispatched: true, retryAfterSeconds });
+      expect(await outcomeOf(declined(24))).toEqual({ status: 'denied', code: 'PAUSED', retryAfterSeconds: 24 });
+      for (const wrong of [0, -1, 1.5, '24', null]) {
+        expect(await outcomeOf(declined(wrong))).toEqual({ status: 'denied' });
+      }
+    });
+
     it('when the target is not a resource, without asking the host', async () => {
       const { reference: _instance, ...common } = request;
       // Untyped plugin code can send what the types do not allow.

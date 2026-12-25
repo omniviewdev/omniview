@@ -166,6 +166,8 @@ export type ActionOutcome = {
 } | {
     readonly status: 'denied';
     readonly withdrawn?: true;
+    readonly code?: 'PAUSED';
+    readonly retryAfterSeconds?: number;
 };
 
 // @public (undocumented)
@@ -252,6 +254,7 @@ export interface AppError {
     recovery?: 'correctRequest' | 'refreshContract' | 'restartQuery' | 'reconnect' | 'none';
     // (undocumented)
     requestId?: string;
+    retryAfterSeconds?: number;
     // (undocumented)
     status: number;
     // (undocumented)
