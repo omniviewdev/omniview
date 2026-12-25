@@ -166,7 +166,7 @@ func TestAutomationRevokedByItsApproverMakesNoPluginCall(t *testing.T) {
 		code  string
 	}{
 		{"the approver says no", &countedApprover{approved: false}, "DECLINED"},
-		{"the approver fails", &countedApprover{approved: true, err: errors.New("the grant cannot be read")}, "UNAVAILABLE"},
+		{"the approver fails", &countedApprover{approved: true, err: errors.New("the grant cannot be read")}, "CONFIRMATION_UNAVAILABLE"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rig := newAutomationRig(t, nil, automationAuthorizer(), WithAutomation(tc.grant))
@@ -189,7 +189,7 @@ func TestAutomationWithNoApproverIsUnavailableAndTheWindowIsNeverAsked(t *testin
 
 			_, err := rig.hub.Action(automationScope(pipelineGuardPlugin, automationConnection).Context(t.Context()), pipelineGuardPlugin, rig.request)
 
-			requirePipelineCode(t, err, "UNAVAILABLE")
+			requirePipelineCode(t, err, "CONFIRMATION_UNAVAILABLE")
 			require.Zero(t, rig.person.asked.Load(), "the window was asked an automation's question")
 			require.Zero(t, rig.provider.dispatches.Load())
 		})
@@ -197,7 +197,7 @@ func TestAutomationWithNoApproverIsUnavailableAndTheWindowIsNeverAsked(t *testin
 	rig := newAutomationRig(t, nil, automationAuthorizer())
 	rig.hub.SetBroker(nil)
 	_, err := rig.hub.Action(automationScope(pipelineGuardPlugin, automationConnection).Context(t.Context()), pipelineGuardPlugin, rig.request)
-	requirePipelineCode(t, err, "UNAVAILABLE")
+	requirePipelineCode(t, err, "CONFIRMATION_UNAVAILABLE")
 	require.Zero(t, rig.provider.dispatches.Load())
 }
 
@@ -614,7 +614,14 @@ func TestConsentRefusalOfEveryReason(t *testing.T) {
 	require.Equal(t, "DECLINED", codeOf(confirmationDenied))
 	require.Equal(t, "TIMEOUT", codeOf(confirmationTimedOut))
 	require.Equal(t, "INTERNAL", codeOf(confirmationInternal))
-	require.Equal(t, "UNAVAILABLE", codeOf(confirmationUnavailable))
+	require.Equal(t, "CONFIRMATION_UNAVAILABLE", codeOf(confirmationUnavailable))
+	// A window reads the code, the status and the host's words; a provider that sends the code is not passed on as the host.
+	published := apperror.ForResource(consentRefusal(confirmationUnavailable), "request-1")
+	require.Equal(t, []any{"CONFIRMATION_UNAVAILABLE", 503, "none", "Omniview could not ask for a confirmation."}, []any{published.Code, published.Status, published.Recovery, published.Detail})
+	require.Equal(t, "CONFIRMATION_UNAVAILABLE", apperror.ForResource(published, "request-2").Code, "published once more, it says the same")
+	forged := apperror.ForResource(&resourcev2.ResourceOperationError{Code: "CONFIRMATION_UNAVAILABLE", Title: "PLUGIN-TITLE", Message: "PLUGIN-SENTENCE"}, "request-3")
+	require.Equal(t, "INTERNAL", forged.Code)
+	require.NotContains(t, forged.Error(), "PLUGIN")
 	require.ErrorIs(t, consentRefusal(confirmationCancelled), context.Canceled)
 }
 

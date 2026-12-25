@@ -302,8 +302,82 @@ func questionTitle(q *hubsignals.ConfigQuestion) (string, string) {
 		return "Run a query preview?", "run a query preview"
 	case hubsignals.ConfigBind:
 		return "Share resource names with a plugin?", "send the names of one connection's resources to a plugin"
+	case hubsignals.ConfigSendSignIn:
+		return "Send " + shortened(q.SignIn.Name) + " to " + sentTo(q) + "?", "test a datasource with a saved sign-in"
+	case hubsignals.ConfigSetUp:
+		return "Add a datasource?", "add a datasource"
 	}
 	return "Change datasource settings?", "change datasource settings"
+}
+
+// sentTo is the host and port that the sign-in goes to, which the message says with their scheme.
+func sentTo(q *hubsignals.ConfigQuestion) string {
+	_, host, _ := strings.Cut(q.SendsTo, "://")
+	return visible(host)
+}
+
+// writeSignIn says which sign-in a source that is tried or set up uses, ahead of where it goes.
+func writeSignIn(out *questionLines, q *hubsignals.ConfigQuestion) {
+	switch signIn := q.SignIn; {
+	case signIn == nil:
+	case q.Operation == hubsignals.ConfigSendSignIn:
+		out.addf("Send the saved sign-in %s", quoted(signIn.Name))
+		writeSavedAs(out, signIn)
+	case q.Operation == hubsignals.ConfigSetUp && signIn.Typed:
+		out.addf("It saves the typed sign-in as %s and uses it.", quoted(signIn.Name))
+	case q.Operation == hubsignals.ConfigSetUp:
+		// The question is the grant of the credential to the plugin, as the one about a binding of a slot is.
+		out.addf("Saved sign-in: %s", quoted(signIn.Name))
+		writeSavedAs(out, signIn)
+		out.addf("The plugin is then let read it.")
+	default:
+		out.addf("It sends the sign-in that was typed.")
+	}
+}
+
+// writeSavedAs tells a saved sign-in from another of its name, which a page can give it with no question.
+func writeSavedAs(out *questionLines, signIn *hubsignals.QuestionSignIn) {
+	out.addf("  %s, saved %s", quoted(signIn.Type), signIn.Created.UTC().Format(time.DateOnly))
+}
+
+// writeShares says which connections a new source is told of, and what that lets leave them: one line for a connection, under its plugin, so that
+// many fit a question.
+func writeShares(out *questionLines, shares []hubsignals.BindingQuestion) {
+	if len(shares) == 0 {
+		return
+	}
+	out.addf("The names, kinds and scopes of the resources of these connections are then told to the plugin, which runs queries on them that their plugins wrote, until you remove the sharing:")
+	sorted := slices.Clone(shares)
+	slices.SortStableFunc(sorted, func(a, b hubsignals.BindingQuestion) int { return strings.Compare(a.About.Plugin, b.About.Plugin) })
+	for i, share := range sorted {
+		if i == 0 || sorted[i-1].About.Plugin != share.About.Plugin {
+			out.addf("%s, id %s:", quoted(share.About.PluginName), quoted(share.About.Plugin))
+		}
+		out.addf("%s", sharedLine(&share))
+		for _, value := range share.Values {
+			writeWarning(out, hubsignals.QuestionSetting{Name: value.Name, Value: value.Value, URL: false, URLOrigins: nil, Changed: false})
+		}
+	}
+}
+
+// sharedLine is the one line of a connection that a new source is shared with: its name, its id where that is another, the values of the recipes'
+// inputs, and what the sharing keeps and ends.
+func sharedLine(share *hubsignals.BindingQuestion) string {
+	var line strings.Builder
+	line.WriteString("  " + quoted(share.About.ConnectionName))
+	if share.About.Connection != share.About.ConnectionName {
+		line.WriteString(", id " + quoted(share.About.Connection))
+	}
+	for _, value := range share.Values {
+		line.WriteString(", " + quoted(value.Name) + ": " + quoted(value.Value))
+	}
+	for _, kept := range share.Kept {
+		line.WriteString(", stays shared: " + quoted(kept.Datasource))
+	}
+	if share.Wide != nil {
+		line.WriteString("; ends the sharing of every datasource")
+	}
+	return line.String()
 }
 
 // writeBinding says who is told of whose resources: what leaves, before any name, and then each side by its names and ids.
@@ -414,7 +488,9 @@ func shortened(text string) string {
 
 func writeQuestion(out *questionLines, q *hubsignals.ConfigQuestion) {
 	// The connection's own source has no datasource and no settings that are not saved.
-	own := q.DatasourceID == "" && q.Operation != hubsignals.ConfigTest
+	drafted := q.Operation == hubsignals.ConfigTest || q.Operation == hubsignals.ConfigSendSignIn || q.Operation == hubsignals.ConfigSetUp
+	own := q.DatasourceID == "" && !drafted
+	writeSignIn(out, q)
 	switch {
 	case !own:
 		writeDestinations(out, q)
@@ -424,9 +500,13 @@ func writeQuestion(out *questionLines, q *hubsignals.ConfigQuestion) {
 	default:
 		out.addf("The connection's own access is used.")
 	}
-	if q.Receiver != nil && q.Subject != nil {
+	switch {
+	case q.Receiver != nil && q.Subject != nil:
 		writeCrossing(out, q.Receiver, q.Subject)
-	} else {
+	case q.PluginName != "":
+		out.addf("Plugin: %s, id %s", quoted(q.PluginName), quoted(q.Plugin))
+		out.addf("Connection: %s", quoted(q.Connection))
+	default:
 		out.addf("Plugin: %s", quoted(q.Plugin))
 		out.addf("Connection: %s", quoted(q.Connection))
 	}
@@ -447,6 +527,10 @@ func writeQuestion(out *questionLines, q *hubsignals.ConfigQuestion) {
 			continue
 		}
 		writeDetail(out, detail)
+	}
+	writeShares(out, q.Shares)
+	if q.Operation == hubsignals.ConfigSendSignIn {
+		out.addf("A yes holds for %d minutes, for this window and these settings alone.", hubsignals.SignInYes/time.Minute)
 	}
 }
 
@@ -537,6 +621,8 @@ func writeDatasource(out *questionLines, q *hubsignals.ConfigQuestion, own bool)
 	switch {
 	case own:
 		out.addf("Datasource: the connection's own source")
+	case q.Operation == hubsignals.ConfigSetUp:
+		out.addf("New datasource: %s", quoted(q.Datasource))
 	case q.DatasourceID == "":
 		out.addf("Settings that are not saved: %s", quoted(q.Datasource))
 	case q.Operation == hubsignals.ConfigSave && q.Replaces == nil:
@@ -561,6 +647,12 @@ func writeDatasource(out *questionLines, q *hubsignals.ConfigQuestion, own bool)
 // writeDestinations says where the datasource sends, by the origins that the host read from its values, and then where the one that it replaces sent. An origin comes
 // before the name of its setting, which is the plugin's text.
 func writeDestinations(out *questionLines, q *hubsignals.ConfigQuestion) {
+	// Where a sign-in goes is one origin, the one that the host holds its lease to, and no setting adds to it.
+	if q.SendsTo != "" {
+		out.addf("It sends to:")
+		out.addOrigins([]string{q.SendsTo})
+		return
+	}
 	named := false
 	for _, setting := range q.Settings {
 		named = writeDestination(out, "It sends to", setting) || named

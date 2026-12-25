@@ -113,7 +113,7 @@ function scenario(rows: readonly Row[], descriptor = restart) {
     onStatus: () => () => undefined,
     onSync: () => () => undefined,
   };
-  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
   render(<QueryClientProvider client={new QueryClient()}><MenuHost><PluginHost plugins={pluginSource([entry])} inventory="ready"
     link={{ plugin: 'acme', page: 'widgets', connection: 'north', params: {} }} connections={connections}
     activity={activity.feed} terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }}

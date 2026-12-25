@@ -57,6 +57,7 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
         <td className={styles.cell} data-ov-kind="select" data-ov-pin={pins.pinned[0] ? 0 : undefined} data-ov-edge={pins.edge === 0 ? '' : undefined}>
           <input
             type="checkbox"
+            tabIndex={0}
             className={styles.check}
             checked={selected}
             onChange={noop}

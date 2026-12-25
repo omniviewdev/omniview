@@ -161,7 +161,7 @@ func TestReadConfirmationFailsClosedWithoutActivity(t *testing.T) {
 	service := usePipelineGuardRecorder(t, hub)
 	request := pipelineGuardRequest(fixture)
 	_, err := hub.Action(ctx, pipelineGuardPlugin, request)
-	requirePipelineCode(t, err, "UNAVAILABLE")
+	requirePipelineCode(t, err, "CONFIRMATION_UNAVAILABLE")
 	require.Zero(t, provider.dispatches.Load())
 	require.Empty(t, service.Snapshot().Records)
 

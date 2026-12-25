@@ -29,7 +29,7 @@ const NOW = T0 + 30_000;
 function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: (id: string) => Promise<unknown>; readonly retry?: OperationRetry; readonly strict?: boolean; readonly error?: string } = {}) {
   const cancel = vi.fn<(id: string) => Promise<unknown>>(options.cancel ?? (async () => undefined));
   const markRead = vi.fn<(id: string) => Promise<unknown>>(async () => undefined);
-  const control = createActivityFeed({ cancel, markRead });
+  const control = createActivityFeed({ cancel, markRead, clear: async () => undefined, restore: async () => undefined });
   const known = names();
   const failures: CancelFailure[] = [];
   const operations = createOperations({

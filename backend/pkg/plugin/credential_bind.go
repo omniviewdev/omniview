@@ -219,6 +219,8 @@ type credentialBinds struct {
 	// issued is the recipes of the credentials that plugins issue and the lease cache that serves them, once SetCredentialRecords
 	// has given the manager the host's credential records, and nil before.
 	issued *IssuedCredentials
+	// loans are the sign-ins that are lent to datasources that are not bound, and those that are given none (credential_loan.go).
+	loans signInLoans
 	// desired is what each connection of each plugin is bound to: plugin, connection, slot, credential. It is what the attach of
 	// a start reads (credential_attach.go), and the table that the manager's binding API writes (credential_binding.go) after it
 	// writes the credential records: with records wired, the table holds a plugin's bindings once they were read (read), and

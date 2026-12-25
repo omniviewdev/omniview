@@ -224,6 +224,7 @@ func (s *Service) abandon(made *session) {
 
 // retire closes the sessions of a window that is gone.
 func (s *Service) retire(scope *invocation.Scope) {
+	s.config.Hub.ForgetWindow(scope.Principal())
 	s.releaseAll(func(found *session) bool { return found.scope == scope })
 }
 

@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 16,
+  "revision": 17,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:a342a0e5beaca35f2224668217b4f2adfa6c447482d02a5471aff6b17797ac73",
+  "digest": "sha256:19cd3aa0d65e09571e34fa0d67910bbf8d15c63f68c60c7d7e4144bba83ed1e7",
   "items": [
     {
       "key": "export:AccessChip",
@@ -20,6 +20,18 @@
     {
       "key": "export:AccessMode",
       "since": 0
+    },
+    {
+      "key": "export:ActivityTrack",
+      "since": 17
+    },
+    {
+      "key": "export:ActivityTrackPart",
+      "since": 17
+    },
+    {
+      "key": "export:ActivityTrackProps",
+      "since": 17
     },
     {
       "key": "export:AgeCell",
@@ -3704,6 +3716,38 @@
     {
       "key": "member:AccessChipProps.mode",
       "since": 0
+    },
+    {
+      "key": "member:ActivityTrackPart.count",
+      "since": 17
+    },
+    {
+      "key": "member:ActivityTrackPart.label",
+      "since": 17
+    },
+    {
+      "key": "member:ActivityTrackPart.role",
+      "since": 17
+    },
+    {
+      "key": "member:ActivityTrackProps.label",
+      "since": 17
+    },
+    {
+      "key": "member:ActivityTrackProps.parts",
+      "since": 17
+    },
+    {
+      "key": "member:ActivityTrackProps.still",
+      "since": 17
+    },
+    {
+      "key": "member:ActivityTrackProps.total",
+      "since": 17
+    },
+    {
+      "key": "member:ActivityTrackProps.valueText",
+      "since": 17
     },
     {
       "key": "member:AgeCell.at",

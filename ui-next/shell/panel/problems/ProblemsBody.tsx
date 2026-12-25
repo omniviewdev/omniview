@@ -117,7 +117,7 @@ function Facet({ problems, name, facet, query }: { readonly problems: Problems; 
   const without = ` ${query} `.replace(` ${term} `, ' ').trim();
   const pressed = without !== query.trim();
   return (
-    <button type="button" className={styles.facet} aria-pressed={pressed} onClick={() => {
+    <button type="button" tabIndex={0} className={styles.facet} aria-pressed={pressed} onClick={() => {
       if (pressed) {
         problems.search(without === UNSEARCHED ? '' : without);
       } else {
