@@ -8,7 +8,8 @@ import { createLiveSetting, PageLiveMetrics, WindowLiveMetrics, type LiveSetting
 
 const reads = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service', () => ({
-  Query: () => {
+  // A call of the bindings is a promise that can be cancelled.
+  Query: (): unknown => {
     reads.count += 1;
     return Object.assign(Promise.resolve({ frames: [], noData: [] }), { cancel: () => undefined });
   },

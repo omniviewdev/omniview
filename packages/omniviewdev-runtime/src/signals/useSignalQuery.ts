@@ -467,7 +467,7 @@ export function useHeardSignalQuery(options: SignalQueryOptions, heard?: (snapsh
     } else {
       again();
     }
-  }, [off, base, again]);
+  }, [off, base, again, setOnce]);
   const resultOf = useCallback((subject: SignalSubjectRequest, signal: string): SignalResult | undefined => {
     try {
       return off ? undefined : data?.get(pairKey(admitSubject(subject, owner), signal));
