@@ -97,8 +97,9 @@ retain their separate macOS 14 minimum. Verify the resulting Mach-O build
 versions when checking a release package; do not infer OS support from the
 release tag alone.
 
-`OMNIVIEW_UI=next` selects both the frontend and the Go `ui_next` build tag.
-Only that desktop flavour compiles the macOS 26+ WebKit `drawsBackground`
+`OMNIVIEW_UI` selects both the frontend and the Go `ui_next` build tag: unset or
+`next` builds the new UI, `current` the old one. Only the new UI's desktop build
+compiles the macOS 26+ WebKit `drawsBackground`
 opt-in used for window materials. It checks the result and uses solid native
 backing when unavailable. It does not enable Wails' `private_mac_apis` tag or
 raise the deployment minimum. GTK4 requires a composited RGBA display for

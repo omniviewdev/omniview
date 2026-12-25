@@ -1,4 +1,8 @@
 version: "2"
+run:
+  # The build that ships: without the tag the linter reads the old UI's Go files instead.
+  build-tags:
+    - ui_next
 linters:
   default: none
   enable:

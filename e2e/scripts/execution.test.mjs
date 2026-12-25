@@ -14,6 +14,7 @@ test('tool environment drops ambient credentials, autoconnect and module/workspa
   assert.equal(env.OMNIVIEW_E2E_PNPM_EXECUTABLE, '/tools/pnpm');
   assert.equal(env.GOWORK, 'off');
   assert.equal(env.GOFLAGS, '');
+  assert.equal(env.OMNIVIEW_UI, 'current', 'the suite drives the old UI, which a build gets only by asking');
   for (const key of ['HOME', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'KUBECONFIG', 'GOOGLE_APPLICATION_CREDENTIALS', 'AZURE_CLIENT_SECRET', 'GH_TOKEN', 'NODE_OPTIONS', 'NODE_PATH', 'OMNIVIEW_WORKSPACE_FILE', 'PNPM_CONFIG_WORKSPACE_DIR', 'SDK_SOURCE', 'GOCACHE', 'GOMODCACHE', 'GOPATH', 'OMNIVIEW_E2E_TOOL_CACHE_ROOT']) assert.equal(env[key], undefined, key);
   assert.notEqual(env.GIT_CONFIG_GLOBAL, '/human/gitconfig');
 });

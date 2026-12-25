@@ -23,7 +23,8 @@ export function toolEnvironment(input, { toolCacheRoot, wailsToolCapability } = 
     validatePinnedWailsTool(wailsToolCapability, { env });
     env.OMNIVIEW_WAILS_TOOL_CAPABILITY = wailsToolCapability;
   }
-  return { ...env, GOWORK: 'off', GOFLAGS: '', GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
+  // Every spec drives the old UI, so every build and host of this suite asks for it. The suite goes with ui/.
+  return { ...env, OMNIVIEW_UI: 'current', GOWORK: 'off', GOFLAGS: '', GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
 }
 export function assertStandaloneBootstrap(host) {
   let directory = realpathSync(host);

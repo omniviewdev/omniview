@@ -88,7 +88,7 @@ The mount itself keeps its runner ownership. This container-path cutover changes
 Actions' path-derived cache version and requires one cold population; ownership
 metadata is never restored.
 
-Trusted-main `--cache-only` now prepares browser binaries too, but starts no
+`--cache-only` prepares browser binaries too, but starts no
 application profiles/tests and never reports application acceptance. It skips
 preparation only when exact pnpm, Go **and Chromium** main-scope lookups all hit.
 Acceptance still requires the one genuine application invocation and its
@@ -97,9 +97,9 @@ case/drain/canonical-cleanup evidence separate.
 
 ## Application E2E feedback in GitHub Actions
 
-`Nightly validation` (`.github/workflows/pr.yml`, at night and on request) calls
-`.github/workflows/e2e-runner.yml` for the full canonical application suite. The
-`e2e-tests` check accepts only the reusable job's success. Browser results alone
+The canonical application suite drives the old UI and no longer runs in this
+repository's `Nightly validation`. `.github/workflows/e2e-runner.yml` remains for
+the Kubernetes plugin's pull requests against its `main`. Browser results alone
 do not prove canonical preparation, acceptance and cleanup succeeded.
 
 Canonical CI and whole-app profiling resolve the SDK checkout commit from the
@@ -129,7 +129,7 @@ Actual application runs attempt both uploads on success, failure and cancellatio
 Both artifacts retain the existing seven-day lifetime. The job summary links
 directly to each uploaded artifact; absent files produce no artifact. HTML uploads
 require `index.html`; selection or invocation metadata alone does not publish an
-HTML artifact. Cache-only main runs produce neither application feedback summaries
+HTML artifact. Cache-only runs produce neither application feedback summaries
 nor these uploads.
 Only these browser-output directories are uploaded, never private profiles,
 ownership receipts or general temporary logs. **Traces remain disabled**:

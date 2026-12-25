@@ -47,6 +47,8 @@ test('the new UI channel never passes on an old-UI package, and unreadable facts
   assert.throws(() => archiveUI(packageOf(t, undefined), channel), /feature\/ui-next/);
   assert.throws(() => archiveUI(packageOf(t, facts(['host/react@19'], 'omniview.plugin-facts/v2')), undefined), /omniview\.plugin-facts\/v2/);
   assert.throws(() => archiveUI(packageOf(t, '{'), undefined), SyntaxError);
+  assert.throws(() => archiveUI(packageOf(t, ''), undefined), SyntaxError);
+  assert.throws(() => archiveUI(packageOf(t, facts([])), undefined), /names no use/);
 });
 
 // The workflow's own steps, run on a package of each layout: an old package has no contract.json, so the extraction must not name it.

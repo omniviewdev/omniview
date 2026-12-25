@@ -135,7 +135,7 @@ func TestInitialUpOwnershipGuidanceReplaysSavedLaunch(t *testing.T) {
 	saved, err := LoadLaunchOptions(f.w)
 	require.NoError(t, err)
 	// Restart pins the previously implicit UI to the linked composition.
-	launch.UI = "current"
+	launch.UI = "next"
 	require.Equal(t, launch, saved)
 	raw, err := os.ReadFile(neighbor)
 	require.NoError(t, err)

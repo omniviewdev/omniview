@@ -1,5 +1,5 @@
-// The two workflows that read the path classifier (.github/workflows/pr.yml, pr-checks.yml): which job reads which flag, the repository guard that runs on every pull request, and the two gates
-// (`UI checks`, `e2e-tests`) that stay green when the classifier skipped their parts and red in every other case.
+// The two workflows that read the path classifier (.github/workflows/pr.yml, pr-checks.yml): which job reads which flag, the repository guard that runs on every pull request, and the gate
+// (`UI checks`) that stays green when the classifier skipped its parts and red in every other case.
 //
 // The classifier itself is tested in changes.test.mjs, which needs no installed dependency and runs in the repository guard. This file reads the workflows with `yaml`, so it runs where the
 // dependencies are installed (the job `UI lint and kit contracts`). Every "negative control" feeds the gate or the table the mistake it exists for; each was also seen to go red with the
@@ -31,6 +31,44 @@ after(() => {
 const jobOf = (file, id) => workflow[file].jobs[id];
 const stepsOf = (file, id) => jobOf(file, id).steps ?? [];
 const needsOf = (job) => (Array.isArray(job.needs) ? job.needs : job.needs === undefined ? [] : [job.needs]);
+
+// The frontend a release or a channel build ships comes from the `ui` input of desktop-build.yml, and the host's Go tags follow it.
+test('the desktop build ships the new UI with its Go tag unless a caller asks for the old one', () => {
+  const read = (file) => parse(readFileSync(path.join(repo, '.github/workflows', file), 'utf8'));
+  const desktop = read('desktop-build.yml');
+  const shippedBy = (ui) => {
+    // GitHub's `==`, `&&`, `||` and single-quoted strings read the same in JavaScript.
+    const expression = desktop.env.HOST_BUILD_TAGS.match(/^\$\{\{(.+)\}\}$/)[1];
+    return new Function('inputs', `return ${expression}`)({ ui });
+  };
+  const fallback = desktop.on.workflow_call.inputs.ui.default;
+  assert.equal(fallback, 'next');
+  assert.equal(shippedBy(fallback), 'production,ui_next');
+  assert.equal(shippedBy('current'), 'production');
+  assert.equal(read('release.yaml').jobs.build.with.ui ?? fallback, 'next', 'the release build');
+
+  const channel = read('feature-channel.yaml').jobs.build.with.ui;
+  const of = (name, uiSha) => new Function('needs', `return ${channel.match(/^\$\{\{(.+)\}\}$/)[1]}`)({ resolve: { outputs: { channel: name, ui_sha: uiSha } } });
+  assert.equal(of('feature-ui-next', ''), 'next');
+  assert.equal(of('feature-other', ''), 'next');
+  assert.equal(of('feature-other', 'a'.repeat(40)), 'current', 'a pinned Base UI is a library of the old UI');
+  assert.equal(of('feature-ui-next', 'a'.repeat(40)), 'next', 'never the old UI on the new UI\'s channel: the install step refuses the pair');
+
+  for (const file of ['main-macos-universal.yml', 'main-windows.yml', 'pr.yml']) {
+    const hostBuilds = readFileSync(path.join(repo, '.github/workflows', file), 'utf8').split('\n').filter((line) => /-o bin\/Omniview |build-universal\.sh bin\/Omniview /.test(line));
+    assert.ok(hostBuilds.length > 0, file);
+    for (const line of hostBuilds) assert.match(line, /-tags "?production,ui_next"? /, `${file} builds the new frontend, so its host needs ui_next`);
+  }
+});
+
+// The Go a build ships carries ui_next, so vet and lint read those files. The build stays untagged: it is what still compiles the old UI's files.
+test('vet and lint read the shipping Go code, and the build still compiles the old UI\'s', () => {
+  assert.deepEqual(parse(readFileSync(path.join(repo, '.golangci.yml'), 'utf8')).run?.['build-tags'], ['ui_next']);
+  const { tasks } = parse(readFileSync(path.join(repo, 'Taskfile.yml'), 'utf8'));
+  const command = (name, verb) => tasks[name].cmds.join('\n').split('\n').find((line) => line.includes(`go ${verb} `));
+  assert.match(command('check:go-vet', 'vet'), / -tags ui_next /);
+  assert.doesNotMatch(command('check:go-build', 'build'), /-tags/);
+});
 
 test('PR host checks can restore but not replace the default branch native snapshot', () => {
   const action = './.github/actions/host-go';
@@ -75,7 +113,7 @@ test('native cache budget counts both trees and rejects oversized snapshots befo
   writeFileSync(path.join(paths[1], 'archive'), payload);
   assert.equal(decision(), '');
 });
-const SKIP = { host: "${{ needs.changes.outputs.skip_host != 'true' }}", ui: "${{ needs.changes.outputs.skip_ui != 'true' }}", code: "${{ needs.changes.outputs.skip_code != 'true' }}" };
+const SKIP = { host: "${{ needs.changes.outputs.skip_host != 'true' }}", ui: "${{ needs.changes.outputs.skip_ui != 'true' }}", code: "${{ needs.changes.outputs.skip_code != 'true' }}", lint: "${{ needs.changes.outputs.skip_lint != 'true' }}" };
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // The table and the workflows agree
@@ -103,7 +141,7 @@ test('NEGATIVE: no job runs only when a flag says "run": the classifier writes s
       const conditions = [job.if, ...(job.steps ?? []).map((step) => step.if)].filter((value) => typeof value === 'string');
       for (const condition of conditions) {
         if (!/needs\.changes\.outputs/.test(condition)) continue;
-        assert.match(condition, /needs\.changes\.outputs\.skip_(host|ui|code) != 'true'/, `${file}: ${id}: ${condition}`);
+        assert.match(condition, /needs\.changes\.outputs\.skip_(host|ui|code|lint) != 'true'/, `${file}: ${id}: ${condition}`);
         assert.doesNotMatch(condition, /==/, `${file}: ${id}: ${condition}`);
         assert.doesNotMatch(condition, /outputs\.class/, `${file}: ${id}: a job is gated by a flag, never by the name of a class`);
       }
@@ -111,15 +149,15 @@ test('NEGATIVE: no job runs only when a flag says "run": the classifier writes s
   }
 });
 
-test('the classifier job: a checkout of two commits, the pinned Node, the script, and four outputs, the class and three skip flags', () => {
+test('the classifier job: a checkout of two commits, the pinned Node, the script, and five outputs, the class and four skip flags', () => {
   const one = jobOf('pr-checks.yml', 'changes');
   assert.equal(one.name, 'Changed paths');
   assert.equal(one['runs-on'], 'ubuntu-slim', 'the smallest runner: the job reads two commits and runs one script (N30)');
   assert.equal(one['timeout-minutes'], 5);
   assert.equal(one.needs, undefined);
   assert.equal(one.if, undefined, 'the classifier runs on every pull request');
-  assert.deepEqual(Object.keys(one.outputs).sort(), ['class', 'skip_code', 'skip_host', 'skip_ui']);
-  for (const name of ['class', 'skip_code', 'skip_host', 'skip_ui']) assert.equal(one.outputs[name], `\${{ steps.classify.outputs.${name} }}`);
+  assert.deepEqual(Object.keys(one.outputs).sort(), ['class', 'skip_code', 'skip_host', 'skip_lint', 'skip_ui']);
+  for (const name of ['class', 'skip_code', 'skip_host', 'skip_lint', 'skip_ui']) assert.equal(one.outputs[name], `\${{ steps.classify.outputs.${name} }}`);
   const [checkout, node, classify] = one.steps;
   assert.equal(checkout.uses, 'actions/checkout@v4');
   assert.equal(checkout.with['fetch-depth'], 2, 'HEAD^1 is the base of the merge commit: two commits are all it needs');
@@ -479,7 +517,7 @@ test('N31: a group that comes after another in a merged job runs whatever happen
 test('N34: a pull request runs PR Checks and nothing of the nightly workflow, including the action performance comparison', () => {
   assert.deepEqual(Object.keys(workflow['pr.yml'].on).sort(), ['schedule', 'workflow_dispatch']);
   assert.deepEqual(Object.keys(workflow['pr-checks.yml'].on), ['pull_request']);
-  assert.deepEqual(Object.keys(workflow['pr.yml'].jobs), ['windows-connection-profiles', 'release-contracts', 'cache-primer-go', 'cache-primer-ui', 'e2e-application', 'e2e-tests', 'build-artifacts', 'action-performance']);
+  assert.deepEqual(Object.keys(workflow['pr.yml'].jobs), ['windows-connection-profiles', 'release-contracts', 'cache-primer-go', 'cache-primer-ui', 'build-artifacts', 'action-performance']);
   assert.equal(Object.hasOwn(workflow['pr.yml'].jobs, 'build-artifacts-windows'), false);
   assert.equal(workflow['pr.yml'].concurrency['cancel-in-progress'], false);
 });

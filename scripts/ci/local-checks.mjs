@@ -96,7 +96,7 @@ export async function main(argv = process.argv.slice(2)) {
     const run = withSiblings(ids, units).map((id) => id);
     const temp = dry ? path.join(tmpdir(), 'local-probes') : mkdtempSync(path.join(tmpdir(), 'local-probes-'));
     process.stdout.write(`local-checks: ${run.length} units, both engines: ${run.join(', ')}\n`);
-    // The probes read the NEXT UI: without OMNIVIEW_UI the build is the stable one.
+    // The probes read the NEXT UI, and ask for it whatever the shell has set.
     if (build) {
       if (sh('task', ['packages'], { dry, env: { OMNIVIEW_UI: 'next' } }) !== 0) return 1;
       if (sh('pnpm', ['exec', 'vite', 'build'], { dry, env: { OMNIVIEW_UI: 'next', OMNIVIEW_BUILD_OUTPUT_DIRECTORY: path.join(temp, 'ui-next-dist') } }) !== 0) return 1;

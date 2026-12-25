@@ -788,8 +788,8 @@ func (s *workspaceSupervisor) buildHost(ctx context.Context, request HostBuildRe
 	return nil
 }
 
-// nextUI reports whether the new UI is being built: the flavour the Taskfile and the release build select with OMNIVIEW_UI=next.
-func nextUI() bool { return os.Getenv("OMNIVIEW_UI") == nextUIFlavor }
+// nextUI reports whether the new UI is being built: as in the Taskfile and the release build, unless OMNIVIEW_UI asks for the old one.
+func nextUI() bool { return os.Getenv("OMNIVIEW_UI") != currentUIFlavor }
 
 // hostUITags mirrors the Taskfile and release build's compile-time flavour.
 // Do not enable Wails' broader private_mac_apis tag.

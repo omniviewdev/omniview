@@ -211,7 +211,7 @@ One command runs a workspace with the new UI, and runs it again after `workspace
 OMNIVIEW_UI=next task dev SERVER=true
 ```
 
-`task dev` is `workspace up --mode browser` for the workspace the checkout belongs to (`SERVER=true`; without it `--mode native`, and `WAILS_MCP=1` adds `--mcp`), and what follows `--` goes to the CLI. It builds in dependency order the providers, the kit, the runtime, the Vite plugin and the plugins' UIs, then the host, starts each plugin's dev server and the host, and prints the host's browser address. The kit (`packages/kit`) is a node of the build graph under either flavour, because the runtime's declarations and checks read its built types: like every package it is built into a directory the supervisor stages and publishes as its `dist/` (`OMNIVIEW_BUILD_OUTPUT_DIRECTORY`, which the kit's declarations and dist check follow), and an edit of its sources builds it again and what imports it, the runtime and the Vite plugin among them: the host's Vite restarts and the window reloads. Give `OMNIVIEW_UI=next` to the command every time you want the new UI, because the supervisor reads it when it starts: a `workspace up` without it builds the old UI, and the host's frontend and binary of the two flavours are never reused for each other. A workspace linked under one flavour and started under the other keeps the plan it was linked with: link it again.
+`OMNIVIEW_UI=next` is the default; setting it also overrides a workspace that saved `current`. `task dev` is `workspace up --mode browser` for the workspace the checkout belongs to (`SERVER=true`; without it `--mode native`, and `WAILS_MCP=1` adds `--mcp`), and what follows `--` goes to the CLI. It builds in dependency order the providers, the kit, the runtime, the Vite plugin and the plugins' UIs, then the host, starts each plugin's dev server and the host, and prints the host's browser address. The kit (`packages/kit`) is a node of the build graph under either flavour, because the runtime's declarations and checks read its built types: like every package it is built into a directory the supervisor stages and publishes as its `dist/` (`OMNIVIEW_BUILD_OUTPUT_DIRECTORY`, which the kit's declarations and dist check follow), and an edit of its sources builds it again and what imports it, the runtime and the Vite plugin among them: the host's Vite restarts and the window reloads. Give `OMNIVIEW_UI=next` to the command every time you want the new UI, because the supervisor reads it when it starts: a `workspace up` without it builds the old UI, and the host's frontend and binary of the two flavours are never reused for each other. A workspace linked under one flavour and started under the other keeps the plan it was linked with: link it again.
 
 When no protocol evidence is supplied (`--link-evidence`), saved with the workspace's launch settings or stored in the collection, the first `up` (or `create --start`) also runs the pinned pnpm protocol probe once (the evidence paragraph above; about ten seconds with the registry in reach), says that it does, and stores the report in the collection, so every later workspace of it finds the report stored and runs no probe. With the npm registry unreachable the probe fails quickly with a sentence that names the registry, and leaves nothing behind.
 
@@ -563,6 +563,11 @@ fallback termination.
 
 ## Application E2E
 
+This suite drives the old UI (`ui/`) and is no longer part of this repository's
+nightly validation. It asks for `OMNIVIEW_UI=current` in everything it builds.
+The Kubernetes plugin's pull requests against its `main` still call
+`.github/workflows/e2e-runner.yml`; the suite is removed together with `ui/`.
+
 Run the canonical suite from a clean, committed standalone host checkout with
 Node 26.13.0, native pnpm 12.14.0 and Playwright 1.64.1. A managed feature
 worktree is a source input, not a second package-install root.
@@ -630,13 +635,7 @@ Owned child/descendant disposal precedes canonical output restoration and
 cohort unlink/removal. Refused cleanup retains private state and journals;
 unknown files, foreign sources and production credentials are never adopted.
 
-### Main-scope native cache preparation
-
-The nightly validation and trusted pushes to `main` share `.github/workflows/e2e-runner.yml`.
-The nightly runs the full application suite once; change selection is local only.
-The small, always-evaluated `e2e-tests` check succeeds only when that canonical
-job succeeded. Failed, cancelled, missing or skipped jobs cannot make the gate
-green.
+### Sources and native cache preparation
 
 Canonical E2E and whole-app profiling resolve the SDK commit from the host's
 `go.mod` using Go module download metadata. The SDK checkout must match that
@@ -655,10 +654,10 @@ independently owned dependencies, never mutate another workspace's `node_modules
 through a symlink. Keep public-registry install/build evidence separate from
 canonical linked-source E2E and interactive visual review.
 
-The separate push-main cache primer first performs lookup-only requests for the
-same exact Go and native pnpm keys used by PRs. If both payloads exist, it skips
-native preparation entirely; fallback hits or missing outputs do not count.
-On a miss it restores the existing same-toolchain/store fallbacks, then runs:
+The runner's `cache-only` mode first performs lookup-only requests for the exact
+Go and native pnpm keys. If both payloads exist, it skips native preparation
+entirely; fallback hits or missing outputs do not count. On a miss it restores
+the existing same-toolchain/store fallbacks, then runs:
 
 ```sh
 OMNIVIEW_E2E_TOOL_CACHE_ROOT=/absolute/owned-native-cache \
@@ -680,8 +679,7 @@ fresh authenticated private cache container; ownership markers, application
 outputs/binaries, managed receipts, profiles and private source cohorts are never
 cached. Main saves require successful canonical preparation and retirement.
 Linux APT archives retain their independent package-index/hash authentication.
-No privileged `workflow_run` or PR artifact promotion is involved: main-scope
-payloads are created by trusted main pushes and are then available to PRs.
+No privileged `workflow_run` or PR artifact promotion is involved.
 
 ### Verified local execution
 
