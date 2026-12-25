@@ -2,6 +2,7 @@ package grafana
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -34,6 +36,7 @@ type product struct {
 	answers func(path, query string) reply
 	asked   []string
 	sent    []string
+	queries []url.Values
 }
 
 func (p *product) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -51,6 +54,7 @@ func (p *product) RoundTrip(request *http.Request) (*http.Response, error) {
 	defer p.mu.Unlock()
 	p.asked = append(p.asked, request.URL.Path)
 	p.sent = append(p.sent, request.Header.Get("Authorization"))
+	p.queries = append(p.queries, request.URL.Query())
 	if p.answers == nil {
 		return nil, io.ErrUnexpectedEOF
 	}
@@ -237,6 +241,8 @@ func TestAnAddressThatDoesNotAnswerFailsTheFirstStep(t *testing.T) {
 func TestAPageInFrontOfTheServerIsSaidOfTheAddress(t *testing.T) {
 	for name, answers := range map[string]func(string, string) reply{
 		"a login page":  refusingAll(http.StatusOK, login),
+		"a block page":  refusingAll(http.StatusForbidden, login),
+		"a plain 403":   refusingAll(http.StatusForbidden, "Forbidden"),
 		"a redirect":    refusingAll(http.StatusFound, ""),
 		"a proxy login": refusingAll(http.StatusProxyAuthRequired, login),
 		"no such path":  refusingAll(http.StatusNotFound, login),
@@ -247,6 +253,37 @@ func TestAPageInFrontOfTheServerIsSaidOfTheAddress(t *testing.T) {
 			assert.Equal(t, "answered passed, signedIn skipped, hasData failed", results(got.Checks), "%s %s", name, kind)
 			assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueFailed}}, got.Issues, "%s %s", name, kind)
 		}
+	}
+}
+
+// With no UID the first request is the list of the data sources, and a page that answers it is a page too.
+func TestAPageThatRefusesBeforeAUIDIsNamedIsSaidOfTheAddress(t *testing.T) {
+	got := tried(t, &product{answers: refusingAll(http.StatusForbidden, login)}, typed("grafana", settingUID, ""))
+	assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueFailed}}, got.Issues)
+	assert.Equal(t, "answered passed, signedIn skipped, hasData failed", results(got.Checks))
+}
+
+// What a list that is refused or fails after a UID was not found says nothing of the UID, and nothing of the address.
+func TestAListThatDoesNotAnswerBlamesNeitherTheUIDNorTheAddress(t *testing.T) {
+	for name, c := range map[string]struct {
+		list  reply
+		field string
+	}{
+		"refused":   {reply{http.StatusForbidden, `{"message":"no permission"}`}, ""},
+		"failed":    {reply{http.StatusBadGateway, ""}, ""},
+		"a page":    {reply{http.StatusOK, login}, settingURL},
+		"not there": {reply{http.StatusNotFound, login}, settingURL},
+	} {
+		got := tried(t, &product{answers: func(path, query string) reply {
+			switch {
+			case path == "/api/datasources":
+				return c.list
+			case strings.HasPrefix(path, "/api/datasources/proxy/"):
+				return reply{http.StatusNotFound, `{"message":"Not found"}`}
+			}
+			return serving(path, query)
+		}}, typed("grafana"))
+		assert.Equal(t, []signals.SettingIssue{{Field: c.field, Code: signals.IssueFailed}}, got.Issues, name)
 	}
 }
 
@@ -288,7 +325,7 @@ func TestAGrafanaOffersItsPrometheusSources(t *testing.T) {
 	// One that may not list them may still query the one that the person names.
 	denied := tried(t, &product{answers: func(path, query string) reply {
 		if path == "/api/datasources" {
-			return reply{http.StatusForbidden, `{}`}
+			return reply{http.StatusForbidden, `{"message":"permission denied"}`}
 		}
 		return serving(path, query)
 	}}, typed("grafana"))
@@ -320,6 +357,9 @@ func TestWithNoCPUTheSampleIsTheTargetsThatAreUp(t *testing.T) {
 				}
 				return reply{http.StatusOK, empty}
 			}
+			if path == "/api/v1/labels" {
+				return reply{http.StatusOK, `{"status":"success","data":[]}`}
+			}
 			return serving(path, query)
 		}
 	}
@@ -334,6 +374,110 @@ func TestWithNoCPUTheSampleIsTheTargetsThatAreUp(t *testing.T) {
 	assert.True(t, none.OK, "a server with nothing yet is one that works")
 	assert.Equal(t, "answered passed, signedIn passed, hasData failed", results(none.Checks))
 	assert.Nil(t, none.Sample)
+}
+
+// A source that is filled by push has neither CPU of containers nor targets: its label names say that it has data.
+func TestASourceWithNeitherSampleIsAskedForAnyLabel(t *testing.T) {
+	for name, c := range map[string]struct {
+		labels reply
+		ok     bool
+		steps  string
+	}{
+		"some":   {reply{http.StatusOK, `{"status":"success","data":["service_name"]}`}, true, "hasData passed"},
+		"none":   {reply{http.StatusOK, `{"status":"success","data":[]}`}, true, "hasData failed"},
+		"unread": {reply{http.StatusInternalServerError, ""}, true, "hasData skipped"},
+	} {
+		server := &product{answers: func(path, query string) reply {
+			switch {
+			case path == "/api/v1/labels":
+				return c.labels
+			case strings.HasSuffix(path, "/query_range"):
+				return reply{http.StatusOK, empty}
+			}
+			return serving(path, query)
+		}}
+		got := tried(t, server, typed("prometheus"))
+		assert.Equal(t, c.ok, got.OK, name)
+		assert.Equal(t, "answered passed, signedIn passed, "+c.steps, results(got.Checks), name)
+		assert.Nil(t, got.Sample, name)
+		assert.Equal(t, "/api/v1/labels", server.asked[len(server.asked)-1], name)
+		query := server.queries[len(server.queries)-1]
+		assert.Equal(t, "1", query.Get("limit"), name)
+		assert.NotEmpty(t, query.Get("start"), name)
+		assert.NotEmpty(t, query.Get("end"), name)
+	}
+}
+
+// The failure of the first query is not lost behind a second one that has nothing.
+func TestAFailedFirstQueryIsNotASourceWithNoData(t *testing.T) {
+	got := tried(t, &product{answers: func(path, query string) reply {
+		switch {
+		case query == "sum(up)":
+			return reply{http.StatusOK, empty}
+		case strings.HasSuffix(path, "/query_range"):
+			return reply{http.StatusInternalServerError, ""}
+		}
+		return serving(path, query)
+	}}, typed("prometheus"))
+	assert.False(t, got.OK)
+	assert.Equal(t, []signals.SettingIssue{{Code: signals.IssueFailed}}, got.Issues)
+}
+
+// A list is read one entry at a time, and no further than what can be said of it.
+func TestAListIsNotReadPastWhatIsSaidOfIt(t *testing.T) {
+	entries := make([]string, 0, 5_000)
+	for i := range cap(entries) {
+		entries = append(entries, `{"uid":"u`+strconv.Itoa(i)+`","name":"n","type":"prometheus"}`)
+	}
+	provider := NewProvider(nil, &keys{})
+	provider.roundTripper = &product{answers: func(path, query string) reply {
+		if path == "/api/datasources" {
+			return reply{http.StatusOK, "[" + strings.Join(entries, ",") + "]"}
+		}
+		return serving(path, query)
+	}}
+	t.Cleanup(func() { require.NoError(t, provider.Close()) })
+	datasource := typed("grafana", settingUID, "")
+
+	response, err := provider.Configure(t.Context(), signals.ConfigureRequest{Connection: ConnectionID, Test: &datasource})
+
+	require.NoError(t, err)
+	require.NotNil(t, response.Test.Choices)
+	assert.Len(t, response.Test.Choices.Choices, signals.MaxTestChoices)
+	assert.True(t, response.Test.Choices.More)
+}
+
+// hanging never answers a list of data sources.
+type hanging struct{ *product }
+
+func (h hanging) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.URL.Path == "/api/datasources" {
+		<-request.Context().Done()
+		return nil, request.Context().Err()
+	}
+	return h.product.RoundTrip(request)
+}
+
+// The list that a test offers has a share of the time that is left, so that one that hangs costs the list and not the
+// test.
+func TestAListThatHangsCostsNeitherTheSampleNorTheTest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		provider := NewProvider(nil, &keys{})
+		provider.roundTripper = hanging{&product{answers: serving}}
+		defer func() { require.NoError(t, provider.Close()) }()
+		datasource := typed("grafana")
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		started := time.Now()
+
+		response, err := provider.Configure(ctx, signals.ConfigureRequest{Connection: ConnectionID, Test: &datasource})
+
+		require.NoError(t, err)
+		assert.True(t, response.Test.OK)
+		require.NotNil(t, response.Test.Sample)
+		assert.Nil(t, response.Test.Choices)
+		assert.Less(t, time.Since(started), 20*time.Second)
+	})
 }
 
 func TestASampleIsAtMostAnHourOfPoints(t *testing.T) {
@@ -379,7 +523,7 @@ func TestASourceThatEchoesTheTokenOffersAndShowsNothingOfIt(t *testing.T) {
 
 // A token that may neither list the data sources nor has one named: nothing was asked for data.
 func TestWithNoUIDAndNoRightToListNothingIsSaidOfTheData(t *testing.T) {
-	got := tried(t, &product{answers: refusingAll(http.StatusForbidden, `{}`)}, typed("grafana", settingUID, ""))
+	got := tried(t, &product{answers: refusingAll(http.StatusForbidden, `{"message":"permission denied"}`)}, typed("grafana", settingUID, ""))
 	assert.Equal(t, []signals.SettingIssue{{Field: settingUID, Code: signals.IssueRequired}}, got.Issues)
 	assert.Equal(t, "answered passed, signedIn passed, hasData skipped", results(got.Checks))
 }

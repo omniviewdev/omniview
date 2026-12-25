@@ -1,12 +1,12 @@
 package grafana
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"math"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,10 +22,15 @@ import (
 const (
 	// sampleStep is between two points of a sample, which is the last hour.
 	sampleStep = time.Minute
-	// The sample has sampleShare of sampleShares of the time that is left of a test.
-	sampleShare, sampleShares = 3, 4
-	// paramQuery is the parameter of the Prometheus API that holds the query.
-	paramQuery = "query"
+	// The sample has three parts in sampleShares of the time that is left of a test, and the list of a Grafana's data
+	// sources that follows it one part in listShares.
+	sampleParts, sampleShares = 3, 4
+	listShares                = 2
+	// maxListed is the most entries of a Grafana's list that are read, and maxRead the most values of a sample.
+	maxListed = 10_000
+	maxRead   = 4 * signals.MaxSamplePoints
+	// The parameters of the Prometheus API that hold the query and the span.
+	paramQuery, paramStart, paramEnd = "query", "start", "end"
 )
 
 // trial is what a test found so far.
@@ -65,7 +70,7 @@ func (c call) try(ctx context.Context) (*signals.TestResult, bool) {
 	out := newTrial()
 	grafana := c.target.kind() == kindGrafana
 	chosen := !grafana || c.target.value(settingUID) != ""
-	var sources []signals.TestChoice
+	var sources listing
 	var err error
 	started := time.Now()
 	if chosen {
@@ -112,72 +117,134 @@ func (c call) try(ctx context.Context) (*signals.TestResult, bool) {
 	}
 	out.mark(signals.CheckSignedIn, signals.CheckPassed, 0)
 	if !chosen {
-		out.result.Choices = offered(sources)
+		out.result.Choices = sources.offered()
 		return out.fail(settingUID, signals.IssueRequired), false
 	}
+	result := c.read(ctx, out)
 	if grafana {
-		// Not being allowed to list them fails no test of the one that is named.
-		if sources, err = c.sources(ctx); err == nil {
-			out.result.Choices = offered(sources)
+		// Not being allowed to list them fails no test of the one that is named, and neither does a list that hangs.
+		limited, cancel := within(ctx, 1, listShares)
+		defer cancel()
+		if sources, err = c.sources(limited); err == nil {
+			result.Choices = sources.offered()
 		}
 	}
-	return c.read(ctx, out), false
+	return result, false
+}
+
+// within returns ctx with parts in shares of the time that is left of it.
+func within(ctx context.Context, parts, shares int) (context.Context, context.CancelFunc) {
+	if deadline, ok := ctx.Deadline(); ok {
+		return context.WithTimeout(ctx, time.Until(deadline)*time.Duration(parts)/time.Duration(shares))
+	}
+	return context.WithCancel(ctx)
 }
 
 // missing says why a Grafana does not serve the data source of the UID. One that lists the UID and has no way to it by
-// its UID is too old for what Omniview asks; one that does not list it has no such data source; and what lists nothing is
-// no Grafana.
+// its UID is too old for what Omniview asks; one that does not list it has no such data source; and what answers the list
+// with no list is no Grafana. A list that is refused or fails tells none of these apart, and blames nothing.
 func (c call) missing(ctx context.Context, out *trial) *signals.TestResult {
 	out.mark(signals.CheckHasData, signals.CheckFailed, 0)
-	sources, err := c.sources(ctx)
-	if err != nil && !errors.Is(err, errForbidden) {
+	limited, cancel := within(ctx, 1, listShares)
+	defer cancel()
+	sources, err := c.sources(limited)
+	switch {
+	case errors.Is(err, errNotAPI):
 		return out.fail(settingURL, signals.IssueFailed)
+	case errors.Is(err, errForbidden):
+		out.mark(signals.CheckSignedIn, signals.CheckPassed, 0)
+		return out.fail("", signals.IssueFailed)
+	case err != nil:
+		return out.fail("", signals.IssueFailed)
 	}
 	out.mark(signals.CheckSignedIn, signals.CheckPassed, 0)
-	uid := c.target.value(settingUID)
-	if slices.ContainsFunc(sources, func(s signals.TestChoice) bool { return s.Value == uid }) {
+	switch {
+	case sources.named:
 		return out.fail(settingURL, signals.IssueFailed)
+	// The UID may be among those that were not read.
+	case sources.unread:
+		return out.fail("", signals.IssueFailed)
 	}
-	if err == nil {
-		out.result.Choices = offered(sources)
-	}
+	out.result.Choices = sources.offered()
 	return out.fail(settingUID, signals.IssueFailed)
 }
 
-func offered(sources []signals.TestChoice) *signals.TestChoices {
-	if len(sources) == 0 {
-		return nil
-	}
-	return &signals.TestChoices{Field: settingUID, Choices: sources, More: false}
+// listing is what was read of a Grafana's list of data sources.
+type listing struct {
+	// choices are its Prometheus data sources, at most as many as a test offers, and more says that there are others.
+	choices []signals.TestChoice
+	more    bool
+	// named says that the list holds the UID of the datasource, and unread that not all of it was read.
+	named, unread bool
 }
 
-// sources lists the Prometheus data sources of a Grafana. Their names are shown as they are, so an answer that holds the
-// token is refused.
-func (c call) sources(ctx context.Context) ([]signals.TestChoice, error) {
+func (l listing) offered() *signals.TestChoices {
+	if len(l.choices) == 0 {
+		return nil
+	}
+	return &signals.TestChoices{Field: settingUID, Choices: l.choices, More: l.more}
+}
+
+// sources lists the data sources of a Grafana. Their names are shown as they are, so an answer that holds the token is
+// refused.
+func (c call) sources(ctx context.Context) (listing, error) {
+	var out listing
 	u, err := c.address("/api/datasources")
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	c.verbatim = true
 	body, err := c.send(ctx, u, nil)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	var listed []struct {
+	type source struct {
 		UID  string `json:"uid"`
 		Name string `json:"name"`
 		Type string `json:"type"`
 	}
-	if json.Unmarshal(body, &listed) != nil {
-		return nil, errNotAPI
-	}
-	var out []signals.TestChoice
-	for _, source := range listed {
-		if source.Type == kindPrometheus && datasourceUID.MatchString(source.UID) {
-			out = append(out, signals.TestChoice{Value: source.UID, Name: source.Name})
+	uid := c.target.value(settingUID)
+	out.unread, err = entries(body, maxListed, func(each source) {
+		out.named = out.named || each.UID == uid
+		switch {
+		case each.Type != kindPrometheus || !datasourceUID.MatchString(each.UID):
+		case len(out.choices) == signals.MaxTestChoices:
+			out.more = true
+		default:
+			out.choices = append(out.choices, signals.TestChoice{Value: each.UID, Name: each.Name})
 		}
+	})
+	out.more = out.more || out.unread
+	return out, err
+}
+
+// entries reads a JSON array one entry at a time, at most most of them, so that what a server answers is not all decoded
+// for the little that is said of it. It reports whether entries were left, and no array at all is no entries.
+func entries[T any](data []byte, most int, take func(T)) (bool, error) {
+	if len(data) == 0 {
+		return false, nil
 	}
-	return out, nil
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	opening, err := decoder.Token()
+	switch {
+	case err != nil:
+		return false, errNotAPI
+	case opening == nil:
+		return false, nil
+	case opening != json.Delim('['):
+		return false, errNotAPI
+	}
+	for read := 0; decoder.More(); read++ {
+		if read == most {
+			return true, nil
+		}
+		var each T
+		if decoder.Decode(&each) != nil {
+			return false, errNotAPI
+		}
+		take(each)
+	}
+	return false, nil
 }
 
 // probe asks the datasource for the one value that every Prometheus has.
@@ -220,44 +287,73 @@ func sampled() [2]struct{ name, unit, query string } {
 	}
 }
 
-// read takes the last step: it reads a sample. It has three quarters of the time that is left, so that a source that is
-// slow to add up its data costs the sample and not the test.
+// read takes the last step: it reads a sample. It has a share of the time that is left, so that a source that is slow to
+// add up its data costs the sample and not the test. A source that has neither of the sampled numbers, as one that is
+// filled by push may, is asked whether it has any label.
 func (c call) read(ctx context.Context, out *trial) *signals.TestResult {
-	if deadline, ok := ctx.Deadline(); ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Until(deadline)*sampleShare/sampleShares)
-		defer cancel()
-	}
+	ctx, cancel := within(ctx, sampleParts, sampleShares)
+	defer cancel()
 	started := time.Now()
-	var err error
+	// first is the failure of the first query that failed, which a later query with no data does not take away.
+	var first error
 	for _, wanted := range sampled() {
-		var points []signals.SamplePoint
-		if points, err = c.points(ctx, wanted.query, started); len(points) > 0 {
+		points, err := c.points(ctx, wanted.query, started)
+		if len(points) > 0 {
 			out.mark(signals.CheckHasData, signals.CheckPassed, time.Since(started))
 			out.result.OK = true
 			out.result.Sample = &signals.TestSample{Name: wanted.name, Unit: wanted.unit, Value: points[len(points)-1].Value, Points: points}
 			return &out.result
 		}
+		if first == nil {
+			first = err
+		}
 		if errors.Is(err, errDenied) || errors.Is(err, errDeadline) {
 			break
 		}
 	}
-	took := time.Since(started)
 	switch {
 	// Not checked: the source answered and took the sign-in, and nothing is known of its data.
-	case errors.Is(err, errDeadline):
+	case errors.Is(first, errDeadline):
 		out.result.OK = true
-	case err == nil:
-		out.mark(signals.CheckHasData, signals.CheckFailed, took)
+	case first == nil:
+		if has, err := c.labelled(ctx, started); err == nil {
+			result := signals.CheckFailed
+			if has {
+				result = signals.CheckPassed
+			}
+			out.mark(signals.CheckHasData, result, time.Since(started))
+		}
 		out.result.OK = true
-	case errors.Is(err, errDenied):
-		out.mark(signals.CheckHasData, signals.CheckFailed, took)
+	case errors.Is(first, errDenied):
+		out.mark(signals.CheckHasData, signals.CheckFailed, time.Since(started))
 		return out.fail("", signals.IssueUnauthorized)
 	default:
-		out.mark(signals.CheckHasData, signals.CheckFailed, took)
+		out.mark(signals.CheckHasData, signals.CheckFailed, time.Since(started))
 		return out.fail("", signals.IssueFailed)
 	}
 	return &out.result
+}
+
+// hour is the span of a sample, which ends at now, as the parameters of the Prometheus API say it.
+func hour(now time.Time) (string, string) {
+	return strconv.FormatInt(now.Add(-(signals.MaxSamplePoints-1)*sampleStep).Unix(), 10), strconv.FormatInt(now.Unix(), 10)
+}
+
+// labelled says whether the source has any label in the hour of a sample.
+func (c call) labelled(ctx context.Context, now time.Time) (bool, error) {
+	u, err := c.api("/api/v1/labels")
+	if err != nil {
+		return false, err
+	}
+	start, end := hour(now)
+	u.RawQuery = url.Values{paramStart: {start}, paramEnd: {end}, "limit": {"1"}}.Encode()
+	data, err := c.asked(ctx, u, nil)
+	if err != nil {
+		return false, err
+	}
+	found := false
+	_, err = entries(data, 1, func(string) { found = true })
+	return found, err
 }
 
 // points reads the last hour of the first series of a query, at most as many points as a sample holds, oldest first. A
@@ -267,38 +363,37 @@ func (c call) points(ctx context.Context, query string, now time.Time) ([]signal
 	if err != nil {
 		return nil, err
 	}
-	end := now.Unix()
-	start := end - int64((signals.MaxSamplePoints-1)*sampleStep/time.Second)
+	start, end := hour(now)
 	data, err := c.asked(ctx, u, url.Values{
-		paramQuery: {query}, "start": {strconv.FormatInt(start, 10)}, "end": {strconv.FormatInt(end, 10)},
-		"step": {strconv.Itoa(int(sampleStep / time.Second))},
+		paramQuery: {query}, paramStart: {start}, paramEnd: {end}, "step": {strconv.Itoa(int(sampleStep / time.Second))},
 	})
 	if err != nil {
 		return nil, err
 	}
 	var matrix struct {
-		Result []struct {
-			Values [][2]json.RawMessage `json:"values"`
-		} `json:"result"`
+		Result json.RawMessage `json:"result"`
 	}
 	if json.Unmarshal(data, &matrix) != nil {
 		return nil, errNotAPI
 	}
-	if len(matrix.Result) == 0 {
-		return nil, nil
+	type series struct {
+		Values json.RawMessage `json:"values"`
 	}
-	values := matrix.Result[0].Values
+	var values json.RawMessage
+	if _, err = entries(matrix.Result, 1, func(first series) { values = first.Values }); err != nil {
+		return nil, err
+	}
 	var out []signals.SamplePoint
-	for _, pair := range values[max(0, len(values)-signals.MaxSamplePoints):] {
+	_, err = entries(values, maxRead, func(pair [2]json.RawMessage) {
 		at, atErr := strconv.ParseFloat(string(pair[0]), 64)
 		value, valueErr := strconv.ParseFloat(strings.Trim(string(pair[1]), `"`), 64)
 		if atErr != nil || valueErr != nil || math.IsNaN(value) || math.IsInf(value, 0) || at < 0 || at > float64(now.Unix()+1<<32) {
-			continue
+			return
 		}
 		point := signals.SamplePoint{Time: int64(at * float64(time.Second/time.Microsecond)), Value: value}
 		if len(out) == 0 || point.Time > out[len(out)-1].Time {
 			out = append(out, point)
 		}
-	}
-	return out, nil
+	})
+	return out[max(0, len(out)-signals.MaxSamplePoints):], err
 }

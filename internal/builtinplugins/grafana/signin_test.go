@@ -49,6 +49,8 @@ func TestATestWithASignInSendsItToTheAddressOfItsValuesAndFollowsNoRedirect(t *t
 		switch {
 		case r.URL.Path == "/api/datasources":
 			_, _ = w.Write([]byte(`[{"uid":"abc","name":"main","type":"prometheus"}]`))
+		case strings.HasSuffix(r.URL.Path, "/labels"):
+			_, _ = w.Write([]byte(`{"status":"success","data":["job"]}`))
 		case strings.HasSuffix(r.URL.Path, "/query_range"):
 			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
 		default:
@@ -70,16 +72,19 @@ func TestATestWithASignInSendsItToTheAddressOfItsValuesAndFollowsNoRedirect(t *t
 	}
 
 	require.True(t, test().OK)
-	// The query, the list of what the Grafana has, and the two reads of a sample: each with a lease of its own.
+	// The query, the two reads of a sample, the labels of a source that has neither, and the list of what the Grafana has:
+	// each with a lease of its own.
 	want := []string{
-		"/api/datasources/proxy/uid/abc/api/v1/query", "/api/datasources",
+		"/api/datasources/proxy/uid/abc/api/v1/query",
 		"/api/datasources/proxy/uid/abc/api/v1/query_range", "/api/datasources/proxy/uid/abc/api/v1/query_range",
+		"/api/datasources/proxy/uid/abc/api/v1/labels", "/api/datasources",
 	}
 	require.Equal(t, want, asked)
-	require.Equal(t, []string{"Bearer " + secret, "Bearer " + secret, "Bearer " + secret, "Bearer " + secret}, tokens)
+	require.Equal(t, slices.Repeat([]string{"Bearer " + secret}, len(want)), tokens)
 	require.Equal(t, slices.Repeat([]string{"a-fresh-id/" + Slot}, len(want)), port.leases)
 	for i, path := range want {
-		require.Equal(t, server.URL+path, port.to[i])
+		to, _, _ := strings.Cut(port.to[i], "?")
+		require.Equal(t, server.URL+path, to)
 	}
 	require.Zero(t, port.held, "given back")
 

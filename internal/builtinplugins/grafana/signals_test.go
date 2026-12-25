@@ -158,6 +158,10 @@ func (p *prometheus) answer(w http.ResponseWriter, path, body string) {
 			if code == http.StatusBadRequest || code == http.StatusUnprocessableEntity {
 				answer = `{"status":"error","errorType":"bad_data","error":"x"}`
 			}
+			// And of one that it does not allow, that it is not allowed.
+			if code == http.StatusForbidden {
+				answer = `{"message":"permission denied"}`
+			}
 			if p.says != "" {
 				answer = p.says
 			}

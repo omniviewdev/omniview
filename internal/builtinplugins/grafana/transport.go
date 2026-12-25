@@ -135,6 +135,21 @@ func isError(body io.Reader) bool {
 	return json.NewDecoder(io.LimitReader(body, signals.MaxResponseBytes)).Decode(&answer) == nil && answer.Status == "error"
 }
 
+// maxRefusalBytes is the most of a refusal that is read to tell whose it is.
+const maxRefusalBytes = 64 << 10
+
+// refusedByAPI says whether a body is a refusal as a Grafana or a Prometheus API writes one: a JSON object that says an
+// error or a message.
+func refusedByAPI(body io.Reader) bool {
+	var answer struct {
+		Status  any    `json:"status"`
+		Message string `json:"message"`
+		Error   string `json:"error"`
+	}
+	return json.NewDecoder(io.LimitReader(body, maxRefusalBytes)).Decode(&answer) == nil &&
+		(answer.Status == "error" || answer.Message != "" || answer.Error != "")
+}
+
 // authorize puts the credential of the datasource on the request, read for it, and returns the token and what gives the
 // lease back. A request of a datasource with no slot carries none.
 func (c call) authorize(ctx context.Context, request *http.Request) (string, func(), error) {
@@ -210,8 +225,12 @@ func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, er
 	switch {
 	case response.StatusCode == http.StatusUnauthorized:
 		return nil, errDenied
-	case response.StatusCode == http.StatusForbidden:
+	// A proxy that blocks, or that serves its sign-in page, answers 403 too: only the API's own answer says that the
+	// server knows who asks and does not let them read.
+	case response.StatusCode == http.StatusForbidden && refusedByAPI(response.Body):
 		return nil, errForbidden
+	case response.StatusCode == http.StatusForbidden:
+		return nil, errNotAPI
 	case response.StatusCode == http.StatusNotFound:
 		return nil, errNotFound
 	case response.StatusCode == http.StatusProxyAuthRequired:
