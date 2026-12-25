@@ -354,7 +354,7 @@ type Count struct {
 	Count int    `json:"count"`
 }
 
-// Facets count the whole match by what a person narrows by.
+// Facets count the evaluated matches by what a person narrows by: what a narrowed search lists.
 type Facets struct {
 	Severity   []Count `json:"severity"`
 	Category   []Count `json:"category"`

@@ -162,6 +162,8 @@ func (h *Hub) recordLostPreview(ctx context.Context, plugin string, action *prep
 }
 
 func (r *nativeRecorder) beginUserAttempt(owner string, spec sdkactivity.Spec, input *resourcev2.ActionRequest, retryOf string, origin *access.Origin) (sdkactivity.Record, error) {
+	// Nil for a type-scoped action.
+	spec.Source.Resource = recordedInstance(spec.Source.PluginID, input)
 	descriptor := input.ExpectedDescriptor
 	if descriptor == nil {
 		if retryOf != "" {
@@ -184,7 +186,6 @@ func (r *nativeRecorder) beginUserAttempt(owner string, spec sdkactivity.Spec, i
 	if input.TypeTarget != nil {
 		return r.service.BeginUserTypeActionAttempt(owner, spec, pin, *input.TypeTarget, retryOf, origin)
 	}
-	spec.Source.Resource = recordedInstance(spec.Source.PluginID, input)
 	return r.service.BeginUserActionAttempt(owner, spec, pin, retryOf, origin)
 }
 

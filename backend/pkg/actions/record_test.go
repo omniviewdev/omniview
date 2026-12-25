@@ -84,6 +84,25 @@ func TestNativeRecorderPinsInstanceWithoutRecordingActionData(t *testing.T) {
 	require.NotContains(t, string(snapshot), secret.String)
 }
 
+// The host's own apply and delete have no descriptor of a plugin, and their rows name the object as any other action's row does.
+func TestNativeRecorderNamesTheObjectOfAHostOwnedOperation(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	for _, action := range []string{ApplyActionID, DeleteActionID} {
+		request := recorderInstanceRequest(fixture, "object", new("original-incarnation"))
+		request.Action, request.ExpectedDescriptor = action, nil
+		service := newRecorderTestService(t)
+		recorder := newNativeRecorderForTest(t, service, nil)
+
+		recording, err := recorder.Begin(batchRecorderTestContext(t, request), pipelineGuardPlugin, request, nil, "")
+		require.NoError(t, err)
+
+		record := recording.Current()
+		require.Nil(t, record.Action, action)
+		require.NotNil(t, record.Source.Resource, action)
+		require.Equal(t, request.Reference, record.Source.Resource.Reference, action)
+	}
+}
+
 func batchRecorderTestContext(t *testing.T, first resourcev2.ActionRequest) context.Context {
 	t.Helper()
 	window := invocation.NewScope(invocation.KindWindow)
