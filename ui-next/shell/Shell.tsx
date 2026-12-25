@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Cards } from './Cards';
+import type { ActivityBinding } from './ActivityIndicator';
 import type { ChromeBindings } from './chrome/types';
 import { platformOf } from './core/chords';
 import type { ModifierEvent, TabId, TabsStore } from './core/tabs';
@@ -105,6 +106,8 @@ export type ShellProps = {
    * nothing to give: the bars are as they were, with no item, no gap and no menu of their own.
    */
   readonly chrome?: ChromeBindings | undefined;
+  /** The operations of the host's activity service, for the status bar. Absent: it shows this window's own work alone. */
+  readonly activity?: ActivityBinding | undefined;
   /**
    * How much of a tab's name its tab draws, for the strip of pages and the strip of sessions: the window's setting (Settings, Appearance, Tab labels), which the host reads and the shell never does. `full`, the default, is the title; `short` the
    * name of the resource the tab is about; `icon` the glyph alone. The accessible name and the card of a tab say the whole name in every case.
@@ -132,7 +135,7 @@ function PageIsland({ registration, tabs, renderPage, pageKey, empty, prefix, pa
  * The window header owns navigation, tabs, scope and window actions. The plugin frame holds the rail, sidebar and page island; the page host fills the island in either layout.
  * F6 and Escape move between named regions. A loading plugin reserves its navigation, never a scope slot. See README.md for the frame contract.
  */
-export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSidebarIntent, onSelectRail, onSelectRailFooter, onMoveRail, onHideRail, onNewTab, onCloseWindow, panel, palette, notices, settings, chrome, tabLabels = DEFAULT_TAB_LABELS }: ShellProps) {
+export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSidebarIntent, onSelectRail, onSelectRailFooter, onMoveRail, onHideRail, onNewTab, onCloseWindow, panel, palette, notices, settings, chrome, activity, tabLabels = DEFAULT_TAB_LABELS }: ShellProps) {
   const { plugin, rail, sidebar, scope, pending = false, held = false, inspector } = registration;
   const ids = useId();
   const prefix = `${ids}-tab`;
@@ -184,7 +187,7 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
           <InspectorSlot tabs={tabs} pageKey={pageKey} inspector={inspector} room={room} />
         </div>
         {panel === undefined ? null : <Panel platform={platform} />}
-        <StatusBar platform={platform} chrome={chrome?.statusBar} />
+        <StatusBar platform={platform} chrome={chrome?.statusBar} activity={activity} />
         {notices === undefined ? null : <Toasts />}
         {/* Settings before the palette: both listen on the window in the capture phase, and Settings' listener must be the first, so that a palette chord pressed over the open sheet is taken before the palette sees it. */}
         {settings === undefined ? null : <Settings />}
