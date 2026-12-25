@@ -71,6 +71,8 @@ type Record struct {
 	Run      *RunSummary `json:"run,omitempty"`
 	// Asking says that the run waits for the answer to its question. It is held in memory only.
 	Asking bool `json:"asking,omitempty"`
+	// AnsweredAt is when the question before the run was answered: the work began then. It is held in memory only.
+	AnsweredAt string `json:"answeredAt,omitempty"`
 }
 
 type Snapshot struct {

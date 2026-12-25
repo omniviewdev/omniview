@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
@@ -398,3 +399,26 @@ func TestAgentActivitySaysWhyARunEndedUndone(t *testing.T) {
 	require.Len(t, records, 1)
 	require.Equal(t, "North now points at another cluster.", records[0].Presentation.Details)
 }
+
+// The window that a person starts a run in is kept for its notice: another window waits for it.
+func TestARunOfAPersonKeepsTheWindowItWasStartedIn(t *testing.T) {
+	service := newRecorderTestService(t)
+	started := invocation.NewScope(invocation.KindWindow)
+	ctx, err := invocation.NewBoundary(nil).Admit(started.Context(t.Context()), "resource.Action", invocation.Target{Provider: "alpha"})
+	require.NoError(t, err)
+	presentation := recorderTestPresentation("alpha")
+	recorder := NewRecorder(service, nil, nil)
+	for name, begun := range map[string]context.Context{"later": ctx, "mine": t.Context()} {
+		recording, beginErr := recorder.Begin(begun, "alpha", resourcev2.ActionRequest{}, &presentation, "")
+		require.NoError(t, beginErr)
+		id := recording.Current().ID
+		_, err = service.FinishOwnedTask(nativeActionOwnerPrefix+"alpha", sdkactivity.FinishTaskRequest{ID: id, State: "failed"})
+		require.NoError(t, err)
+		frontend := &hostactivity.FrontendService{Service: service, Realm: invocation.NewScope(invocation.KindWindow)}
+		turns, turnErr := frontend.TakeNotices(context.WithValue(t.Context(), application.WindowKey, noticeWindow{}), []string{id}, false, true, true)
+		require.NoError(t, turnErr)
+		require.Equal(t, name == "mine", len(turns.Mine) == 1, name)
+	}
+}
+
+type noticeWindow struct{ application.Window }

@@ -158,7 +158,12 @@ describe('the window\'s notification centre', () => {
       await screen.findByRole('button', { name: new RegExp(`^Notifications, ${index + 1} unread`) });
     }
 
-    await user.click(await screen.findByRole('button', { name: 'Show' }));
+    const show = await screen.findByRole('button', { name: 'Show' });
+    // A toast that has just come among others takes no press yet.
+    await waitFor(async () => {
+      await user.click(show);
+      expect(screen.queryByRole('dialog', { name: 'Notifications' })).not.toBeNull();
+    });
     const dialog = await screen.findByRole('dialog', { name: 'Notifications' });
     expect(dialog.querySelectorAll('[data-notices-part="row"]')).toHaveLength(bodies.length);
     // The model tells the view at most once a frame, so the stack is gone a frame after the centre opens.

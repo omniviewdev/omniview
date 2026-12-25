@@ -76,7 +76,9 @@ import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStor
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
+import { createRunNotices, type RunNoticesStore } from '../../shell/activity/notice/store';
 import { followRunNames } from '../../shell/activity/page/route';
+import { isInSight } from '../../shell/activity/useSeen';
 import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
 import type { ProblemsApi } from './problems/api';
@@ -138,7 +140,8 @@ import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, rail
 import { createLinkHandler } from './links';
 import { createResourceLinks, resourceRoute } from './resources';
 import { NoTabs } from './NoTabs';
-import { contributorName, createHostNotices, type HostNotices } from './notices';
+import { runOnScreen, type OnScreen } from './runOnScreen';
+import { contributorName, createHostNotices, mutedPlugins, type HostNotices } from './notices';
 import type { HostValue } from '../../shell/settings/hostValue';
 import { useChromeBindings } from './placements/useChromeBindings';
 import { useChromeItems } from './placements/hostItems';
@@ -399,6 +402,7 @@ type Host = {
   readonly problems: HostProblems;
   readonly problemActionOwners: ProblemActionOwners;
   readonly operations: Operations;
+  readonly runs: RunNoticesStore;
   /** What the host's page of the operations is given: one object for the window. */
   readonly operationsPage: { readonly model: Operations; readonly open: OpenSubject };
   /** What the status bar reads of them, and what its rows open. */
@@ -850,6 +854,10 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   }, unanswerable: (title, another) => {
     questionNotShown(notices.store, title, another);
   } });
+  const onScreen: OnScreen = {
+    route: () => activePageIn(tabs)?.location.route, resourceRoute: (resource) => resourceRoute(plugins, resource), dialog: () => actions.runner.getSnapshot(), records: feed.getSnapshot,
+  };
+  const runs = createRunNotices({ operations, take: feed.takeNotices, muted: mutedPlugins(notices.store), inSight: (row) => isInSight(row.id) || runOnScreen(onScreen, row), open: subjectOpener(opening(), 'activity') });
   const settings = createSettingsControl({
     load: async () => import('../../shell/settings/surface'),
     openWindow: openSettingsWindow,
@@ -924,7 +932,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, verbs, resources, identifiers, actions, bindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, pageLayouts, sourceNeeds, updates, ...(openReportWindow === undefined ? {} : { openReport: (category: ReportCategory) => {
       void openReportWindow(category); 
     } }), themePreview, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
-    notices,
+    notices: { ...notices, runs },
     settings,
     slots,
     connections,
@@ -937,6 +945,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     problems,
     problemActionOwners: createProblemActionOwners(),
     operations,
+    runs,
     activity: { operations, open: subjectOpener(opening(), 'activity'), clearFailed: (count) => {
       notices.store.notify({ severity: 'error', title: `Couldn't clear ${String(count)} ${count === 1 ? OPERATIONS_WORDS.one : OPERATIONS_WORDS.many}`, initiator: 'user' });
     } },
@@ -2514,6 +2523,7 @@ function useSidebarMenuNavigation(
         openView(found.target, 'here', 'sidebar', () => current() && destination(menu, connection)?.binding === found.binding, origin);
         return true;
       },
+      tells: host.runs.tells,
       openPage(contributor, page, params, connection) {
         const entry = plugins.getSnapshot().find(candidate => candidate.id === contributor);
         if (entry?.phase !== 'ready' || !Object.hasOwn(entry.contribution.pages, page)) {
@@ -2525,7 +2535,7 @@ function useSidebarMenuNavigation(
         return true;
       },
     };
-  }, [authority, sidebarPlacement, mountedScopeKey, shown, sidebarLocation, group, plugins, hostConnections, sidebarNodes, openView, origin, detailNavigation]);
+  }, [authority, sidebarPlacement, mountedScopeKey, shown, sidebarLocation, group, plugins, hostConnections, sidebarNodes, openView, origin, detailNavigation, host.runs]);
 }
 
 /** The runner is replaced with its store on a React effect replay. Only its dialog outlet needs the new handle. */
@@ -3128,6 +3138,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     plugins, connections: host.connections?.store, feed: host.feed, problems: host.problems, operations: host.operations,
     resolve: host.resolve, extensions: authority ?? undefined, actions: host.actions, problemActionOwners: host.problemActionOwners,
   }), [plugins, host, authority]);
+  // The notice of runs follows the operations, which the effect above attached.
+  useEffect(() => host.runs.attach(), [host]);
   // The overlay's chord, from anywhere in the window but over a modal: what it comes to is said to the window's live region.
   const slotGuards = useMemo(() => ({ blocked: () => host.palette.store.getSnapshot().open || host.terminals.modal.open() || host.settings.getSnapshot().open || updates?.getSnapshot().open === true, say: host.notices.announcer.polite.announce }), [host, updates]);
   useSlotsChord(host.slots, slotGuards);

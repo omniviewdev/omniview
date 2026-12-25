@@ -301,6 +301,7 @@ export function PluginHostScreen() {
       restore: async (id) => activityClient.setPresentation({ id, toastDismissed: false }),
       showQuestion: async (id) => activityClient.showQuestion(id),
       readRun: async (id) => activityClient.readRun(id),
+      takeNotices: async (ids, question, isVisible, isFocused) => activityClient.takeNotices(ids, question, isVisible, isFocused),
     }),
   );
 
