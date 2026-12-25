@@ -7,10 +7,10 @@ import { createOperations } from '../../panel/operations';
 import { OperationsBody } from '../../panel/operations/OperationsBody';
 import { names, task } from '../../panel/operations/testing';
 import type { OpenSubject } from '../../panel/subject';
-import { segmentsOf, tally } from '../model';
+import { faceOf, segmentsOf, tally } from '../model';
 import { runNameOf, runOf } from '../page/route';
-import { viewOf } from './model';
-import type { RunAnswer, RunDetail } from './types';
+import { endedAs, viewOf } from './model';
+import type { RunAnswer, RunDetail, RunPhase } from './types';
 
 afterEach(cleanup);
 
@@ -59,6 +59,19 @@ describe('the status bar', () => {
   });
 });
 
+describe('the status bar and its list, once a run has ended', () => {
+  it('say how it ended, and nothing of what was open in it', () => {
+    const record = running({ revision: 1, phase: 'Update', failed: 1, blocked: true });
+    const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
+    const operations = createOperations({ feed: control.feed, resolve: names().resolve });
+    operations.attach();
+    control.push([{ ...record, finishedAt: '2026-11-24T10:00:40Z', actor: { kind: 'you' }, task: { ...record.task!, state: 'cancelled' } }]);
+    const all = tally(operations.getSnapshot(), createActivity().getSnapshot());
+    expect(segmentsOf(all)).toMatchObject([{ class: 'ended', sub: 'canceled' }]);
+    expect(all.ended.map((row) => faceOf(row).word)).toEqual(['Canceled']);
+  });
+});
+
 describe('how a run stands', () => {
   it('is said in the list by the fact, with the phase it is in', () => {
     const { push } = mount(running({ revision: 1, phase: 'Roll back', failed: 2, blocked: true }), async () => ({ revision: 1 }));
@@ -90,6 +103,50 @@ describe('how a run stands', () => {
     const { user } = mount(running({ revision: 1 }), async () => ({ revision: 1, run: { items: [{ id: 'i', title: 'worker-1', state: 'failed', message: said }], groups: [{ id: 'g', title: 'worker', state: 'failed', message: said }] } }));
     await user.click(screen.getByRole('button', { name: 'Update' }));
     expect(await screen.findAllByText(said)).toHaveLength(2);
+  });
+
+  describe('once it has ended', () => {
+    const open: RunDetail = {
+      phases: [{ id: 'p', title: 'Prepare', state: 'done' }, { id: 'u', title: 'Update', state: 'running', started: '2026-11-24T10:00:00Z' }, { id: 'r', title: 'Ready', state: 'waiting' }],
+      groups: [{ id: 'g', title: 'worker', state: 'running', done: 1 }],
+      items: [{ id: 'i', title: 'worker-1', state: 'waiting' }],
+    };
+    const ended = (state: 'failed' | 'cancelled' | 'succeeded' | 'unknown'): ActivityRecordLike => {
+      const record = running({ revision: 1, phase: 'Update' });
+      return { ...record, finishedAt: '2026-11-24T10:00:40Z', task: { ...record.task!, state } };
+    };
+
+    const drawn = () => ({
+      phases: within(screen.getByRole('list', { name: 'Phases' })).getAllByRole('progressbar').map((track) => track.getAttribute('aria-valuetext')),
+      group: within(screen.getByRole('list', { name: 'Groups' })).getAllByRole('img')[0]?.getAttribute('aria-label'),
+      parts: [...screen.getByRole('list', { name: 'Phases' }).querySelectorAll('[data-ov-role]')].map((part) => part.getAttribute('data-ov-role')),
+    });
+
+    it.each([
+      ['failed', ['Done', 'Failed', 'Outcome unknown'], 'Outcome unknown'],
+      ['cancelled', ['Done', 'Stopped', 'Stopped'], 'Stopped'],
+      ['succeeded', ['Done', 'Outcome unknown', 'Outcome unknown'], 'Outcome unknown'],
+      ['unknown', ['Done', 'Outcome unknown', 'Outcome unknown'], 'Outcome unknown'],
+    ] as const)('has no part that runs, and its clock stands: %s', async (state, phases, group) => {
+      const { user, push } = mount(running({ revision: 1, phase: 'Update' }), async () => ({ revision: 1, run: open }));
+      await user.click(screen.getByRole('button', { name: 'Update' }));
+      await screen.findByRole('list', { name: 'Phases' });
+      expect(drawn()).toMatchObject({ phases: ['Done', 'Running', 'Waiting'], group: 'Running' });
+      push(ended(state));
+      expect(drawn()).toMatchObject({ phases, group });
+      expect(drawn().parts).not.toContain('near');
+      expect(screen.getByRole('list', { name: 'Phases' })).toHaveTextContent('Update0:40');
+      expect(screen.getByRole('list', { name: 'Phases' }).querySelector('[aria-current]')).toBeNull();
+      expect(open.phases?.[1]?.state, 'what came stays as it came').toBe('running');
+    });
+
+    it('fails no phase by guess: not beside one that failed, and not one of two that were open', () => {
+      const states = (...phases: readonly RunPhase[]) => endedAs({ phases }, 'failed').phases?.map(({ state }) => state);
+      const phase = (id: string, state: 'failed' | 'running' | 'blocked') => ({ id, title: id, state });
+      expect(states(phase('a', 'failed'), phase('b', 'running'))).toEqual(['failed', 'unknown']);
+      expect(states(phase('a', 'running'), phase('b', 'blocked'))).toEqual(['unknown', 'unknown']);
+      expect(states(phase('a', 'blocked'))).toEqual(['failed']);
+    });
   });
 
   it('has no link where the window has no page', async () => {

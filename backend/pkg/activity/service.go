@@ -1020,13 +1020,8 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	case stateUnknown:
 		markObservationLost(v.Record.Task)
 	}
-	open, held := s.runs[req.ID]
-	s.endRunLocked(req.ID, owner, req.State == stateUnknown)
 	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil)
 	if err != nil {
-		if held {
-			s.holdRunLocked(req.ID, owner, open.run) // It has not ended.
-		}
 		if v.isNativeStreamingAttempt() {
 			durable := s.state.Records[req.ID]
 			s.withdrawActionStopLocked(&durable)

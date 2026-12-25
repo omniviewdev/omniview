@@ -126,6 +126,7 @@
     color: var(--ov-error-fg);
   }
 
+  .phases > li[data-state='unknown'],
   .phases > li[data-state='blocked'] {
     color: var(--ov-warning-fg);
   }

@@ -462,7 +462,6 @@ func (s *Service) retire(owner string) error {
 		case active(v.Record):
 			v = detach(v)
 			markObservationLost(v.Record.Task)
-			s.endRunLocked(id, v.Owner, true)
 		case v.Record.Alert != nil && v.Record.Alert.State == stateFiring:
 			v = detach(v)
 			v.Record.Alert.State = stateUnknown

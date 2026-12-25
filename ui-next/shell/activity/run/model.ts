@@ -13,12 +13,13 @@ export const RUN_FACES: Readonly<Record<RunState, RunFace>> = {
   failed: { role: 'error', word: 'Failed' },
   unknown: { role: 'attention', word: 'Outcome unknown' },
   skipped: { role: 'stopped', word: 'Skipped' },
+  stopped: { role: 'stopped', word: 'Stopped' },
 };
 
 /** The part a state is in a track of one. What waits has none. */
-export const PART_OF: Readonly<Record<RunState, ActivityTrackPart['role'] | undefined>> = { waiting: undefined, running: 'near', blocked: 'near', done: 'good', failed: 'bad', unknown: 'near', skipped: 'old' };
+export const PART_OF: Readonly<Record<RunState, ActivityTrackPart['role'] | undefined>> = { waiting: undefined, running: 'near', blocked: 'near', done: 'good', failed: 'bad', unknown: 'old', skipped: 'old', stopped: 'old' };
 
-const ORDER: Readonly<Record<RunState, number>> = { failed: 0, unknown: 1, blocked: 2, running: 3, waiting: 4, done: 5, skipped: 6 };
+const ORDER: Readonly<Record<RunState, number>> = { failed: 0, unknown: 1, blocked: 2, running: 3, waiting: 4, done: 5, skipped: 6, stopped: 7 };
 const byTrouble = (a: { readonly state: RunState }, b: { readonly state: RunState }): number => ORDER[a.state] - ORDER[b.state];
 export const inTrouble = ({ state }: { readonly state: RunState }): boolean => state === 'failed' || state === 'unknown' || state === 'blocked';
 
@@ -41,6 +42,23 @@ export function runOfBatch(row: Operation, rows: readonly Operation[]): RunDetai
     return [{ id: member.id, title: member.object ?? nameOf(member), subject: member.subject, state, reason: member.batch.skipped ? 'Skipped' : word, message: member.message, ...(member.raw === undefined ? {} : { raw: member.raw }) }];
   }).sort(byTrouble);
   return { items, moreItems: Math.max(0, row.batch.total - items.length) };
+}
+
+const hasBegun = (state: RunState): boolean => state === 'running' || state === 'blocked';
+const isOpen = (state: RunState): boolean => hasBegun(state) || state === 'waiting';
+
+/**
+ * How a run that has ended stands: nothing of it goes on, whatever its producer said last. What it left open was stopped with the run; else nobody knows, but for the one phase that was under way when the run failed.
+ * What it came as is not changed.
+ */
+export function endedAs(run: RunDetail, state: Operation['state']): RunDetail {
+  const left: RunState = state === 'cancelled' || state === 'denied' ? 'stopped' : 'unknown';
+  const { phases, groups, items } = run;
+  const isLast = state === 'failed' && phases?.some((phase) => phase.state === 'failed') === false && phases.filter((phase) => hasBegun(phase.state)).length === 1;
+  const close = <T extends { readonly state: RunState }>(part: T, to: RunState = left): T => (isOpen(part.state) ? { ...part, state: to } : part);
+  // What blocked a group or an item is why the run failed.
+  const closePart = <T extends RunGroup | RunItem>(part: T): T => (state === 'failed' && part.state === 'blocked' ? part : close(part));
+  return { ...run, phases: phases?.map((phase) => close(phase, isLast && hasBegun(phase.state) ? 'failed' : left)), groups: groups?.map(closePart), items: items?.map(closePart) };
 }
 
 export type RunView = {

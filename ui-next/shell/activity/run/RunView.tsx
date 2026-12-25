@@ -7,7 +7,7 @@ import type { Subject } from '../../panel/subject';
 import { ANSWER, CANCELING, ENDED, OPEN_ICON, OPENING_RETRY } from '../../panel/operations/words';
 import { endedWhen, nameOf, reachedOf, trackOf } from '../model';
 import { OperationState, stateOf } from '../OperationState';
-import { clock, inTrouble, PART_OF, partsOf, RUN_FACES, runningFor, viewOf } from './model';
+import { clock, endedAs, inTrouble, PART_OF, partsOf, RUN_FACES, runningFor, viewOf } from './model';
 import { placeOf } from './StopQuestion';
 import type { RunDetail, RunGroup, RunItem, RunPhase, RunState } from './types';
 import styles from './RunView.module.css';
@@ -29,7 +29,7 @@ export type RunCommands = {
 /** What Open goes to, by its name. */
 export const openLabel = (row: Operation): string => `Open ${row.subject?.kind === 'resource' ? row.subject.address.id : (row.target ?? row.source.name)}`;
 
-const GLYPHS: Readonly<Record<RunState, IconName>> = { failed: 'status-error', unknown: 'status-warning', blocked: 'status-warning', done: 'status-success', waiting: 'clock', running: 'loader-circle', skipped: 'circle-minus' };
+const GLYPHS: Readonly<Record<RunState, IconName>> = { failed: 'status-error', unknown: 'status-warning', blocked: 'status-warning', done: 'status-success', waiting: 'clock', running: 'loader-circle', skipped: 'circle-minus', stopped: 'circle-minus' };
 
 const Mark = ({ state }: { readonly state: RunState }) => <span className={styles.mark} role="img" aria-label={RUN_FACES[state].word}><Icon name={GLYPHS[state]} /></span>;
 
@@ -95,7 +95,7 @@ function Group({ row, group, phase, items, commands }: { readonly row: Operation
         }}><Icon name={open ? 'chevron-down' : 'chevron-right'} /></button>}
         <Mark state={group.state} />
         <span className={styles.groupName}><Name row={row} title={group.title} resource={group.resource} commands={commands} />{[group.kind, phase].map((said) => (said === undefined ? null : <small key={said}>{said}</small>))}</span>
-        <span className={styles.track}><ActivityTrack label={group.title} total={group.total === undefined ? undefined : Math.max(group.total, (group.done ?? 0) + (group.failed ?? 0) + (group.old ?? 0))} parts={partsOf(group)} /></span>
+        <span className={styles.track}><ActivityTrack label={group.title} total={group.total === undefined ? undefined : Math.max(group.total, (group.done ?? 0) + (group.failed ?? 0) + (group.old ?? 0))} parts={partsOf(group)} still={group.total === undefined && !row.active} /></span>
         <span className={styles.count}>{group.total !== undefined ? `${String(group.done ?? 0)} of ${String(group.total)}` : group.done === undefined ? <MissingValue name="No count" /> : `${String(group.done)} done`}</span>
         <span className={styles.reason} data-ov-clip="">{items.some((item) => inTrouble(item) && item.reason === group.reason) ? group.message : [group.reason, group.message].filter((said) => said !== undefined).join(': ')}</span>
       </div>
@@ -134,7 +134,8 @@ export type RunViewProps = {
 };
 
 /** One run, whole: beside the list, or as a page. What is not known is absent. */
-export function RunView({ row, run, commands, onClose }: RunViewProps) {
+export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
+  const run = useMemo(() => (told === undefined || row.active ? told : endedAs(told, row.state)), [told, row.active, row.state]);
   const name = nameOf(row);
   const state = stateOf(row);
   const view = useMemo(() => (run === undefined ? undefined : viewOf(run)), [run]);
