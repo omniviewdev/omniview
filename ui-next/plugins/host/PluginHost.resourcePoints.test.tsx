@@ -1383,6 +1383,46 @@ describe('a backend action added as a row button', () => {
     expect(screen.queryByRole('dialog', { name: /failed/ })).toBeNull();
   });
 
+  it('keeps a form of such an action alive while its object gets new versions, and runs on the newest', async () => {
+    host.actions = [{ ...GUARDED[0], paramsSchema: { type: 'object', additionalProperties: false, properties: { reason: { type: 'string', title: 'Reason' } } } }];
+    const later = Promise.withResolvers<unknown>();
+    const allowed = [{ action: 'restart', state: 'allowed' }];
+    host.access.mockImplementation(async () => allowed);
+    let sourceRevision = '1';
+    const { leave } = await mount('list', [cogs, bolts], { recordOfRow: (name) => {
+      const held = recordOf(name);
+      return { ...held, record: { ...held.record, sourceRevision: name === 'row-2' ? sourceRevision : '1' } };
+    } });
+    openRow('row-2');
+    await waitFor(() => {
+      expect(item('Restart').getAttribute('aria-disabled')).toBeNull();
+    });
+    await userEvent.click(item('Restart'));
+    const form = await screen.findByRole('dialog');
+
+    // The object changes twice under the open form, and the provider is slow to answer of the last version.
+    sourceRevision = '2';
+    leave('row-30');
+    await act(async () => undefined);
+    host.access.mockReturnValue(later.promise);
+    sourceRevision = '3';
+    leave('row-31');
+    await act(async () => undefined);
+    await userEvent.type(within(form).getByRole('textbox'), 'late');
+    await userEvent.click(within(form).getByRole('button', { name: /^Restart/ }));
+    // Held for the answer, and nothing against the action is said meanwhile.
+    expect([host.run.mock.calls.length, form.textContent?.includes('no longer'), form.textContent?.includes('Waiting for the resource to be read again.')]).toEqual([0, false, true]);
+    await act(async () => {
+      later.resolve(allowed);
+    });
+
+    await waitFor(() => {
+      expect(host.run).toHaveBeenCalledOnce();
+    });
+    expect(host.access.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(screen.queryByText(/no longer/)).toBeNull();
+  });
+
   it('says at the button why it does not run where the provider refuses the person', async () => {
     host.actions = GUARDED;
     host.access.mockImplementation(async () => [{ action: 'restart', state: 'denied', reason: 'No such right.' }]);

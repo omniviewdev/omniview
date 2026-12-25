@@ -546,6 +546,7 @@ export type ChooserPanelProps = {
     } | undefined;
     readonly noun: string;
     readonly hint?: string | undefined;
+    readonly note?: string | undefined;
     readonly reset?: {
         readonly label: string;
         readonly unchanged: string;

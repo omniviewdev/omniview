@@ -20,7 +20,7 @@
   }
 
   .sections .list {
-    max-block-size: min(190px, 24vh);
+    max-block-size: min(240px, 30vh);
   }
 
   /* The search field is a flex item of a row (it takes what the lane gives it), so it sits in a row of its own: in the panel's column it would take its 220 px of basis as height. */
