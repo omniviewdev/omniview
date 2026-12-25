@@ -240,7 +240,7 @@ const palette: PaletteBindings = {
 };
 
 // The row's gear, as the app has it: the Search control stands before it. Nothing here opens it, so its code is never asked for.
-const settings = createSettingsControl({ load: () => new Promise<never>(() => undefined) });
+const settings = createSettingsControl({ load: async () => new Promise<never>(() => undefined) });
 
 // Every commit of the shell's tree. React's Profiler calls this once for each commit that rendered something under it.
 const commits: Array<{ readonly phase: string; readonly actualDuration: number }> = [];
