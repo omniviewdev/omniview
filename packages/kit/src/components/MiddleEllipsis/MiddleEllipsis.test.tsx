@@ -331,6 +331,12 @@ describe('MiddleEllipsis while it is cut', () => {
     size(100);
     expect(root.hasAttribute('data-ov-cut')).toBe(false);
     expect(root.textContent).toBe('short-but-split');
+    // Upright (a Matrix column), the name is cut along its height, and its width says nothing.
+    (root as HTMLElement).style.writingMode = 'vertical-rl';
+    Object.defineProperty(root, 'scrollHeight', { configurable: true, value: 200 });
+    Object.defineProperty(root, 'clientHeight', { configurable: true, value: 100 });
+    size(100);
+    expect(root.hasAttribute('data-ov-cut')).toBe(true);
     vi.unstubAllGlobals();
   });
 });
