@@ -17,6 +17,7 @@ import type { Route } from '../../shell';
 import type { LinkedResource } from '@omniviewdev/kit';
 import { HOME_PAGE, type PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
+import { resourceRoute } from './resources';
 import type { ExtensionAuthority } from './extensionAuthority';
 import type { PluginEntry } from './pluginStore';
 
@@ -85,6 +86,7 @@ export function resolverOf(plugins: PluginSource, connections: Pick<ConnectionsS
 
       return names.get(plugin)?.get(key);
     },
+    shows: (plugin, connection, address) => resourceRoute(plugins, { plugin, connection, reference: { address } }) !== undefined,
   };
 }
 

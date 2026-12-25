@@ -74,7 +74,7 @@ const alert = (id: string, state: 'firing' | 'resolved' | 'unknown', extra: Part
 function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')], connections: ConnectionsState['connections'] = [], failure?: string, extensions?: ExtensionAuthority, actions?: PanelToolsDeps['actions']) {
   const plugins = source(entries);
   const store = source(state(connections));
-  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
   const resolve = resolverOf(plugins, store);
   const problems = createProblems();
   const operations = createOperations({ feed: control.feed, resolve });

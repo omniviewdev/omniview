@@ -20,6 +20,12 @@ export const STATE_FACES: Readonly<Record<OperationState, StateFace>> = {
   unknown: { role: 'attention', word: 'Outcome unknown' },
 };
 
+/** What became of the members of a batch, in the order they are said. */
+export const BATCH_WORDS = [
+  ['succeeded', 'succeeded'], ['failed', 'failed'], ['denied', 'denied'], ['cancelled', 'canceled'], ['skipped', 'skipped'],
+  ['unknown', 'unknown'], ['running', 'running'], ['paused', 'paused'], ['starting', 'waiting'],
+] as const;
+
 /** S84: a request to stop is "Canceling…" until the producer acknowledges it, and never claims a rollback. A change is in motion, so the loader, whatever state the work was in. */
 export const CANCELING = 'Canceling…';
 export const CANCELING_FACE: StateFace = { role: 'progress', queued: false, word: CANCELING };
