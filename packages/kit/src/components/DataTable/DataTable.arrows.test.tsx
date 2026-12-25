@@ -1,5 +1,5 @@
 // The arrows move between the controls of a table's rows.
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost } from '../Menu';
@@ -44,6 +44,40 @@ describe('the controls of the rows', () => {
       .toEqual(['alpha', 'Actions for alpha', 'Actions for alpha', 'Actions for beta', 'beta', 'alpha', 'Actions for alpha', 'Select alpha']);
     // ArrowDown on the button that opens a row's menu moves; it opens with Enter or Space.
     expect(opened).not.toHaveBeenCalled();
+  });
+
+  it('keep no key that moves nothing, so that what stands around the table hears it, and open no menu at the last row', async () => {
+    table();
+    const heard: string[] = [];
+    const listen = (event: KeyboardEvent) => {
+      if (!event.defaultPrevented) {
+        heard.push(event.key);
+      }
+    };
+
+    document.body.addEventListener('keydown', listen);
+    // The key alone, as the table hears it: a browser's own answer to it (a caret, a scroll) is not this test's.
+    const press = (role: 'link' | 'button' | 'checkbox', name: string, ...keys: string[]) => {
+      const control = screen.getByRole(role, { name });
+      control.focus();
+      for (const pressed of keys) {
+        fireEvent.keyDown(control, { key: pressed });
+        expect(document.activeElement, `${pressed} on ${name}`).toBe(control);
+      }
+    };
+
+    press('link', 'alpha', 'ArrowUp');
+    press('checkbox', 'Select alpha', 'ArrowLeft', 'Home');
+    press('link', 'gamma', 'ArrowDown');
+    press('button', 'Actions for alpha', 'ArrowRight', 'End');
+    expect(heard).toEqual(['ArrowUp', 'ArrowLeft', 'Home', 'ArrowDown', 'ArrowRight', 'End']);
+
+    heard.length = 0;
+    press('button', 'Actions for gamma', 'ArrowDown');
+    press('button', 'Actions for alpha', 'ArrowUp');
+    expect(opened).not.toHaveBeenCalled();
+    expect(heard).toEqual([]);
+    document.body.removeEventListener('keydown', listen);
   });
 
   it('include the row buttons: along the row to each, and up or down to the same button of the next one', async () => {
