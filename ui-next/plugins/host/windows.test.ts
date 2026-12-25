@@ -106,6 +106,7 @@ function world(name = 'main', panel = createPanelStore(), events = bus(), listed
     place: vi.fn<WindowService['place']>(async () => undefined),
     viewport: vi.fn<WindowService['viewport']>(async () => undefined),
     unsaved: vi.fn<WindowService['unsaved']>(async () => undefined),
+    save: vi.fn<NonNullable<WindowService['save']>>(async () => undefined),
     confirmDiscard: vi.fn<WindowService['confirmDiscard']>(async () => false),
     list: vi.fn<WindowService['list']>(async () => listed),
     ...events,
@@ -198,9 +199,13 @@ describe('how: window in a native window', () => {
     expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [{ id: settings, title: h.store.getSnapshot().tabs[settings].face.title, plugin: h.store.getSnapshot().tabs[settings].location.route.plugin }]);
     expect(service.unsaved).toHaveBeenCalledTimes(2);
 
+    // Where the tab is goes into the window's state too, for a question of another window about a connection.
+    expect(service.save).toHaveBeenLastCalledWith('window-2', 'unsaved', JSON.stringify([h.store.getSnapshot().tabs[settings].location.route]));
+
     h.store.setUnsaved(settings, false);
     await settled();
     expect(service.unsaved).toHaveBeenLastCalledWith('window-2', []);
+    expect(service.save).toHaveBeenLastCalledWith('window-2', 'unsaved', '[]');
   });
 
   it('tells the host again what it did not take, one word at a time and in order', async () => {

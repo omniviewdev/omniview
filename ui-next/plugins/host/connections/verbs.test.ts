@@ -162,6 +162,17 @@ describe('disconnect', () => {
     await expect(asked).resolves.toMatchObject({ ok: false });
   });
 
+  it('says how many of the tabs hold unsaved changes, beside what it reaches', async () => {
+    const { api, store } = await build();
+    const verbs = createConnectionVerbs({ store, api, reach: () => ({ tabs: 3, unsaved: 2, sessions: 0 }) });
+
+    const asked = verbs.disconnect('acme', 'north');
+
+    expect(verbs.questions.getSnapshot()).toMatchObject({ message: '3 open tabs of north will lose the connection.', unsaved: 2 });
+    verbs.questions.cancel();
+    await expect(asked).resolves.toMatchObject({ ok: false });
+  });
+
   it('asks once the other windows have said their tabs, and counts them', async () => {
     const { api, store } = await build();
     const counted = Promise.withResolvers<{ tabs: number; sessions: number }>();
