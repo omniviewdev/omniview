@@ -209,11 +209,21 @@ describe('a window that comes back after another one answered a move', () => {
   async function comesBack(saved: Readonly<Record<string, SeenMove>>, connection: string) {
     const written: Array<Readonly<Record<string, SeenMove>>> = [];
     const told: string[] = [];
-    const h = host(answered, { read: async () => saved, write: (seen) => { written.push(seen); } }, 'cloud');
+    const h = host(answered, {
+      read: async () => saved,
+      write: (seen) => {
+        written.push(seen);
+      },
+    }, 'cloud');
     const tabs = boot({ home: false });
     tabs.open(cloudPage('instances', { connection }));
     h.store.onMoves((moves) => {
-      moves.watch(h.store, tabs.store, { getSnapshot: () => [], subscribe: () => () => undefined }, { sayMoved: (_plugin, _key, sentence) => { told.push(sentence); return { status: 'done' }; } });
+      moves.watch(h.store, tabs.store, { getSnapshot: () => [], subscribe: () => () => undefined }, {
+        sayMoved: (_plugin, _key, sentence) => {
+          told.push(sentence);
+          return { status: 'done' };
+        },
+      });
     });
     await h.store.refresh();
     return { h, written, told };

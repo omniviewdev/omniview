@@ -196,6 +196,7 @@ export function createMoves(
       record.write(seen);
     }
   };
+
   const notices = new WeakMap<HostConnection, ReactElement>();
   // What was listed before the first move had none.
   for (const { plugin, key } of list()) {
