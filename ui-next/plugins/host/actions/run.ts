@@ -594,8 +594,8 @@ function displayResult(item: ActionItemV1, value: Value | undefined): { message:
     return { message: 'The action finished. Its result is too large to display.', text: undefined };
   }
 
-  const facts = factsOf(value);
-  return { message: 'The action finished.', text: facts === undefined ? text : undefined, facts };
+  // The text stays beside the facts: a dialog that did not load says it.
+  return { message: 'The action finished.', text, facts: factsOf(value) };
 }
 
 type Active = {

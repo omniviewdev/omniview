@@ -1,6 +1,7 @@
 import type { MenuItem } from '@omniviewdev/kit';
 import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
+import { preloadDialogPart } from './actions/dialogPart';
 import type { ListPageProps } from '../../page';
 import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { copyToClipboard, useMaybeNotices } from '../../shell';
@@ -266,6 +267,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       subscribe(update) {
         // Ask the provider once for the items of this opening that declare its access arm, and let the answer go when the menu closes.
         let stopAccess = store.requestAccess(target);
+        preloadDialogPart();
         const redraw = (hold = false) => {
           // An answer from the provider, or a newer version of the object, changes why an item is disabled and nothing else about the menu.
           const next = store.items(target);

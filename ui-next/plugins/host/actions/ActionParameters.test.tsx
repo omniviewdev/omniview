@@ -501,3 +501,10 @@ it('reads where the action runs as part of the description of the form', () => {
   render(<QueryClientProvider client={new QueryClient()}><ActionParameters item={{ ...action, ref: { ...action.ref, target: { pluginID: 'test', route: { connection: 'c-1' } } } }} names={names} onSubmit={vi.fn()} onCancel={vi.fn()} /></QueryClientProvider>);
   expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/North lab/);
 });
+
+it('names the button "Run Cancel" where an action labelled Cancel has no object to be named with', () => {
+  const action = item({ type: 'object', properties: { note: { type: 'string' } } });
+  render(<ActionParameters item={{ ...action, descriptor: { ...action.descriptor, label: 'Cancel' } }} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Run Cancel' })).toBeVisible();
+  expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
+});

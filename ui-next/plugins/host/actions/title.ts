@@ -52,6 +52,9 @@ const BUTTON_MAX = 40;
 /** What the button that runs an action says: its verb, or the whole title where the verb alone would read as another button of the dialog. */
 export function actionVerb(item: ActionItemV1, targets: number, subject?: string): string {
   const name = actionName(item);
-  const characters = Array.from(OWN_BUTTONS.has(name.toLowerCase()) ? actionTitle(item, targets, subject) : name);
+  const title = actionTitle(item, targets, subject);
+  // With no object to name it, the title is the same word again.
+  const own = title === name ? `Run ${name}` : title;
+  const characters = Array.from(OWN_BUTTONS.has(name.toLowerCase()) ? own : name);
   return characters.length > BUTTON_MAX ? `${characters.slice(0, BUTTON_MAX - 1).join('')}…` : characters.join('');
 }

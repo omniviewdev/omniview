@@ -1,5 +1,6 @@
 import type { PageHeaderCommands } from '@omniviewdev/kit';
-import { useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { preloadDialogPart } from './dialogPart';
 import { useActionHost } from './context';
 import type { ActionHost } from './host';
 import { projectHeader } from './project/header';
@@ -100,6 +101,13 @@ export function useActionHeader(
   }
 
   const offered = target !== undefined ? items : kept?.[0] === shown ? kept?.[1] : undefined;
+  // The part that draws a dialog is asked for as soon as the header offers an action.
+  const offers = offered !== undefined && offered.length > 0;
+  useEffect(() => {
+    if (offers) {
+      preloadDialogPart();
+    }
+  }, [offers]);
   const runner = host?.runner;
   const waiting = useSyncExternalStore(runner?.subscribe ?? idle, runner?.getPending ?? noPending);
   const [authority] = useState(createHeaderAuthority);

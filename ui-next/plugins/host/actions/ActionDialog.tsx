@@ -26,7 +26,7 @@ function Outcome({ dialog, names }: { readonly dialog: Exclude<Dialog, { readonl
       footer={<FormActions cancel={{ label: 'Done', onSelect: dialog.dismiss }} autoFocus="cancel" />}
     >
       <div id={messageId}>{failed ? <Notice tone="error" live="alert">{dialog.message}</Notice> : <Text>{dialog.message}</Text>}</div>
-      {dialog.kind === 'result' && dialog.text !== undefined ? <pre className={styles.result}>{dialog.text}</pre> : null}
+      {dialog.kind === 'result' && dialog.facts === undefined && dialog.text !== undefined ? <pre className={styles.result}>{dialog.text}</pre> : null}
       {dialog.kind === 'result' && dialog.facts !== undefined
         ? <KeyValue rows={dialog.facts.map(([key, value]) => ({ id: key, label: worded(key), value: value === undefined ? undefined : drawnText(value) }))} />
         : null}
