@@ -25,6 +25,9 @@ const mockOf = (env, theme) => MOCK[env.engine][env.viewportName][theme];
 const REFERENCE_THEMES = ['void', 'light'];
 
 /** The sheet open on a page of the fixture, the keyboard and the pointer away from it, as a reading of the page at rest wants. */
+// Concise rows that still say a line of help, with no message lane reserved under it: the window material's (#1563, `helpLine`).
+const HELP_LINE = new Set(['appearance.windowMaterial', 'appearance.glassStyle', 'appearance.chromeOpacity', 'appearance.contentOpacity', 'appearance.menuOpacity', 'appearance.sheetOpacity']);
+
 async function openOn(env, pageId, { theme, query = 'case=sheet' } = {}) {
   const opened = await openFixture(env, query, { theme });
   await openSheet(opened.page);
@@ -265,7 +268,7 @@ function checkGeometry(page_, read, where, id) {
     const siblings = rows.filter((other) => other.group === row.group);
     const last = siblings[siblings.length - 1] === row;
     check(near(row.row[0], wantX), here_, 'page.rows.column', `${row.id} starts at ${row.row[0]}, wanted ${wantX}: ${row.group === null ? 'the title' : 'the title'} plus one step in per group it is in`);
-    const concise = row.help === null && (row.lane === null || row.lane[3] <= 1);
+    const concise = (row.lane === null || row.lane[3] <= 1) && (row.help === null || HELP_LINE.has(row.id));
     if (!concise) check(row.lane !== null && near(row.lane[3], 16), here_, 'page.rows.height', `${row.id} has no 16 px lane reserved (${JSON.stringify(row.lane)})`);
     const want = Math.max(32 + (last ? 0 : 1), rowWants(row, !last));
     check(near(row.row[3], want), here_, 'page.rows.height', `${row.id} is ${row.row[3]} px high, its content makes it ${want} (32 px at the least)`);
