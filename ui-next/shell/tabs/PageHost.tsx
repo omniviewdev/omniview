@@ -8,6 +8,7 @@ import { useTabs } from './context';
 import { DrawnPageContext } from './drawn';
 import { keyOfPage, type Held, type PageHold, type PageKey, type PageLayout } from './hold';
 import { useActiveId, useLocation, useMountedIds, useTabsSelector } from './hooks';
+import { useSuspendedModals } from './modals';
 import { usePageEntry } from './pageFocus';
 import styles from './PageHost.module.css';
 import { SettleContext, StagedPageContext } from './settle';
@@ -209,6 +210,7 @@ function Layer({ layer, drawnKey, id, location, layout, keyNow, renderPage, rele
 }) {
   const staged = layer === 'staged';
   const entry = usePageEntry(layer === 'shown', staged);
+  useSuspendedModals(entry, layer === 'shown');
   const searchKeys = usePageSearchKeys();
   const current = useCallback(() => keyNow() === drawnKey, [keyNow, drawnKey]);
   const drawn = useMemo(() => ({ id, location, current }), [id, location, current]);
