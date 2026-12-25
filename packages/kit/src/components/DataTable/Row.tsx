@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { Icon } from '../Icon';
 import { menuTrigger } from '../Menu';
 import styles from './DataTable.module.css';
 import type { DataTableColumn } from './types';
@@ -29,6 +30,10 @@ type RowProps<TRow> = {
   readonly pins: Pins;
   /** The id of the view's menu, when rows open one: the row is its context trigger, keyed by the row's identity. */
   readonly menu: string | undefined;
+  /** The name of the button that ends the row and opens its menu; undefined when rows end in none. */
+  readonly menuLabel: string | undefined;
+  /** The button stands in the last column's cell, with the row's commands. */
+  readonly sharesMenu: boolean;
   /** The row's identity (`getRowKey`), the context key of the menu. */
   readonly rowKey: string;
   /** The first row of a group (`groupStart` of the table): it draws a rule above itself. */
@@ -39,14 +44,20 @@ type RowProps<TRow> = {
 // is a function that is not made again for each row.
 const noop = () => undefined;
 
-function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins, menu, rowKey, start }: RowProps<TRow>) {
+function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins, menu, menuLabel, sharesMenu, rowKey, start }: RowProps<TRow>) {
   const shift = selected === undefined ? 0 : 1;
+  const button = menu === undefined || menuLabel === undefined ? null : (
+    <button type="button" tabIndex={0} className={styles.menu} aria-label={menuLabel} data-ov-tip="Actions" {...menuTrigger(menu, rowKey)}>
+      <Icon name="ellipsis" />
+    </button>
+  );
   const cells = (
     <>
       {selected === undefined ? null : (
         <td className={styles.cell} data-ov-kind="select" data-ov-pin={pins.pinned[0] ? 0 : undefined} data-ov-edge={pins.edge === 0 ? '' : undefined}>
           <input
             type="checkbox"
+            tabIndex={0}
             className={styles.check}
             checked={selected}
             onChange={noop}
@@ -71,10 +82,15 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
             data-ov-pin={slot === pins.end ? 'end' : pins.pinned[slot] ? slot : undefined}
             data-ov-edge={pins.edge === slot ? '' : undefined}
           >
-            {column.cell(row)}
+            {sharesMenu && position === columns.length - 1 ? <div className={styles.commands}>{column.cell(row)}{button}</div> : column.cell(row)}
           </td>
         );
       })}
+      {button === null || sharesMenu ? null : (
+        <td className={styles.cell} data-ov-kind="menu" data-ov-pin={pins.end === columns.length + shift ? 'end' : undefined}>
+          {button}
+        </td>
+      )}
     </>
   );
   const group = start ? 'start' : undefined;

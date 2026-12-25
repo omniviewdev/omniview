@@ -40,6 +40,7 @@ function Toggle({ label, pressed, reason, onPress }: ToggleProps) {
   return (
     <button
       type="button"
+      tabIndex={0}
       className={styles.chip}
       aria-pressed={pressed}
       aria-disabled={reason === undefined ? undefined : 'true'}

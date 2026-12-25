@@ -302,10 +302,16 @@ test('a view and a feature may import the curated runtime entry, and no other pa
 
   // Owner-page capabilities are refused by name before contribution code can run.
   for (const [file, text] of [[body, views], [featureFile, features]] as const) {
-    for (const [name, type] of [['callAction', 'CallActionOptions'], ['extensionRootOf', 'ExtensionRootV1'], ['pluginData', 'PluginData']] as const) {
+    for (const [name, type] of [['callAction', 'CallActionOptions'], ['extensionRootOf', 'ExtensionRootV1'], ['openResource', 'OpenedResource'], ['pluginData', 'PluginData'], ['runAction', 'ActionOutcome'], ['telemetry', 'PluginTelemetry']] as const) {
       for (const statement of [`import { ${name} } from '${RUNTIME}'; void ${name};`, `import { ${name} as root } from '${RUNTIME}'; void root;`, `export { ${name} } from '${RUNTIME}';`]) {
         write(file, `${text}\n${statement}`);
         await assert.rejects(compile(root), new RegExp(`gives a contribution no ${name}:`), `${path.basename(file)}: ${statement}`);
+      }
+
+      // A contribution that would open a resource is told what to write in its place.
+      if (name === 'openResource') {
+        write(file, `${text}\nimport { openResource } from '${RUNTIME}'; void openResource;`);
+        await assert.rejects(compile(root), /gives a contribution no openResource: .*`Link` with `to=\{\{ linked: handle \}\}`/);
       }
 
       write(file, `${text}\nimport type { ${type} } from '${RUNTIME}'; export type Held = ${type};`);
@@ -559,6 +565,55 @@ test('a test that the point of another plugin can never hold is refused where th
   const root = peerProject(base), file = path.join(root, 'src/extension.ts');
   for (const change of ["{type:{provider:'acme',type:'widgets:/cogs'}}", "{label:'tier'}"]) {
     write(file, peerDescriptor.replace('targets:[sidebar]', `targets:[{point:sidebar,when:[${change}]}]`));
-    await assert.rejects(compile(root), /condition 1 of offer "tools-view": expected a point with a resource/);
+    await assert.rejects(compile(root), /condition 1 of offer "tools-view": expected a point of the host that names a resource/);
   }
+});
+
+test('offers at the host\'s points of a resource test its type, and a menu item opens the tab its own plugin adds there', async () => {
+  const root = peerProject(base), src = path.join(root, 'src');
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineMenuOffer, defineOffer, defineViewOffer, hostPoints, types} from '${SDK}';
+    const at = {type: types({provider:'acme',type:'widgets:/cogs'})};
+    export default definePlugin({id:'${PEER}', offers:{
+      tab: defineViewOffer(hostPoints.resourceTab,{label:'Tab',requests:['type','scope'],when:[at,{label:'tier'}],order:10}),
+      open: defineMenuOffer(hostPoints.resourceItem,{label:'Open',requests:[],action:{kind:'openView',point:hostPoints.resourceTab,offer:'tab'}}),
+      card: defineOffer(hostPoints.resourceSection,{label:'Card',requests:['name'],when:[at]}),
+    }});`);
+  write(path.join(src, 'features.ts'), `export const card = () => ({label: 'a', value: 'b'});`);
+  write(path.join(src, 'views.tsx'), 'export const tab = () => null;');
+  await compile(root);
+  const manifest = JSON.parse(read(path.join(assets(root), 'extensions.v2.json')));
+  assert.deepEqual(manifest.offers[0], { id: 'tab', label: 'Tab', order: 10, requests: ['type', 'scope'], protocol: 'host/resource-tab@1', kind: 'view' });
+  assert.deepEqual(manifest.offers[1].action, { kind: 'openView', point: 'host/resource-tab', offer: 'tab' });
+  assert.deepEqual(manifest.bindings.map((binding: { target: string }) => binding.target), ['host/resource-tab', 'host/resource-item', 'host/resource-section']);
+  assert.deepEqual(manifest.bindings[0].when, [{ type: [{ provider: 'acme', type: 'widgets:/cogs' }] }, { label: 'tier' }]);
+});
+
+test('the feature of a section that reads links is given what was read as its second argument, of its own types and of those the page\'s plugin lends', async () => {
+  const root = peerProject(base), src = path.join(root, 'src'), featureFile = path.join(src, 'features.ts');
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineOffer, hostPoints, types} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{
+      own: defineOffer(hostPoints.resourceSection,{label:'Own',requests:['name'],linked:{kinds:['widgets']}}),
+      lent: defineOffer(hostPoints.resourceSection,{label:'Lent',requests:[],linked:{of:'acme',kinds:['widgets:/cogs']},when:[{linked:'widgets:/cogs',of:'acme'}]}),
+      plain: defineOffer(hostPoints.resourceSection,{label:'Plain',requests:[]}),
+    }});`);
+  const card = (name: string, second: string) => `export const ${name} = (_input: OfferInput<Offers['${name}']>, ${second}) => ({label: 'a', value: String(${second.split(':')[0]})});`;
+  const written = (own: string, lent: string, plain: string) => `import type {LinkedV2, OfferInput} from '${SDK}';
+    import type descriptor from './extension.js';
+    type Offers = typeof descriptor.offers;
+    ${card('own', own)}
+    ${card('lent', lent)}
+    ${card('plain', plain)}`;
+  write(path.join(src, 'views.tsx'), '');
+  rmSync(path.join(src, 'views.tsx'));
+  write(featureFile, written('linked: LinkedV2', 'linked: LinkedV2', 'signal: AbortSignal'));
+  await compile(root);
+  write(featureFile, `export const own = (_input: unknown, linked: {state: string}) => ({label: 'a', value: linked.state});
+    export const lent = () => ({label: 'a', value: 'b'});
+    export const plain = () => ({label: 'a', value: 'b'});`);
+  await compile(root); // A feature may read less than it is given.
+  for (const [change, what] of [
+    [written('signal: AbortSignal', 'linked: LinkedV2', 'signal: AbortSignal'), 'a signal where what was read is given, for an own type'],
+    [written('linked: LinkedV2', 'signal: AbortSignal', 'signal: AbortSignal'), 'a signal where what was read is given, for a lent type'],
+    [written('linked: LinkedV2', 'linked: LinkedV2', 'linked: LinkedV2'), 'what was read, by a section that reads no links'],
+  ] as const) { write(featureFile, change); await assert.rejects(compile(root), /TS2344/, what); }
 });

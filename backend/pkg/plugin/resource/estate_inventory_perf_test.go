@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -351,6 +352,15 @@ type estatePerfWindow struct {
 	application.Window
 	id      uint
 	closing func(*application.WindowEvent)
+
+	mu   sync.Mutex
+	told []*application.CustomEvent
+}
+
+func (w *estatePerfWindow) DispatchWailsEvent(event *application.CustomEvent) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.told = append(w.told, event)
 }
 
 func (w *estatePerfWindow) ID() uint { return w.id }

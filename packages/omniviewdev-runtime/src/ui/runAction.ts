@@ -9,21 +9,23 @@ export type RunActionOptions = CallActionOptions;
 /**
  * What came of a `runAction`. It is one of four, and a page reads it by `status`.
  *
- * - `ok`: the action ran, and `value` is what it answered.
+ * - `ok`: the action ran, and `value` is what it answered. With `activityId` the action is a streaming one and has only started: the plugin accepted it, `value` is null, and the run goes on whatever becomes
+ *   of the page. It has not succeeded. The same request, asked again while the run goes on, is answered with the same run and starts nothing. `activityId` is its record in Activity, which ends as the plugin says.
  * - `error`: the action was asked for and did not succeed. `code` is the host's class for the failure (`NOT_FOUND`, `CONFLICT`, `TIMEOUT`…) and `message` is the host's public sentence for it. A run that was
- *   sent may have changed something before it failed: the outcome does not say that the action did not run. `fields` is there when the page's plugin named what is wrong with the input of its own action: a JSON
+ *   sent may have changed something before it failed: the outcome does not say that the action did not run. `CONFIRMATION_UNAVAILABLE` is the one exception: the host needed the person's confirmation and could not ask for it, so no write
+ *   was sent (a plugin that answers a dry run may have received the input as one). It is not a `denied`, since nobody said no, and only the host raises it. `fields` is there when the page's plugin named what is wrong with the input of its own action: a JSON
  *   Pointer into the action's input and one sentence the plugin wrote for each, at most 32. Show a sentence as text, attributed to the plugin. The apply has no `fields`.
- * - `cancelled`: the page's signal stopped the call, or the host cancelled it.
+ * - `cancelled`: the page's signal stopped the call, or the host cancelled it. The signal asks a streaming action to stop only until its plugin accepted it: a run that was accepted at that moment goes on, and Activity shows it. The same request is then answered with that run, once also within 30 seconds after its end.
  * - `denied`: the action did not run because it was not approved. The person declined the confirmation, or let it expire, or the host's rules refused the request before it was sent (an action that is not
  *   of the page's own plugin, an action of the host other than the apply, an apply of a record the page on screen does not show, a target that is not a resource, a permission the host refused), or the
- *   window withdrew an apply because the page on screen changed while it waited. A page cannot tell these apart, and is not meant to. A decline is remembered for a short time: the same call is `denied`
- *   again without asking the person again.
+ *   window withdrew an apply because the page on screen changed while it waited. That last one has `withdrawn`: nobody declined anything, and a page says so. The others it cannot tell apart, and is not meant
+ *   to. A decline is remembered for a short time: the same call is `denied` again without asking the person again.
  */
 export type ActionOutcome =
-  | { readonly status: 'ok'; readonly value: Value }
+  | { readonly status: 'ok'; readonly value: Value; readonly activityId?: string }
   | { readonly status: 'error'; readonly code: string; readonly message: string; readonly fields?: Readonly<Record<string, string>> }
   | { readonly status: 'cancelled' }
-  | { readonly status: 'denied' };
+  | { readonly status: 'denied'; readonly withdrawn?: true };
 
 /**
  * The outcome that a rejection of the run lane means. The host decides the classes: the person's decline or silence is `DECLINED`, and a refusal of permission before dispatch is `FORBIDDEN`
@@ -66,7 +68,7 @@ export async function runPageApply(input: RunActionOptions, hooks: PageApplyHook
  * screen changes before the send, nothing is sent and the page reads `denied`; after it, the window asks the host to withdraw the question, and the page reads `denied` only when the host withdrew it, and the
  * apply's own outcome when the person had said yes. The person is always asked, with the list of changes. The stable build refuses the apply.
  *
- * It takes an instance or a type target and a finite action. A page that is given another plugin's id answers `denied`. The host holds each window to a small number of runs in flight, and
+ * It takes an instance or a type target. A finite action answers when it ended, a streaming one that changes something when its plugin accepted it; a streaming read is an `error` of class `UNSUPPORTED`. A page that is given another plugin's id answers `denied`. The host holds each window to a small number of runs that wait for their answer, and
  * answers a run past it, or one that finds the person's confirmation line full, with an `error` of class `RESOURCE_LIMIT`.
  *
  * The page shares its window's JavaScript realm, so this is a narrowed call that the host sanctions, not a security boundary: code in the page can call the host's bindings without it. What the host decides for
@@ -76,7 +78,8 @@ export async function runPageApply(input: RunActionOptions, hooks: PageApplyHook
  */
 export async function runAction(input: RunActionOptions): Promise<ActionOutcome> {
   try {
-    return { status: 'ok', value: await callPageRun(input) };
+    const { value, activityId } = await callPageRun(input);
+    return { status: 'ok', value, ...(activityId === undefined ? undefined : { activityId }) };
   } catch (error) {
     return outcomeOf(error, input.signal);
   }

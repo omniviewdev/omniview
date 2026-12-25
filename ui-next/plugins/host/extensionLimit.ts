@@ -19,8 +19,8 @@ export type Offered = {
 const compatible = (a: When, b: When): boolean => !a?.some(x => x.field !== undefined && 'equals' in x && b?.some(y => 'equals' in y && y.field === x.field && y.equals !== x.equals));
 
 type Test = NonNullable<When>[number];
-// A test of the resource or of the connection is taken as like no other: an offer with one is not placed yet (`unanswered`), so none comes here.
-const same = (x: Test, y: Test): boolean => (x.linked !== undefined ? y.linked === x.linked
+// A test of the resource or of the connection is taken as like no other: an offer with one is left out of no other's way by the catalogue's words.
+const same = (x: Test, y: Test): boolean => (x.linked !== undefined ? y.linked === x.linked && y.of === x.of
   : x.field !== undefined && y.field === x.field && ('equals' in x ? 'equals' in y && y.equals === x.equals : 'includes' in y && y.includes === x.includes));
 
 /** Whether `other` holds wherever `row` does: every test of `other` is a test of `row`, and an offer with no condition holds wherever its point is placed. */

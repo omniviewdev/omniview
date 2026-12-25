@@ -1,4 +1,4 @@
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
+import { HOST_GENERATION, HOST_OWNER, type ExtensionEdge, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createColumnLayouts, type ColumnLayouts, type DetailLayoutStore } from '../../page/columnLayout';
@@ -78,6 +78,25 @@ afterEach(() => {
 });
 
 describe('the tabs a person arranged', () => {
+  it('orders and hides the tabs at the host\'s point under the page\'s own list, counted by a cap of their own', async () => {
+    live = await subject();
+    const protocol = 'host/resource-tab@1';
+    const atHost = ['hhh', 'iii'].map((id): ExtensionSource => ({ id, generation: `${id}-life`, ordinaryReady: false, manifest: JSON.stringify({
+      schemaVersion: 2, id, points: [], offers: ['z0', 'z1', 'z2', 'z3'].map((name): ExtensionOffer => ({ id: name, label: name, kind: 'view', protocol, requests: [] })),
+      bindings: ['z0', 'z1', 'z2', 'z3'].map((name): ExtensionEdge => ({ offer: name, target: 'host/resource-tab' })),
+    } satisfies ExtensionManifest) }));
+    await live.authority.replaceSources([owner, ...crowd, ...atHost]);
+    const host: DetailScope = { ...live.scope, owner: HOST_OWNER, generation: HOST_GENERATION };
+    const hosted: Requests = [{ point: 'host/resource-tab', surface: 'resource-tab', context: { plugin: 'owner', connection: 'west' } }];
+    const owned = renderHook(() => useDetailPoints(live!.scope, requests));
+    const { result } = renderHook(() => useDetailPoints(host, hosted));
+    expect(ids(result.current.displayed)).toEqual(['hhh/z0', 'hhh/z1', 'hhh/z2', 'iii/z0']);
+    arranged(live.store, ['iii/z0'], ['hhh/z0']);
+    expect(ids(result.current.displayed)).toEqual(['iii/z0', 'hhh/z1', 'hhh/z2', 'hhh/z3']);
+    // The owner's point keeps its own four: neither takes a place of the other's.
+    expect(ids(owned.result.current.displayed)).toEqual(['aaa/x0', 'aaa/x1', 'aaa/x2', 'bbb/y0']);
+  });
+
   it('lists the contributed tabs in the order the store holds, and in the host\'s order when it holds none', async () => {
     live = await subject();
     const { result } = renderHook(() => useDetailPoints(live!.scope, requests));

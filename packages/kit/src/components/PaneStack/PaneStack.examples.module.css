@@ -1,0 +1,15 @@
+@layer ov.components {
+  /* The box a stack is drawn in: a sidebar at its usual width, with the edge and the radius of an island. The stack fills it. */
+  .column {
+    display: flex;
+    flex: none;
+    box-sizing: border-box;
+    width: 244px;
+    max-width: 100%;
+    height: 440px;
+    overflow: hidden;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-island);
+    background: var(--ov-surface-content);
+  }
+}

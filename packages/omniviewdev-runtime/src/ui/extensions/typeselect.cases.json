@@ -14,6 +14,7 @@
     { "pattern": "**", "valid": false },
     { "pattern": "*/*", "valid": false },
     { "pattern": "a*", "valid": false },
+    { "pattern": "ab*", "valid": false },
     { "pattern": "a/**", "valid": false },
     { "pattern": "a/*/b", "valid": false },
     { "pattern": "a/*/*", "valid": false },
@@ -68,6 +69,8 @@
     { "a": "a/*", "b": "*", "order": -1 },
     { "a": "a/b/*", "b": "a/*", "order": -1 },
     { "a": "a", "b": "a/b/c/*", "order": -1 },
+    { "a": "éé/*", "b": "abc/*", "order": -1 },
+    { "a": "éé/*", "b": "abcd/*", "order": 0 },
     { "a": "a/*", "b": "b/*", "order": 0 },
     { "a": "a/b", "b": "a/longer", "order": 0 },
     { "a": "*", "b": "*", "order": 0 }

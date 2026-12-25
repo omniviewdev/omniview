@@ -1,4 +1,4 @@
-import { decodeExtensionManifest, extensionOfferRole, loadNewer, offerExports, PUBLISHED_PROTOCOLS, type ReadExtensionManifest, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
+import { decodeExtensionManifest, extensionOfferRole, loadNewer, offerExports, PUBLISHED_PROTOCOLS, type ReadExtensionManifest, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type OutletTests, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
 import { whenOf } from './extensionDeclarations';
 
 export type { ExtensionEdge, ExtensionHostPoint, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
@@ -17,6 +17,8 @@ export type ExtensionSource = {
   readonly error?: string;
   /** Whether the plugin has a process that serves data (any capability but `ui`), as the inventory says. A contribution's data calls are refused for one that has none; when the inventory does not say, the host is asked and answers. */
   readonly backend?: boolean;
+  /** `requires` of its manifest: the types it asks other plugins' connections for. A menu item that fills a parameter is offered on such a type alone. */
+  readonly requires?: { readonly connections?: ReadonlyArray<{ readonly plugin: string; readonly resource_types?: readonly string[] | null | undefined }> | null } | null | undefined;
   /** The plugin is linked to its source tree (a development link): its dev server serves its interface and each edit of its source is another generation. The Extensions page says so. */
   readonly dev?: boolean;
 };
@@ -35,7 +37,7 @@ type Protocol = {
 };
 export type PreparedPoint = { readonly info: DeclaredExtensionPoint; readonly protocol: Protocol };
 /** `when` is the condition of the binding in the words a person reads; empty where there is none. */
-export type PreparedEdge = { readonly name: string; readonly offer: ExtensionOffer; readonly edge: ExtensionEdge; readonly protocol: Protocol; readonly when: string };
+export type PreparedEdge = { readonly name: string; readonly offer: ExtensionOffer; readonly edge: ExtensionEdge; readonly protocol: Protocol; readonly when: string; readonly rules?: OutletTests | undefined };
 export type PreparedSource = {
   readonly points: readonly PreparedPoint[];
   readonly edges: readonly PreparedEdge[];
@@ -75,7 +77,7 @@ export function publishedProtocolOf(published: PublishedProtocol): Protocol {
 
 function protocolOf(definition: ExtensionPoint | ExtensionOffer): Protocol {
   // The decoder permits an omitted definition only for what the host publishes, and forbids overriding it: the catalogue holds that definition, not the manifest.
-  if (definition.kind === 'item') {
+  if (definition.fields === undefined) {
     return publishedProtocolOf(PUBLISHED[definition.protocol]);
   }
 
@@ -126,7 +128,9 @@ export async function prepareExtensionSource(source: Pick<ExtensionSource, 'id' 
 
   const edges = manifest.bindings.map(edge => {
     const offer = offers.get(edge.offer)!; // The canonical decoder resolved every local offer.
-    return { name: `${source.id}/${offer.id}`, offer, edge, protocol: protocol(offer), when: whenOf(edge.when, newer?.rules) };
+    // The rules go with a condition that tests its outlet and is answered: a later manifest is read with them whether or not it has one.
+    const rules = edge.when?.some(test => test.type !== undefined || test.label !== undefined || test.serves !== undefined) ? newer?.rules : undefined;
+    return { name: `${source.id}/${offer.id}`, offer, edge, protocol: protocol(offer), when: whenOf(edge.when, newer?.rules), rules };
   });
   const points = manifest.points.map(declaration => {
     const info = Object.freeze({ point: `${source.id}/${declaration.id}`, declaration, sourceGeneration: source.generation });

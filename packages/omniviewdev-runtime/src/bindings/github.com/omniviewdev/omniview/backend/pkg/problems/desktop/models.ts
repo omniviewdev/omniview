@@ -38,7 +38,7 @@ export class Count {
 }
 
 /**
- * Facets count the whole match by what a person narrows by.
+ * Facets count the evaluated matches by what a person narrows by: what a narrowed search lists.
  */
 export class Facets {
     "severity": Count[];
@@ -214,9 +214,19 @@ export class SearchAnswer {
     "total": number;
 
     /**
+     * Unsure counts the ones of Total that are stale or unknown, which are listed after all the others.
+     */
+    "unsure": number;
+
+    /**
      * Badge counts the open errors and fatals that are confirmed, of the whole list.
      */
     "badge": number;
+
+    /**
+     * Warnings counts the open warnings that are confirmed, of the whole list.
+     */
+    "warnings": number;
     "leftOut": number;
     "revision": number;
 
@@ -234,8 +244,14 @@ export class SearchAnswer {
         if (!("total" in $$source)) {
             this["total"] = 0;
         }
+        if (!("unsure" in $$source)) {
+            this["unsure"] = 0;
+        }
         if (!("badge" in $$source)) {
             this["badge"] = 0;
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = 0;
         }
         if (!("leftOut" in $$source)) {
             this["leftOut"] = 0;

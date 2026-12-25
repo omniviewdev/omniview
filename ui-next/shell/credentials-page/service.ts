@@ -1,12 +1,12 @@
 import { PluginManager } from '@omniviewdev/runtime/api';
 import { PluginCapability } from '@omniviewdev/runtime/models';
-import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
+import { Call, Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import * as CredentialService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
-import { BindingApplyMode, CredentialStoreErasure } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
+import { BindingApplyMode, CredentialStoreErasure, DeclarationsReason } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
 import type { CredentialInfo } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
 import { readStateChanged, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
 import { eventOf, EVENTS } from './core/read';
-import type { ApplyMode, CredentialsClient } from './core/types';
+import type { ApplyMode, CredentialsClient, WireSlotSuggestions } from './core/types';
 
 // The credential service as the page uses it: the generated binding, over the seam the page is written against (`CredentialsClient`). The reads, and the one call that changes the store: the reset, which a person confirms in a dialog. Plugin code runs in this realm and imports
 // `@omniviewdev/runtime` and its entries, so a binding exported from any of them is one every plugin can call: this one is not exported from them, and is imported from here, as the host's other private bindings are (`shell/settings/visualService.ts`). That keeps
@@ -105,6 +105,8 @@ export const credentialsClient: CredentialsClient = {
   bind: async (plugin, connection, slot, credential, apply) => CredentialService.SetCredentialBinding(plugin, connection, slot, credential, applied(apply)),
   unbind: async (plugin, connection, slot, apply) => CredentialService.ClearCredentialBinding(plugin, connection, slot, applied(apply)),
   // The issuers the plugins that run declare, what one offers, the recipe a person made of a candidate (the host keeps it; nothing is issued by it) and the order to ask an issuer again for one it stopped asking for.
+  // By its name and not through the generated binding, whose classes of the answer would be in the first load: the page reads the answer itself (`core/suggestions.ts`).
+  suggestions: async (plugin, connection, signal) => abortable(Call.ByName('github.com/omniviewdev/omniview/backend/pkg/plugin.CredentialService.SuggestCredentials', plugin, connection) as Cancellable<readonly WireSlotSuggestions[] | null>, signal),
   issuers: async (signal) => {
     signal.throwIfAborted();
     return abortable(CredentialService.ListCredentialIssuers(), signal);
@@ -121,21 +123,22 @@ export const credentialsClient: CredentialsClient = {
   },
   // The reset sends the one value the host accepts (anything else erases nothing). A failed reset rejects with the error alone, so the page reads the status afterwards.
   reset: async () => CredentialService.ResetCredentialStore(CredentialStoreErasure.CredentialStoreEraseEverything),
-  // The manifest is the source of truth for the capability (`declaresCredential`, `credential_bind.go`): what a running process advertises cannot widen what the installed plugin was declared to do.
   // The leases of the issuers that revoke, from the host's journal (newest first): ids, the label the person gave the credential, fixed words and times, and nothing the issuer gave to find a lease by.
   revocations: async (signal) => {
     signal.throwIfAborted();
     return abortable(CredentialService.ListCredentialRevocations(), signal);
   },
+  // For an installed plugin the manifest is the source of truth for the capability (`declaresCredential`, `credential_bind.go`): what a running process advertises cannot widen what the plugin was declared to do. A built-in declares no capability, and the host says whether it takes a credential: only a built-in that takes none is answered as declaring nothing.
   plugins: async (signal) => {
     signal.throwIfAborted();
-    return ((await PluginManager.ListPlugins()) ?? [])
-      .filter(({ metadata }) => {
-        // A list Go sent as `null` is empty.
-        const capabilities = metadata.capabilities as readonly string[] | null | undefined;
-        return capabilities?.includes(PluginCapability.Credential) === true;
-      })
-      .map(({ id, metadata, enabled, phase, iconUrl }) => ({ id, name: metadata.name, running: enabled && phase === 'Running', icon: metadata.icon, iconUrl }));
+    const listed = (await PluginManager.ListPlugins()) ?? [];
+    // A list Go sent as `null` is empty.
+    const takes = await Promise.all(listed.map(async ({ id, origin, metadata }) => (origin === 'builtin'
+      ? (await abortable(CredentialService.GetCredentialDeclarations(id), signal)).reason !== DeclarationsReason.DeclarationsNone
+      : (metadata.capabilities as readonly string[] | null | undefined)?.includes(PluginCapability.Credential) === true)));
+    return listed
+      .filter((_, at) => takes[at])
+      .map(({ id, origin, metadata, enabled, phase, iconUrl }) => ({ id, name: metadata.name, running: enabled && phase === 'Running', builtin: origin === 'builtin', icon: metadata.icon, iconUrl }));
   },
   onEvent: (listener) => {
     const stops = Object.values(EVENTS).map((name) =>

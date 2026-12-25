@@ -95,6 +95,16 @@ describe('a plugin the host refused for the protocol it speaks', () => {
     expect(entry(store, 'acme')).toMatchObject({ failure: { cause: 'reloaded', message: STARTING } });
   });
 
+  it('gives way to a refusal that says another thing: a plugin that waited for another now answers for itself', async () => {
+    const { store } = await ready();
+    store.unload('acme', 'incompatible', { ...FACTS, waitsFor: 'other' });
+    expect(entry(store, 'acme')).toMatchObject({ failure: { message: 'Waits for other, which needs an update.' } });
+
+    store.unload('acme', 'incompatible', FACTS);
+
+    expect(entry(store, 'acme')).toMatchObject({ failure: { cause: 'incompatible', message: SAYS, incompatibility: FACTS } });
+  });
+
   it('is not replaced by a crash it cannot have had, and not changed by what the host says twice', async () => {
     const { store } = await ready();
     store.unload('acme', 'incompatible', FACTS);

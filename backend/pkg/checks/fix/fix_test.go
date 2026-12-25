@@ -244,6 +244,9 @@ func TestEveryReasonNotToOfferAFix(t *testing.T) {
 
 			assert.Equal(t, tc.reason, got.Reason)
 			assert.Empty(t, got.Hash)
+			if tc.reason == fix.ReasonWithheld {
+				assert.Equal(t, "It reads a value that may be a secret.", got.Detail)
+			}
 		})
 	}
 }

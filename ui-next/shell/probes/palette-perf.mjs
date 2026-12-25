@@ -604,6 +604,8 @@ export async function perf({ browser, engine, viewportName, viewport, production
     const describe = (entry) => `${entry.id === undefined ? entry.kind : `#${entry.id}`} ${entry.delay} ms ${entry.stack === '' ? '(no stack)' : entry.stack.slice(0, 220)}`;
     // The wrappers are tried on the page first: a page that holds nothing must be a page that holds nothing, not wrappers that see nothing.
     for (const problem of await page.evaluate(() => window.__watch.selfTest())) fail(where, `perf closed: the instrumentation is wrong: ${problem}`);
+    // A page with nothing to take the keyboard waits for it until the first interaction, and drops those listeners then (#1413): interact once, so that the palette is not charged for them.
+    await page.keyboard.press('Shift');
 
     const quiet = await idle();
     const base = await page.evaluate(() => window.__watch.snapshot());

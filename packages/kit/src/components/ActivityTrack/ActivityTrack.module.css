@@ -1,0 +1,52 @@
+@layer ov.components {
+  .root {
+    --_done: var(--ov-accent);
+
+    display: flex;
+    inline-size: 100%;
+    min-inline-size: 0;
+    block-size: 6px;
+    overflow: hidden;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-progress-track);
+  }
+
+  .root[data-ov-still] {
+    --_done: var(--ov-status-stopped);
+  }
+
+  /* One piece for each: the gap between two is the surface behind them. */
+  .root[data-ov-pieces] {
+    gap: var(--ov-spacing-2);
+    background-color: transparent;
+  }
+
+  .part {
+    flex: var(--_share, 1) 1 0;
+    min-inline-size: 0;
+    background-color: var(--ov-progress-track);
+    transition: flex-grow var(--ov-duration-move) var(--ov-easing-standard);
+  }
+
+  .root[data-ov-pieces] > .part {
+    border-radius: var(--ov-radius-mark);
+  }
+
+  .part[data-ov-role='good'] {
+    background-color: var(--_done);
+  }
+
+  /* Hatched, so that the parts are told apart without their colour. */
+  .part[data-ov-role='near'],
+  .root[data-ov-unknown] {
+    background-image: repeating-linear-gradient(135deg, var(--_done) 0 2px, transparent 2px 5px);
+  }
+
+  .part[data-ov-role='bad'] {
+    background-color: var(--ov-status-error);
+  }
+
+  .part[data-ov-role='old'] {
+    box-shadow: inset 0 0 0 1px var(--ov-border-raised);
+  }
+}

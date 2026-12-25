@@ -55,7 +55,7 @@ const part = (name: string): HTMLElement | null => document.querySelector<HTMLEl
 
 const slotButtons = (slot: 'slot-primary' | 'slot-secondary'): string[] => Array.from(part(slot)?.querySelectorAll('button') ?? [], (button) => button.textContent);
 
-const rowLabels = (): string[] => Array.from(document.querySelectorAll('[data-pl-part="card-row"] dt'), (term) => term.textContent);
+const rowLabels = (): string[] => Array.from(document.querySelectorAll('[data-pl-part="card"] dt'), (term) => term.textContent);
 
 /** Opens the More menu and answers the names of its items. */
 function menuItems(): string[] {
@@ -506,6 +506,12 @@ describe('what a plugin reads of another and shares', () => {
     await open([borrower(), owner]);
 
     expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: core/v1/Widget, all of acme.example');
+  });
+
+  it('says that a borrowed type can be changed where the requirement asks to update', async () => {
+    await open([borrower({ metadata: { requires: { connections: [{ plugin: 'gadgets', resource_types: ['core/v1/Node'], operations: ['get', 'update'] }] } } }), owner]);
+
+    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: core/v1/Node, for reading and changing');
   });
 
   it('says that an export of every type holds back the sensitive ones', async () => {

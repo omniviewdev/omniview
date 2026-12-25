@@ -7,7 +7,7 @@ import type { CustomPageContextV1, ListPageDefinition } from '@omniviewdev/runti
 import { useActionHost } from './actions/context';
 import { useHeaderMenu } from './DetailOutlets';
 import { outletOf } from './detailPlacements';
-import { detailResourceParams, heldOf, ownData, placeNow, useListScope, type PlaceHost } from './detailScope';
+import { detailIdentityOf, detailResourceParams, heldOf, ownData, placeNow, useListScope, type PlaceHost } from './detailScope';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { contributedMenu, rowActs, sidebarActs, supersedeOthers, withContributions, type Contributed } from './extensionMenu';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
@@ -127,7 +127,7 @@ const said = new WeakSet<Record<string, unknown>>();
  * Where the page of a row's object is, as the list says it (`rowDetail`) and the host can open it: a detail page of the plugin, the parameters that name the object in it and nothing that opening it would drop or override, and the key the page gives its object (the row's own when the list states none). The
  * list's code is read as data and contained: it states no page for the row (`undefined`), or it is wrong, which costs that row the items that open a tab and is said once for the list's `rowDetail`, naming what is wrong. It lives outside the hook, which has no `try`.
  */
-function targetOf<TRow>(entry: PlaceHost['entry'], list: string, definition: Pick<ListPageDefinition<TRow>, 'rowDetail'>, row: TRow, rowKey: string): RowTarget | undefined {
+export function targetOf<TRow>(entry: PlaceHost['entry'], list: string, definition: Pick<ListPageDefinition<TRow>, 'rowDetail'>, row: TRow, rowKey: string): RowTarget | undefined {
   const { rowDetail } = definition;
   if (rowDetail === undefined) {
     return undefined;
@@ -139,17 +139,15 @@ function targetOf<TRow>(entry: PlaceHost['entry'], list: string, definition: Pic
       return undefined;
     }
 
-    const { pages } = entry.contribution;
     const page = ownData(given, 'page');
-    const target = typeof page === 'string' && Object.hasOwn(pages, page) ? pages[page] : undefined;
-    if (typeof page !== 'string' || target?.kind !== 'detail') {
-      throw new TypeError(`it names ${typeof page === 'string' ? `"${page}"` : 'no page'}, which is not a detail page of this plugin`);
-    }
-
-    const { identity } = target.definition;
     const supplied = ownData(given, 'params') ?? {};
     if (typeof supplied !== 'object' || supplied === null || Array.isArray(supplied)) {
       throw new TypeError('its parameters are not an object');
+    }
+
+    const identity = typeof page === 'string' ? detailIdentityOf(entry.contribution.pages, page, supplied as Record<string, unknown>) : undefined;
+    if (typeof page !== 'string' || identity === undefined) {
+      throw new TypeError(`it names ${typeof page === 'string' ? `"${page}"` : 'no page'}, which is not a detail page of this plugin`);
     }
 
     const params = detailResourceParams(identity, supplied as Record<string, unknown>);
@@ -210,6 +208,14 @@ function labelOf<TRow>(entry: PlaceHost['entry'], list: string, definition: Pick
 
     return undefined;
   }
+}
+
+/** Says why nothing happened to a person who chose in a menu that had stayed open, or saw one close under them. */
+export function useMenuNotice(): (title: string) => void {
+  const notices = useMaybeNotices();
+  return useCallback((title: string) => {
+    notices?.store.notify({ severity: 'info', title, initiator: 'user' });
+  }, [notices]);
 }
 
 /**

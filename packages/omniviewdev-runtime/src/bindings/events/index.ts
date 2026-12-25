@@ -249,6 +249,11 @@ export const PluginUpdateError = "plugin/update_error";
 export const PluginUpdateStarted = "plugin/update_started";
 
 /**
+ * Name of the custom event "plugin/updates_changed".
+ */
+export const PluginUpdatesChanged = "plugin/updates_changed";
+
+/**
  * Name of the custom event "report/launch".
  */
 export const ReportLaunch = "report/launch";
@@ -262,6 +267,11 @@ export const ResourceVisuals = "resource-visuals";
  * Name of the custom event "resource/catalog/presentation".
  */
 export const ResourceCatalogPresentation = "resource/catalog/presentation";
+
+/**
+ * Name of the custom event "resource/catalog/revision".
+ */
+export const ResourceCatalogRevision = "resource/catalog/revision";
 
 /**
  * Name of the custom event "resource/connection/metadata".
@@ -279,9 +289,19 @@ export const ResourceEstateInventoryChanged = "resource/estate-inventory/changed
 export const ResourceGraphWatchChanged = "resource/graph-watch/changed";
 
 /**
+ * Name of the custom event "resource/linked/changed".
+ */
+export const ResourceLinkedChanged = "resource/linked/changed";
+
+/**
  * Name of the custom event "resource/scope-values/changed".
  */
 export const ResourceScopeValuesChanged = "resource/scope-values/changed";
+
+/**
+ * Name of the custom event "resource/shown/changed".
+ */
+export const ResourceShownChanged = "resource/shown/changed";
 
 /**
  * Name of the custom event "settings/changed".
@@ -312,6 +332,16 @@ export const TelemetryPing = "telemetry/ping";
  * Name of the custom event "themes/changed".
  */
 export const ThemesChanged = "themes/changed";
+
+/**
+ * Name of the custom event "update/open".
+ */
+export const UpdateOpen = "update/open";
+
+/**
+ * Name of the custom event "update/status_changed".
+ */
+export const UpdateStatusChanged = "update/status_changed";
 
 /**
  * Name of the custom event "viewdata/batch".

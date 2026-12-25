@@ -24,5 +24,10 @@ export function pageOfTarget(target: string): string | undefined {
   const params = new URLSearchParams(query);
   const plugin = params.get('section') === 'plugins';
   const id = params.get(plugin ? 'plugin' : 'category');
-  return id === null || id === '' || id.length > 256 ? undefined : plugin ? pluginPageId(id) : id;
+  if (id === null || id === '' || id.length > 256) {
+    return undefined;
+  }
+
+  // The native menu's "Check for Updates…" of a host without the update dialog names `updates`, which is a group of General.
+  return plugin ? pluginPageId(id) : id === 'updates' ? 'general' : id;
 }

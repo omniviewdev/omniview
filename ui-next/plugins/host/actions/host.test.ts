@@ -1,7 +1,7 @@
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import type * as Runtime from '@omniviewdev/runtime/runtime';
 import { ErrorTypes, type ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTabsStore, type Route } from '../../../shell';
 import { createTabContextStore } from '../../../shell/core/context';
 import { boot } from '../../../shell/core/panel/testing';
@@ -12,7 +12,7 @@ import { createScopeSelection } from '../scopes';
 import type { ActionOutcome, ActionRequest as ActionRequestV2 } from '@omniviewdev/runtime/ui/v2';
 import type { PageApplyHooks } from '../../../../packages/omniviewdev-runtime/src/ui/callAction';
 import { APPLY_ACTION, providePageApplyGate, runPageRequest, type PageRunTransport } from '../../loader/pageApplyGate';
-import { admitPageApply } from '../pageApply';
+import { admitPageApply, takenBackSentence } from '../pageApply';
 import { createActionHost, type ActionPagePlace } from './host';
 import { projectPalette } from './project/palette';
 import { projectRowMenu } from './project/rowMenu';
@@ -84,14 +84,14 @@ function windowHost(contributors?: Parameters<typeof createActionHost>[0]['contr
   const connections = connectionStore([north, south]);
   const tabs = createTabsStore({ contributions: { describe: () => undefined, availability: () => ({ state: 'available' }) } });
   const requests: Array<{
-    pluginID: string; connection: string; type: string;
+    pluginID: string; connection: string; type: string; lentBy: string | undefined;
     resolve: (list: readonly ActionDescriptor[]) => void;
     reject: (reason: Error) => void;
   }> = [];
   const facts = factsOf({ tabs, plugins, connections });
   const actions = createActionHost({ plugins, connections, tabs, facts, contributors, load: async (pluginID, route, type) => {
     const { promise, resolve, reject } = Promise.withResolvers<readonly ActionDescriptor[]>();
-    requests.push({ pluginID, connection: route.connection, type, resolve, reject });
+    requests.push({ pluginID, connection: route.connection, type, lentBy: (route as { readonly owner?: string }).owner, resolve, reject });
     return promise;
   } });
   const route = (connection: string): Route => ({ plugin: owner.id, contribution: 'widgets', params: { connection } });
@@ -318,13 +318,13 @@ it('withdraws rejected action pins, reads only the retained catalog and requires
   requests[3].resolve([{ ...descriptor('inspect', 'type'), effect: 'read', label: 'Previous' }]);
   await nextTurn();
   const [unaffected, stale] = actions.active();
-  const oldHeader = actions.binding(slot, 'type')?.capture();
+  const oldHeader = actions.binding(slot, 'type');
 
   await expect(actions.runner.runAction(stale)).rejects.toThrow('The available actions changed. Select the action again.');
   expect(actions.runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The available actions changed. Select the action again.' });
   expect(ids()).toEqual(['North']);
-  expect(oldHeader?.()).toBe(false);
   expect(actions.binding(slot, 'type')).toBeUndefined();
+  expect(oldHeader?.capture()).toBeUndefined();
   expect(actions.active()[0]).toBe(unaffected);
   expect(requests.slice(4).map(({ connection, type }) => [connection, type])).toEqual([['north', widget.type]]);
 
@@ -530,7 +530,7 @@ it('retires a header snapshot when its catalog changes, even if the command labe
   requests.at(-1)?.resolve([{ ...descriptor('Type', 'type'), effect: 'read' }]);
   await nextTurn();
   expect(actions.binding(slot, 'type')?.revision).not.toBe(header?.revision);
-  expect(current?.()).toBe(false);
+  expect(header?.capture()).toBeUndefined();
 });
 
 it('retires a changed load or connection before late replies can restore its actions', async () => {
@@ -607,6 +607,34 @@ it('preloads a backend-only contributor and fences each generation before its me
   second.abort();
   expect(actions.store.current(item)).toBe(false);
   expect(actions.store.items(target)).toEqual([]);
+});
+
+it('asks a contributor for what it runs on the connection of the page on screen, and on no other', async () => {
+  const pluginID = 'route-less-peer';
+  const load = new AbortController();
+  const { actions, requests, open } = windowHost({
+    actionProviders: () => [{ pluginID, signal: load.signal, generation: 'first' }],
+    subscribeCatalogue: () => () => undefined,
+  });
+  const lent = () => requests.filter(request => request.lentBy !== undefined).map(request => [request.pluginID, request.connection, request.lentBy]);
+  // Nothing is on screen: a contributor is told of no connection.
+  expect(lent()).toEqual([]);
+  open('north');
+  expect(lent()).toEqual([[pluginID, 'north', owner.id]]);
+
+  requests.at(-1)?.resolve([{ ...descriptor('Mark', 'connection'), connectionOwner: owner.id }]);
+  await nextTurn();
+  const borrowed = { pluginID, route: { connection: 'north' }, owner: owner.id };
+  const [item] = actions.store.items(borrowed);
+  expect(item?.ref.target).toEqual({ pluginID, route: { connection: 'north' } });
+  // The contributor's own connection of the same name is another catalog.
+  expect(actions.store.items({ pluginID, route: { connection: 'north' } })).toEqual([]);
+
+  open('south');
+  expect(actions.store.current(item)).toBe(false);
+  expect(actions.store.items(borrowed)).toEqual([]);
+  expect(lent()).toEqual([[pluginID, 'north', owner.id], [pluginID, 'south', owner.id]]);
+  load.abort();
 });
 
 it('releases a window and can attach with new stores on StrictMode replay', async () => {
@@ -774,8 +802,12 @@ it('projects the evidence of a new visit of the same tab as another visit', () =
 function applyWindow() {
   const harness = windowHost();
   const { actions, facts, tabs, plugins, connections } = harness;
+  /** What the window said of a question it took back: whether because another object stood there. */
+  const closed: boolean[] = [];
   stops.push(providePageApplyGate((pluginID, ask) => admitPageApply({
-    facts, record: () => actions.applyRecord(), subscribe: (listener) => {
+    facts, record: () => actions.applyRecord(), closed: (replaced) => {
+      closed.push(replaced); 
+    }, subscribe: (listener) => {
       const unsubscribe = [tabs.subscribe(listener), actions.subscribe(listener), plugins.subscribe(listener), connections.subscribe(listener)];
       return () => {
         for (const stop of unsubscribe) {
@@ -818,7 +850,7 @@ function applyWindow() {
       return host.withdrawn;
     }),
   };
-  return { ...harness, record, apply, sent, send, host, withdrawals };
+  return { ...harness, record, apply, sent, send, host, withdrawals, closed };
 }
 
 /** The nonce the window sent with an apply (its operation id). */
@@ -877,7 +909,7 @@ it('refuses a page that is not on screen', async () => {
 
 it('denies an apply whose page moved before it was sent, and sends nothing', async () => {
   for (const navigate of ['another tab', 'another record'] as const) {
-    const { actions, open, record, apply, send, sent, host, withdrawals } = applyWindow();
+    const { actions, open, record, apply, send, sent, host, withdrawals, closed } = applyWindow();
     const place = open('north');
     const slot = {};
     actions.publish(slot, place, { instance: record('a'), current: () => true });
@@ -891,7 +923,9 @@ it('denies an apply whose page moved before it was sent, and sends nothing', asy
     }
 
     readied();
-    await expect(outcome).resolves.toEqual({ status: 'denied' });
+    await expect(outcome).resolves.toEqual({ status: 'denied', withdrawn: true });
+    // A page that predates `withdrawn` reads a decline, so the window says it too.
+    expect(closed).toEqual([false]);
     expect(sent).toEqual([]);
     expect(withdrawals).toEqual([]);
     for (const stop of stops.splice(0).reverse()) {
@@ -903,8 +937,9 @@ it('denies an apply whose page moved before it was sent, and sends nothing', asy
 it('withdraws a sent apply when the page moves while the person is asked, and answers the host\'s outcome: denied when the host withdrew it, the real outcome after the yes', async () => {
   const failed: ActionOutcome = { status: 'error', code: 'CONFLICT', message: 'The resource changed since it was read.' };
   const ok: ActionOutcome = { status: 'ok', value: { kind: 'null' } };
-  for (const [hostSays, withdrawn, expected] of [[{ status: 'denied' }, true, { status: 'denied' }], [ok, false, ok], [failed, false, failed]] as const) {
-    const { actions, open, record, apply, send, sent, host, withdrawals } = applyWindow();
+  const declined: ActionOutcome = { status: 'denied' };
+  for (const [hostSays, withdrawn, expected] of [[declined, true, { status: 'denied', withdrawn: true }], [declined, false, declined], [ok, false, ok], [failed, false, failed]] as const) {
+    const { actions, open, record, apply, send, sent, host, withdrawals, closed } = applyWindow();
     const place = open('north');
     actions.publish({}, place, { instance: record('a'), current: () => true });
     const { promise: answered, resolve: answer } = Promise.withResolvers<ActionOutcome>();
@@ -925,8 +960,177 @@ it('withdraws a sent apply when the page moves while the person is asked, and an
     expect(withdrawals).toEqual([{ route: { connection: 'north' }, action: APPLY_ACTION, reference: record('a').reference, input: { kind: 'null' }, operationId: nonceOf(sent[0]) }]);
     answer(hostSays);
     await expect(outcome).resolves.toEqual(expected);
+    // The window says what it took back, and nothing of an answer that was the person's or the host's.
+    expect(closed).toEqual(withdrawn ? [false] : []);
     for (const stop of stops.splice(0).reverse()) {
       stop();
     }
   }
+});
+
+it('sends beside the edit the object as the page was shown it at the revision the edit was made of, and never the page\'s own word for it', async () => {
+  const { actions, open, record, apply, send, sent } = applyWindow();
+  const place = open('north');
+  // As a page publishes its object: the record it shows goes with the target.
+  const shown = Object.assign(record('a'), { record: { sourceRevision: 'r1', body: { ready: 1 }, coverage: { kind: 'complete' } } });
+  actions.publish({}, place, { instance: shown, current: () => true });
+  const asked = apply();
+  const forged = { ...asked, input: { kind: 'map', value: { ...asked.input.value, base: { kind: 'map', value: {} } } } };
+  await runPageRequest(owner.id, forged, new AbortController().signal, send);
+  const earlier = { kind: 'map', value: { expectedRevision: { kind: 'string', value: 'r0' } } };
+  await runPageRequest(owner.id, { ...asked, input: earlier }, new AbortController().signal, send);
+  expect(sent).toEqual([
+    expect.objectContaining({ input: { kind: 'map', value: { ...asked.input.value, base: { kind: 'map', value: { ready: { kind: 'int64', value: '1' } } } } } }),
+    // The window was not shown what that one was made of: it says nothing of it.
+    expect.objectContaining({ input: earlier }),
+  ]);
+});
+
+it('leaves the object as read out where the request would not carry it beside the edit, and sends the edit', async () => {
+  const { actions, open, record, apply, send, sent } = applyWindow();
+  const place = open('north');
+  // Once it is within what one request holds; twice it is not.
+  const items = Array.from({ length: 50_000 }, () => 'x');
+  const shown = Object.assign(record('a'), { record: { sourceRevision: 'r1', body: { items }, coverage: { kind: 'complete' } } });
+  actions.publish({}, place, { instance: shown, current: () => true });
+  const asked = apply();
+  const object = { kind: 'map', value: { items: { kind: 'list', value: items.map((value) => ({ kind: 'string', value })) } } };
+  const input = { kind: 'map', value: { ...asked.input.value, object } };
+  await runPageRequest(owner.id, { ...asked, input }, new AbortController().signal, send);
+  expect(sent).toEqual([expect.objectContaining({ input })]);
+});
+
+// The window can take an apply back after the person's yes too, while the host reads the object once more: what it says claims nothing about their answer.
+it('says of an apply it took back that nothing was changed, and nothing of whether it was approved', () => {
+  for (const replaced of [false, true]) {
+    expect(takenBackSentence(replaced)).toMatch(/Nothing was changed\.$/);
+    expect(takenBackSentence(replaced)).not.toMatch(/approv/i);
+  }
+});
+
+/** A sent apply whose question is open, and the window's own record of the object published under it. */
+async function openQuestion() {
+  const harness = applyWindow();
+  const { actions, open, record, apply, send, sent, host } = harness;
+  const place = open('north');
+  const slot = {};
+  let held = true;
+  const publish = (version: string, incarnation = 'first') => {
+    actions.publish(slot, place, { instance: record('a', incarnation), instanceRevision: version, current: () => true, verify: () => held });
+  };
+
+  publish('1');
+  const { promise: answered, resolve: answer } = Promise.withResolvers<ActionOutcome>();
+  const { promise: asked, resolve: ask } = Promise.withResolvers<void>();
+  host.answer = answered;
+  vi.mocked(send.apply).mockImplementationOnce(async (request, _signal, hooks) => {
+    hooks.current();
+    hooks.sent();
+    sent.push(request);
+    ask();
+    return answered;
+  });
+  const outcome = runPageRequest(owner.id, apply(), new AbortController().signal, send);
+  await asked;
+  return { ...harness, publish, answer, outcome, stale: () => {
+    held = false; 
+  } };
+}
+
+describe('an apply whose question is open', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'hidden');
+  });
+
+  it('keeps the question while the page reads a newer version of the object, and while its window is covered', async () => {
+    const { publish, stale, answer, outcome, withdrawals, closed } = await openQuestion();
+    // What the page published is behind what it now reads, then it publishes the newer version.
+    stale();
+    publish('2');
+    cover(true);
+    cover(false);
+    expect(withdrawals).toEqual([]);
+    expect(closed).toEqual([]);
+    answer({ status: 'ok', value: { kind: 'null' } });
+    await expect(outcome).resolves.toMatchObject({ status: 'ok' });
+  });
+
+  it('closes the question when another object of that name stands there, and says that the object changed, not that anyone declined', async () => {
+    const { publish, answer, outcome, host, withdrawals, closed } = await openQuestion();
+    host.withdrawn = Promise.resolve(true);
+    publish('2', 'second');
+    expect(withdrawals).toHaveLength(1);
+    answer({ status: 'denied' });
+    await expect(outcome).resolves.toEqual({ status: 'error', code: 'CONFLICT', message: 'The object changed. Review again.' });
+    expect(closed).toEqual([true]);
+  });
+});
+
+/** What the engine does to the document of a window that is covered, or shown again. */
+function cover(hidden: boolean): void {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  document.dispatchEvent(new Event('visibilitychange'));
+}
+
+describe('the page while its window is covered', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'hidden');
+  });
+
+  const route = { connection: 'north' };
+  const type: ActionTargetV1 = { pluginID: owner.id, route, typeTarget: widget };
+  const instance: ActionTargetV1 = { pluginID: owner.id, route, reference: { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id: 'a' }, incarnation: 'first' } };
+
+  it('keeps what the page published, the same object, and admits nothing of the page to act on', () => {
+    const { actions, open } = windowHost();
+    const place = open('north');
+    const slot = {};
+    actions.publish(slot, place, { type, instance, current: () => true });
+    const held = actions.evidence();
+    expect(held?.instance).toMatchObject({ reference: { incarnation: 'first' } });
+    const told = vi.fn();
+    stops.push(actions.subscribe(told));
+
+    cover(true);
+    expect(told).toHaveBeenCalled();
+    expect(actions.evidence()).toBe(held);
+    expect(actions.visit(place)).toBeUndefined();
+    expect(actions.applyRecord()).toBeUndefined();
+    expect(actions.active()).toEqual([]);
+
+    // Shown again, it is still the same until the page publishes again.
+    cover(false);
+    expect(actions.evidence()).toBe(held);
+    actions.publish(slot, place, { type, instance, current: () => true });
+    expect(actions.evidence()).toEqual(held);
+    actions.publish(slot, place, { type, current: () => false });
+    expect(actions.evidence()).toBeUndefined();
+  });
+
+  it('keeps nothing of a page that is left while it is covered', () => {
+    const { actions, open, tabs } = windowHost();
+    const place = open('north');
+    actions.publish({}, place, { type, instance, current: () => true });
+
+    cover(true);
+    open('south');
+    expect(actions.evidence()).toBeUndefined();
+    tabs.activate(place.tabId);
+    expect(actions.evidence()).toBeUndefined();
+  });
+
+  it('gives the record of a list its type while the list is covered', () => {
+    const { actions, open, tabs, plugins, connections } = windowHost();
+    const source = createPageContext({ tabs, plugins, connections, scopes: undefined, parts: createTabContextStore(), panel: boot().store, actions: () => actions });
+    const place = open('north');
+    actions.publish({}, place, { type, current: () => true });
+    stops.push(source.subscribe(() => undefined));
+    const shown = source.get();
+    expect(shown?.subject).toMatchObject({ kind: 'type', type: widget.type });
+
+    cover(true);
+    expect(source.get()).toBe(shown);
+    cover(false);
+    expect(source.get()).toBe(shown);
+  });
 });

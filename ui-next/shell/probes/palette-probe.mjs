@@ -43,7 +43,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ENGINES, launch, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
+import { ENGINES, channels, launch, normalizeFont, resolveColor } from '../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, NATIVE_VIEWPORTS, buildFixtures, open, serveFixtures, sleep } from './harness.mjs';
 import { PARTS, SEARCH, STYLES, readParts, readStyles } from './palette-targets.mjs';
 
@@ -146,8 +146,9 @@ function compareScene(where, scene, mock, shell) {
   const first = (side, name, index = 0) => side[name]?.[index] ?? null;
 
   // The Search control is there in every scene. The owner ruled on 2026-12-19 (`status/KEYCAP.md`) that the row's tools draw no chord: the control is the square of its neighbours and the key is said by the
-  // tip. The mock still draws `kbd` in `#topbar-search`; the probe checks the shell does not, that the control keeps the mock's place by its right edge, and that the glyph stands where it stood. The footer
-  // keys' widths follow the text of a key, which is written for the platform and cannot be the mock's on a runner: their heights, edges and gaps stay compared at 1 px, their widths are reported.
+  // tip. The mock still draws `kbd` in `#topbar-search`; the probe checks the shell does not and that the control keeps the mock's place by its right edge. It is the face every tool of the row shares (#1562,
+  // `TopRowButton`): 30 px square around a centred 20 px glyph, where the mock's stood 6 px from the left beside its chord. The footer keys' widths follow the text of a key, which is written for the platform
+  // and cannot be the mock's on a runner: their heights, edges and gaps stay compared at 1 px, their widths are reported.
   const rightEdge = (rect) => (rect === null ? null : [round(rect[0] + rect[2]), rect[1], 0, rect[3]]);
   const inside = (outer, part) => (outer === null || part === null ? null : [round(part[0] - outer[0]), round(part[1] - outer[1]), part[2], part[3]]);
   const gapAfter = (a, b) => (a === null || b === null ? null : [round(b[0] - (a[0] + a[2])), 0, 0, 0]);
@@ -157,7 +158,9 @@ function compareScene(where, scene, mock, shell) {
   const [mockSearch, shellSearch] = [first(mock, 'search'), first(shell, 'search')];
   const [mockGlyph, shellGlyph] = [first(mock, 'searchGlyph'), first(shell, 'searchGlyph')];
   near('search right edge', rightEdge(mockSearch), rightEdge(shellSearch), [0, 1, 3], 1, 'keys');
-  near('search glyph from the control\'s left edge', inside(mockSearch, mockGlyph), inside(shellSearch, shellGlyph), [0, 1, 3], 1, 'keys');
+  const size = (rect) => (rect === null ? null : [0, 0, rect[2], rect[3]]);
+  near('search face', [0, 0, 30, 30], size(shellSearch), [2, 3]);
+  near('search glyph from the control\'s left edge', [5, 5, 20, 20], inside(shellSearch, shellGlyph));
   keyWidth('search control', mockSearch, shellSearch);
   if (shell.searchHint.length > 0) {
     problems.push('the Search control draws a chord: the row of tools draws none (owner ruling, status/KEYCAP.md)');
@@ -260,8 +263,16 @@ function compareScene(where, scene, mock, shell) {
   return { problems, worst, classes, widths };
 }
 
+// The mock writes an 8-bit alpha as 0.25 and a `color-mix()` token computes to `color(srgb … / 0.25098)` (#1078): one form, two decimals of alpha.
+const paintForm = (value) => channels(value)?.replace(/(rgba\((?:\d+, ){3})([\d.]+)\)/g, (_, head, alpha) => `${head}${round(Number(alpha))})`);
+const CLEAR = 'rgba(0, 0, 0, 0)';
+/** What a kind of the palette paints: the kit's plain tabs (#1816), no fill and no edge, muted text unless selected. The mock's selected face is the one it filled. */
+const kindPaint = (wanted, muted) => ({ ...wanted, backgroundColor: CLEAR, borderTopColor: CLEAR, color: wanted.backgroundColor === CLEAR ? muted : wanted.color });
+/** The props of the mock's Search control that are of its chord's text, which the shell's icon face does not have (#1562). */
+const SEARCH_TEXT = new Set(['fontSize', 'paddingLeft', 'columnGap']);
+
 /** The paint of one scene, excluding the mock's heading in the unified query list. */
-function compareStyles(mock, shell, scene) {
+function compareStyles(mock, shell, scene, muted) {
   const problems = [];
   for (const [name, wanted] of Object.entries(mock)) {
     if (scene === 'query' && name === 'label#0') continue;
@@ -272,8 +283,9 @@ function compareStyles(mock, shell, scene) {
       problems.push(`${name}: the shell does not draw it`);
       continue;
     }
-    for (const [prop, value] of Object.entries(wanted)) {
-      if (got[prop] !== value) problems.push(`${name} ${prop}: mock ${value} shell ${got[prop]}`);
+    for (const [prop, value] of Object.entries(name.startsWith('kind#') ? kindPaint(wanted, muted) : wanted)) {
+      if (name === 'search' && SEARCH_TEXT.has(prop)) continue;
+      if (paintForm(got[prop]) !== paintForm(value)) problems.push(`${name} ${prop}: mock ${value} shell ${got[prop]}`);
     }
   }
   return problems;
@@ -335,7 +347,16 @@ async function geometry(browser, engine, viewportName, viewport, origin, only) {
     }
     const result = compareScene(where, scene, resizedReference(rows[scene].parts), shellParts);
     for (const problem of result.problems) fail(`geometry ${where}`, problem);
-    const paint = compareStyles(rows[scene].styles, shellStyles, scene);
+    const paint = compareStyles(rows[scene].styles, shellStyles, scene, await resolveColor(page, '--ov-fg-muted'));
+    if (scene !== 'closed') {
+      // The selected kind is underlined, not filled (#1816).
+      const underline = await page.locator('[data-palette-part="kinds"] [aria-selected="true"]').evaluate((element) => {
+        const { borderBottomWidth, borderBottomColor } = getComputedStyle(element, '::after');
+        return `${borderBottomWidth} ${borderBottomColor}`;
+      });
+      const accent = `2px ${await resolveColor(page, '--ov-accent')}`;
+      if (underline !== accent) paint.push(`the selected kind's underline is ${underline}, expected ${accent}`);
+    }
     for (const problem of paint) fail(`paint ${where}`, problem);
     report.geometry[where] = { worst: result.worst, problems: result.problems.length };
     report.geometryClasses[where] = Object.fromEntries(Object.entries(result.classes).map(([kind, names]) => [kind, names.length]));
@@ -512,7 +533,7 @@ async function keyboard(browser, engine, viewportName, viewport, origin, control
   const back = await page.evaluate(() => ({ open: document.querySelector('dialog[open]') !== null, tag: document.activeElement?.tagName ?? null, text: document.activeElement?.textContent ?? '' }));
   if (back.open || back.text !== 'A control in the page') fail(`keyboard ${where}`, `Escape did not give the focus back to the control that had it: ${JSON.stringify(back)}`);
 
-  // Choosing the current tab from its panel returns to that panel quietly. Reaching it by Tab still paints its ring.
+  // Choosing the current tab from its panel returns to that panel, and the next Tab keeps the page's order.
   const hostedPage = page.locator('main [data-shell-part="page"]');
   const panelFocus = () => hostedPage.evaluate((element) => {
     const { outlineStyle, outlineWidth } = getComputedStyle(element);
@@ -531,7 +552,8 @@ async function keyboard(browser, engine, viewportName, viewport, origin, control
   if (!(await pageControl.evaluate((element) => document.activeElement === element))) fail(`keyboard ${where}`, 'Tab after reusing a tab did not reach the page control');
   await page.keyboard.press(`Shift+${TAB}`);
   const deliberate = await panelFocus();
-  if (!deliberate.focused || !deliberate.outlined) fail(`keyboard ${where}`, `Tab back to the panel did not paint its focus ring: ${JSON.stringify(deliberate)}`);
+  // The page host is a scroll region: the keyboard reaches it and it draws no ring (#1569).
+  if (!deliberate.focused || deliberate.outlined) fail(`keyboard ${where}`, `Tab back did not put the focus on the panel without a ring: ${JSON.stringify(deliberate)}`);
 
   // Opens from the Search control with a click: Escape gives the focus back to it, whatever the engine does with a press on a button.
   await page.locator('[data-shell-part="search"]').click();

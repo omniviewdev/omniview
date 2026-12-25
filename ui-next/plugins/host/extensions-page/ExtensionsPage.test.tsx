@@ -92,6 +92,13 @@ async function drawn(settings: ExtensionSettings, patch: { readonly startupOff?:
 const tableOf = () => screen.getByRole('region', { name: 'Extensions' });
 
 describe('what the page lists', () => {
+  it('heads the page with its glyph and its name alone', async () => {
+    const { authority } = await drawn(switches(applied));
+    const heading = screen.getByRole('heading', { level: 1, name: 'Extensions' });
+    expect(heading.closest('header')?.querySelector('[data-ov-header-tile] svg')).toHaveAttribute('data-ov-glyph', 'puzzle');
+    authority.dispose();
+  });
+
   it('lists the owner, its point and the extensions at it in the order the host takes them, each in its state, and says in two lines what is wrong and what to do about it', async () => {
     const { authority } = await drawn(switches(applied));
     const table = tableOf();

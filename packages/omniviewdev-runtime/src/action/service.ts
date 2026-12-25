@@ -2,7 +2,7 @@ import { Call, type CancellablePromise } from '@wailsio/runtime';
 import { projectActivityRecord } from '../activity/proposals';
 import type { ActivityRecord } from '../activity/types';
 import type { Value } from '../resource/v2/domain';
-import type { DeleteBatchResult } from './hostTypes';
+import type { ActionAnswer, DeleteBatchResult } from './hostTypes';
 
 const service = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service';
 
@@ -16,13 +16,15 @@ export function invokeAction<T>(
 // Run returns only the member for the requested lane on success.
 type RunResults = {
   unary: { value: Value };
+  chosen: { value: Value };
   read: { value: Value };
-  run: { value: Value };
+  run: ActionAnswer;
   stream: { handle: string };
   tracked: { record: ActivityRecord };
   bulk: { record: ActivityRecord };
   retry: { record: ActivityRecord };
   apply: { record: ActivityRecord };
+  host: { record: ActivityRecord };
   delete: { delete: DeleteBatchResult };
   'delete-current': { value: Value };
   'delete-withdraw': { value: Value };

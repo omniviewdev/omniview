@@ -4,8 +4,11 @@
 export {
     ArchiveProvenance,
     ExtensionSource,
+    HostVersion,
     IDRefusal,
     Incompatibility,
+    InterruptedProcess,
+    KeptPluginFiles,
     PluginInfo,
     ProtocolRange,
     RefusedRequirement

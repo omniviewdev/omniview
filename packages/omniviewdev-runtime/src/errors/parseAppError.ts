@@ -23,6 +23,7 @@ const resourceCodes: Record<string, readonly [string, number, AppError['recovery
   ALREADY_EXISTS: [ErrorTypes.RESOURCE_CONFLICT, 409, 'refreshContract'],
   CANCELLED: [ErrorTypes.CANCELLED, 499, 'none'],
   DECLINED: [ErrorTypes.ACTION_DECLINED, 499, 'none'],
+  CONFIRMATION_UNAVAILABLE: [ErrorTypes.CONNECTION_FAILED, 503, 'none'],
   TIMEOUT: [ErrorTypes.RESOURCE_TIMEOUT, 408, 'none'],
   UNAVAILABLE: [ErrorTypes.CONNECTION_FAILED, 503, 'reconnect'],
   CONNECTION_ERROR: [ErrorTypes.CONNECTION_FAILED, 503, 'reconnect'],
@@ -72,9 +73,10 @@ const hostCredentialWords: Record<string, { readonly title: string; readonly det
   },
 };
 
-/** The words of the classes that the host alone raises, outside the credential store: the person's answer in the confirmation window. */
+/** The words of the classes that the host alone raises, outside the credential store: the person's answer in the confirmation window, and a window that could not be asked. */
 const hostClassWords: Record<string, { readonly title: string; readonly detail: string }> = {
   DECLINED: { title: 'Declined', detail: 'The request was not approved.' },
+  CONFIRMATION_UNAVAILABLE: { title: 'Confirmation unavailable', detail: 'Omniview could not ask for a confirmation.' },
 };
 
 /** The tokens a terminal's SHELL_UNAVAILABLE problem uses (backend/pkg/terminal, internal/shellenv); any other token is 'other'. */

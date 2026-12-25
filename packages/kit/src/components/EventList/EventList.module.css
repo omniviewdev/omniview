@@ -41,6 +41,11 @@
     padding: var(--ov-spacing-6) var(--ov-spacing-12);
   }
 
+  /* An event without a message is one line, in the middle of a row of the same height. */
+  .row:not(:has(> .message)) {
+    grid-template-rows: calc(2 * var(--ov-lh-16));
+  }
+
   .row:hover {
     background-color: var(--ov-hover-row);
   }

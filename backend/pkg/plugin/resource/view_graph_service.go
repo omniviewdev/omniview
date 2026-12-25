@@ -358,6 +358,11 @@ func (g *graphAdmission) admits(v *graphView) bool {
 			}
 		}
 	}
+	for _, root := range g.roots {
+		if !v.opener.PermitsTarget(v.ctx, graphBoundaryTarget(root)) {
+			return false
+		}
+	}
 	for key := range g.far {
 		if !v.arm.permitsConnection(v.ctx, v.opener, g.up.verb.operation, key) {
 			return false
@@ -506,6 +511,33 @@ func (a *GraphViewArm) detach(v *graphView, unsubscribe bool) {
 	if last {
 		up.close()
 	}
+}
+
+// connectionReady reads once more every view that follows links: a connection that is ready, the first time or again, or whose catalog is another, may hold what a resource of another is linked to, and no watch names it until an answer
+// does. However many connections become ready while a view is being read, it is read once more.
+func (a *GraphViewArm) connectionReady() {
+	a.mu.Lock()
+	var following []*graphUpstream
+	for _, up := range a.upstreams {
+		if !up.fixed && crossesLinks(up.read) {
+			following = append(following, up)
+		}
+	}
+	a.mu.Unlock()
+	for _, up := range following {
+		up.wake()
+	}
+}
+
+// crossesLinks says that what a read answers can come from a connection that it does not name: the links of a resource, or of the resources of a list.
+func crossesLinks(read graphRead) bool {
+	switch r := read.(type) {
+	case linkedRead:
+		return followsLinks(r.request.Links)
+	case neighbourhoodRead:
+		return followsLinks(r.request.Links)
+	}
+	return false
 }
 
 // connectionRemoved ends every upstream that explicitly names the removed connection. A connection reached only through a link, or followed by a global info view, just changes the answer.

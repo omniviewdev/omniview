@@ -1,4 +1,4 @@
-import { sizeKey, type SizeKey, type SizeLimits } from './size';
+import { sizeKey, type SizeKey, type SizeLimits } from '@omniviewdev/kit/splitter';
 
 // The sidebar's width, as functions of the window's width. The sidebar is 244 px by default (ch16 R6), never less than 180, never more than 480 or 40% of the
 // window, whichever is less; a drag released below two thirds of the minimum collapses it to its 40 px column of icons. Pure: the stylesheet reads the same expressions

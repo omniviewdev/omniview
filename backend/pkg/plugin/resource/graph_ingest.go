@@ -88,10 +88,14 @@ type GraphIngest struct {
 	// installed, once the plugin system has said which (see PluginsInstalled): it is nil until then.
 	removedPlugins map[string]struct{}
 	installed      map[string]struct{}
+	// hostCredentials is what the writers of credentials and issuers read (see graph_host_credentials.go).
+	hostCredentials hostCredentials
 	// keys is what the ingest holds to send the keys of what it follows: what hashes the values of sensitive kinds and the feed of keys of the live index (see graph_ingest_keys.go).
 	keys ingestKeyState
 	// linkIndex is the host's live key index and what bounds how often a list is asked for to keep it current (see graph_ingest_linkindex.go).
 	linkIndex ingestLinks
+	// linked tells the windows which connections' linked reads rest on something that changed (see graph_ingest_linked.go).
+	linked linkedNotices
 	// ruleSet is the key catalog the host admitted: what the catalogs of the connections it follows declare of keys, what the connections it records hold of keys from their plugins' own configuration,
 	// and the rules that join them that the history holds (see graph_key_rules.go).
 	ruleSet *graphKeyCatalog
@@ -284,6 +288,20 @@ func (g *GraphIngest) catalogObserved(pluginID string, route resourcev2.AccessRo
 	}
 }
 
+// catalogKept says that the host kept a catalog of another revision of a connection, from a read that no plan was being
+// made from. The connection decides again what it follows: until it has, [graphLinkSource.Bearing] says that there is no plan.
+func (g *GraphIngest) catalogKept(pluginID, connection string) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	held := g.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
+	g.mu.Unlock()
+	if held != nil {
+		held.wake()
+	}
+}
+
 // FindingsChanged tells the windows that follow a connection's graph that its findings changed.
 func (g *GraphIngest) FindingsChanged(pluginID, connection string) {
 	if feed := g.watchFeed(); feed != nil {
@@ -432,6 +450,7 @@ func (g *GraphIngest) Shutdown(ctx context.Context) error {
 	cancelWrites := g.stopActionRecording()
 	g.cancel()
 	g.closeWatches()
+	g.linked.close()
 	done := make(chan struct{})
 	go func() {
 		g.work.Wait()

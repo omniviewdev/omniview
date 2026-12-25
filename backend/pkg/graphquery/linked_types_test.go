@@ -138,7 +138,7 @@ func TestATypeThatASureAndAProbableRuleBothJoinIsNotWeak(t *testing.T) {
 	for _, rules := range [][]graphhistory.KeyLinkRule{canLinkRules(), reversed(canLinkRules())} {
 		got := linkableTypes(declared, rules, "acme", "one", "lamps")
 
-		assert.Contains(t, got.Types, LinkedType{PluginID: "globex", Type: "bulbs", Weak: false})
+		assert.Contains(t, got.Types, LinkedType{PluginID: "globex", Type: "bulbs", Weak: false, Connection: "one"})
 	}
 }
 

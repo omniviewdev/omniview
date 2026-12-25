@@ -174,13 +174,31 @@ func DrainPlugins(b *Service, stopRelay func() error) {
 	b.stopPlugins()
 }
 
+// telemetryStopLimit is how long a quit waits for telemetry to leave. What has not left by then is dropped.
+const telemetryStopLimit = time.Second
+
+// stopTelemetry waits for the telemetry service for at most telemetryStopLimit: a collector that never answers must not hold the quit. The context
+// alone does not bound it, because the profiler's stop takes none.
+func (b *Service) stopTelemetry() error {
+	ctx, cancel := context.WithTimeout(context.Background(), telemetryStopLimit)
+	defer cancel()
+	stopped := make(chan error, 1)
+	go func() { stopped <- b.TelemetrySvc.Shutdown(ctx) }()
+	select {
+	case err := <-stopped:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (b *Service) ServiceShutdown() error {
 	// DevServerManager and controllers have their own ServiceShutdown
 	// called by Wails v3 automatically.
 	b.Log.Infow(context.Background(), "host services shutting down")
 	b.cancelPlugins()
 	b.stopPlugins()
-	if err := b.TelemetrySvc.Shutdown(context.Background()); err != nil {
+	if err := b.stopTelemetry(); err != nil {
 		b.Log.Errorw(context.Background(), "failed to shut down telemetry",
 			"errorClass", telemetryutil.ErrorClass(err), "errorType", fmt.Sprintf("%T", err))
 	}

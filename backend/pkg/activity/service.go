@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -38,6 +41,12 @@ const (
 	maxProducerOwners        = 512
 	maxAlertKeyBytes         = 1024
 	recordIDBytes            = 16
+
+	// checkpointInterval is the longest that published progress waits to be written.
+	checkpointInterval = 5 * time.Second
+	// maxUnwrittenRevisions bounds the revisions published after the last write. A page can outlive the host that published them, and
+	// keeps a record only over a lower revision: after a crash the next host starts this far above the history it reads.
+	maxUnwrittenRevisions = 1 << 16
 
 	kindMessage = "message"
 	kindTask    = "task"
@@ -109,7 +118,8 @@ type activityStore interface {
 	Rename(oldpath, newpath string) error
 }
 
-// Service serializes persistence and publication. An event never precedes its durable commit.
+// Service serializes persistence and publication. An event never precedes its durable commit, except the progress of a task that stays
+// in its state: that is published from memory and written within checkpointInterval, or with the next change that is written.
 type Service struct {
 	mu            sync.Mutex
 	root          activityStore
@@ -120,19 +130,35 @@ type Service struct {
 	emit          func(string, Change)
 	loadFailure   *LoadFailure
 	stopping      bool
+	// writtenRevision is the revision the file holds. roomBytes and roomNodes are what progress may still add to the state before it
+	// could pass the replay limits, and checkpoint is the timer that writes it: nil while nothing is unwritten.
+	writtenRevision      uint64
+	roomBytes, roomNodes int
+	checkpoint           *time.Timer
 	// hostWindows says which viewers are windows the host created itself, which are shown the label of the session of an agent. It is nil for a service that
 	// shows no viewer one.
 	hostWindows invocation.HostWindows
+	// alertsChanged is told of each change of an alert, see [Service.OnAlertsChange]. It is read under mu.
+	alertsChanged func()
 
 	actionProgress        map[string]*pendingActionProgress
 	afterActionProgress   func(time.Duration, func()) actionProgressTimer
 	onActionProgressError func(owner, id string, err error)
 }
 
-// LoadFailure records that activities.json could not be read at startup. The
-// file was moved aside under Quarantine, in the same directory and with its
-// original mode, and the service started with empty history.
+const (
+	historyFile = "activity-history.json"
+	// earlierHistoryFile is where v0.36.0 keeps its history. It reads version 1 and no other, and does not start on
+	// anything else, so this build takes it over once, while it has no history of its own, and never writes it.
+	earlierHistoryFile = "activities.json"
+)
+
+// LoadFailure records that the history in File could not be read at startup, and
+// that the service started with empty history. A file of this build was moved
+// aside under Quarantine, in the same directory and with its original mode. The
+// file of an earlier release stays where it is, and Quarantine is then empty.
 type LoadFailure struct {
+	File       string
 	Quarantine string
 	Cause      error
 }
@@ -167,18 +193,18 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 	for _, option := range options {
 		option(s)
 	}
-	if err := s.load(); err != nil {
-		// A history that cannot be read must not stop the host. Move it aside
-		// (never copy it: it can hold sensitive text) and start empty.
-		quarantine, quarantineErr := root.Quarantine("activities.json")
-		if quarantineErr != nil {
-			return nil, errors.Join(err, fmt.Errorf("quarantine activity history: %w", quarantineErr))
-		}
-		s.state = diskState{Version: activityDiskVersion, Revision: 0, Records: map[string]storedRecord{}}
-		s.loadFailure = &LoadFailure{Quarantine: quarantine, Cause: err}
+	if err := s.restore(root); err != nil {
+		return nil, err
 	}
 	recoveredAt := time.Now().UTC()
 	recoveredTimestamp := recoveredAt.Format(time.RFC3339Nano)
+	for _, v := range s.state.Records {
+		if active(v.Record) {
+			// The host that wrote this file did not shut down, and may have published progress above its revision.
+			s.state.Revision += min(maxUnwrittenRevisions, math.MaxUint64-uint64(len(s.state.Records))-s.state.Revision)
+			break
+		}
+	}
 	for id, v := range s.state.Records {
 		lostTask := active(v.Record)
 		lostAlert := v.Record.Alert != nil && v.Record.Alert.State == stateFiring
@@ -264,7 +290,80 @@ func (s *Service) persistFittedLocked(keep string) ([]string, error) {
 			return nil, fmt.Errorf("write activities: %w: %w", errStorageLimit, err)
 		}
 	}
-	return removed, s.persistLocked(data)
+	if err = s.persistLocked(data); err != nil {
+		return nil, err
+	}
+	s.writtenRevision = s.state.Revision
+	s.roomBytes = maxActivityFileBytes - len(data) - len(s.state.Records)*taskTerminalBytes - revisionGrowthBytes
+	s.roomNodes = maxActivityJSONNodes - nodes - MaxNonterminalActivities*taskTerminalNodes
+	if s.checkpoint != nil {
+		s.checkpoint.Stop()
+		s.checkpoint = nil
+	}
+	return removed, nil
+}
+
+// commitProgressLocked publishes a task report and leaves its write to a checkpoint. A report that changes the state of the task, or
+// that the file might not have room for, is written first, as every other change is.
+func (s *Service) commitProgressLocked(v storedRecord) (sdk.Record, error) {
+	held := s.state.Records[v.Record.ID]
+	if v.Record.Task.State != held.Record.Task.State || s.state.Revision-s.writtenRevision >= maxUnwrittenRevisions {
+		return s.persistAndPublishLocked(v)
+	}
+	if err := s.prepareCommitLocked(&v, s.state.Revision+1, time.Now().UTC()); err != nil {
+		return sdk.Record{}, err
+	}
+	before, err := json.Marshal(held)
+	if err != nil {
+		return sdk.Record{}, err
+	}
+	after, err := json.Marshal(v)
+	if err != nil {
+		return sdk.Record{}, err
+	}
+	const envelopeDepth = 2 // The state and its records.
+	beforeNodes, _ := activityJSONShape(before)
+	afterNodes, depth := activityJSONShape(after)
+	roomBytes, roomNodes := s.roomBytes-(len(after)-len(before)), s.roomNodes-(afterNodes-beforeNodes)
+	if roomBytes < 0 || roomNodes < 0 || depth+envelopeDepth >= resourcev2.MaxValueDepth {
+		return s.persistAndPublishLocked(v)
+	}
+	s.roomBytes, s.roomNodes = roomBytes, roomNodes
+	s.state.Revision = v.Record.Revision
+	s.state.Records[v.Record.ID] = v
+	s.armCheckpointLocked()
+	s.publishLocked(nil, &v)
+	return v.Record, nil
+}
+
+// armCheckpointLocked runs the interval from the first report that waits; a later one does not move it.
+func (s *Service) armCheckpointLocked() {
+	if s.checkpoint != nil {
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(checkpointInterval, func() { s.writeCheckpoint(&timer) })
+	s.checkpoint = timer
+}
+
+// writeCheckpoint reads the timer it was called by under the lock that armed it.
+func (s *Service) writeCheckpoint(timer **time.Timer) {
+	s.mu.Lock()
+	if s.checkpoint != *timer {
+		s.mu.Unlock()
+		return // Another write took the progress with it.
+	}
+	s.checkpoint = nil
+	_, err := s.persistFittedLocked("")
+	if err != nil {
+		// The progress was published, so nothing is rolled back.
+		s.armCheckpointLocked()
+	}
+	s.mu.Unlock()
+	if err != nil {
+		slog.Warn("Activity progress could not be written; it will be tried again", telemetryutil.LogKeyErrorType, telemetryutil.ErrorType(err))
+		slog.Debug("Activity progress could not be written; it will be tried again", telemetryutil.LogKeyErrorText, err)
+	}
 }
 
 func activityFits(size, nodes int) bool {
@@ -339,7 +438,7 @@ func (s *Service) persistLocked(data []byte) error {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return s.root.Rename(name, "activities.json")
+	return s.root.Rename(name, historyFile)
 }
 
 type activityTimeOrder struct {
@@ -397,6 +496,9 @@ func (s *Service) pruneLocked() []string {
 }
 
 func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
+	if s.alertsChanged != nil && (len(removed) > 0 || slices.ContainsFunc(records, func(v *storedRecord) bool { return v.Record.Alert != nil })) {
+		s.alertsChanged()
+	}
 	if s.emit == nil {
 		return
 	}
@@ -415,8 +517,12 @@ func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
 		if checkCaller && sub.current != nil && !sub.current() {
 			principal = invocation.Principal{}
 		}
-		s.emit("activity/change/"+id, s.viewChangeLocked(principal, records, removed))
+		s.emit(changeTopic(id), s.viewChangeLocked(principal, records, removed))
 	}
+}
+
+func changeTopic(subscription string) string {
+	return "activity/change/" + subscription
 }
 
 func (s *Service) commitLocked(v storedRecord) (sdk.Record, error) {
@@ -519,6 +625,14 @@ func (s *Service) snapshotLocked(principal invocation.Principal) Snapshot {
 	return out
 }
 
+// OnAlertsChange has changed told when an alert is reported, resolved or changes, and when records are forgotten. It is
+// called with the service held: it must not block or call back. The host has one such observer.
+func (s *Service) OnAlertsChange(changed func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.alertsChanged = changed
+}
+
 func (s *Service) Snapshot() Snapshot {
 	return s.snapshotFor(invocation.Principal{})
 }
@@ -569,15 +683,17 @@ func (s *Service) attachFor(owner, id string, principal invocation.Principal, cu
 	return s.snapshotLocked(principal), nil
 }
 
-func (s *Service) rebindView(owner, id string, principal invocation.Principal, current func() bool) {
+// rebindView says whether the view changed its principal.
+func (s *Service) rebindView(owner, id string, principal invocation.Principal, current func() bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sub, ok := s.subscriptions[id]
 	if !ok || !sub.armed || sub.owner != owner || sub.principal == principal || !current() {
-		return
+		return false
 	}
 	sub.principal, sub.current = principal, current
 	s.subscriptions[id] = sub
+	return true
 }
 
 func (s *Service) Unsubscribe(owner, id string) error {
@@ -591,7 +707,7 @@ func (s *Service) Unsubscribe(owner, id string) error {
 	return nil
 }
 
-// ownedLocked borrows the last durable record. Mutators must detach it first.
+// ownedLocked borrows the current record. Mutators must detach it first.
 func (s *Service) ownedLocked(owner, id string) (storedRecord, error) {
 	v, ok := s.state.Records[id]
 	if !ok || v.Owner != owner || s.producerUnavailableLocked(owner) {
@@ -600,7 +716,7 @@ func (s *Service) ownedLocked(owner, id string) (storedRecord, error) {
 	return v, nil
 }
 
-// CurrentOwnedTask returns a detached copy of the owner's latest durable task,
+// CurrentOwnedTask returns a detached copy of the owner's latest published task,
 // including terminal tasks and excluding queued progress.
 func (s *Service) CurrentOwnedTask(owner, id string) (sdk.Record, error) {
 	s.mu.Lock()
@@ -615,7 +731,7 @@ func (s *Service) CurrentOwnedTask(owner, id string) (sdk.Record, error) {
 	return cloneRecord(v.Record), nil
 }
 
-// CurrentOwnedTaskOr returns the current durable task or a detached copy of
+// CurrentOwnedTaskOr returns the current published task or a detached copy of
 // the caller's last committed record if the task is no longer available.
 func (s *Service) CurrentOwnedTaskOr(owner, id string, last sdk.Record) sdk.Record {
 	if current, err := s.CurrentOwnedTask(owner, id); err == nil {
@@ -797,11 +913,12 @@ func (s *Service) ReportOwnedTask(owner string, req sdk.ReportTaskRequest) (sdk.
 	if !fresh {
 		return cloneRecord(v.Record), nil
 	}
-	r, err := s.commitLocked(applyTaskReport(v, req))
-	if err == nil {
-		s.dropActionProgressLocked(req.ID)
+	r, err := s.commitProgressLocked(applyTaskReport(v, req))
+	if err != nil {
+		return sdk.Record{}, err
 	}
-	return r, err
+	s.dropActionProgressLocked(req.ID)
+	return cloneRecord(r), nil
 }
 
 func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.Record, error) {
@@ -885,38 +1002,71 @@ func newerThanTimestamp(at time.Time, previous string) bool {
 	return err != nil || at.After(stamp)
 }
 
-func (s *Service) load() error {
-	file, err := s.root.OpenFile("activities.json", os.O_RDONLY, 0)
-	if errors.Is(err, os.ErrNotExist) {
+// restore reads the saved history. One that cannot be read leaves the service empty and says so.
+func (s *Service) restore(root *appstate.ScopedRoot) error {
+	file, saved, err := s.load()
+	if err == nil {
+		// Builds before the release saved this schema under the earlier name. It is not v0.36.0's to read.
+		if file == earlierHistoryFile && saved == activityDiskVersion {
+			if err = root.Rename(earlierHistoryFile, historyFile); err != nil {
+				return fmt.Errorf("move activity history: %w", err)
+			}
+		}
 		return nil
 	}
+	// A history that cannot be read must not stop the host. Move it aside
+	// (never copy it: it can hold sensitive text) and start empty.
+	var quarantine string
+	if file != earlierHistoryFile {
+		var quarantineErr error
+		if quarantine, quarantineErr = root.Quarantine(file); quarantineErr != nil {
+			return errors.Join(err, fmt.Errorf("quarantine activity history: %w", quarantineErr))
+		}
+	}
+	s.state = diskState{Version: activityDiskVersion, Revision: 0, Records: map[string]storedRecord{}}
+	s.loadFailure = &LoadFailure{File: file, Quarantine: quarantine, Cause: err}
+	return nil
+}
+
+// load reads the history of this build, or of an earlier one while there is none. It returns the name it read and the
+// schema version that file was saved with.
+func (s *Service) load() (string, uint32, error) {
+	name := historyFile
+	file, err := s.root.OpenFile(name, os.O_RDONLY, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		name = earlierHistoryFile
+		file, err = s.root.OpenFile(name, os.O_RDONLY, 0)
+		if errors.Is(err, os.ErrNotExist) {
+			return name, 0, nil
+		}
+	}
 	if err != nil {
-		return err
+		return name, 0, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return err
+		return name, 0, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > maxActivityFileBytes {
-		return errors.New("activity history exceeds storage limit")
+		return name, 0, errors.New("activity history exceeds storage limit")
 	}
 	data, err := io.ReadAll(io.LimitReader(file, maxActivityFileBytes+1))
 	if err != nil {
-		return err
+		return name, 0, err
 	}
 	if len(data) > maxActivityFileBytes {
-		return errors.New("activity history exceeds storage limit")
+		return name, 0, errors.New("activity history exceeds storage limit")
 	}
 	if err := resourcev2.ValidateJSON(data); err != nil {
-		return fmt.Errorf("read activities: %w", err)
+		return name, 0, fmt.Errorf("read activities: %w", err)
 	}
-	state, err := decodePersistedState(data)
+	state, saved, err := decodePersistedState(data)
 	if err != nil {
-		return fmt.Errorf("read activities: %w", err)
+		return name, 0, fmt.Errorf("read activities: %w", err)
 	}
 	s.state = state
-	return nil
+	return name, saved, nil
 }
 
 // ActivateProducer admits a live identity. Retirement removes the identity rather

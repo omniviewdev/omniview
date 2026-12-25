@@ -51,6 +51,7 @@ const trend = {
   thresholds: [{ value: 80, label: 'Alarm 80/s', tone: 'error' }],
   series: [{ id: 'out', label: 'Out', tone: 'blue', area: true, points: measured.points }],
 } satisfies PagesV1.DetailChartSection;
+const restarts = { id: 'restarts', kind: 'buckets', title: 'Restarts', bucketMs: 900_000, series: [{ id: 'oom', label: 'Out of memory', tone: 'red', points: [{ timeMs: observed, value: null }] }], thresholds: [{ value: 3, label: 'Budget 3' }] } satisfies PagesV1.DetailBucketsSection;
 const health = { id: 'health', kind: 'donut', title: 'Health', placement: 'aside', center: '3/4', centerNote: 'ready', parts: [{ label: 'Ready', value: 3, tone: 'success' }], legend: 'row' } satisfies PagesV1.DetailDonutSection;
 
 const detailDefinition = {
@@ -69,12 +70,22 @@ const detail = {
     scope: [scope],
     source: {
       state: { kind: 'ready' },
-      view: { tabs: { overview: { kind: 'custom', content: route.params?.name }, figures: { kind: 'overview', sections: [stats, { ...spread, label: 'Parts by site', max: 4 }, trend, health] } } },
+      view: { tabs: { overview: { kind: 'custom', content: route.params?.name }, figures: { kind: 'overview', sections: [stats, { ...spread, label: 'Parts by site', max: 4 }, trend, restarts, health] } } },
       refreshing: false,
       refresh: () => Promise.resolve(),
     },
   }),
 } satisfies PagesV1.DetailPageV1;
+
+// A custom page of one object is named by the members of a detail page's definition that name one.
+const sheet = {
+  kind: 'custom',
+  scope: 'connection',
+  title: 'Item',
+  icon: 'box',
+  definition: { kind: 'Item', tile: { icon: 'box', type: typeVisualKey('items', 'items::v1::Item') }, identity: { name: 'name' }, list: { page: 'items', label: 'Items' } },
+  Body: ({ context }) => context.route.params.name ?? null,
+} satisfies PagesV1.CustomPageV1;
 
 // A custom page that draws its own table follows the person's choices of its columns where the host keeps them, and draws what it declares where the context has no store.
 const board = {
@@ -99,9 +110,23 @@ const board = {
   },
 } satisfies PagesV1.CustomPageV1;
 
+const orders = {
+  id: 'orders',
+  title: 'Orders',
+  icon: 'layers',
+  nodes: [{ id: 'late', label: 'Late', icon: 'clock', page: 'items', params: { late: 'Yes' } }],
+  useTree: ({ open, pane }) => (open.length === 0 ? { state: 'loading' } : { state: 'ready', nodes: [{ id: 'late', label: pane, icon: 'clock', page: 'items' }], actions: [{ id: 'more', label: 'More items', icon: 'box', page: 'items' }] }),
+  useHeader: () => ({
+    status: { role: 'attention', label: '2 late' },
+    actions: [{ id: 'all', label: 'All items', icon: 'box', page: 'items' }, { id: 'count', label: 'Count', icon: 'refresh', onSelect: () => undefined }],
+  }),
+  size: 60,
+  collapsed: true,
+} satisfies PagesV1.SidebarPaneV1;
+
 export const contributionV1 = {
   plugin: { name: 'Items', accent: 'blue' },
-  sidebar: { label: 'Workspace navigation', title: 'Workspace', nodes: [node] },
-  pages: { items: list, item: detail, board },
+  sidebar: { label: 'Workspace navigation', title: 'Workspace', nodes: [node], panes: [orders], usePanes: ({ open }) => (open.length === 0 ? undefined : open.map((key) => ({ ...orders, id: `of ${key}`, title: key }))) },
+  pages: { items: list, item: detail, sheet, board },
   home: 'items',
 } satisfies PagesV1.ContributionV1;

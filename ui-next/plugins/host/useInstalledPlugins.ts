@@ -2,7 +2,7 @@ import type { PluginRoleOwner } from '@omniviewdev/kit';
 import { PluginManager } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLayoutEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { observeEventsTransport } from '../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { ExtensionWindow } from './extensionWindow';
 import { describePlugins, pluginsWithoutPage, themeRoleOwners } from './inventory';
@@ -52,6 +52,17 @@ export function useInstalledPlugins(window: ExtensionWindow): Inventory {
     refetchOnMount: 'always',
     refetchInterval: (current) => (current.state.status === 'success' ? false : POLL_UNTIL_READ_MS),
   });
+
+  // A built-in has no bundle whose load would ask for its backend: the window asks, for each that is on and not started. Until then it serves nothing, and no page lists what it serves.
+  useEffect(() => {
+    for (const { id, origin, enabled, phase } of query.data ?? []) {
+      if (origin === 'builtin' && enabled && phase === 'Installed') {
+        PluginManager.LoadPlugin(id, null).catch((error: unknown) => {
+          console.warn('[plugins] a built-in did not start', error);
+        });
+      }
+    }
+  }, [query.data]);
 
   const plugins = useMemo(() => describePlugins(query.data ?? []), [query.data]);
   const withoutPage = useMemo(() => pluginsWithoutPage(query.data ?? []), [query.data]);

@@ -1,9 +1,9 @@
 import { isIconName, isStatusRefinement } from '@omniviewdev/kit';
-import type { ContributionV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ContributionV1, SidebarNodeV1, SidebarPaneV1, SidebarPaneActionV1, SidebarPaneHeaderV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { isExtensionIdSegment } from '../extensions/wire.js';
 import { isListFilterCatalog } from './listFilterCatalog.js';
 import { PALETTE_LIMITS } from './paletteLimits.js';
-import { dressed, dressProblems, readTarget, SCHEMA_LIST_PAGE, type Params } from './sidebarTargets.js';
+import { dressed, dressProblems, readTarget, SCHEMA_LIST_PAGE, validStatus, validTone, type Params } from './sidebarTargets.js';
 import { isVisualKey } from './visualRef.js';
 
 // Admission: what a bundle's exports must be before the host builds anything from them. A bundle is plugin code, and what it hands over is
@@ -210,9 +210,14 @@ function isCount(count: unknown): boolean {
 }
 
 /** A leaf of the skeleton and the page it opens: the leaf's `id` unless it names another with `page`. A leaf that opens a connection opens no page, and is not here. */
-type Leaf = { readonly id: string; readonly page: string; readonly params: Params };
+type Leaf = { readonly id: string; readonly page: string; readonly params: Params; readonly connection?: string };
 
 function checkNodes(nodes: unknown, where: string, problems: Problems, seen: Set<string>, leaves: Leaf[]): void {
+  // No more is said than this, and a tree that holds itself has the same ids again without end.
+  if (problems.length >= MAX_PROBLEMS) {
+    return;
+  }
+
   if (!Array.isArray(nodes)) {
     problems.push(`${where} is not a list`);
     return;
@@ -263,7 +268,7 @@ function checkNodes(nodes: unknown, where: string, problems: Problems, seen: Set
       if ('problem' in read) {
         problems.push(`${at}.${read.problem}`);
       } else if (read.target.kind === 'page' && isText(id)) {
-        leaves.push({ id, page: read.target.page, params: read.target.params });
+        leaves.push({ ...read.target, id });
       }
     } else {
       checkNodes(children, `${at}.children`, problems, seen, leaves);
@@ -271,23 +276,143 @@ function checkNodes(nodes: unknown, where: string, problems: Problems, seen: Set
   });
 }
 
-/** A detail page: the page of one object. */
-const isDetail = (page: unknown): boolean => isRecord(page) && page.kind === 'detail';
+/** The longest id of a pane: it may be the name of what the pane is of. */
+const PANE_ID_LIMIT = 128;
+
+/** What a pane's id cannot hold: a control character, which the window keeps for the keys it makes of an id and of other names, and half of a surrogate pair, which no document can keep. */
+const NO_PANE_ID = /[\p{Cc}\p{Cs}]/u;
+
+/** What is wrong with a pane beside its nodes, in sentences that name its member. `taken` has the ids of the panes before it, and takes this one's. */
+function checkPane(pane: Readonly<Record<string, unknown>>, at: string, problems: Problems, taken: Set<string>): void {
+  const { id, size } = pane;
+  if (!isText(id) || id.length > PANE_ID_LIMIT) {
+    problems.push(`${at}.id is not a non-empty string of at most ${String(PANE_ID_LIMIT)} characters`);
+  } else if (NO_PANE_ID.test(id)) {
+    problems.push(`${at}.id ${quoted(id)} has a control character or half a character in it`);
+  } else if (id === 'main') {
+    problems.push(`${at}.id "main" is the main tree's`);
+  } else if (taken.has(id)) {
+    problems.push(`${at}.id ${quoted(id)} is used twice`);
+  } else {
+    taken.add(id);
+  }
+
+  if (!isText(pane.title)) {
+    problems.push(`${at}.title is not a non-empty string`);
+  }
+
+  if (!isText(pane.icon) || !isIconName(pane.icon)) {
+    problems.push(`${at}.icon is not a glyph name`);
+  }
+
+  if (pane.visual !== undefined && !isVisualKey(pane.visual)) {
+    problems.push(`${at}.visual is not a visual key`);
+  }
+
+  for (const hook of ['useTree', 'useHeader'] as const) {
+    if (pane[hook] !== undefined && !isFunction(pane[hook])) {
+      problems.push(`${at}.${hook} is not a function`);
+    }
+  }
+
+  if (size !== undefined && !(typeof size === 'number' && size >= 25 && size <= 100)) {
+    problems.push(`${at}.size is not a number from 25 to 100`);
+  }
+
+  if (pane.collapsed !== undefined && pane.collapsed !== true) {
+    problems.push(`${at}.collapsed is neither absent nor true`);
+  }
+
+  if (pane.nodes === undefined && pane.useTree === undefined) {
+    problems.push(`${at} has neither nodes nor useTree`);
+  }
+}
+
+/** The panes under the sidebar's main tree. The id of a node is one entry of its own tree. */
+function checkPanes(panes: unknown, problems: Problems, leaves: Leaf[]): void {
+  if (panes === undefined) {
+    return;
+  }
+
+  if (!Array.isArray(panes)) {
+    problems.push('sidebar.panes is not a list');
+    return;
+  }
+
+  const taken = new Set<string>();
+  panes.forEach((pane: unknown, index) => {
+    const at = `sidebar.panes[${String(index)}]`;
+    if (!isRecord(pane)) {
+      problems.push(`${at} is not an object`);
+      return;
+    }
+
+    checkPane(pane, at, problems, taken);
+    if (pane.nodes !== undefined) {
+      checkNodes(pane.nodes, `${at}.nodes`, problems, new Set(), leaves);
+    }
+  });
+}
+
+/** A page of one object: a detail page, or a custom page whose definition names one. A route to it needs the object. */
+const isObjectPage = (page: unknown): boolean => isRecord(page) && (page.kind === 'detail' || (page.kind === 'custom' && page.definition !== undefined));
+
+/** An object's page in a message. */
+const objectPageWord = (page: unknown): string => (isRecord(page) && page.kind === 'custom' ? 'a custom page of one object' : 'a detail page');
+
+/** The route parameters that name the object of an object's page: its name and every facet. None when its definition does not say. */
+function objectParams(page: unknown): readonly string[] {
+  const definition = isRecord(page) ? page.definition : undefined;
+  const identity = isRecord(definition) ? definition.identity : undefined;
+  return isRecord(identity) && isText(identity.name) ? [identity.name, ...(Array.isArray(identity.facets) ? identity.facets.filter(isText) : [])] : [];
+}
+
+/** Where a leaf stands: in the static skeleton, or in what a hook answered for a page that is read in a connection (`bound`) or in none. */
+type Standing = 'static' | 'bound' | 'unbound';
 
 /**
- * What keeps a sidebar leaf from opening the page it names, for the skeleton at admission and for every tree a hook answers alike: the host's list of a type needs the type, and any other page is one of the contribution's that needs no object.
+ * What keeps a sidebar leaf from opening the page it names, in the words a plugin's author reads (after "the sidebar entry x"), for the skeleton at admission and for every tree a hook answers alike: the host's list of a type needs the type, and any other page is one of the contribution's.
+ * The page of one object needs its object. A leaf that a hook answered names one that is there now, with a parameter for its name and for every facet; the skeleton is written before there is any, so no leaf of it opens such a page. An object is in one connection: the one the leaf names,
+ * else the one its tree is read in, so a tree that is read in none has only objects that name theirs.
  */
-function leafFault(page: string, params: Params, pages: Readonly<Record<string, unknown>>): 'untyped' | 'missing' | 'detail' | undefined {
+function leafProblem({ id, page, params, connection }: Leaf, pages: Readonly<Record<string, unknown>>, standing: Standing): string | undefined {
+  if (connection !== undefined && standing === 'static') {
+    return 'names a connection for its page, which only an entry that a hook answers does';
+  }
+
   if (page === SCHEMA_LIST_PAGE) {
-    return params.type === undefined ? 'untyped' : undefined;
+    return params.type === undefined ? 'opens the list of no type' : undefined;
   }
 
   if (!Object.hasOwn(pages, page)) {
-    return 'missing';
+    return page === id ? 'opens no page' : `opens no page ${quoted(page)}`;
   }
 
-  return isDetail(pages[page]) ? 'detail' : undefined;
+  const opened = pages[page];
+  if (connection !== undefined && isRecord(opened) && opened.kind === 'custom' && opened.scope === 'plugin') {
+    return 'names a connection for a page that is read in none';
+  }
+
+  if (!isObjectPage(opened)) {
+    return undefined;
+  }
+
+  const opens = `opens ${objectPageWord(opened)}`;
+  const needed = objectParams(opened);
+  const missing = needed.filter((name) => !isText(Object.hasOwn(params, name) ? params[name] : undefined));
+  if (standing === 'static' || needed.length === 0) {
+    return `${opens}, which needs an object`;
+  }
+
+  if (missing.length > 0) {
+    return `${opens}, which needs an object: its params have no ${missing.map((name) => quoted(name)).join(', ')}`;
+  }
+
+  return connection === undefined && standing === 'unbound' ? `${opens} and names no connection for it: its tree is read in none` : undefined;
 }
+
+/** Where a leaf of a hook's answer stands. */
+const live = (bound: boolean): Standing => (bound ? 'bound' : 'unbound');
 
 /** What draws a custom page's Body: a function (a component), or the object React makes of one (`memo`, `forwardRef`, `lazy`), which is no function and carries React's own symbol. */
 const isComponent = (value: unknown): boolean => isFunction(value) || (isRecord(value) && typeof value.$$typeof === 'symbol');
@@ -322,8 +447,8 @@ function checkTabs(definition: Readonly<Record<string, unknown>>, at: string, pr
   });
 }
 
-/** What a detail page's static definition must say: the words and the identity the host draws its heading, its tab and its strip from, before any data is read. */
-function checkDetailDefinition(definition: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
+/** What names the object of a page: a detail page's definition, and a custom page's that is the page of one object. */
+function checkObject(definition: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
   if (!isText(definition.kind)) {
     problems.push(`${at}.kind is not a non-empty string`);
   }
@@ -341,6 +466,11 @@ function checkDetailDefinition(definition: Readonly<Record<string, unknown>>, at
   if (list !== undefined && !(isRecord(list) && isText(list.page) && isText(list.label))) {
     problems.push(`${at}.list needs a page and a label`);
   }
+}
+
+/** What a detail page's static definition must say: the words and the identity the host draws its heading, its tab and its strip from, before any data is read. */
+function checkDetailDefinition(definition: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
+  checkObject(definition, at, problems);
 
   if (definition.tabPoints !== undefined && !(Array.isArray(definition.tabPoints) && definition.tabPoints.every(isExtensionIdSegment))) {
     problems.push(`${at}.tabPoints is not a list of point IDs`);
@@ -359,7 +489,7 @@ function checkOverviewDefinition(definition: Readonly<Record<string, unknown>>, 
   checkTabs(definition, at, problems);
 }
 
-/** What a custom page must say: where it is read, its tab's words and glyph, who scrolls it (optional) and the component that draws it. It has no definition and no data hook: the plugin draws the whole page. */
+/** What a custom page must say: where it is read, its tab's words and glyph, who scrolls it (optional) and the component that draws it. It has no data hook: the plugin draws the whole page. A `definition` names the one object the page is about. */
 function checkCustomPage(page: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
   if (page.scope !== 'plugin' && page.scope !== 'connection') {
     problems.push(`${at}.scope is ${quoted(page.scope)}, and a custom page is read in the "plugin" or in a "connection"`);
@@ -381,6 +511,14 @@ function checkCustomPage(page: Readonly<Record<string, unknown>>, at: string, pr
     problems.push(`${at}.subject is not a non-empty string`);
   }
 
+  if (page.definition !== undefined) {
+    if (page.scope !== 'connection' || !isRecord(page.definition)) {
+      problems.push(`${at}.definition names the object of a page of scope "connection"`);
+    } else {
+      checkObject(page.definition, `${at}.definition`, problems);
+    }
+  }
+
   if (!isComponent(page.Body)) {
     problems.push(`${at}.Body is not a component`);
   }
@@ -395,15 +533,16 @@ function checkPrefetch(page: Readonly<Record<string, unknown>>, at: string, prob
   }
 }
 
-/** A detail page's list is a list page of this contribution: its crumb and its sidebar entry would lead nowhere otherwise. */
+/** The list of an object's page is a list page of this contribution, or for a custom page a custom page of a connection too: its crumb and its sidebar entry would lead nowhere otherwise. */
 function checkListOf(page: unknown, pages: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
-  if (!isDetail(page) || !isRecord(page) || !isRecord(page.definition) || !isRecord(page.definition.list)) {
+  if (!isRecord(page) || !(page.kind === 'detail' || page.kind === 'custom') || !isRecord(page.definition) || !isRecord(page.definition.list)) {
     return;
   }
 
   const target = page.definition.list.page;
   const listed = typeof target === 'string' && Object.hasOwn(pages, target) ? pages[target] : undefined;
-  if (isText(target) && !(isRecord(listed) && (listed.kind === 'list' || listed.kind === 'filter-list'))) {
+  const custom = page.kind === 'custom' && isRecord(listed) && listed.kind === 'custom' && listed.scope === 'connection' && listed.definition === undefined;
+  if (isText(target) && !custom && !(isRecord(listed) && (listed.kind === 'list' || listed.kind === 'filter-list'))) {
     problems.push(`${at}.definition.list.page ${quoted(target)} is not a list page of this contribution`);
   }
 }
@@ -702,6 +841,34 @@ const MAX_SCOPES = 2;
  */
 export const SCOPE_LIMITS = Object.freeze({ name: 64, label: 40, icon: 64, all: 24, other: 20, search: 40, empty: 40 });
 
+/** The dimensions of the contribution's `scopes` that a custom page follows, by name. The lane has room for two faces, and the first is the connection, so a page that needs more is told so rather than drawn without one. */
+function checkDimensions(page: unknown, scopes: unknown, at: string, problems: Problems): void {
+  if (!isRecord(page) || page.kind !== 'custom' || page.dimensions === undefined) {
+    return;
+  }
+
+  if (page.scope !== 'connection') {
+    problems.push(`${at}.dimensions names the scope of a page of scope "connection"`);
+    return;
+  }
+
+  if (!Array.isArray(page.dimensions)) {
+    problems.push(`${at}.dimensions is not a list`);
+    return;
+  }
+
+  const names: readonly unknown[] = page.dimensions;
+  if (names.length > 1) {
+    problems.push(`${at}.dimensions has ${String(names.length)} names: the scope lane has room for 1 beside the connection`);
+    return;
+  }
+
+  const declared: readonly unknown[] = Array.isArray(scopes) ? scopes : [];
+  if (names.length === 1 && !declared.some((scope) => isRecord(scope) && scope.dimension === names[0])) {
+    problems.push(`${at}.dimensions names ${quoted(names[0])}, which is not a dimension of scopes`);
+  }
+}
+
 /** A text of a dimension: not empty, and at most `size` characters. */
 const isBounded = (value: unknown, size: number): value is string => isText(value) && value.length <= size;
 
@@ -845,6 +1012,10 @@ function checkContribution(value: Readonly<Record<string, unknown>>, pluginId: s
       problems.push('sidebar.useNodes is not a function');
     }
 
+    if (sidebar.usePanes !== undefined && !isFunction(sidebar.usePanes)) {
+      problems.push('sidebar.usePanes is not a function');
+    }
+
     if (sidebar.useOutletContext !== undefined && !isFunction(sidebar.useOutletContext)) {
       problems.push('sidebar.useOutletContext is not a function');
     }
@@ -865,7 +1036,8 @@ function checkContribution(value: Readonly<Record<string, unknown>>, pluginId: s
       }
     }
 
-    checkNodes(sidebar.nodes, 'sidebar.nodes', problems, new Set<string>(), leaves);
+    checkNodes(sidebar.nodes, 'sidebar.nodes', problems, new Set(), leaves);
+    checkPanes(sidebar.panes, problems, leaves);
   }
 
   const pages = value.pages;
@@ -876,6 +1048,7 @@ function checkContribution(value: Readonly<Record<string, unknown>>, pluginId: s
       const at = `pages.${shownId(id)}`;
       checkPage(page, at, problems);
       checkListOf(page, pages, at, problems);
+      checkDimensions(page, value.scopes, at, problems);
       if (id === '$home') {
         // The sentinel the host's route completion reads as "the plugin's home page" (`HOME_PAGE`): a page with this id could not be reached.
         problems.push('pages.$home is reserved for the home page of the plugin');
@@ -887,20 +1060,16 @@ function checkContribution(value: Readonly<Record<string, unknown>>, pluginId: s
     }
 
     for (const leaf of leaves) {
-      const fault = leafFault(leaf.page, leaf.params, pages);
-      if (fault === 'missing') {
-        problems.push(leaf.page === leaf.id ? `the sidebar entry ${quoted(leaf.id)} opens no page` : `the sidebar entry ${quoted(leaf.id)} opens no page ${quoted(leaf.page)}`);
-      } else if (fault === 'detail') {
-        problems.push(`the sidebar entry ${quoted(leaf.id)} opens a detail page, which needs an object`);
-      } else if (fault === 'untyped') {
-        problems.push(`the sidebar entry ${quoted(leaf.id)} opens the list of no type`);
+      const problem = leafProblem(leaf, pages, 'static');
+      if (problem !== undefined) {
+        problems.push(`the sidebar entry ${quoted(leaf.id)} ${problem}`);
       }
     }
 
     if (typeof value.home !== 'string' || !Object.hasOwn(pages, value.home)) {
       problems.push(`home ${quoted(value.home)} is not one of the pages`);
-    } else if (isDetail(pages[value.home])) {
-      problems.push(`home ${quoted(value.home)} is a detail page, which needs an object: the window could not open it`);
+    } else if (isObjectPage(pages[value.home])) {
+      problems.push(`home ${quoted(value.home)} is ${objectPageWord(pages[value.home])}, which needs an object: the window could not open it`);
     }
 
     if (value.landing !== undefined) {
@@ -931,12 +1100,215 @@ export function admit(exports: unknown, pluginId?: string): Admission {
   return problems.length === 0 ? { ok: true, contribution: value as unknown as ContributionV1 } : { ok: false, problems: problems.slice(0, MAX_PROBLEMS) };
 }
 
+/** The most that is read of what a hook answers, whatever it is: a tree that holds itself, or one part many times, would not end. The window draws less of a pane's (`TreeLimits`). */
+const MOST = { nodes: 50_000, levels: 32, panes: 256, actions: 64 } as const;
+
+/** A node as it was read: undefined for one that is left out. `size` is how many nodes are in it and it, `height` how many levels, `pass` the reading it was last looked at in. */
+type ReadNode = { readonly node: SidebarNodeV1 | undefined; readonly size: number; readonly height: number; readonly problems: readonly string[]; pass: number };
+
+/** The most sentences one tree is said to its author. */
+const MAX_SAID = 64;
+
 /**
- * The nodes a hook answered that open something of this contribution, as the shell may draw them: a dynamic entry that opens nothing would be a stub, and a detail page opens nothing without an object. A leaf opens a page of the contribution (its `id`'s or
- * the one `page` names, with its `params`) or one of the plugin's connections (KL5); one that is not a valid way of saying so is left out (`sidebarTargets.ts`: a leaf opens one thing), and what a row is dressed with that the shell cannot draw (a `status` or a
- * `tone` that is not valid) is taken off it and costs the row nothing else. A group that is left with nothing to open is left out.
+ * The copy that was made of each object a hook gave. An object that is there again is looked at again, since a plugin may have changed it in place, and is the same copy for as long as it says the same: the shell draws its row no second time. In one reading an object is
+ * looked at once, however often it is there.
  */
-export function openable(nodes: readonly SidebarNodeV1[], pages: Readonly<Record<string, unknown>>): readonly SidebarNodeV1[] {
+const nodesRead = new WeakMap<object, ReadNode>();
+/** The lists that are copies already. */
+const listsRead = new WeakSet<object>();
+const NO_PROBLEMS: readonly string[] = Object.freeze([]);
+let pass = 0;
+
+type Raw = Readonly<Record<string, unknown>>;
+
+/** Whether two plain objects, or two lists, hold the same values. */
+function sameMembers(a: object, b: object): boolean {
+  const names = Object.keys(a);
+  return names.length === Object.keys(b).length && names.every((name) => Object.hasOwn(b, name) && Object.is((a as Raw)[name], (b as Raw)[name]));
+}
+
+/** The member of the copy there was, while the new one says the same. */
+function kept<Value>(was: unknown, now: Value): Value {
+  return now === was || (typeof now === 'object' && now !== null && typeof was === 'object' && was !== null && sameMembers(now, was)) ? was as Value : now;
+}
+
+/** The keywords of a node as plain data. The palette judges them word by word, and one that is wrong costs the node itself nothing: what is no word, or no list, is null. */
+function wordsOf(given: Raw): ReadonlyArray<string | null> | null | undefined {
+  try {
+    const { keywords } = given;
+    return keywords === undefined ? undefined : Array.isArray(keywords) ? keywords.slice(0, 64).map((word: unknown) => (typeof word === 'string' ? word : null)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The count of a node as plain data: null, the slot with no number, for what is none. */
+function countOf(count: unknown): unknown {
+  return count === undefined || typeof count === 'number' ? count : isRecord(count) && isCount(count) ? { value: count.value, approximate: true } : null;
+}
+
+/** The members of a copy that are there, in the contract's own order: `undefined` is no member. */
+type Draft = Record<string, unknown>;
+
+/** Whether an entry says what its copy says, member by member: nothing is made to find out, since most entries of most answers are the same. One that is dressed with what cannot be drawn never does, and is copied again. */
+function isSame(given: Raw, was: Raw): boolean {
+  return given.label === was.label && given.id === was.id && given.count === was.count && given.icon === was.icon && given.page === was.page && given.connection === was.connection && given.visual === was.visual && given.tone === was.tone
+    && given.expanded === was.expanded && given.status === undefined && was.status === undefined && given.keywords === undefined && was.keywords === undefined && given.children === undefined && was.children === undefined
+    && (given.params === was.params || (isRecord(given.params) && isRecord(was.params) && sameMembers(given.params, was.params)));
+}
+
+/** The copy of one node, of the contract's own members and no other: the one there was while nothing changed. Or what is wrong with one of them. */
+function plainNode(given: Raw, was: Raw | undefined): ReadNode {
+  const { id, label, icon, page, params, connection, children, status, tone, visual } = given;
+  if (typeof id !== 'string' || typeof label !== 'string' || (id !== was?.id && !isText(id)) || (label !== was?.label && !isText(label))) {
+    return leftOut(`the sidebar entry ${quoted(id)}: ${isText(id) ? 'label' : 'id'} is not a non-empty string`);
+  }
+
+  if (icon !== undefined && icon !== was?.icon && !isText(icon)) {
+    return leftOut(`the sidebar entry ${quoted(id)}: icon is not a glyph name`);
+  }
+
+  if (children !== undefined && !Array.isArray(children)) {
+    return leftOut(`the sidebar entry ${quoted(id)}: children is not a list`);
+  }
+
+  const copy: Draft = { id, label, icon };
+  const put = (name: string, value: unknown) => {
+    if (value !== undefined) {
+      copy[name] = kept(was?.[name], value);
+    }
+  };
+
+  put('visual', visual === was?.visual || isVisualKey(visual) ? visual : undefined);
+  put('count', countOf(given.count));
+  put('tone', tone === was?.tone || validTone(tone) ? tone : undefined);
+  put('status', status !== undefined && validStatus(status) ? { ...status } : undefined);
+  put('expanded', given.expanded === true ? true : undefined);
+  put('keywords', wordsOf(given));
+  let size = 1;
+  let height = 1;
+  let problems = NO_PROBLEMS;
+  if (children === undefined) {
+    put('page', page);
+    put('params', isRecord(params) ? { ...params } : params);
+    put('connection', connection);
+    if (was === undefined || page !== was.page || copy.params !== was.params || connection !== was.connection) {
+      const target = readTarget(copy as unknown as SidebarNodeV1);
+      if ('problem' in target) {
+        return leftOut(`the sidebar entry ${quoted(id)}: ${target.problem}`);
+      }
+    }
+  } else {
+    const inside = readSiblings(children, MOST.nodes - 1);
+    if (inside.height >= MOST.levels) {
+      return leftOut(`the sidebar entry ${quoted(id)} has more than ${String(MOST.levels)} levels in it`);
+    }
+
+    put('children', inside.nodes);
+    ({ problems } = inside);
+    size += inside.size;
+    height += inside.height;
+  }
+
+  return { node: (was !== undefined && sameMembers(copy, was) ? was : copy) as unknown as SidebarNodeV1, size, height, problems, pass };
+}
+
+function leftOut(problem: string): ReadNode {
+  return { node: undefined, size: 1, height: 1, problems: [problem], pass };
+}
+
+function readNode(given: unknown): ReadNode {
+  if (!isRecord(given)) {
+    return leftOut('a sidebar entry is not an object');
+  }
+
+  const last = nodesRead.get(given);
+  if (last?.pass === pass) {
+    return last;
+  }
+
+  try {
+    if (last?.node !== undefined && isSame(given, last.node)) {
+      last.pass = pass;
+      return last;
+    }
+  } catch {
+    // It is read below, where it is said.
+  }
+
+  // An entry that holds itself is met again while it is read.
+  nodesRead.set(given, leftOut('a sidebar entry holds itself'));
+  let read: ReadNode;
+  try {
+    read = plainNode(given, last?.node as Raw | undefined);
+  } catch {
+    read = leftOut('a sidebar entry could not be read');
+  }
+
+  nodesRead.set(given, read);
+  return read;
+}
+
+/** The nodes of one list, in as many as `most` nodes in all. */
+function readSiblings(given: readonly unknown[], most: number): { readonly nodes: readonly SidebarNodeV1[]; readonly size: number; readonly height: number; readonly problems: readonly string[] } {
+  const nodes: SidebarNodeV1[] = [];
+  let problems: Set<string> | undefined;
+  let size = 0;
+  let height = 0;
+  for (const one of given) {
+    const read = readNode(one);
+    if (size + read.size > most) {
+      problems = (problems ?? new Set()).add(`the tree has more than ${String(MOST.nodes)} nodes: the rest is left out`);
+      if (size >= most) {
+        break;
+      }
+
+      continue;
+    }
+
+    size += read.size;
+    height = Math.max(height, read.height);
+    if (read.problems.length > 0) {
+      problems = new Set([...problems ?? [], ...read.problems].slice(0, MAX_SAID));
+    }
+
+    if (read.node !== undefined) {
+      nodes.push(read.node);
+    }
+  }
+
+  return { nodes, size, height, problems: problems === undefined ? NO_PROBLEMS : [...problems] };
+}
+
+/**
+ * What a hook answered for a tree, as nodes that are safe to walk, to keep and to draw: every member read here, once, and copied. It is the one gate for the main tree and for a pane's, before anything of the window's own reads a node, since the shell draws
+ * them outside every boundary of the plugin. A node that is no node, or that has a member that is not what the contract says, is left out and in `problems`, a sentence for its author; how it is dressed costs it that alone. Never throws, and ends for any answer. `undefined`: no list.
+ */
+export function readNodes(answer: unknown): { readonly nodes: readonly SidebarNodeV1[]; readonly problems: readonly string[] } | undefined {
+  try {
+    if (!Array.isArray(answer)) {
+      return undefined;
+    }
+
+    if (listsRead.has(answer)) {
+      return { nodes: answer as readonly SidebarNodeV1[], problems: NO_PROBLEMS };
+    }
+
+    pass += 1;
+    const read = readSiblings(answer, MOST.nodes);
+    listsRead.add(read.nodes);
+    return read;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The nodes a hook answered that open something of this contribution, as the shell may draw them: a dynamic entry that opens nothing would be a stub, and the page of an object opens nothing without parameters that name one. A leaf opens a page of the contribution (its `id`'s or
+ * the one `page` names, with its `params`) or one of the plugin's connections (KL5); one that is not a valid way of saying so is left out (`sidebarTargets.ts`: a leaf opens one thing), and what a row is dressed with that the shell cannot draw (a `status` or a
+ * `tone` that is not valid) is taken off it and costs the row nothing else. A group that is left with nothing to open is left out. `bound` says whether the tree is read in a connection: where it is not, an object is one of the connection its leaf names.
+ */
+export function openable(nodes: readonly SidebarNodeV1[], pages: Readonly<Record<string, unknown>>, bound = true): readonly SidebarNodeV1[] {
   const keep = (node: SidebarNodeV1): SidebarNodeV1 | undefined => {
     if (node.children === undefined) {
       const read = readTarget(node);
@@ -946,7 +1318,7 @@ export function openable(nodes: readonly SidebarNodeV1[], pages: Readonly<Record
 
       const { target } = read;
       if (target.kind === 'page') {
-        if (leafFault(target.page, target.params, pages) !== undefined) {
+        if (leafProblem({ ...target, id: node.id }, pages, live(bound)) !== undefined) {
           return undefined;
         }
 
@@ -961,5 +1333,217 @@ export function openable(nodes: readonly SidebarNodeV1[], pages: Readonly<Record
     return children.length === 0 ? undefined : dressed({ ...node, children });
   };
 
-  return nodes.map(keep).filter((node): node is SidebarNodeV1 => node !== undefined);
+  return (readNodes(nodes)?.nodes ?? []).map(keep).filter((node): node is SidebarNodeV1 => node !== undefined);
+}
+
+/** What is wrong with the entries `openable` leaves out of a hook's answer, a sentence for each, for the plugin's author. */
+export function liveProblems(nodes: readonly SidebarNodeV1[], pages: Readonly<Record<string, unknown>>, bound = true): readonly string[] {
+  const given = readNodes(nodes);
+  if (given === undefined) {
+    return ['the tree is no list of entries'];
+  }
+
+  const idle = (node: SidebarNodeV1): readonly string[] => {
+    if (node.children !== undefined) {
+      return node.children.flatMap(idle);
+    }
+
+    const read = readTarget(node);
+    const problem = 'target' in read && read.target.kind === 'page' ? leafProblem({ ...read.target, id: node.id }, pages, live(bound)) : undefined;
+    return problem === undefined ? [] : [`the sidebar entry ${quoted(node.id)} ${problem}`];
+  };
+
+  return [...given.problems, ...given.nodes.flatMap(idle)];
+}
+
+/** The skeleton of a tree on a page that is read in no connection: the entries that need none, for there is none to open the others in. */
+export function unconnected(nodes: readonly SidebarNodeV1[], pages: Readonly<Record<string, unknown>>): readonly SidebarNodeV1[] {
+  return nodes.flatMap((node) => {
+    if (node.children !== undefined) {
+      const children = unconnected(node.children, pages);
+      return children.length === 0 ? [] : [{ ...node, children }];
+    }
+
+    const read = readTarget(node);
+    const page = 'target' in read && read.target.kind === 'page' ? pages[read.target.page] : undefined;
+    return ('target' in read && read.target.kind === 'connection') || (isRecord(page) && page.kind === 'custom' && page.scope === 'plugin') ? [node] : [];
+  });
+}
+
+/** What a sidebar's `usePanes` answered, as the window may draw it: the panes that are well formed and whose id none of `taken` has, and a sentence for each of the others, for the plugin's author. `undefined`: not known yet. */
+export function readPanes(answer: unknown, taken: readonly string[]): { readonly panes: readonly SidebarPaneV1[]; readonly problems: readonly string[] } | undefined {
+  if (answer === undefined) {
+    return undefined;
+  }
+
+  if (!Array.isArray(answer)) {
+    return { panes: [], problems: ['usePanes answered what is no list'] };
+  }
+
+  const ids = new Set(taken);
+  const problems: string[] = answer.length > MOST.panes ? [`usePanes answered ${String(answer.length)} panes: the first ${String(MOST.panes)} are read`] : [];
+  const panes = answer.slice(0, MOST.panes).flatMap((given: unknown, index): readonly SidebarPaneV1[] => {
+    const at = `usePanes()[${String(index)}]`;
+    if (!isRecord(given)) {
+      problems.push(`${at} is not an object`);
+      return [];
+    }
+
+    // Each pane is read by itself, once, and only for the contract's members: what is wrong with one costs the others nothing.
+    try {
+      const { id, title, icon, visual, nodes, useTree, useHeader, size, collapsed } = given;
+      const read = nodes === undefined ? undefined : readNodes(nodes);
+      const pane = Object.fromEntries(Object.entries({ id, title, icon, visual, nodes: nodes === undefined ? undefined : read?.nodes ?? null, useTree, useHeader, size, collapsed }).filter(([, value]) => value !== undefined));
+      const wrong: Problems = (read?.problems ?? []).map((problem) => `${at}.nodes: ${problem}`);
+      const mine = new Set(ids);
+      checkPane(pane, at, wrong, mine);
+      if (pane.nodes !== undefined) {
+        checkNodes(pane.nodes, `${at}.nodes`, wrong, new Set(), []);
+      }
+
+      problems.push(...wrong);
+      if (wrong.length > 0) {
+        return [];
+      }
+
+      ids.add(id as string);
+      return [pane as unknown as SidebarPaneV1];
+    } catch {
+      problems.push(`${at} could not be read`);
+      return [];
+    }
+  });
+  return { panes, problems };
+}
+
+/** How much of one tree the host draws. */
+export type TreeLimits = { readonly nodes: number; readonly levels: number };
+
+/** A tree with each id once (a press names an entry by its id, so the first that has one keeps it) and within the limits, from the top. A group that is left with nothing goes. `left` counts the nodes that are past a limit. */
+function drawable(nodes: readonly SidebarNodeV1[], limits: TreeLimits): { readonly nodes: readonly SidebarNodeV1[]; readonly left: number; readonly repeated: readonly string[] } {
+  const seen = new Set<string>();
+  const repeated: string[] = [];
+  let left = 0;
+  const keep = (siblings: readonly SidebarNodeV1[], level: number): readonly SidebarNodeV1[] => siblings.flatMap((node) => {
+    if (seen.has(node.id)) {
+      repeated.push(node.id);
+      return [];
+    }
+
+    if (level > limits.levels || seen.size >= limits.nodes) {
+      left += 1;
+      node.children?.forEach((child) => keep([child], level + 1));
+      return [];
+    }
+
+    seen.add(node.id);
+    if (node.children === undefined) {
+      return [node];
+    }
+
+    const children = keep(node.children, level + 1);
+    return children.length === 0 ? [] : [{ ...node, children }];
+  });
+  return { nodes: keep(nodes, 1), left, repeated };
+}
+
+/** What a hook answered for its tree, as the window may draw it. */
+export type TreeRead = (
+  | { readonly state: 'loading' }
+  | { readonly state: 'ready'; readonly nodes: readonly SidebarNodeV1[]; readonly actions: readonly SidebarPaneActionV1[]; /** The nodes that the limits left out. */ readonly left: number }
+  | { readonly state: 'unavailable'; readonly reason: 'no-access' | 'not-lent' | 'not-running' | 'failed' }
+) & { /** For the plugin's author, a sentence for each. */ readonly problems: readonly string[] };
+
+const REASONS: readonly unknown[] = ['no-access', 'not-lent', 'not-running', 'failed'];
+
+/** Reads the answer of a tree's hook (`TreeV1`): the entries that open something, each id once, within the limits, and the commands that can be drawn. An answer that is none of the contract's is a failed tree, said to the author. It is plugin data, and never throws for a member that is wrong. */
+export function readTree(answer: unknown, pages: Readonly<Record<string, unknown>>, bound: boolean, limits: TreeLimits): TreeRead {
+  if (isRecord(answer) && answer.state === 'loading') {
+    return { state: 'loading', problems: [] };
+  }
+
+  if (isRecord(answer) && answer.state === 'unavailable' && REASONS.includes(answer.reason)) {
+    return { state: 'unavailable', reason: answer.reason as 'failed', problems: [] };
+  }
+
+  if (!isRecord(answer) || answer.state !== 'ready' || !Array.isArray(answer.nodes)) {
+    return { state: 'unavailable', reason: 'failed', problems: ['the tree is not { state: "loading" }, { state: "ready", nodes } or { state: "unavailable", reason }'] };
+  }
+
+  // A list whose own walk throws is none.
+  const { nodes, problems: unread } = readNodes(answer.nodes) ?? { nodes: [], problems: ['the tree could not be read'] };
+  const { nodes: drawn, left, repeated } = drawable(openable(nodes, pages, bound), limits);
+  const { actions, problems } = paneHeader({ actions: answer.actions }, pages, bound);
+  return {
+    state: 'ready', nodes: drawn, actions, left,
+    problems: [
+      ...unread,
+      ...liveProblems(nodes, pages, bound),
+      ...repeated.map((id) => `the id ${quoted(id)} is twice in the tree: the later entry is left out`),
+      ...(left === 0 ? [] : [`the tree is larger than ${String(limits.nodes)} nodes or ${String(limits.levels)} levels: the rest is left out`]),
+      ...problems,
+    ],
+  };
+}
+
+/** What keeps a command from a pane's header, in the words a plugin's author reads (after "the header action x"). */
+function actionProblem(action: Readonly<Record<string, unknown>>, pages: Readonly<Record<string, unknown>>, bound: boolean): string | undefined {
+  const { id, label, icon, disabledReason, page, params, connection, onSelect } = action;
+  if (!isText(id) || !isText(label) || !isText(icon) || !isIconName(icon) || (disabledReason !== undefined && typeof disabledReason !== 'string')) {
+    return 'needs an id, a label and a glyph of the kit, and a disabledReason that is text';
+  }
+
+  if (page === undefined) {
+    return isFunction(onSelect) ? undefined : 'opens no page and has no onSelect function';
+  }
+
+  if (onSelect !== undefined) {
+    return 'has a page and onSelect: a command opens a page or runs a function, not both';
+  }
+
+  const read = readTarget({ page, params, connection } as SidebarNodeV1);
+  if ('problem' in read) {
+    return `: ${read.problem}`;
+  }
+
+  return read.target.kind === 'page' ? leafProblem({ ...read.target, id }, pages, live(bound)) : undefined;
+}
+
+/**
+ * What a pane's header hook answered, as the window may draw it. It is plugin data, asked again on every render: a status or an action that is not valid costs the header that and nothing else, and is in `problems`, for the plugin's author. An action opens a page of the
+ * contribution, by the rules of a leaf, or runs a function, and not both. The header is the window's own, outside every boundary of a plugin: what is kept here must be what the kit can draw.
+ */
+export function paneHeader(answer: unknown, pages: Readonly<Record<string, unknown>>, bound = true): SidebarPaneHeaderV1 & { readonly actions: readonly SidebarPaneActionV1[]; readonly problems: readonly string[] } {
+  if (!isRecord(answer)) {
+    return { status: undefined, actions: [], problems: [] };
+  }
+
+  const problems: string[] = [];
+  const status = validStatus(answer.status) ? { ...answer.status } : undefined;
+  if (answer.status !== undefined && status === undefined) {
+    problems.push('the header status is not { role, label }: a role of the kit\'s Status and a label');
+  }
+
+  const ids = new Set<unknown>();
+  const given: readonly unknown[] = Array.isArray(answer.actions) ? answer.actions : [];
+  if (given.length > MOST.actions) {
+    problems.push(`the header has more than ${String(MOST.actions)} actions: the rest is left out`);
+  }
+
+  const actions = given.slice(0, MOST.actions).filter((action: unknown): action is SidebarPaneActionV1 => {
+    if (!isRecord(action)) {
+      problems.push('a header action is not an object');
+      return false;
+    }
+
+    const problem = ids.has(action.id) ? 'is there twice' : actionProblem(action, pages, bound);
+    if (problem !== undefined) {
+      problems.push(`the header action ${quoted(action.id)}${problem.startsWith(':') ? '' : ' '}${problem}`);
+      return false;
+    }
+
+    ids.add(action.id);
+    return true;
+  });
+  return { status, actions, problems };
 }

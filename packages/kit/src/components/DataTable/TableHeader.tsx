@@ -23,6 +23,8 @@ type HeaderProps<TRow> = {
   readonly sizable: readonly boolean[] | undefined;
   /** Present only when the table can keep an order: which headers the person may drag to another place, and what a drop says. */
   readonly reorder: HeaderReorder | undefined;
+  /** Rows end in a button for their menu: the column has its header. */
+  readonly menu: boolean;
 };
 
 type AllProps = {
@@ -55,6 +57,7 @@ function SelectAll({ state, label, onToggle, reason, reasonId }: AllProps) {
         setMixed(element, state);
       }}
       type="checkbox"
+      tabIndex={0}
       className={styles.check}
       checked={state === true}
       onChange={reason === undefined ? onToggle : noop}
@@ -76,7 +79,7 @@ function SelectAll({ state, label, onToggle, reason, reasonId }: AllProps) {
  * lifts the header, which then follows the pointer with one write of its `translate` and nothing else moves, and the release tells the owner once. A press on a handle is the handle's own, and
  * one that does not travel is a click on the sort button. A header has no key to move it and is no new Tab stop.
  */
-export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, onSort, pins, sizable, reorder }: HeaderProps<TRow>) {
+export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, onSort, pins, sizable, reorder, menu }: HeaderProps<TRow>) {
   const shift = selection === undefined ? 0 : 1;
   const dragRef = useSortable({
     axis: 'inline',
@@ -110,6 +113,7 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
           return (
             <th
               key={column.id}
+              data-ov-column={column.id}
               scope="col"
               className={styles.head}
               data-ov-align={column.align === 'end' ? 'end' : undefined}
@@ -124,6 +128,7 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
               {sortable ? (
                 <button
                   type="button"
+                  tabIndex={0}
                   className={styles.sort}
                   onClick={() => {
                     onSort(column.id);
@@ -139,10 +144,17 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
               ) : (
                 column.header
               )}
-              {sized ? <button type="button" className={styles.resize} data-ov-resize={column.id} aria-label={`Resize ${column.header} column`} aria-description={RESIZE_HINT} /> : null}
+              {sized ? <button type="button" tabIndex={0} className={styles.resize} data-ov-resize={column.id} aria-label={`Resize ${column.header} column`} aria-description={RESIZE_HINT} /> : null}
             </th>
           );
         })}
+        {menu ? (
+          <th scope="col" className={styles.head} data-ov-kind="menu" data-ov-pin={pins.end === columns.length + shift ? 'end' : undefined}>
+            <span className={styles.hidden} data-ov-hidden="">
+              Actions
+            </span>
+          </th>
+        ) : null}
       </tr>
     </thead>
   );

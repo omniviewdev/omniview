@@ -29,7 +29,7 @@ const NOW = T0 + 30_000;
 function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: (id: string) => Promise<unknown>; readonly retry?: OperationRetry; readonly strict?: boolean; readonly error?: string } = {}) {
   const cancel = vi.fn<(id: string) => Promise<unknown>>(options.cancel ?? (async () => undefined));
   const markRead = vi.fn<(id: string) => Promise<unknown>>(async () => undefined);
-  const control = createActivityFeed({ cancel, markRead });
+  const control = createActivityFeed({ cancel, markRead, clear: async () => undefined, restore: async () => undefined });
   const known = names();
   const failures: CancelFailure[] = [];
   const operations = createOperations({
@@ -716,6 +716,32 @@ describe('action attempts and batch outcomes', () => {
     await act(async () => {
       started.resolve(true);
     });
+  });
+
+  it('says of what an operation on one object is, batch or not', () => {
+    mount([task('alone', { title: 'Scale', source: {
+      pluginID: 'alpha', connectionID: 'c-1', resource: {
+        route: { connection: 'c-1' },
+        reference: { address: { provider: 'alpha', authority: 'authority', type: 'inventory', id: 'web', scope: [{ dimension: 'zone', value: 'shop' }] } },
+      },
+    } })]);
+    expect(cell('web (zone: shop)', 'operation')).toHaveTextContent('Scale · web (zone: shop)');
+  });
+
+  it('does not say the id again where the title names the object, and keeps where it is', () => {
+    const on = (id: string, title: string, scope: ReadonlyArray<{ readonly dimension: string; readonly value: string }>) => task(id + title, { title, source: {
+      pluginID: 'alpha', connectionID: 'c-1', resource: {
+        route: { connection: 'c-1' },
+        reference: { address: { provider: 'alpha', authority: 'authority', type: 'inventory', id, scope: [...scope] } },
+      },
+    } });
+    const shop = [{ dimension: 'zone', value: 'shop' }];
+    mount([on('web', 'Restart web', shop), on('db', 'Restart db', []), on('chat', 'Restart chat-api', shop)]);
+    const said = (title: string) => cell(title, 'operation').textContent;
+    expect(said('Restart web')).toBe('Restart web · zone: shop');
+    expect(said('Restart db')).toBe('Restart db');
+    // A longer name that merely holds the id names another thing.
+    expect(said('Restart chat-api')).toBe('Restart chat-api · chat (zone: shop)');
   });
 
   it('distinguishes skipped, canceled and missing targets in a partial batch', () => {

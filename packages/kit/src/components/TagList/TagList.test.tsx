@@ -207,8 +207,8 @@ describe('TagList', () => {
     expect(toggle.tagName).toBe('BUTTON');
     expect(toggle.getAttribute('type')).toBe('button');
     expect(toggle).toHaveProperty('dataset.ovPart', 'toggle');
-    expect(toggle.tabIndex).toBe(0);
-    for (const attribute of ['title', 'tabindex', 'aria-disabled', 'style']) {
+    expect(toggle.getAttribute('tabindex')).toBe('0');
+    for (const attribute of ['title', 'aria-disabled', 'style']) {
       expect(toggle.hasAttribute(attribute), attribute).toBe(false);
     }
 
@@ -448,11 +448,11 @@ describe('the TagList stylesheet', () => {
     expect(rule('.chips')).toMatchObject({ display: 'flex', 'flex-wrap': 'wrap', gap: 'var(--ov-spacing-8)', 'align-items': 'center', 'min-width': '0' });
   });
 
-  it('draws a chip as the mock does: inline flex, a 1 px subtle edge, the control radius, the code face at 12/16, never wrapping, never wider than the line', () => {
+  it('draws a chip as the mock does: inline flex, a 1 px subtle edge, the control radius, the code face at 12/16, never wider than the line', () => {
     expect(rule('.tag')).toMatchObject({
       display: 'inline-flex',
       flex: '0 0 auto',
-      'align-items': 'center',
+      'align-items': 'stretch',
       'min-width': '0',
       'max-width': '100%',
       border: '1px solid var(--ov-border-subtle)',
@@ -466,9 +466,9 @@ describe('the TagList stylesheet', () => {
     });
   });
 
-  it('gives the key and the value 2 px by 6 px, one line each, clipped with an ellipsis', () => {
+  it('gives the key and the value 2 px by 6 px, the key on one line clipped with an ellipsis, and the value on four at most', () => {
     expect(rule('.key')).toMatchObject({ padding: 'var(--ov-spacing-2) var(--ov-spacing-6)', 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap', 'font-weight': '400', 'font-style': 'normal' });
-    expect(rule('.value')).toMatchObject({ padding: 'var(--ov-spacing-2) var(--ov-spacing-6)', 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' });
+    expect(rule('.value')).toMatchObject({ padding: 'var(--ov-spacing-2) var(--ov-spacing-6)', 'min-width': '0', overflow: 'hidden', 'white-space': 'normal', 'overflow-wrap': 'anywhere', '-webkit-line-clamp': '4' });
   });
 
   it('gives way in a fixed order: the value shrinks first, the key never shrinks and is capped at the chip', () => {

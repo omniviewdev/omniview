@@ -122,12 +122,25 @@ type LoadPluginOptions struct {
 	restoredThemes  *[]themepack.Family // rollback publishes only after recovery completes
 	packageRevision string
 	dependencyOwner bool
+	waitingFor      string // Load only if the plugin still waits for this owner, or runs by now; the rest of the options is what its record says then.
 }
 
 // LoadPlugin loads a plugin from its installation directory.
 // If the plugin is already loaded and running, this is a no-op.
 func (pm *pluginManager) LoadPlugin(id string, opts *LoadPluginOptions) (_ plugintypes.PluginInfo, resultErr error) {
 	devMode := opts != nil && (opts.DevMode || (opts.ExistingState != nil && opts.ExistingState.DevMode))
+	// An owner that is started for a borrower is looked after by that borrower's own load, and an install starts the borrowers once it is committed.
+	if opts == nil || (!opts.dependencyOwner && opts.archive == nil) {
+		// Deferred before the lock is taken, so it runs after the lock is released: a borrower's load takes its owner's.
+		defer func() {
+			// A load that failed may have started an owner on its way all the same.
+			if resultErr == nil {
+				pm.loadWaiting(id)
+			} else {
+				pm.loadWaiting()
+			}
+		}()
+	}
 	end := pm.lifecycleOp("plugin.Load", id, attribute.Bool("dev_mode", devMode))
 	started := time.Now()
 	defer func() {
@@ -145,6 +158,15 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		return plugintypes.PluginInfo{}, context.Canceled
 	}
 	loadStarted := time.Now()
+	startedAgain := opts != nil && opts.waitingFor != ""
+	if startedAgain {
+		current, waits := pm.stillWaiting(id, opts.waitingFor)
+		if !waits {
+			var none plugintypes.PluginInfo
+			return none, nil
+		}
+		opts = current
+	}
 	if entry, ok := pm.builtin(id); ok {
 		return pm.loadBuiltinLocked(id, entry, opts)
 	}
@@ -270,7 +292,7 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		return plugintypes.PluginInfo{}, refusePluginID(id, idErr)
 	}
 
-	metadata, err := pm.installedMetadataForLoad(id)
+	metadata, minimum, err := pm.installedMetadataForLoad(id)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return plugintypes.PluginInfo{}, apperror.New(apperror.TypePluginLoadFailed, http.StatusNotFound,
@@ -307,6 +329,10 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		pm.recordsMu.Unlock()
 		return record.ToInfo(), nil
 	}
+	if needed := neededHost(minimum); needed != nil {
+		refusal := newerHostNeeded(needed)
+		return plugintypes.PluginInfo{}, incompatibleLoad(refusal, refusal.Incompatibility, id)
+	}
 	// Archive candidates were validated in staging. Development links keep
 	// declared family files in the source, not beside their metadata copy.
 	var themes themepack.Pack
@@ -318,11 +344,14 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		}
 	}
 	if err := pm.startRequiredOwners(metadata); err != nil {
+		if facts, refused := plugintypes.IncompatibilityOf(err); refused {
+			return plugintypes.PluginInfo{}, incompatibleLoad(err, facts, id)
+		}
 		return plugintypes.PluginInfo{}, err
 	}
-	// Remove stale entry under write lock.
+	// An earlier entry stays until the load replaces it, so that the plugin does not leave the inventory, and with it the
+	// state file and the list of updates, while it starts.
 	pm.recordsMu.Lock()
-	delete(pm.records, id)
 	pm.replaceExtensionLocked(id, nil)
 	pm.recordsMu.Unlock()
 
@@ -438,11 +467,8 @@ func (pm *pluginManager) startBackend(
 	if createErr != nil {
 		pm.storeFailedRecord(id, record, createErr)
 		pm.observeManagedLifecycle(id, record.DevPath, generation, false, false, createErr)
-		if _, refused := plugintypes.IncompatibilityOf(createErr); refused {
-			// Nothing is broken: the plugin and this Omniview speak different protocols. The error keeps the host's own sentence, which names both, as its detail.
-			return nil, apperror.Wrap(
-				createErr, apperror.TypePluginLoadFailed, http.StatusUnprocessableEntity, "Plugin is not compatible with this version of Omniview",
-			).WithInstance(id)
+		if facts, refused := plugintypes.IncompatibilityOf(createErr); refused {
+			return nil, incompatibleLoad(createErr, facts, id)
 		}
 		return nil, apperror.Wrap(
 			createErr, apperror.TypePluginLoadFailed, http.StatusInternalServerError, "Failed to initialize plugin RPC",
@@ -464,6 +490,9 @@ func (pm *pluginManager) startBackend(
 	pm.attachTelemetryConfig(id, backend)
 	if err := pm.bindConnectionSharing(metadata, backend); err != nil {
 		pm.storeFailedRecord(id, record, err)
+		if facts, refused := plugintypes.IncompatibilityOf(err); refused {
+			return nil, incompatibleLoad(err, facts, id)
+		}
 		return nil, err
 	}
 	if err := pm.bindActivities(id, backend); err != nil {
@@ -483,11 +512,6 @@ func (pm *pluginManager) startBackend(
 			pm.retireConnectionSharing(id)
 		}
 	}()
-	if err := pm.trackBackendPID(id, record.DevPath, backend); err != nil {
-		pm.storeFailedRecord(id, record, err)
-		pm.observeManagedLifecycle(id, record.DevPath, generation, false, false, err)
-		return nil, err
-	}
 	if generation != "" {
 		if err := verifyLifecycleRPC(backend, id); err != nil {
 			pm.storeFailedRecord(id, record, err)
@@ -508,6 +532,9 @@ func (pm *pluginManager) startBackend(
 	if err := pm.startPlugin(record, backend, dependencyOwner); err != nil {
 		pm.storeFailedRecord(id, record, err)
 		pm.observeManagedLifecycle(id, record.DevPath, generation, false, false, err)
+		if facts, refused := plugintypes.IncompatibilityOf(err); refused {
+			return nil, incompatibleLoad(err, facts, id)
+		}
 		return nil, apperror.Wrap(
 			err, apperror.TypePluginLoadFailed, http.StatusInternalServerError, "Failed to start plugin",
 		).WithInstance(id)
@@ -515,6 +542,56 @@ func (pm *pluginManager) startBackend(
 	succeeded = true
 	pm.observeManagedLifecycle(id, record.DevPath, generation, true, true, nil)
 	return backend, nil
+}
+
+// loadWaiting starts the plugins that could not start before an owner had an update, where that owner runs now: for the owners given, and for those noted in ownersToStartFor. A caller that held a plugin's lifecycle lock
+// calls it once the lock is released. Each plugin is loaded on a goroutine of its own: its process is the plugin's code and may never answer, and nothing done to the owner waits for it. What each load ends in is that
+// plugin's own state.
+func (pm *pluginManager) loadWaiting(owners ...string) {
+	pm.recordsMu.Lock()
+	defer pm.recordsMu.Unlock()
+	owners = append(owners, pm.ownersToStartFor...)
+	pm.ownersToStartFor = nil
+	// Under the lock that a shutdown takes after it has begun: every start is added before the shutdown waits for them, or is not made.
+	if len(owners) == 0 || pm.quit.started.Load() {
+		return
+	}
+	for id, other := range pm.records {
+		if other.Incompatible == nil || !slices.Contains(owners, other.Incompatible.WaitsFor) || !pm.runsLocked(other.Incompatible.WaitsFor) {
+			continue
+		}
+		owner := other.Incompatible.WaitsFor
+		pm.borrowerStarts.Go(func() {
+			var again LoadPluginOptions
+			again.waitingFor = owner
+			// The load logs its failure and leaves it on the record.
+			_, _ = pm.LoadPlugin(id, &again)
+		})
+	}
+}
+
+// runsLocked reports whether the plugin runs; the caller holds recordsMu.
+func (pm *pluginManager) runsLocked(id string) bool {
+	record := pm.records[id]
+	return record != nil && record.Phase == lifecycle.PhaseRunning
+}
+
+// stillWaiting reads the record of a plugin that waited for owner again, under that plugin's lifecycle lock, and answers the options of its load. A plugin that was unloaded or disabled meanwhile is left alone. One
+// that runs by now was started for another plugin's sake, and this load promotes it.
+func (pm *pluginManager) stillWaiting(id, owner string) (*LoadPluginOptions, bool) {
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	record := pm.records[id]
+	if record == nil || !record.Enabled {
+		return nil, false
+	}
+	if record.Phase != lifecycle.PhaseRunning && (record.Incompatible == nil || record.Incompatible.WaitsFor != owner) {
+		return nil, false
+	}
+	state := record.ToStateRecord()
+	var opts LoadPluginOptions
+	opts.ExistingState, opts.packageRevision = &state, record.Revision
+	return &opts, true
 }
 
 // validateForLoad validates the installed plugin at location before it is loaded.
@@ -545,8 +622,15 @@ func validateForLoad(id string, metadata config.PluginMeta, location string, isD
 	return nil
 }
 
-// storeFailedRecord marks record as failed with cause and stores it under id. A cause that is the host's refusal of the plugin's protocol (a typed IncompatibleError, found by type) leaves its two numbers on the
-// record, which the inventory lists and the window words; any other cause leaves none.
+// incompatibleLoad is the error of a load that met a plugin built for another version of Omniview. Nothing is broken, and the detail is the host's own sentence and nothing of the way to the refusal.
+func incompatibleLoad(cause error, facts plugintypes.Incompatibility, id string) error {
+	return apperror.WrapWithDetail(
+		cause, apperror.TypePluginLoadFailed, http.StatusUnprocessableEntity, "Plugin is not compatible with this version of Omniview", facts.String(),
+	).WithInstance(id)
+}
+
+// storeFailedRecord marks record as failed with cause and stores it under id. A cause that is the host's refusal of the plugin's protocol or resource wire (a typed IncompatibleError, found by type) leaves the facts on the
+// record, which the inventory lists and the window words, and the host's sentence as its last error; any other cause leaves its own text and no facts.
 func (pm *pluginManager) storeFailedRecord(id string, record *plugintypes.PluginRecord, cause error) {
 	pm.recordsMu.Lock()
 	record.LastError = cause.Error()
@@ -554,6 +638,11 @@ func (pm *pluginManager) storeFailedRecord(id string, record *plugintypes.Plugin
 	record.Incompatible = nil
 	if facts, refused := plugintypes.IncompatibilityOf(cause); refused {
 		record.Incompatible = &facts
+		record.LastError = facts.String()
+		// The owner can have come to run, and have been looked after, between its refusal and this record: the release of this load's lock looks again.
+		if pm.runsLocked(facts.WaitsFor) {
+			pm.ownersToStartFor = append(pm.ownersToStartFor, facts.WaitsFor)
+		}
 	}
 	pm.records[id] = record
 	machine := record.StateMachine
@@ -584,16 +673,29 @@ func startFailure(capability string, err error) error {
 	return fmt.Errorf("start %s controller: %w", capability, controllerFailure(err))
 }
 
-// trackBackendPID records the PID of an external plugin process so it can be
-// cleaned up as an orphan on next startup.
-func (pm *pluginManager) trackBackendPID(id, source string, backend plugintypes.PluginBackend) error {
-	eb, ok := backend.(*plugintypes.ExternalBackend)
-	if !ok {
-		return nil
+// processStart records a plugin's process as soon as it runs. go-plugin starts it and then waits for its handshake inside one call, and says to its logger in between that it has started, with the process id.
+type processStart struct {
+	record func(pid int)
+	pid    int
+}
+
+// Accept is the logger's sink, which the logger calls one at a time. The host's own words come before anything the plugin writes is logged, and only a number of the host's own type is taken for an id.
+func (s *processStart) Accept(_ string, _ hclog.Level, message string, args ...interface{}) {
+	if s.pid != 0 || message != "plugin started" {
+		return
 	}
-	rc := eb.ReattachConfig()
-	if rc == nil {
-		return fmt.Errorf("owned backend process identity unavailable")
+	for i := 0; i+1 < len(args); i += 2 {
+		if pid, ok := args[i+1].(int); ok && args[i] == "pid" {
+			s.pid = pid
+			s.record(pid)
+		}
+	}
+}
+
+// recordBackendProcess keeps what identifies the plugin's process: the next start of a host that died leaves that process alone, and knows it. A release build records under its own id.
+func (pm *pluginManager) recordBackendProcess(id, source string, pid int) error {
+	if pm.pidTracker == nil {
+		return nil
 	}
 	env, err := instance.PluginEnvironment(pm.stateRoot.ResolvePath(""), id, os.Environ())
 	if err != nil {
@@ -604,17 +706,27 @@ func (pm *pluginManager) trackBackendPID(id, source string, backend plugintypes.
 		key, value, _ := strings.Cut(entry, "=")
 		values[key] = value
 	}
-	if values["OMNIVIEW_WORKSPACE_ID"] == "" {
-		return nil
-	} // production has no workspace ownership identity
-	if source == "" {
-		source = pm.pluginsRoot.ResolvePath(id)
-	}
 	owner := devsession.ProcessOwner{WorkspaceID: values["OMNIVIEW_WORKSPACE_ID"], Generation: values["OMNIVIEW_GENERATION"], Role: "plugin-backend", Source: source}
-	if err = pm.pidTracker.RecordOwned(id, rc.Pid, owner); err != nil {
+	if owner.WorkspaceID == "" {
+		if owner.WorkspaceID, err = pm.pidTracker.releaseID(); err != nil {
+			return err
+		}
+	}
+	if err = pm.pidTracker.RecordOwned(id, pid, owner); err != nil {
 		return err
 	}
 	return pm.pidTracker.Save()
+}
+
+// forgetBackendProcess drops the record of a process that was ended with the load that started it. One that is not confirmed to have ended keeps it.
+func (pm *pluginManager) forgetBackendProcess(id string) {
+	if pm.pidTracker == nil {
+		return
+	}
+	pm.pidTracker.Remove(id)
+	if err := pm.pidTracker.Save(); err != nil {
+		telemetryutil.LogError(pm.lifecycleCtx(id), pm.logger, logging.LevelWarn, "the record of an ended plugin process was not removed", err, "pluginID", id)
+	}
 }
 
 // createBackend creates a PluginBackend for the given plugin.
@@ -714,6 +826,22 @@ func (pm *pluginManager) createBackend(
 	// A plugin whose installed manifest declares the credential capability is launched with the transport of its
 	// process (credentialLaunch); any other is launched, and spoken to, exactly as it was before the host could bind one.
 	plugins, dialOptions := credentialLaunch(metadata, versionedPlugins(), sdk.GRPCDialOptions())
+	processLogger := hclog.NewInterceptLogger(&hclog.LoggerOptions{
+		Name:   id,
+		Output: logOutput,
+		Level:  hclog.Debug,
+		// The host's own log of the plugin process is JSON as well, so that a plugin's
+		// level and fields reach pluginlog as structure.
+		JSONFormat: true,
+	})
+	process := new(processStart)
+	process.record = func(pid int) {
+		if recordErr := pm.recordBackendProcess(id, location, pid); recordErr != nil {
+			// A process is not always readable while it starts; it is recorded again once it has answered, and the load fails if it cannot be then.
+			telemetryutil.LogError(pm.lifecycleCtx(id), pm.logger, logging.LevelWarn, "the plugin's process could not be recorded as it started", recordErr, "pluginID", id)
+		}
+	}
+	processLogger.RegisterSink(process)
 	pluginClient := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig: sdk.HandshakeConfig(metadata.ID),
 		// Every protocol number up to a ceiling, so that go-plugin names the protocol of any plugin instead of refusing it with a string, and the host decides from the number (protocol.go).
@@ -745,14 +873,7 @@ func (pm *pluginManager) createBackend(
 		SkipHostEnv:      true,
 		StartTimeout:     pm.loaderStartTimeout(),
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
-		Logger: hclog.New(&hclog.LoggerOptions{
-			Name:   id,
-			Output: logOutput,
-			Level:  hclog.Debug,
-			// The host's own log of the plugin process is JSON as well, so that a plugin's
-			// level and fields reach pluginlog as structure.
-			JSONFormat: true,
-		}),
+		Logger:           processLogger,
 	})
 
 	started := time.Now()
@@ -761,6 +882,7 @@ func (pm *pluginManager) createBackend(
 		if _, refused := plugintypes.IncompatibilityOf(err); refused {
 			// The handshake ended the plugin's process without a word to it and awaited its reaping: there is nothing to Kill (go-plugin's Kill asks the plugin to stop, on a channel it would have to be dialled for), and
 			// the refusal is the host's own decision, never a timeout, however long the plugin took to answer.
+			pm.forgetBackendProcess(id)
 			return nil, err
 		}
 		// A plugin that neither said it was ready nor ended within the start timeout is a timeout, whatever go-plugin calls it (startTimeoutError).
@@ -768,6 +890,7 @@ func (pm *pluginManager) createBackend(
 		// Client errors do not imply process exit. Kill waits for go-plugin's
 		// runner before deferred cleanup may remove a Windows executable.
 		pluginClient.Kill()
+		pm.forgetBackendProcess(id)
 		var refusedByGoPlugin handshakeError
 		isHandshake := errors.As(err, &refusedByGoPlugin)
 		switch {
@@ -783,6 +906,14 @@ func (pm *pluginManager) createBackend(
 	}
 
 	backend := plugintypes.NewExternalBackend(pluginClient, rpcClient)
+	// Recorded again now that it has answered: what it runs is settled. A process that cannot be recorded is not left to run, because nothing would know it after a crash of the host.
+	if process.pid != 0 {
+		if recordErr := pm.recordBackendProcess(id, location, process.pid); recordErr != nil {
+			backend.Kill()
+			pm.forgetBackendProcess(id)
+			return nil, recordErr
+		}
+	}
 	// Closing the channel releases pending requests even when the transport
 	// cannot observe process exit. Do not retain retired generations until quit.
 	client, ok := rpcClient.(*goplugin.GRPCClient)
@@ -808,7 +939,13 @@ func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error)
 	started := time.Now()
 	end := pm.lifecycleOp("plugin.Reload", id)
 	pm.endWaitingRecovery(id)
-	return pm.tracedReload(id, started, end)
+	info, err := pm.tracedReload(id, started, end) // end releases the plugin's lock
+	if err == nil {
+		pm.loadWaiting(id)
+	} else {
+		pm.loadWaiting()
+	}
+	return info, err
 }
 
 // endWaitingRecovery ends the crash recovery that waits to reload a plugin, for a reload that takes its place. A reload
@@ -876,18 +1013,34 @@ func (pm *pluginManager) reloadPluginLocked(id string) (plugintypes.PluginInfo, 
 		packageRevision: revision,
 	}
 
-	if err := pm.unloadPluginLocked(id); err != nil {
+	// Listed, stopped, until the load replaces it: what writes the state file meanwhile writes it too.
+	if err := pm.unloadLocked(id, true); err != nil {
 		return plugintypes.PluginInfo{}, apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusInternalServerError,
 			"Failed to unload plugin during reload").WithInstance(id)
 	}
+	pm.recordsMu.RLock()
+	stopped := pm.records[id]
+	pm.recordsMu.RUnlock()
 	// The plugin is stopped and about to start again: the window is told it is gone before it is told it runs again (EventStateChange to Running, from the load below), so what it reads last is true.
 	emitUnloaded(pm.emitter, id, UnloadReloaded)
 	info, err := pm.loadPluginLocked(id, opts)
-	if err != nil && !pm.holds(id) {
+	if err != nil && pm.dropUnreplaced(id, stopped) {
 		// The load was refused before it began (a recovery that is pending, a source the workspace does not select): it stored no failed record, and the window was just told the plugin starts again, so it is told that it will not.
 		emitLoadFailed(pm.emitter, id, err)
 	}
 	return info, err
+}
+
+// dropUnreplaced drops the entry that a reload left for its load to replace, where the load was refused and did not. A built-in's entry is its own.
+func (pm *pluginManager) dropUnreplaced(id string, stopped *plugintypes.PluginRecord) bool {
+	pm.recordsMu.Lock()
+	defer pm.recordsMu.Unlock()
+	record := pm.records[id]
+	if record != nil && (record != stopped || record.Origin == builtinPluginOrigin) {
+		return false
+	}
+	delete(pm.records, id)
+	return true
 }
 
 // RetryFailedPlugin reloads a plugin on a person's request (e.g. the UI "Retry Plugin" button): ReloadPlugin under the
@@ -911,6 +1064,11 @@ func (pm *pluginManager) UnloadPlugin(id string) (resultErr error) {
 }
 
 func (pm *pluginManager) unloadPluginLocked(id string) error {
+	return pm.unloadLocked(id, false)
+}
+
+// unloadLocked stops the plugin. keepListed leaves its entry, stopped, for a load that follows; a built-in's entry always stays.
+func (pm *pluginManager) unloadLocked(id string, keepListed bool) error {
 	pm.recordsMu.RLock()
 	record, ok := pm.records[id]
 	if ok {
@@ -938,7 +1096,12 @@ func (pm *pluginManager) unloadPluginLocked(id string) error {
 		record.Phase = lifecycle.PhaseStopped
 		pm.records[id] = record
 	} else {
-		delete(pm.records, id)
+		if keepListed {
+			record.Phase = lifecycle.PhaseStopped
+			pm.records[id] = record
+		} else {
+			delete(pm.records, id)
+		}
 		pm.replaceExtensionLocked(id, nil)
 	}
 	pm.recordsMu.Unlock()
@@ -1036,6 +1199,11 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 			return fmt.Errorf("detect plugin capabilities: %w", err)
 		}
 		reported, err := capStringsToCapabilities(capStrings)
+		if err != nil && slices.Contains(capStrings, retiredToolsCapability) {
+			return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
+				PluginProtocol: version, Accepted: plugintypes.AcceptedProtocols(), Wire: true, WaitsFor: "", MinOmniview: nil,
+			}}
+		}
 		if err != nil {
 			return fmt.Errorf("detect plugin capabilities: %w", err)
 		}
@@ -1118,6 +1286,9 @@ func activeCapabilities(meta config.PluginMeta, reported []capability.Capability
 	}
 	return active, undeclared
 }
+
+// retiredToolsCapability is the capability of hosts up to v0.36 that this one does not have: a process that reports it was built for such a host.
+const retiredToolsCapability = "tools"
 
 // errUnknownDetectedCapability is the failure of a plugin that reports a capability this host does not
 // know (a plugin built on a newer SDK than this host). The sentence names no capability: the name is the

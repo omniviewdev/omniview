@@ -163,6 +163,32 @@ func (r *reading) unique(list, what string) error {
 	return nil
 }
 
+// checkExports refuses a manifest in which the command of an item is exported under the id of an offer: what the role module of a manifest exports is one set of names, whether
+// this host reads both offers or not.
+func (r *reading) checkExports() error {
+	offers := r.written[memberOffers]
+	ids := make(map[string]int, len(offers))
+	for i, held := range offers {
+		ids[held.id] = i
+	}
+	for i, held := range offers {
+		var offer struct {
+			Kind   string `json:"kind"`
+			Action struct {
+				Kind string `json:"kind"`
+			} `json:"action"`
+		}
+		// An item that is no object, or whose members are no texts, carries no command.
+		if json.Unmarshal(held.raw, &offer) != nil || offer.Kind != KindItem || offer.Action.Kind != ActionCommand {
+			continue
+		}
+		if other, taken := ids[held.id+commandExportSuffix]; taken {
+			return refuse("id of "+named("offer", other, offers[other].id), "an id that is not the export of the command of "+named("offer", i, held.id))
+		}
+	}
+	return nil
+}
+
 // keptOffer is an offer that is read, with its place in the list as it is written.
 type keptOffer struct {
 	offer *extmanifest.Offer
@@ -195,16 +221,10 @@ func (r *reading) cut(manifest *extmanifest.Manifest) error {
 	if err != nil {
 		return err
 	}
-	read := r.offers()
-	list := make([]extmanifest.Offer, 0, len(read.order))
-	found := make(map[string]declared, len(read.offers))
-	for _, id := range read.order {
-		list = append(list, *read.offers[id].offer)
-		found[id] = read.offers[id].found
-	}
-	if taken := checkExports(list, found); taken != nil {
+	if taken := r.checkExports(); taken != nil {
 		return taken
 	}
+	read := r.offers(manifest.ID)
 	read.bindings = r.bindings(manifest.ID, read.offers, points)
 
 	// What is left out takes with it what needs it, and then what the parts that are left make together is held to its bounds, in the order they are written: a part
@@ -259,10 +279,11 @@ const (
 	maxLinkedAsks  = 32
 )
 
-// linkedRead is one selection of links: the types, the relationships it keeps them to, and whether it asks for the links of weak keys.
+// linkedRead is one selection of links: the types, the relationships it keeps them to, whether it asks for the links of weak keys, and whose types they are.
 type linkedRead struct {
 	Kinds, Relationships []string
 	Weak                 bool
+	Of                   *string
 }
 
 // linkedTotals is what the parts taken so far read links of.
@@ -278,7 +299,7 @@ func (t *linkedTotals) take(where string, reads []linkedRead) error {
 		for _, kind := range read.Kinds {
 			kinds[kind] = true
 		}
-		sorted := linkedRead{Kinds: slices.Sorted(slices.Values(read.Kinds)), Relationships: slices.Sorted(slices.Values(read.Relationships)), Weak: read.Weak}
+		sorted := linkedRead{Kinds: slices.Sorted(slices.Values(read.Kinds)), Relationships: slices.Sorted(slices.Values(read.Relationships)), Weak: read.Weak, Of: read.Of}
 		key, err := json.Marshal(sorted)
 		if err != nil {
 			return refuse(where, "a selection of links")
@@ -303,7 +324,7 @@ func (r *reading) bound(read *kept) {
 		held := read.offers[id]
 		var reads []linkedRead
 		if linked := held.offer.Linked; linked != nil {
-			reads = append(reads, linkedRead{Kinds: linked.Kinds, Relationships: linked.Relationships, Weak: weak(linked)})
+			reads = append(reads, linkedRead{Kinds: linked.Kinds, Relationships: linked.Relationships, Weak: weak(linked), Of: linked.Of})
 		}
 		if over := totals.take("linked of "+held.found.name, reads); over != nil {
 			dropped = append(dropped, id)
@@ -316,7 +337,7 @@ func (r *reading) bound(read *kept) {
 		var reads []linkedRead
 		for _, test := range held.binding.When {
 			if test.Linked != nil {
-				reads = append(reads, linkedRead{Kinds: []string{*test.Linked}, Relationships: nil, Weak: weak(offer.offer.Linked)})
+				reads = append(reads, linkedRead{Kinds: []string{*test.Linked}, Relationships: nil, Weak: weak(offer.offer.Linked), Of: test.Of})
 			}
 		}
 		over := totals.take("conditions of "+offer.found.name, reads)
@@ -358,7 +379,7 @@ func (r *reading) points(manifest *extmanifest.Manifest) (map[string]string, err
 }
 
 // offers reads the offers, by their ids, in the order they are written.
-func (r *reading) offers() kept {
+func (r *reading) offers(source string) kept {
 	read := kept{offers: map[string]keptOffer{}, order: nil, bindings: nil}
 	for i, held := range r.written[memberOffers] {
 		offer, misfit := extmanifest.Item[extmanifest.Offer](held.raw)
@@ -367,7 +388,7 @@ func (r *reading) offers() kept {
 			r.add(memberOffers, i, misfit.Path, misfit)
 			continue
 		}
-		found, err := checkOffer(named("offer", i, offer.ID), offer)
+		found, err := checkOffer(source, named("offer", i, offer.ID), offer)
 		if err != nil {
 			r.lost[offer.ID] = true
 			r.add(memberOffers, i, pathOf(err), err)
@@ -424,6 +445,21 @@ func checkBound(held keptOffer, offers map[string]keptOffer, targets map[string]
 	}
 	if !slices.Contains(targets[*action.Offer], *action.Point) {
 		return refuse(where+".action.point", "an explicit binding of the destination view offer to this exact point")
+	}
+	return checkOpener(named("offer", held.index, held.offer.ID), *action.Point, targets[held.offer.ID])
+}
+
+// checkOpener refuses an offer that opens a tab of a resource from a place that has no page to open it on: only the menu of a
+// resource has one, and an item of a bar that named such a tab would do nothing.
+func checkOpener(name, opened string, targets []string) error {
+	view, ok := LookupHostPoint(opened)
+	if !ok || view.Names == "" {
+		return nil
+	}
+	for _, target := range targets {
+		if from, found := LookupHostPoint(target); !found || from.Kind != KindMenu || from.Names != view.Names {
+			return refuse("target of the binding of "+name, "host/resource-item, the menu of the resource whose tab it opens")
+		}
 	}
 	return nil
 }

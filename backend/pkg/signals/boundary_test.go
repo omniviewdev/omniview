@@ -1,6 +1,7 @@
 package signals_test
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
@@ -27,6 +28,8 @@ func hubAllowed() []string {
 		sdkPkg + "credential",
 		// Only for recipe.ReservedInput: the hub refuses a person's value that a filled recipe would read as one of its own words.
 		sdkPkg + "signals/promql/recipe",
+		// Only for CheckPins: the SDK runs it in the plugin's process, so the hub runs it again before it lets a sign-in be sent.
+		sdkPkg + "signals/plugin",
 		backend + "access",
 		backend + "invocation",
 		backend + "telemetryutil",
@@ -60,6 +63,20 @@ func desktopAllowed() []string {
 		backend + "invocation",
 		backend + "signals",
 		backend + "transportjson",
+	}
+}
+
+// contextSourceAllowed is what the reader of signals for page context imports: the hub and its frames, the port that it
+// implements, and the identity of a caller, of a connection and of the resource whose reads it keeps.
+func contextSourceAllowed() []string {
+	return []string{
+		sdkPkg + "signals",
+		sdkPkg + "resource/v2",
+		sdkPkg + "severity",
+		backend + "access",
+		backend + "agentcontext",
+		backend + "invocation",
+		backend + "signals",
 	}
 }
 
@@ -101,6 +118,8 @@ func outsideDirectory(t *testing.T, dir string) []string {
 			allowed = doubles
 		case filepath.Join(dir, "desktop"):
 			allowed = desktop
+		case filepath.Join(dir, "contextsource"):
+			allowed = contextSourceAllowed()
 		}
 		if imports := outsideTheBoundary(t, file, nil, allowed); len(imports) != 0 {
 			t.Logf("%s imports %q outside the boundary", file, imports)
@@ -156,4 +175,70 @@ func TestTheBoundaryFailsOnWhatItForbids(t *testing.T) {
 		source := "package x\n\nimport _ " + strconv.Quote(path) + "\n"
 		require.Equal(t, []string{path}, outsideTheBoundary(t, "x.go", source, desktopAllowed()), path)
 	}
+}
+
+// A request's rules take the place of the hub's policy, so that only the reader of signals for page context, which has
+// gated what it reads, may set them.
+func TestOnlyPageContextSetsItsOwnRules(t *testing.T) {
+	const root = "../../.."
+	var setters []string
+	err := filepath.WalkDir(root, func(file string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		name := entry.Name()
+		if entry.IsDir() {
+			if file != root && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "worktrees") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || filepath.Dir(file) == filepath.Join(root, "backend/pkg/signals") {
+			return nil
+		}
+		source, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(source), strconv.Quote(backend+"signals")) && setsRules(t, file, source) {
+			setters = append(setters, filepath.ToSlash(strings.TrimPrefix(file, root+"/")))
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"backend/pkg/signals/contextsource/source.go"}, setters)
+}
+
+// setsRules says whether source gives a request of the hub rules of its own, in a literal or by assignment.
+func setsRules(t *testing.T, name string, source []byte) bool {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), name, source, 0)
+	require.NoError(t, err)
+	sets := false
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch node := node.(type) {
+		case *ast.AssignStmt:
+			sets = sets || slices.ContainsFunc(node.Lhs, isRulesMember)
+		case *ast.CompositeLit:
+			if typ, ok := node.Type.(*ast.SelectorExpr); ok && strings.HasSuffix(typ.Sel.Name, "Request") {
+				sets = sets || slices.ContainsFunc(node.Elts, isRulesElement)
+			}
+		}
+		return true
+	})
+	return sets
+}
+
+func isRulesMember(expr ast.Expr) bool {
+	selector, ok := expr.(*ast.SelectorExpr)
+	return ok && selector.Sel.Name == "Rules"
+}
+
+func isRulesElement(expr ast.Expr) bool {
+	member, ok := expr.(*ast.KeyValueExpr)
+	if !ok {
+		return false
+	}
+	key, ok := member.Key.(*ast.Ident)
+	return ok && key.Name == "Rules"
 }

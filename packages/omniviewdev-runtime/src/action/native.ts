@@ -1,8 +1,8 @@
 import type { AccessRoute } from '../resource/v2/domain';
 import { observeResourceCall } from '../resource/v2/observeCall';
-import { encodeActionRequestJSON, encodeResourceActionRequestJSON } from '../resource/v2/requestJSON';
+import { encodeActionEnvelopeJSON, encodeActionRequestJSON, encodeResourceActionRequestJSON } from '../resource/v2/requestJSON';
 import { decodeActionCatalog, decodeActionDescriptor } from './catalogJSON';
-import type { HostActionRequest } from './hostTypes';
+import type { ChosenObject, HostActionRequest } from './hostTypes';
 import { invokeAction, runAction } from './service';
 
 export const GetActions = (pluginID: string, route: AccessRoute, type: string) =>
@@ -21,17 +21,22 @@ function encodeAction(pluginID: string, lane: 'unary' | 'stream' | 'read' | 'run
 }
 
 /**
- * One finite action. `lane` is the host lane it goes through: `unary` is a window's own run; `read` is a page's quiet read (the host runs only an action that reads); and `run` is
+ * One action, and what the host answers: its value, and for a page's run that goes on after the answer the id of its record. `lane` is the host lane it goes through: `unary` is a window's own run; `read` is a page's quiet read (the host runs only an action that reads); and `run` is
  * a page's run (the host asks and records it as a window's run, and bounds the runs in flight). The page lanes take a resource target only.
  */
 export type ActionLane = 'unary' | 'read' | 'run';
 
-export const Action = (pluginID: string, request: HostActionRequest, resourceOnly: boolean, beforeSend?: () => void, lane: ActionLane = 'unary') => {
-  const { encoded, resourceType } = encodeAction(pluginID, lane, request, resourceOnly);
+export const AnsweredAction = (pluginID: string, request: HostActionRequest, resourceOnly: boolean, beforeSend?: () => void, lane: ActionLane = 'unary', chosen?: ChosenObject) => {
+  // A window's run with a chosen object has a lane of its own: the request and the object beside it.
+  const { encoded, resourceType }: { encoded: string; resourceType?: string | undefined } = !chosen ? encodeAction(pluginID, lane, request, resourceOnly)
+    : { encoded: encodeActionEnvelopeJSON({ request, ...{ chosen } }, [pluginID, 'chosen']) };
   beforeSend?.();
-  const call = runAction(pluginID, lane, encoded).then(({ value }) => value);
-  return observeResourceCall('action', pluginID, call, resourceType);
+  return observeResourceCall('action', pluginID, runAction(pluginID, chosen ? 'chosen' : lane, encoded), resourceType);
 };
+
+/** One finite action of the window, and its value. */
+export const Action = (pluginID: string, request: HostActionRequest, resourceOnly: boolean) =>
+  AnsweredAction(pluginID, request, resourceOnly).then(({ value }) => value);
 
 export const StreamAction = (pluginID: string, request: HostActionRequest, resourceOnly = false) => {
   const { encoded, resourceType } = encodeAction(pluginID, 'stream', request, resourceOnly);

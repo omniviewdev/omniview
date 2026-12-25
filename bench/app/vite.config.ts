@@ -23,7 +23,7 @@ import { defineConfig, loadConfigFromFile, type UserConfig } from 'vite';
 import path from 'node:path';
 
 import { benchBootstrap, instrumentEntry, recordResolvedConfig, servePluginAssets } from './harness-plugins.mjs';
-import { pluginAssetDirectory, pluginMetadataFile } from './plugin-bundle.mjs';
+import { pluginAssetDirectory, pluginMetadataFile, pluginMetadataModule } from './plugin-bundle.mjs';
 import { wailsBindingIndex } from '../vite/wails-binding-index';
 
 const here = import.meta.dirname;
@@ -86,6 +86,11 @@ export default defineConfig(async () => {
     ...(root === harnessRoot ? {} : { cacheDir: path.join(outDir, '..', 'vite-cache') }),
     plugins: [
       benchBootstrap(),
+      {
+        name: 'ov-bench-plugin-metadata',
+        resolveId: (id: string) => (id === 'virtual:bench-kubernetes-plugin' ? '\0bench-kubernetes-plugin' : null),
+        load: (id: string) => (id === '\0bench-kubernetes-plugin' ? pluginMetadataModule(pluginMetadata) : null),
+      },
       instrumentEntry({ root, here, react, nextArchive }),
       wailsBindingIndex(bindingsRoot),
       servePluginAssets(pluginAssetDirs),
@@ -98,7 +103,6 @@ export default defineConfig(async () => {
       // share that checkout's single copy of these packages, never this one's.
       dedupe: [...new Set([...(app.resolve?.dedupe ?? []), 'react', 'react-dom', '@wailsio/runtime'])],
       alias: [
-        { find: 'virtual:bench-kubernetes-plugin', replacement: pluginMetadata },
         ...(react === 'profiling' ? [{ find: /^react-dom\/client$/, replacement: 'react-dom/profiling' }] : []),
         ...alias,
       ],

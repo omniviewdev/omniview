@@ -454,8 +454,8 @@ describe('Timeline columns', () => {
     const rows = [{ id: 'a', label: 'A', meta: 'TCP :80' }];
     const { rerender } = draw({ rows });
     expect(root().getAttribute('data-ov-meta-width')).toBe('160');
-    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={rows} metaWidth={240} />);
-    expect(root().getAttribute('data-ov-meta-width')).toBe('240');
+    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={rows} metaWidth={256} />);
+    expect(root().getAttribute('data-ov-meta-width')).toBe('256');
   });
 });
 
@@ -558,7 +558,7 @@ describe('the Timeline stylesheet', () => {
     expect(columns).not.toMatch(/fit-content|auto/u);
     expect(columns).toContain('72px');
     expect(columns).toContain('var(--_meta)');
-    for (const width of ['160', '240']) {
+    for (const width of ['160', '256']) {
       expect(declarationsOf(css, `.root[data-ov-meta-width='${width}']`)['--_meta']).toBe(`${width}px`);
     }
   });

@@ -206,6 +206,10 @@
     "probe": true,
     "controls": []
   },
+  "ui-next/shell/probes/mask-picture-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
   "ui-next/shell/probes/notices-probe.mjs": {
     "probe": true,
     "controls": [

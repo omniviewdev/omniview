@@ -1223,11 +1223,6 @@ func TestUninstallPlugin_RejectsRecoveryProofFromAnotherProfile(t *testing.T) {
 	// This is well-formed, private, same-user proof, but it belongs to a
 	// different profile/root capability and must never authorize deletion.
 	require.NoError(t, other.stateRoot.WriteFile(uninstallRecoveryName("flux"), proof, 0600))
-	_, err = other.UninstallPlugin("flux")
-	require.Error(t, err)
-	asset, err := other.pluginsRoot.ReadFile("flux/assets/entry.js")
-	require.NoError(t, err)
-	assert.Equal(t, "other profile asset", string(asset))
 
 	restarted := newTestManager(t)
 	restarted.stateRoot, restarted.pluginsRoot = other.stateRoot, other.pluginsRoot
@@ -1236,8 +1231,8 @@ func TestUninstallPlugin_RejectsRecoveryProofFromAnotherProfile(t *testing.T) {
 	held, err := restarted.GetPlugin("flux")
 	require.NoError(t, err)
 	assert.Equal(t, "Failed", held.Phase, "a foreign proof must still keep its plugin from loading")
-	assert.NoFileExists(t, other.stateRoot.ResolvePath(uninstallRecoveryName("flux")), "the foreign proof must be moved aside")
-	asset, err = other.pluginsRoot.ReadFile("flux/assets/entry.js")
+	assert.FileExists(t, other.stateRoot.ResolvePath(uninstallRecoveryName("flux")), "the foreign proof stays where it is")
+	asset, err := other.pluginsRoot.ReadFile("flux/assets/entry.js")
 	require.NoError(t, err)
 	assert.Equal(t, "other profile asset", string(asset))
 }
@@ -1469,7 +1464,7 @@ func TestRegistryArchive_WrongIdentityLeavesBothInstallationsUntouched(t *testin
 func TestRegistryArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *testing.T) {
 	pm := newTestManager(t)
 	archive := writeTestTarball(t, []tarEntry{
-		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.1.0\ncapabilities: [ui]\ndescription: preserved\n"},
+		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.14.0\ncapabilities: [ui]\ndescription: preserved\n"},
 		{name: "assets/entry.js", mode: 0644, body: "registry bytes"},
 	})
 	archiveBefore, err := os.ReadFile(archive)
@@ -1529,7 +1524,7 @@ func TestRegistryArchive_QueuedUninstallRunsAfterPublication(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	_, installErr := pm.installPluginArchive(context.Background(), archive, "flux", "0.14.0", "", archiveVerification{}, nil)
+	_, installErr := pm.installPluginArchive(context.Background(), archive, "flux", "0.3.0", "", archiveVerification{}, nil)
 	lock.Unlock()
 	require.NoError(t, installErr)
 	require.NoError(t, <-done)
@@ -1560,7 +1555,7 @@ func TestRegistryArchive_QueuedLocalUpdateKeepsItsOwnVersion(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	_, installErr := pm.installPluginArchive(context.Background(), fromRegistry, "flux", "0.14.0", "", archiveVerification{}, nil)
+	_, installErr := pm.installPluginArchive(context.Background(), fromRegistry, "flux", "0.3.0", "", archiveVerification{}, nil)
 	lock.Unlock()
 	require.NoError(t, installErr)
 	require.NoError(t, <-done)

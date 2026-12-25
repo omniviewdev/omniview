@@ -431,9 +431,9 @@ describe('the ListRows stylesheet', () => {
   });
 
   it('adds the glyph track only when some row has a glyph, and the meta track only when some row has a meta, up to a third of the line', () => {
-    expect(rule('.root[data-ov-icon=\'true\']')['grid-template-columns']).toBe('4px auto minmax(64px, 1fr) 4px');
+    expect(rule('.root[data-ov-icon=\'true\']')['grid-template-columns']).toBe('4px fit-content(55%) minmax(64px, 1fr) 4px');
     expect(rule('.root[data-ov-meta=\'true\']')['grid-template-columns']).toBe('4px minmax(64px, 1fr) fit-content(33%) 4px');
-    expect(rule('.root[data-ov-icon=\'true\'][data-ov-meta=\'true\']')['grid-template-columns']).toBe('4px auto minmax(64px, 1fr) fit-content(33%) 4px');
+    expect(rule('.root[data-ov-icon=\'true\'][data-ov-meta=\'true\']')['grid-template-columns']).toBe('4px fit-content(55%) minmax(64px, 1fr) fit-content(33%) 4px');
   });
 
   it('numbers the line of each cell by the columns the list has', () => {
@@ -458,8 +458,9 @@ describe('the ListRows stylesheet', () => {
     expect(rule('.row')['column-gap']).toBeUndefined();
   });
 
-  it('draws the glyph in the icon role, centred in its track', () => {
-    expect(rule('.icon')).toMatchObject({ display: 'flex', 'align-items': 'center', 'justify-content': 'center', color: 'var(--ov-icon)' });
+  it('draws the glyph in the icon role, at the start of its track, so that states of different words line up', () => {
+    expect(rule('.icon')).toMatchObject({ display: 'flex', 'align-items': 'center', color: 'var(--ov-icon)' });
+    expect(rule('.icon')).not.toHaveProperty('justify-content');
   });
 
   it('stacks the title over the detail in a box that clips, each on one line with an ellipsis', () => {
@@ -473,7 +474,7 @@ describe('the ListRows stylesheet', () => {
   });
 
   it('draws the meta muted, at the end of its track, clipped to it, with the text size of the row', () => {
-    expect(rule('.meta')).toMatchObject({ display: 'flex', 'align-items': 'center', 'justify-self': 'end', gap: 'var(--ov-spacing-8)', 'min-width': '0', 'max-width': '100%', overflow: 'hidden', color: 'var(--ov-fg-muted)' });
+    expect(rule('.meta')).toMatchObject({ display: 'flex', 'align-items': 'center', 'justify-self': 'end', gap: 'var(--ov-spacing-8)', 'min-width': '0', 'max-width': 'calc(100% + var(--ov-spacing-8))', overflow: 'hidden', color: 'var(--ov-fg-muted)' });
     expect(rule('.meta')['font-size']).toBeUndefined();
   });
 
@@ -505,5 +506,54 @@ describe('a ListRow of a thing that is gone', () => {
   it('strikes the title and mutes it, and nothing else of the row', () => {
     const rule = cssRules(css).find((entry) => entry.selector === '.row[data-ov-removed=\'true\'] .title');
     expect(rule?.declarations).toMatchObject({ color: 'var(--ov-fg-muted)', 'text-decoration': 'line-through' });
+  });
+});
+
+describe('a row with a panel', () => {
+  const rows = (words: string) => [{ id: 'ready', title: 'False', tip: words, panel: { label: 'Ready', content: <p>{words}</p> } }];
+
+  it('is one control that opens its panel beside it, with no line added to the row', () => {
+    const { container, rerender } = render(<ListRows label="Conditions" rows={rows('the valve does not answer')} />);
+    const row = screen.getByRole('button', { name: /False/ });
+    expect(row.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    // The tip is the row's control's and not the list item's, so that it is not said over the panel.
+    expect(row.getAttribute('data-ov-tip')).toBe('the valve does not answer');
+    expect(container.querySelector('li')?.hasAttribute('data-ov-tip')).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(row);
+    expect(screen.getByRole('dialog', { name: 'Ready' }).textContent).toContain('the valve does not answer');
+
+    // What the panel holds follows the row, and the panel stays open.
+    rerender(<ListRows label="Conditions" rows={rows('the valve answers again')} />);
+    expect(screen.getByRole('dialog', { name: 'Ready' }).textContent).toContain('the valve answers again');
+
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(row);
+  });
+});
+
+describe('rows with panels', () => {
+  const rows = ['Ready', 'Synced', 'Healthy'].map((id) => ({ id, title: id, panel: { label: id, content: <button type="button">Copy</button> } }));
+
+  it('are one Tab stop with the arrows inside, so that many rows are not many stops', () => {
+    render(<ListRows label="Conditions" rows={rows} />);
+    const [first, second, third] = screen.getAllByRole('button');
+    // The stop is said by a tabindex, which WebKit needs to Tab to a button at all.
+    expect([first, second, third].map((row) => row?.getAttribute('tabindex'))).toEqual(['0', '-1', '-1']);
+
+    first?.focus();
+    fireEvent.keyDown(first!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(second!, { key: 'End' });
+    expect(document.activeElement).toBe(third);
+    expect([first, second, third].map((row) => row?.getAttribute('tabindex'))).toEqual(['-1', '-1', '0']);
+
+    // What an open panel holds is not one of the rows.
+    fireEvent.click(third!);
+    const copy = screen.getByRole('button', { name: 'Copy' });
+    expect(copy.getAttribute('tabindex')).toBeNull();
   });
 });

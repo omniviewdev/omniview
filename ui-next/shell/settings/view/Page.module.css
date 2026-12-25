@@ -2,6 +2,8 @@
 @layer ov.shell {
   .page {
     display: flex;
+    /* The pane is a flex column: a page that shrank to it would let its rows run past its own end inset. */
+    flex: 1 0 auto;
     flex-direction: column;
     min-block-size: 100%;
     min-inline-size: 0;
@@ -61,7 +63,7 @@
     color: inherit;
     font: inherit;
     text-align: start;
-    cursor: pointer;
+    cursor: default;
   }
 
   .crumb {

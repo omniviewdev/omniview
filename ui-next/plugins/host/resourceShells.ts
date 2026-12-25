@@ -28,6 +28,8 @@ export type ResourceShells = {
 type Dependencies = {
   readonly plugins: PluginSource; readonly connections: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe'>; readonly sessions: TerminalSessions;
   readonly activated: () => boolean | undefined;
+  /** Told of each shell that is live, which answers what ends that. */
+  readonly shown?: ((plugin: string, connection: string) => () => void) | undefined;
   /** Where a shell's session belongs (the window's way to make a context): the plugin, the connection and the resource it is in. Absent: the host says none. */
   readonly contextOf?: ContextOf | undefined;
   readonly transport?: ResourceShellTransport;
@@ -114,7 +116,7 @@ function fields(input: unknown, maximum: number): Readonly<Record<string, string
 }
 
 /** Per-window private index, by live feed identity. It has no setter for targets, restored records, strings, or plugins. */
-export function createResourceShells({ plugins, connections, sessions, activated, contextOf, transport = resourceShellTransport }: Dependencies): ResourceShells {
+export function createResourceShells({ shown, plugins, connections, sessions, activated, contextOf, transport = resourceShellTransport }: Dependencies): ResourceShells {
   const origins = new WeakMap<TerminalFeedHandle, FeedOrigin>();
   const handles = new WeakMap<ShellOwner, Map<string, NonNullable<PanelHostV1['terminal']>>>();
   const ownerOf = (id: string) => plugins.getSnapshot().find(entry => entry.id === id);
@@ -236,9 +238,11 @@ export function createResourceShells({ plugins, connections, sessions, activated
       };
 
       origins.set(feed, Object.freeze({ entry, route: locator, connection, extensionScopeKey: scope, current, verify, onRetire, witnessOf }));
+      const gone = shown?.(entry.id, connection);
       // A lost origin cannot reappear after a reconnect; only the producer/registry ends a shell. A binding change or check never clears a transcript.
       function withdraw() {
         live = false; origins.delete(feed);
+        gone?.();
         for (const stop of stops.splice(0)) {
           stop();
         }

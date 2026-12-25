@@ -12,11 +12,11 @@ import { PanelProvider } from '../../shell/panel/context';
 import { SettingsProvider } from '../../shell/settings/context';
 import { TabsProvider } from '../../shell/tabs/context';
 import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ContributorLinksContext, ExtensionAuthorityContext, type ContributorLinks } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import { recordKey } from './extensionDiagnostics';
 import { linkedOfferOf, pluginOf } from './extensionDeclarations';
-import { linkedFor } from './extensionLinked';
+import { linkedFor, linkedTargetOf, type LinkedAnswer } from './extensionLinked';
 import { loadExtensionBody, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
 
 type Props = {
@@ -25,7 +25,13 @@ type Props = {
   readonly binding: ExtensionBinding | undefined;
   /** What the Body reads the graph through (`ViewProps`), made by the page for the view's contributor and held for as long as both are what they are. */
   readonly reads?: ViewGraphV2 | undefined;
-} & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined } | { readonly surface?: 'detail-tab'; readonly onBack?: never });
+  /** Why the view is not here, where the host knows: said in place of the general advice. */
+  readonly why?: string | undefined;
+  /** What Retry does where the reason is one that the host can try again. */
+  readonly onReread?: (() => void) | undefined;
+  /** The view is away because its connection does not serve what it asks: no one withdrew it, so it starts again when the connection does. */
+  readonly unserved?: boolean | undefined;
+} & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined } | { readonly surface?: 'detail-tab' | 'resource-tab' | undefined; readonly onBack?: never });
 type Visit = {
   readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly started: number; committed: boolean;
   /** When the Body arrived: its render is timed from here to its first commit, which is the commit of the wait that stands for it when it suspends, so a wait for its data is never render time. Unset once timed. */
@@ -37,6 +43,33 @@ type State = { readonly mount: Mount | null };
 // A view can use kit presentation, not the surrounding page's link handler. Even a copied href has no owner locator.
 const isolatedLinks: LinkHandler = { hrefOf: () => '#', onOpen: () => { /* No page navigation from a Body. */ } };
 
+/**
+ * The links of a view that reads what is linked, as its rows stand: a press on a row it was given opens the resource the row names, as a link to it would. A view names a row by its handle alone, so it opens nothing that the host did
+ * not tell it here, and what a press opens is what the handle names when it is pressed: a row that was taken back since it was drawn opens nothing.
+ */
+function linksOf(authority: ExtensionAuthority, demand: ExtensionDemand, offer: OfferLinkedV2, answer: LinkedAnswer | undefined, resources: ContributorLinks | undefined): LinkHandler {
+  const contributor = pluginOf(demand.binding.offer);
+  return {
+    ...isolatedLinks,
+    trusts: resources?.trusts,
+    linked: handle => {
+      const drawn = linkedTargetOf(answer, offer, handle);
+      if (drawn === undefined) {
+        return undefined;
+      }
+
+      const href = resources?.hrefOf(drawn);
+      // The address of another plugin's resource names its connection, which the contributor is not told: the link has none, and the press opens the page.
+      return href === undefined ? 'No page shows it.' : { href: drawn.plugin === contributor ? href : '#', open: activation => {
+        const named = linkedTargetOf(authority.linkedOf(demand), offer, handle);
+        if (named !== undefined) {
+          resources!.onOpen(named, activation);
+        }
+      } };
+    },
+  };
+}
+
 /** What the page's resource is linked to, as far as this offer reads it: rows by their handles, and no address, lease or owner context. */
 function LinkedBody({ authority, demand, offer, reads, Body }: {
   readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly reads: ViewGraphV2 | undefined; readonly Body: ExtensionBody;
@@ -44,7 +77,10 @@ function LinkedBody({ authority, demand, offer, reads, Body }: {
   const subscribe = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
   const answer = useSyncExternalStore(subscribe, () => authority.linkedOf(demand));
   const linked = useMemo(() => linkedFor(answer, offer), [answer, offer]);
-  return <Body input={demand.input} linked={linked} {...reads} />;
+  const resources = useContext(ContributorLinksContext);
+  // Another handler when the rows change, so that every link of the view is drawn again, one that the contributor memoised too.
+  const links = linksOf(authority, demand, offer, answer, resources);
+  return <LinkProvider handler={links}><Body input={demand.input} linked={linked} {...reads} /></LinkProvider>;
 }
 
 /**
@@ -128,19 +164,19 @@ function Loading({ visit, onTimeout, onShown }: { readonly visit: Visit; readonl
 const subscribeNone = () => () => undefined;
 
 /** What the region says when it has no live view. When the contributor's view failed, the sentence that attributes the failure to it takes the place of the general advice. */
-function Unavailable({ authority, binding, surface, onBack, onRetry, retryReason }: {
+function Unavailable({ authority, binding, surface, why, onBack, onRetry, retryReason }: {
   readonly authority: ExtensionAuthority | null; readonly binding: ExtensionBinding | undefined; readonly surface: PlacementOf<'view'> | undefined;
-  readonly onBack: (() => void) | undefined; readonly onRetry: () => void; readonly retryReason: string | undefined;
+  readonly why: string | undefined; readonly onBack: (() => void) | undefined; readonly onRetry: () => void; readonly retryReason: string | undefined;
 }) {
   const diagnostics = authority?.diagnostics;
   const key = binding && recordKey(binding);
   const failure = useSyncExternalStore(diagnostics?.subscribe ?? subscribeNone, () => diagnostics && key ? diagnostics.getSnapshot().records.get(key)?.failure?.sentence : undefined);
   return (
-    <Notice title="View unavailable" actions={<>
+    <Notice title="View unavailable" live="status" actions={<>
       {onBack && <Button size="compact" onClick={onBack}>Back</Button>}
       <Button size="compact" onClick={onRetry} disabledReason={retryReason}>Retry</Button>
     </>}>
-      {failure ?? `Choose another ${surface === 'sidebar' ? 'item in the sidebar' : 'detail tab'} or try again when this view is available.`}
+      {failure ?? why ?? `Choose another ${surface === 'sidebar' ? 'item in the sidebar' : 'detail tab'} or try again when this view is available.`}
     </Notice>
   );
 }
@@ -177,6 +213,10 @@ export class ExtensionView extends Component<Props, State> {
     }
 
     this.recoverFocus = false;
+    if (this.props.unserved) {
+      this.attempted = false;
+    }
+
     if (this.live && !this.current(this.live.demand)) {
       this.withdraw();
     } else if (!this.attempted) {
@@ -198,12 +238,12 @@ export class ExtensionView extends Component<Props, State> {
 
     const { mount } = this.state;
     const live = mount && this.current(mount.visit.demand) ? mount.visit : null;
-    const { onBack, binding, placement, surface, reads } = this.props;
+    const { onBack, binding, placement, surface, reads, why, onReread } = this.props;
     const Body = mount?.Body;
     const linked = live ? linkedOfferOf(live.demand.binding.declaration) : undefined;
     const unavailable = (
-      <Unavailable authority={this.context} binding={binding} surface={surface} onBack={onBack} onRetry={this.retry}
-        retryReason={!binding || !placement ? 'This view is not currently available.' : undefined} />
+      <Unavailable authority={this.context} binding={binding} surface={surface} why={why} onBack={onBack} onRetry={onReread ?? this.retry}
+        retryReason={onReread === undefined && (!binding || !placement) ? 'This view is not currently available.' : undefined} />
     );
     return (
       <section aria-label={live ? live.demand.binding.declaration.label : 'Extension view'} ref={this.region} tabIndex={-1}>

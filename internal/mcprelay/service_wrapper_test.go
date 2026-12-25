@@ -78,7 +78,7 @@ func TestGetConfigDoesNotHandTheBearerTokenToJavaScript(t *testing.T) {
 	h.relay.mu.Unlock()
 	require.NotEmpty(t, token)
 
-	view := h.service.GetConfig()
+	view := h.service.configView()
 	wire, err := json.Marshal(view)
 	require.NoError(t, err)
 	require.NotContains(t, string(wire), token)
@@ -126,7 +126,7 @@ func TestCopyClientSetupPutsTheSetupOnTheClipboard(t *testing.T) {
 	require.Equal(t, h.url, document["mcpServers"]["omniview"]["url"])
 
 	// A rotated token is what is copied next.
-	require.NoError(t, h.service.RotateToken())
+	require.NoError(t, h.service.RotateToken(h.settingsCtx))
 	rotated := copyOf(ClientSetupToken)
 	require.Equal(t, relayToken(h.relay), rotated)
 	require.NotEqual(t, token, rotated)

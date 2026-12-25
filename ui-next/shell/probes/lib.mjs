@@ -1,5 +1,5 @@
 // Reads the targets of targets.mjs from a page (the mock or the shell) and compares two readings. Page-agnostic: the same functions run on both.
-import { STATE_TARGETS, STYLES, TARGETS } from './targets.mjs';
+import { MOCK_RAIL, STATE_TARGETS, STYLES, TARGETS } from './targets.mjs';
 
 const KEYS = { abs: ['x', 'y', 'w', 'h'], 'x-w': ['x', 'w'], 'x-w-h': ['x', 'w', 'h'], 'y-h': ['y', 'h'], size: ['w', 'h'] };
 
@@ -55,11 +55,14 @@ export async function readSide(page, side) {
   }, wanted);
 }
 
+/** How many px the frame's first column, the rail's track, is wider than the mock's rail. */
+export const railChrome = (page) => page.evaluate((mock) => parseFloat(getComputedStyle(document.querySelector('[data-shell-part="rail"]').parentElement).gridTemplateColumns) - mock, MOCK_RAIL);
+
 /**
  * The differences between a reference reading (the mock) and the shell's, as strings, and the largest rectangle difference in px.
  * `stylesOnly` skips rectangles (the themes change colours only).
  */
-export function compare(reference, got, { tolerance = 1, stylesOnly = false } = {}) {
+export function compare(reference, got, { tolerance = 1, stylesOnly = false, chrome = 0 } = {}) {
   const problems = [];
   let worst = 0;
   for (const target of TARGETS) {
@@ -75,10 +78,11 @@ export function compare(reference, got, { tolerance = 1, stylesOnly = false } = 
       continue;
     }
     for (const key of keysOf(target)) {
-      const expected = mock[key] + (target.adjust?.[key] ?? 0);
+      const known = (target.adjust?.[key] ?? 0) + (target.rail?.[key] ?? 0) * chrome;
+      const expected = mock[key] + known;
       const delta = Math.round(Math.abs(expected - shell[key]) * 100) / 100;
       worst = Math.max(worst, delta);
-      if (delta > tolerance) problems.push(`${target.name}.${key}: mock ${mock[key]}${target.adjust?.[key] ? ` (${target.adjust[key] > 0 ? '+' : ''}${target.adjust[key]} known)` : ''} shell ${shell[key]} (off by ${delta})`);
+      if (delta > tolerance) problems.push(`${target.name}.${key}: mock ${mock[key]}${known ? ` (${known > 0 ? '+' : ''}${known} known)` : ''} shell ${shell[key]} (off by ${delta})`);
     }
   }
   for (const entry of STYLES) {
@@ -86,7 +90,7 @@ export function compare(reference, got, { tolerance = 1, stylesOnly = false } = 
     const shell = got[entry.name]?.style;
     if (mock === undefined || shell === undefined) continue;
     for (const [prop, value] of Object.entries(mock)) {
-      if (shell[prop] !== value) problems.push(`${entry.name} ${prop}: mock ${value} shell ${shell[prop]}`);
+      if (!entry.own?.includes(prop) && shell[prop] !== value) problems.push(`${entry.name} ${prop}: mock ${value} shell ${shell[prop]}`);
     }
   }
   return { problems, worst };
@@ -143,7 +147,7 @@ export function compareStates(reference, got) {
       }
       if (state === 'hover' && !shell.matches.hover) problems.push(`${target.name} hover: not really hovered`);
       if (state === 'focus' && !(shell.matches.focus && shell.matches.focusVisible)) problems.push(`${target.name} focus: not really focus-visible`);
-      for (const key of ['fill', 'outline']) {
+      for (const key of target.compare ?? ['fill', 'outline']) {
         if (mock[key] !== shell[key]) problems.push(`${target.name} ${state} ${key}: mock ${mock[key]} shell ${shell[key]}`);
       }
     }

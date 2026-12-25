@@ -7,10 +7,12 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +27,17 @@ var feedBaseURL = "https://updates.omniview.dev" //nolint:gochecknoglobals // -l
 
 const maxEnvelope = 1 << 20
 const defaultDownloadTimeout = 2 * time.Hour
+
+// ErrNoRelease reports a channel without a feed. Its wrapped form is a complete
+// sentence because Wails flattens provider errors to text.
+var ErrNoRelease = errors.New("No release has been published") //nolint:staticcheck // shown to a person.
+
+type statusError struct {
+	code   int
+	status string
+}
+
+func (e statusError) Error() string { return "update server returned " + e.status }
 
 type IndexEntry struct {
 	Channel        string `json:"channel"`
@@ -59,14 +72,17 @@ type artifact struct {
 	SHA256   string `json:"sha256"`
 }
 type manifest struct {
-	Schema     string     `json:"schema"`
-	Product    string     `json:"product"`
-	Channel    string     `json:"channel"`
-	Version    string     `json:"version"`
-	IssuedAt   time.Time  `json:"issuedAt"`
-	Notes      string     `json:"notes"`
-	ReleaseURL string     `json:"releaseUrl"`
-	Artifacts  []artifact `json:"artifacts"`
+	Schema     string    `json:"schema"`
+	Product    string    `json:"product"`
+	Channel    string    `json:"channel"`
+	Version    string    `json:"version"`
+	IssuedAt   time.Time `json:"issuedAt"`
+	Notes      string    `json:"notes"`
+	ReleaseURL string    `json:"releaseUrl"`
+	GitSHA     string    `json:"gitSha"`
+	// Changes stays raw so that a malformed list cannot fail the manifest.
+	Changes   json.RawMessage `json:"changes,omitempty"`
+	Artifacts []artifact      `json:"artifacts"`
 }
 
 // Provider verifies the signed feed before handing its digest to Wails.
@@ -78,6 +94,16 @@ type Provider struct {
 	downloadTimeout     time.Duration
 	mu                  sync.Mutex
 	target              string
+	file                string
+	started             func()
+}
+
+// ServeFile makes Download copy the already downloaded file at path instead of requesting it, running started first.
+// An empty path restores the feed.
+func (p *Provider) ServeFile(path string, started func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.file, p.started = path, started
 }
 
 // NewProvider returns nil when this build is not configured for updates.
@@ -180,17 +206,26 @@ func (p *Provider) get(ctx context.Context, url string) (*http.Response, error) 
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("update server returned %s", resp.Status)
+		return nil, statusError{resp.StatusCode, resp.Status}
 	}
 	return resp, nil
 }
 
+// Check returns the release the active channel offers, or nil when there is none
+// to install. On this build's own channel that means newer than
+// req.CurrentVersion; on a switched channel any version is offered. Its only side
+// effect is advancing the rollback checkpoint, so it can probe without touching
+// the Wails updater's state.
 func (p *Provider) Check(ctx context.Context, req wails.CheckRequest) (*wails.Release, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	target := p.activeTarget()
 	resp, err := p.get(ctx, p.base+"/channels/"+target+".json")
 	if err != nil {
+		var status statusError
+		if errors.As(err, &status) && status.code == http.StatusNotFound {
+			return nil, fmt.Errorf("%w on the %s channel yet.", ErrNoRelease, target) //nolint:revive,staticcheck // Shown to a person.
+		}
 		return nil, err
 	}
 	defer resp.Body.Close()
@@ -248,7 +283,7 @@ func (p *Provider) Check(ctx context.Context, req wails.CheckRequest) (*wails.Re
 	}
 	arch := req.Arch
 	switch req.Platform {
-	case "darwin":
+	case goosDarwin:
 		arch = "universal"
 	case "linux", "windows":
 		if arch != "amd64" {
@@ -260,7 +295,7 @@ func (p *Provider) Check(ctx context.Context, req wails.CheckRequest) (*wails.Re
 		return nil, nil
 	}
 	filename := "Omniview_" + m.Version + "_" + req.Platform + "_" + arch
-	if req.Platform == "darwin" {
+	if req.Platform == goosDarwin {
 		filename += ".zip"
 	}
 	if req.Platform == "windows" {
@@ -289,7 +324,30 @@ func (p *Provider) Check(ctx context.Context, req wails.CheckRequest) (*wails.Re
 	if err = checkpoint(ctx, p.root, target, m.Version, true); err != nil {
 		return nil, err
 	}
-	return &wails.Release{Version: m.Version, Channel: m.Channel, Name: "Omniview " + m.Version, Notes: m.Notes, PublishedAt: m.IssuedAt, Artifact: wails.Artifact{Filename: filename, Size: selected.Size, Platform: req.Platform, Arch: arch}, Verification: &wails.Verification{DigestAlgo: "sha256", Digest: digest}, Metadata: map[string]any{"releaseUrl": m.ReleaseURL}}, nil
+	return &wails.Release{Version: m.Version, Channel: m.Channel, Provider: "", Name: "Omniview " + m.Version, Notes: m.Notes, PublishedAt: m.IssuedAt, Artifact: wails.Artifact{Filename: filename, Filetype: "", Size: selected.Size, Platform: req.Platform, Arch: arch}, Verification: &wails.Verification{DigestAlgo: "sha256", Digest: digest, SignatureAlgo: "", Signature: nil}, Metadata: map[string]any{ReleaseDetailsKey: p.details(&m, target, req.Platform, arch)}}, nil
+}
+
+func (p *Provider) details(m *manifest, target, platform, arch string) ReleaseDetails {
+	details := ReleaseDetails{GitSHA: "", ReleaseURL: m.ReleaseURL, InstallerURL: "", Changes: parseChanges(m.Changes)}
+	if validSHA(m.GitSHA) {
+		details.GitSHA = m.GitSHA
+	}
+	var filename string
+	switch platform {
+	case goosDarwin:
+		filename = "Omniview_" + m.Version + "_darwin_universal.dmg"
+	case "windows":
+		filename = "Omniview_" + m.Version + "_windows_amd64_setup.exe"
+	default:
+		return details
+	}
+	url := p.base + "/releases/" + target + "/" + m.Version + "/" + filename
+	for _, a := range m.Artifacts {
+		if a.Platform == platform && a.Arch == arch && a.Kind == "installer" && a.Filename == filename && a.URL == url {
+			details.InstallerURL = url
+		}
+	}
+	return details
 }
 
 func (p *Provider) Download(ctx context.Context, r *wails.Release, dst io.Writer, onProgress func(int64, int64)) error {
@@ -300,7 +358,7 @@ func (p *Provider) Download(ctx context.Context, r *wails.Release, dst io.Writer
 	a := r.Artifact
 	name := "Omniview_" + r.Version + "_" + a.Platform + "_" + a.Arch
 	switch {
-	case a.Platform == "darwin" && a.Arch == "universal":
+	case a.Platform == goosDarwin && a.Arch == "universal":
 		name += ".zip"
 	case a.Platform == "windows" && a.Arch == "amd64":
 		name += ".exe"
@@ -310,6 +368,19 @@ func (p *Provider) Download(ctx context.Context, r *wails.Release, dst io.Writer
 	}
 	if a.Filename != name {
 		return fmt.Errorf("invalid update filename")
+	}
+	p.mu.Lock()
+	file, started := p.file, p.started
+	p.mu.Unlock()
+	if file != "" {
+		started()
+		source, err := os.Open(file)
+		if err != nil {
+			return err
+		}
+		defer source.Close()
+		_, err = io.Copy(dst, source)
+		return err
 	}
 	timeout := p.downloadTimeout
 	if timeout <= 0 {
@@ -338,7 +409,11 @@ func (p *Provider) Download(ctx context.Context, r *wails.Release, dst io.Writer
 			return err
 		}
 		expected := fmt.Sprintf("bytes %d-%d/%d", start, end, a.Size)
-		if resp.StatusCode != http.StatusPartialContent || resp.Header.Get("Content-Range") != expected {
+		if resp.StatusCode != http.StatusPartialContent {
+			resp.Body.Close()
+			return fmt.Errorf("The update could not be downloaded: the server answered %s.", resp.Status) //nolint:revive,staticcheck // Shown to a person.
+		}
+		if resp.Header.Get("Content-Range") != expected {
 			resp.Body.Close()
 			return fmt.Errorf("invalid update range response")
 		}

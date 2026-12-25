@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -594,5 +595,50 @@ func TestReleaseChannels(t *testing.T) {
 	channels, err := client.ListChannels(context.Background(), "kubernetes")
 	if err != nil || len(channels) != 1 || channels[0].Channel != "feature-abc" || channels[0].Branch != "feature/abc" {
 		t.Fatalf("channels = %#v, err = %v", channels, err)
+	}
+}
+
+func TestUpdateCheckBodyStaysWithItsHost(t *testing.T) {
+	var received atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { received.Add(1) }))
+	defer other.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Query().Get("ide_version") == "" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	_, _, err := NewClient(server.URL).CheckUpdates(context.Background(), []regclient.InstalledPlugin{{ID: "one", Version: "1.0.0"}})
+	if !errors.Is(err, regclient.ErrUpdateCheckUnsupported) {
+		t.Fatalf("a refused redirect must fall back to the per-plugin reads: %v", err)
+	}
+	if received.Load() != 0 {
+		t.Fatal("the request body reached another host")
+	}
+}
+
+func TestUpdateCheckFollowsAMoveToHTTPS(t *testing.T) {
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || r.Method != http.MethodPost || !strings.Contains(string(body), `"id":"one"`) {
+			t.Errorf("the request did not arrive whole: %s %s", r.Method, body)
+		}
+		_, _ = io.WriteString(w, `{"success":true,"data":[{"id":"one","status":"current"}]}`)
+	}))
+	defer secure.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, secure.URL+r.URL.RequestURI(), http.StatusPermanentRedirect)
+	}))
+	defer server.Close()
+	client := NewClient(server.URL)
+	transport, ok := client.httpClient.Transport.(*compatibilityTransport)
+	if !ok {
+		t.Fatal("unexpected transport")
+	}
+	transport.next = secure.Client().Transport // Trusts the test certificate.
+	updates, _, err := client.CheckUpdates(context.Background(), []regclient.InstalledPlugin{{ID: "one", Version: "1.0.0"}})
+	if err != nil || len(updates) != 1 {
+		t.Fatalf("updates=%v err=%v", updates, err)
 	}
 }

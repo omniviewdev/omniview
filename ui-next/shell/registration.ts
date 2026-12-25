@@ -1,6 +1,7 @@
-import type { IconName, ScopePickerModel, StatusRole } from '@omniviewdev/kit';
-import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ColumnChooserColumn, DataTableLayout, IconName, ScopePickerModel, StatusRole } from '@omniviewdev/kit';
+import type { ShellAccent, ShellRowStatus, ShellScopeFace, ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ReactNode } from 'react';
+import type { ModifierEvent } from './core/tabs';
 
 // What the tab on screen tells the shell about its plugin's frame (decision R11, plan 2.4). Plain data, but for the right region's content and `onClose`. The shell
 // reads it and knows nothing of the plugin behind it; a plugin never reaches into the shell's DOM (ch16 S1). Every field is one line
@@ -21,6 +22,66 @@ export type ShellSidebar = {
   readonly current?: string | undefined;
   /** The colour of the tree's glyphs (the mock's tile colour, one per plugin). Absent: the icon colour of the theme. */
   readonly accent?: ShellAccent | undefined;
+  /** More trees under this one, each in a pane the person sizes, closes and opens. Absent: one tree, with no pane around it. Empty: a sidebar whose panes have nothing now, so the main tree stands alone in its pane and stays the same tree when they come. A sidebar that has panes and no `nodes` draws the panes alone. */
+  readonly panes?: readonly ShellSidebarPane[] | undefined;
+  /** Every tree from the top, by its pane's id, the main one (`MAIN_PANE`) among them. Absent: the main one first, then `panes`. */
+  readonly order?: readonly string[] | undefined;
+  /** What the person can show, hide and move of this sidebar. Absent: nothing. */
+  readonly views?: ShellSidebarViews | undefined;
+};
+
+/** The trees of a sidebar as a person arranges them, in the words of the kit's chooser: the ones that are hidden included. */
+export type ShellSidebarViews = {
+  readonly items: readonly ColumnChooserColumn[];
+  readonly layout: DataTableLayout | undefined;
+  /** Something the list says of what it does. */
+  readonly note?: string | undefined;
+  /** The whole next choice. Absent, with `onMove`: a choice cannot be kept now. */
+  readonly onChange?: ((next: DataTableLayout) => void) | undefined;
+  /** A pane was moved in the sidebar itself: it now stands before another that is drawn, or last. */
+  readonly onMove?: ((id: string, before: string | undefined) => void) | undefined;
+  /** The list is open. */
+  readonly open: boolean;
+  readonly onOpen: () => void;
+  readonly onClose: () => void;
+};
+
+/** One more tree of the sidebar, in a pane of its own. The id of a node is unique in this tree: the shell says the pane with it. */
+export type ShellSidebarPane = {
+  /** What the window keeps the pane's size and open groups under, with the rail entry. */
+  readonly id: string;
+  /** The pane's header, the name of its tree and the heading of its flyout. */
+  readonly title: string;
+  /** Its one item in the collapsed sidebar. */
+  readonly icon: IconName;
+  readonly visual?: string | undefined;
+  /** Muted words after the title, for whose the tree is when it is not the sidebar's own ("from Acme"). */
+  readonly note?: string | undefined;
+  readonly nodes: readonly ShellTreeNode[];
+  /** What asks for the nodes and draws nothing. The shell mounts it while the tree can be seen (the pane is open, or its flyout is), and only then. A pane that has one is there while it has no nodes. */
+  readonly source?: ReactNode;
+  /** What the window says in the place of a tree that is not there, or under one that is not whole. */
+  readonly say?: { readonly text: string; /** The tree is on its way. */ readonly busy?: boolean | undefined; readonly onRetry?: (() => void) | undefined } | undefined;
+  /** The entry of the page on screen, when it is in this tree. */
+  readonly current?: string | undefined;
+  /** Its share of the height against the 100 of the main tree, until the person sizes it. */
+  readonly weight: number;
+  /** Closed until the person opens it. */
+  readonly collapsed?: boolean | undefined;
+  /** What it still has to say while it is closed. */
+  readonly status?: ShellRowStatus | undefined;
+  /** The commands of its header: the first two are buttons, the others are in its More menu. */
+  readonly actions?: readonly ShellPaneAction[] | undefined;
+};
+
+export type ShellPaneAction = {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: IconName;
+  readonly disabledReason?: string | undefined;
+  readonly busy?: boolean | undefined;
+  /** The command was chosen: by the click, whose modifiers pick where a page opens, or from the menu. */
+  readonly onSelect: (event?: ModifierEvent) => void;
 };
 
 /** The shell's picker can refresh its options when the trigger opens it. */
@@ -90,7 +151,7 @@ export type ShellRailFooter = {
  *
  * What the region does, so that its content need not: it is the landmark (`complementary`, named by `label`); its own element takes the focus when it OPENS (its registration appears by an action in the page, with the focus in the page or nowhere), once, and not when the content changes (but for a content that removes the control that had the focus inside it, which the region's own element then takes), another tab is shown or the window widens; Escape pressed inside it asks the owner to
  * close it, unless a menu, a dialog or a control inside took the key; when it goes away with the focus inside it, the focus returns to the element that had it when the region opened, or to the page when that is gone; and it is removed with the
- * registration (the page or the tab changed). Not built: resize, saving of the open state, an overlay for a narrow window. The window must be 1,024 px wide for the page to keep 360 px beside the rail, the sidebar and this region (the mock's
+ * registration (the page or the tab changed). Not built: resize, saving of the open state, an overlay for a narrow window. The window must be 1,029 px wide for the page to keep 360 px beside the rail, the sidebar and this region (the mock's
  * least page width): in a narrower one the region is not drawn and the owner is asked to close it, when it is registered and when the window narrows.
  */
 export type ShellInspector = {

@@ -14,6 +14,8 @@ export type UpdateStatus = {
   releaseUrl: string;
   lastCheckedAt: string;
   unsupportedReason: string;
+  /** Why this app cannot replace itself; checks still work. */
+  installProblem: string;
 };
 
 /** Mirrors main.ActiveWork. */

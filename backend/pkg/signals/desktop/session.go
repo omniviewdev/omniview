@@ -224,6 +224,7 @@ func (s *Service) abandon(made *session) {
 
 // retire closes the sessions of a window that is gone.
 func (s *Service) retire(scope *invocation.Scope) {
+	s.config.Hub.ForgetWindow(scope.Principal())
 	s.releaseAll(func(found *session) bool { return found.scope == scope })
 }
 
@@ -232,6 +233,8 @@ func (s *Service) ServiceShutdown() error {
 	s.mu.Lock()
 	s.closed = true
 	s.mu.Unlock()
+	// A change of health that waits to be told is not sent.
+	s.config.Hub.OnHealthChanged(nil)
 	s.releaseAll(func(*session) bool { return true })
 	s.work.Wait()
 	return nil

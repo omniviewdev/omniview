@@ -10,9 +10,59 @@
   }
 
   .view {
+    display: flex;
     flex: 1 1 auto;
+    flex-direction: column;
     min-inline-size: 0;
     min-block-size: 0;
+  }
+
+  /* The table takes what the search and the group under it leave. */
+  .view > [data-ov-view] {
+    flex: 1 1 0;
+    min-block-size: 0;
+  }
+
+  .search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    padding: var(--ov-spacing-4);
+  }
+
+  .facet {
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+
+  .facet[aria-pressed='true'] {
+    outline: 1px solid var(--ov-fg-muted);
+  }
+
+  .leftOut {
+    padding: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+  }
+
+  .refusal {
+    color: var(--ov-fg-muted);
+  }
+
+  .unsure {
+    max-block-size: 40%;
+    overflow: auto;
+    padding-inline: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+  }
+
+  .unsure li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
   }
 
   /* The Condition cell's status is an inline-flex box, an atomic inline, and the cell's ellipsis is not drawn for one: a word wider than the cell was cut with none (the probe saw it in both engines). Made an inline box, the glyph and the

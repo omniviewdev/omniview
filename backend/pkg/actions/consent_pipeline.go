@@ -72,7 +72,8 @@ func asksBeforeRun(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
 	}
 	switch request.Principal().Kind() {
 	case invocation.KindWindow:
-		return originOf(ctx) != nil || retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
+		// A borrowed connection is asked for every time: no descriptor turns that off, and no yes is kept.
+		return borrows(descriptor) || originOf(ctx) != nil || retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
 	case invocation.KindAutomation:
 		return true
 	case invocation.KindHost, invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAgent:
@@ -352,7 +353,7 @@ func consentRefusal(reason string) error {
 	case confirmationInternal:
 		return resourcev2.NewError("INTERNAL", "The confirmation does not match its caller.")
 	default:
-		return resourcev2.NewError("UNAVAILABLE", "The confirmation window is unavailable.")
+		return apperror.ConfirmationUnavailable()
 	}
 }
 
@@ -364,7 +365,6 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 		return nil
 	}
 	// Do not shorten an admitted identifier the person may need to type.
-	// A connection's local name is display only; keep its ID alongside it.
 	const maxIdentityBytes = 4096
 	if len(subject.Name) > maxIdentityBytes || len(subject.Kind) > maxIdentityBytes || len(subject.Meta) > maxIdentityBytes {
 		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target is too long.")
@@ -375,15 +375,78 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 	}
 	subject.Kind = consentText(subject.Kind, maxIdentityBytes)
 	subject.Meta = agentout.Redact(apperror.CleanDisplayText(subject.Meta))
-	names, ok := h.host.(interface{ ConsentConnectionName(string, string) string })
-	if !ok || subject.Meta == "" || confirmation.Stage == "command" {
+	// A command's connection is not the asking plugin's: its subject names it already, where it has one.
+	if confirmation.ConnectionID == "" || confirmation.Stage == "command" {
 		return nil
 	}
-	connection := names.ConsentConnectionName(confirmation.PluginID, confirmation.ConnectionID)
-	if text, safe := apperror.PublicText(connection, subjectLabelRunes); safe && text != subject.Meta {
-		subject.Meta = text + " (" + subject.Meta + ")"
+	owner := confirmation.PluginID
+	if confirmation.Borrowed != nil {
+		owner = confirmation.Borrowed.OwnerID
+	}
+	subject.Meta, confirmation.ShowConnectionID = h.connectionLabel(owner, confirmation.ConnectionID)
+	if confirmation.Borrowed != nil {
+		// The person knows the lent connection by its name, which is then the subject.
+		subject.Name = subject.Meta
 	}
 	return nil
+}
+
+// connectionLabel is a connection as a question says it, and whether its id must stand beside that ([ConnectionLabel]).
+func (h *Hub) connectionLabel(plugin, connection string) (string, bool) {
+	names, ok := h.host.(interface {
+		ConsentConnectionLabel(plugin, connection string) (string, bool)
+	})
+	if !ok {
+		return connection, true
+	}
+	return names.ConsentConnectionLabel(plugin, connection)
+}
+
+// shownTypeName is the name of a type as a question says it.
+func shownTypeName(typ *resourcev2.ResourceType) string {
+	name, _ := apperror.PublicText(typ.DisplayName, subjectLabelRunes)
+	return name
+}
+
+// SharedTypeNames are the ids of the types that a question shows under the name of another of them.
+func SharedTypeNames(types []resourcev2.ResourceType) map[string]bool {
+	first := make(map[string]string, len(types))
+	shared := make(map[string]bool)
+	for i := range types {
+		name := shownTypeName(&types[i])
+		if other, taken := first[name]; taken {
+			shared[other], shared[types[i].Type] = true, true
+		} else {
+			first[name] = types[i].Type
+		}
+	}
+	return shared
+}
+
+// NameTypeTarget says which type a question is about, where its target is a type and no object of it. shared says that another type has the name ([SharedTypeNames]):
+// the question then says the id beside it.
+func NameTypeTarget(confirmation *access.Confirmation, typ *resourcev2.ResourceType, shared bool) {
+	if confirmation.Target.Object != "" || confirmation.Target.ResourceType == "" {
+		return
+	}
+	name := shownTypeName(typ)
+	about := &access.TypeTarget{Name: name, ID: "", IDDimension: ""}
+	// A type with no name to show is called by its id already.
+	if shared && name != "" {
+		about.ID = typ.Type
+	}
+	for _, dimension := range typ.QueryDimensions {
+		if dimension.SelectsID {
+			about.IDDimension = dimension.Name
+		}
+	}
+	confirmation.TypeTarget = about
+	if confirmation.Subject != nil {
+		confirmation.Subject.Kind = "Type"
+		if name != "" {
+			confirmation.Subject.Name = name
+		}
+	}
 }
 
 func resourceSubject(target invocation.Target, displayName string, count int) *access.Subject {
@@ -394,7 +457,7 @@ func resourceSubject(target invocation.Target, displayName string, count int) *a
 	name := target.Object
 	switch {
 	case count > 1:
-		name = fmt.Sprintf("%d resources of %s", count, kind)
+		name = fmt.Sprintf("%d resources", count)
 	case name != "":
 	case target.ResourceType != "":
 		name = target.ResourceType
@@ -442,14 +505,21 @@ func actionConfirmation(action *preparedAction, target invocation.Target, revisi
 		return access.Confirmation{}, resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
 	}
 	text := sdkaction.Confirmation{Title: descriptor.Label, Message: descriptor.Description, Label: "Continue"}
+	var title []access.TitlePart
 	if confirmation := descriptor.Confirmation; confirmation != nil {
 		text = *confirmation
-		text.Title = strings.ReplaceAll(text.Title, "{name}", target.Object)
-		text.Message = strings.ReplaceAll(text.Message, "{name}", target.Object)
+		if title, err = questionTitle(descriptor, target.Object, request.Input); err != nil {
+			return access.Confirmation{}, err
+		}
+		text.Message = strings.ReplaceAll(text.Message, namePlaceholder, target.Object)
 	}
 	generation, _ := action.source.Lifetime.Value(providerGenerationKey{}).(string)
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, descriptor.Effect, text, request.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, action.Type.DisplayName, 1)
+	NameTypeTarget(&confirmation, &action.Type, action.TypeNameShared)
+	if title != nil {
+		setTitle(&confirmation, title)
+	}
 	confirmation.ProviderDeclared = true
 	return confirmation, nil
 }
@@ -558,6 +628,19 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	confirmation, err := actionConfirmation(action, request.Target(), stamp.Changes)
 	if err != nil {
 		return err
+	}
+	confirmation.PageOf = pageOf(ctx, request.Target())
+	if lent := loanOf(ctx); lent != nil {
+		confirmation.Borrowed = new(lent.plugins)
+		if confirmation.Borrowed.Given, err = givenParameters(action.Request.Input); err != nil {
+			return err
+		}
+		if chosen := chosenOf(ctx); chosen != nil {
+			confirmation.Borrowed.Object = chosen.object(lent.kind)
+			for i, given := range confirmation.Borrowed.Given {
+				_, confirmation.Borrowed.Given[i].Filled = chosen.Fill[given.Name]
+			}
+		}
 	}
 	if fix != nil {
 		confirmation.Origin = new(*originOf(ctx))
@@ -711,6 +794,16 @@ func (a *batchApproval) check(ctx context.Context) error {
 	return recheckActionPolicy(ctx)
 }
 
+// renew gives a question that is asked again the time of a fresh one, for its answer and the read after it: it is not charged what the person took before.
+func (a *batchApproval) renew() {
+	ctx, stop := context.WithTimeout(a.pending.ctx, confirmationTimeout)
+	cleanup := a.cleanup
+	a.ctx, a.cleanup = ctx, func() {
+		stop()
+		cleanup()
+	}
+}
+
 // commit must follow a recheck of the whole set. Parent task cancellation
 // remains effective even after the request can no longer revoke admission.
 func (a *batchApproval) commit() (context.Context, error) {
@@ -854,7 +947,7 @@ func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, t
 	if err != nil {
 		return resourcev2.NewError("INVALID_REQUEST", "The deletion arguments cannot be confirmed.")
 	}
-	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "This deletes the selected resource.", Label: "Delete"}
+	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: deleteIsFinal, Label: "Delete"}
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, sdkaction.EffectDestructive, text, input.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, displayName, 1)
 	evidence := h.Evidence(ctx, target.Provider, input.Route, input.Reference)

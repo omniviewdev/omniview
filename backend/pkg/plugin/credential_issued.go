@@ -773,7 +773,7 @@ func (s *IssuedCredentials) Create(ctx context.Context, in NewIssuedCredential) 
 		}
 		return id, err
 	}
-	return "", &CredentialsUnavailableError{Reason: StoredReasonUnavailable}
+	return "", &CredentialsUnavailableError{Reason: StoredReasonUnavailable, Advice: ""}
 }
 
 // offered asks the issuer for its candidates, with a deadline and no gate held, and requires that the recipe's is one, of the

@@ -505,27 +505,25 @@ async function busy(browser, url, viewport, where) {
   const wrong = judgeLoader({ timeline, timers });
   if (wrong !== undefined) fail(where, `${wrong}; timers ${JSON.stringify(timers)}`);
   if (timeline[0]?.busy !== 'true') fail(where, 'aria-busy was not set with the initial icon');
-  // Sample the actual animation at two angles. Rotating the viewport instead of its artwork changes the
-  // client rectangle even if the layout width is unchanged. A static keyframe must not pass by name alone.
+  // Sample the actual animation at two angles. The svg box turns (an engine composites that; a shape inside the svg
+  // it cannot), so its client rectangle grows with the angle. What must hold still is the 16 px slot: the centre the
+  // box turns about. A static keyframe must not pass by name alone.
   const { spinning, turns, fixed } = await page.locator(busyIcon).evaluate((svg) => {
-    const artwork = svg.firstElementChild;
-    const spinning = getComputedStyle(artwork).animationName;
-    const animation = artwork.getAnimations().find((item) => item.effect.getTiming().iterations === Infinity);
+    const spinning = getComputedStyle(svg).animationName;
+    const animation = svg.getAnimations().find((item) => item.effect.getTiming().iterations === Infinity);
     if (!animation || animation.playState !== 'running') return { spinning, turns: false };
     animation.pause();
     animation.currentTime = 0;
     const before = svg.getBoundingClientRect();
-    const first = getComputedStyle(artwork).transform;
+    const first = getComputedStyle(svg).transform;
     animation.currentTime = animation.effect.getTiming().duration / 8;
     const after = svg.getBoundingClientRect();
-    return {
-      spinning, turns: first !== getComputedStyle(artwork).transform,
-      fixed: before.width === 16 && before.height === 16 && before.x === after.x && before.y === after.y && before.width === after.width && before.height === after.height,
-    };
+    const moved = Math.max(Math.abs(before.x + before.width / 2 - after.x - after.width / 2), Math.abs(before.y + before.height / 2 - after.y - after.height / 2));
+    return { spinning, turns: first !== getComputedStyle(svg).transform, fixed: before.width === 16 && before.height === 16 && moved < 0.05 };
   });
   if (timeline.at(-1)?.glyph === 'loader') {
     if (!turns || spinning === 'none') fail(where, 'the loader does not turn');
-    if (fixed === false) fail(where, 'the loader moves or resizes its 16 px viewport');
+    if (fixed === false) fail(where, 'the loader moves or resizes its 16 px slot');
   }
   const ariaBusy = await page.evaluate(() => document.querySelector('[data-example="Button/Busy"] button').getAttribute('aria-busy'));
   if (ariaBusy !== 'true') fail(where, 'aria-busy is not true');
@@ -534,10 +532,10 @@ async function busy(browser, url, viewport, where) {
   const still = await browser.newContext({ viewport, reducedMotion: 'reduce' });
   const quiet = await still.newPage();
   await waitForLoader(quiet, url);
-  const reduced = await quiet.locator(busyIcon).evaluate((svg) => ({ glyph: svg.getAttribute('data-ov-glyph'), animation: getComputedStyle(svg.firstElementChild).animationName }));
+  const reduced = await quiet.locator(busyIcon).evaluate((svg) => ({ glyph: svg.getAttribute('data-ov-glyph'), animation: getComputedStyle(svg).animationName }));
   if (reduced.glyph !== 'loader' || reduced.animation !== 'none') fail(where, `reduced motion: ${JSON.stringify(reduced)}, expected a still loader`);
   // This parts page has no settings service. Exercise the kit's document contract on its real loader; the settings seam drives the same attribute from the control in a running host.
-  const motionName = (preference) => quiet.locator(`${busyIcon} > :first-child`).evaluate((glyph, value) => {
+  const motionName = (preference) => quiet.locator(busyIcon).evaluate((glyph, value) => {
     if (value !== undefined) document.documentElement.setAttribute('data-ov-motion', value);
     return getComputedStyle(glyph).animationName;
   }, preference);
@@ -737,6 +735,14 @@ async function commands(browser, url, where) {
       : '';
     if (why) fail(`${where} commands at ${width}`, why);
   }
+
+  // The button a table ends each row in (`rowMenuLabel`) is drawn at rest, on every row: with no pointer on the table and no focus in it, a person can see that a row has actions.
+  await page.mouse.move(0, 0);
+  const buttons = await page.locator('[data-example="DataTable/RowMenu"] tbody button[data-ov-menu]').evaluateAll((elements) => elements.map((button) => {
+    const style = getComputedStyle(button);
+    return style.opacity === '1' && style.visibility === 'visible' && button.getBoundingClientRect().width > 0;
+  }));
+  if (buttons.length === 0 || buttons.includes(false)) fail(`${where} commands`, `the row's button is not drawn at rest: ${buttons.filter(Boolean).length} of ${buttons.length} rows show it`);
 
   report.notes.push(`${where} commands: both pins whole, edged, padded and held at their edges once scrolled; the scroll left alone by the region; the focus clear of them; at 1440, 1280 and 1024 wide`);
   await context.close();
@@ -1723,12 +1729,12 @@ async function containerPartsV3(page, where) {
       if (!near((box.top + box.bottom) / 2, middle, 1.5)) fail(where, `SectionCard/WithSearchAndFilter: the ${name} is centred at ${(box.top + box.bottom) / 2}, the title at ${middle}`);
     }
     if (!(wide.face.left > wide.input.right - 0.5)) fail(where, 'SectionCard/WithSearchAndFilter: the filter does not follow the search');
-    if (!near(wide.actions.right, wide.lane.right, 1)) fail(where, `SectionCard/WithSearchAndFilter: the controls end at ${wide.actions.right}, the lane at ${wide.lane.right}`);
+    if (!near(wide.actions.right, wide.lane.right - 12, 1)) fail(where, `SectionCard/WithSearchAndFilter: the controls end at ${wide.actions.right}, expected 12 px inside the lane's end at ${wide.lane.right}`);
   }
   if (narrow.lane === undefined) fail(where, 'SectionCard/WithSearchAndFilterNarrow: no card');
   else {
     if (narrow.actions.top < narrow.group.bottom - 0.5) fail(where, `SectionCard/WithSearchAndFilterNarrow: the controls (from ${narrow.actions.top}) are not under the title (to ${narrow.group.bottom})`);
-    if (!near(narrow.actions.right, narrow.lane.right, 1)) fail(where, `SectionCard/WithSearchAndFilterNarrow: the controls end at ${narrow.actions.right}, the lane at ${narrow.lane.right}`);
+    if (!near(narrow.actions.right, narrow.lane.right - 12, 1)) fail(where, `SectionCard/WithSearchAndFilterNarrow: the controls end at ${narrow.actions.right}, expected 12 px inside the lane's end at ${narrow.lane.right}`);
     if (narrow.actions.left < narrow.lane.left - 0.5) fail(where, 'SectionCard/WithSearchAndFilterNarrow: the controls run out of the lane');
   }
 
@@ -1738,16 +1744,16 @@ async function containerPartsV3(page, where) {
   else {
     const s = wideGrid.sections;
     if (!near(s.usage.top, s.limits.top, 0.5) || !near(s.usage.width, s.limits.width, 1)) fail(where, `SectionGrid/Default: the first two sections are ${s.usage.width} and ${s.limits.width} wide, at ${s.usage.top} and ${s.limits.top}`);
-    if (!near(s.usage.width * 2 + 16, wideGrid.grid.width, 1)) fail(where, `SectionGrid/Default: two sections of ${s.usage.width} and a 16 px gap do not fill the ${wideGrid.grid.width} wide grid`);
+    if (!near(s.usage.width * 2 + 12, wideGrid.grid.width, 1)) fail(where, `SectionGrid/Default: two sections of ${s.usage.width} and a 12 px gap do not fill the ${wideGrid.grid.width} wide grid`);
     if (!near(s.schedule.width, wideGrid.grid.width, 0.5) || !near(s.schedule.left, wideGrid.grid.left, 0.5)) fail(where, 'SectionGrid/Default: the section of a whole row is not as wide as the grid');
-    if (!near(s.placement.top, s.security.top, 0.5) || !near(s.security.top, s.labels.top, 0.5) || !near(s.placement.width, s.labels.width, 1)) fail(where, 'SectionGrid/Default: the three sections of the last run are not in one row, equal');
+    if (!near(s.placement.top, s.security.top, 0.5) || !near(s.placement.width, s.security.width, 1) || !(s.labels.top > s.placement.bottom - 0.5) || !near(s.labels.width, wideGrid.grid.width, 0.5)) fail(where, 'SectionGrid/Default: the last run of three is not two side by side, equal, and the third across the row under them');
     if (!(s.schedule.top > s.usage.bottom && s.placement.top > s.schedule.bottom)) fail(where, 'SectionGrid/Default: the sections are not one over the other in order');
   }
   if (middleGrid.grid === undefined || narrowGrid.grid === undefined) fail(where, 'SectionGrid: the medium or the narrow example is missing');
   else {
     const m = middleGrid.sections;
     if (!near(m.usage.top, m.limits.top, 0.5)) fail(where, 'SectionGrid/Medium: the first two sections are not side by side');
-    if (!near(m.placement.top, m.security.top, 0.5) || !(m.labels.top > m.placement.bottom - 0.5)) fail(where, 'SectionGrid/Medium: the last run of three should be two side by side and the third under them (columns of 20 rem hold two in 760 px)');
+    if (!near(m.placement.top, m.security.top, 0.5) || !(m.labels.top > m.placement.bottom - 0.5)) fail(where, 'SectionGrid/Medium: the last run of three should be two side by side and the third under them (columns of 30 rem hold two in 860 px)');
     const n = Object.values(narrowGrid.sections);
     if (n.some((box, index) => !near(box.left, n[0].left, 0.5) || (index > 0 && box.top < n[index - 1].bottom - 0.5))) fail(where, 'SectionGrid/Narrow: the sections do not stack in one column');
   }

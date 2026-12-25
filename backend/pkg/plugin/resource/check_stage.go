@@ -23,6 +23,8 @@ type checkRow struct {
 	subject checks.Subject
 	// held is the member whose body the subject reads, retained while the row stands. It is zero for a row without one.
 	held sourceMember
+	// since is the publication that brought the object in. The engine judges it while that publication is under way.
+	since uint64
 }
 
 // checkPass is what one read of the interest stages. It is published outside the read, so that no session is held over
@@ -32,8 +34,10 @@ type checkPass struct {
 	waiting bool
 	// complete says that the type was told whole. Otherwise reason says why not.
 	complete bool
-	reason   CheckCoverageReason
-	attempt  string
+	// part says that the source could list only part of the type, which rows holds.
+	part    bool
+	reason  CheckCoverageReason
+	attempt string
 	// watermark is where the next read starts, empty for one that reads the whole type.
 	watermark sourceReadWatermark
 	// whole says rows holds every member. Otherwise it holds the members that changed, and removed the ones that left.
@@ -56,6 +60,8 @@ func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot,
 	}
 	coverage := snapshot.coverage()
 	switch {
+	case coverage.state == readCoveragePartial && snapshot.fresh.synchronized:
+		pass.part, pass.reason = true, CheckCoverageIncomplete
 	case coverage.state == readCoveragePartial:
 		pass.reason = CheckCoverageIncomplete
 		return pass, nil
@@ -64,11 +70,12 @@ func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot,
 		return pass, nil
 	}
 	f.mu.Lock()
-	held := f.rows
+	held, heldPart := f.rows, f.part
 	f.mu.Unlock()
 	pass.rows = make(map[string]checkRow)
 	var err error
-	delta := held != nil && since.epoch != ""
+	// What changed is read, except where the type went from a part to the whole or back: that is a new list.
+	delta := held != nil && since.epoch != "" && heldPart == pass.part
 	if delta {
 		err = f.stageChanges(ctx, snapshot, since, coverage.attempt, held, &pass)
 	}
@@ -82,6 +89,10 @@ func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot,
 			}
 			row, present, told := f.row(member, coverage.attempt, held)
 			if !told {
+				// Of a part, a member that cannot be told is one that the part does not name: an earlier list left it.
+				if pass.part {
+					return nil
+				}
 				return errCheckNotWhole
 			}
 			if present {
@@ -97,7 +108,7 @@ func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot,
 	case err != nil:
 		return pass, err
 	}
-	pass.complete, pass.attempt, pass.watermark = true, coverage.attempt, snapshot.revision()
+	pass.attempt, pass.watermark, pass.complete = coverage.attempt, snapshot.revision(), !pass.part
 	return pass, nil
 }
 
@@ -120,7 +131,7 @@ func (f *checkFollower) stageChanges(ctx context.Context, snapshot *sourceReadSn
 		case sourceReadRemoved, sourceReadRetired:
 			pass.removed = append(pass.removed, change.addressKey)
 		case sourceReadStaled:
-			return errCheckNotWhole
+			return pass.untold()
 		}
 		return nil
 	})
@@ -139,7 +150,7 @@ func (f *checkFollower) stageChanges(ctx context.Context, snapshot *sourceReadSn
 		member.member.release()
 		switch {
 		case !told:
-			return errCheckNotWhole
+			return pass.untold()
 		case present:
 			pass.rows[address] = row
 		default:
@@ -147,6 +158,15 @@ func (f *checkFollower) stageChanges(ctx context.Context, snapshot *sourceReadSn
 		}
 	}
 	return nil
+}
+
+// untold is what a member that changes cannot tell makes of a read of changes. A part no longer names it, so the part is
+// read again whole; a whole list cannot be told.
+func (p *checkPass) untold() error {
+	if p.part {
+		return errSourceReadResetRequired
+	}
+	return errCheckNotWhole
 }
 
 // row is the published form of a member. It answers the row, whether the member is there (one that was removed is not),
@@ -172,7 +192,7 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 	if known && before.receipt == h.memberRevision && (f.rereading || (before.subject.Body != nil) == (body != nil)) {
 		return before, true, true
 	}
-	facts := checkFacts(derived.CheckFacts(observedOf(h.key, m)), f.spec.history)
+	facts := checkFacts(derived.CheckFacts(observedOf(h.key, m, !f.spec.sensitive())), f.spec.history)
 	made := madeAt(m.metadata)
 	version := uint64(0)
 	if known {
@@ -260,7 +280,7 @@ func (f *checkFollower) publish(pass checkPass) {
 		f.discard(pass)
 		f.setReason(CheckCoverageWaiting)
 		return
-	case !pass.complete:
+	case !pass.complete && !pass.part:
 		f.discard(pass)
 		f.lost(pass.reason)
 		return
@@ -272,14 +292,22 @@ func (f *checkFollower) publish(pass checkPass) {
 		return
 	}
 	f.keepAuthority(pass, rebound)
-	first := f.rows == nil
+	// A whole list after a part is a new whole: what it does not name is gone, whether a row of the part held it or not.
+	first := f.rows == nil || f.part && !pass.part
+	newPart := pass.part && (f.rows == nil || !f.part)
 	changed, replaced, gone := f.difference(pass)
+	// A part that is read again whole without a member it named says so only by being told whole. What the source says
+	// was removed is told as removed, under a part too.
+	newPart = newPart || pass.part && pass.whole && len(gone) != 0
 	// Asked before the publication, which judges the new versions: afterwards nothing says what had a badge.
 	badged := f.badged(replaced)
 	removed, dropped := f.record(pass, gone)
-	if first {
-		f.writer.snapshot(changed)
-	} else {
+	switch {
+	case newPart:
+		f.writer.partial(subjectsOf(pass.rows))
+	case first && !pass.part:
+		f.writer.snapshot(subjectsOf(pass.rows))
+	default:
 		f.writer.remove(removed)
 		f.writer.upsert(changed)
 	}
@@ -292,11 +320,23 @@ func (f *checkFollower) publish(pass checkPass) {
 		f.published++
 		withheld, f.hidden = f.hidden, false
 		f.bodiesStaged()
-		f.attempt, f.reason = pass.attempt, ""
+		f.attempt, f.reason = pass.attempt, pass.reason
 	})
-	if f.conn.settled(f.typ) || badged || withheld {
+	switch {
+	case f.conn.settled(f.typ) || badged || withheld:
 		f.conn.host.findingsChanged(f.conn.key)
+	case f.entered(pass.rows):
+		// An object that the checks found nothing on is told of too: until now it was not judged.
+		f.conn.host.notify(f.conn.key)
 	}
+}
+
+func subjectsOf(rows map[string]checkRow) []checks.Subject {
+	out := make([]checks.Subject, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.subject)
+	}
+	return out
 }
 
 // bodiesStaged takes it that the type has been staged with the schema that was adopted: its bodies are then covered,
@@ -381,6 +421,7 @@ func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourc
 	if f.rows == nil {
 		f.rows, f.keys = make(map[string]checkRow, len(pass.rows)), make(map[string]int, len(pass.rows))
 	}
+	f.part = pass.part
 	var released []string
 	release := func(key string) {
 		if f.keys[key]--; f.keys[key] == 0 {
@@ -390,12 +431,17 @@ func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourc
 	for _, address := range gone {
 		if before, known := f.rows[address]; known {
 			delete(f.rows, address)
+			// A part that is read again whole leaves out also what it could not list, which is not removed.
+			if !pass.part || !pass.whole {
+				f.rememberLocked(address, before.subject.Reference.Incarnation)
+			}
 			release(before.subject.Key)
 			dropped = append(dropped, before.held)
 		}
 	}
 	for address, row := range pass.rows {
 		before, known := f.rows[address]
+		f.enterLocked(address, before, known, &row)
 		if !known || before.subject.Key != row.subject.Key {
 			if known {
 				release(before.subject.Key)
@@ -416,6 +462,30 @@ func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourc
 		}
 	}
 	return removed, dropped
+}
+
+// enterLocked marks a row that comes to an address with the publication that brought its object in. f.mu is held.
+func (f *checkFollower) enterLocked(address string, before checkRow, known bool, row *checkRow) {
+	if known && sameObject(before.subject.Reference.Incarnation, row.subject.Reference.Incarnation) {
+		row.since = before.since
+		return
+	}
+	// Another object under the name: the one that was held is gone.
+	if known {
+		f.rememberLocked(address, before.subject.Reference.Incarnation)
+	}
+	row.since = f.published + 1
+}
+
+// entered says whether the publication that just ended brought an object in. Only the follower's goroutine calls it,
+// which alone writes rows.
+func (f *checkFollower) entered(rows map[string]checkRow) bool {
+	for address := range rows {
+		if f.rows[address].since == f.published {
+			return true
+		}
+	}
+	return false
 }
 
 // settled takes the transitions that reached the sink while the type was being published, when its badge was hidden.

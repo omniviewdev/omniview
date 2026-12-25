@@ -93,6 +93,51 @@ func loadedPlugin(t *testing.T, id string) (*pluginManager, *testRecordingEmitte
 	return pm, recorder
 }
 
+// nameAtEachEvent records what GetPluginMeta answers when each event is told: the host words its own rows again on these events.
+type nameAtEachEvent struct {
+	testRecordingEmitter
+	pm    *pluginManager
+	names []string
+}
+
+func (e *nameAtEachEvent) Emit(event string, data ...any) {
+	meta, err := e.pm.GetPluginMeta("acme")
+	said := event
+	switch payload := data[0].(type) {
+	case StateChangePayload:
+		said += " " + string(payload.To)
+	case UnloadedPayload:
+		said += " " + string(payload.Cause)
+	}
+	if err != nil {
+		meta.Name = err.Error()
+	}
+	e.mu.Lock()
+	e.names = append(e.names, said+": "+meta.Name)
+	e.mu.Unlock()
+}
+
+func TestAPluginIsNamedWhenItRunsAndWhenItsLoadFailed(t *testing.T) {
+	pm, _ := loadedPlugin(t, "acme")
+	recorder := &nameAtEachEvent{pm: pm}
+	pm.emitter = recorder
+	meta, err := pm.GetPluginMeta("acme")
+	require.NoError(t, err)
+	require.NotEmpty(t, meta.Name)
+
+	_, err = pm.ReloadPlugin("acme")
+	require.NoError(t, err)
+	assert.Contains(t, recorder.names, "plugin/state_change "+string(lifecycle.PhaseRunning)+": "+meta.Name)
+
+	require.NoError(t, os.RemoveAll(pm.pluginsRoot.ResolvePath("acme/assets")))
+	recorder.names = nil
+	_, err = pm.ReloadPlugin("acme")
+	require.Error(t, err)
+	// A failed load sends no state change, so this event is what says the failed plugin has its name again.
+	assert.Contains(t, recorder.names, "plugin/unloaded "+string(UnloadFailed)+": "+meta.Name)
+	assert.NotContains(t, recorder.names, "plugin/state_change "+string(lifecycle.PhaseRunning)+": "+meta.Name)
+}
+
 func TestAReloadTellsTheWindowTheInterfaceIsGoneBeforeThePluginIsBack(t *testing.T) {
 	pm, recorder := loadedPlugin(t, "acme")
 
@@ -246,20 +291,22 @@ func TestTheEventIsAPluginIDAndACauseCodeAndNothingElse(t *testing.T) {
 	for _, cause := range []UnloadCause{UnloadCrashed, UnloadReloaded, UnloadUninstalled, UnloadDisabled, UnloadFailed, UnloadTimedOut, UnloadIncompatible, UnloadIDRefused} {
 		assert.Regexp(t, `^[a-z]+$`, string(cause), "a cause is one lower-case word")
 	}
-	// The one member beside them is numbers all the way down: not one string, so no word of a plugin or of go-plugin can travel in it.
+	// The one member beside them is numbers and a mark all the way down: not one string, so no word of a plugin or of go-plugin can travel in it.
 	var numbersOnly func(reflect.Type) bool
 	numbersOnly = func(kind reflect.Type) bool {
 		if kind.Kind() == reflect.Pointer {
 			return numbersOnly(kind.Elem())
 		}
-		if kind.Kind() == reflect.Int {
+		if kind.Kind() == reflect.Int || kind.Kind() == reflect.Bool {
 			return true
 		}
+		// MinOmniview is three integers (HostVersion), walked as any struct is.
 		if kind.Kind() != reflect.Struct {
 			return false
 		}
 		for i := range kind.NumField() {
-			if !numbersOnly(kind.Field(i).Type) {
+			// WaitsFor is a plugin id, which the host judges before it loads anything by it.
+			if kind.Field(i).Name != "WaitsFor" && !numbersOnly(kind.Field(i).Type) {
 				return false
 			}
 		}
@@ -267,5 +314,5 @@ func TestTheEventIsAPluginIDAndACauseCodeAndNothingElse(t *testing.T) {
 	}
 	member, found := reflect.TypeOf(UnloadedPayload{}).FieldByName("Incompatibility")
 	require.True(t, found)
-	assert.True(t, numbersOnly(member.Type), "the facts of a refusal are two integers and a range of integers, and nothing that could hold text")
+	assert.True(t, numbersOnly(member.Type), "the facts of a refusal are integers and a mark, and nothing that could hold text")
 }

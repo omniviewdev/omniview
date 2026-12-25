@@ -72,6 +72,53 @@ function countBatches(tasks: ReadonlyMap<string, TaskRecord>): ReadonlyMap<strin
   return counts;
 }
 
+/** What a task does and to what: two runs with one key are the same work. An action on no single object has none, because its record does not say on which. */
+const keys = new WeakMap<TaskRecord, string>();
+
+function keyOfWork(record: TaskRecord): string | undefined {
+  const { action, source: { pluginID, connectionID, resource }, presentation } = record;
+  if (action !== undefined && resource === undefined) {
+    return undefined;
+  }
+
+  let key = keys.get(record);
+  if (key === undefined) {
+    const { provider, authority, type, scope, id } = resource?.reference.address ?? {};
+    key = JSON.stringify([pluginID, connectionID, action?.id, action === undefined ? presentation.title : undefined, provider, authority, type, scope?.map(({ dimension, value }) => [dimension, value]), id]);
+    keys.set(record, key);
+  }
+
+  return key;
+}
+
+/** When the last run that succeeded began, for each piece of work: it repairs the failures before it. */
+function repairsOf(tasks: ReadonlyMap<string, TaskRecord>): ReadonlyMap<string, number> {
+  const repairs = new Map<string, number>();
+  for (const record of tasks.values()) {
+    const key = record.task.state === 'succeeded' ? keyOfWork(record) : undefined;
+    if (key !== undefined) {
+      repairs.set(key, Math.max(repairs.get(key) ?? 0, Date.parse(record.createdAt)));
+    }
+  }
+
+  return repairs;
+}
+
+/** A batch that was cleared was cleared with its members. The old interface sets `toastDismissed` too, when a person closes the toast of a record. */
+function isDealt(record: TaskRecord, tasks: ReadonlyMap<string, TaskRecord>, repairs: ReadonlyMap<string, number>): boolean {
+  const { state } = record.task;
+  if (state !== 'failed' && state !== 'unknown' && state !== 'denied') {
+    return false;
+  }
+
+  if (record.visibility.toastDismissed === true || (record.batchChild === true && record.parentId !== undefined && tasks.get(record.parentId)?.visibility.toastDismissed === true)) {
+    return true;
+  }
+
+  const key = state === 'denied' ? undefined : keyOfWork(record);
+  return key !== undefined && (repairs.get(key) ?? 0) > Date.parse(record.createdAt);
+}
+
 /** How much a severity asks of a person; success is the least. A record whose severity is not one of the four (a newer host) asks nothing more of a state than the state asks. */
 const RANK: Readonly<Record<ActivitySeverity, number>> = { success: 0, info: 1, warning: 2, error: 3 };
 
@@ -109,16 +156,26 @@ function cancelOf(task: Task, active: boolean, requested: boolean): Operation['c
 /** The plugin a record names, or `undefined` for the host's own work: an empty id is no plugin. */
 const pluginOf = (record: ActivityRecordLike): string | undefined => (record.source.pluginID === '' ? undefined : record.source.pluginID);
 
-function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operation['retry'], parent: BatchParent | undefined, resolve: SourceResolver): Operation {
-  const { task } = record;
-  let batch: Operation['batch'] = parent;
-  if (record.batchChild && record.parentId !== undefined) {
-    const address = record.source.resource?.reference.address;
-    const scope = address?.scope;
-    const resource = address === undefined || !scope?.length ? address?.id
-      : `${address.id} (${scope.map(({ dimension, value }) => `${dimension}: ${value}`).join(', ')})`;
-    batch = { kind: 'child', parentId: record.parentId, skipped: record.batchSkipped === true, ...(resource === undefined ? {} : { resource }) };
+/** The object of a row by its id and where it is. A title that already holds the id as a word of its own names the object, so only where it is remains to be said. */
+function resourceOf(address: NonNullable<ActivityRecordLike['source']['resource']>['reference']['address'] | undefined, title: string): string | undefined {
+  if (address === undefined) {
+    return undefined;
   }
+
+  const where = address.scope?.map(({ dimension, value }) => `${dimension}: ${value}`).join(', ') ?? '';
+  if (title.split(' ').includes(address.id)) {
+    return where === '' ? undefined : where;
+  }
+
+  return where === '' ? address.id : `${address.id} (${where})`;
+}
+
+function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operation['retry'], parent: BatchParent | undefined, dealt: boolean, resolve: SourceResolver): Operation {
+  const { task } = record;
+  const batch: Operation['batch'] = record.batchChild && record.parentId !== undefined
+    ? { kind: 'child', parentId: record.parentId, skipped: record.batchSkipped === true } : parent;
+  const address = record.source.resource?.reference.address;
+  const resource = resourceOf(address, record.presentation.title);
 
   const plugin = pluginOf(record);
   const connection = record.source.connectionID;
@@ -131,19 +188,24 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     id,
     ...(record.attempt === undefined ? {} : { attempt: { id: record.id, number: record.attempt } }),
     ...(batch === undefined ? {} : { batch }),
+    ...(resource === undefined ? {} : { resource }),
+    ...(address === undefined ? {} : { object: address.id }),
     ...(retry === undefined ? {} : { retry }),
     title: record.presentation.title,
     actorLabel,
+    own: plugin !== undefined && actor === undefined && record.action === undefined,
     state: task.state,
     active,
     progress: active ? progressOf(record.presentation.progress) : undefined,
     source: resolve.plugin(plugin),
     target: plugin === undefined || connection === undefined ? undefined : resolve.connection(plugin, connection),
     startedAt: Date.parse(record.createdAt),
+    endedAt: active || record.finishedAt === undefined ? undefined : Date.parse(record.finishedAt),
+    dealt,
     cancel: batch?.kind === 'child' ? 'none' : cancelOf(task, active, requested),
-    unread: unreadOf(record, task.state, active),
+    unread: dealt ? undefined : unreadOf(record, task.state, active),
     subject: subjectOf(record.source, resolve),
-    message: record.presentation.message,
+    message: record.presentation.message ?? (active ? undefined : record.presentation.details),
   };
 }
 
@@ -208,6 +270,7 @@ export function createOperations(deps: OperationsDeps): Operations {
   let held: readonly ActivityRecordLike[] = NONE;
   let tasks: ReadonlyMap<string, TaskRecord> = new Map();
   let batches: ReadonlyMap<string, BatchParent> | undefined;
+  let repairs: ReadonlyMap<string, number> = new Map();
   let entries = new Map<string, Entry>();
   let snapshot = EMPTY;
   /** What the feed said of whether the service can be observed when the model last read it. */
@@ -260,15 +323,16 @@ export function createOperations(deps: OperationsDeps): Operations {
       const old = entries.get(id);
       const requested = inflight.has(record.id);
       const parent = batches?.get(id);
+      const dealt = isDealt(record, tasks, repairs);
       const canRetry = retryAction !== undefined && failure === undefined && retryableActivity(record) &&
         (!refreshActions && old?.record === record ? old.row.retry !== undefined : retryAction.available(record));
       const retryState = canRetry ? (openingRetry.has(record.id) ? 'requested' : 'available') : undefined;
       let entry: Entry;
-      if (!refreshNames && old?.record === record && old.requested === requested && old.row.retry === retryState &&
+      if (!refreshNames && old?.record === record && old.requested === requested && old.row.retry === retryState && old.row.dealt === dealt &&
           (parent === undefined || same(old.row.batch, parent))) {
         entry = old;
       } else {
-        const row = rowOf(id, record, requested, retryState, parent, resolve);
+        const row = rowOf(id, record, requested, retryState, parent, dealt, resolve);
         entry = { record, requested, row: old !== undefined && same(old.row, row) ? old.row : row };
       }
 
@@ -288,6 +352,7 @@ export function createOperations(deps: OperationsDeps): Operations {
         held = records;
         tasks = latestTasks(records);
         batches = countBatches(tasks);
+        repairs = repairsOf(tasks);
         for (const [attempt, root] of openingRetry) {
           const latest = tasks.get(root);
           if (latest?.id !== attempt || !retryableActivity(latest)) {
@@ -397,6 +462,11 @@ export function createOperations(deps: OperationsDeps): Operations {
     });
   }
 
+  async function refusedOf(ids: readonly string[], call: (id: string) => Promise<unknown>): Promise<readonly string[]> {
+    const answers = await Promise.allSettled(ids.map(async (id) => asked(async () => call(id))));
+    return ids.filter((_, index) => answers[index]?.status === 'rejected');
+  }
+
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => {
@@ -431,5 +501,7 @@ export function createOperations(deps: OperationsDeps): Operations {
     cancel,
     retry,
     markRead,
+    clear: async (ids) => refusedOf(ids, feed.clear),
+    restore: async (ids) => refusedOf(ids, feed.restore),
   };
 }

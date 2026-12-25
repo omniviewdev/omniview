@@ -3,6 +3,7 @@ package resource
 import (
 	"cmp"
 	"context"
+	"hash/maphash"
 	"maps"
 	"slices"
 
@@ -41,17 +42,46 @@ func (g *GraphDependents) CountDependents(ctx context.Context, plugin string, ro
 	if err != nil {
 		return access.NotCounted()
 	}
-	var answer graphquery.Dependents
+	// The two walks are read apart, so that a resource that both reach is not added up twice.
+	up, down := graphquery.DependentWalks()
+	var above, below graphquery.Dependents
 	err = g.reads.Run(admitted, func(ctx context.Context) error {
-		var readErr error
 		// Recorded only: a connection that records nothing is never read live here, so that it answers as one the person may not read, and never as one with nothing that depends on it.
-		answer, readErr = g.hub.Dependents(ctx, principalOf(ctx), graphquery.DependentsRequest{Target: target, At: "", Depth: 0, Relationships: nil}, graphquery.WithRecordedOnly())
+		read := func(relationships []string) (graphquery.Dependents, error) {
+			return g.hub.Dependents(ctx, principalOf(ctx), graphquery.DependentsRequest{Target: target, At: "", Depth: 0, Relationships: relationships}, graphquery.WithRecordedOnly())
+		}
+		var readErr error
+		if above, readErr = read(up); readErr != nil {
+			return readErr
+		}
+		below, readErr = read(down)
 		return readErr
 	})
 	if err != nil {
 		return access.NotCounted()
 	}
-	return dependentCountsOf(&answer)
+	return bothWalks(dependentCountsOf(&above), dependentCountsOf(&below))
+}
+
+// bothWalks is the two walks of a count as one count of resources. A walk counts each resource once, but says which types it reached and how many of each, never which resources. A type that both walks reached
+// may hold the same resource in both, so its number is the larger of the two and a least one, and so is the total; a type that one walk alone reached is added up as it is.
+func bothWalks(above, below access.DependentCounts) access.DependentCounts {
+	if above.Total == nil || below.Total == nil {
+		return access.NotCounted()
+	}
+	total := access.DependentNumber{N: above.Total.N + below.Total.N, AtLeast: above.Total.AtLeast || below.Total.AtLeast}
+	for _, one := range below.ByType {
+		at := slices.IndexFunc(above.ByType, func(other access.DependentCount) bool { return other.Type == one.Type })
+		if at < 0 {
+			above.ByType = append(above.ByType, one)
+			continue
+		}
+		total.N -= min(above.ByType[at].N, one.N)
+		total.AtLeast = true
+		above.ByType[at].DependentNumber = access.DependentNumber{N: max(above.ByType[at].N, one.N), AtLeast: true}
+	}
+	above.Total, above.Partial = &total, above.Partial || below.Partial
+	return above
 }
 
 var _ actions.LinkReader = (*GraphDependents)(nil)
@@ -82,6 +112,9 @@ func (g *GraphDependents) LinkedResources(ctx context.Context, plugin string, ro
 	}
 	return linkedOf(plugin, &answer)
 }
+
+// linkSeed makes the fingerprints of the linked resources comparable between the readings of one process.
+var linkSeed = maphash.MakeSeed() //nolint:gochecknoglobals // one seed for the process, never written again.
 
 // linkedOf is what a question carries of the hub's answer about the resource it starts with: the resources that an edge keys made joins to it, those of other plugins than the target's first, then by type and name, at most
 // [access.MaxLinkedEvidence] of them and the rest counted. No value of a key is carried. It is nil where the answer is whole and there is none.
@@ -123,6 +156,10 @@ func linkedOf(plugin string, answer *graphquery.Neighbourhood) *access.LinkedEvi
 		}
 		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Connection, b.Connection), cmp.Compare(a.Plugin, b.Plugin))
 	})
+	every := make([]uint64, len(items))
+	for i := range items {
+		every[i] = maphash.Comparable(linkSeed, items[i])
+	}
 	omitted := max(0, len(items)-access.MaxLinkedEvidence)
 	if omitted > 0 {
 		items = items[:access.MaxLinkedEvidence]
@@ -132,7 +169,7 @@ func linkedOf(plugin string, answer *graphquery.Neighbourhood) *access.LinkedEvi
 	if len(items) == 0 && !partial {
 		return nil
 	}
-	return &access.LinkedEvidence{Items: items, Omitted: omitted, Partial: partial, Reason: ""}
+	return &access.LinkedEvidence{Items: items, Omitted: omitted, Partial: partial, Reason: "", Every: every}
 }
 
 func boolOf(value bool) int {

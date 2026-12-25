@@ -94,6 +94,7 @@ jobs:
           UPDATER_SIGNING_KEYS: ${{ secrets.UPDATER_SIGNING_KEYS }}
           UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
           UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           node build/updater/publish-to-update-service.mjs --channel stable --version "$version" --dir dist \
@@ -163,6 +164,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: release/*
+          # Text a person needs before updating; the generated list follows it. A tag without a file gets the list alone.
+          body_path: .github/release-notes/${{ github.ref_name }}.md
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           token: ${{ secrets.GITHUB_TOKEN }}

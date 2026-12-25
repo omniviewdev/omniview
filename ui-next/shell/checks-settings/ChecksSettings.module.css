@@ -1,0 +1,36 @@
+@layer ov.shell {
+  .state {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+  }
+
+  .commands {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+    min-block-size: 24px;
+  }
+
+  /* A plugin's text has no bound on one word: it breaks rather than widen the page. */
+  .text {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+}

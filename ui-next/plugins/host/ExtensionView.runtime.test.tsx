@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityActionsContext, NotificationCountContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { runExtensionCommand, type CommandHost } from './extensionCommand';
+import type { CommandHost } from './extensionCommand';
+import { runExtensionCommand } from './extensionCommandRun';
 import { evaluateExtensionFeature } from './extensionFeature';
 import { ExtensionView } from './ExtensionView';
 

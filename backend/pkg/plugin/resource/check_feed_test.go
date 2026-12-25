@@ -62,6 +62,9 @@ func (s *feedTestSink) Upsert(typ string, subjects []checks.Subject) { s.record(
 func (s *feedTestSink) Remove(typ string, keys []string) {
 	s.events = append(s.events, "gone "+typ+" "+strings.Join(keys, " "))
 }
+func (s *feedTestSink) Partial(typ string, subjects []checks.Subject) {
+	s.record("part", typ, subjects)
+}
 func (s *feedTestSink) Reset(typ string)  { s.record("reset", typ, nil) }
 func (s *feedTestSink) Schema(typ string) { s.record("schema", typ, nil) }
 

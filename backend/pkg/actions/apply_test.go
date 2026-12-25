@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -16,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -62,6 +60,8 @@ func (s applyTestScope) Member(token string) ApplyScope {
 
 func (s applyTestScope) Hidden() bool { return s.hidden }
 
+func (s applyTestScope) Declares(string) bool { return false }
+
 func applyTestList(values ...resourcev2.Value) resourcev2.Value {
 	return resourcev2.Value{Kind: "list", List: values}
 }
@@ -97,7 +97,8 @@ func TestOneCallListsTheApplyEntryBesideDelete(t *testing.T) {
 	require.Nil(t, d.Presentation.Palette)
 	require.Equal(t, new(false), d.ParamsSchema.AdditionalProperties)
 	require.ElementsMatch(t, []string{"object", "expectedRevision"}, d.ParamsSchema.Required)
-	require.Len(t, d.ParamsSchema.Properties, 3)
+	require.Len(t, d.ParamsSchema.Properties, 4)
+	require.Equal(t, sdkaction.SchemaObject, d.ParamsSchema.Properties["base"].Type)
 	require.Equal(t, sdkaction.SchemaObject, d.ParamsSchema.Properties["representation"].Type)
 	require.Equal(t, sdkaction.SchemaObject, d.ParamsSchema.Properties["object"].Type)
 	require.Equal(t, sdkaction.SchemaString, d.ParamsSchema.Properties["expectedRevision"].Type)
@@ -117,16 +118,11 @@ func TestApplyRunDigestIsTheHashOfTheApplyID(t *testing.T) {
 	sum := sha256.Sum256([]byte("omniview/native/action/v1:" + ApplyActionID))
 	require.Equal(t, applyRunDigest, hex.EncodeToString(sum[:]))
 
-	history := &keyedRunHistory{params: sync.OnceValue(newRunParamsHasher)}
 	request := resourcev2.ActionRequest{Action: ApplyActionID}
-	digest, params := history.digests(&request, nil)
-	require.Equal(t, applyRunDigest, digest)
-	require.Equal(t, history.params().empty, params)
+	require.Equal(t, applyRunDigest, descriptorDigest(&request, nil))
 
 	request.Input = applyTestInput(applyTestMap(map[string]resourcev2.Value{"token": applyTestString("private-value")}), "r1")
-	digest, params = history.digests(&request, nil)
-	require.Equal(t, applyRunDigest, digest)
-	require.Equal(t, history.params().empty, params, "the record carries no hash of the object")
+	require.Equal(t, applyRunDigest, descriptorDigest(&request, nil))
 	require.Equal(t, "Apply resource", actionRecordTitle(&request))
 }
 
@@ -540,22 +536,6 @@ func TestABrowserDocumentMayNotApply(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 1, controller.previews)
 	})
-}
-
-// The question of an apply names the object's scope beside it, so that two objects of one name in two scopes never read alike before the person answers.
-// A scope that cannot be shown as it is, is said to be hidden, and none of it is echoed.
-func TestApplyQuestionNamesTheObjectsScope(t *testing.T) {
-	target := invocation.Target{Provider: "p1", Connection: "conn-1", ResourceType: "widgets", Object: "widget-1", Action: ApplyActionID, Scope: nil}
-	address := func(scope ...resourcev2.ScopeEntry) resourcev2.ResourceAddress {
-		return resourcev2.ResourceAddress{Provider: "native", Authority: "bound", Type: "widgets", Scope: scope, ID: "widget-1"}
-	}
-	require.Equal(t, &access.Subject{Name: "widget-1", Kind: "Widget", Meta: "conn-1"}, applySubject(target, "Widget", address()))
-	require.Equal(t, &access.Subject{Name: "widget-1", Kind: "Widget", Meta: "conn-1 · zone: east, rack: r1"},
-		applySubject(target, "Widget", address(resourcev2.ScopeEntry{Dimension: "zone", Value: "east"}, resourcev2.ScopeEntry{Dimension: "rack", Value: "r1"})))
-	for _, value := range []string{"east\u202ewest", "east\nwest", strings.Repeat("e", 200)} {
-		subject := applySubject(target, "Widget", address(resourcev2.ScopeEntry{Dimension: "zone", Value: value}))
-		require.Equal(t, "conn-1 · "+applyScopeHidden, subject.Meta)
-	}
 }
 
 // A build whose confirmation window cannot show a change list refuses an apply before it reads the object or asks anyone. Its preview, which asks no

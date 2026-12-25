@@ -221,20 +221,20 @@ func TestSourcePackedDecodeBounds(t *testing.T) {
 // tell an object without a status from one whose status has no count.
 func TestSourceBodyIsCutToWhatTheReaderNames(t *testing.T) {
 	word := func(s string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: s} }
-	members := func(m map[string]resourcev2.Value) resourcev2.Value {
+	mapOf := func(m map[string]resourcev2.Value) resourcev2.Value {
 		return resourcev2.Value{Kind: "map", Map: m}
 	}
 	list := func(elements ...resourcev2.Value) resourcev2.Value {
 		return resourcev2.Value{Kind: "list", List: elements}
 	}
-	_, body := packSourceTestValue(t, members(map[string]resourcev2.Value{
+	_, body := packSourceTestValue(t, mapOf(map[string]resourcev2.Value{
 		"name": word("web"),
-		"spec": members(map[string]resourcev2.Value{
-			"containers": list(members(map[string]resourcev2.Value{"name": word("api"), "image": word("a")}), members(map[string]resourcev2.Value{"image": word("b")}), members(map[string]resourcev2.Value{"name": word("log"), "image": word("c")})),
+		"spec": mapOf(map[string]resourcev2.Value{
+			"containers": list(mapOf(map[string]resourcev2.Value{"name": word("api"), "image": word("a")}), mapOf(map[string]resourcev2.Value{"image": word("b")}), mapOf(map[string]resourcev2.Value{"name": word("log"), "image": word("c")})),
 			"args":       list(word("x"), word("y")),
-			"*":          members(map[string]resourcev2.Value{"star": word("s"), "other": word("o")}),
+			"*":          mapOf(map[string]resourcev2.Value{"star": word("s"), "other": word("o")}),
 		}),
-		"status": members(map[string]resourcev2.Value{"phase": word("Running")}),
+		"status": mapOf(map[string]resourcev2.Value{"phase": word("Running")}),
 	}))
 	for _, tc := range []struct {
 		fields []string

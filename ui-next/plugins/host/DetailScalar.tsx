@@ -1,5 +1,5 @@
 import { Button, KeyValue, SectionCard, SLOW_PENDING_MS, usePendingVisible } from '@omniviewdev/kit';
-import { useCallback, useLayoutEffect, useMemo, useReducer, useState, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { DetailScope } from './detailScope';
 import { EXTENSION_INPUT_CHANGED, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
 import { linkedOfferOf } from './extensionDeclarations';
@@ -112,20 +112,33 @@ function observeFact(scope: DetailScope, placement: ExtensionPlacement, binding:
   };
 }
 
-export function DetailFact({ scope, placement, binding, label }: {
+export function DetailFact({ scope, placement, binding, label, by, refreshes }: {
   readonly scope: DetailScope; readonly placement: ExtensionPlacement; readonly binding: ExtensionBinding; readonly label: string;
+  /** The page's count of the person's Refresh: the card is asked again when it changes. */
+  readonly refreshes: number;
+  /** The plugin the card is of, said on it: a card at a point of the host is beside no name of the page's plugin. */
+  readonly by?: string | undefined;
 }) {
   const [attempt, retry] = useReducer((n: number) => n + 1, 0);
+  // Retry takes its button away: the focus stays on the card.
+  const body = useRef<HTMLDivElement>(null);
+  const again = () => {
+    body.current?.focus({ preventScroll: true });
+    retry();
+  };
+
   const observation = useMemo(() => observeFact(scope, placement, binding), [scope, placement, binding]);
   // A card that reads links is asked again when what the host read of them changes.
   const { authority, visit } = scope;
   const subscribeLinked = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
   const linked = useSyncExternalStore(subscribeLinked, () => (linkedOfferOf(binding.declaration) ? authority.linkedAnswer(visit, binding) : undefined));
-  useLayoutEffect(() => observation.start(retry), [observation, attempt, retry, linked]);
+  useLayoutEffect(() => observation.start(retry), [observation, attempt, retry, linked, refreshes]);
   const invocation = useSyncExternalStore(observation.subscribe, observation.snapshot);
-  return <SectionCard title={label} pad>{invocation
-    ? <ScalarAnswer key={invocation.demand.generation} scope={scope} invocation={invocation} label={label} onRetry={retry} />
-    : invocation === null ? <span role="status" aria-label={label} aria-atomic="true">Information unavailable. <Button size="compact" onClick={retry}>Retry</Button></span>
-      : <div className={styles.result} role="group" aria-label={label} aria-busy="true" />}
-  </SectionCard>;
+  // What a screen reader calls the card says whose it is, as the card does.
+  const named = by === undefined ? label : `${label}, ${by}`;
+  return <SectionCard title={label} meta={by} pad><div ref={body} tabIndex={-1}>{invocation
+    ? <ScalarAnswer key={invocation.demand.generation} scope={scope} invocation={invocation} label={named} onRetry={again} />
+    : invocation === null ? <span role="status" aria-label={named} aria-atomic="true">Information unavailable. <Button size="compact" onClick={again}>Retry</Button></span>
+      : <div className={styles.result} role="group" aria-label={named} aria-busy="true" />}
+  </div></SectionCard>;
 }

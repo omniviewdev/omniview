@@ -59,6 +59,7 @@ function ActiveChip({ field, inspectorId, refreshSelections, pending, onEdit, on
       <button
         data-ov-card-binding={card['data-ov-card-binding']}
         type="button"
+        tabIndex={0}
         className={`${commandStyles.root} ${barStyles.chipButton}`}
         data-ov-variant="ghost"
         data-ov-size="compact"
@@ -265,6 +266,7 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
         </div>
         <button
           type="button"
+          tabIndex={0}
           className={commandStyles.root}
           data-ov-variant="ghost"
           data-ov-size="compact"
@@ -282,6 +284,7 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
           <button
             key="add"
             type="button"
+            tabIndex={0}
             className={commandStyles.root}
             data-ov-variant="ghost"
             data-ov-size="compact"
@@ -308,11 +311,12 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
             ))}
           </div>
         ) : row.kind === 'group' ? (
-          <h3 key={`group:${row.key}`} className={styles.group}>
+          <h2 key={`group:${row.key}`} className={styles.group}>
             <span>{row.title}{row.count === undefined ? '' : ` · ${row.count}`}</span>
             {row.customize === true ? (
               <button
                 type="button"
+                tabIndex={0}
                 className={commandStyles.root}
                 data-ov-variant="ghost"
                 data-ov-size="compact"
@@ -322,7 +326,7 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
                 {customizing ? 'Done' : 'Customize'}
               </button>
             ) : null}
-          </h3>
+          </h2>
         ) : (
           <FilterSection
             key={`field:${row.field.id}`}
@@ -348,7 +352,7 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
         <div className={styles.foot}>
           <span role="status">{summary}</span>
           {active.length > 0 ? (
-            <button type="button" className={commandStyles.root} data-ov-variant="ghost" data-ov-size="compact" onClick={onClearAll}>
+            <button type="button" tabIndex={0} className={commandStyles.root} data-ov-variant="ghost" data-ov-size="compact" onClick={onClearAll}>
               {CLEAR_ALL}
             </button>
           ) : null}
@@ -439,6 +443,7 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
           data-ov-tip={ADD}
           ref={toggle}
           type="button"
+          tabIndex={0}
           className={`${commandStyles.root} ${barStyles.add}`}
           data-ov-part="add-filter"
           data-ov-size="compact"
@@ -479,6 +484,7 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
           {hidden > 0 && capacity > 0 ? (
             <button
               type="button"
+              tabIndex={0}
               className={`${commandStyles.root} ${barStyles.overflow}`}
               data-ov-size="compact"
               data-ov-overflow=""

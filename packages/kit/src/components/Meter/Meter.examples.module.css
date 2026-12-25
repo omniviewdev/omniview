@@ -19,4 +19,10 @@
   [data-example^='Meter/'] {
     grid-column: span 2;
   }
+
+  /* The width of a column of a table. */
+  .cell {
+    inline-size: 104px;
+  }
+
 }

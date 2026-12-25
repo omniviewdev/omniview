@@ -739,8 +739,10 @@ async function look(page, where) {
   await page.keyboard.press('ArrowDown');
   popup.activeFill = await page.evaluate(() => getComputedStyle(document.activeElement).backgroundColor);
   await page.keyboard.press('Escape');
-  check(label, popup.border === '1px solid' && popup.radius === '8px' && popup.position === 'fixed' && popup.itemHeight === 24 && popup.itemInset === 8 && popup.itemRadius === '4px' && popup.paddingBlock === '8px 8px', `popup ${JSON.stringify(popup)}`);
-  check(label, popup.width >= 180 && popup.height === 123, `popup size ${popup.width}x${popup.height} (123 expected: 8 + 4 x 24 + 9 + 8 + 2)`);
+  // The menu body's inset is the 4 px token (#1419).
+  const inset = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ov-spacing-4')));
+  check(label, popup.border === '1px solid' && popup.radius === '8px' && popup.position === 'fixed' && popup.itemHeight === 24 && popup.itemInset === inset && popup.itemRadius === '4px' && popup.paddingBlock === `${inset}px ${inset}px`, `popup ${JSON.stringify(popup)}`);
+  check(label, popup.width >= 180 && popup.height === 4 * 24 + 9 + 2 * inset + 2, `popup size ${popup.width}x${popup.height} (${4 * 24 + 9 + 2 * inset + 2} expected: ${inset} + 4 x 24 + 9 + ${inset} + 2)`);
   return { trigger: style, popup };
 }
 

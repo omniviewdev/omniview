@@ -161,7 +161,7 @@ func TestReadConfirmationFailsClosedWithoutActivity(t *testing.T) {
 	service := usePipelineGuardRecorder(t, hub)
 	request := pipelineGuardRequest(fixture)
 	_, err := hub.Action(ctx, pipelineGuardPlugin, request)
-	requirePipelineCode(t, err, "UNAVAILABLE")
+	requirePipelineCode(t, err, "CONFIRMATION_UNAVAILABLE")
 	require.Zero(t, provider.dispatches.Load())
 	require.Empty(t, service.Snapshot().Records)
 
@@ -505,4 +505,41 @@ func TestAuthorizedAgentReusesNativeOperationIdentityWithoutPrompt(t *testing.T)
 	require.Len(t, records, 1)
 	require.Equal(t, run.ID(), records[0].ID)
 	require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)
+}
+
+// Two types that a person reads under one name are told apart in the question by the id of the one that is asked about. A name that is one type's alone needs no id.
+func TestTheQuestionSaysTheIDOfATypeWhoseNameAnotherTypeShares(t *testing.T) {
+	for name, test := range map[string]struct{ other, id string }{
+		"shared": {other: "Widget", id: "type-0001"},
+		// The names differ, and the question draws them alike.
+		"shared as shown": {other: "\tWidget ", id: "type-0001"},
+		"alone":           {other: "Gadget", id: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newRegistryFixture(t, 2, 1)
+			fixture.list[0].Effect = sdkaction.EffectDestructive
+			fixture.list[0].Confirmation = pageLaneConfirmation()
+			// The action is run on the second type.
+			fixture.catalog.Resource.Types[0].DisplayName = test.other
+			fixture.catalog.Resource.Types[1].DisplayName = "Widget"
+			hub, _, ctx := newPipelineGuardHub(t, fixture, nil)
+			usePipelineGuardRecorder(t, hub)
+			asked := make(chan access.Confirmation, 1)
+			hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, question access.Confirmation) (bool, error) {
+				asked <- question
+				return true, nil
+			})))
+			_, err := hub.Action(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture))
+			require.NoError(t, err)
+			question := <-asked
+			require.Equal(t, "Widget", question.Subject.Name, "what a person types to approve is the name alone")
+			encoded, err := json.Marshal(question.TypeTarget)
+			require.NoError(t, err)
+			want := `{"name":"Widget"}`
+			if test.id != "" {
+				want = `{"name":"Widget","id":"` + test.id + `"}`
+			}
+			require.JSONEq(t, want, string(encoded))
+		})
+	}
 }

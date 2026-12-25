@@ -499,7 +499,7 @@ describe('a feature at each placement of the catalogue', () => {
   });
 
   // An item at a point the host declares has two exports at most: its own, which is its watch, and a command where the catalogue lists the command action and its offer carries one. No other name is loaded for it, whatever else its module exports.
-  it.each(Object.values(PLACEMENTS).filter((entry) => 'hostPoint' in entry))('loads the watch of an item at $placement, and its command exactly where the catalogue lists the command action, and no export that is not the item\'s own', async (entry) => {
+  it.each(Object.values(PLACEMENTS).filter((entry) => entry.kind === 'item'))('loads the watch of an item at $placement, and its command exactly where the catalogue lists the command action, and no export that is not the item\'s own', async (entry) => {
     const asksOf = { watch: { kind: 'item', id: 'offer' }, commanding: { kind: 'item', id: 'offer', action: { kind: 'command' } }, informing: { kind: 'item', id: 'offer', action: { kind: 'info' } } };
     const wanted = [
       ['watch', 'watch', 'offer', true], ['commanding', 'watch', 'offer', true], ['informing', 'watch', 'offer', true], ['watch', 'command', 'offerCommand'], ['informing', 'command', 'offerCommand'],
@@ -546,5 +546,45 @@ describe('a section whose owner may not know one of its facts', () => {
   it('never runs the code of a card that was not handed every fact the owner always knows, nor one for a fact that is there and is no string: neither is an unknown fact', async () => {
     expect(await placed({ zone: 'eu' })).toEqual({ listed: ['eu', 'zone'], handed: [{ zone: 'eu' }, undefined], answers: [{ label: 'eu', value: 'eu' }, undefined] });
     expect(await placed({ name: 'wheel', zone: undefined })).toEqual({ listed: ['zone'], handed: [undefined], answers: [undefined] });
+  });
+});
+
+/** A plugin of one card at the owner's `facts` point, whose module exports that card alone. */
+const lent = (id: string, offer: string): ExtensionSource => ({ id, generation: `${id}-one`, ordinaryReady: false,
+  manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: [{ ...fact, id: offer, label: offer, requests: ['number'] }], bindings: [{ offer, target: 'owner/facts' }] }) });
+const exporting = (exported: readonly string[]) => `System.register([], function (publish) { return { execute: function () {
+  publish({ ${exported.map(name => `${name}: (input, signal) => __roleInvocation('${name}', input, signal, null)`).join(',')} });
+} }; });`;
+
+describe('the lanes that cards run in', () => {
+  const never = new Promise<never>(() => undefined);
+  const OFFERS: Readonly<Record<string, string>> = { b: 'fifth', c: 'sixth' };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    native.mockImplementation((id: string) => response(id === 'peer' ? code : exporting([OFFERS[id]])));
+  });
+
+  it('starts a card\'s time when it gets its lane, so one that waited behind two that never answer is still called', async () => {
+    const { a, demand } = await host([peer, lent('b', 'fifth'), lent('c', 'sixth'), owner]);
+    const answer = Promise.withResolvers<unknown>();
+    invoke.mockImplementation((name): unknown => (name === 'sixth' ? answer.promise : never));
+    const stuck = ['first', 'fifth'].map(async name => expect(evaluateExtensionFeature(a, demand(name))).rejects.toThrow('Feature unavailable'));
+    const waited = expect(evaluateExtensionFeature(a, demand('sixth'))).resolves.toEqual({ label: 'sixth', value: '7' });
+    await vi.advanceTimersByTimeAsync(EXTENSION_DEADLINE_MS);
+    await Promise.all(stuck);
+    // It answers only now, past the time that began when it was asked to run.
+    answer.resolve({ label: 'sixth', value: '7' });
+    await waited;
+    a.dispose();
+  });
+
+  it('gives one plugin one lane while another\'s card waits', async () => {
+    const { a, demand } = await host([peer, lent('c', 'sixth'), owner]);
+    invoke.mockImplementation((name): unknown => (name === 'sixth' ? { label: name, value: '7' } : never));
+    const stuck = ['first', 'fourth'].map(async name => evaluateExtensionFeature(a, demand(name)).catch(() => 'stopped'));
+    await expect(evaluateExtensionFeature(a, demand('sixth'))).resolves.toEqual({ label: 'sixth', value: '7' });
+    await vi.advanceTimersByTimeAsync(EXTENSION_DEADLINE_MS * 2);
+    await expect(Promise.all(stuck)).resolves.toEqual(['stopped', 'stopped']);
+    a.dispose();
   });
 });

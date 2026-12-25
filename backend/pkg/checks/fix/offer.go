@@ -26,6 +26,9 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// withheldDetail is what a person is told of a fix that is withheld, which never says what of the object it was.
+const withheldDetail = "It reads a value that may be a secret."
+
 const (
 	maxParamsBytes             = 16 << 10
 	maxTitleBytes              = 256
@@ -158,6 +161,9 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 	}
 	refuse := func(reason Reason) (Offer, *call) {
 		offer.Reason = reason
+		if reason == ReasonWithheld {
+			offer.Detail = withheldDetail
+		}
 		return offer, nil
 	}
 	descriptor, reason := runnable(f, judged, declared, listed)

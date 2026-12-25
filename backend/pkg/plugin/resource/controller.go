@@ -82,6 +82,7 @@ func init() {
 	application.RegisterEvent[HostSourceStateEvent](EventSourceState)
 	application.RegisterEvent[ScopeValuesChangedPayload](EventScopeValuesChanged)
 	application.RegisterEvent[application.Void](EventEstateInventoryChanged)
+	application.RegisterEvent[LinkedChangedPayload](EventLinkedChanged)
 	application.RegisterEvent[graphquery.Nudge](EventGraphWatchChanged)
 	application.RegisterEvent[viewdata.Batch](viewdata.EventViewData)
 }
@@ -113,6 +114,8 @@ type Controller interface {
 	SetTraceStageFilter(actions.TraceStageFilter)
 	// SetDependents installs the counter of what depends on the target of a destructive action, which the delete review and the confirmations of the actions read, during native composition.
 	SetDependents(actions.DependentCounter)
+	// VisitConnections calls visit with each connection that the plugins list, with what no window reads (controller.go).
+	VisitConnections(visit func(pluginID string, connection *types.Connection))
 	// GetDisplayedConnection is GetConnection as a window reads it: the connection says the name a person gave it. GetConnection, which the
 	// plugin contexts are built from, says the source's name.
 	GetDisplayedConnection(context.Context, string, string) (types.Connection, error)
@@ -179,6 +182,8 @@ type pluginState struct {
 	generationID  string
 	features      resource.FeatureSet
 	featuresReady bool
+	// listed says that a listing of the plugin's connections has succeeded in this generation.
+	listed atomic.Bool
 	// laid is the overlay last applied to the list of this process, nil before one is and after one failed
 	// (connection_former.go). It holds sign-ins, and goes with the process. Guarded by profilesMu.
 	laid                     *resource.ConnectionOverlay
@@ -227,6 +232,10 @@ type controller struct {
 	logger           logging.Logger
 	settingsProvider pkgsettings.Provider
 	emitter          EventEmitter
+	// connectionsObserver is told as the windows are, see [OnConnectionsChange].
+	connectionsObserver atomic.Pointer[func()]
+	// heldObserver is told when the types held of a connection may be others, see [PageContext.Observe].
+	heldObserver atomic.Pointer[func()]
 
 	// presentationNotices holds, for each route, the dropped presentation blocks that the log last told of.
 	presentationNotices sync.Map
@@ -249,7 +258,9 @@ type controller struct {
 	// lostConnections is, by plugin and connection, what the host listed when a refresh or a load failed and emptied the
 	// list: what was read is of it, so the next list that is listed successfully is compared with it (connection_change.go).
 	// Guarded by connsMu.
-	lostConnections      map[string]map[string][]types.Connection
+	lostConnections map[string]map[string][]types.Connection
+	// stoppedOwners are, by plugin, the ids of the connections that it listed when it stopped. Guarded by connsMu.
+	stoppedOwners        map[string]map[string]struct{}
 	profilesMu           sync.Mutex
 	profileNative        map[string][]types.Connection
 	connectionChangeHook func(pluginID, connectionID string) func()
@@ -331,6 +342,10 @@ type controller struct {
 	countsArm  *viewdata.CountsArm
 	// authoring holds the per-document completion supersession state (P16).
 	authoring authoringState
+	// rechecks are the catalog reads made for windows that hold a catalog (catalog_revision.go).
+	rechecks catalogRechecks
+	// shownAsks are what the windows asked about the resources they show (shown_resource.go).
+	shownAsks shownAsks
 	// visuals is the derived-metadata store (nil: none); visualDemand keeps the
 	// owners and releases its entities name observed.
 	visuals      *derived.Engine
@@ -469,6 +484,7 @@ func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 	logger.Debugw(context.Background(), "OnPluginInit")
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()
+	c.graphIngest.Load().pluginInstalled(pluginID)
 
 	// The legacy mixed cache is passive review/import data, not source truth.
 	// Leave its bytes untouched so failed discovery and restarts cannot erase it.
@@ -584,7 +600,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	features, featureErr := resource.DetectFeatures(featureCtx, provider)
 	featureCancel()
 	if featureErr != nil {
-		return featureErr
+		return c.featureRefusal(watchCtx, pluginID, version, featureErr)
 	}
 	if features.Has(resource.FeatureConnectionMetadata) {
 		if _, ok := provider.(resource.ConnectionMetadataProvider); !ok {
@@ -613,7 +629,10 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		} else {
 			// The plugin listed its connections, which may be none: the host knows them, and the host environment records them.
 			c.graphIngest.Load().connectionsListed(pluginID)
-			if len(conns) > 0 {
+			if len(conns) == 0 {
+				// The windows are told nothing of an empty list, and what the host words of connections reads it.
+				c.connectionsChanged()
+			} else {
 				c.emitConnectionSync(pluginID)
 				if autoConnect {
 					// The list the source gave and not the one a window reads: a name a person gave is no change of the connection, and
@@ -632,6 +651,18 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	}
 
 	return watchCtx.Err()
+}
+
+// featureRefusal is the error of a start whose features the provider would not say. A provider built for another resource wire refuses that first question, as UNSUPPORTED or as gRPC's Unimplemented: the plugin needs
+// an update, which is the host's typed incompatibility, and its own words go to the log. Every other failure is itself.
+func (c *controller) featureRefusal(ctx context.Context, pluginID string, protocol int, err error) error {
+	if resource.ErrorCode(err) != scopeCodeUnsupported && status.Code(err) != codes.Unimplemented {
+		return err
+	}
+	c.logger.Warnw(ctx, "plugin refused the resource wire; it needs an update", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+	return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
+		PluginProtocol: protocol, Accepted: plugintypes.AcceptedProtocols(), Wire: true, WaitsFor: "", MinOmniview: nil,
+	}}
 }
 
 func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
@@ -678,10 +709,12 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.sources.invalidate(pluginID, "")
 
 	c.connsMu.Lock()
+	c.rememberOwnedLocked(pluginID)
 	delete(c.connections, pluginID)
 	delete(c.lostConnections, pluginID)
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
+	c.connectionsChanged()
 	c.clearAutoConnectAttempts(pluginID)
 
 	c.pluginsMu.Lock()
@@ -777,6 +810,19 @@ func (c *controller) getConnections(pluginID string) []types.Connection {
 	c.connsMu.RLock()
 	defer c.connsMu.RUnlock()
 	return c.connections[pluginID]
+}
+
+// VisitConnections calls visit with each connection that the plugins list, as the host holds it: with the keys and the
+// sign-ins that no window reads. It is the host's own read, so it admits no one. visit keeps no pointer, changes nothing
+// and calls nothing that lists.
+func (c *controller) VisitConnections(visit func(pluginID string, connection *types.Connection)) {
+	c.connsMu.RLock()
+	defer c.connsMu.RUnlock()
+	for pluginID, connections := range c.connections {
+		for i := range connections {
+			visit(pluginID, &connections[i])
+		}
+	}
 }
 
 func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID string) (types.ConnectionStatus, error) {
@@ -963,6 +1009,12 @@ func (c *controller) startConnection(
 		c.startConnectionUpdatesAfterReady(pluginID, resource.AccessRoute{Connection: connectionID})
 		// A scope watch the plugin refused for want of a started connection opens again now.
 		c.scopeWatches.connectionReady(pluginID, connectionID)
+		// So does a source that failed while the connection was stopped. The start does not wait for the sessions: one is locked while its stream closes.
+		go func() {
+			if c.healthNow(pluginID, connectionID) == healthAnswers {
+				c.sources.connectionHeard(pluginID, connectionID, true, false)
+			}
+		}()
 		// What is recorded of the connection is decided now that it is connected.
 		c.graphIngest.Load().connectionReady(pluginID, connectionID)
 		c.checkHost.Load().connectionReady(pluginID, connectionID, startGeneration)

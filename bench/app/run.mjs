@@ -9,7 +9,7 @@
  * Scroll baselines (paced wheel input, reversals, jumps; metric states; sparse updates):
  *
  *   node bench/app/run.mjs --react normal --only scroll --cpu-throttle 1,4 \
- *     --app-root /path/to/host --plugin-assets <kubernetes ui dist/assets> --plugin-metadata <plugin.json>
+ *     --app-root /path/to/host --plugin-assets <kubernetes ui dist/assets> --plugin-metadata <plugin.yaml>
  *
  * `--build-only` builds and stops; `--serve-only` builds if needed and serves the frontend for a
  * native WebView. Nothing is written into `--app-root`.

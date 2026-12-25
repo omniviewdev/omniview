@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
@@ -80,7 +82,7 @@ func setConsentText(req *access.Confirmation, tool ToolInfo) {
 	}
 	if tool.Group != "" {
 		req.Label = "Continue"
-		req.Message = "Allow the agent to start the selected connection and resolve this request. This does not approve an exact resource operation."
+		req.Message = "Starts the connection. Does not approve an operation."
 		return
 	}
 
@@ -90,10 +92,12 @@ func setConsentText(req *access.Confirmation, tool ToolInfo) {
 		question = tool.Resource.ActionDescriptor.Confirmation
 	}
 	if question != nil {
-		req.Title = strings.ReplaceAll(question.Title, "{name}", req.Target.Object)
-		req.Message = strings.ReplaceAll(question.Message, "{name}", req.Target.Object)
+		// The object is what the agent named: it stands in the question as one line, so that it ends none of the host's.
+		name := apperror.CleanDisplayText(req.Target.Object)
+		actions.SetPlainTitle(req, question.Title, req.Title, name)
+		req.Message = strings.ReplaceAll(question.Message, "{name}", name)
 		req.Label = question.Label
 	} else if req.Effect == string(sdkaction.EffectDestructive) {
-		req.Message = "The agent asks to run a destructive operation. This can delete data or disrupt workloads."
+		req.Message = "Can delete data or disrupt workloads."
 	}
 }

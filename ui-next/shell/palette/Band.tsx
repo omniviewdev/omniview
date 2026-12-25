@@ -32,6 +32,7 @@ function LinkButton({ children, frame, label, disabled = false, onPress }: LinkB
   return (
     <button
       type="button"
+      tabIndex={0}
       className={styles.linkButton}
       aria-label={label}
       aria-disabled={disabled ? true : undefined}

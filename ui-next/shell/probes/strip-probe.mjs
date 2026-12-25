@@ -74,6 +74,9 @@ const ACTIONS = 144;
 const LANE_MIN = 48;
 const NEW_TAB = 4 + 28;
 const TAB_GAP = 4;
+/** A face, and the strip and scroller that hold it, is 32 px high in the 40 px row, where the mock's is 28 px: the same centre line, 2 px more above and below. */
+const FACE_HEIGHT = 32;
+const asTall = ([x, y, w, h]) => [x, y - (FACE_HEIGHT - h) / 2, w, FACE_HEIGHT];
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The shell's side of the reference's reading: the same names, from the shell's own markup.
@@ -162,12 +165,13 @@ function compareReading(mock, shell, where, { tolerance = 1 } = {}) {
     for (const problem of problems) fail(`parity ${where}`, problem);
     return { worst, problems: problems.length };
   }
-  for (const name of ['strip', 'scroller', 'plus', 'plusSvg']) near(name, mock[name], shell[name]);
+  for (const name of ['strip', 'scroller']) near(name, asTall(mock[name]), shell[name]);
+  for (const name of ['plus', 'plusSvg']) near(name, mock[name], shell[name]);
   near('lane', [mock.lane[0], mock.lane[1], mock.lane[2] - taken, mock.lane[3]], shell.lane);
   if (mock.tabs.length !== shell.tabs.length) problems.push(`tabs: mock ${mock.tabs.length} shell ${shell.tabs.length}`);
   // For 12 tabs and more the reference keeps only the first three and last two faces when the file was too big; it keeps them all when it fits.
   const wanted = mock.tabs.length === shell.tabs.length ? mock.tabs.map((rectangle, index) => [rectangle, shell.tabs[index], index]) : [];
-  for (const [rectangle, got, index] of wanted) near(`tab ${index + 1}`, rectangle, got);
+  for (const [rectangle, got, index] of wanted) near(`tab ${index + 1}`, asTall(rectangle), got);
   for (const which of ['first', 'active']) {
     const a = mock[which];
     const b = shell[which];
@@ -309,12 +313,16 @@ async function states(browser, engine, viewportName, viewport, origin) {
     }
   }
   await page.mouse.move(1, 1);
+  const token = (name) => page.evaluate((property) => { const el = document.createElement('i'); el.style.backgroundColor = `var(${property})`; document.body.append(el); const fill = getComputedStyle(el).backgroundColor; el.remove(); return fill; }, name);
+  // The tab on screen is a neutral raised face (decision A33), where the mock's is in the accent.
+  const activeFace = { backgroundColor: await token('--ov-surface-content'), edge: await token('--ov-border-popup') };
   report.states[`${engine} ${viewportName}`] = mine;
   const mock = reference.states[engine][viewportName];
   for (const [name, byState] of Object.entries(mine)) {
     for (const [state, entry] of Object.entries(byState)) {
-      const wanted = mock[name]?.[state];
-      if (wanted === undefined || wanted === null) continue;
+      const measured = mock[name]?.[state];
+      if (measured === undefined || measured === null) continue;
+      const wanted = name === 'activeTab' ? { ...measured, ...activeFace } : measured;
       const where = `states ${engine} ${viewportName} ${name} ${state}`;
       if (state === 'hover' && !entry.matches.hover) fail(where, 'not really hovered');
       if (state === 'focus' && !(entry.matches.focus && entry.matches.focusVisible)) fail(where, 'not really focus-visible');
@@ -488,7 +496,7 @@ async function drag(browser, engine, viewportName, viewport, origin) {
   const marker = d.layer?.marker;
   check('a press moved past the threshold is a drag: the window and the face are marked, <html> is not', d.window && !d.root && d.source === 'Page 5', d);
   check('the marker and the ghost are in the top layer, and the order is the model\'s own', d.layer?.open === true && (await order()) === rest, [d.layer?.open, await order()]);
-  check('the marker is 2 px wide, as high as a face, 2 px from Page 2 on the strip', marker && Math.abs(marker.width - 2) < 0.1 && Math.abs(marker.height - 28) < 0.1 && Math.abs(marker.x - (r[1].right + 1)) < 0.6 && Math.abs(marker.y - r[0].y) < 0.6, { marker, page2: r[1] });
+  check('the marker is 2 px wide, as high as a face, 2 px from Page 2 on the strip', marker && Math.abs(marker.width - 2) < 0.1 && Math.abs(marker.height - FACE_HEIGHT) < 0.1 && Math.abs(marker.x - (r[1].right + 1)) < 0.6 && Math.abs(marker.y - r[0].y) < 0.6, { marker, page2: r[1] });
   check('the ghost is a face wide, 12 px from the pointer', d.layer?.ghost && Math.abs(d.layer.ghost.width - r[4].width) < 0.6 && Math.abs(d.layer.ghost.x - (r[1].right + 1 + 12)) < 0.6 && Math.abs(d.layer.ghost.y - (y + 12)) < 0.6, d.layer?.ghost);
   check('the tab is painted as one that is not on screen, and the ghost on the popup\'s plane', d.sourceFill === (await paint('--ov-selection-inactive')) && channels(d.layer?.ghostFill) === channels(await paint('--ov-bg-popup')), [d.sourceFill, d.layer?.ghostFill]);
   check('the faces have not moved', JSON.stringify(await faces()) === JSON.stringify(r), 'moved');
@@ -561,10 +569,9 @@ async function counts(browser, engine, viewportName, viewport, originDev) {
     return (await commits()) - before;
   })();
   report.counts[`${engine} ${viewportName}`] = { 'switch to another tab': switchCost, 'and to a third': again, 'the tab already on screen': same, 'a roving arrow key': key };
-  // Three commits: the switch itself, and two more that React makes for the two Activity boundaries it changes (the page hidden, the page shown) [INFERENCE: the count is observed, the cause is not
-  // traced]. Observed in both engines at both viewports; a fourth would be a page rendering for a tab it does not belong to.
-  if (switchCost !== 3) fail(where, `a tab switch is ${switchCost} commits, wanted 3`);
-  if (again !== 3) fail(where, `a second tab switch is ${again} commits, wanted 3`);
+  // Two commits, since #1413 (three before it, and the same in both engines at both viewports). [INFERENCE] the switch itself and the deferred render of the Activity boundary; more would be a page rendering for a tab it does not belong to.
+  if (switchCost !== 2) fail(where, `a tab switch is ${switchCost} commits, wanted 2`);
+  if (again !== 2) fail(where, `a second tab switch is ${again} commits, wanted 2`);
   if (same !== 0) fail(where, `a click on the tab on screen is ${same} commits, wanted 0`);
   if (key !== 1) fail(where, `a roving arrow key is ${key} commits, wanted 1 (the focus is state of the strip)`);
   await context.close();
@@ -577,13 +584,14 @@ async function keepAlive(browser, engine, viewportName, viewport, origin) {
   await page.waitForSelector('[role=region][aria-label="Widgets"] tbody tr');
   const log = {};
   const slots = () => page.evaluate(() => [...document.querySelectorAll('[data-page-slot]')].map((el) => ({ id: el.dataset.tabId, display: getComputedStyle(el).display, size: el.getBoundingClientRect().height, nodes: el.querySelectorAll('*').length })));
-  // Tab 1 is Widgets, with 500 rows. Scroll its list and type in its search; open a second tab on Gadgets by Control or Command click (a background tab), then Clock.
+  // Tab 1 is Widgets, with 500 rows. Type in its search and scroll what it leaves (the search narrows the list, which clamps an offset); open a second tab on Gadgets by Control or Command click (a background tab), then Clock.
   const region = page.locator('[role=region][aria-label="Widgets"]').first();
-  await region.evaluate((el) => { el.scrollTop = 4000; });
-  await sleep(200);
-  const scrolledTo = await region.evaluate((el) => el.scrollTop);
   await page.getByRole('searchbox', { name: 'Search Widgets' }).first().fill('widget-04');
   await sleep(300);
+  await region.evaluate((el) => { el.scrollTop = 1000; });
+  await sleep(200);
+  const scrolledTo = await region.evaluate((el) => el.scrollTop);
+  if (scrolledTo !== 1000) fail(where, `the list cannot be scrolled to 1000 px (it is at ${scrolledTo}): the premise of the offset check does not hold`);
   await page.getByRole('treeitem', { name: 'Gadgets' }).click({ modifiers: ['ControlOrMeta'] });
   await page.getByRole('treeitem', { name: 'Clock' }).click({ modifiers: ['ControlOrMeta'] });
   await page.waitForFunction((selector) => document.querySelectorAll(selector).length === 3, STRIP_TABS);

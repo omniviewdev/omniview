@@ -4,6 +4,8 @@ import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { installDialog } from '../../../shell/palette/testing';
 import { ActionDialogs } from './ActionDialogs';
+// The form is a chunk of its own: loaded here, its first load is not part of the first test that draws it.
+import './ActionParameters';
 import { createActionRunner, triggerAction } from './run';
 import type { ActionStore } from './store';
 import type { ActionItemV1 } from './types';
@@ -11,6 +13,10 @@ import type { ActionItemV1 } from './types';
 const native = vi.hoisted(() => ({ previewAction: vi.fn(), callHostAction: vi.fn(), startResourceAction: vi.fn(), StreamAction: vi.fn() }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
 
+// The part that draws a dialog is loaded before the tests: what they time is the dialog, not the loading of the part.
+beforeAll(async () => {
+  await import('./ActionDialog');
+});
 beforeAll(installDialog);
 beforeEach(() => {
   vi.resetAllMocks();
@@ -45,7 +51,7 @@ async function open(descriptor: ActionDescriptor) {
     snapshot: () => 0, items: () => [], retain: () => () => undefined,
     invalidate: () => undefined, refreshAfterReset: vi.fn(), retryFailedDiscovery: () => undefined,
     catalogToken: () => undefined, dispose: () => undefined,
-    instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
+    instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
     requestAccess: () => () => undefined,
   };
   const runner = createActionRunner(store);
@@ -88,7 +94,7 @@ it('opens the form again with what was typed when a run that answers the window 
   const { user, form } = await open(lookup);
   await user.type(within(form()).getByRole('textbox', { name: 'name' }), 'Loud');
 
-  await user.click(within(form()).getByRole('button', { name: 'Continue' }));
+  await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
   const name = within(form()).getByRole('textbox', { name: 'name' });
   expect(name).toHaveValue('Loud');
@@ -97,11 +103,11 @@ it('opens the form again with what was typed when a run that answers the window 
 
   await user.clear(name);
   await user.type(name, 'quiet');
-  await user.click(within(form()).getByRole('button', { name: 'Continue' }));
+  await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
   expect(native.callHostAction).toHaveBeenCalledTimes(2);
   expect(native.callHostAction.mock.lastCall?.[0].request.input).toEqual({ kind: 'map', value: { name: { kind: 'string', value: 'quiet' } } });
-  expect(screen.getByRole('dialog', { name: 'Action result' })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: 'Look up' })).toBeInTheDocument();
 });
 
 it('refreshes the catalog and says so, and reopens no stale form, when a run that refuses fields says the actions changed', async () => {
@@ -113,10 +119,10 @@ it('refreshes the catalog and says so, and reopens no stale form, when a run tha
   const { user, form, store } = await open(lookup);
   await user.type(within(form()).getByRole('textbox', { name: 'name' }), 'x');
 
-  await user.click(within(form()).getByRole('button', { name: 'Continue' }));
+  await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
   expect(screen.queryByRole('dialog', { name: 'Look up' })).toBeNull();
-  expect(screen.getByRole('dialog', { name: 'Action failed' })).toHaveTextContent('The available actions changed.');
+  expect(await screen.findByRole('dialog', { name: / failed$/ })).toHaveTextContent('The available actions changed.');
   expect(store.refreshAfterReset).toHaveBeenCalledOnce();
 });
 
@@ -144,7 +150,7 @@ it('takes the marks of an earlier preview away when the same input is previewed 
   expect(native.previewAction).toHaveBeenCalledTimes(2);
   expect(within(form()).getByRole('textbox', { name: 'copies' })).not.toHaveAttribute('aria-invalid', 'true');
   expect(within(form()).queryByText(/was not accepted/)).toBeNull();
-  expect(within(form()).getByRole('button', { name: 'Continue' })).not.toHaveAttribute('aria-disabled', 'true');
+  expect(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ })).not.toHaveAttribute('aria-disabled', 'true');
 });
 
 it('keeps no mark of an earlier preview once the answer for the same input, edited while it ran, is accepted', async () => {
@@ -171,7 +177,7 @@ it('says the run failed, as before, when the refusal names no field', async () =
   const { user, form } = await open(lookup);
   await user.type(within(form()).getByRole('textbox', { name: 'name' }), 'x');
 
-  await user.click(within(form()).getByRole('button', { name: 'Continue' }));
+  await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
-  expect(screen.getByRole('dialog', { name: 'Action failed' })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: / failed$/ })).toBeInTheDocument();
 });

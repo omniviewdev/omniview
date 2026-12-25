@@ -1,4 +1,5 @@
 import {
+  BarChart,
   Button,
   DataTable,
   Donut,
@@ -10,6 +11,8 @@ import {
   LoadingRegion,
   PageHeader,
   SectionCard,
+  SectionGrid,
+  SegmentedControl,
   Stack,
   StackBar,
   StatStrip,
@@ -17,16 +20,20 @@ import {
   Tabs,
   TagList,
   Text,
+  type ChartInspection,
   type DataTableProps,
   type FormAction,
+  type LineChartProps,
+  type LineChartView,
   type PageHeaderCommands,
   type PageHeaderProps,
   type PageOperation,
   type TabsProps,
   usePendingVisible,
   ViewFrame,
+  type BarChartProps,
 } from '@omniviewdev/kit';
-import { useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, use, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StagedPageContext } from '../shell/tabs/settle';
 import { FailureTrace } from './FailureTrace';
 import styles from './DetailPage.module.css';
@@ -34,7 +41,9 @@ import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabConten
 import type { RouteParams } from './detailIdentity';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
-import { limitSections, own, type Cut } from './sectionLimits';
+import { CELL_LIMITS } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
+import { clipText } from './sectionClip';
+import { limitSections, own, SECTION_LIMITS, type Cut } from './sectionLimits';
 import { keepDetailTab, keptDetailTab } from './kept';
 import type { PageMemory } from './memory';
 import { PlacementBoundary } from './PlacementBoundary';
@@ -52,6 +61,8 @@ export type OwnerDetailStrip = Pick<TabsProps, 'id' | 'label' | 'tabs' | 'select
   /** The page header, as the frame's fixed chrome above the strip: the renderer draws it in the frame it builds. */
   readonly header: ReactNode;
   readonly panel: (afterMainSections?: ReactNode) => ReactNode;
+  /** How many times the person has pressed Refresh on this page: what the page draws beside the source is read again with each. */
+  readonly refreshes: number;
 };
 
 export type DetailPageProps = {
@@ -70,6 +81,8 @@ export type DetailPageProps = {
   readonly layout?: DetailLayoutBinding | undefined;
   /** Retires open command menus when the host withdraws or replaces the displayed action target. */
   readonly menuRevision?: PageHeaderProps['menuRevision'];
+  /** Host-only: what to say when an item chosen in an open command menu was no longer offered, so nothing was done. */
+  readonly onMenuNotice?: ((title: string) => void) | undefined;
   /** Host-only return action after a confirmed deletion is observed. */
   readonly notFoundAction?: FormAction | undefined;
   /**
@@ -96,12 +109,65 @@ function SectionTable({ section, initialFit }: { readonly section: Extract<Detai
   return <DataTable label={section.title} initialFit={initialFit} rows={section.rows} getRowKey={section.getRowKey} columns={columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />;
 }
 
-/** The fixed lines of a section the limits cut: how many rows and how many columns it left out, and no more. */
+const CHART_VIEWS = [{ value: 'chart', label: 'Chart' }, { value: 'table', label: 'Table' }] as const;
+
+/** The time inspected on the charts of an Overview: one for all of them, `null` for none. */
+const NO_TIME: ChartInspection = { timeMs: null, onChange: () => undefined };
+const InspectedTimeContext = createContext(NO_TIME);
+
+/** A chart that shows the time inspected on any of them. It alone reads the time, and only while it draws lines, so a move of the pointer draws no card and no table. */
+function LinkedChart(props: LineChartProps) {
+  return <LineChart {...props} inspection={props.view === 'table' ? NO_TIME : use(InspectedTimeContext)} />;
+}
+
+/** The same for bars, which show the bucket that holds the time. */
+function LinkedBars(props: BarChartProps) {
+  if (!Number.isFinite(props.bucketMs) || props.bucketMs <= 0) {
+    throw new Error('bucketMs of a buckets section is not a number of milliseconds above zero');
+  }
+
+  return <BarChart {...props} inspection={props.view === 'table' ? NO_TIME : use(InspectedTimeContext)} />;
+}
+
+/** Holds the inspected time beside the sections and not above them: they are its children, which it does not draw again, so a move of the pointer draws the charts and nothing else. */
+function LinkedCharts({ children }: { readonly children: ReactNode }) {
+  const [timeMs, onChange] = useState<number | null>(null);
+  const value = useMemo(() => ({ timeMs, onChange }), [timeMs]);
+  return <InspectedTimeContext value={value}>{children}</InspectedTimeContext>;
+}
+
+/** A chart or a buckets section, with the switch between its drawing and the same readings as a table. The page owns the switch, so every plugin's chart has it; the choice is the section's own and lasts while the Overview is open. */
+function ChartSection({ section, cut, actions }: { readonly section: Extract<DetailSection, { readonly kind: 'chart' | 'buckets' }>; readonly cut: Cut | undefined; readonly actions: ReactNode }) {
+  const [view, setView] = useState<LineChartView>('chart');
+  const { range, format, max, thresholds, height } = section;
+  const shared = { label: section.label ?? section.title, view, range, format, max, thresholds, height };
+  const refused = cut?.spent === true
+    ? 'Not drawn: the charts above it hold as many readings as a page draws.'
+    : cut?.unstackable === undefined ? undefined : `Not drawn: it stacks ${String(cut.unstackable)} series, and a chart holds ${String(SECTION_LIMITS.series)}.`;
+  if (refused !== undefined) {
+    return (
+      <SectionCard title={section.title} count={section.count} actions={actions} pad data-detail-section={section.id}>
+        <Text tone="muted">{refused}</Text>
+      </SectionCard>
+    );
+  }
+
+  return (
+    <SectionCard title={section.title} count={section.count} actions={<>{actions}<SegmentedControl label={`${section.title} view`} options={CHART_VIEWS} value={view} onValueChange={setView} /></>} pad data-detail-section={section.id}>
+      {section.kind === 'buckets' ? <LinkedBars {...shared} series={section.series} bucketMs={section.bucketMs} /> : <LinkedChart {...shared} series={section.series} min={section.min} />}
+      <More cut={cut} />
+    </SectionCard>
+  );
+}
+
+/** The fixed lines of a section the limits cut: what it left out, and no more. */
 function More({ cut }: { readonly cut: Cut | undefined }) {
   return cut === undefined ? null : (
     <div className={styles.more}>
       {cut.hiddenRows === 0 ? null : <Text tone="muted" variant="caption">{`${String(cut.hiddenRows)} more not shown`}</Text>}
       {cut.hiddenColumns === 0 ? null : <Text tone="muted" variant="caption">{`${String(cut.hiddenColumns)} more columns not shown`}</Text>}
+      {cut.hiddenSeries === undefined ? null : <Text tone="muted" variant="caption">{`${String(cut.hiddenSeries)} more series not shown`}</Text>}
+      {cut.earlier === true ? <Text tone="muted" variant="caption">Earlier readings not shown</Text> : null}
     </div>
   );
 }
@@ -139,7 +205,7 @@ function SectionView({ section, cut, initialFit }: SectionProps) {
       );
     case 'list':
       return (
-        <SectionCard title={section.title} count={count} actions={actions} data-detail-section={section.id}>
+        <SectionCard title={section.title} count={count} meta={typeof section.meta === 'string' ? clipText(section.meta, CELL_LIMITS.word) : undefined} actions={actions} data-detail-section={section.id}>
           <ListRows label={section.title} rows={listRows(section.rows)} />
           <More cut={cut} />
         </SectionCard>
@@ -157,20 +223,8 @@ function SectionView({ section, cut, initialFit }: SectionProps) {
         </SectionCard>
       );
     case 'chart':
-      return (
-        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
-          <LineChart
-            label={section.label ?? section.title}
-            series={section.series}
-            range={section.range}
-            format={section.format}
-            min={section.min}
-            max={section.max}
-            thresholds={section.thresholds}
-            height={section.height}
-          />
-        </SectionCard>
-      );
+    case 'buckets':
+      return <ChartSection section={section} cut={cut} actions={actions} />;
     case 'donut':
       return (
         <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
@@ -202,6 +256,20 @@ function Section({ section, cut, initialFit }: SectionProps) {
   );
 }
 
+/** A key for each section of a column: its id, and for an id the plugin gives again, one of its own. Two of one key would leave a card of old data on the page. */
+function keysOf(sections: readonly DetailSection[]): readonly string[] {
+  const taken = new Set<string>();
+  return sections.map(({ id }) => {
+    let key = id;
+    for (let nth = 2; taken.has(key); nth += 1) {
+      key = `${id} (${String(nth)})`;
+    }
+
+    taken.add(key);
+    return key;
+  });
+}
+
 type Slots = { single: InitialFit; main: InitialFit; aside: InitialFit };
 type OverviewProps = {
   readonly slots: Slots | undefined;
@@ -214,6 +282,9 @@ type OverviewProps = {
   readonly arranged?: readonly ArrangedItem[] | undefined;
 };
 
+/** The kinds that take a whole row of the main column: their columns or their axis read across. The others (facts, tags, a list, a bar, a ring) share a row with their neighbours where the width holds two. */
+const WIDE: ReadonlySet<DetailSection['kind']> = new Set(['table', 'stats', 'chart', 'buckets']);
+
 /**
  * The Overview (design 13 OVW1): the sections with something to say, the main column's first at the top of the panel and the aside's beside it from 992 px of page width, under it below. Nothing stands between the strip
  * and the first section: a line that came with the data would move the sections below it, and the two columns would start at different heights. A page with no aside is the main column alone.
@@ -223,11 +294,15 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
   const given = own(content, 'sections');
   const limited = useMemo(() => limitSections(given), [given]);
   const { main, aside } = overviewColumns(limited.sections, arranged);
+  const mainKeys = keysOf(main);
+  const asideKeys = keysOf(aside);
   const column = (
     <Stack gap={12}>
-      {main.map((section) => (
-        <Section key={section.id} section={section} cut={limited.cuts.get(section)} initialFit={aside.length === 0 ? slots?.single : slots?.main} />
-      ))}
+      <SectionGrid sections={main.map((section, index) => ({
+        id: mainKeys[index] ?? section.id,
+        span: WIDE.has(section.kind) ? 'full' : undefined,
+        content: <Section section={section} cut={limited.cuts.get(section)} initialFit={aside.length === 0 ? slots?.single : slots?.main} />,
+      }))} />
       {hostSections}
       {relationships}
       {afterMainSections}
@@ -248,8 +323,8 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
       </div>
       <div className={styles.aside} data-detail-part="aside" role="group" aria-label="Side sections">
         <Stack gap={12}>
-          {aside.map((section) => (
-            <Section key={section.id} section={section} cut={limited.cuts.get(section)} initialFit={slots?.aside} />
+          {aside.map((section, index) => (
+            <Section key={asideKeys[index]} section={section} cut={limited.cuts.get(section)} initialFit={slots?.aside} />
           ))}
         </Stack>
       </div>
@@ -276,7 +351,8 @@ function Body({ body, hostSections, relationships, afterMainSections, arranged, 
       const style = getComputedStyle(node);
       const fontFamily = style.fontFamily;
       const fontSize = Number.parseFloat(style.fontSize);
-      const fit = (pixels: number): InitialFit => ({ width: pixels, fontFamily, fontSize });
+      // A table is inside the panel's two edges.
+      const fit = (pixels: number): InitialFit => ({ width: pixels - 2, fontFamily, fontSize });
       setSlots({ single: fit(width), main: fit(node.children[0].clientWidth), aside: fit(node.children[1].clientWidth) });
     });
     observer.observe(node);
@@ -307,10 +383,21 @@ function Body({ body, hostSections, relationships, afterMainSections, arranged, 
       }
 
       // The plugin's own content, as given: a fragment keeps this a plain component (a node may be a promise in React's types, which only a server component can await).
-      return body.content.kind === 'overview' ? <Overview content={body.content} slots={slots} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arranged} /> : <>{body.content.content}</>;
+      return body.content.kind === 'overview' ? <LinkedCharts key={body.tab}><Overview content={body.content} slots={slots} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arranged} /></LinkedCharts> : <>{body.content.content}</>;
   }
 
   return null;
+}
+
+/** What a page's hook mounts beside it for its sheets and dialogs: in a box that takes no room of its own and a boundary of its own, so that a layer that cannot be drawn is not drawn and the page stays. */
+export function PageLayer({ name, layer, ...rest }: { readonly name: string; readonly layer: ReactNode } & Readonly<Record<`data-${string}`, string>>) {
+  return (
+    <div {...rest} className={styles.layer}>
+      <PlacementBoundary placement={name} resetKey={layer} fallback={() => null}>
+        {layer}
+      </PlacementBoundary>
+    </div>
+  );
 }
 
 /**
@@ -322,12 +409,13 @@ function Body({ body, hostSections, relationships, afterMainSections, arranged, 
  * the identity line is always present (a progress word while the object is on its way, the kind when the plugin gives no fact), and the Refresh command is the page's. The user's own
  * Refresh is felt in the header's slot, as the list's is.
  */
-export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, notFoundAction, relationships, hostSections, operationFallback, layout }: DetailPageProps) {
+export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, onMenuNotice, notFoundAction, relationships, hostSections, operationFallback, layout }: DetailPageProps) {
   const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read()));
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const [opened] = useState(() => memory?.read());
+  const [refreshes, setRefreshes] = useState(0);
   // What the person arranged for this kind of page: the order and hiding of the owner's tabs and sections, from the first frame (the store holds it before any page is drawn).
   const { arrangement } = useDetailLayout(layout);
   // The host settles from the live source. Keep the route chrome and loading
@@ -371,7 +459,10 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
       id: 'refresh',
       label: `Refresh ${model.heading}`,
       icon: 'refresh',
-      onSelect: feedback.ask,
+      onSelect: () => {
+        setRefreshes(refreshes + 1);
+        feedback.ask();
+      },
       disabledReason: refreshReason(feedback.felt || source.refreshing, waiting),
     },
   };
@@ -392,6 +483,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         facts={model.facts}
         commands={commands}
         menuRevision={menuRevision}
+        onMenuRefused={() => onMenuNotice?.(`${model.heading} changed, so nothing was done.`)}
         extendMenu={extendMenu}
         operation={model.operation ?? feedback.operation ?? reported ?? operationFallback ?? null}
       />
@@ -405,7 +497,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   return (
     <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
       {renderStrip ? renderStrip({
-        ...strip, header, fill, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
+        ...strip, header, fill, refreshes, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
         panel: afterMainSections => <Body body={model.body} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
       }) : (
         <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
@@ -415,13 +507,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
       <span className={styles.live} role="status">
         {feedback.announcement}
       </span>
-      {model.layer === undefined ? null : (
-        <div className={styles.layer} data-detail-layer="">
-          <PlacementBoundary placement="detail layer" resetKey={model.layer} fallback={() => null}>
-            {model.layer}
-          </PlacementBoundary>
-        </div>
-      )}
+      {model.layer === undefined ? null : <PageLayer name="detail layer" layer={model.layer} data-detail-layer="" />}
     </div>
   );
 }

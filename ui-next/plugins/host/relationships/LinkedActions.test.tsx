@@ -584,7 +584,7 @@ describe('a menu that is opened', () => {
     fireEvent.click(entry('Scale'));
     await flush();
     await publish({ incarnation: 'uid-10' });
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Action failed', hidden: true })).getByRole('button', { name: 'Done', hidden: true }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: / failed$/, hidden: true })).getByRole('button', { name: 'Done', hidden: true }));
     await flush();
 
     expect(button).toHaveFocus();

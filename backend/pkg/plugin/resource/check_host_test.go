@@ -156,19 +156,6 @@ func TestAStopWithdrawsAndTheNextConnectionFindsTheSameFinding(t *testing.T) {
 	})
 }
 
-func TestAPartialListingResolvesNothingAndIsNamed(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		rig := newCheckRig(t)
-		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
-		rig.start(t, "p1", checkRigConnection)
-
-		rig.list(t, "pods", resourcev2.EnumerationPartial)
-
-		require.Zero(t, rig.findings().Len(), "no verdict from part of a type")
-		require.Equal(t, []CheckTypeCoverage{{Type: "pods", Reason: CheckCoverageIncomplete}}, rig.coverage())
-	})
-}
-
 func TestTurningChecksOffWithdrawsWhatTheyFound(t *testing.T) {
 	for name, off := range map[string]func(t *testing.T, rig *checkRig){
 		"the connection": func(t *testing.T, rig *checkRig) {

@@ -86,46 +86,36 @@ func TestSourceViewSnapshotByteChunksAndSequence(t *testing.T) {
 	require.Equal(t, v.generation, v.queue[0].event.ViewGeneration)
 }
 
+// A chunk is charged for the largest of its records and for the bytes of all of them, and ends before the record that would take it over the window's scratch.
 func TestSourceViewSnapshotTransientChunkBoundary(t *testing.T) {
-	for _, extra := range []int{0, 1} {
+	arrayCost := 256 + 2*(int(unsafe.Sizeof(sourceMember{}))+32)
+	budget := maxSourceTransientBytes - arrayCost
+	chunksOf := func(t *testing.T, decode int) (*sourceView, []sourceSnapshotChunk) {
+		v := boundedSourceViewFixture(t, 0, 2)
+		t.Cleanup(v.close)
+		for key, member := range v.session.members {
+			member.transient = decode
+			v.session.members[key] = member
+		}
+		v.syncLocked("")
+		require.True(t, v.synced)
+		require.Equal(t, arrayCost, v.snapshotArrayBytes)
+		return v, v.snapshotChunks
+	}
+	_, both := chunksOf(t, 1<<20)
+	require.Len(t, both, 1)
+	require.Equal(t, 1<<20+deliveryCopies*both[0].bytes, both[0].transient)
+	for extra, ends := range [][]int{{2}, {1, 2}} {
 		t.Run(fmt.Sprintf("over-by-%d", extra), func(t *testing.T) {
-			v := boundedSourceViewFixture(t, 0, 2)
-			arrayCost := 256 + 2*(int(unsafe.Sizeof(sourceMember{}))+32)
-			budget := maxSourceTransientBytes - arrayCost
-			for i, cost := range []int{budget / 2, budget - budget/2 + extra} {
-				key := fmt.Sprint(i)
-				member := v.session.members[key]
-				member.transient = cost
-				require.Positive(t, member.transient)
-				v.session.members[key] = member
+			v, chunks := chunksOf(t, budget-deliveryCopies*both[0].bytes+extra)
+			got := make([]int, len(chunks))
+			for i, chunk := range chunks {
+				got[i] = chunk.end
+				require.LessOrEqual(t, chunk.transient, budget)
+				require.True(t, v.transientLedger.reserve(chunk.transient))
+				v.transientLedger.release(chunk.transient)
 			}
-
-			v.syncLocked("")
-			defer v.close()
-			require.True(t, v.synced)
-			require.Equal(t, arrayCost, v.snapshotArrayBytes)
-			if extra == 0 {
-				require.Len(t, v.snapshotChunks, 1)
-			} else {
-				require.Len(t, v.snapshotChunks, 2)
-				require.Equal(t, 1, v.snapshotChunks[0].end)
-			}
-			start := 0
-			for _, chunk := range v.snapshotChunks {
-				end := chunk.end
-				cost := 0
-				for _, member := range v.snapshot[start:end] {
-					memberCost, ok := v.snapshotMemberTransient(member)
-					require.True(t, ok)
-					cost += memberCost
-				}
-				require.Equal(t, cost, chunk.transient)
-				require.LessOrEqual(t, cost, budget)
-				require.True(t, v.transientLedger.reserve(cost))
-				v.transientLedger.release(cost)
-				start = end
-			}
-			require.Equal(t, 2, start)
+			require.Equal(t, ends, got)
 		})
 	}
 }

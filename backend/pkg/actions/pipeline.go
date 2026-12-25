@@ -45,6 +45,7 @@ type Hub struct {
 	pageDeclines     pageDeclines
 	pageRefusals     pageDeclines
 	pageApplies      pageApplyFlights
+	pageStreams      pageStreams
 	// accessDeadline bounds the host's wait for one provider access answer, and bulkAccessDeadline the wait of a whole
 	// batch's pass. The host stops waiting at the deadline whether or not the provider honours its context.
 	accessDeadline     time.Duration
@@ -52,6 +53,7 @@ type Hub struct {
 	// providerCalls counts the provider access calls still running, including those the host stopped waiting for.
 	providerCalls sync.WaitGroup
 	delegator     Delegator
+	borrowing     Borrowing
 	grants        liveGrants
 	// changeListConsent says the consent window draws an apply's change list (SetChangeListConsent).
 	changeListConsent bool
@@ -59,13 +61,17 @@ type Hub struct {
 
 func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 	lifetime, stop := context.WithCancel(context.Background())
+	registry := NewRegistry()
+	if host != nil {
+		registry.log = host.Log
+	}
 	return &Hub{
 		host: host, runs: newRuns(emit), deletions: deleteFlights{mu: sync.Mutex{}, entries: nil},
-		registry: NewRegistry(), recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
+		registry: registry, recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
 		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, countSlots: countSlots{mu: sync.Mutex{}, total: 0, byOwner: nil}, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
 		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, held: nil}, pageRefusals: pageDeclines{mu: sync.Mutex{}, held: nil},
 		accessDeadline: actionAccessDeadline, bulkAccessDeadline: bulkAccessDeadline,
-		delegator: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil}, changeListConsent: false,
+		delegator: nil, borrowing: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil}, changeListConsent: false,
 	}
 }
 
@@ -111,7 +117,7 @@ func (h *Hub) ShutdownActions(ctx context.Context) error {
 	case <-ctx.Done():
 	}
 	if recorder, ok := h.recorder.(*nativeRecorder); ok && recorder.history != nil {
-		if joined, queued := recorder.history.RunHistory.(*joinedRunHistory); queued {
+		if joined, queued := recorder.history.(*joinedRunHistory); queued {
 			return joined.shutdown(ctx)
 		}
 	}
@@ -245,15 +251,18 @@ func (h *Hub) beginRecording(ctx context.Context, pluginID string, a *preparedAc
 
 func (h *Hub) Action(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (resourcev2.Value, error) {
 	if pageLaneOf(ctx) != "" {
-		return h.pageRun(ctx, pluginID, input)
+		value, _, err := h.RunPageAction(ctx, pluginID, input)
+		return value, err
 	}
-	return h.action(ctx, pluginID, input)
+	value, _, err := h.action(ctx, pluginID, input)
+	return value, err
 }
 
-func (h *Hub) action(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (_ resourcev2.Value, retErr error) {
+// action runs an action and answers its value. A streaming action of a page's run is answered when it is ready, with a null value and the id of its record.
+func (h *Hub) action(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (_ resourcev2.Value, _ string, retErr error) {
 	ctx, diagnostic, err := h.beginActionDiagnostic(ctx, "resource.Action", pluginID, input)
 	if err != nil {
-		return resourcev2.Value{}, err
+		return resourcev2.Value{}, "", err
 	}
 	defer func() { diagnostic.finish(ctx, "completion", retErr) }()
 	var sent bool
@@ -271,29 +280,43 @@ func (h *Hub) action(ctx context.Context, pluginID string, input resourcev2.Acti
 	}()
 	ctx, err = h.admitActionPolicy(ctx, "resource.Action", diagnostic.target)
 	if err != nil {
-		return resourcev2.Value{}, err
+		return resourcev2.Value{}, "", err
 	}
-	defer h.host.Finish(ctx, &retErr)
+	started := false
+	defer func() {
+		// Finish makes an error of a caller that has gone. A run that goes on is never told as one.
+		if !started {
+			h.host.Finish(ctx, &retErr)
+		}
+	}()
 	release, err := h.runs.reserveGrant(ctx)
 	if err != nil {
-		return resourcev2.Value{}, err
+		return resourcev2.Value{}, "", err
 	}
 	defer release()
-	streaming := false
-	action, cleanup, err := h.resolve(ctx, pluginID, input, &streaming)
+	streaming := new(false)
+	if pageLaneOf(ctx) == laneRun {
+		streaming = nil // The descriptor says how a page's run goes.
+	}
+	action, cleanup, err := h.resolve(ctx, pluginID, input, streaming)
 	if err != nil {
-		return resourcev2.Value{}, err
+		return resourcev2.Value{}, "", err
 	}
 	defer cleanup()
+	if action.Request.ExpectedDescriptor.Streaming {
+		activityID, dispatched, startErr := h.startPageStream(ctx, pluginID, action, diagnostic.target)
+		sent, started = dispatched, activityID != ""
+		return nullValue(), activityID, startErr
+	}
 	recording, err := h.admitExecution(action.source.Lifetime, pluginID, &action, nil, "", nil)
 	if err != nil {
-		return resourcev2.Value{}, err
+		return resourcev2.Value{}, "", err
 	}
 	executionCtx, stop := context.WithTimeout(action.Context, action.deadline())
 	defer stop()
 	value, dispatched, err := h.executePreparedAction(executionCtx, pluginID, action, recording, nil, nil)
 	sent = dispatched
-	return value, err
+	return value, "", err
 }
 
 type unaryObservation struct {
@@ -469,13 +492,14 @@ func (unobservedOutcomeError) ActionOutcomeUnknown() bool { return true }
 // but the host cannot establish its outcome.
 func MarkOutcomeUnknown(err error) error { return unobservedOutcomeError{error: err} }
 
-func actionOutcomeUnknown(err error) bool {
+// OutcomeUnknown says that err is of an operation that may have run, and whose outcome the host cannot establish.
+func OutcomeUnknown(err error) bool {
 	var unknown interface{ ActionOutcomeUnknown() bool }
 	return errors.As(err, &unknown) && unknown.ActionOutcomeUnknown()
 }
 
 func nativeActionFailureEvent(err error, requestID string) ActionEventDTO {
-	if actionOutcomeUnknown(err) {
+	if OutcomeUnknown(err) {
 		return unobservedActionEvent(err, requestID)
 	}
 	var reply *resourcev2.ResourceOperationError

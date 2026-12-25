@@ -58,7 +58,8 @@ func (g graphHostGate) Failed(err error) { g.ingest.fail(err) }
 // attachHost makes the writers of the host environment and starts them with the ingest: they end with it, and Shutdown waits for them. It is called once, by the
 // constructor of the ingest the host uses.
 func (g *GraphIngest) attachHost() error {
-	host, err := hostgraph.New(g.sink, graphHostGate{ingest: g}, g.log, hostgraph.NewConnectionWriter(g.hostConnections, g.installedPlugins))
+	host, err := hostgraph.New(g.sink, graphHostGate{ingest: g}, g.log, hostgraph.NewConnectionWriter(g.hostConnections, g.installedPlugins),
+		hostgraph.NewCredentialWriter(g.readHostCredentials), hostgraph.NewIssuerWriter(g.readHostCredentials, g.installedPlugins))
 	if err != nil {
 		return err
 	}
@@ -89,7 +90,9 @@ func (g *GraphIngest) hostChanged() {
 func (g *GraphIngest) hostRelisted() {
 	g.hostChanged()
 	if host := g.host.Load(); host != nil {
-		host.Relist(graphhistory.Population{Environment: host.Environment(), Type: hostgraph.ConnectionType, Scope: ""})
+		for _, typ := range []string{hostgraph.ConnectionType, hostgraph.CredentialType, hostgraph.IssuerType} {
+			host.Relist(graphhistory.Population{Environment: host.Environment(), Type: typ, Scope: ""})
+		}
 	}
 }
 
@@ -169,6 +172,19 @@ func (g *GraphIngest) PluginsInstalled(ids []string) {
 	g.installed = installed
 	g.connectionListsMu.Unlock()
 	g.hostChanged()
+}
+
+// pluginInstalled adds a plugin that was loaded after the plugin system said which plugins are installed, as one that was
+// installed or installed again while the app runs: left out, it would be taken for uninstalled whenever it does not run.
+func (g *GraphIngest) pluginInstalled(pluginID string) {
+	if g == nil {
+		return
+	}
+	g.connectionListsMu.Lock()
+	defer g.connectionListsMu.Unlock()
+	if g.installed != nil {
+		g.installed[pluginID] = struct{}{}
+	}
 }
 
 // installedPlugins says which plugins are installed, and whether the plugin system has said so yet.
@@ -251,10 +267,28 @@ func (g *GraphIngest) hostConnections(topic string, limit int) []hostgraph.Plugi
 			continue
 		}
 		total, recorded := g.recordedConnections(pluginID, limit, recording, prepare)
+		g.bindConnections(pluginID, recorded)
 		listed = append(listed, hostgraph.PluginConnections{Plugin: pluginID, Total: total, Connections: recorded, Removed: false})
 	}
 	g.followConfiguredKeys(topic, recording)
 	return listed
+}
+
+// bindConnections puts on each connection of a plugin what the host knows of the credentials bound to its slots. While the
+// facts are not known a connection is listed as it last was, so that a store that cannot be read for a moment writes no
+// connection, and uses up none of the updates that the next binding needs. Nothing is put on them before the first read that
+// was answered.
+func (g *GraphIngest) bindConnections(pluginID string, connections []hostgraph.Connection) {
+	read := g.lastKnownFacts(g.ctx)
+	if read == nil {
+		return
+	}
+	for i := range connections {
+		id := connections[i].ID
+		connections[i].Bindings = read.bindings[boundConnection{plugin: pluginID, connection: id}]
+		connections[i].BindingsKnown = true
+		connections[i].DamagedBinding = read.damaged != nil && read.damaged(pluginID, id)
+	}
 }
 
 // connectionPlugins returns the plugins whose connections the host knows, and the plugins that are gone for good, that the topic names: all of them when it is empty. The
@@ -329,9 +363,11 @@ func (g *GraphIngest) recordedConnections(
 	for _, i := range chosen {
 		id := connections[i].ID
 		own, left, refused := configuredKeysOf(connections[i], policy, prepare)
+		refers, leftReferences, refusedReferences := configuredReferencesOf(connections[i], policy, prepare)
 		declared, withheld := g.identityOf(pluginID, id)
 		recorded = append(recorded, hostgraph.Connection{
-			ID: id, Name: g.ctrl.displayedName(pluginID, id, connections[i].Name), Keys: slices.Concat(own, declared), Withheld: left + withheld, Refused: refused,
+			ID: id, Name: g.ctrl.displayedName(pluginID, id, connections[i].Name), Keys: slices.Concat(own, declared), References: refers,
+			Withheld: left + leftReferences + withheld, Refused: refused + refusedReferences,
 		})
 	}
 	return total, recorded

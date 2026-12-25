@@ -1,6 +1,6 @@
 import type { CancellablePromise } from '@wailsio/runtime';
-import type { HostActionRequest } from '../action/hostTypes';
-import { Action, type ActionLane } from '../action/native';
+import type { ActionAnswer, ChosenObject, HostActionRequest } from '../action/hostTypes';
+import { AnsweredAction, type ActionLane } from '../action/native';
 import { runAction } from '../action/service';
 import { watchActionConnectionReadiness, withActionConnectionReady } from '../connection/connectionReadiness';
 import { parseAppError } from '../errors/parseAppError';
@@ -26,6 +26,8 @@ export type CallHostActionOptions = Omit<CallActionOptions, 'request'> & {
   current?: () => boolean;
   /** Authorize a live host demand after readiness. A refusal never sends the action. */
   authorize?: () => Promise<boolean>;
+  /** The object the host fills parameters from, for an action on a borrowed connection. */
+  chosen?: ChosenObject;
 };
 
 const changed: AppError = {
@@ -100,7 +102,7 @@ function beforeSending(cause: unknown, ready: boolean): AppError {
  * without a question, for a short time.
  */
 export function callAction(input: CallActionOptions): Promise<Value> {
-  return callOnce(input, 'read', true);
+  return callOnce(input, 'read', true).then(valueOf);
 }
 
 /**
@@ -108,7 +110,7 @@ export function callAction(input: CallActionOptions): Promise<Value> {
  * change, and bounds the runs a window has in flight. A refusal before the action is sent says so (`notDispatched`) and never carries a sentence the connection's provider wrote.
  * Not exported from `ui/v2`: a page gets `runAction`, which answers an outcome and not a rejection.
  */
-export function callPageRun(input: CallActionOptions): Promise<Value> {
+export function callPageRun(input: CallActionOptions): Promise<ActionAnswer> {
   return callOnce(input, 'run', true);
 }
 
@@ -125,7 +127,7 @@ export type PageApplyHooks = {
  * Not exported from `ui/v2`.
  */
 export function callPageApply(input: CallActionOptions, hooks: PageApplyHooks): Promise<Value> {
-  return callOnce(input, 'run', true, hooks);
+  return callOnce(input, 'run', true, hooks).then(valueOf);
 }
 
 /**
@@ -140,7 +142,7 @@ export async function withdrawPageApply(pluginID: string, request: HostActionReq
 
 /** Run a unary action from the host, including connection and plugin actions. */
 export function callHostAction(options: CallHostActionOptions): Promise<Value> {
-  return callOnce(options, 'unary', false);
+  return callOnce(options, 'unary', false).then(valueOf);
 }
 
 /**
@@ -171,7 +173,9 @@ function requireCurrent(signal: AbortSignal | undefined, current: (() => boolean
   signal?.throwIfAborted();
 }
 
-async function callOnce({ pluginID, request, signal, current, authorize }: CallHostActionOptions, lane: ActionLane, resourceOnly: boolean, page?: PageApplyHooks): Promise<Value> {
+const valueOf = ({ value }: ActionAnswer): Value => value;
+
+async function callOnce({ pluginID, request, signal, current, authorize, chosen }: CallHostActionOptions, lane: ActionLane, resourceOnly: boolean, page?: PageApplyHooks): Promise<ActionAnswer> {
   if (pluginID === '') {
     throw new Error('callAction needs the plugin whose action it runs.');
   }
@@ -181,7 +185,7 @@ async function callOnce({ pluginID, request, signal, current, authorize }: CallH
   const { connection } = request.route;
   if (resourceOnly && (typeof connection !== 'string' || connection === '')) throw rejection(forbidden);
   const sent: HostActionRequest = { ...request, route: { connection } };
-  let running: CancellablePromise<Value> | undefined;
+  let running: CancellablePromise<ActionAnswer> | undefined;
   let answered = false;
   const currentTarget = resourceOnly ? page?.current : current;
   const beforeDispatch = resourceOnly || authorize === undefined ? undefined : async () => {
@@ -194,20 +198,26 @@ async function callOnce({ pluginID, request, signal, current, authorize }: CallH
   } : undefined;
   let ready = false;
   let sending = false;
-  const dispatch = async (): Promise<Value> => {
+  const dispatch = async (): Promise<ActionAnswer> => {
     ready = true;
     signal?.throwIfAborted();
     // Untyped callers of the curated entry cannot send a non-resource target.
-    running = Action(pluginID, sent, resourceOnly, beforeSend, lane);
+    running = AnsweredAction(pluginID, sent, resourceOnly, beforeSend, lane, chosen);
     sending = true;
-    const value = await running;
+    const answer = await running;
     answered = true;
-    return value;
+    if (answer.activityId !== undefined) goesOn = answer;
+    return answer;
   };
-  const work = (async (): Promise<Value> => {
+  let goesOn: ActionAnswer | undefined;
+  const work = (async (): Promise<ActionAnswer> => {
     try {
-      return await withHostActionConnectionReady(pluginID, sent.route, dispatch, beforeDispatch);
+      // An action that borrows a connection runs on one of its owner's: that is the one to be ready. A page cannot run one.
+      const readyIn = (!resourceOnly && sent.expectedDescriptor?.connectionOwner) || pluginID;
+      return await withHostActionConnectionReady(readyIn, sent.route, dispatch, beforeDispatch);
     } catch (cause) {
+      // A run that goes on is told whatever became of the connection: a page that read an error would start it again.
+      if (goesOn) return goesOn;
       // Only the fence that follows a finished call can fail after it answered: the answer is dropped with it.
       if (answered) throw rejection(changed);
       if (lane === 'run' && !sending) throw rejection(beforeSending(cause, ready));
@@ -218,7 +228,7 @@ async function callOnce({ pluginID, request, signal, current, authorize }: CallH
     return work;
   }
 
-  return new Promise<Value>((resolve, reject) => {
+  return new Promise<ActionAnswer>((resolve, reject) => {
     const stop = () => {
       reject(signal.reason);
       if (running !== undefined) {

@@ -7,6 +7,21 @@ import type { Condition, Severity } from './types';
 /** The table's name: the view's one scroll region, and the plural of what it lists. */
 export const PROBLEMS_LABEL = 'Problems';
 
+/** The name of the search field. */
+export const SEARCH_LABEL = 'Search problems';
+
+/** The name of the group of what the host could not evaluate. */
+export const UNSURE_LABEL = 'Couldn\'t evaluate';
+
+/** What a search that matches nothing says, and what a list that could not be read says: never that there is nothing wrong. */
+export const NO_MATCH = 'No problem matches';
+export const READ_FAILED = 'Couldn\'t read the list of problems';
+
+export const RETRY_LABEL = 'Retry';
+
+/** What the tool says of the problems that the host's list had no room for. */
+export const leftOutLabel = (count: number): string => `${String(count)} more ${count === 1 ? 'problem is' : 'problems are'} not listed: the list is full.`;
+
 /** What the footer counts: `1 problem`, `8 problems`. The footer prints the nouns as they are written here. */
 export const PROBLEM_NOUNS = { one: 'problem', other: 'problems' } as const;
 
@@ -17,7 +32,12 @@ export const NO_TARGET = 'No target';
 export const NO_PAGE = 'This problem has no page of its own';
 
 /** The kit's role of each severity: the glyph of the Condition cell is the role's, and the word beside it is the condition's own. A warning is `attention`: it needs a look, and nothing is broken. */
-export const ROLE_OF: Readonly<Record<Severity, StatusRole>> = { error: 'error', warning: 'attention', info: 'info' };
+export const ROLE_OF: Readonly<Record<Severity, StatusRole>> = { fatal: 'error', error: 'error', warning: 'attention', info: 'info' };
+
+export const DETAILS_ICON = 'info';
+
+/** The name of the button that opens a finding's sheet: what is wrong, and with what. */
+export const detailsLabel = (condition: Condition): string => `Details of ${condition.label} (${condition.target ?? condition.source.name})`;
 
 /** The name of a row's open button: the action and its object (`Open north`), the object being what the row is about, else the plugin it is from. */
 export const openLabel = (condition: Condition): string => `Open ${condition.target ?? condition.source.name}`;

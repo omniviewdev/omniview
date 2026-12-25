@@ -34,6 +34,8 @@ const (
 	laneApply          = "apply"
 	laneCommand        = "command"
 	laneHost           = "host"
+	// laneChosen is a unary run whose input the host completes from the object the person chose ([Chosen]).
+	laneChosen = "chosen"
 	// laneRunWithdraw withdraws a page's apply that the person has not yet approved.
 	laneRunWithdraw = "run-withdraw"
 	// lanePreview names the dry-run method in transport errors. It is not a Run lane.
@@ -48,7 +50,9 @@ const maxEncodedDeleteControlBytes = 512
 
 type wailsController interface {
 	GetActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
+	GetBorrowedActions(context.Context, string, string, resourcev2.AccessRoute) ([]sdkaction.Descriptor, error)
 	Action(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
+	RunPageAction(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, string, error)
 	Preview(context.Context, string, resourcev2.ActionRequest) (sdkaction.Preview, ActionObservation, error)
 	PreviewApply(context.Context, string, resourcev2.ActionRequest) (ApplyPreview, error)
 	Access(context.Context, Target, []string) ([]resourcev2.ActionAccess, ActionObservation, error)
@@ -69,6 +73,9 @@ type wailsController interface {
 // plugin's own catalog, never a default connection.
 type CatalogRoute struct {
 	Connection string `json:"connection"`
+	// Owner, when set, is the plugin whose connection this is: the catalog is then of the actions that run on it for a window,
+	// by a grant.
+	Owner string `json:"owner,omitempty"`
 }
 
 // UnmarshalJSON allows an explicit empty connection without relaxing the
@@ -77,12 +84,12 @@ func (r *CatalogRoute) UnmarshalJSON(data []byte) error {
 	if err := resourcev2.ValidateJSON(data); err != nil {
 		return err
 	}
-	var connection string
-	fields := runObject{{name: "connection", destination: &connection, optional: false}}
+	var connection, owner string
+	fields := runObject{{name: "connection", destination: &connection, optional: false}, {name: "owner", destination: &owner, optional: true}}
 	if err := fields.UnmarshalJSON(data); err != nil {
 		return err
 	}
-	r.Connection = connection
+	r.Connection, r.Owner = connection, owner
 	return nil
 }
 
@@ -92,6 +99,8 @@ type RunResult struct {
 	Handle string              `json:"handle,omitempty"`
 	Record *sdkactivity.Record `json:"record,omitempty"`
 	Delete *DeleteBatchResult  `json:"delete,omitempty"`
+	// ActivityID is the record of a page's run that was answered while it goes on, and empty for every other run.
+	ActivityID string `json:"activityId,omitempty"`
 }
 
 // Service binds the resource action pipeline to authenticated Wails callers.
@@ -124,17 +133,53 @@ func (s *Service) admit(ctx context.Context) (context.Context, *invocation.Scope
 	return ctx, nil, apperror.ForResource(err, uuid.NewString())
 }
 
-func (s *Service) discover(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
-	ctx, _, err := s.admit(ctx)
+func (s *Service) discover(ctx context.Context, pluginID string, route CatalogRoute, typ string) ([]sdkaction.Descriptor, error) {
+	ctx, scope, err := s.admit(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return s.controller.GetActions(ctx, pluginID, route, typ)
+	at := resourcev2.AccessRoute{Connection: route.Connection}
+	if route.Owner == "" {
+		return s.controller.GetActions(ctx, pluginID, at, typ)
+	}
+	// A page of a browser sees no question of the host's, so it is offered nothing that asks one. A borrowed connection has
+	// no types of the plugin's.
+	if !s.windows.HostWindow(scope.Principal()) || typ != "" {
+		return []sdkaction.Descriptor{}, nil
+	}
+	return s.controller.GetBorrowedActions(ctx, pluginID, route.Owner, at)
 }
+
+// borrowedRun marks the run of an action whose pinned descriptor names a connection's owner; the registry holds the pin to
+// what the plugin declares. Only a window that the host made runs one: the question about it is the host's own window's. Such a
+// run alone takes a chosen object, whose facts it puts into the input.
+func (s *Service) borrowedRun(ctx context.Context, caller invocation.Principal, request *resourcev2.ActionRequest, chosen *Chosen) (context.Context, error) {
+	var refusal error
+	switch {
+	case !borrows(request.ExpectedDescriptor):
+		if chosen != nil {
+			refusal = resourcev2.NewError("INVALID_REQUEST", "Only an action on another plugin's connection takes a value of the chosen object.")
+			break
+		}
+		return ctx, nil
+	case !s.windows.HostWindow(caller):
+		refusal = resourcev2.NewError(actionForbiddenCode, borrowedWindowOnly)
+	case chosen != nil:
+		ctx = context.WithValue(ctx, chosenKey{}, chosen)
+		refusal = chosen.fill(request)
+	}
+	if refusal != nil {
+		err := apperror.ForResource(refusal, uuid.NewString())
+		return ctx, classifyRunError(finishRunDecode(ctx, "resource.Action", "", err), true)
+	}
+	return WithBorrowedRoute(ctx), nil
+}
+
+const borrowedWindowOnly = "Only the application's own window can run an action on another plugin's connection."
 
 // List carries admitted descriptors as JSON text to preserve exact schema bounds.
 func (s *Service) List(ctx context.Context, pluginID string, route CatalogRoute, typ string) (string, error) {
-	catalog, err := s.discover(ctx, pluginID, resourcev2.AccessRoute(route), typ)
+	catalog, err := s.discover(ctx, pluginID, route, typ)
 	if err != nil {
 		return "", err
 	}
@@ -144,7 +189,7 @@ func (s *Service) List(ctx context.Context, pluginID string, route CatalogRoute,
 // ListPinned carries admitted descriptors and the native digest of each as JSON
 // text, so retry selectors can compare pins without rounding schema numbers.
 func (s *Service) ListPinned(ctx context.Context, pluginID string, route CatalogRoute, typ string) (string, error) {
-	catalog, err := s.discover(ctx, pluginID, resourcev2.AccessRoute(route), typ)
+	catalog, err := s.discover(ctx, pluginID, route, typ)
 	if err != nil {
 		return "", err
 	}
@@ -206,7 +251,7 @@ func encodePinnedActionCatalog(catalog []sdkaction.Descriptor) (string, error) {
 
 // Get carries one admitted descriptor as JSON text, using the same catalog as List.
 func (s *Service) Get(ctx context.Context, pluginID string, route CatalogRoute, typ, actionID string) (string, error) {
-	catalog, err := s.discover(ctx, pluginID, resourcev2.AccessRoute(route), typ)
+	catalog, err := s.discover(ctx, pluginID, route, typ)
 	if err != nil {
 		return "", err
 	}
@@ -251,8 +296,8 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneRead || lane == laneHost)
 	}
 	switch lane {
-	case laneUnary, laneStream:
-		return s.runAction(ctx, pluginID, lane, encoded)
+	case laneUnary, laneStream, laneChosen:
+		return s.runAction(ctx, scope.Principal(), pluginID, lane, encoded)
 	case laneRun, laneRead:
 		return s.runPageLane(ctx, scope.Principal(), pluginID, lane, encoded)
 	case laneRunWithdraw:
@@ -366,29 +411,47 @@ func decodeAccess(connection, encoded string) (resourcev2.ActionAccessRequest, e
 	return request, nil
 }
 
-func (s *Service) runAction(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {
+func (s *Service) runAction(ctx context.Context, caller invocation.Principal, pluginID, lane, encoded string) (RunResult, error) {
 	operation := "resource.Action"
 	if lane == laneStream {
 		operation = "resource.StreamAction.Open"
 	}
 	var request resourcev2.ActionRequest
-	if err := decodeRun(ctx, operation, pluginID, lane, encoded, &request); err != nil {
+	var chosen *Chosen
+	var err error
+	if lane == laneChosen {
+		err = decodeRunObject(ctx, operation, pluginID, lane, encoded, runObject{
+			{name: actionRequestField, destination: &request, optional: false},
+			{name: "chosen", destination: &chosen, optional: false},
+		})
+		if err == nil {
+			err = refuseCallerRevision(&request)
+		}
+	} else {
+		err = decodeRun(ctx, operation, pluginID, lane, encoded, &request)
+	}
+	if err != nil {
+		return RunResult{}, err
+	}
+	ctx, err = s.borrowedRun(ctx, caller, &request, chosen)
+	if err != nil {
 		return RunResult{}, err
 	}
 	if lane == laneStream {
 		handle, err := s.controller.StreamAction(ctx, pluginID, request)
-		return RunResult{Value: nil, Handle: handle, Record: nil, Delete: nil}, err
+		return RunResult{Value: nil, Handle: handle, Record: nil, Delete: nil, ActivityID: ""}, err
 	}
 	value, err := s.controller.Action(ctx, pluginID, request)
 	if err != nil {
 		return RunResult{}, withPluginFields(request.Action, err)
 	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, nil
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: ""}, nil
 }
 
 const (
 	actionCatalogResetEvent = "action/catalog-reset"
 	actionCatalogTokenField = "catalogToken"
+	actionRequestField      = "request"
 )
 
 type actionCatalogToken string
@@ -428,22 +491,34 @@ func (s *Service) withCatalogReset(ctx context.Context, caller invocation.Princi
 func (s *Service) runTracked(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
 	var input sdkactivity.StartResourceActionRequest
 	var token actionCatalogToken
+	var chosen *Chosen
 	// ParentID has no wire field. Only native batch admission can set it.
 	if err := decodeRunObject(ctx, "resource.Action.Prepare", pluginID, laneTracked, encoded, runObject{
 		{name: "pluginID", destination: &input.PluginID, optional: false},
-		{name: "request", destination: &input.Request, optional: false},
+		{name: actionRequestField, destination: &input.Request, optional: false},
 		{name: "presentation", destination: &input.Presentation, optional: false},
 		{name: "targetId", destination: &input.TargetID, optional: true},
 		{name: "representation", destination: &input.Representation, optional: true},
 		{name: "doneMessage", destination: &input.DoneMessage, optional: true},
 		{name: actionCatalogTokenField, destination: &token, optional: true},
+		{name: "chosen", destination: &chosen, optional: true},
 	}); err != nil {
 		return RunResult{}, err
 	}
 	if input.PluginID != pluginID {
 		return RunResult{}, invalidRun("The tracked action plugin does not match the route.")
 	}
-	return recordRun(s.controller.StartResourceAction(s.withCatalogReset(ctx, caller, token), input))
+	ctx, err := s.borrowedRun(ctx, caller, &input.Request, chosen)
+	if err != nil {
+		return RunResult{}, err
+	}
+	record, err := s.controller.StartResourceAction(s.withCatalogReset(ctx, caller, token), input)
+	// A run is recorded before anything of it is sent: a filled one that was refused with no record sent nothing, and its
+	// window says why only of such a refusal.
+	if chosen != nil && record.ID == "" {
+		return RunResult{}, classifyRunError(err, true)
+	}
+	return recordRun(record, err)
 }
 
 func (s *Service) runBulk(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
@@ -462,7 +537,7 @@ func (s *Service) runRetry(ctx context.Context, caller invocation.Principal, plu
 	var input RetryRequest
 	var token actionCatalogToken
 	if err := decodeRunObject(ctx, "resource.Action.Retry", pluginID, laneRetry, encoded, runObject{
-		{name: "request", destination: &input.Request, optional: false},
+		{name: actionRequestField, destination: &input.Request, optional: false},
 		{name: "retryOf", destination: &input.RetryOf, optional: false},
 		{name: actionCatalogTokenField, destination: &token, optional: true},
 	}); err != nil {
@@ -485,7 +560,7 @@ func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunR
 	if result.Record.ID == "" {
 		return RunResult{}, err
 	}
-	return RunResult{Value: nil, Handle: "", Record: nil, Delete: &result}, err
+	return RunResult{Value: nil, Handle: "", Record: nil, Delete: &result, ActivityID: ""}, err
 }
 
 // runApply decodes `{route, reference, input}` strictly: no origin, context or operation id. The decode is bounded before allocation, and the object
@@ -561,7 +636,7 @@ func (s *Service) runDeleteCurrent(ctx context.Context, pluginID, encoded string
 	value := resourcev2.Value{
 		Kind: "string", Bool: false, String: current, Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil,
 	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, nil
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: ""}, nil
 }
 
 func (s *Service) runCommand(ctx context.Context, pluginID, encoded string) (RunResult, error) {
@@ -570,11 +645,17 @@ func (s *Service) runCommand(ctx context.Context, pluginID, encoded string) (Run
 		return RunResult{}, finishRunDecode(ctx, commandOperation, pluginID, err)
 	}
 	var input CommandRequest
+	var named CommandResource
+	resource := runObject{
+		{name: "plugin", destination: &named.Plugin, optional: false},
+		{name: "key", destination: &named.Key, optional: false},
+	}
 	target := runObject{
 		{name: "subject", destination: &input.Target.Subject, optional: false},
 		{name: "scopeKey", destination: &input.Target.ScopeKey, optional: false},
 		{name: "connection", destination: &input.Target.Connection, optional: true},
 		{name: "label", destination: &input.Target.Label, optional: true},
+		{name: "resource", destination: &resource, optional: true},
 	}
 	if err := decodeRunObject(ctx, commandOperation, pluginID, laneCommand, encoded, runObject{
 		{name: "point", destination: &input.Point, optional: false},
@@ -585,6 +666,9 @@ func (s *Service) runCommand(ctx context.Context, pluginID, encoded string) (Run
 		{name: "input", destination: &input.Input, optional: false},
 	}); err != nil {
 		return RunResult{}, err
+	}
+	if named.Plugin != "" || named.Key != "" {
+		input.Target.Resource = &named
 	}
 	allowed, err := s.controller.ConfirmExtensionCommand(ctx, s.windows, s.commandResolver, pluginID, input)
 	if err != nil {
@@ -597,7 +681,7 @@ func boolRunResult(flag bool) RunResult {
 	value := resourcev2.Value{
 		Kind: "bool", Bool: flag, String: "", Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil,
 	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: ""}
 }
 
 func recordRun(record sdkactivity.Record, err error) (RunResult, error) {
@@ -605,7 +689,7 @@ func recordRun(record sdkactivity.Record, err error) (RunResult, error) {
 	if record.ID == "" {
 		return RunResult{}, err
 	}
-	return RunResult{Value: nil, Handle: "", Record: &record, Delete: nil}, err
+	return RunResult{Value: nil, Handle: "", Record: &record, Delete: nil, ActivityID: ""}, err
 }
 
 func classifyRunError(err error, notDispatched bool) error {

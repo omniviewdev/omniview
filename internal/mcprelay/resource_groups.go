@@ -32,6 +32,9 @@ import (
 const groupOperationArg = "operation"
 const resourceReadGroup = "read"
 
+// resourceTelemetryGroup is the group of the tools that read what a resource reports of itself: events, health, metrics and logs.
+const resourceTelemetryGroup = "telemetry"
+
 // resourceGroupOperation identifies a catalog operation without trusting a
 // caller to supply provider bindings, target authority, or capability metadata.
 type resourceGroupOperation struct {
@@ -55,16 +58,16 @@ func resourceGroupOperations() []resourceGroupOperation {
 		{name: "delete", group: resourceWriteGroup, operation: opResourceMutate, verb: "delete"},
 		{name: "action", group: resourceActionGroup, operation: opResourceAction, selector: "action"},
 		{name: "scope_values", group: "discover", operation: "resource.ScopeValues", readOnly: true, routeLane: true},
-		{name: "events", group: "telemetry", operation: opGetResourceEvents, readOnly: true, routeLane: true},
-		{name: "health", group: "telemetry", operation: opGetHealth, readOnly: true, routeLane: true},
-		{name: "metrics", group: "telemetry", operation: opMetricQuery, readOnly: true},
-		{name: "logs", group: "telemetry", operation: "logs.CreateSession", readOnly: true},
+		{name: "events", group: resourceTelemetryGroup, operation: opGetResourceEvents, readOnly: true, routeLane: true},
+		{name: "health", group: resourceTelemetryGroup, operation: opGetHealth, readOnly: true, routeLane: true},
+		{name: "metrics", group: resourceTelemetryGroup, operation: opMetricQuery, readOnly: true},
+		{name: "logs", group: resourceTelemetryGroup, operation: "logs.CreateSession", readOnly: true},
 	}
 }
 
 // resourceGroups are the groups, in the order their tools are listed.
 func resourceGroups() []string {
-	return []string{"discover", resourceReadGroup, resourceWriteGroup, resourceActionGroup, "telemetry"}
+	return []string{"discover", resourceReadGroup, resourceWriteGroup, resourceActionGroup, resourceTelemetryGroup}
 }
 
 // resourceGroupTools are the grouped resource tools of one plugin.

@@ -4,18 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	hostresource "github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
-	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -24,9 +29,6 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
 )
 
 const installedNativeChildEnv = "OMNIVIEW_INSTALLED_NATIVE_TEST_CHILD"
@@ -107,11 +109,10 @@ func installedNativeMetadata(id, version string) string {
 
 func newInstalledNativeManager(t *testing.T) (*pluginManager, hostresource.Controller) {
 	t.Helper()
-	pm := newTestManager(t)
+	// One state service for the manager and the controller, as in the application: it lets go of the store roots the controller
+	// holds while the manager moves a plugin's directory, which Windows refuses to do with anything open beneath it.
+	pm, service := newTestManagerWithState(t)
 	pm.ctx = context.Background()
-	service, err := appstate.New(appstate.WithRoot(pm.stateRoot.ResolvePath("")), appstate.WithFlock(false))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, service.Close()) })
 	controller := hostresource.NewController(pm.logger, nil, service.PluginStore, invocation.NewBoundary(nil))
 	controller.Run(context.Background())
 	pm.connfullControllers[capability.Resource] = controller
@@ -213,11 +214,17 @@ func TestInstalledNativeWire3RejectsAndRecovers(t *testing.T) {
 	var public apperror.AppError
 	require.NoError(t, json.Unmarshal([]byte(loadErr.Error()), &public), "load failure must remain a frontend-safe problem")
 	assert.Equal(t, id, public.Instance)
-	assert.Equal(t, "UNSUPPORTED", resource.ErrorCode(loadErr), "preserve the native transport rejection classification")
+	assert.Equal(t, http.StatusUnprocessableEntity, public.Status)
+	assert.Equal(t, plugintypes.IncompatibleSentence, public.Detail)
+	facts, refused := plugintypes.IncompatibilityOf(loadErr)
+	require.True(t, refused, "a refused wire is a plugin that needs an update")
+	assert.True(t, facts.Wire)
 	failed, err := pm.GetPlugin(id)
 	require.NoError(t, err)
 	assert.Equal(t, string(lifecycle.PhaseFailed), failed.Phase)
-	assert.NotEmpty(t, failed.LastError)
+	assert.Equal(t, plugintypes.IncompatibleSentence, failed.LastError)
+	require.NotNil(t, failed.Incompatible)
+	assert.True(t, failed.Incompatible.Wire)
 	require.Nil(t, pm.records[id].Backend, "rejected native process must not remain an owned runtime")
 	present, err := controller.HasPlugin(invocation.HostContext(context.Background()), id)
 	require.NoError(t, err)
@@ -295,4 +302,40 @@ func TestInstalledNativeWire3ReplacementRollsBack(t *testing.T) {
 		assert.NotEqual(t, EventInventoryChanged, event.event)
 		assert.NotEqual(t, EventInstallFinished, event.event)
 	}
+}
+
+// Windows refuses to move a directory with a file open beneath it, as another program may hold one of a plugin for a moment.
+// An update that meets that changes nothing: the installed version goes on serving, and the same update succeeds afterwards.
+func TestInstalledNativeUpdateRefusedByAnOpenFileKeepsTheInstalledVersion(t *testing.T) {
+	if runtime.GOOS != goosWindows {
+		t.Skip("only Windows refuses to move a directory with a file open beneath it")
+	}
+	pm, controller := newInstalledNativeManager(t)
+	const id = "installed-native"
+	installNativeProcessFixture(t, pm, id, "2.0.0", "current")
+	require.NoError(t, pm.pluginsRoot.WriteFile(id+"/held", nil, 0600))
+	_, err := pm.LoadPlugin(id, nil)
+	require.NoError(t, err)
+	assertInstalledNativeServing(t, pm, controller, id, "native/object")
+	require.NoError(t, pm.writePluginStateJSON())
+	held, err := os.Open(filepath.Join(pm.pluginsRoot.ResolvePath(""), id, "held"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = held.Close() })
+	archive := installedNativeArchive(t, id, "3.0.0", "current")
+
+	_, err = pm.InstallPluginFromPath(archive)
+	require.Error(t, err)
+	info, err := pm.GetPlugin(id)
+	require.NoError(t, err)
+	assert.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
+	assert.Equal(t, "2.0.0", info.Metadata.Version)
+	assertInstalledNativeServing(t, pm, controller, id, "native/object")
+
+	require.NoError(t, held.Close())
+	_, err = pm.InstallPluginFromPath(archive)
+	require.NoError(t, err)
+	info, err = pm.GetPlugin(id)
+	require.NoError(t, err)
+	assert.Equal(t, "3.0.0", info.Metadata.Version)
+	assertInstalledNativeServing(t, pm, controller, id, "native/object")
 }

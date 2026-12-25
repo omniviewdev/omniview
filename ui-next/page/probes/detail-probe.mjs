@@ -15,7 +15,7 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { ENGINES, VIEWPORTS as KIT_VIEWPORTS, launch } from '../../../packages/kit/probes/probe-lib.mjs';
-import { MOCK_DETAIL, buildFixture, openCase, readRects, round2, serve, sleep } from './lib.mjs';
+import { MOCK_DETAIL, buildFixture, openCase, readRects, round2, serve, sleep, frameAdditions } from './lib.mjs';
 
 const NATIVE = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 } };
 void KIT_VIEWPORTS;
@@ -47,6 +47,33 @@ const section = (id) => `[data-detail-section="${id}"]`;
 const ABOVE = 64;
 const LIFT = { header: 40, tile: ABOVE - 8, identity: ABOVE + 4, below: ABOVE + 4 + 10, sections: ABOVE + 4 + 10 + 24 + 12 };
 const ACROSS = 12;
+
+// What shipped since, on top of those (each read from the page where an element says it):
+//   the rail's track is wider than the mock's rail (#1013), so everything starts that much further right and a full-width part is that much narrower;
+//   the view reserves a scrollbar's 8 px beside the header and the strip (#962, #1569), and the scrolled body loses the lane where the engine draws one;
+//   the body starts under the strip by its own top padding, not at the strip's bottom edge (#1569);
+//   a section is a bounded panel (#1816): a 1 px edge around it, and words 12 px inside it where the mock's stand at its edge.
+const MOCK_RAIL = 40;
+const GUTTER = 8;
+const EDGE = 1;
+const INSET = 12;
+// At 1440 px, where the scrollbar takes its lane too, the panel's edge and inset leave the two columns of the key-value list too narrow for the first pair's value: it takes a second line, and everything under it is that much lower.
+const WRAPPED_LINE = 15;
+
+/** The difference between the page's rectangle and the mock's lifted one, by construction: `{ x, y, w, h }`, each added to the mock's number. */
+function shipped(name, { rail, lane, drop, wrap }) {
+  const by = { x: rail, y: 0, w: 0, h: 0 };
+  if (['header', 'row', 'tabs'].includes(name)) by.w = -(rail + GUTTER);
+  if (name === 'pair') by.w = -(rail + lane);
+  if (['pair', 'main'].includes(name) || name.startsWith('card') || name.startsWith('kv')) by.y = drop;
+  if (/^(card0(Lane|Heading|Body)|kv)/.test(name)) { by.x += EDGE; by.y += EDGE; }
+  if (/^(card0Heading|kv)/.test(name)) by.x += INSET;
+  if (/^kv(Row[01])?$/.test(name)) by.h = wrap;
+  if (/^kvRow[2-7]$/.test(name) || name.startsWith('card1')) by.y += wrap;
+  if (name === 'card1') by.y += 2 * EDGE;
+  if (/^card1./.test(name)) { by.x += EDGE; by.y += 3 * EDGE; }
+  return by;
+}
 
 const TARGETS = [
   ['header', 'header', { lift: LIFT.header }],
@@ -84,6 +111,12 @@ async function rects(browser, engine, viewportName, origin) {
   say((await footerPath.getByRole('listitem').allTextContents()).join(' › ') === 'Acme › north › Items › orders-api', where, 'the footer shows the detail path');
   say((await page.locator('[data-detail-part="header"] nav').count()) === 0, where, 'the header does not repeat the footer path');
   const mock = (name) => MOCK_DETAIL.node('detail', engine, viewportName, name)?.r ?? null;
+  const { rail } = await page.evaluate(frameAdditions, MOCK_RAIL);
+  const { bodyTop, lane } = await page.evaluate(() => {
+    const body = document.querySelector('[data-ov-part="view-frame-body"]');
+    return { bodyTop: body.getBoundingClientRect().top + parseFloat(getComputedStyle(body).paddingTop), lane: body.offsetWidth - body.clientWidth };
+  });
+  const frame = { rail, lane, drop: round2(bodyTop - (read.tabs[1] + read.tabs[3])), wrap: viewportName === '1440x900' && lane > 0 ? WRAPPED_LINE : 0 };
   for (const [name, , o] of TARGETS) {
     const reference = mock(name);
     const got = read[name];
@@ -103,6 +136,10 @@ async function rects(browser, engine, viewportName, origin) {
     const want = [x + (o?.across ?? 0), y - lift, w, name === 'header' ? h - 24 - 4 : name === 'row' ? h - 4 : h];
     const keys = (o?.keys ?? 'xywh').split('');
     const index = { x: 0, y: 1, w: 2, h: 3 };
+    const by = shipped(name, frame);
+    for (const key of keys) want[index[key]] = round2(want[index[key]] + by[key]);
+    // The second column of the key-value list starts the mock's gap after the first one, whatever width the panel leaves them.
+    if (/^kvRow[1357]$/.test(name)) want[0] = round2(read.kvRow0[0] + read.kvRow0[2] + mock('kvRow1')[0] - mock('kvRow0')[0] - mock('kvRow0')[2]);
     const tolerance = o?.flex ?? 1;
     const off = keys.map((key) => [key, round2(Math.abs(want[index[key]] - got[index[key]]))]).filter(([, delta]) => delta > tolerance);
     say(off.length === 0, where, `${name}`, off.length === 0 ? '' : `mock ${JSON.stringify(want)} page ${JSON.stringify(got)} off by ${off.map(([key, delta]) => `${key} ${delta}`).join(', ')}`);
@@ -112,7 +149,9 @@ async function rects(browser, engine, viewportName, origin) {
   const aside = await readRects(page, [{ name: 'aside', sel: '[data-detail-part="aside"]' }, { name: 'main', sel: '[data-detail-part="main"]' }]);
   const wraps = viewportName === '1280x800';
   say(aside.aside !== null && (wraps ? aside.aside[1] > aside.main[1] + aside.main[3] : aside.aside[0] > aside.main[0] + aside.main[2]), where, wraps ? 'the aside stacks under the main column' : 'the aside is beside the main column');
-  if (viewportName === '1440x900') say(Math.abs(aside.aside[2] - 341.67) <= 1 && Math.abs(aside.main[2] - 763.33) <= 1, where, 'columns 763.33 and 341.67', `main ${aside.main[2]} aside ${aside.aside[2]}`);
+  // Two shares and one, of what the pair has beyond the columns' bases of 680 and 300 px and the 12 px between them.
+  const spare = read.pair[2] - 992;
+  if (viewportName === '1440x900') say(Math.abs(aside.aside[2] - (300 + spare / 3)) <= 1 && Math.abs(aside.main[2] - (680 + (2 * spare) / 3)) <= 1, where, 'columns two to one', `main ${aside.main[2]} aside ${aside.aside[2]}`);
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `D1a-detail-${engine}-void-${viewportName}.png`) });
   await context.close();
 }

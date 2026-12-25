@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
-import { useState, type ReactElement } from 'react';
+import { createRef, useLayoutEffect, useState, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules } from '../../../scripts/cssRules.ts';
 import { createMatcher, type Matcher } from '../Highlight';
@@ -25,6 +25,90 @@ const SETTINGS: readonly TreeNode[] = [
   { id: 'keymap', label: 'Keymap', emphasis: 'strong' },
   { id: 'editor', label: 'Editor', emphasis: 'strong', children: [{ id: 'fonts', label: 'Font' }, { id: 'general', label: 'General' }] },
 ];
+
+const flat = (...names: readonly string[]): readonly TreeNode[] => names.map((id) => ({ id, label: id }));
+
+describe('the focus when its row leaves the tree', () => {
+  const draw = (nodes: readonly TreeNode[]) => <><button type="button">Elsewhere</button><Tree label="Rows" nodes={nodes} open={new Set()} onOpenChange={() => undefined} /></>;
+  const row = (name: string) => screen.getByRole('treeitem', { name });
+
+  it('goes to the row that has its place, else the last, else the tree itself', () => {
+    const { rerender } = render(draw(flat('a', 'b', 'c')));
+    act(() => {
+      row('b').focus();
+    });
+    rerender(draw(flat('a', 'c')));
+    expect(document.activeElement).toBe(row('c'));
+    rerender(draw(flat('a')));
+    expect(document.activeElement).toBe(row('a'));
+    rerender(draw([]));
+    expect(document.activeElement).toBe(screen.getByRole('tree'));
+    rerender(draw(flat('d')));
+    expect(document.activeElement).toBe(row('d'));
+  });
+
+  it('goes to the row next to the place it had last, whatever came in above it since', () => {
+    const { rerender } = render(draw(flat('a', 'b', 'c')));
+    act(() => {
+      row('b').focus();
+    });
+    rerender(draw(flat('x1', 'x2', 'x3', 'a', 'b', 'c')));
+    rerender(draw(flat('x1', 'x2', 'x3', 'a', 'c')));
+    expect(document.activeElement).toBe(row('c'));
+  });
+
+  it('is not asked back, nor the scroll, by a row that was scrolled out of the document before it left', () => {
+    const names = Array.from({ length: 900 }, (_, at) => `r${String(at)}`);
+    const { rerender } = render(draw(flat(...names)));
+    act(() => {
+      row('r3').focus();
+    });
+    const tree = screen.getByRole('tree');
+    tree.scrollTop = 6000;
+    fireEvent.scroll(tree);
+    expect(screen.queryByRole('treeitem', { name: 'r3' })).toBeNull();
+    rerender(draw(flat(...names.filter((name) => name !== 'r3'))));
+    expect(tree.scrollTop).toBe(6000);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('goes to its next row also when another row is revealed in the same update', () => {
+    const handle = createRef<TreeHandle>();
+    const Followed = ({ nodes, current }: { readonly nodes: readonly TreeNode[]; readonly current: string }) => {
+      useLayoutEffect(() => {
+        handle.current?.reveal(current);
+      }, [current]);
+      return <Tree label="Rows" nodes={nodes} open={new Set()} onOpenChange={() => undefined} handle={handle} />;
+    };
+
+    const { rerender } = render(<Followed nodes={flat('a', 'b', 'c')} current="a" />);
+    act(() => {
+      row('b').focus();
+    });
+    rerender(<Followed nodes={flat('a', 'c', 'page')} current="page" />);
+    expect(document.activeElement).toBe(row('c'));
+  });
+
+  it('is left where it is when it is not on that row', () => {
+    const { rerender } = render(draw(flat('a', 'b')));
+    act(() => {
+      row('b').focus();
+    });
+    act(() => {
+      screen.getByRole('button').focus();
+    });
+    rerender(draw(flat('a')));
+    expect(document.activeElement).toBe(screen.getByRole('button'));
+    act(() => {
+      row('a').focus();
+    });
+    act(() => {
+      row('a').blur();
+    });
+    rerender(draw(flat('b')));
+    expect(document.activeElement).toBe(document.body);
+  });
+});
 
 const ids = () => screen.getAllByRole('treeitem').map((item) => item.getAttribute('data-ov-id'));
 const item = (id: string) => {

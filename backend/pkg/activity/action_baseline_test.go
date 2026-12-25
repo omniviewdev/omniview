@@ -19,7 +19,7 @@ import (
 
 const (
 	actionBaselineOwner          = "native:action-baseline"
-	actionBaselineFile           = "activities.json"
+	actionBaselineFile           = "activity-history.json"
 	actionBaselineReports        = 16
 	actionBaselineConcurrentRuns = 4
 )
@@ -312,7 +312,7 @@ func readActionBaselineSnapshot(t testing.TB, root *appstate.ScopedRoot) Snapsho
 	t.Helper()
 	// Unlike NewService, reading the file does not rewrite active observations.
 	reader := Service{root: root}
-	if err := reader.load(); err != nil {
+	if _, _, err := reader.load(); err != nil {
 		t.Fatal(err)
 	}
 	return reader.snapshotLocked(invocation.Principal{})
@@ -350,7 +350,7 @@ func watchDurableActionBaseline(t *testing.T, s *Service, root *appstate.ScopedR
 			return
 		}
 		reader := Service{root: root}
-		if err := reader.load(); err != nil {
+		if _, _, err := reader.load(); err != nil {
 			publishErr = err
 			return
 		}

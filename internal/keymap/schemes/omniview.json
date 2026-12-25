@@ -124,6 +124,7 @@
     { "command": "host.window.reload", "context": "global", "chord": "Mod+R", "menuOnly": true, "menu": { "mac": "accelerator", "windows": "accelerator", "linux": "accelerator" } },
     { "command": "host.window.forceReload", "context": "global", "chord": "Mod+Shift+F", "menuOnly": true, "menu": { "mac": "accelerator", "windows": "accelerator", "linux": "accelerator" } },
     { "command": "host.view.zoomIn", "context": "global", "chord": "Mod+Plus", "menuOnly": true, "menu": { "mac": "accelerator", "windows": "accelerator", "linux": "accelerator" } },
+    { "command": "host.view.zoomIn", "context": "global", "chord": "Mod+=" },
     { "command": "host.view.zoomOut", "context": "global", "chord": "Mod+-", "menuOnly": true, "menu": { "mac": "accelerator", "windows": "accelerator", "linux": "accelerator" } },
     { "command": "host.view.zoomReset", "context": "global", "chord": "Mod+0", "menuOnly": true, "menu": { "mac": "accelerator", "windows": "accelerator", "linux": "accelerator" } }
   ]

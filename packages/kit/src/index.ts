@@ -5,8 +5,10 @@
 //
 // To add a part, add a directory `src/components/<Part>/` with an `index.ts` (its public exports); never edit this file.
 export * from './components/AccessChip';
+export * from './components/ActivityTrack';
 export * from './components/Avatar';
 export * from './components/Badge';
+export * from './components/BarChart';
 export * from './components/BarList';
 export * from './components/BrandMark';
 export * from './components/Button';
@@ -53,6 +55,7 @@ export * from './components/KeyHint';
 export * from './components/KeyValue';
 export * from './components/KindLabel';
 export * from './components/KindTile';
+export * from './components/LayoutSwitch';
 export * from './components/Legend';
 export * from './components/LevelMeter';
 export * from './components/Line';
@@ -74,6 +77,7 @@ export * from './components/NumberInput';
 export * from './components/ObjectTree';
 export * from './components/PageHeader';
 export * from './components/PagedPicker';
+export * from './components/PaneStack';
 export * from './components/PathTree';
 export * from './components/Pending';
 export * from './components/Pipeline';

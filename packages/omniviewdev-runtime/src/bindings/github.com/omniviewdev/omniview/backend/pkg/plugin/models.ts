@@ -1595,6 +1595,55 @@ export class CredentialSlotDeclaration {
 }
 
 /**
+ * CredentialSlotSuggestions are the ways to fill one slot that nothing is bound to.
+ */
+export class CredentialSlotSuggestions {
+    "slot": string;
+    "ways": CredentialSuggestion[];
+
+    /**
+     * LeftOut is how many more ways fit the slot than Ways holds.
+     */
+    "leftOut": number;
+
+    /**
+     * Unanswered says that an issuer that could have had a way for the slot did not say what it offers, so that Ways may
+     * lack one. A slot with no way and no such issuer is not listed.
+     */
+    "unanswered": boolean;
+
+    /** Creates a new CredentialSlotSuggestions instance. */
+    constructor($$source: Partial<CredentialSlotSuggestions> = {}) {
+        if (!("slot" in $$source)) {
+            this["slot"] = "";
+        }
+        if (!("ways" in $$source)) {
+            this["ways"] = [];
+        }
+        if (!("leftOut" in $$source)) {
+            this["leftOut"] = 0;
+        }
+        if (!("unanswered" in $$source)) {
+            this["unanswered"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialSlotSuggestions instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialSlotSuggestions {
+        const $$createField1_0 = $$createType25;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("ways" in $$parsedSource) {
+            $$parsedSource["ways"] = $$createField1_0($$parsedSource["ways"]);
+        }
+        return new CredentialSlotSuggestions($$parsedSource as Partial<CredentialSlotSuggestions>);
+    }
+}
+
+/**
  * CredentialStatus says whether a stored credential can be served.
  */
 export enum CredentialStatus {
@@ -1667,6 +1716,12 @@ export class CredentialStoreStatus {
     "recovery": StoreRecovery;
 
     /**
+     * Advice is what the keystore of the platform says is missing while the store cannot be used, a fixed sentence for a person,
+     * or empty. It is told in place of the words of the reason.
+     */
+    "advice"?: string;
+
+    /**
      * Unrevoked and UnrevokedUntil are told only by the answer of ResetCredentialStore, and are empty in every other status: how many leases of
      * issuers that revoke the host could not confirm revoked before it erased the store, which are no longer recorded and which nothing asks
      * the issuer to revoke, and the latest instant that one of them can be valid at its service (nothing, when none is known). Unrevocable and
@@ -1701,6 +1756,121 @@ export class CredentialStoreStatus {
         return new CredentialStoreStatus($$parsedSource as Partial<CredentialStoreStatus>);
     }
 }
+
+/**
+ * CredentialSuggestion is one way to fill a slot. It holds ids and settings, and no material.
+ */
+export class CredentialSuggestion {
+    "action": CredentialSuggestionAction;
+    "reason": CredentialSuggestionReason;
+
+    /**
+     * Credential is the credential to bind, and is empty when one is to be made.
+     */
+    "credential": credentialhost$0.CredentialID;
+
+    /**
+     * IssuerPlugin, Issuer, Candidate and Parameters are what the credential is made of, or is to be made of.
+     */
+    "issuerPlugin": string;
+    "issuer": string;
+    "candidate": string;
+    "parameters": { [_ in string]?: string };
+
+    /**
+     * HolderPlugin and HolderConnection are the connection that holds what this one signs in with, and are empty for an
+     * audience.
+     */
+    "holderPlugin": string;
+    "holderConnection": string;
+
+    /** Creates a new CredentialSuggestion instance. */
+    constructor($$source: Partial<CredentialSuggestion> = {}) {
+        if (!("action" in $$source)) {
+            this["action"] = CredentialSuggestionAction.$zero;
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = CredentialSuggestionReason.$zero;
+        }
+        if (!("credential" in $$source)) {
+            this["credential"] = "";
+        }
+        if (!("issuerPlugin" in $$source)) {
+            this["issuerPlugin"] = "";
+        }
+        if (!("issuer" in $$source)) {
+            this["issuer"] = "";
+        }
+        if (!("candidate" in $$source)) {
+            this["candidate"] = "";
+        }
+        if (!("parameters" in $$source)) {
+            this["parameters"] = {};
+        }
+        if (!("holderPlugin" in $$source)) {
+            this["holderPlugin"] = "";
+        }
+        if (!("holderConnection" in $$source)) {
+            this["holderConnection"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialSuggestion instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialSuggestion {
+        const $$createField6_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("parameters" in $$parsedSource) {
+            $$parsedSource["parameters"] = $$createField6_0($$parsedSource["parameters"]);
+        }
+        return new CredentialSuggestion($$parsedSource as Partial<CredentialSuggestion>);
+    }
+}
+
+/**
+ * CredentialSuggestionAction says what accepting a suggestion does.
+ */
+export enum CredentialSuggestionAction {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialSuggestionBind: bind the slot to a credential that the host has already (SetCredentialBinding).
+     */
+    CredentialSuggestionBind = "bind",
+
+    /**
+     * CredentialSuggestionCreate: make a credential that a plugin issues (CreateIssuedCredential) and bind the slot to it.
+     */
+    CredentialSuggestionCreate = "create",
+};
+
+/**
+ * CredentialSuggestionReason says why a way to fill a slot is suggested.
+ */
+export enum CredentialSuggestionReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialSuggestionAudience: the issuer of a credential that the host holds says that it is for the server that the
+     * connection reaches.
+     */
+    CredentialSuggestionAudience = "audience",
+
+    /**
+     * CredentialSuggestionSignIn: the configuration of the connection signs in with what a connection of another plugin
+     * holds, and that plugin issues a credential of it.
+     */
+    CredentialSuggestionSignIn = "sign-in",
+};
 
 /**
  * CredentialTargetClaim is a statement of the issuer about the target that a candidate is for, shown for review. It is not proof of
@@ -1821,8 +1991,8 @@ export class CredentialTypeDeclaration {
      * Creates a new CredentialTypeDeclaration instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialTypeDeclaration {
-        const $$createField1_0 = $$createType25;
-        const $$createField8_0 = $$createType27;
+        const $$createField1_0 = $$createType27;
+        const $$createField8_0 = $$createType29;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("fields" in $$parsedSource) {
             $$parsedSource["fields"] = $$createField1_0($$parsedSource["fields"]);
@@ -2341,7 +2511,7 @@ export class LoadPluginOptions {
 }
 
 /**
- * LocalPluginPreview is the host's inspection of a new package or live project.
+ * LocalPluginPreview is the host's inspection of a new development folder.
  * Its token is a one-use reference to the selection, not a filesystem path.
  */
 export class LocalPluginPreview {
@@ -2351,7 +2521,6 @@ export class LocalPluginPreview {
     "version": string;
     "description": string;
     "path": string;
-    "dev": boolean;
 
     /** Creates a new LocalPluginPreview instance. */
     constructor($$source: Partial<LocalPluginPreview> = {}) {
@@ -2373,9 +2542,6 @@ export class LocalPluginPreview {
         if (!("path" in $$source)) {
             this["path"] = "";
         }
-        if (!("dev" in $$source)) {
-            this["dev"] = false;
-        }
 
         Object.assign(this, $$source);
     }
@@ -2386,6 +2552,42 @@ export class LocalPluginPreview {
     static createFrom($$source: any = {}): LocalPluginPreview {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new LocalPluginPreview($$parsedSource as Partial<LocalPluginPreview>);
+    }
+}
+
+/**
+ * PluginAutoUpdate is an update the start-up sync installed.
+ */
+export class PluginAutoUpdate {
+    "pluginID": string;
+    "name": string;
+    "fromVersion": string;
+    "version": string;
+
+    /** Creates a new PluginAutoUpdate instance. */
+    constructor($$source: Partial<PluginAutoUpdate> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("fromVersion" in $$source)) {
+            this["fromVersion"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginAutoUpdate instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginAutoUpdate {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PluginAutoUpdate($$parsedSource as Partial<PluginAutoUpdate>);
     }
 }
 
@@ -2484,12 +2686,197 @@ export class PluginReleaseState {
      * Creates a new PluginReleaseState instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginReleaseState {
-        const $$createField2_0 = $$createType29;
+        const $$createField2_0 = $$createType31;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("channels" in $$parsedSource) {
             $$parsedSource["channels"] = $$createField2_0($$parsedSource["channels"]);
         }
         return new PluginReleaseState($$parsedSource as Partial<PluginReleaseState>);
+    }
+}
+
+/**
+ * PluginUpdate is a newer release of an installed plugin.
+ */
+export class PluginUpdate {
+    "pluginID": string;
+    "name": string;
+    "installedVersion": string;
+    "version": string;
+
+    /**
+     * "stable" or the feature channel of Version.
+     */
+    "channel": string;
+
+    /**
+     * The name of the registry that offers it.
+     */
+    "registry": string;
+
+    /**
+     * Release is what InstallRegistryRelease takes to install exactly this, and only over the installation it was
+     * offered for.
+     */
+    "release": RegistryRelease;
+
+    /** Creates a new PluginUpdate instance. */
+    constructor($$source: Partial<PluginUpdate> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("installedVersion" in $$source)) {
+            this["installedVersion"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("channel" in $$source)) {
+            this["channel"] = "";
+        }
+        if (!("registry" in $$source)) {
+            this["registry"] = "";
+        }
+        if (!("release" in $$source)) {
+            this["release"] = (new RegistryRelease());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginUpdate instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginUpdate {
+        const $$createField6_0 = $$createType32;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("release" in $$parsedSource) {
+            $$parsedSource["release"] = $$createField6_0($$parsedSource["release"]);
+        }
+        return new PluginUpdate($$parsedSource as Partial<PluginUpdate>);
+    }
+}
+
+/**
+ * PluginUpdateBlocked is why a newer release, or the installed one, is in the way.
+ */
+export class PluginUpdateBlocked {
+    "pluginID": string;
+    "name": string;
+    "version": string;
+    "message": string;
+
+    /** Creates a new PluginUpdateBlocked instance. */
+    constructor($$source: Partial<PluginUpdateBlocked> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("message" in $$source)) {
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginUpdateBlocked instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginUpdateBlocked {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PluginUpdateBlocked($$parsedSource as Partial<PluginUpdateBlocked>);
+    }
+}
+
+/**
+ * PluginUpdateFailure is a plugin whose update could not be checked or installed.
+ */
+export class PluginUpdateFailure {
+    "pluginID": string;
+    "name": string;
+    "message": string;
+
+    /** Creates a new PluginUpdateFailure instance. */
+    constructor($$source: Partial<PluginUpdateFailure> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("message" in $$source)) {
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginUpdateFailure instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginUpdateFailure {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PluginUpdateFailure($$parsedSource as Partial<PluginUpdateFailure>);
+    }
+}
+
+/**
+ * PluginUpdates is what there is to say about updates of the installed plugins. Its slices are never nil.
+ */
+export class PluginUpdates {
+    "available": PluginUpdate[];
+    "applied": PluginAutoUpdate[];
+    "failed": PluginUpdateFailure[];
+    "blocked": PluginUpdateBlocked[];
+
+    /** Creates a new PluginUpdates instance. */
+    constructor($$source: Partial<PluginUpdates> = {}) {
+        if (!("available" in $$source)) {
+            this["available"] = [];
+        }
+        if (!("applied" in $$source)) {
+            this["applied"] = [];
+        }
+        if (!("failed" in $$source)) {
+            this["failed"] = [];
+        }
+        if (!("blocked" in $$source)) {
+            this["blocked"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginUpdates instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginUpdates {
+        const $$createField0_0 = $$createType34;
+        const $$createField1_0 = $$createType36;
+        const $$createField2_0 = $$createType38;
+        const $$createField3_0 = $$createType40;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("available" in $$parsedSource) {
+            $$parsedSource["available"] = $$createField0_0($$parsedSource["available"]);
+        }
+        if ("applied" in $$parsedSource) {
+            $$parsedSource["applied"] = $$createField1_0($$parsedSource["applied"]);
+        }
+        if ("failed" in $$parsedSource) {
+            $$parsedSource["failed"] = $$createField2_0($$parsedSource["failed"]);
+        }
+        if ("blocked" in $$parsedSource) {
+            $$parsedSource["blocked"] = $$createField3_0($$parsedSource["blocked"]);
+        }
+        return new PluginUpdates($$parsedSource as Partial<PluginUpdates>);
     }
 }
 
@@ -2562,7 +2949,7 @@ export class RegistryList {
      * Creates a new RegistryList instance from a string or object.
      */
     static createFrom($$source: any = {}): RegistryList {
-        const $$createField0_0 = $$createType31;
+        const $$createField0_0 = $$createType42;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("registries" in $$parsedSource) {
             $$parsedSource["registries"] = $$createField0_0($$parsedSource["registries"]);
@@ -2584,6 +2971,11 @@ export class RegistryRelease {
     "previousChannel": string;
     "previousRevision": string;
     "pinChannel": boolean;
+
+    /**
+     * Unreviewed is set on a release that no one chose in a review: it gives no process to a plugin that has none.
+     */
+    "unreviewed"?: boolean;
 
     /** Creates a new RegistryRelease instance. */
     constructor($$source: Partial<RegistryRelease> = {}) {
@@ -2655,7 +3047,7 @@ export class RegistryReleaseHistory {
      * Creates a new RegistryReleaseHistory instance from a string or object.
      */
     static createFrom($$source: any = {}): RegistryReleaseHistory {
-        const $$createField0_0 = $$createType33;
+        const $$createField0_0 = $$createType44;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("versions" in $$parsedSource) {
             $$parsedSource["versions"] = $$createField0_0($$parsedSource["versions"]);
@@ -2934,8 +3326,8 @@ export class ThemeFamiliesSnapshot {
      * Creates a new ThemeFamiliesSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeFamiliesSnapshot {
-        const $$createField1_0 = $$createType35;
-        const $$createField2_0 = $$createType37;
+        const $$createField1_0 = $$createType46;
+        const $$createField2_0 = $$createType48;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("owners" in $$parsedSource) {
             $$parsedSource["owners"] = $$createField1_0($$parsedSource["owners"]);
@@ -2988,9 +3380,9 @@ export class ThemeFamilyOwner {
      * Creates a new ThemeFamilyOwner instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeFamilyOwner {
-        const $$createField4_0 = $$createType38;
+        const $$createField4_0 = $$createType49;
         const $$createField5_0 = $$createType1;
-        const $$createField6_0 = $$createType40;
+        const $$createField6_0 = $$createType51;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("families" in $$parsedSource) {
             $$parsedSource["families"] = $$createField4_0($$parsedSource["families"]);
@@ -3082,7 +3474,7 @@ export class ThemeVariantRefusal {
      * Creates a new ThemeVariantRefusal instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeVariantRefusal {
-        const $$createField1_0 = $$createType42;
+        const $$createField1_0 = $$createType53;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("issues" in $$parsedSource) {
             $$parsedSource["issues"] = $$createField1_0($$parsedSource["issues"]);
@@ -3170,7 +3562,7 @@ export class UnloadedPayload {
      * Creates a new UnloadedPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): UnloadedPayload {
-        const $$createField2_0 = $$createType44;
+        const $$createField2_0 = $$createType55;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("incompatibility" in $$parsedSource) {
             $$parsedSource["incompatibility"] = $$createField2_0($$parsedSource["incompatibility"]);
@@ -3293,24 +3685,35 @@ const $$createType20 = CredentialIssuerParameter.createFrom;
 const $$createType21 = $Create.Array($$createType20);
 const $$createType22 = CredentialIssuerInput.createFrom;
 const $$createType23 = $Create.Array($$createType22);
-const $$createType24 = CredentialFieldDeclaration.createFrom;
+const $$createType24 = CredentialSuggestion.createFrom;
 const $$createType25 = $Create.Array($$createType24);
-const $$createType26 = CredentialFieldGroup.createFrom;
+const $$createType26 = CredentialFieldDeclaration.createFrom;
 const $$createType27 = $Create.Array($$createType26);
-const $$createType28 = registry$0.PluginChannel.createFrom;
+const $$createType28 = CredentialFieldGroup.createFrom;
 const $$createType29 = $Create.Array($$createType28);
-const $$createType30 = Registry.createFrom;
+const $$createType30 = registry$0.PluginChannel.createFrom;
 const $$createType31 = $Create.Array($$createType30);
-const $$createType32 = registry$1.VersionInfo.createFrom;
-const $$createType33 = $Create.Array($$createType32);
-const $$createType34 = ThemeFamilyOwner.createFrom;
-const $$createType35 = $Create.Array($$createType34);
-const $$createType36 = ThemeLastSelected.createFrom;
-const $$createType37 = $Create.Nullable($$createType36);
-const $$createType38 = $Create.Array($Create.Any);
-const $$createType39 = AcceptedThemeFamily.createFrom;
+const $$createType32 = RegistryRelease.createFrom;
+const $$createType33 = PluginUpdate.createFrom;
+const $$createType34 = $Create.Array($$createType33);
+const $$createType35 = PluginAutoUpdate.createFrom;
+const $$createType36 = $Create.Array($$createType35);
+const $$createType37 = PluginUpdateFailure.createFrom;
+const $$createType38 = $Create.Array($$createType37);
+const $$createType39 = PluginUpdateBlocked.createFrom;
 const $$createType40 = $Create.Array($$createType39);
-const $$createType41 = ThemeVariantIssue.createFrom;
+const $$createType41 = Registry.createFrom;
 const $$createType42 = $Create.Array($$createType41);
-const $$createType43 = types$0.Incompatibility.createFrom;
-const $$createType44 = $Create.Nullable($$createType43);
+const $$createType43 = registry$1.VersionInfo.createFrom;
+const $$createType44 = $Create.Array($$createType43);
+const $$createType45 = ThemeFamilyOwner.createFrom;
+const $$createType46 = $Create.Array($$createType45);
+const $$createType47 = ThemeLastSelected.createFrom;
+const $$createType48 = $Create.Nullable($$createType47);
+const $$createType49 = $Create.Array($Create.Any);
+const $$createType50 = AcceptedThemeFamily.createFrom;
+const $$createType51 = $Create.Array($$createType50);
+const $$createType52 = ThemeVariantIssue.createFrom;
+const $$createType53 = $Create.Array($$createType52);
+const $$createType54 = types$0.Incompatibility.createFrom;
+const $$createType55 = $Create.Nullable($$createType54);

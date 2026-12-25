@@ -2,6 +2,7 @@ package signals
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
 )
 
 // ConfigOperation is an operation that a person is asked about.
@@ -25,7 +27,22 @@ const (
 	ConfigPreview  ConfigOperation = "preview"
 	// ConfigBind lets another plugin be told of a connection's resources ([ConfigQuestion.Binding]).
 	ConfigBind ConfigOperation = "bind"
+	// ConfigSendSignIn sends a saved sign-in to an address for a test of a source that is not saved.
+	ConfigSendSignIn ConfigOperation = "send sign-in"
+	// ConfigSetUp saves a source, binds its sign-in and shares it with connections ([ConfigQuestion.Shares]).
+	ConfigSetUp ConfigOperation = "set up"
 )
+
+// QuestionSignIn is the sign-in of a source that is tried or set up.
+type QuestionSignIn struct {
+	// Name is the name that the person gave the saved sign-in, or gives the typed one.
+	Name string
+	// Typed says that it was typed now, and is not a saved one.
+	Typed bool
+	// Type and Created are of a saved one, and tell it from another of the same name, which a page can give.
+	Type    string
+	Created time.Time
+}
 
 // NamedConnection is a connection with the names that a person knows it and its plugin by.
 type NamedConnection struct {
@@ -96,6 +113,11 @@ type QuestionDetail struct {
 	Value QuestionText
 }
 
+// QuestionType is the product that a datasource is of: the id and the name that its plugin gives it, which are the plugin's text.
+type QuestionType struct {
+	ID, Name string
+}
+
 // ReplacedDatasource is the saved datasource that a Save replaces, as it is now.
 type ReplacedDatasource struct {
 	Name           string
@@ -105,6 +127,9 @@ type ReplacedDatasource struct {
 	// Incomplete says that the plugin's answer left a value out for reading as a credential, of this datasource or another of the connection.
 	Incomplete               bool
 	NameChanged, SlotChanged bool
+	// Type is the product that it is of, nil for none, and TypeChanged says that the Save gives it another.
+	Type        *QuestionType
+	TypeChanged bool
 }
 
 // ConfigQuestion is what a person is asked before the host does an operation that sends a credential or changes where one is sent. It is the approver's own: nothing that
@@ -114,6 +139,8 @@ type ConfigQuestion struct {
 	Plugin, Connection string
 	// DatasourceID and Datasource are the id and the name of the datasource. A test of values that are not saved has no id, and the connection's own source has neither.
 	DatasourceID, Datasource string
+	// Type is the product that the datasource is of, and nil for one of a form with no products.
+	Type *QuestionType
 	// Settings are every setting of the datasource that has a value: a destination need not be a URL.
 	Settings []QuestionSetting
 	// CredentialSlot is the slot whose credential the datasource is given, and Origins are the only origins that the plugin says it sends it to. No origin is a slot that the
@@ -126,6 +153,17 @@ type ConfigQuestion struct {
 	Details []QuestionDetail
 	// Binding is set for [ConfigBind] alone. DatasourceID and Datasource are then the datasource that is recorded with the binding, and both empty for none.
 	Binding *BindingQuestion
+	// PluginName is the name that a person knows the plugin by, for a source that is tried or set up.
+	PluginName string
+	// SignIn is the sign-in that a source is tried or set up with, and nil for none.
+	SignIn *QuestionSignIn
+	// SendsTo is the one origin that a sign-in goes to, which the lease of the test is opened for, and empty with no sign-in. It is the URL of the
+	// source and never an address that another setting holds.
+	SendsTo string
+	// Shares are the connections that are told of their resources to a source that is set up.
+	Shares []BindingQuestion
+	// Stops are the connections that read the datasource of a [ConfigDelete], and stop reading from it with a yes.
+	Stops []NamedConnection
 	// Subject is set for a preview of a subject of another plugin's connection, and names it. Receiver is then set too,
 	// and names the provider and its connection.
 	Subject, Receiver *NamedConnection
@@ -136,6 +174,8 @@ var (
 	ErrBusy = errors.New("signals: another operation on the settings of this connection is running")
 	// ErrNotConfirmed is an operation that no person said yes to.
 	ErrNotConfirmed = errors.New("signals: a person did not confirm the operation")
+	// ErrAskedTooSoon is an operation that was not put to a person, because the same one, or too many of its plugin, were refused or not answered a moment ago.
+	ErrAskedTooSoon = fmt.Errorf("%w: it was not asked again so soon", ErrNotConfirmed)
 	// ErrQuestionTooLong is an operation that nobody was asked about, because the question could not be shown whole.
 	ErrQuestionTooLong = errors.New("signals: the question of the operation is too long to show")
 )
@@ -156,8 +196,9 @@ func (e *UncertainSaveError) Unwrap() error { return e.cause }
 // what would be refused after a yes, and what cannot be named. fresh says that the id of a Save is the hub's.
 func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fresh bool) (ConfigQuestion, error) {
 	question := ConfigQuestion{
-		Operation: "", Plugin: target.op.key.Plugin, Connection: target.op.key.Connection, DatasourceID: "", Datasource: "",
+		Operation: "", Plugin: target.op.key.Plugin, Connection: target.op.key.Connection, DatasourceID: "", Datasource: "", Type: nil,
 		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil, Binding: nil, Subject: nil, Receiver: nil,
+		PluginName: "", SignIn: nil, SendsTo: "", Shares: nil, Stops: nil,
 	}
 	sending, stored := asksAbout(&question, request)
 	var replaced *signals.Datasource
@@ -191,7 +232,7 @@ func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fr
 		if request.Delete != nil {
 			refusal = ""
 		}
-	case form.Check(*sending) != nil:
+	case !holds(form, request, *sending):
 		return question, NewError(ClassInvalid)
 	// Every later use of a saved datasource with a slot needs a URL where the form takes one, so none is saved without.
 	case request.Save != nil && sending.CredentialSlot != "" && lacksURL(form, sending):
@@ -205,6 +246,7 @@ func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fr
 	}
 	question.Datasource, question.CredentialSlot = sending.Name, sending.CredentialSlot
 	question.Settings, question.Origins = named.settings, named.origins
+	question.Type = productOf(form, sending.Type)
 	if replaced != nil {
 		question.Replaces = replacing(form, replaced, dropped, sending, &question)
 	}
@@ -217,6 +259,7 @@ func replacing(form *signals.Form, old *signals.Datasource, dropped int, sending
 	out := &ReplacedDatasource{
 		Name: old.Name, Settings: named.settings, CredentialSlot: old.CredentialSlot, Origins: named.origins, Incomplete: dropped != 0,
 		NameChanged: old.Name != question.Datasource, SlotChanged: old.CredentialSlot != question.CredentialSlot,
+		Type: productOf(form, old.Type), TypeChanged: old.Type != sending.Type,
 	}
 	// The whole values are compared, not what a question was cut to. A setting with no value on one side differs from any value.
 	before, after := settingValues(old), settingValues(sending)
@@ -224,6 +267,18 @@ func replacing(form *signals.Form, old *signals.Datasource, dropped int, sending
 		for i := range settings {
 			settings[i].Changed = before[settings[i].Name] != after[settings[i].Name]
 		}
+	}
+	return out
+}
+
+// productOf is the product of the id as a question names it, and nil for none.
+func productOf(form *signals.Form, id string) *QuestionType {
+	if id == "" {
+		return nil
+	}
+	out := &QuestionType{ID: id, Name: id}
+	if known := typeOf(form, id); known != nil {
+		out.Name = known.Name
 	}
 	return out
 }
@@ -326,10 +381,22 @@ func (h *Hub) storedDestination(target configTarget, form *signals.Form, id stri
 	if err != nil || removing {
 		return held, err
 	}
-	if dropped != 0 || form.Check(held) != nil || (held.CredentialSlot != "" && lacksURL(form, &held)) {
+	if dropped != 0 || form.CheckSave(held) != nil || signalsplugin.CheckPins(*form, held) != nil || (held.CredentialSlot != "" && lacksURL(form, &held)) {
 		return held, NewError(ClassFailed)
 	}
 	return held, nil
+}
+
+// holds is the host's own run of the form's rules on the values that a save or a test sends: the plugin's run of them is not believed. A form with
+// types takes no datasource with none.
+func holds(form *signals.Form, request signals.ConfigureRequest, sending signals.Datasource) bool {
+	if len(form.Types) != 0 && sending.Type == "" {
+		return false
+	}
+	if request.Save == nil {
+		return form.CheckTest(sending) == nil
+	}
+	return form.CheckSave(sending) == nil && signalsplugin.CheckPins(*form, sending) == nil
 }
 
 // lacksURL reports whether the form has settings that take a URL and the datasource has a value for none of them.

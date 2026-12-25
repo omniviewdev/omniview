@@ -197,7 +197,7 @@
     border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-fg);
-    cursor: pointer;
+    cursor: default;
   }
 
   .option[data-ov-checkable] {

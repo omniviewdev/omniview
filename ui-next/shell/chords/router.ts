@@ -16,6 +16,7 @@ const PHASE = {
   settings: 'window-capture',
   palette: 'window-capture',
   slots: 'window-capture',
+  zoom: 'window-capture',
   panel: 'document-capture',
   regions: 'document-bubble',
   tabs: 'document-bubble',
@@ -163,7 +164,8 @@ function createRouter(scope: Window): Register {
         // Settings opens in search. Its remapped window shortcut must still work there,
         // without claiming printable keys, editor shortcuts or a field's handled Escape.
         const windowShortcut = name === 'settings-window' && (event.ctrlKey || event.metaKey) && target?.matches('[data-settings-part="search"]');
-        if ((modal !== undefined && name !== modal) || (name === 'actions' && event.key === 'Escape') || (widgetKeys && name !== 'terminal-clear' && !windowShortcut)) {
+        // The text size is the window's, not the page's: it is zoomed behind a dialog too.
+        if ((modal !== undefined && name !== modal && name !== 'zoom') || (name === 'actions' && event.key === 'Escape') || (widgetKeys && name !== 'terminal-clear' && !windowShortcut)) {
           continue;
         }
 

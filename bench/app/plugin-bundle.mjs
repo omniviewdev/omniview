@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { parse } from 'yaml';
+
 export function kubernetesSource(root) {
   const source = process.env.KUBERNETES_SOURCE;
   if (source !== undefined && !source.trim()) {
@@ -21,23 +23,17 @@ export function pluginAssetDirectory(root, override = process.env.OV_K8S_PLUGIN_
     : path.resolve(root, override);
 }
 
-/** OV_K8S_PLUGIN_METADATA names plugin.json. Like the assets override, a relative path resolves from the host root. */
-export function pluginMetadataFile(root, override = process.env.OV_K8S_PLUGIN_METADATA) {
-  if (override !== undefined && !override.trim()) {
-    throw new Error('OV_K8S_PLUGIN_METADATA must name the selected Kubernetes plugin.json');
-  }
-  return override === undefined ? path.join(kubernetesSource(root), 'plugin.json') : path.resolve(root, override);
+/** The source of the module the bench page imports for the plugin's metadata: what its plugin.yaml says. */
+export function pluginMetadataModule(file) {
+  return `export default ${JSON.stringify(parse(fs.readFileSync(file, 'utf8')))};`;
 }
 
-// A reusable workflow gets the caller's GITHUB_REF, not the host revision checked out for the smoke.
-// A manifest cannot opt into a different shell, and the channel must never silently run the stable gate.
-const nextVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-feature-ui-next\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-export function archiveUI(ref, version) {
-  const next = ref === 'refs/heads/feature/ui-next';
-  if (next !== nextVersion.test(version)) {
-    throw new Error(`Expected refs/heads/feature/ui-next and X.Y.Z-feature-ui-next.N.M together; got ${ref ?? 'no ref'} and ${version}`);
+/** OV_K8S_PLUGIN_METADATA names plugin.yaml. Like the assets override, a relative path resolves from the host root. */
+export function pluginMetadataFile(root, override = process.env.OV_K8S_PLUGIN_METADATA) {
+  if (override !== undefined && !override.trim()) {
+    throw new Error('OV_K8S_PLUGIN_METADATA must name the selected Kubernetes plugin.yaml');
   }
-  return next ? 'next' : 'current';
+  return override === undefined ? path.join(kubernetesSource(root), 'plugin.yaml') : path.resolve(root, override);
 }
 
 export function requirePluginBundle(assets) {

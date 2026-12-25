@@ -9,7 +9,8 @@ import { chromium } from 'playwright';
 import { build, preview } from 'vite';
 import ts from 'typescript';
 import { parse } from 'yaml';
-import { archiveUI, requirePluginBundle } from './plugin-bundle.mjs';
+import { archiveUI } from './archive-ui.mjs';
+import { requirePluginBundle } from './plugin-bundle.mjs';
 
 // Use a completed production artifact: extracted release assets or an owned source build.
 const { values } = parseArgs({ options: { directory: { type: 'string' }, screenshot: { type: 'string' } } });
@@ -20,7 +21,7 @@ requirePluginBundle(assets);
 const metadata = parse(await readFile(path.join(directory, 'plugin.yaml'), 'utf8'));
 assert.equal(metadata.id, 'kubernetes');
 assert.equal(typeof metadata.version, 'string');
-const ui = archiveUI(process.env.GITHUB_REF, metadata.version);
+const ui = archiveUI(directory, process.env.GITHUB_REF);
 console.log(`Kubernetes ${metadata.version}: testing the ${ui} production shell`);
 
 // Rollup externalizes shared imports, so tsc cannot verify the host ABI.
@@ -56,11 +57,9 @@ const scratch = await mkdtemp(path.join(tmpdir(), 'omniview-archive-smoke-'));
 let server;
 let browser;
 try {
-  const metadataFile = path.join(scratch, 'plugin.json');
-  await writeFile(metadataFile, JSON.stringify(metadata));
   process.env.OMNIVIEW_UI = ui;
   process.env.OV_K8S_PLUGIN_DIST = assets;
-  process.env.OV_K8S_PLUGIN_METADATA = metadataFile;
+  process.env.OV_K8S_PLUGIN_METADATA = path.join(directory, 'plugin.yaml');
   process.env.OV_PLUGIN_ARCHIVE_SMOKE = '1';
   process.env.OV_BENCH_PORT = '0';
   const configFile = path.join(import.meta.dirname, 'vite.config.ts');

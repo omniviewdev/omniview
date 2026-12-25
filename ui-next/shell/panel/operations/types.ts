@@ -25,7 +25,13 @@ export type Operation = {
   /** Stable row key: the first attempt ID for a linked run, even when history no longer holds it. */
   readonly id: string;
   readonly attempt?: { readonly id: string; readonly number: number };
-  readonly batch?: BatchParent | { readonly kind: 'child'; readonly parentId: string; readonly resource?: string; readonly skipped: boolean };
+  readonly batch?: BatchParent | { readonly kind: 'child'; readonly parentId: string; readonly skipped: boolean };
+  /** The one object the work is on, by its id and where it is, for work on one object: an action's title alone does not say of what. */
+  readonly resource?: string;
+  /** The id of that object, for a place with no room for where it is. */
+  readonly object?: string;
+  /** A plugin's own work: neither a person nor an agent started it. */
+  readonly own: boolean;
   /** Another attempt can be started explicitly. This never describes a request to cancel work. */
   readonly retry?: 'available' | 'requested';
   readonly title: string;
@@ -39,8 +45,12 @@ export type Operation = {
   readonly source: { readonly id: string; readonly name: string };
   /** The connection's name, when the record names one the window knows. */
   readonly target: string | undefined;
-  /** When the host first had the record (`Date.parse(createdAt)`): no producer says when a task finished, so there is no end to measure a duration by. */
+  /** When the host first had the record (`Date.parse(createdAt)`). */
   readonly startedAt: number;
+  /** When it ended; `undefined` while it is active, and for a record that does not say. */
+  readonly endedAt: number | undefined;
+  /** Nothing is left to do about how it ended: a person cleared it, or a later run of the same work on the same object succeeded. */
+  readonly dealt: boolean;
   /**
    * What Cancel may say (S84: only when the producer says `cancellation: available`, never over-promising): `available` for a task that has not finished and says so, with no request pending; `requested` while
    * a request is pending (the host's own, `requested` or `acknowledged`, or ours that is still in flight); else `none`.
@@ -51,9 +61,9 @@ export type Operation = {
    * for a task whose record says so (S74: the severity of a finished task is raised by its record, never lowered). `undefined` for a task that is read, one that is still active and one that finished well.
    */
   readonly unread: 'error' | 'warning' | undefined;
-  /** Where the row goes (a connection when the window knows it, else the plugin); `undefined` for the host's own work, which has no page. */
+  /** Where the row goes (the object when a page shows it, else the connection when the window knows it, else the plugin); `undefined` for the host's own work, which has no page. */
   readonly subject: Subject | undefined;
-  /** What the producer says of the state (a failure's cause). */
+  /** What the producer says of the state (a failure's cause), else why the host says it ended so. */
   readonly message: string | undefined;
 };
 
@@ -117,4 +127,8 @@ export type Operations = {
   readonly retry: (id: string, attemptId: string) => Promise<void>;
   /** Marks records read, each one on its own. Never rejects: a failure is logged and the row stays unread. */
   readonly markRead: (ids: readonly string[]) => Promise<void>;
+  /** Keeps that a person has dealt with these records. Never rejects: resolves with the ids the host did not keep, which stay as they were. */
+  readonly clear: (ids: readonly string[]) => Promise<readonly string[]>;
+  /** Takes `clear` back, in the same way. */
+  readonly restore: (ids: readonly string[]) => Promise<readonly string[]>;
 };

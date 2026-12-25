@@ -176,6 +176,7 @@ type CredentialStoreStatus struct {
 	Usable           bool       `json:"usable"`
 	Reason           string     `json:"reason"`
 	Recovery         string     `json:"recovery"`
+	Advice           string     `json:"advice,omitempty"`
 	Unrevoked        int        `json:"unrevoked,omitempty"`
 	UnrevokedUntil   *time.Time `json:"unrevokedUntil,omitempty"`
 	Unrevocable      int        `json:"unrevocable,omitempty"`
@@ -440,7 +441,7 @@ func credentialExit(code string) int {
 		"CREDENTIAL_ISSUER_INPUT_UNKNOWN", "CREDENTIAL_ISSUER_INPUT_MISSING", "CREDENTIAL_ISSUER_INPUT_CREDENTIAL_INVALID",
 		"CREDENTIAL_ISSUER_INPUT_TYPE_INVALID", "CREDENTIAL_ISSUER_INPUT_DEPTH":
 		return credentialInvalidExit
-	case "CREDENTIAL_NOT_FOUND", "CREDENTIAL_PLUGIN_NOT_BOUND", "CREDENTIAL_ISSUER_NOT_RUNNING", "CREDENTIAL_SIGN_IN_UNAVAILABLE",
+	case "CREDENTIAL_NOT_FOUND", "CREDENTIAL_PLUGIN_NOT_BOUND", "CREDENTIAL_ISSUER_NOT_RUNNING", "CREDENTIAL_GRANT_ISSUER_NOT_RUNNING", "CREDENTIAL_SIGN_IN_UNAVAILABLE",
 		"credentials_unavailable":
 		return credentialMissingExit
 	case "CREDENTIAL_TIMEOUT", "CREDENTIAL_GRANT_UNANSWERED":

@@ -86,7 +86,7 @@ func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, 
 		c.visuals.ObserveCatalog(pluginID, route.Connection, catalog)
 	}
 	admission := captureCatalogAdmission(ctx, generation)
-	c.observeHintCatalog(pluginID, route, admission, catalog, order)
+	c.observeHintCatalog(ctx, pluginID, route, admission, catalog, order)
 	return catalogAcquisition{catalogAdmission: admission, read: order}, catalog, nil
 }
 
@@ -469,9 +469,26 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 		return catalogBindingState{}, err
 	}
 	pluginID, connection := route.key.plugin, route.key.connection
+	// Read before the commit, which may retire the route and with it who holds its catalog.
+	windows := c.catalogWindows(schemaRoute{pluginID: pluginID, connection: connection})
 	c.pluginsMu.Lock()
 	defer c.pluginsMu.Unlock()
 	state, err := c.catalogStateLocked(ctx, pluginID, admission.catalogAdmission, expected.revision)
+	previous := state.revision
+	// A first binding replaces nothing that a window holds.
+	told := func() {
+		if previous == revision {
+			return
+		}
+		// What is held of a type is what the binding says of the catalog, also at its first.
+		c.heldChanged()
+		c.presentationMu.Lock()
+		c.tellAwaitedLocked(pluginID, connection, revision)
+		c.presentationMu.Unlock()
+		if previous != "" && c.toldRevision(schemaRoute{pluginID: pluginID, connection: connection}, revision) {
+			emitRevision(windows, CatalogRevisionChange{PluginID: pluginID, ConnectionID: connection, Revision: revision})
+		}
+	}
 	if err == nil {
 		err = state.checkActionAuthority(expected.authorityChanges, false)
 	}
@@ -499,6 +516,7 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 			committed.observeObjectReads(objectTypes)
 			committed.read = max(committed.read, admission.read)
 			generation.catalogBindings[connection] = committed
+			told()
 		}
 		if err != nil {
 			return catalogBindingState{}, err
@@ -522,6 +540,7 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 	state.observeObjectReads(objectTypes)
 	state.read = max(state.read, admission.read)
 	generation.catalogBindings[connection] = state
+	told()
 	return state, nil
 }
 
@@ -726,6 +745,7 @@ func (s actionCatalogSource) load(ctx context.Context, typ string) (actions.Cata
 	if seed, _ := actionWarmupFromContext(ctx); seed != nil {
 		return seed.catalog, nil
 	}
+	defer s.ctrl.beginCatalogRead()()
 	catalog, read, err := s.ctrl.askCatalog(ctx, s.provider, resourcev2.CatalogRequest{Route: s.route, Refresh: false})
 	if err != nil {
 		return actions.Catalog{}, err
@@ -733,6 +753,7 @@ func (s actionCatalogSource) load(ctx context.Context, typ string) (actions.Cata
 	if err = resourcev2.ValidateCatalog(catalog); err != nil {
 		return actions.Catalog{}, err
 	}
+	s.ctrl.observeReadCatalog(ctx, s.plugin, s.route, s.admission, catalog, read)
 	encoded, err := json.Marshal(catalog)
 	if err != nil {
 		return actions.Catalog{}, err

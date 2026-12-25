@@ -37,8 +37,11 @@ type configOp struct {
 	// ctx is the caller's, and ends too when the plugin or the connection is retired.
 	ctx    context.Context //nolint:containedctx // The life of one operation, which a retirement ends.
 	cancel context.CancelFunc
-	// retired is guarded by the hub's lock.
+	// retired, caller and setsUp are guarded by the hub's lock.
 	retired bool
+	// caller is the window of a source that is tried or set up, and setsUp the datasource that is being set up.
+	caller invocation.Principal
+	setsUp string
 }
 
 func (op *configOp) retire() {
@@ -133,12 +136,28 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 		return none, err
 	}
 	target.cross = cross
+	h.settle(target)
+	// What a set-up left and its plugin could not remove is no datasource.
+	if h.unfinished(key.Plugin, namedDatasource(request)) {
+		return none, NewError(ClassNotFound)
+	}
+	if request.Save != nil && h.refusal(key.Plugin, *request.Save) != nil {
+		return none, NewError(ClassInvalid)
+	}
 	if asked {
-		if err = h.askFirst(target, request, fresh); err != nil {
+		if err = h.askFirst(target, request, fresh, call.Names); err != nil {
 			return none, err
 		}
 	}
 	response, err := h.send(target, request)
+	if err == nil && request.Test != nil {
+		response.Test, err = h.vettedByHub(target, *request.Test, response.Test)
+	}
+	if err == nil && request.List != nil {
+		response.List = &signals.DatasourceList{Datasources: slices.DeleteFunc(slices.Clone(response.List.Datasources), func(d signals.Datasource) bool {
+			return h.unfinished(key.Plugin, d.ID)
+		})}
+	}
 	if err == nil {
 		err = h.mayAnswer(target)
 	}
@@ -152,6 +171,23 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 		cross.restore(response.Preview)
 	}
 	return response, nil
+}
+
+// namedDatasource is the datasource that a request names, and empty for none.
+func namedDatasource(request signals.ConfigureRequest) string {
+	switch {
+	case request.Save != nil:
+		return request.Save.ID
+	case request.Delete != nil:
+		return request.Delete.ID
+	case request.Test != nil:
+		return request.Test.ID
+	case request.Discover != nil:
+		return request.Discover.Datasource
+	case request.Preview != nil:
+		return request.Preview.Datasource
+	}
+	return ""
 }
 
 // previewable reports whether a preview may be asked about: a cursor is the provider's own text, which a person cannot be told the meaning of.
@@ -169,10 +205,13 @@ func (h *Hub) retireConfigsLocked(matches func(access.Key) bool, writing *config
 }
 
 // askFirst puts an operation that is not a read to a person.
-func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fresh bool) error {
+func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fresh bool, names ConnectionNames) error {
 	question, err := h.question(target, request, fresh)
 	if err != nil {
 		return err
+	}
+	if request.Delete != nil {
+		question.Stops = h.readersOf(target.op.key, request.Delete.ID, names)
 	}
 	if target.cross != nil {
 		about, receiver := target.cross.about, target.cross.receiver
@@ -183,6 +222,31 @@ func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fr
 		})
 	}
 	return h.confirm(target, question)
+}
+
+// readersOf are the connections that read a datasource of a provider's connection: those bound to it, and those bound to every datasource of that connection. One that the
+// names no longer know is named by its ids.
+func (h *Hub) readersOf(provider access.Key, datasource string, names ConnectionNames) []NamedConnection {
+	if h.saved == nil {
+		return nil
+	}
+	set, _ := h.saved.current()
+	var out []NamedConnection
+	for _, binding := range set.bindings {
+		if binding.Provider != provider || (binding.Datasource != datasource && binding.Datasource != "") {
+			continue
+		}
+		reader := NamedConnection{
+			Plugin: binding.Subject.Plugin, PluginName: binding.Subject.Plugin, Connection: binding.Subject.Connection, ConnectionName: binding.Subject.Connection,
+		}
+		if names != nil {
+			if plugin, connection, err := names(binding.Subject); err == nil {
+				reader.PluginName, reader.ConnectionName = plugin, connection
+			}
+		}
+		out = append(out, reader)
+	}
+	return out
 }
 
 // refusedUnrun reports whether a failure says that the operation was refused before anything was done: the SDK answers InvalidArgument for a request that it or the
@@ -203,7 +267,7 @@ func (h *Hub) beginConfig(ctx context.Context, key access.Key, also ...access.Ke
 		return nil, &Error{Class: ClassUnavailable, cause: ErrBusy}
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	op := &configOp{key: key, also: also, ctx: ctx, cancel: cancel, retired: false}
+	op := &configOp{key: key, also: also, ctx: ctx, cancel: cancel, retired: false, caller: invocation.Principal{}, setsUp: ""}
 	h.configuring[key] = op
 	for _, held := range also {
 		h.configuring[held] = op
@@ -284,6 +348,8 @@ func (h *Hub) confirm(target configTarget, question ConfigQuestion) error {
 	switch {
 	case errors.Is(verdict, ErrQuestionTooLong):
 		return &Error{Class: ClassTooLarge, cause: ErrQuestionTooLong}
+	case errors.Is(verdict, ErrAskedTooSoon):
+		return &Error{Class: ClassDenied, cause: ErrAskedTooSoon}
 	case verdict != nil:
 		return &Error{Class: ClassDenied, cause: ErrNotConfirmed}
 	}
@@ -302,18 +368,35 @@ func (h *Hub) send(target configTarget, request signals.ConfigureRequest) (signa
 	response, err := target.settings.Configure(ctx, request)
 	gone := h.configGone(target.op)
 	if (request.Save != nil || request.Delete != nil) && (err == nil || !refusedUnrun(NewError(ProviderClassOf(err)))) {
-		h.retireExcept(target.op.key.Plugin, target.op.key.Connection, target.op)
+		var written string
+		if request.Save != nil {
+			written = request.Save.ID
+		} else {
+			written = request.Delete.ID
+		}
+		h.retireExcept(target.op.key.Plugin, target.op.key.Connection, target.op, written)
 	}
 	switch {
 	case gone != nil:
 		return none, gone
 	case err != nil:
+		h.recordTest(target.op, request.Test, verdict{good: false, failed: sourceFailure(err, false), unanswered: false})
 		return none, NewError(ProviderClassOf(err))
 	}
 	response = response.Redacted()
 	if response.Validate(request) != nil {
 		return none, NewError(ClassFailed)
 	}
+	if response.Settings != nil && !h.lends(target.op.key.Plugin) {
+		// No plugin process is given a lease for one datasource: what it says of trying a sign-in is not believed.
+		form := *response.Settings
+		form.Types = slices.Clone(form.Types)
+		for i := range form.Types {
+			form.Types[i].TriesSignIn = false
+		}
+		response.Settings = &form
+	}
+	h.recordTest(target.op, request.Test, testVerdict(response.Test))
 	if request.Preview != nil {
 		response.Preview = admitPreview(target.op.key, request.Preview, response.Preview, time.Now())
 	}
@@ -340,7 +423,8 @@ func ownRequest(asked signals.ConfigureRequest) (signals.ConfigureRequest, bool,
 		}
 		asked.Save = &saved
 	case asked.Test != nil && !asked.Test.ByID():
-		asked.Test = &signals.Datasource{ID: "", Name: asked.Test.Name, Values: asked.Test.Values, CredentialSlot: ""}
+		// The type stays: the form's rules for the values are those of the type, and it names no sign-in by itself.
+		asked.Test = &signals.Datasource{ID: "", Name: asked.Test.Name, Values: asked.Test.Values, CredentialSlot: "", Type: asked.Test.Type}
 	}
 	// The caps are checked before anything is copied.
 	if asked.Validate() != nil {
@@ -378,7 +462,7 @@ func namesCredential(request signals.ConfigureRequest) bool {
 // namedForCredential reports whether a name is one of a credential.
 func namedForCredential(name string) bool {
 	var answer signals.ConfigureResponse
-	answer.Saved = &signals.Datasource{ID: "", Name: "", Values: []signals.SettingValue{{Name: name, Value: ""}}, CredentialSlot: ""}
+	answer.Saved = &signals.Datasource{ID: "", Name: "", Values: []signals.SettingValue{{Name: name, Value: ""}}, CredentialSlot: "", Type: ""}
 	return answer.Redacted().DroppedValues != 0
 }
 
@@ -431,6 +515,6 @@ func betweenWords(r rune) bool {
 // readsAsSecret asks the SDK's own rule, which it applies to a name of an answer.
 func readsAsSecret(text string) bool {
 	var answer signals.ConfigureResponse
-	answer.Saved = &signals.Datasource{ID: "", Name: text, Values: nil, CredentialSlot: ""}
+	answer.Saved = &signals.Datasource{ID: "", Name: text, Values: nil, CredentialSlot: "", Type: ""}
 	return answer.Redacted().DroppedValues != 0
 }

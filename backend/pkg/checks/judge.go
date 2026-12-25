@@ -25,6 +25,8 @@ type Judged struct {
 	Declared []check.Fix
 	// Clocked says the check reads the clock.
 	Clocked bool
+	// Bind are the bindings the check declares. Nothing writes them.
+	Bind map[string]check.Binding
 	// Version is the version of the check, and Params the values of its params, that judged.
 	Version string
 	Params  map[string]json.RawMessage
@@ -110,6 +112,7 @@ func (e *Engine) JudgeCheck(ctx context.Context, subject Subject, check string, 
 	var judged Judged
 	judged.Version, judged.Params = run.fc.Version, paramsOf(run)
 	judged.Title, judged.Declared, judged.Clocked = run.c.Data().Title, run.c.Data().Fixes, run.c.Data().Clock != ""
+	judged.Bind = run.c.Data().Bind
 	for _, binding := range run.c.Data().Bind {
 		judged.Signals = judged.Signals || binding.Metric != nil || binding.Events != nil
 	}

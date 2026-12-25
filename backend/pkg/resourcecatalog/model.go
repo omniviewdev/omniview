@@ -77,6 +77,12 @@ type Node struct {
 	// beside a $ref whose siblings the dialect ignores. This is projection
 	// policy, not a resource admission constraint.
 	Sensitive bool `json:"-"`
+	// Unseen says that this schema attaches something to a value that the scope does not see (see normalizer.unseen), so that what is known of the values it covers is not all.
+	Unseen bool `json:"-"`
+	// Secret marks the sensitive annotations that say a value is a secret (writeOnly, x-sensitive, a password format) and not only how it is written (a byte or binary format).
+	Secret bool `json:"-"`
+	// Embedded says that the value here is a whole resource (x-kubernetes-embedded-resource), whose own payloads the names of its members do not tell apart from any other member.
+	Embedded bool `json:"-"`
 
 	Minimum          *big.Rat
 	Maximum          *big.Rat

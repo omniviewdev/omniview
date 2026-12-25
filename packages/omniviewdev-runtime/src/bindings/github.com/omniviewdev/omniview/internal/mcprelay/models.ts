@@ -5,6 +5,10 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as agentcontext$0 from "../../backend/pkg/agentcontext/models.js";
+
 /**
  * ConfigView is the server part of the settings page. It carries no
  * credential: the bearer token never reaches the page, which shows a mask and
@@ -26,9 +30,32 @@ export class ConfigView {
     "contextSearchText": boolean;
 
     /**
+     * ContextSharingUnanswered says that the server was on before the person was shown what sharing shows, and that nothing is
+     * shared until they choose a level.
+     */
+    "contextSharingUnanswered": boolean;
+
+    /**
      * ResponseBytes is the size of one reply to an agent, in bytes of text: the person's setting.
      */
     "responseBytes": number;
+
+    /**
+     * SavedToolChoices is how many choices for single tools are saved, on the global policy and on connections.
+     */
+    "savedToolChoices": number;
+
+    /**
+     * WiderConnections are the connections with a preset of their own that gives more than read-only, and LooserToolChoices the
+     * saved choices for single tools that give more. Both are what a reset removes.
+     */
+    "widerConnections": number;
+    "looserToolChoices": number;
+
+    /**
+     * ResetChangesPreset says that a reset would give the global policy another preset.
+     */
+    "resetChangesPreset": boolean;
 
     /**
      * AgentContentOff are the plugins whose content switch for agents is off, sorted. It is the key as stored: a plugin whose own
@@ -70,13 +97,28 @@ export class ConfigView {
             this["userPresets"] = [];
         }
         if (!("contextSharing" in $$source)) {
-            this["contextSharing"] = ContextSharing.$zero;
+            this["contextSharing"] = agentcontext$0.Sharing.$zero;
         }
         if (!("contextSearchText" in $$source)) {
             this["contextSearchText"] = false;
         }
+        if (!("contextSharingUnanswered" in $$source)) {
+            this["contextSharingUnanswered"] = false;
+        }
         if (!("responseBytes" in $$source)) {
             this["responseBytes"] = 0;
+        }
+        if (!("savedToolChoices" in $$source)) {
+            this["savedToolChoices"] = 0;
+        }
+        if (!("widerConnections" in $$source)) {
+            this["widerConnections"] = 0;
+        }
+        if (!("looserToolChoices" in $$source)) {
+            this["looserToolChoices"] = 0;
+        }
+        if (!("resetChangesPreset" in $$source)) {
+            this["resetChangesPreset"] = false;
         }
         if (!("agentContentOff" in $$source)) {
             this["agentContentOff"] = [];
@@ -96,17 +138,17 @@ export class ConfigView {
      */
     static createFrom($$source: any = {}): ConfigView {
         const $$createField6_0 = $$createType0;
-        const $$createField10_0 = $$createType0;
-        const $$createField11_0 = $$createType2;
+        const $$createField15_0 = $$createType0;
+        const $$createField16_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("userPresets" in $$parsedSource) {
             $$parsedSource["userPresets"] = $$createField6_0($$parsedSource["userPresets"]);
         }
         if ("agentContentOff" in $$parsedSource) {
-            $$parsedSource["agentContentOff"] = $$createField10_0($$parsedSource["agentContentOff"]);
+            $$parsedSource["agentContentOff"] = $$createField15_0($$parsedSource["agentContentOff"]);
         }
         if ("quarantined" in $$parsedSource) {
-            $$parsedSource["quarantined"] = $$createField11_0($$parsedSource["quarantined"]);
+            $$parsedSource["quarantined"] = $$createField16_0($$parsedSource["quarantined"]);
         }
         return new ConfigView($$parsedSource as Partial<ConfigView>);
     }
@@ -172,6 +214,12 @@ export class ConnectionPolicyView {
      */
     "serverOff": boolean;
     "pluginOff": boolean;
+
+    /**
+     * TakenFromEarlier says that this start took over a change that a person made in v0.36.0, which turned the server off or
+     * restricted something.
+     */
+    "takenFromEarlier": boolean;
 
     /**
      * InheritedBlockedBy are those of InheritedFrom whose rules keep agents out, and InheritedUnmatched those that match no
@@ -260,6 +308,9 @@ export class ConnectionPolicyView {
         if (!("pluginOff" in $$source)) {
             this["pluginOff"] = false;
         }
+        if (!("takenFromEarlier" in $$source)) {
+            this["takenFromEarlier"] = false;
+        }
         if (!("inheritedBlockedBy" in $$source)) {
             this["inheritedBlockedBy"] = [];
         }
@@ -285,10 +336,10 @@ export class ConnectionPolicyView {
     static createFrom($$source: any = {}): ConnectionPolicyView {
         const $$createField10_0 = $$createType0;
         const $$createField12_0 = $$createType0;
-        const $$createField22_0 = $$createType0;
         const $$createField23_0 = $$createType0;
         const $$createField24_0 = $$createType0;
         const $$createField25_0 = $$createType0;
+        const $$createField26_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("inheritedFrom" in $$parsedSource) {
             $$parsedSource["inheritedFrom"] = $$createField10_0($$parsedSource["inheritedFrom"]);
@@ -297,38 +348,26 @@ export class ConnectionPolicyView {
             $$parsedSource["blockAlsoBlocks"] = $$createField12_0($$parsedSource["blockAlsoBlocks"]);
         }
         if ("inheritedBlockedBy" in $$parsedSource) {
-            $$parsedSource["inheritedBlockedBy"] = $$createField22_0($$parsedSource["inheritedBlockedBy"]);
+            $$parsedSource["inheritedBlockedBy"] = $$createField23_0($$parsedSource["inheritedBlockedBy"]);
         }
         if ("inheritedUnmatched" in $$parsedSource) {
-            $$parsedSource["inheritedUnmatched"] = $$createField23_0($$parsedSource["inheritedUnmatched"]);
+            $$parsedSource["inheritedUnmatched"] = $$createField24_0($$parsedSource["inheritedUnmatched"]);
         }
         if ("blockSavedFor" in $$parsedSource) {
-            $$parsedSource["blockSavedFor"] = $$createField24_0($$parsedSource["blockSavedFor"]);
+            $$parsedSource["blockSavedFor"] = $$createField25_0($$parsedSource["blockSavedFor"]);
         }
         if ("noneSavedFor" in $$parsedSource) {
-            $$parsedSource["noneSavedFor"] = $$createField25_0($$parsedSource["noneSavedFor"]);
+            $$parsedSource["noneSavedFor"] = $$createField26_0($$parsedSource["noneSavedFor"]);
         }
         return new ConnectionPolicyView($$parsedSource as Partial<ConnectionPolicyView>);
     }
 }
 
 /**
- * ContextSharing is how much of what a person has open in Omniview an agent may be shown: nothing, the page, or the page and what is
- * selected on it. The relay holds the level and the provider of that content answers by it ([BoundRead.Sharing]).
+ * ContextSharing is how much of what a person has open in Omniview an agent may be shown. The relay holds the level and
+ * the provider of that content answers by it ([BoundRead.Sharing]).
  */
-export enum ContextSharing {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    /**
-     * The levels of [ContextSharing], from the least that an agent is shown to the most.
-     */
-    SharingOff = "off",
-    SharingPage = "page",
-    SharingSelection = "selection",
-};
+export type ContextSharing = agentcontext$0.Sharing;
 
 /**
  * PresetView is one selectable preset.

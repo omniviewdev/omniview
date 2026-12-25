@@ -1,6 +1,6 @@
 import type { ActivityRecord, StartResourceActionRequest } from '../activity/types';
 import type { AppError } from '../errors/types';
-import type { AccessRoute, ActionRequest, ResourceReference } from '../resource/v2/domain';
+import type { AccessRoute, ActionRequest, ResourceReference, Value } from '../resource/v2/domain';
 
 /** With no resource target, a nonempty route selects connection scope and an empty one selects plugin scope. */
 export type HostActionRequest = ActionRequest | (
@@ -12,7 +12,10 @@ type CatalogTracked = {
   readonly catalogToken?: string;
 };
 
-export type HostStartResourceActionRequest = Omit<StartResourceActionRequest, 'request'> & { request: HostActionRequest } & CatalogTracked;
+/** The object a person chose an item on, and by the name of a parameter the fact of it that the host fills there. Only a run on a borrowed connection takes one. */
+export type ChosenObject = { readonly reference: ResourceReference; readonly fill: Readonly<Record<string, string>> };
+
+export type HostStartResourceActionRequest = Omit<StartResourceActionRequest, 'request'> & { request: HostActionRequest; readonly chosen?: ChosenObject } & CatalogTracked;
 
 export interface BulkActionRequest extends CatalogTracked {
   readonly requests: readonly ActionRequest[];
@@ -31,7 +34,6 @@ export type HostActionBudgetRequest =
 
 export interface DeleteBatchTarget {
   readonly reference: ResourceReference;
-  readonly expectedRevision?: string;
 }
 
 export interface DeleteBatchRequest {
@@ -63,6 +65,11 @@ export interface ConfirmExtensionCommandRequest {
     readonly scopeKey: string;
     readonly connection?: string;
     readonly label?: string;
+    /** The resource a menu of one is chosen on: the host reads it itself. */
+    readonly resource?: { readonly plugin: string; readonly key: string };
   };
   readonly input: Readonly<Record<string, string | number | readonly string[]>>;
 }
+
+/** What the host answers for one action: its value, and the id of its record when the run goes on after the answer (a page's run of a streaming action). */
+export type ActionAnswer = { readonly value: Value; readonly activityId?: string };

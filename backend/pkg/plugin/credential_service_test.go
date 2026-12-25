@@ -406,6 +406,8 @@ type stateStore struct {
 
 func (s stateStore) State() credentialstore.State { return s.state }
 
+func (stateStore) Advice() string { return "" }
+
 func (s stateStore) ListWithDamaged(context.Context, string, credentialstore.Kind) ([]credentialstore.Summary, error) {
 	return nil, nil
 }

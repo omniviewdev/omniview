@@ -25,11 +25,11 @@ const (
 	profilePrefix   = "omniview-consent-"
 	windowWidth     = 460
 	windowHeight    = 300
-	windowMinWidth  = 380
+	windowMinWidth  = windowWidth // The page is sized for this width.
 	windowMinHeight = 220
 	// windowMaxHeight is the tallest the window grows to fit its content. A
 	// taller page scrolls its details inside the window.
-	windowMaxHeight = 560
+	windowMaxHeight = 720
 	// dragHeight is the strip along the top edge that moves the window where
 	// the title bar is hidden: the page is the whole window.
 	dragHeight = 28
@@ -228,6 +228,8 @@ func showConsentWhenReady(app *application.App, view *application.WebviewWindow,
 		// not flash onto the screen after the window began to close.
 		if d.canShow() {
 			placeWindow(app, view, d.placement(), d.contentHeight())
+			// No smaller than it is shown: its facts and its commands stay in view together.
+			view.SetMinSize(windowMinWidth, view.Bounds().Height)
 			view.Show()
 			view.Focus()
 		}

@@ -44,7 +44,7 @@ const file = { enabled: true, allowFolders: false, multiple: false, extensions: 
 export const GENERAL = category('general', 'General', 'General settings for the application', 'LuSettings2', [
   setting('language', 'text', 'Language', 'The language of the interface.', 'en', { options: opts(['en', 'English'], ['es', 'Spanish']), group: 'language-region', order: 1 }),
   setting('restoreSession', 'toggle', 'Reopen tabs on launch', 'Bring back the tabs you had open when the app starts. When off, the app starts with no tab open.', true, { group: 'startup', order: 2 }),
-  setting('update_mode', 'text', 'Update mode', 'Automatic downloads and prepares updates in the background. Check only tells you when an update is available. Manual checks only when you ask.', 'automatic', { options: [{ value: 'automatic', label: 'Automatic', description: 'Check, download, and prepare updates in the background' }, { value: 'check_only', label: 'Check only', description: 'Check in the background and tell you when an update is available' }, { value: 'manual', label: 'Manual', description: 'Check only when you ask' }], group: 'updates', order: 3, display: 'radio' }),
+  setting('update_mode', 'text', 'Update mode', 'Automatic downloads updates in the background and asks to restart. Check only tells you when an update is available. Manual checks only when you ask.', 'check_only', { options: [{ value: 'automatic', label: 'Automatic', description: 'Download updates in the background and ask to restart' }, { value: 'check_only', label: 'Check only', description: 'Tell you when an update is available. Nothing is downloaded until you ask.' }, { value: 'manual', label: 'Manual', description: 'Check only when you ask' }], group: 'updates', order: 3, display: 'radio' }),
   setting('check_interval_hours', 'integer', 'Check every', 'How often the background check looks for an update. It does not apply in Manual mode.', 6, { group: 'updates', order: 4, unit: 'h', min: 1, max: 168, enabledWhen: { setting: 'update_mode', notEquals: 'manual' }, disabledReason: 'Choose Automatic or Check only to check in the background.' }),
 ], { order: 30, groups: [{ id: 'language-region', label: 'Language & Region', order: 1 }, { id: 'startup', label: 'Startup', order: 2 }, { id: 'updates', label: 'Updates', order: 3 }] });
 
@@ -55,7 +55,7 @@ export const APPEARANCE = category('appearance', 'Appearance', 'Customize the lo
   setting('themeDark', 'text', 'Dark theme', 'Used while the system appearance is dark.', 'void', { group: 'theme', order: 3, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
   setting('themeLight', 'text', 'Light theme', 'Used while the system appearance is light.', 'light', { group: 'theme', order: 4, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
   setting('density', 'text', 'Density', 'Choose comfortable spacing or a compact layout.', 'comfortable', { options: opts(['comfortable', 'Comfortable'], ['compact', 'Compact']), group: 'layout-text', order: 5, display: 'segmented' }),
-  setting('textSize', 'text', 'Text size', 'Scale interface text independently of density. Terminal and code editor fonts stay unchanged.', '100', { options: opts(['80', '80%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']), group: 'layout-text', order: 6, display: 'segmented' }),
+  setting('textSize', 'text', 'Text size', 'Scale interface, terminal and code editor text independently of density.', '100', { options: opts(['80', '80%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']), group: 'layout-text', order: 6, display: 'segmented' }),
   setting('tabLabels', 'text', 'Tab labels', 'How much of a tab\'s name its tab shows: the full title, the name of the resource without its kind, or the icon alone. A tab\'s tooltip always says the full name.', 'full', { options: opts(['full', 'Full'], ['short', 'Short'], ['icon', 'Icon only']), group: 'layout-text', order: 7, display: 'segmented' }),
   setting('windowMaterial', 'text', 'Window material', 'Whether the window is solid or lets the desktop show through. The four opacity settings below apply only when it is not Opaque.', 'opaque', { options: opts(['opaque', 'Opaque'], ['translucent', 'Translucent'], ['glass', 'Liquid Glass']), group: 'window-material', order: 8 }),
   setting('glassStyle', 'text', 'Glass style', 'How much of the desktop shows through Liquid Glass.', 'regular', { options: opts(['regular', 'Regular'], ['clear', 'Clear']), group: 'window-material', order: 9, display: 'segmented', visibleWhen: { setting: 'windowMaterial', equals: 'glass' } }),
@@ -149,7 +149,7 @@ export const KEYMAP = category('keymap', 'Keymap', '', 'LuKeyboard', [
 export function agentRow(overrides: Partial<AgentAccessRow> = {}): AgentAccessRow {
   return {
     pluginID: 'acme', pluginName: 'Acme', ownerID: '', ownerName: '', connectionID: 'east', connectionName: 'East', access: '', effectiveAccess: true, preset: '', effectivePreset: 'read-only',
-    inheritedFrom: [], inheritedReason: '', inheritedBlockedBy: [], inheritedUnmatched: [], blockAlsoBlocks: [], blockSavedFor: [], noneSavedFor: [], blockedFrom: '', noneFrom: '', blockedFromClaimed: false, noneFromClaimed: false, reasonsTold: true, gone: false, inheritedNone: false, anyTool: true, serverOff: false, pluginOff: false,
+    inheritedFrom: [], inheritedReason: '', inheritedBlockedBy: [], inheritedUnmatched: [], blockAlsoBlocks: [], blockSavedFor: [], noneSavedFor: [], blockedFrom: '', noneFrom: '', blockedFromClaimed: false, noneFromClaimed: false, reasonsTold: true, gone: false, inheritedNone: false, anyTool: true, serverOff: false, pluginOff: false, takenFromEarlier: false,
     ...overrides,
   };
 }
@@ -169,7 +169,7 @@ export function withKeymap(client: SettingsClient): SettingsClient {
 }
 
 /** The Agent access page as the Go side declares it (`internal/settings/agent_access.go`): a view of the host draws it, and it holds no setting. */
-export const AGENT_ACCESS = category('agentAccess', 'Agent access', 'Which connections agents may use.', 'LuShield', [], { order: 75, page: 'host:agent-access', pageOnly: true });
+export const AGENT_ACCESS = category('agentAccess', 'Agent access', 'The agent server, and which connections agents may use.', 'LuShield', [], { order: 75, page: 'host:agent-access', pageOnly: true });
 
 /** A host that declares the Agent access page. */
 export function withAgentAccess(client: SettingsClient): SettingsClient {

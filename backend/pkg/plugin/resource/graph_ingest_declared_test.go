@@ -30,8 +30,9 @@ func TestThePlanKeepsWhatEveryTypeDeclaresThatCanLinkIt(t *testing.T) {
 	plan := planIngest(catalog, declared, maxGraphIngestTypes)
 
 	assert.Equal(t, []graphquery.TypeDeclaration{
-		{Type: "widgets", Holds: []string{"serial"}, Refers: []graphquery.TypeReference{{Kind: "arn", Relationship: "uses"}}, Targets: []string{"gears"}},
-		{Type: "gears", Holds: nil, Refers: nil, Targets: nil},
+		{Type: "widgets", Holds: []string{"serial"}, Refers: []graphquery.TypeReference{{Kind: "arn", Relationship: "uses"}}, Targets: []string{"gears"},
+			Relations: []graphquery.TypeRelation{{Target: "gears", Relationship: "uses", Label: "label of uses", Selects: false}}},
+		{Type: "gears", Holds: nil, Refers: nil, Targets: nil, Relations: nil},
 	}, plan.declares)
 }
 
@@ -63,7 +64,7 @@ func TestPluginGraphCatalogTellsAPageTheLinkedTypesOfItsOwnPluginAlone(t *testin
 		window, err := reads.queries.Catalog(own.ctx, request)
 		require.NoError(t, err)
 		require.NotNil(t, window.LinkedTypes)
-		assert.Contains(t, window.LinkedTypes.Types, graphquery.LinkedType{PluginID: "p2", Type: "vpcs", Weak: false}, "the person's window is told")
+		assert.Contains(t, window.LinkedTypes.Types, graphquery.LinkedType{PluginID: "p2", Type: "vpcs", Weak: false, Connection: "cloud"}, "the person's window is told")
 
 		page, err := reads.service.Catalog(own.ctx, PluginGraphCaller{Plugin: "p1"}, request)
 		require.NoError(t, err)

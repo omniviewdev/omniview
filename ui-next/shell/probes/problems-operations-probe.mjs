@@ -51,6 +51,9 @@
 //   keys.open        Enter and Space on a row's Open button call `open` ONCE with the row's subject; a click on the row and a shift-click each ONCE with the row's subject (the shift is the disposition's); a click on the button ONCE, not twice; a row with no page does nothing
 //   keys.cancel      Enter on a row's Cancel calls the host's cancel once, for that task
 //   keys.scroll      PageDown on the table's region scrolls it (its rows are reachable by the arrows' own scrolling)
+//   bar.place        the popover of the status bar, open under a pointer that does not move: when a failure arrives or running work fails, the same press clears, or opens, the row it was aimed at; a double click clears one; the row keeps its place
+//   bar.focus        the focused control of a row is still there after a push, and the focus is in the popover, not on the body
+//   bar.words        with five classes in the bar no count is cut
 //   scene            every scene did what it set out to do: its page opened, its setup ran, its waits came, axe loaded. What throws in a scene is a failure of THIS and of no other assertion (the line says which one did not get to look): a setup that
 //                    failed has seen nothing, and an error recorded under an assertion would be a detection of the control of that assertion that nothing detected, and would go when the assertion is removed (AGENTS 28)
 //   settle           the page comes to rest: what a scene waits on (the commits of the window and the size of the document) stops moving, within the overall wait; a body that renders again for ever never does
@@ -67,11 +70,11 @@ import { AXE, buildFixtures, serveFixtures, sleep } from './harness.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mock = JSON.parse(readFileSync(path.join(here, 'mock-problems-operations.json'), 'utf8'));
 const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 }, '800x600': { width: 800, height: 600 } };
-const SECTION_NAMES = ['commits', 'hidden', 'subscribers', 'virtual', 'geometry', 'rail', 'layout', 'a11y', 'keyboard'];
+const SECTION_NAMES = ['commits', 'hidden', 'subscribers', 'virtual', 'geometry', 'rail', 'layout', 'a11y', 'keyboard', 'bar'];
 /** The sections that count commits: they read React's development build (its Profiler calls nothing in a production build). Every other section reads the production build. */
 const DEV_SECTIONS = ['commits', 'hidden', 'subscribers'];
 /** The sections whose numbers do not depend on the size of the window: they run at the first viewport of the run (the counts of commits are the same at every viewport). */
-const FIRST_VIEWPORT_ONLY = ['commits', 'hidden', 'subscribers', 'keyboard'];
+const FIRST_VIEWPORT_ONLY = ['commits', 'hidden', 'subscribers', 'keyboard', 'bar'];
 const KINDS = ['problems', 'operations'];
 const LABEL = { problems: 'Problems', operations: 'Operations' };
 const OTHER = { problems: 'operations', operations: 'problems' };
@@ -458,7 +461,7 @@ async function hiddenSection({ browser, engine, vpName, viewport, dev }) {
               { what: 'one task ticks', run: () => window.__po.tick('bulk005', 9), tab: false, held: () => window.__po.operations.getSnapshot().rows.find((row) => row.id === 'bulk005')?.progress?.text === '9 of 200 files' },
             ]
             : [
-              { what: '200 conditions that no tab counts arrive', run: () => window.__po.problems.set('info', window.__po.conditions(200, { prefix: 'info', severity: 'info' })), tab: false, held: () => window.__po.rows('problems').length === 200 },
+              { what: '200 conditions that no tab counts arrive', run: () => window.__po.problems.say('info', window.__po.conditions(200, { prefix: 'info', severity: 'info' })), tab: false, held: () => window.__po.rows('problems').length === 200 },
               { what: '200 errors arrive', run: () => window.__po.arrive('problems', 200), tab: true, held: () => window.__po.rows('problems').length === 400 },
             ];
           for (const event of events) {
@@ -546,7 +549,7 @@ async function subscribersSection({ browser, engine, vpName, viewport, dev }) {
       const after = await page.evaluate(() => window.__po.subscribers());
       const commits = await page.evaluate(() => window.__commits.length);
       await page.evaluate(() => {
-        window.__po.problems.set('after', window.__po.conditions(50, { prefix: 'after' }));
+        window.__po.problems.say('after', window.__po.conditions(50, { prefix: 'after' }));
         window.__po.feed.push([...window.__po.feed.feed.getSnapshot(), ...window.__po.records(50, 'after')]);
       });
       await sleep(300);
@@ -620,6 +623,9 @@ async function virtualSection({ browser, engine, vpName, viewport, production })
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // geometry: the rectangles of the mock the reading can be trusted for.
+/** The height of the search row of Problems: the kit's search field and 4 px of the pane's spacing around it. */
+const SEARCH_ROW = 36;
+
 const READ_BODY = () => {
   const round2 = (value) => Math.round(value * 100) / 100;
   const rect = (element) => {
@@ -645,6 +651,7 @@ const READ_BODY = () => {
   return {
     panel: rect(document.querySelector('[data-shell-part="panel"]')),
     deck: rect(deck),
+    search: rect(deck.querySelector('[data-shell-part="problemsSearch"]')),
     region: rect(table?.parentElement),
     head: rect(table?.querySelector('thead tr')),
     rows: [...(table?.querySelectorAll('tbody > tr:not([aria-hidden])') ?? [])].map(rect),
@@ -706,7 +713,13 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
         near('geometry.head', where, `${kind} header row height`, MOCK.head, read.head?.[3]);
         // The lanes tile the body: the header at its top, the first row under the header, the footer at its bottom and under the table.
         const [, deckTop, , deckHeight] = read.deck;
-        near('geometry.fill', where, `${kind} header top against the body's`, deckTop, read.head?.[1]);
+        // Problems has its search row above the table (PT1 has none; C4): it is the pane's first lane, and the header is under it.
+        const above = kind === 'problems' ? SEARCH_ROW : 0;
+        if (kind === 'problems') {
+          near('geometry.fill', where, `${kind} search row top against the body's`, deckTop, read.search?.[1]);
+          near('geometry.fill', where, `${kind} search row height`, SEARCH_ROW, read.search?.[3]);
+        }
+        near('geometry.fill', where, `${kind} header top against the body's and what is above the table`, deckTop + above, read.head?.[1]);
         near('geometry.fill', where, `${kind} first row top against the header's bottom`, (read.head?.[1] ?? 0) + (read.head?.[3] ?? 0), rows[0]?.[1]);
         near('geometry.fill', where, `${kind} footer bottom against the body's bottom (the footer is the pane's last lane)`, deckTop + deckHeight, (read.footer?.[1] ?? 0) + (read.footer?.[3] ?? 0), 1);
         near('geometry.fill', where, `${kind} footer top against the table region's bottom`, (read.region?.[1] ?? 0) + (read.region?.[3] ?? 0), read.footer?.[1], 1);
@@ -742,7 +755,7 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
           await plant(page, 'read');
           const read = await page.evaluate(READ_BODY);
           const [, deckTop, , deckHeight] = read.deck;
-          near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: header top against the body's`, deckTop, read.head?.[1]);
+          near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: header top against the body's and what is above the table`, deckTop + (kind === 'problems' ? SEARCH_ROW : 0), read.head?.[1]);
           near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: first row top against the header's bottom`, (read.head?.[1] ?? 0) + (read.head?.[3] ?? 0), read.rows[0]?.[1]);
           near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: footer top against the table region's bottom`, (read.region?.[1] ?? 0) + (read.region?.[3] ?? 0), read.footer?.[1], 1);
           near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: footer bottom against the body's`, deckTop + deckHeight, (read.footer?.[1] ?? 0) + (read.footer?.[3] ?? 0), 1);
@@ -843,7 +856,7 @@ async function tabs(page, where) {
 
   await page.evaluate(() => {
     window.__po.clear();
-    window.__po.problems.set('warnings', window.__po.conditions(2, { prefix: 'w', severity: 'warning' }));
+    window.__po.problems.say('warnings', window.__po.conditions(2, { prefix: 'w', severity: 'warning' }));
   });
   await settle();
   const warned = await page.evaluate(READ_TABS);
@@ -1057,7 +1070,7 @@ async function a11ySection({ browser, engine, vpName, viewport, production, axe 
     ['Operations, with rows', 'operations', () => { window.__po.layout(); return window.__po.arrive('operations', 12); }],
     ['Operations, nothing to list', 'operations', () => undefined],
     ['Problems with rows, and the dot of a failure nobody read on the Operations tab', 'problems', () => { window.__po.layout(); window.__po.fail('failure'); return window.__po.arrive('problems', 12); }],
-    ['Operations with rows, and the dot of warnings on the Problems tab', 'operations', () => { window.__po.problems.set('warnings', window.__po.conditions(2, { prefix: 'w', severity: 'warning' })); window.__po.layout(); return window.__po.arrive('operations', 12); }],
+    ['Operations with rows, and the dot of warnings on the Problems tab', 'operations', () => { window.__po.problems.say('warnings', window.__po.conditions(2, { prefix: 'w', severity: 'warning' })); window.__po.layout(); return window.__po.arrive('operations', 12); }],
   ];
   for (const [name, tool, setup] of scenes) {
     await scene({
@@ -1129,7 +1142,7 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
           if (stop.inBody) stops.push(stop);
         }
 
-        const want = ['region', ...buttons.map((button) => button.name)];
+        const want = [...(kind === 'problems' ? ['Search problems'] : []), 'region', ...buttons.map((button) => button.name)];
         const got = stops.map((stop) => (stop.region ? 'region' : stop.name));
         report.keyboard[`${where} ${kind}`] = { stops: got.length, buttons: buttons.length };
         check('keys.stops', where, JSON.stringify(got) === JSON.stringify(want) && stops.every((stop) => !stop.row) && buttons.every((button) => button.tab >= 0), () => `${kind}: the Tab stops of the body (${buttons.filter((button) => button.tab < 0).length} of the buttons have a tabindex under 0) are ${JSON.stringify(got.slice(0, 8))}${got.length > 8 ? `... (${String(got.length)})` : ''}, wanted the table's region and the ${String(buttons.length)} buttons of its rows in order: ${JSON.stringify(want.slice(0, 8))}${want.length > 8 ? `... (${String(want.length)})` : ''}`);
@@ -1209,6 +1222,94 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
+// The popover of the status bar: what a press hits when the records change between the aim and the press. The presses are the mouse's own, at a point that was read before the change.
+async function barSection({ browser, engine, vpName, viewport, production }) {
+  const where = `${engine} ${vpName}`;
+  const letters = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  const tell = (page, tasks) => page.evaluate((list) => window.__po.tell(list), tasks);
+  const act = async (page, tasks, aim, change, press) => {
+    await tell(page, tasks);
+    await page.locator('button[data-shell-part="activity"]').click();
+    const target = page.getByRole('dialog', { name: /^Operations/ }).getByRole('button', { name: aim });
+    await target.waitFor({ timeout: WAIT });
+    const box = await target.boundingBox();
+    const at = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(...at);
+    if (change !== undefined) await tell(page, change);
+    await quiet(page, SETTLED, 300);
+    await press(at);
+    await quiet(page, SETTLED, 300);
+    return page.evaluate(() => ({ cleared: window.__po.cleared.slice(), opened: window.__po.opened.length }));
+  };
+  const run = (name, assertion, body) => scene({ browser, origin: production.origin, viewport, where, assertion, name, query: 'open=0&bar=1', body });
+  const eight = letters.map((id) => [id, 'failed']);
+  const cases = [
+    ['a ninth failure arrives', eight, [...eight, ['i', 'failed']], 'd'],
+    ['running work fails', [['a', 'running'], ['b', 'failed'], ['c', 'failed']], [['a', 'failed'], ['b', 'failed'], ['c', 'failed']], 'b'],
+    ['new work begins', [['a', 'failed'], ['b', 'failed']], [['a', 'failed'], ['b', 'failed'], ['c', 'running'], ['d', 'failed']], 'a'],
+  ];
+  for (const [name, before, after, id] of cases) {
+    await run(name, 'bar.place', async (page) => {
+      const { cleared } = await act(page, before, `Clear Work ${id}`, after, (at) => page.mouse.click(...at));
+      check('bar.place', where, JSON.stringify(cleared) === JSON.stringify([id]), () => `${name}: a press aimed at Clear of ${id} cleared ${JSON.stringify(cleared)}`);
+    });
+  }
+
+  await run('a double click', 'bar.place', async (page) => {
+    const { cleared } = await act(page, eight, 'Clear Work d', undefined, (at) => page.mouse.dblclick(...at));
+    const now = await page.evaluate(() => window.__po.feed.feed.getSnapshot().filter((record) => record.visibility.toastDismissed).map((record) => record.id));
+    check('bar.place', where, JSON.stringify(cleared) === '["d"]' && JSON.stringify(now) === '["d"]', () => `a double click on Clear of d cleared ${JSON.stringify(cleared)} and left ${JSON.stringify(now)} cleared`);
+    await page.mouse.move(4, 4);
+    await page.getByRole('button', { name: 'Undo clear Work d' }).click();
+    await quiet(page, SETTLED, 300);
+    const left = await page.evaluate(() => window.__po.feed.feed.getSnapshot().filter((record) => record.visibility.toastDismissed).length);
+    check('bar.place', where, left === 0, () => `Undo left ${String(left)} records cleared`);
+  });
+
+  await run('a press on the row', 'bar.place', async (page) => {
+    const row = /^Work d,/;
+    const subjectless = await act(page, eight, row, [...eight, ['i', 'failed']], async (at) => {
+      const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('li')?.textContent ?? '', at);
+      check('bar.place', where, hit.includes('Work d'), () => `the point aimed at the row of d is on "${hit}" after a push`);
+      await page.mouse.click(...at);
+    });
+    check('bar.place', where, subjectless.opened === 1, () => `a press on a row opened ${String(subjectless.opened)} pages`);
+  });
+
+  await run('the focused row', 'bar.focus', async (page) => {
+    await act(page, eight, 'Clear Work a', undefined, () => page.getByRole('button', { name: 'Clear Work a' }).focus());
+    await tell(page, [...eight, ['i', 'failed']]);
+    await quiet(page, SETTLED, 300);
+    const kept = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    check('bar.focus', where, kept === 'Clear Work a', () => `after a push the focus is on ${String(kept)}, wanted Clear Work a`);
+    await tell(page, eight.slice(1));
+    await quiet(page, SETTLED, 300);
+    const inside = await page.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null);
+    check('bar.focus', where, inside, () => 'the focus left the popover when the record of the focused row was dropped');
+    await page.keyboard.press('Escape');
+    check('bar.focus', where, (await page.getByRole('dialog', { name: /^Operations/ }).count()) === 0, () => 'Escape did not close the popover');
+  });
+
+  await run('five classes', 'bar.words', async (page) => {
+    await page.evaluate(() => window.__po.classes());
+    await quiet(page, SETTLED, 300);
+    if (SHOTS) {
+      await page.locator('button[data-shell-part="activity"]').click();
+      await page.screenshot({ path: path.join(SHOTS, `bar-${engine}-${vpName}.png`) });
+      await page.keyboard.press('Escape');
+    }
+
+    const cut = await page.evaluate(() => {
+      const bar = document.querySelector('button[data-shell-part="activity"]');
+      const edge = bar.getBoundingClientRect();
+      const parts = [...bar.children].filter((part) => part.getBoundingClientRect().bottom <= edge.bottom + 1);
+      return { shown: parts.length, cut: parts.flatMap((part) => [...part.querySelectorAll('span')]).filter((word) => word.scrollWidth > word.clientWidth || word.getBoundingClientRect().right > edge.right).map((word) => word.textContent) };
+    });
+    check('bar.words', where, cut.shown >= 4 && cut.cut.length === 0, () => `the bar shows ${String(cut.shown)} parts and cuts ${JSON.stringify(cut.cut)}`);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
 const production = [...SECTION_NAMES].some((section) => wants(section) && !DEV_SECTIONS.includes(section)) ? await serveFixtures(buildFixtures('production')) : null;
 // React's development build is for the counts of commits (its Profiler calls nothing in a production build); every rectangle and every key is read from the production build.
 const development = DEV_SECTIONS.some((section) => wants(section)) ? await serveFixtures(buildFixtures('development')) : null;
@@ -1222,7 +1323,7 @@ for (const engine of engineNames) {
   for (const vpName of viewportNames) {
     const viewport = VIEWPORTS[vpName];
     const context = { browser, engine, vpName, viewport, production, dev: development, axe };
-    const sections = { commits: commitsSection, hidden: hiddenSection, subscribers: subscribersSection, virtual: virtualSection, geometry: geometrySection, rail: railSection, layout: layoutSection, a11y: a11ySection, keyboard: keyboardSection };
+    const sections = { commits: commitsSection, hidden: hiddenSection, subscribers: subscribersSection, virtual: virtualSection, geometry: geometrySection, rail: railSection, layout: layoutSection, a11y: a11ySection, keyboard: keyboardSection, bar: barSection };
     for (const [name, run] of Object.entries(sections)) {
       if (!wants(name) || (FIRST_VIEWPORT_ONLY.includes(name) && vpName !== viewportNames[0])) continue;
       const from = Date.now();

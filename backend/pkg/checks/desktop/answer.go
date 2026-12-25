@@ -83,12 +83,22 @@ type Check struct {
 	Class       string `json:"class,omitempty"`
 	Maturity    string `json:"maturity"`
 	Enabled     bool   `json:"enabled"`
+	// Type is the types the check judges, as it writes them: one, a prefix or every one.
+	Type string `json:"type"`
+	// Needs is what the check reads beyond the facts of its object: the body and the kinds of its bindings.
+	Needs []string `json:"needs,omitempty"`
+	// Clock is the step of a check that compares ages.
+	Clock string `json:"clock,omitempty"`
+	// ParamsSchema types the parameters of the check, as one closed object. Absent for a check with none.
+	ParamsSchema json.RawMessage `json:"paramsSchema,omitempty"`
 	// Severity is the severity on this connection, and DeclaredSeverity the one of the check.
 	Severity         string `json:"severity"`
 	DeclaredSeverity string `json:"declaredSeverity"`
 	// Params are the values the check runs with: its defaults, and what a person set over them. A browser page is told
 	// none.
 	Params map[string]json.RawMessage `json:"params,omitempty"`
+	// Defaults are the values the check declares: a value that is its default is not one a person has to set.
+	Defaults map[string]json.RawMessage `json:"defaults,omitempty"`
 	// Refusals say why a check does not run on the connection though it may be on.
 	Refusals []string `json:"refusals,omitempty"`
 	// Docs is the Markdown of the plugin that explains the check, on ListChecks and Explain: draw it as inert text.
@@ -143,6 +153,8 @@ type CoverageRow struct {
 	EvidenceErrors uint64            `json:"evidenceErrors"`
 	Quarantined    bool              `json:"quarantined"`
 	Refused        []string          `json:"refused"`
+	// First says no pass of the check over the type has ended: no finding of it does not yet say anything.
+	First bool `json:"first,omitempty"`
 }
 
 // Quarantine is a check that does not run on the connection.
@@ -172,13 +184,15 @@ type CoverageAnswer struct {
 	// Off says no check runs on the connection.
 	Off bool `json:"off"`
 	// Unread says why which types the checks want is not known, or none of them is read.
-	Unread      string         `json:"unread,omitempty"`
-	Types       []TypeCoverage `json:"types"`
-	Skipped     []SkippedType  `json:"skipped"`
-	Passes      uint64         `json:"passes"`
-	Stale       bool           `json:"stale"`
-	Rows        []CoverageRow  `json:"rows"`
-	Quarantines []Quarantine   `json:"quarantines"`
+	Unread  string         `json:"unread,omitempty"`
+	Types   []TypeCoverage `json:"types"`
+	Skipped []SkippedType  `json:"skipped"`
+	// TurnedOff are the types that checks target and every one of those checks is off.
+	TurnedOff   []string      `json:"turnedOff"`
+	Passes      uint64        `json:"passes"`
+	Stale       bool          `json:"stale"`
+	Rows        []CoverageRow `json:"rows"`
+	Quarantines []Quarantine  `json:"quarantines"`
 	// Sources are the sources of signals that keep something from the checks.
 	Sources []SourceCoverage `json:"sources"`
 }

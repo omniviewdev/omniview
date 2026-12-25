@@ -78,7 +78,7 @@ func (r *Reconciler) Reconcile(
 		location := filepath.Join(pluginDir, id)
 
 		// Try to load metadata.
-		meta, metaErr := themepack.LoadPluginMetadata(location)
+		meta, metaErr := themepack.LoadInstalledMetadata(location)
 		if metaErr != nil {
 			telemetryutil.LogError(ctx, r.logger, logging.LevelWarn, "plugin directory missing metadata, skipping", metaErr, "pluginID", id)
 			continue
@@ -164,7 +164,7 @@ func (r *Reconciler) ReconcileFromFilesystem(
 		id := entry.Name()
 		location := filepath.Join(pluginDir, id)
 
-		meta, metaErr := themepack.LoadPluginMetadata(location)
+		meta, metaErr := themepack.LoadInstalledMetadata(location)
 		if metaErr != nil {
 			telemetryutil.LogError(ctx, r.logger, logging.LevelWarn, "skipping directory without valid metadata", metaErr, "dir", id)
 			continue

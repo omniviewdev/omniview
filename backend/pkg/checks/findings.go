@@ -52,8 +52,8 @@ func (s State) Live() bool { return s == StateOpen || s == StateSuppressed }
 // for one of the five reasons of check.Reason, which a cause is spelled as, or its check was quarantined (over-budget).
 type Cause string
 
-// CauseRelist says the source of the subjects relisted, so what the finding says is not confirmed until the next full
-// pass.
+// CauseRelist says the source of the subjects relisted, or listed a part without this one, so what the finding says is
+// not confirmed until the next pass.
 const CauseRelist Cause = "relist"
 
 // Stale is the mark on a live finding that the engine cannot confirm. The finding stays in its state: unknown never reads

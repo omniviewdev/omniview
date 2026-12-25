@@ -38,8 +38,8 @@ type queuedSourceViewEvent struct {
 	// fields and projection are what the view's reader takes of each record (see sourceView.projection). The worker sets them when it takes the event off the queue.
 	fields     sourceFieldMask
 	projection viewdata.Projection
-	// Capture sensitivity with the binding under the session lock so sizing and delivery agree.
-	sensitive  bool
+	// Capture whether names are told with the binding under the session lock so sizing and delivery agree.
+	named      bool
 	bytes      int
 	transient  int
 	members    []sourceMember
@@ -47,6 +47,31 @@ type queuedSourceViewEvent struct {
 	binding    resourcev2.Representation
 	generation string
 	provenance *sourceMemberProvenance
+}
+
+// deliveryCopies is how many copies of its bytes an event is charged on its way to its window: the encoded records, the copy that the bridge makes, and the room that both grow in.
+const deliveryCopies = 4
+
+// viewCharge is what an event takes of its window's scratch before it is encoded. The worker decodes one record at a time, so the event is charged for the largest of its records alone, and for the
+// bytes of them all.
+type viewCharge struct {
+	decode int
+	bytes  int
+}
+
+// with is the charge of the event with one more record.
+func (c viewCharge) with(decode, bytes int) viewCharge {
+	return viewCharge{decode: max(c.decode, decode), bytes: c.bytes + bytes}
+}
+
+func (c viewCharge) total() int { return c.decode + deliveryCopies*c.bytes }
+
+// settle gives back what an encoded event was charged and does not hold: its records are decoded, and its bytes are known.
+func (item *queuedSourceViewEvent) settle(ledger *sourceWindowScratch) {
+	if held := deliveryCopies * item.bytes; held < item.transient {
+		ledger.release(item.transient - held)
+		item.transient = held
+	}
 }
 
 type sourceSnapshotChunk struct {
@@ -96,7 +121,7 @@ type sourceView struct {
 	snapshotStatus      *sourceViewSnapshotStatus
 	snapshotTarget      resourcev2.ReadTarget
 	snapshotBinding     resourcev2.Representation
-	snapshotSensitive   bool
+	snapshotNamed       bool
 	snapshotGeneration  string
 	retryCancel         chan struct{}
 	snapshotMode        string
@@ -233,6 +258,8 @@ func newSourceView(s *sourceSession, id, owner, targetID string) *sourceView {
 type sourcePart struct {
 	// scope is the scope of a list.
 	scope resourcev2.QueryScope
+	// named are the keys of the rows, for a list that names them by their IDs (namedRowKeys), and nil for any other.
+	named map[string]struct{}
 	// object is the one object, with its phase in what the session holds, and nil for a list. The session's lock guards the phase.
 	object *sourceObject
 }
@@ -244,9 +271,22 @@ func (v *sourceView) holds(header *sourceMemberHeader) bool {
 		return true
 	case v.part.object != nil:
 		return header.key == v.part.object.key && v.part.object.phase == viewdata.PhaseReady
+	case v.part.named != nil:
+		_, named := v.part.named[header.key]
+		return named
 	default:
 		return addressWithinScope(header.reference.Address, v.part.scope)
 	}
+}
+
+// selects says that a reference is of a row of the list that the reader asked for.
+func (p *sourcePart) selects(ref resourcev2.ResourceReference) bool {
+	if p.named == nil {
+		return addressWithinScope(ref.Address, p.scope)
+	}
+	key, err := sourceReferenceKey(ref)
+	_, named := p.named[key]
+	return err == nil && named
 }
 
 // rowsLocked are the rows of the session that the reader asked for, and how many there are. The caller holds the session's lock.
@@ -259,6 +299,13 @@ func (v *sourceView) rowsLocked() (iter.Seq[sourceMember], int) {
 		members = map[string]sourceMember{}
 		if member := v.session.members[object.key]; member.header != nil {
 			members[object.key] = member
+		}
+	} else if named := v.part.named; named != nil {
+		members = make(map[string]sourceMember, len(named))
+		for key := range named {
+			if member := v.session.members[key]; member.header != nil {
+				members[key] = member
+			}
 		}
 	}
 	count := 0
@@ -282,7 +329,7 @@ func (v *sourceView) changesOfPartLocked(members []sourceMember, refs []resource
 	object := v.part.object
 	if object == nil {
 		members = slices.DeleteFunc(slices.Clone(members), func(member sourceMember) bool { return !v.holds(member.header) })
-		refs = slices.DeleteFunc(slices.Clone(refs), func(ref resourcev2.ResourceReference) bool { return !addressWithinScope(ref.Address, v.part.scope) })
+		refs = slices.DeleteFunc(slices.Clone(refs), func(ref resourcev2.ResourceReference) bool { return !v.part.selects(ref) })
 		return members, refs, len(members)+len(refs) != 0
 	}
 	refs = slices.DeleteFunc(slices.Clone(refs), func(ref resourcev2.ResourceReference) bool {
@@ -317,11 +364,15 @@ func (v *sourceView) object() *sourceObject {
 	return v.session.object
 }
 
-// lostObjectLocked says that a list that was read again no longer holds the one object of the view, and says that rows are missing: it cannot tell whether the object is gone. The caller
-// holds the session's lock.
-func (v *sourceView) lostObjectLocked() bool {
+// lostRowLocked says that a list that was read again no longer holds the one object of the view, or a row that the view names, and says that rows are missing: it cannot tell whether the row
+// is gone. The caller holds the session's lock.
+func (v *sourceView) lostRowLocked() bool {
 	s := v.session
-	return v.part.object != nil && s.status.State == sourceStateFollowing && s.members[v.part.object.key].header == nil &&
+	lost := !s.holdsRowsLocked(v.part.named)
+	if v.part.object != nil {
+		lost = s.members[v.part.object.key].header == nil
+	}
+	return lost && s.status.State == sourceStateFollowing &&
 		s.provenance != nil && s.provenance.coverage.Enumeration != resourcev2.EnumerationExhausted
 }
 
@@ -341,7 +392,7 @@ func (v *sourceView) leaveLocked() {
 // statusNowLocked is the status of the session as the reader is told it: with the budget of its window, and the count of the rows it asked for. The caller holds the session's lock.
 func (v *sourceView) statusNowLocked() viewdata.HostSourceStatus {
 	status := v.session.status
-	status.Degraded = v.degraded()
+	status.Degraded = v.degraded() || v.session.quietUntoldLocked()
 	if v.part != nil && status.Count.Kind == sourceCountExact {
 		_, rows := v.rowsLocked()
 		count := strconv.Itoa(rows)
@@ -1034,7 +1085,7 @@ func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev
 		return 0, false
 	}
 	output += facts
-	name := h.toldName(v.projection, v.session.searchSensitive)
+	name := h.toldName(v.projection, v.session.searchNamed)
 	output += h.output + (len(binding.ID)+len(binding.Revision)+len(name))*jsonByteExpansion
 	return output, output <= limit
 }
@@ -1067,7 +1118,7 @@ func (v *sourceView) snapshotRecordSize(member sourceMember, cost, limit int) (i
 }
 
 func (v *sourceView) syncLocked(reason string) {
-	if v.part != nil && (v.session.status.State == sourceStateFailed || v.lostObjectLocked()) {
+	if v.part != nil && (v.session.status.State == sourceStateFailed || v.lostRowLocked()) {
 		v.leaveLocked()
 		return
 	}
@@ -1138,15 +1189,14 @@ func (v *sourceView) syncLocked(reason string) {
 	}
 	v.snapshot = make([]sourceMember, 0, count)
 	v.snapshotTarget = v.session.target
-	v.snapshotSensitive = v.session.searchSensitive
+	v.snapshotNamed = v.session.searchNamed
 	v.snapshotGeneration = v.session.pluginGeneration.generationID
 	if len(v.session.members) > 0 {
 		v.snapshotBinding = v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
 	}
 	base := newViewEvent(v.id, v.generation, "18446744073709551615", sourceEventSnapshot)
 	baseBytes, ok := sourceViewSize(base, sourceViewQueueBytes)
-	chunkBytes := baseBytes
-	chunkTransient := 0
+	chunk := viewCharge{decode: 0, bytes: baseBytes}
 	chunkTransientLimit := limit - v.snapshotArrayBytes
 	chunkStart := 0
 	for member := range rows {
@@ -1167,19 +1217,17 @@ func (v *sourceView) syncLocked(reason string) {
 			v.failSnapshotLocked(failure)
 			return
 		}
-		if len(v.snapshot) > chunkStart && (len(v.snapshot)-chunkStart == sourceViewChunkRecords || size+1 > viewdata.BatchBytes-chunkBytes || cost > chunkTransientLimit-chunkTransient) {
-			v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunkBytes, transient: chunkTransient})
+		if len(v.snapshot) > chunkStart && (len(v.snapshot)-chunkStart == sourceViewChunkRecords || size+1 > viewdata.BatchBytes-chunk.bytes || chunk.with(cost, size+1).total() > chunkTransientLimit) {
+			v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunk.bytes, transient: chunk.total()})
 			chunkStart = len(v.snapshot)
-			chunkBytes = baseBytes
-			chunkTransient = 0
+			chunk = viewCharge{decode: 0, bytes: baseBytes}
 		}
 		member.retain()
 		v.snapshot = append(v.snapshot, member)
-		chunkBytes += size + 1
-		chunkTransient += cost
+		chunk = chunk.with(cost, size+1)
 	}
 	if len(v.snapshot) > chunkStart {
-		v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunkBytes, transient: chunkTransient})
+		v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunk.bytes, transient: chunk.total()})
 	}
 	route := v.snapshotTarget.Route
 	status := &sourceViewSnapshotStatus{HostSourceStatus: v.statusNowLocked(), state: nil, bytes: 0, provenance: nil, route: &route, syncFailed: false, syncDeferred: false}
@@ -1270,15 +1318,17 @@ func (v *sourceView) changeOutputSize(event viewdata.Event, members []sourceMemb
 		return 0, 0, false
 	}
 	binding := v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
-	scratch := v.transientLedger.limit() / viewChangeEvents
+	share := v.transientLedger.limit() / viewChangeEvents
+	charge := viewCharge{decode: 0, bytes: size}
 	for held, member := range members {
-		record, fits := v.sourceViewRecordSize(member, binding, viewdata.BatchBytes-size-1)
-		if scratch -= member.transient; !fits || held > 0 && scratch < 0 {
-			return size, held, true
+		record, fits := v.sourceViewRecordSize(member, binding, viewdata.BatchBytes-charge.bytes-1)
+		next := charge.with(member.transient, record+1)
+		if !fits || held > 0 && next.total() > share {
+			return charge.bytes, held, true
 		}
-		size += record + 1
+		charge = next
 	}
-	return size, len(members), true
+	return charge.bytes, len(members), true
 }
 
 func (v *sourceView) changeTransientEstimate(members []sourceMember, refs []resourcev2.ResourceReference, input int) (int, bool) {
@@ -1312,10 +1362,12 @@ func (v *sourceView) changeTransientEstimate(members []sourceMember, refs []reso
 			return 0, false
 		}
 	}
+	decode := 0 // The worker decodes one record at a time.
 	for _, member := range members {
-		if !add(member.transient, 1) {
-			return 0, false
-		}
+		decode = max(decode, member.transient)
+	}
+	if !add(decode, 1) {
+		return 0, false
 	}
 	for _, ref := range refs {
 		member, err := sourceMemberTransientEstimate(resourcev2.SourceObservation{Record: resourcev2.SourceRecord{Reference: ref}}, maxSourceTransientBytes)
@@ -1419,7 +1471,7 @@ func (v *sourceView) queueChangesLocked(members []sourceMember, refs []resourcev
 	binding, _ := v.session.ctx.Value(sourceBindingKey{}).(sourceBinding)
 	var queued queuedSourceViewEvent
 	queued.event, queued.bytes, queued.transient, queued.members = event, size, transient, slices.Clone(members[:told])
-	queued.sensitive, queued.generation = v.session.searchSensitive, v.session.pluginGeneration.generationID
+	queued.named, queued.generation = v.session.searchNamed, v.session.pluginGeneration.generationID
 	queued.target, queued.binding = v.session.target, binding.Representation
 	v.queue = append(v.queue, queued)
 	v.bytes += size
@@ -1542,7 +1594,7 @@ func (v *sourceView) emitLoop() {
 					awaitEnd = len(v.snapshotChunks) == 1
 					item.transient, item.bytes = chunk.transient, chunk.bytes
 					item.target, item.binding, item.generation = v.snapshotTarget, v.snapshotBinding, v.snapshotGeneration
-					item.sensitive = v.snapshotSensitive
+					item.named = v.snapshotNamed
 					// Transfer references into a bounded chunk. A concurrent reset
 					// cannot release these handles or retain the full snapshot array.
 					members := v.snapshot[v.snapshotOffset:chunk.end]
@@ -1607,6 +1659,8 @@ func (v *sourceView) emitLoop() {
 				event, err := item.materialize(v.ctrl, v.owner, targetID)
 				if err != nil {
 					v.logError("materialize", err)
+				} else {
+					item.settle(v.transientLedger)
 				}
 				v.mu.Lock()
 				// Resets are controls for the next generation, not payloads

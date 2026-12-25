@@ -40,6 +40,17 @@ export function nameProblems(name: string, binding: string): string[] {
   return id === wailsMethodId(name) ? [] : [`${name}: hashes to ${wailsMethodId(name)}, the binding carries ${id}`];
 }
 
+const CREDENTIALS_BINDING = readFileSync(join(ROOT, 'packages', 'omniviewdev-runtime', 'src', 'bindings', 'github.com', 'omniviewdev', 'omniview', 'backend', 'pkg', 'plugin', 'credentialservice.ts'), 'utf8');
+const CREDENTIALS_SERVICE = readFileSync(join(import.meta.dirname, 'credentials-page', 'service.ts'), 'utf8');
+
+describe('the Credentials page\'s call by name matches the generated binding', () => {
+  it('names the method that suggests, and only it, with the id the binding carries', () => {
+    const names = boundNamesCalled(CREDENTIALS_SERVICE);
+    expect(names).toEqual(['github.com/omniviewdev/omniview/backend/pkg/plugin.CredentialService.SuggestCredentials']);
+    expect(names.flatMap((name) => nameProblems(name, CREDENTIALS_BINDING))).toEqual([]);
+  });
+});
+
 describe('the providers\' call of the host\'s opener by name matches the generated binding', () => {
   it('hashes a name as Wails does, and fails a renamed name or a stale id (the control of the check)', () => {
     expect(wailsMethodId('main.AppService.OpenExternalURL')).toBe(1691046826);

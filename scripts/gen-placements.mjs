@@ -3,7 +3,7 @@
 // that read it, so that nothing else keeps a list of placements, a table of caps, a published protocol or a test written by hand for what a placement takes:
 //
 //   packages/omniviewdev-runtime/src/ui/extensions/placements.ts   the runtime's builders and wire decoder, the packager (through the decoder) and the host's extension authority
-//   packages/omniviewdev-runtime/src/ui/extensions/outlets.gen.ts   which placements have what a test of an outlet asks of, for the rules of those tests
+//   packages/omniviewdev-runtime/src/ui/extensions/outlets.gen.ts   which points name a resource and which placements have a connection, for the rules of the tests of an outlet
 //   backend/pkg/plugin/extplace/placements_gen.go                   the Go checks of a manifest's host bindings and command offers
 //
 //   node scripts/gen-placements.mjs            writes both files
@@ -27,7 +27,7 @@ export const OUTPUTS = Object.freeze({
 
 /** The closed vocabularies of an entry (docs: the UI placements plan, "The catalogue"). */
 const KINDS = ['section', 'menu', 'view', 'item', 'cell'];
-/** The kinds only a host point takes: an owner keeps `section`, `menu` and `view` for the points it declares. */
+/** The kinds only a host point takes: an owner keeps `section`, `menu` and `view` for the points it declares, and a host point takes those too. An offer of one of these answers the `result` of its point; a card's answer is a label and a value, and a view and a menu have none. */
 const HOST_KINDS = ['item', 'cell'];
 const LOADS = ['idle-after-paint', 'visible', 'chosen'];
 /** The kinds an offer's `action` can have, and the kinds of offer that have an `action`. */
@@ -41,8 +41,8 @@ const VOCABULARIES = { icon: 'A kit `IconName`.', tone: 'One of the kit\'s visua
 const HOST_OWNER = 'host';
 const DOCUMENT_MEMBERS = ['schemaVersion', 'reservedOwners', 'offerOrder', 'placements'];
 const ORDER_MEMBERS = ['min', 'max', 'default'];
-/** What a host point has: all of it together, and an owner's placement none of it. */
-const HOST_MEMBERS = ['hostPoint', 'facts', 'optional', 'result'];
+/** What a host point has: all of it together, and an owner's placement none of it. One that takes a kind of `HOST_KINDS` has a `result` besides. */
+const HOST_MEMBERS = ['hostPoint', 'facts', 'optional'];
 const ENTRY_MEMBERS = ['placement', 'kind', 'actions', 'linked', 'scoped', 'caps', 'load', 'orderable', 'hideable'];
 /** What an outlet of a placement has, for the tests of a condition: `names: "resource"` where it is at one resource, and `connection` where it is read in one. Each is left out where it does not. */
 const OUTLET_MEMBERS = ['names', 'connection'];
@@ -162,8 +162,6 @@ function readHostPoint(entry, at, hosts) {
   if (!Array.isArray(entry.optional) || new Set(entry.optional).size !== entry.optional.length || entry.optional.some((name) => !Object.hasOwn(entry.facts, name))) {
     fail(`${at}.optional`, 'a list of distinct facts of this point');
   }
-
-  readResult(entry.result, `${at}.result`);
 }
 
 /** The catalogue of a parsed document, checked: closed members, closed vocabularies, one entry for each placement id, the facts of what its offers may carry and what its outlets have, whole positive caps, and all of what a host point has or none of it. */
@@ -193,8 +191,9 @@ export function readCatalogue(document) {
   const results = new Set();
   const placements = document.placements.map((entry, index) => {
     const at = `placements[${index}]`;
-    const host = typeof entry === 'object' && entry !== null && HOST_MEMBERS.some((key) => Object.hasOwn(entry, key));
-    closed(entry, at, host ? [...ENTRY_MEMBERS, ...HOST_MEMBERS] : ENTRY_MEMBERS, OUTLET_MEMBERS);
+    const host = typeof entry === 'object' && entry !== null && [...HOST_MEMBERS, 'result'].some((key) => Object.hasOwn(entry, key));
+    const answers = host && HOST_KINDS.includes(entry.kind);
+    closed(entry, at, [...ENTRY_MEMBERS, ...(host ? HOST_MEMBERS : []), ...(answers ? ['result'] : [])], OUTLET_MEMBERS);
     if (typeof entry.placement !== 'string' || !WORDS.test(entry.placement)) {
       fail(`${at}.placement`, 'a lower-case id of words joined by hyphens');
     }
@@ -208,12 +207,16 @@ export function readCatalogue(document) {
       fail(`${at}.kind`, `one of ${KINDS.join(', ')}`);
     }
 
-    if (HOST_KINDS.includes(entry.kind) !== host) {
-      fail(`${at}.${host ? 'kind' : HOST_MEMBERS[0]}`, host ? `one of ${HOST_KINDS.join(', ')}: those are the kinds of a host point` : `no such member: only a host point takes an offer of kind ${entry.kind}`);
+    if (!host && HOST_KINDS.includes(entry.kind)) {
+      fail(`${at}.${HOST_MEMBERS[0]}`, `this member: only a host point takes an offer of kind ${entry.kind}`);
     }
 
     if (host) {
       readHostPoint(entry, at, hosts);
+    }
+
+    if (answers) {
+      readResult(entry.result, `${at}.result`);
       if (results.has(entry.result.name)) {
         fail(`${at}.result.name`, `one result named "${entry.result.name}"`);
       }
@@ -241,6 +244,11 @@ export function readCatalogue(document) {
 
     if (entry.names !== undefined && entry.names !== 'resource') {
       fail(`${at}.names`, '"resource", or to be omitted');
+    }
+
+    // Only the host knows which resource its point is at: at a plugin's point the facts are the plugin's own words.
+    if (entry.names !== undefined && !host) {
+      fail(`${at}.names`, 'no such member: only a host point names a resource');
     }
 
     if (entry.connection !== undefined && entry.connection !== true) {
@@ -297,12 +305,6 @@ const kindsOf = (entries) => [...new Set(entries.map((entry) => entry.kind))];
 
 const strings = (values) => values.map((value) => `'${value}'`).join(', ');
 
-/** An entry as it is written in a table: the members in the order of the catalogue's shape, which is not the order of the file. */
-const ordered = (entry) => {
-  const { placement, kind, hostPoint, facts, optional, result, actions, linked, scoped, names, connection, caps, load, orderable, hideable } = entry;
-  return Object.fromEntries(Object.entries({ placement, kind, hostPoint, facts, optional, result, actions, linked, scoped, names, connection, caps, load, orderable, hideable }).filter(([, member]) => member !== undefined));
-};
-
 const key = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : `'${name}'`);
 const scalar = (value) => (typeof value === 'string' ? `'${value}'` : String(value));
 
@@ -355,18 +357,50 @@ export function renderTypeScript(catalogue) {
   const { reservedOwners, offerOrder, placements: entries } = catalogue;
   const hosts = entries.filter(isHost);
   // What an outlet has is of `outlets.gen.ts`: the window does not carry it.
-  const table = entries.map(({ names, connection, ...entry }) => `  '${entry.placement}': ${frozen(ordered(entry), 1)},`).join('\n');
+  // The facts that points supply, and which of them are optional, are written once each, whatever number of points have the same.
+  const shared = new Map();
+  const share = (name, value) => {
+    const written = frozen(value, 0);
+    const held = shared.get(written) ?? `${name}_${[...shared.values()].filter((other) => other.startsWith(name)).length + 1}`;
+    shared.set(written, held);
+    return held;
+  };
+  const table = entries.map((entry) => {
+    const host = isHost(entry)
+      ? `{ hostPoint: ${frozen(entry.hostPoint, 1)}, facts: ${share('FACTS', entry.facts)}, optional: ${share('OPTIONAL', entry.optional)}${entry.result === undefined ? '' : `, result: ${frozen(entry.result, 1)}`} }`
+      : '{}';
+    return `  '${entry.placement}': placed('${entry.placement}', '${entry.kind}', [${strings(entry.actions)}], ${entry.linked}, ${entry.scoped}, ${entry.caps.surface}, ${entry.caps.contributor}, ${entry.caps.edgeWindow}, '${entry.load}', ${entry.orderable}, ${entry.hideable}, ${host}),`;
+  }).join('\n');
   const byKind = kindsOf(entries).map((kind) => `  ${kind}: Object.freeze([${strings(entries.filter((entry) => entry.kind === kind).map((entry) => entry.placement))}] as const),`).join('\n');
   const ownerKinds = kindsOf(entries.filter((entry) => !isHost(entry)));
-  const protocols = hosts.map((entry) => `  '${entry.hostPoint.protocol}': ${frozen({ id: entry.hostPoint.protocol, published: true, kind: entry.kind, fields: entry.facts, optional: entry.optional }, 1)},`).join('\n');
-  const points = hosts.map((entry) => `  ${camel(entry.hostPoint.id)}: Object.freeze({ owner: '${HOST_OWNER}', id: '${entry.hostPoint.id}', label: '${nameOf(entry.hostPoint.id)}', protocol: PUBLISHED_PROTOCOLS['${entry.hostPoint.protocol}'], placement: '${entry.placement}' } as const),`).join('\n');
-  const results = hosts.map(renderResult).join('\n\n');
+  const protocols = hosts.map((entry) => `  '${entry.hostPoint.protocol}': published('${entry.hostPoint.protocol}', '${entry.kind}', ${share('FACTS', entry.facts)}, ${share('OPTIONAL', entry.optional)}),`).join('\n');
+  const points = hosts.map((entry) => `  ${camel(entry.hostPoint.id)}: declared('${entry.hostPoint.id}', '${nameOf(entry.hostPoint.id)}', PUBLISHED_PROTOCOLS['${entry.hostPoint.protocol}'], '${entry.placement}'),`).join('\n');
+  const constants = [...shared].map(([written, name]) => `const ${name} = ${written};`).join('\n');
+  const answering = hosts.filter((entry) => entry.result !== undefined);
+  const results = answering.map(renderResult).join('\n\n');
   const generation = generationOf(catalogue);
   return `// ${HEADER}
 
 // Every place the host draws what a plugin offers, with the kind of protocol it takes, the action kinds its offers may carry (\`actions\`), whether they may read what the subject of the page is linked to (\`linked\`), whether an outlet there has a scope key (\`scoped\`), and the limits that go with it.
 // A point the host declares itself also has the protocol it publishes (\`hostPoint\`), the facts it supplies (\`facts\`, \`optional\`) and the result it validates (\`result\`).
 // The runtime's builders and wire decoder, the packager (through the decoder) and the host's extension authority read it from here, and the Go checks read the same file as placements_gen.go: no other code keeps a list of placements, a table of caps or a test of what a placement takes.
+
+// The builders of the entries below name their members once, for the size of the window's entry; each keeps the literal type of what it is given.
+function placed<const P extends string, const K extends string, const A extends readonly string[], const L extends boolean, const S extends boolean, const Su extends number, const C extends number, const W extends number, const Ld extends string, const O extends boolean, const H extends boolean, const X extends object>(
+  placement: P, kind: K, actions: A, linked: L, scoped: S, surface: Su, contributor: C, edgeWindow: W, load: Ld, orderable: O, hideable: H, host: X,
+) {
+  return Object.freeze({ placement, kind, ...host, actions: Object.freeze(actions), linked, scoped, caps: Object.freeze({ surface, contributor, edgeWindow } as const), load, orderable, hideable } as const);
+}
+
+function published<const I extends string, const K extends string, const F extends object, const O extends readonly string[]>(id: I, kind: K, fields: F, optional: O) {
+  return Object.freeze({ id, published: true, kind, fields, optional } as const);
+}
+
+function declared<const I extends string, const L extends string, const Pr extends object, const Pl extends string>(id: I, label: L, protocol: Pr, placement: Pl) {
+  return Object.freeze({ owner: '${HOST_OWNER}', id, label, protocol, placement } as const);
+}
+
+${constants}
 
 export const PLACEMENTS = Object.freeze({
 ${table}
@@ -450,22 +484,29 @@ export function hostPointOf(target: string): HostPoint | undefined {
 ${results}
 
 /** What an offer answers, by the protocol it is built to. */
-export type ResultOf<P extends PublishedProtocol> = { ${hosts.map((entry) => `'${entry.hostPoint.protocol}': ${entry.result.name}`).join('; ')} }[P['id']];
+type Results = { ${answering.map((entry) => `'${entry.hostPoint.protocol}': ${entry.result.name}`).join('; ')} };
+export type ResultOf<P extends PublishedProtocol> = P['id'] extends keyof Results ? Results[P['id']] : never;
 `;
 }
 
-/** Which placements have what a test of an outlet asks of. It is a module of its own, so that the window reads it with the rules of those tests and not with its entry. */
+/** What a test of an outlet asks of. It is a module of its own, so that the window reads it with the rules of those tests and not with its entry. */
 const renderOutlets = ({ placements: entries }) => {
-  const having = (member) => strings(entries.filter((entry) => entry[member] !== undefined).map((entry) => entry.placement));
+  const named = entries.filter((entry) => entry.names !== undefined);
+  const naming = strings(named.map((entry) => `${HOST_OWNER}/${entry.hostPoint.id}`));
+  const namingIds = named.map((entry) => strings([entry.hostPoint.id])).join(' | ');
+  const connected = strings(entries.filter((entry) => entry.connection !== undefined).map((entry) => entry.placement));
   return `// ${HEADER}
 
 import type { Placement } from './placements.js';
 
-/** The placements whose outlet is at one resource: what a \`type\` or a \`label\` test asks of. */
-export const AT_RESOURCE: ReadonlySet<Placement> = new Set([${having('names')}] as const);
+/** The points that name a resource, as a binding names them: points of the host, and what a \`type\` or a \`label\` test asks of. It is told by point and never by placement. */
+export const NAMING_POINTS: ReadonlySet<string> = new Set([${naming}]);
+
+/** The ids of those points of the host: what the types of an offer's \`when\` are held to. */
+export type NamingPointId = ${namingIds};
 
 /** The placements whose outlet is read in a connection: what a \`serves\` test asks of. */
-export const IN_CONNECTION: ReadonlySet<Placement> = new Set([${having('connection')}] as const);
+export const IN_CONNECTION: ReadonlySet<Placement> = new Set([${connected}] as const);
 `;
 };
 
@@ -489,7 +530,7 @@ export function renderGo(catalogue) {
       `HostPoint: &HostPoint{ID: "${entry.hostPoint.id}", Protocol: "${entry.hostPoint.protocol}"}`,
       `Facts: map[string]string{${Object.entries(entry.facts).map(([name, tag]) => `"${name}": "${tag}"`).join(', ')}}`,
       `Optional: []string{${goStrings(entry.optional)}}`,
-      `Result: &Result{Name: "${entry.result.name}", Members: []ResultMember{${Object.entries(entry.result.members).map((spec) => `{${member(spec).join(', ')}}`).join(', ')}}}`,
+      ...(entry.result === undefined ? [] : [`Result: &Result{Name: "${entry.result.name}", Members: []ResultMember{${Object.entries(entry.result.members).map((spec) => `{${member(spec).join(', ')}}`).join(', ')}}}`]),
     ]
     : []);
   const rows = entries.map((entry) => `\t{${[
@@ -570,7 +611,7 @@ ${fields([['Name', 'string'], ['Members', '[]ResultMember']])}
 
 // Entry is one placement of the catalogue. Actions lists the kinds of action an offer there may carry, Linked says whether an offer there may read what the subject of the page is linked to, and Scoped whether an outlet there has a scope key.
 // Names is "resource" where an outlet there is at one resource, and Connection says whether it is read in a connection: a condition tests only what its outlet has.
-// A host point has what an owner's placement has not: HostPoint, the Facts it supplies (name to string, number or list), which of them are Optional, and the Result it validates. All are nil on an owner's placement.
+// A host point has what an owner's placement has not: HostPoint, the Facts it supplies (name to string, number or list), which of them are Optional, and, for an item or a cell, the Result it validates. All are nil on an owner's placement.
 type Entry struct {
 ${fields([['Placement', 'string'], ['Kind', 'string'], ['HostPoint', '*HostPoint'], ['Facts', 'map[string]string'], ['Optional', '[]string'], ['Result', '*Result'], ['Actions', '[]string'], ['Linked', 'bool'], ['Scoped', 'bool'], ['Names', 'string'], ['Connection', 'bool'], ['Caps', 'Caps'], ['Load', 'string'], ['Orderable', 'bool'], ['Hideable', 'bool']])}
 }

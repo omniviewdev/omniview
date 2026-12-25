@@ -1,9 +1,9 @@
-import { BrandMark, Button, Icon, Line, Pending, ResourceGlyph, RovingGroup, SearchField, Stack, Status, Text, ViewFrame, focusEntry, menuTrigger, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
+import { BrandMark, Button, Icon, Line, PageHeader, Pending, ResourceGlyph, RovingGroup, SearchField, SectionCard, Stack, Status, Text, ViewFrame, focusEntry, menuTrigger, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
 import { memo, useState, type KeyboardEvent } from 'react';
 import type { ModifierEvent } from '../../shell';
 import styles from './Home.module.css';
 
-// The Home page (HM1, HM2; ch16 S8, S9, S34), as far as the new window has a source and a destination for its parts: the plugins you can open in the main column and, in the side column, the connections used last (Recent) and the
+// The Home page (HM1, HM2; ch16 S8, S9, S34), as far as the new window has a source and a destination for its parts: a panel of the plugins you can open, one of the connections used last (Recent) and one of the
 // connections of every plugin. The mock's Home has more, "Needs attention", "Get started", recently closed tabs and a purpose line under each plugin; none of those has a source or a destination here, and a button that does nothing is a
 // stub. Its "Connections in use" lists only the connections a tab is on that are connected or in trouble ("idle ones never show") and stops at six; this lists every connection a plugin has, because a person who cannot see their
 // connections cannot open one, and the state on each row says which are connected.
@@ -138,11 +138,8 @@ type PluginsProps = {
 /** The plugins that can be opened: one native button each, in a roving list (one Tab stop, the arrows, Home and End move the focus). The state word, when there is one, follows the name on its baseline. */
 const Plugins = memo(function Plugins({ entries, pageEntry, onOpen }: PluginsProps) {
   return (
-    <section className={styles.section} aria-label="Plugins you can open">
-      <Text as="h2" variant="title">
-        Plugins you can open
-      </Text>
-      <Stack bleed={12}>
+    <section aria-label="Plugins you can open">
+      <SectionCard title="Plugins you can open">
         <RovingGroup label="Plugins you can open" kind="column" gap={2}>
           {entries.map((entry, index) => (
             <button
@@ -168,7 +165,7 @@ const Plugins = memo(function Plugins({ entries, pageEntry, onOpen }: PluginsPro
             </button>
           ))}
         </RovingGroup>
-      </Stack>
+      </SectionCard>
     </section>
   );
 });
@@ -236,13 +233,11 @@ type RowsProps = {
 /** A list of connection rows: one roving group, so one Tab stop whatever it holds. */
 function Rows({ label, rows, menu, onOpen }: RowsProps) {
   return (
-    <Stack bleed={12}>
-      <RovingGroup label={label} kind="column" gap={2}>
-        {rows.map((row) => (
-          <ConnectionRow key={row.id} row={row} menu={menu} onOpen={onOpen} />
-        ))}
-      </RovingGroup>
-    </Stack>
+    <RovingGroup label={label} kind="column" gap={2}>
+      {rows.map((row) => (
+        <ConnectionRow key={row.id} row={row} menu={menu} onOpen={onOpen} />
+      ))}
+    </RovingGroup>
   );
 }
 
@@ -253,7 +248,7 @@ type SideProps = Pick<HomeProps, 'recent' | 'groups' | 'menu' | 'onRetry'> & {
 };
 
 /**
- * The side column (the mock's `home__side`: Recent, then the connections): the field that narrows both by name at its top, when there are many; Recent, the connections used last; and the connections of every plugin, one block for
+ * The connections' side of the page: the field that narrows both panels by name, when there are many; Recent, the connections used last; and the connections of every plugin, one block for
  * each plugin with the plugin's name over it when the host says to name them. The query is this component's: a character typed re-renders this column and nothing else of the page, and draws only the rows that come or go.
  */
 function Side({ recent, groups, searchable, menu, state, onOpen, onRetry }: SideProps) {
@@ -299,29 +294,27 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry }: Side
         </div>
       ) : null}
       {shownRecent.length === 0 ? null : (
-        <section className={styles.section} aria-label="Recent">
-          <Text as="h2" variant="title">
-            Recent
-          </Text>
-          <Rows label="Recent connections" rows={shownRecent} menu={menu} onOpen={onOpen} />
+        <section className={styles.recent} aria-label="Recent">
+          <SectionCard title="Recent">
+            <Rows label="Recent connections" rows={shownRecent} menu={menu} onOpen={onOpen} />
+          </SectionCard>
         </section>
       )}
       {showConnections ? (
-        <section className={styles.section} aria-label="Connections" aria-busy={state === 'loading' ? 'true' : undefined}>
-          <Text as="h2" variant="title">
-            Connections
-          </Text>
-          {state === 'loading' ? (
-            <Text as="p" variant="caption" tone="muted">
-              <Pending>Reading connections…</Pending>
-            </Text>
-          ) : null}
-          {state === 'failed' ? (
-            <>
-              <Text as="p" variant="caption" tone="muted">
-                Connections could not be read.
-              </Text>
-              <div className={styles.retry}>
+        <section className={styles.connections} aria-label="Connections" aria-busy={state === 'loading' ? 'true' : undefined}>
+          <SectionCard title="Connections">
+            {state === 'loading' ? (
+              <Stack pad={12}>
+                <Text as="p" variant="caption" tone="muted">
+                  <Pending>Reading connections…</Pending>
+                </Text>
+              </Stack>
+            ) : null}
+            {state === 'failed' ? (
+              <Stack pad={12} gap={8} align="start">
+                <Text as="p" variant="caption" tone="muted">
+                  Connections could not be read.
+                </Text>
                 <Button
                   icon="rotate-cw"
                   onClick={() => {
@@ -330,23 +323,25 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry }: Side
                 >
                   Retry
                 </Button>
+              </Stack>
+            ) : null}
+            {shownGroups.length === 0 ? null : (
+              <div className={styles.groups}>
+                {shownGroups.map((group) => (
+                  <div key={group.plugin} className={styles.group}>
+                    {group.named ? (
+                      <div className={styles.named}>
+                        <Text as="h3" variant="caption" tone="muted">
+                          {group.label}
+                        </Text>
+                      </div>
+                    ) : null}
+                    <Rows label={`${group.label} connections`} rows={group.rows} menu={menu} onOpen={onOpen} />
+                  </div>
+                ))}
               </div>
-            </>
-          ) : null}
-          {shownGroups.length === 0 ? null : (
-            <div className={styles.groups}>
-              {shownGroups.map((group) => (
-                <div key={group.plugin} className={styles.group}>
-                  {group.named ? (
-                    <Text as="h3" variant="caption" tone="muted">
-                      {group.label}
-                    </Text>
-                  ) : null}
-                  <Rows label={`${group.label} connections`} rows={group.rows} menu={menu} onOpen={onOpen} />
-                </div>
-              ))}
-            </div>
-          )}
+            )}
+          </SectionCard>
         </section>
       ) : null}
     </div>
@@ -354,8 +349,8 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry }: Side
 }
 
 /**
- * The Home page: the title, a muted line when the window has no tab, and the mock's grid (`home__grid`): the plugins you can open in the main column and Recent and the connections in the side column. One column; from 760 px of the
- * page's own width, two. A page with no plugin draws no plugins section and a page with no connection to show draws no connections section, so no heading stands over nothing.
+ * The Home page: the title, a muted line when the window has no tab, and a grid of panels: the plugins you can open, Recent and the connections. One column; from 760 px of the
+ * page's own width, two, with the connections beside the plugins and Recent. A page with no plugin draws no plugins section and a page with no connection to show draws no connections section, so no heading stands over nothing.
  */
 export function Home({ entries, recent, groups, connections, empty, menu, announcement, onOpenPlugin, onOpenConnection, onRetry }: HomeProps) {
   const searchable = recent.length + groups.reduce((sum, group) => sum + group.rows.length, 0) > FILTER_ABOVE;
@@ -365,9 +360,7 @@ export function Home({ entries, recent, groups, connections, empty, menu, announ
       data-ov-entry-pending={connections === 'loading' ? '' : undefined}
       header={(
         <Stack gap={12}>
-          <Text as="h1" variant="heading">
-            Home
-          </Text>
+          <PageHeader title="Home" tile={{ icon: 'house' }} />
           {empty ? (
             <Text as="p" tone="muted">
               No tabs are open.

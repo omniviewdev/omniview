@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -46,7 +47,7 @@ type keys struct {
 	held int
 }
 
-func (k *keys) Lease(_ context.Context, datasource, slot string) (credential.Lease, func(), error) {
+func (k *keys) Lease(_ context.Context, datasource, slot string, _ *url.URL) (credential.Lease, func(), error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.leases = append(k.leases, datasource+"/"+slot)
@@ -148,8 +149,23 @@ func (p *prometheus) answer(w http.ResponseWriter, path, body string) {
 		query, _ := unescape(strings.TrimPrefix(body, "query="))
 		if code := p.refuses(path, query); code != 0 {
 			// The body is one that would be read, so that the status alone refuses it.
+			if code >= http.StatusMultipleChoices && code < http.StatusBadRequest {
+				w.Header().Set("Location", "http://elsewhere.test/")
+			}
 			w.WriteHeader(code)
-			_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
+			answer := `{"status":"success","data":{"resultType":"vector","result":[]}}`
+			// A server of the Prometheus API says of a query that it refuses that it is an error.
+			if code == http.StatusBadRequest || code == http.StatusUnprocessableEntity {
+				answer = `{"status":"error","errorType":"bad_data","error":"x"}`
+			}
+			// And of one that it does not allow, that it is not allowed.
+			if code == http.StatusForbidden {
+				answer = promRefusal
+			}
+			if p.says != "" {
+				answer = p.says
+			}
+			_, _ = io.WriteString(w, answer)
 			return
 		}
 	}
@@ -212,13 +228,24 @@ func newRig(t *testing.T) *rig {
 	return r
 }
 
+// product is the name under which datasourceAt takes the product of the datasource, which is no setting.
+const asProduct = "product"
+
 func datasourceAt(id, url string, more ...string) signals.Datasource {
-	out := signals.Datasource{ID: id, Name: "main", CredentialSlot: Slot, Values: []signals.SettingValue{
-		{Name: settingURL, Value: url}, {Name: settingKind, Value: kindPrometheus}, {Name: settingInsecure, Value: "true"},
+	out := signals.Datasource{ID: id, Name: "main", CredentialSlot: Slot, Type: kindPrometheus, Values: []signals.SettingValue{
+		{Name: settingURL, Value: url}, {Name: settingInsecure, Value: "true"},
 	}}
 	for i := 0; i < len(more); i += 2 {
+		if more[i] == asProduct {
+			out.Type = more[i+1]
+			continue
+		}
 		out.Values = slices.DeleteFunc(out.Values, func(v signals.SettingValue) bool { return v.Name == more[i] })
 		out.Values = append(out.Values, signals.SettingValue{Name: more[i], Value: more[i+1]})
+	}
+	// A cloud has no plain HTTP to allow.
+	if out.Type == typeCloud {
+		out.Values = slices.DeleteFunc(out.Values, func(v signals.SettingValue) bool { return v.Name == settingInsecure })
 	}
 	return out
 }
@@ -291,7 +318,7 @@ func TestTheProviderKeepsTheContract(t *testing.T) {
 			}
 		},
 		Configure: &signalstest.Configuration{
-			Datasource:      signals.Datasource{Name: "other", CredentialSlot: Slot, Values: datasourceAt("", fakeURL).Values},
+			Datasource:      signals.Datasource{Name: "other", CredentialSlot: Slot, Type: kindPrometheus, Values: datasourceAt("", fakeURL).Values},
 			CredentialSlots: []string{Slot}, CredentialUses: r.server.used,
 			Discover: &signals.DiscoverRequest{Metric: "up", Label: "job", From: at - step, To: at, Limit: 5},
 			Preview: &signals.PreviewRequest{Recipe: cpu(), Subject: thing("a"),
@@ -340,7 +367,8 @@ func TestARedirectCarriesNoToken(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.False(t, response.Test.OK)
-	assert.Equal(t, signals.StatusFailed, statusOf(r.read(t)))
+	_, err = r.query(t.Context())
+	assert.Equal(t, signals.FailInternal, signals.ProviderErrorKindOf(err), "a redirect is a failure of the source")
 	assert.Empty(t, presented, "the other server was not asked")
 }
 
@@ -352,13 +380,13 @@ func TestPlainHTTPNeedsTheOptIn(t *testing.T) {
 		"plain without the opt-in":         {datasourceAt("ds-1", fakeURL, settingInsecure, "false"), false},
 		"plain with it":                    {datasourceAt("ds-1", fakeURL), true},
 		"upper case is plain too":          {datasourceAt("ds-1", "HTTP://metrics.test", settingInsecure, ""), false},
-		"a cloud over plain HTTP":          {datasourceAt("ds-1", fakeURL, settingKind, kindCloud, settingUsername, "7"), false},
-		"a cloud with no username":         {datasourceAt("ds-1", "https://metrics.test", settingKind, kindCloud), false},
-		"a cloud":                          {datasourceAt("ds-1", "https://metrics.test", settingKind, kindCloud, settingUsername, "7"), true},
-		"a grafana with no uid":            {datasourceAt("ds-1", fakeURL, settingKind, kindGrafana), false},
-		"a grafana with a path as its uid": {datasourceAt("ds-1", fakeURL, settingKind, kindGrafana, settingUID, "a/../b"), false},
-		"a grafana with a username":        {datasourceAt("ds-1", fakeURL, settingKind, kindGrafana, settingUID, "p1", settingUsername, "u"), false},
-		"a grafana":                        {datasourceAt("ds-1", fakeURL, settingKind, kindGrafana, settingUID, "p1"), true},
+		"a cloud over plain HTTP":          {datasourceAt("ds-1", fakeURL, asProduct, typeCloud, settingUsername, "7"), false},
+		"a cloud with no username":         {datasourceAt("ds-1", "https://metrics.test", asProduct, typeCloud), false},
+		"a cloud":                          {datasourceAt("ds-1", "https://metrics.test", asProduct, typeCloud, settingUsername, "7"), true},
+		"a grafana with no uid":            {datasourceAt("ds-1", fakeURL, asProduct, kindGrafana), false},
+		"a grafana with a path as its uid": {datasourceAt("ds-1", fakeURL, asProduct, kindGrafana, settingUID, "a/../b"), false},
+		"a grafana with a username":        {datasourceAt("ds-1", fakeURL, asProduct, kindGrafana, settingUID, "p1", settingUsername, "u"), false},
+		"a grafana":                        {datasourceAt("ds-1", fakeURL, asProduct, kindGrafana, settingUID, "p1"), true},
 		"a URL with a password":            {datasourceAt("ds-1", "https://u:p@metrics.test"), false},
 	} {
 		r := newRig(t)
@@ -458,7 +486,8 @@ func TestAServersFailureIsNotAnAnswerThatIsKept(t *testing.T) {
 	r.server.refuses = func(string, string) int { return code }
 
 	_, err := r.queryOf(t.Context(), "ds-1")
-	assert.Equal(t, signals.FailUnavailable, signals.ProviderErrorKindOf(err))
+	// A server that answered is not one that was not reached.
+	assert.Equal(t, signals.FailInternal, signals.ProviderErrorKindOf(err))
 
 	code = 0
 	_, err = r.queryOf(t.Context(), "ds-1")
@@ -502,12 +531,14 @@ func TestASaveCancelsWhatIsInFlight(t *testing.T) {
 	assert.Equal(t, signals.StatusFailed, statusOf((<-answered).Frames))
 }
 
-func TestAnUnboundDatasourceIsDeniedAndSendsNothing(t *testing.T) {
+func TestAnUnboundDatasourceSendsNothing(t *testing.T) {
 	r := newRig(t)
 	r.save(t, datasourceAt("ds-1", fakeURL))
 	r.provider.port = refusing{r.keys}
 
-	assert.Equal(t, signals.StatusDenied, statusOf(r.read(t)))
+	_, err := r.query(t.Context())
+
+	require.ErrorIs(t, err, errCredential)
 	assert.Empty(t, r.server.queries)
 }
 
@@ -589,7 +620,7 @@ func TestSignalsThatEndDifferentlyAreAskedApart(t *testing.T) {
 	response, err := r.provider.Query(t.Context(), ranged(subjects, 3, cores()))
 	require.NoError(t, err)
 	require.Len(t, response.Frames, 1)
-	assert.Equal(t, signals.StatusFailed, response.Frames[0].Meta.Status)
+	assert.Equal(t, signals.StatusInvalidContext, response.Frames[0].Meta.Status)
 }
 
 func TestPointsThatDoNotFitAreAskedForInParts(t *testing.T) {
@@ -631,20 +662,29 @@ func TestWhatAServerAnswersBecomesAStatus(t *testing.T) {
 		code   int
 		says   string
 		status signals.Status
+		// failure is the kind of a read that nothing was answered of, which has no frames.
+		failure signals.ProviderErrorKind
 	}{
-		"unauthorized":       {code: http.StatusUnauthorized, status: signals.StatusDenied},
-		"forbidden":          {code: http.StatusForbidden, status: signals.StatusDenied},
-		"a server's refusal": {code: http.StatusBadRequest, status: signals.StatusFailed},
+		"unauthorized":         {code: http.StatusUnauthorized, status: signals.StatusDenied},
+		"forbidden":            {code: http.StatusForbidden, status: signals.StatusDenied},
+		"a server's refusal":   {code: http.StatusBadRequest, status: signals.StatusInvalidContext},
+		"nothing of that path": {code: http.StatusNotFound, failure: signals.FailInternal},
 		"the token written back": {says: `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"thing":"a","seen":"` +
-			secret + `"},"value":[1700000000,"1"]}]}}`, status: signals.StatusFailed},
-		"more than a response may be": {says: strings.Repeat(" ", signals.MaxResponseBytes+1), status: signals.StatusFailed},
+			secret + `"},"value":[1700000000,"1"]}]}}`, failure: signals.FailInternal},
+		"more than a response may be": {says: strings.Repeat(" ", signals.MaxResponseBytes+1), failure: signals.FailTooLarge},
 	} {
 		r := newRig(t)
 		r.save(t, datasourceAt("ds-1", fakeURL))
 		r.server.says = c.says
 		r.server.refuses = func(string, string) int { return c.code }
 
-		assert.Equal(t, c.status, statusOf(r.read(t)), name)
+		response, err := r.query(t.Context())
+
+		if c.failure != "" {
+			assert.Equal(t, c.failure, signals.ProviderErrorKindOf(err), name)
+		} else if assert.NoError(t, err, name) {
+			assert.Equal(t, c.status, statusOf(response.Frames), name)
+		}
 		assert.Zero(t, r.keys.held, "the lease is given back: %s", name)
 	}
 }
@@ -687,7 +727,7 @@ func TestASavedDatasourceThatTheRulesRefuseIsNotAsked(t *testing.T) {
 }
 
 func TestATestOfASavedDatasourceSendsItsTokenToAQuery(t *testing.T) {
-	grafana := datasourceAt("ds-1", fakeURL, settingKind, kindGrafana, settingUID, "p1")
+	grafana := datasourceAt("ds-1", fakeURL, asProduct, kindGrafana, settingUID, "p1")
 	for name, c := range map[string]struct {
 		datasource signals.Datasource
 		refuses    func(string, string) int
@@ -756,6 +796,6 @@ func TestAnAnswerOfARetiredClientIsNotGiven(t *testing.T) {
 
 type refusing struct{ *keys }
 
-func (refusing) Lease(context.Context, string, string) (credential.Lease, func(), error) {
+func (refusing) Lease(context.Context, string, string, *url.URL) (credential.Lease, func(), error) {
 	return credential.Lease{}, nil, errors.New("not configured")
 }

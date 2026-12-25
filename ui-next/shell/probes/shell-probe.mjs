@@ -9,7 +9,7 @@
 //   MATERIALS_ONLY=1          probe just the real host's surface paints and accessibility override
 //   AXE=<path to axe.min.js>   also run axe-core over every case (default: the kit's own axe-core)
 //   SHOTS=<dir>                write a screenshot per engine and viewport
-//   ONLY=inspector             run just the section of the right region      NEGATIVE_CONTROL=<inspector-overlay|inspector-unfocused>   run that section alone at 1440 x 900, clean and with one fault planted, in EACH engine of ENGINES (both by
+//   ONLY=inspector             run just the section of the right region      ONLY=panes   just the section of a sidebar with more trees      NEGATIVE_CONTROL=<inspector-overlay|inspector-unfocused>   run that section alone at 1440 x 900, clean and with one fault planted, in EACH engine of ENGINES (both by
 //                              default: AGENTS rule 25), which the assertion the control is named for must see and no other (exit 0 detected in every engine; else the first engine's 1 NOT DETECTED, 2 another assertion trips, 3 the clean run trips it);
 //                              ASSERTION_OFF=says takes that assertion out: NOT DETECTED in every engine
 //   REPORT=<file>              write the full report as JSON
@@ -25,14 +25,16 @@
 //   a11y        axe-core, when AXE is given, on every case
 //   inspector   the right region (LH4b; inspector-checks.mjs names each assertion) with the kit's InspectorPanel in it, at 1440 x 900 and 1280 x 800 whatever VIEWPORTS says (decision A15): the landmark, beside the page and fixed, the focus
 //               and the keys with real key presses, the least window, axe
+//   panes       a sidebar with more trees (panes-checks.mjs names each assertion), at the same two viewports: the division, the drag, the keys, closing, F6, the collapsed column, a low window, axe
 // Exit code 1 when anything outside KNOWN differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENGINES, VIEWPORTS, launch, normalizeFont, setContext } from '../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, buildFixtures, open as openPage, SAMPLER, serveFixtures, sleep } from './harness.mjs';
-import { compare, compareStates, readSide, readStates } from './lib.mjs';
+import { compare, compareStates, readSide, readStates, railChrome } from './lib.mjs';
 import { CONTROLS, inspectorSection, runControl } from './inspector-checks.mjs';
+import { panesSection } from './panes-checks.mjs';
 import { CONTEXTS, THEME_MAP } from './targets.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -49,7 +51,7 @@ const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
 const failures = [];
-const report = { parity: {}, themes: {}, states: {}, load: {}, keyboard: {}, variants: {}, inspector: {}, a11y: {}, notes: [] };
+const report = { parity: {}, themes: {}, states: {}, load: {}, keyboard: {}, variants: {}, inspector: {}, panes: {}, a11y: {}, notes: [] };
 const fail = (where, what) => failures.push(`${where}: ${what}`);
 
 /** The frame with every region, in the words of the mock's reference screen (`?case=injected`: `open` injects them): the shell's one subject, compared with the mock. */
@@ -95,7 +97,7 @@ async function parity(browser, engine, viewportName, viewport, origins) {
     await normalized(page, contextName);
     const got = await readSide(page, 'shell');
     const mock = reference.data[engine][viewportName][contextName];
-    const result = compare(mock, got);
+    const result = compare(mock, got, { chrome: await railChrome(page) });
     // Scope takes the width of its faces, up to its track, immediately before the window actions' 144 px. Its first face and the gap are checked relative to the group by TARGETS.
     if (got.lane && got.face2) {
       const [x, , w] = got.lane.rect;
@@ -111,13 +113,25 @@ async function parity(browser, engine, viewportName, viewport, origins) {
   }
 }
 
+/** The roles whose colour is no longer the mock's, by theme, and where the mock's reading has that role: the text of the audited palettes (#1078: muted in Obsidian and Carbon, plain in Solarized) and Obsidian's lighter window (#1816). */
+const MUTED = { '--ov-fg-muted': ['statusBar', 'color'] };
+const TEXT = { '--ov-fg': ['tabTitle', 'color'] };
+const OWN_ROLES = { obsidian: { ...MUTED, '--ov-bg-window': ['window', 'backgroundColor'] }, carbon: MUTED, 'solarized-dark': TEXT, 'solarized-light': TEXT };
+
 async function themes(browser, engine, origins) {
   const { page, context } = await open(browser, full(origins), VIEWPORTS['1440x900']);
   await normalizeFont(page, { rootVar: '--ov-font-ui' });
+  const token = (name) => page.evaluate((property) => { const el = document.createElement('i'); el.style.color = `var(${property})`; document.body.append(el); const color = getComputedStyle(el).color; el.remove(); return color; }, name);
   for (const themeId of Object.keys(THEME_MAP)) {
     await page.evaluate((id) => document.documentElement.setAttribute('data-ov-theme', id), themeId);
     await sleep(150);
-    const result = compare(reference.themes[engine][themeId], await readSide(page, 'shell'), { stylesOnly: true });
+    let mock = reference.themes[engine][themeId];
+    if (OWN_ROLES[themeId] !== undefined) {
+      // Where the shipped palette left the mock's, the mock's colour is read as the shell's token of the same role: a part painted with another role still differs.
+      const swaps = new Map(await Promise.all(Object.entries(OWN_ROLES[themeId]).map(async ([property, [part, prop]]) => [mock[part].style[prop], await token(property)])));
+      mock = JSON.parse(JSON.stringify(mock), (key, value) => swaps.get(value) ?? value);
+    }
+    const result = compare(mock, await readSide(page, 'shell'), { stylesOnly: true });
     report.themes[`${engine} ${themeId}`] = result.problems.length;
     for (const problem of result.problems) fail(`theme ${engine} ${themeId}`, problem);
   }
@@ -138,7 +152,8 @@ async function materialPaints(browser, engine, origins) {
     const bg = (element) => element.evaluate((el) => getComputedStyle(el).backgroundColor);
     const check = async (name, element, opacity) => {
       const fill = await bg(element);
-      const percent = fill.startsWith('rgb(') ? 100 : Math.round(100 * Number(/^rgba\([^()]+,\s*([\d.]+)\)$/.exec(fill)?.[1]));
+      // An opaque mix of two colours reads as `color(srgb r g b)`, with no alpha (#796).
+      const percent = /^(?:rgb\([^)]*|color\(srgb [^/)]*)\)$/.test(fill) ? 100 : Math.round(100 * Number(/^(?:rgba\([^()]+,|color\(srgb [^/]+\/)\s*([\d.]+)\)$/.exec(fill)?.[1]));
       if (percent !== opacity) fail(`material ${engine}`, `${name}: ${fill}, expected ${opacity}%`);
     };
     const setMode = (mode) => root.evaluate((el, value) => { el.dataset.ovMaterial = value; }, mode);
@@ -347,7 +362,9 @@ async function variants(browser, engine, origins) {
   const small = await page('full', { width: 960, height: 640 });
   const smallRects = await rects(small.page);
   report.variants[`${engine} 960x640`] = smallRects;
-  if (smallRects.island[2] !== 661) fail(`variants ${engine} 960x640`, `island width ${smallRects.island[2]}, wanted 661`);
+  // The mock's 661 px, less what the rail's track takes beyond the mock's rail (#1013).
+  const island = 661 - await railChrome(small.page);
+  if (smallRects.island[2] !== island) fail(`variants ${engine} 960x640`, `island width ${smallRects.island[2]}, wanted ${island}`);
   if (smallRects.statusBar.join() !== '0,608,960,32') fail(`variants ${engine} 960x640`, `status bar ${smallRects.statusBar}`);
   await small.context.close();
 }
@@ -387,6 +404,12 @@ const inspecting = (browser, engine) => ({
   },
 });
 
+/** What the section of a sidebar with more trees needs (panes-checks.mjs); ONLY=panes runs it alone. */
+const stacked = (browser, engine) => ({ ...inspecting(browser, engine), record: (key, value) => {
+  report.panes[key] = value;
+  console.log(`panes ${key}: ${value}`);
+} });
+
 // A negative control runs the section of the right region alone, clean and planted, in each engine asked for, and ends the run (inspector-checks.mjs). Every engine says its verdict; the exit code is the first that is not 0.
 if (CONTROL !== '') {
   let code = 0;
@@ -401,6 +424,12 @@ if (CONTROL !== '') {
 
 for (const engineName of engineNames) {
   const browser = await launch(engineName);
+  if (process.env.ONLY === 'panes') {
+    await panesSection(stacked(browser, engineName));
+    await browser.close();
+    continue;
+  }
+
   if (process.env.ONLY === 'inspector') {
     await inspectorSection(inspecting(browser, engineName));
     await browser.close();
@@ -422,6 +451,7 @@ for (const engineName of engineNames) {
   await keyboard(browser, engineName, origins);
   await variants(browser, engineName, origins);
   await inspectorSection(inspecting(browser, engineName));
+  await panesSection(stacked(browser, engineName));
   if (axe) await a11y(browser, engineName, origins, axe);
   await browser.close();
   console.log(engineName, 'done');

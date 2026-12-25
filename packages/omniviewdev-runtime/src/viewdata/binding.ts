@@ -2,7 +2,7 @@ import type { GraphPageChangesRequest } from '../ui/graphHost';
 import type { QueryScope, TypeActionTarget, Value } from '../resource/v2/domain';
 import type {
   GraphChanges, GraphChangesReadRequest, GraphCoverageRequest, GraphCoverageResult, GraphDiffRequest, GraphExplainRequest, GraphExplanation, GraphFindRequest, GraphHistoryInfo,
-  GraphHistoryInfoRequest, GraphHistoryRequest, GraphHistoryResult, GraphMatches, GraphNeighbourhood, GraphNeighbourhoodRequest, GraphPath, GraphPathRequest, GraphWatchDelta,
+  GraphHistoryInfoRequest, GraphHistoryRequest, GraphHistoryResult, GraphLinked, GraphLinkedRequest, GraphMatches, GraphNeighbourhood, GraphNeighbourhoodRequest, GraphPath, GraphPathRequest, GraphWatchDelta,
 } from '../resource/v2/graph-history';
 import type { AccessRoute, ResourceReference } from '../resource/v2/reference';
 
@@ -127,6 +127,7 @@ export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaB
 /** The reads of the graph hub that a graph binding names, with the hub's own request for each, exactly as the hub defines it. The host's own sections read them all (`useGraphBinding`); a plugin's page reads six (`PluginGraphBinding`). */
 export interface GraphRequests {
   readonly neighbourhood: GraphNeighbourhoodRequest;
+  readonly linked: GraphLinkedRequest;
   readonly find: GraphFindRequest;
   readonly coverage: GraphCoverageRequest;
   readonly info: GraphHistoryInfoRequest;
@@ -140,6 +141,7 @@ export interface GraphRequests {
 /** What the hub answers to each read. A feed (`changes` and `history`) answers its first page, and then the deltas of its watch. */
 export interface GraphAnswers {
   readonly neighbourhood: GraphNeighbourhood;
+  readonly linked: GraphLinked;
   readonly find: GraphMatches;
   readonly coverage: GraphCoverageResult;
   readonly info: GraphHistoryInfo;

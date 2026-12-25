@@ -99,7 +99,7 @@ type rig struct {
 }
 
 func failed(key, status string) memports.Object {
-	return memports.Object{Key: key, Durable: true, Facts: map[string]resourcev2.FactValue{"status": resourcev2.StringFact(status)}}
+	return memports.Object{Key: key, Durable: true, Authority: "authority-1", Facts: map[string]resourcev2.FactValue{"status": resourcev2.StringFact(status)}}
 }
 
 // redactor keeps no value of a sensitive subject, as the host's does.
@@ -254,6 +254,25 @@ func TestAFindingsRecordSaysWhatTheFindingSays(t *testing.T) {
 	})
 }
 
+func TestAResourcesFindingsAreFoundByItsAddressKey(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		// The subject key of an object with a durable identity is not the key of its address.
+		object := failed("durable:one", "failed")
+		object.Scope = []resourcev2.ScopeEntry{{Dimension: "area", Value: "north"}}
+		r.put(object)
+		r.changed()
+		address := r.rows()["finding durable:one"].Subject.Reference.Address
+		key, err := resourcev2.AddressKey(address)
+		require.NoError(t, err)
+
+		of := r.registry.ForSubject(plugin, connection, key)
+
+		require.Len(t, of, 1)
+		require.Equal(t, "the widget has failed", of[0].Title)
+	})
+}
+
 func TestNothingOfASensitiveValueReachesARecord(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
@@ -318,6 +337,15 @@ func TestWhatWasNotCheckedIsSaidAndNeverReadsAsHealthy(t *testing.T) {
 		})
 		r.changed()
 		require.Contains(t, r.rows()["types:denied"].Title, "1 type (")
+
+		// A type that was listed in part was checked for what it listed.
+		r.host.set(func() {
+			r.host.coverage = resource.CheckConnectionCoverage{
+				Types: []resource.CheckTypeCoverage{{Type: "a", Reason: resource.CheckCoverageIncomplete}},
+			}
+		})
+		r.changed()
+		require.Equal(t, "Only partly checked: 1 type.", r.rows()["types:incomplete"].Title)
 
 		r.host.set(func() { r.host.damaged, r.host.coverage = true, resource.CheckConnectionCoverage{Off: true} })
 		r.changed()

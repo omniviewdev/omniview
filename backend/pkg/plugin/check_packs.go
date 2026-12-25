@@ -98,16 +98,16 @@ func (pm *pluginManager) readCheckPacks(id string) (*lifecycle.PluginStateMachin
 	packs := make([]check.Pack, 0, len(files))
 	docs := checkDocs{bundle: root, read: nil, used: 0}
 	held := 0
-	for i, file := range files {
+	for _, file := range files {
 		pack, parseErr := parseCheckPack(id, root, file)
 		var undecoded checkPackDecodeError
 		switch {
 		case errors.As(parseErr, &undecoded):
-			report.refuse("", fmt.Sprintf("packs[%d]", i), checkPackDecodeWords)
+			report.refuse("", file, checkPackDecodeWords)
 		case parseErr != nil:
-			report.refuse("", fmt.Sprintf("packs[%d]", i), parseErr.Error())
+			report.refuse("", file, parseErr.Error())
 		case held+len(pack.Checks) > maxChecksPerPlugin:
-			report.refuse("", fmt.Sprintf("packs[%d]", i), fmt.Sprintf("a plugin declares at most %d checks", maxChecksPerPlugin))
+			report.refuse("", file, fmt.Sprintf("a plugin declares at most %d checks", maxChecksPerPlugin))
 		default:
 			held += len(pack.Checks)
 			packs = append(packs, pack)

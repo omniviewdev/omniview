@@ -5,6 +5,10 @@ import type { DataState, GraphShowResultV1, ResourceReference } from '@omniviewd
 import { act, cleanup, render, screen, within, type RenderResult } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ColumnLayoutsContext, createColumnLayouts, type ColumnLayouts } from '../../../page/columnLayout';
+import { createHostDocument } from '../../../shell/settings/hostDocument';
+import { LAYOUT_DOCUMENT } from '../../../shell/settings/layoutReset';
+import { memoryLayoutHost } from '../layout/testing';
 import { incarnate, info, neighbourhood, node, recording } from '../../../graph/testing';
 import { NOT_LIVE } from '../../../shell/core/history/NotLive';
 import type { KindNames } from './model';
@@ -39,19 +43,21 @@ function hostOf() {
   return { links, onOpen, hrefs };
 }
 
-type Options = { readonly state?: DataState; readonly catalog?: 'answers' | 'fails'; readonly kinds?: Readonly<Record<string, KindNames>>; readonly request?: RelationshipsRequest; readonly openInGraph?: () => GraphShowResultV1 };
+type Options = { readonly state?: DataState; readonly catalog?: 'answers' | 'fails'; readonly kinds?: Readonly<Record<string, KindNames>>; readonly request?: RelationshipsRequest; readonly openInGraph?: () => GraphShowResultV1; readonly layouts?: ColumnLayouts };
 
 /** Draws the section over a binding that says `answer` in `state`, once what it asks at once has answered. */
-async function open(answer: GraphNeighbourhood | undefined, { state, catalog, kinds, request = REQUEST, openInGraph }: Options = {}) {
+async function open(answer: GraphNeighbourhood | undefined, { state, catalog, kinds, request = REQUEST, openInGraph, layouts }: Options = {}) {
   const binding = createBindingDouble(answer, state);
   hub.use = binding.use as (binding: unknown) => unknown;
   const double = createPortDouble({ catalog, kinds });
   const host = hostOf();
   const refreshes = createRefreshes();
   const element = (given: RelationshipsRequest) => (
-    <LinkProvider handler={host.links}>
-      <RelationshipsSection port={double.port} request={given} refreshes={refreshes} openInGraph={openInGraph} />
-    </LinkProvider>
+    <ColumnLayoutsContext.Provider value={layouts}>
+      <LinkProvider handler={host.links}>
+        <RelationshipsSection port={double.port} request={given} refreshes={refreshes} openInGraph={openInGraph} />
+      </LinkProvider>
+    </ColumnLayoutsContext.Provider>
   );
   let view!: RenderResult;
   await act(async () => {
@@ -110,12 +116,12 @@ describe('what is drawn', () => {
     expect(within(screen.getByRole('region', { name: 'Owned by' })).queryByRole('button')).toBeNull();
   });
 
-  it('says each resource by its kind and its name, over where it is and how it is related', async () => {
+  it('says each resource by its kind and its name, then where it is and how it is related', async () => {
     await open(neighbourhood([alpha, node('gadgets', 'g', 1, 'live', [['bay', 'east']])], [link(0, 1, 'uses', { label: 'mounts' })]));
 
     const [row] = rowsOf('Uses');
     expect(row?.querySelector('[data-ov-part="resource-ref"]')).toHaveTextContent('Gadgetg');
-    expect(row?.querySelector('[data-ov-part="detail"]')).toHaveTextContent('east · mounts');
+    expect(row?.querySelector('[data-relationship-detail]')).toHaveTextContent('east · mounts');
   });
 
   it('draws the rows of the binding\'s answer with the names the plugin gives its kinds, and binds the object once', async () => {
@@ -212,6 +218,19 @@ describe('the one-step relationship graph', () => {
   const graph = () => screen.getByRole('group', { name: /^Relationship graph/ });
   const showGraph = () => screen.getByRole('radio', { name: 'Graph' });
   const showList = () => screen.getByRole('radio', { name: 'List' });
+
+  it('keeps Graph for the next section that is drawn', async () => {
+    const layouts = createColumnLayouts({ backend: createHostDocument(memoryLayoutHost().client(), LAYOUT_DOCUMENT), lifecycle: { onHide: () => () => undefined } });
+    layouts.activate();
+    const answer = neighbourhood([alpha, ...gadgets(2)], uses(2));
+    const first = await open(answer, { layouts });
+    await first.user.click(showGraph());
+    first.view.unmount();
+    await open(answer, { layouts });
+    expect(showGraph()).toBeChecked();
+    expect(graph()).toBeInTheDocument();
+    layouts.dispose();
+  });
 
   it('keeps the grouped list first, draws both directions of just its rows and returns to all rows from the keyboard', async () => {
     const owner = node('widgets', 'owner', -1);
@@ -356,6 +375,11 @@ describe('the one-step relationship graph', () => {
       expect(screen.queryByRole('list', { name: 'Owns' })).toBeNull();
     }
 
+    // A read that lost to a newer version withholds nothing.
+    act(() => {
+      binding.sayState(stateOf({ phase: 'unavailable', freshness: 'stale', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'population_changed', message: 'Resources changed while the graph was being read.' } }));
+    });
+    expect(graph()).toBeInTheDocument();
     act(() => {
       binding.say(answer(), stateOf({ phase: 'denied', error: { code: 'FORBIDDEN', class: 'denied', message: 'Access refused.' } })); 
     });
@@ -461,7 +485,7 @@ describe('what a row says of how it is related', () => {
     // The owner is "Owned by" over it, and says "owned by" as the group does: alpha is the one that holds the relationship.
     const [owner] = rowsOf('Owned by');
     expect(owner?.querySelector('[data-ov-part="resource-ref"]')).toHaveTextContent('Widgetowner');
-    expect(owner?.querySelector('[data-ov-part="detail"]')).toHaveTextContent('owned by');
+    expect(owner?.querySelector('[data-relationship-detail]')).toHaveTextContent('owned by');
     // The child holds it, and its "owned by" is the other way round from "Owns": the row says what it is, and the group says how it is owned.
     const [child] = rowsOf('Owns');
     expect(child).toHaveTextContent('child');
@@ -567,6 +591,18 @@ describe('a read that failed', () => {
     expect(alert).toHaveTextContent(code);
     expect(alert).toHaveTextContent(hint);
     expect(alert).not.toHaveTextContent(/indexing/i);
+  });
+
+  it('keeps the answer it has where a read lost to a newer version of what it read, and says no failure of it', async () => {
+    const double = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)));
+    const shown = section()?.textContent;
+
+    await act(async () => {
+      double.binding.sayState(mapped({ code: 'UNAVAILABLE', message: 'Resources changed while the graph was being read.' }, { phase: 'unavailable', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'population_changed', message: 'Resources changed while the graph was being read.' } }));
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(section()?.textContent).toBe(shown);
   });
 
   it('shows the host diagnosis and searchable reason instead of generic connection advice', async () => {

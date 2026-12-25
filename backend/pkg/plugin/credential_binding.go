@@ -282,7 +282,7 @@ func (pm *pluginManager) ClearCredentialBinding(
 func (pm *pluginManager) CredentialBindings(ctx context.Context, pluginID, connectionID string) ([]CredentialBinding, error) {
 	stored := pm.credentialBinds.stored
 	if stored == nil {
-		return nil, &CredentialsUnavailableError{Reason: StoredReasonUnavailable}
+		return nil, &CredentialsUnavailableError{Reason: StoredReasonUnavailable, Advice: ""}
 	}
 	view, err := stored.records.OwnerView(ctx, pluginID)
 	if err != nil {
@@ -303,7 +303,7 @@ func (pm *pluginManager) CredentialBindings(ctx context.Context, pluginID, conne
 func (pm *pluginManager) CheckCredentialBinding(ctx context.Context, pluginID, slot string, id credentialhost.CredentialID) error {
 	stored := pm.credentialBinds.stored
 	if stored == nil {
-		return &CredentialsUnavailableError{Reason: StoredReasonUnavailable}
+		return &CredentialsUnavailableError{Reason: StoredReasonUnavailable, Advice: ""}
 	}
 	if id == "" {
 		return ErrCredentialNotFound
@@ -327,7 +327,7 @@ func (pm *pluginManager) changeBinding(
 	stored := pm.credentialBinds.stored
 	switch {
 	case stored == nil:
-		return refusedBinding(&CredentialsUnavailableError{Reason: StoredReasonUnavailable})
+		return refusedBinding(&CredentialsUnavailableError{Reason: StoredReasonUnavailable, Advice: ""})
 	case !validBindingConnection(connectionID):
 		return refusedBinding(&CredentialBindingError{Reason: BindingReasonConnection})
 	}
@@ -348,7 +348,8 @@ func (pm *pluginManager) changeBinding(
 	defer func() {
 		turn.let()
 		if tell {
-			pm.builtinBindingChanged(pluginID)
+			// A built-in's connections are its datasources.
+			pm.boundSecretChanged(pluginID, "", connectionID)
 		}
 	}()
 	for range bindingChangeAttempts {
@@ -359,13 +360,13 @@ func (pm *pluginManager) changeBinding(
 		case !wrote.changed:
 			return pm.unchangedBinding(ctx, pluginID, connectionID, wrote, apply, turn)
 		}
-		tell = tell || pm.builtinBindingChanged != nil && pm.takesBuiltinCredentials(pluginID)
+		tell = tell || pm.boundSecretChanged != nil && pm.takesBuiltinCredentials(pluginID)
 		outcome, applyErr := pm.applyBinding(ctx, pluginID, connectionID, wrote, apply, turn)
 		if !errors.Is(applyErr, errBindingsMoved) {
 			return outcome, applyErr
 		}
 	}
-	return refusedBinding(&CredentialsUnavailableError{Reason: StoredReasonUnavailable})
+	return refusedBinding(&CredentialsUnavailableError{Reason: StoredReasonUnavailable, Advice: ""})
 }
 
 // unchangedBinding is the answer of a change that found the binding as it was asked. A caller that asks to apply it now is not told
@@ -916,6 +917,7 @@ func (pm *pluginManager) forgetBinding(ctx context.Context, stored *StoredCreden
 	owe := func() {
 		if stored.records.oweRemoval(ctx, pluginID, id) {
 			b.owe(pluginID, connectionID)
+			stored.records.noteChange()
 		}
 	}
 	unlock, free := b.writers.tryLock(pluginID, connectionID)
