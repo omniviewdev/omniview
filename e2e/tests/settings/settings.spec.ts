@@ -18,7 +18,7 @@ test.describe('Settings', () => {
   });
 
   test('saves a text setting to the backend and shows it after a reload', async ({ appPage }) => {
-    const settings = await openSettingsCategory(appPage, 'Developer Settings');
+    const settings = await openSettingsCategory(appPage, 'Advanced');
     const input = settingRow(settings, 'developer.registry_url').getByRole('textbox');
     await input.fill('https://registry.e2e.test');
     await saveSettings(settings);
@@ -26,7 +26,7 @@ test.describe('Settings', () => {
     expect(await storedValue(settings, 'developer.registry_url')).toBe('https://registry.e2e.test');
 
     await settings.reload();
-    await settings.getByRole('option', { name: 'Developer Settings', exact: true }).click();
+    await settings.getByRole('option', { name: 'Advanced', exact: true }).click();
     await expect(settingRow(settings, 'developer.registry_url').getByRole('textbox'))
       .toHaveValue('https://registry.e2e.test');
   });
@@ -76,7 +76,7 @@ test.describe('Settings', () => {
       throw new Error('Stored developer.gopath must be a string');
     }
 
-    const settings = await openSettingsCategory(appPage, 'Developer Settings');
+    const settings = await openSettingsCategory(appPage, 'Advanced');
 
     const input = settingRow(settings, 'developer.gopath').getByRole('textbox');
     await input.fill('/tmp/e2e-discarded');
@@ -96,7 +96,7 @@ test.describe('Settings', () => {
   });
 
   test('saves a log shipping mode and independent telemetry endpoints', async ({ appPage }) => {
-    const settings = await openSettingsCategory(appPage, 'Telemetry');
+    const settings = await openSettingsCategory(appPage, 'Privacy & Diagnostics');
     await chooseSetting(settings, 'telemetry.logs_format', 'Loki');
     await settingRow(settings, 'telemetry.endpoint_otlp').getByRole('textbox').fill('https://traces.example.test/v1/traces');
     await settingRow(settings, 'telemetry.endpoint_otlp_logs').getByRole('textbox').fill('https://logs.example.test/otlp/v1/logs');
@@ -122,7 +122,7 @@ test.describe('Settings', () => {
         ListPlugins: plugins.map((plugin) => ({ ...plugin, devMode: false })),
       });
     });
-    await settings.getByRole('option', { name: 'Telemetry', exact: true }).click();
+    await settings.getByRole('option', { name: 'Privacy & Diagnostics', exact: true }).click();
     await expect(settingRow(settings, 'telemetry.enabled')).toBeVisible();
     for (const id of ['endpoint_otlp', 'endpoint_pyroscope', 'auth_header', 'auth_value']) {
       await expect(settingRow(settings, `telemetry.${id}`)).toBeVisible();
@@ -138,7 +138,7 @@ test.describe('Settings', () => {
         ListPlugins: plugins.map((plugin) => ({ ...plugin, devMode: plugin.id === 'workspace-probe' })),
       });
     });
-    await settings.getByRole('option', { name: 'Telemetry', exact: true }).click();
+    await settings.getByRole('option', { name: 'Privacy & Diagnostics', exact: true }).click();
     for (const id of ['endpoint_otlp', 'endpoint_pyroscope', 'auth_header', 'auth_value']) {
       await expect(settingRow(settings, `telemetry.${id}`)).toBeVisible();
     }
