@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Button, KeyValue, SectionCard, Stack } from '@omniviewdev/kit';
+import { Button, KeyValue, SectionCard, Stack, tip } from '@omniviewdev/kit';
 import { capabilityList } from './capabilityWords';
 import { channelOf, dateLabel, type CatalogPlugin, type Release } from './core/catalog';
 import { pluginWebAddress } from './core/inventory';
@@ -49,6 +49,9 @@ function signatureOf(plugin: Installed | undefined): string {
   return 'Not recorded for this installation';
 }
 
+/** A sentence that counts types says which in its tooltip. */
+const behind = (sentence: string | undefined, types: string | undefined): ReactNode => (types === undefined ? sentence ?? '' : <span {...tip(types)}>{sentence}</span>);
+
 export function DetailsCard({ plugin, release, update, onOpenSettings }: {
   readonly plugin: Installed | CatalogPlugin;
   readonly release?: Release | undefined;
@@ -70,8 +73,8 @@ export function DetailsCard({ plugin, release, update, onOpenSettings }: {
     { label: 'Signature', value: signatureOf(installed) },
     { label: 'Works with', value: worksWith },
     { label: 'Requires', value: installed?.requires.join(', ') ?? '' },
-    { label: 'Reads', value: installed?.reads ?? '' },
-    { label: 'Shares', value: installed?.shares ?? '' },
+    { label: 'Reads', value: behind(installed?.reads, installed?.readsTypes) },
+    { label: 'Shares', value: behind(installed?.shares, installed?.sharesTypes) },
     { label: 'Source', value: installed === undefined ? 'Registry' : sourceOf(installed) },
     { label: 'Installed', value: dateLabel(installed?.installedAt ?? '') },
     { label: 'Channel', value: channel },

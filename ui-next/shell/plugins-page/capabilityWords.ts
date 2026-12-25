@@ -10,6 +10,8 @@ const WORDS: Readonly<Record<string, string>> = {
   signals: 'Metrics, logs and events',
   settings: 'Settings',
   agent: 'Agent guidance',
+  credential: 'Credentials',
+  visuals: 'Resource icons',
 };
 
 /** The word for one kind, without its contract's version (`log.v2`). A kind this version does not know is shown as its own text, capitalised, so a newer host's kind is said and never dropped. */

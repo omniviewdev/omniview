@@ -1,6 +1,6 @@
 import { brandMarkOfIconName } from '@omniviewdev/kit';
 import type { Installed, InventoryEntry } from './types';
-import { readsSentence, sharesSentence } from './words';
+import { NAMED_TYPES, readsSentence, sharesSentence, typeList } from './words';
 
 // What the page keeps of the host's inventory (`PluginManager.ListPlugins`). The inventory comes over the wire from Go, so a list that is empty may arrive as `null`; the text in it is the plugin's own (its manifest's name,
 // description and author), so it is read as text and cut to what a row and a card can hold. The member that holds the text of the last error (`lastError`) is not read at all (`types.ts`).
@@ -58,11 +58,23 @@ function readsOf(entry: InventoryEntry, nameOf: (id: string) => string): string 
   }).filter((sentence) => sentence !== '').join(' ');
 }
 
+/** The types of a list that is only counted, by their words; empty where each is named. */
+const counted = (types: readonly string[]): string => (types.length > NAMED_TYPES ? typeList(types) : '');
+
 /** What an entry lends of its connections. */
 function sharesOf(entry: InventoryEntry): string {
   const lent = entry.metadata.exports?.connections;
   const types = wordsOf(lent?.resource_types, BOUNDS.type, BOUNDS.types);
   return types.length === 0 ? '' : sharesSentence(types, lent?.operations?.includes('update') === true);
+}
+
+/** The lists behind the counts in what an entry reads and lends. */
+function countedTypes(entry: InventoryEntry): { readonly readsTypes?: string; readonly sharesTypes?: string } {
+  const connections = entry.metadata.requires?.connections;
+  const reads = Array.isArray(connections) ? connections.slice(0, BOUNDS.requires).map((connection) => counted(wordsOf(connection.resource_types, BOUNDS.type, BOUNDS.types))).filter((list) => list !== '').join(', ') : '';
+  const lent = wordsOf(entry.metadata.exports?.connections?.resource_types, BOUNDS.type, BOUNDS.types).filter((type) => type !== '*');
+  const shares = counted(lent);
+  return { ...(reads === '' ? {} : { readsTypes: reads }), ...(shares === '' ? {} : { sharesTypes: shares }) };
 }
 
 /** A public web address from a manifest, or no link. Never turn a relative path or truncated value into a URL. */
@@ -115,6 +127,7 @@ export function installedOf(entry: InventoryEntry, nameOf: (id: string) => strin
     requires: wordsOf(metadata.requires?.connections?.map((connection) => connection.plugin), BOUNDS.required, BOUNDS.requires),
     ...(reads === '' ? {} : { reads }),
     ...(shares === '' ? {} : { shares }),
+    ...countedTypes(entry),
     capabilities: wordsOf(metadata.capabilities, BOUNDS.capability, BOUNDS.capabilities),
     declarationsKnown: entry.declarationsKnown,
     undeclaredCapabilities: wordsOf(entry.undeclaredCapabilities, BOUNDS.capability, BOUNDS.capabilities),

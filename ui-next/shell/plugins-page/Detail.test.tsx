@@ -514,6 +514,13 @@ describe('what a plugin reads of another and shares', () => {
     ...over,
   });
 
+  it('counts many types, with the list behind the count, and words the credential capability as what there are many of', async () => {
+    await open([inventoryEntry('alpha', { metadata: { capabilities: ['credential', 'visuals'], exports: { connections: { operations: ['get'], resource_types: ['acme:/widgets', 'acme:a.example/*', 'acme:b.example/*', 'acme:c.example/*'] } } } })]);
+    expect(part('card')).toHaveTextContent('Shares4 types, for reading');
+    expect(part('card')?.querySelector('[data-ov-tip]')).toHaveAttribute('data-ov-tip', 'Widgets, all of a.example, all of b.example, all of c.example');
+    expect(part('card')).toHaveTextContent('Credentials, Resource icons');
+  });
+
   it('names each type by its own word, not by the pattern that selects it', async () => {
     await open([inventoryEntry('alpha', { metadata: { exports: { connections: { operations: ['get'], resource_types: ['acme:/widgets', 'acme:acme.example/gadgetclaims', 'acme:other.example/*'] } } } })]);
     expect(part('card')).toHaveTextContent('SharesWidgets, Gadgetclaims, all of other.example, for reading');

@@ -168,7 +168,7 @@ function candidatesOf(pages: readonly PageView[], matcher: Matcher | undefined):
       }
 
       const group = owner === undefined ? undefined : sectionOf.get(owner)?.label;
-      if (field !== undefined && (matcher.test(field.label) || matcher.test(field.spec.help ?? '') || reads(field.spec.keywords))) {
+      if (field !== undefined && (matcher.test(field.label) || matcher.test(field.help) || reads(field.spec.keywords))) {
         hits.push({ page, title: field.label, field: id, needs: [id], path: group === undefined ? path : `${path} › ${group}` });
       }
     }

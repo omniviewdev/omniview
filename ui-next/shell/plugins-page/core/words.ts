@@ -17,7 +17,13 @@ function typeWords(pattern: string): string {
   return `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
 }
 
-const typesWords = (types: readonly string[]): string => types.map(typeWords).join(', ');
+/** Every type by its word: what stands behind a count of them. */
+export const typeList = (types: readonly string[]): string => types.map(typeWords).join(', ');
+
+/** The most types a fact names one by one: more are counted, so that no list of long group names fills it. */
+export const NAMED_TYPES = 3;
+
+const typesWords = (types: readonly string[]): string => (types.length > NAMED_TYPES ? `${types.length} types` : typeList(types));
 
 /** What a plugin borrows through another, or why an optional part of that gives nothing. `changes` says the requirement asks to update; `code` is the host's own. */
 export function readsSentence(owner: string, types: readonly string[], changes: boolean, code: string | undefined): string {

@@ -11,7 +11,7 @@ const formLike = (parts: Record<string, unknown>) => parts as FormStore;
 
 /** The part of a form the navigation reads: the fields of a page, their sections, and a change signal. */
 function formOf(fields: readonly Spec[]): FormStore {
-  const state = (spec: Spec): Pick<FieldState, 'id' | 'label' | 'visible' | 'modified' | 'dirty'> & { readonly spec: { readonly keywords: readonly string[] | undefined; readonly help: string | undefined } } => ({ id: spec.id, label: spec.label, visible: spec.hidden !== true, modified: spec.modified === true, dirty: false, spec: { keywords: spec.keywords, help: spec.help } });
+  const state = (spec: Spec): Pick<FieldState, 'id' | 'label' | 'help' | 'visible' | 'modified' | 'dirty'> & { readonly spec: { readonly keywords: readonly string[] | undefined } } => ({ id: spec.id, label: spec.label, visible: spec.hidden !== true, modified: spec.modified === true, dirty: false, help: spec.help ?? '', spec: { keywords: spec.keywords } });
   const sections = [...new Set(fields.flatMap((spec) => (spec.group === undefined ? [] : [spec.group])))].map((group) => ({ id: `s/${group}`, label: group, fields: fields.filter((spec) => spec.group === group).map((spec) => spec.id) }));
   return formLike({
     field: (id: string) => {

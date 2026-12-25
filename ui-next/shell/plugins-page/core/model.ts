@@ -164,6 +164,8 @@ function sameInstalled(a: Installed, b: Installed): boolean {
     sameWords(a.requires, b.requires) &&
     a.reads === b.reads &&
     a.shares === b.shares &&
+    a.readsTypes === b.readsTypes &&
+    a.sharesTypes === b.sharesTypes &&
     sameWords(a.capabilities, b.capabilities) &&
     sameWords(a.undeclaredCapabilities, b.undeclaredCapabilities)
   );
