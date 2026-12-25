@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
@@ -659,4 +661,26 @@ func TestActivitySeparatesUnavailableResultFromKnownSuccess(t *testing.T) {
 	recording.Observe(ActionSnapshot{Sequence: 3, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventError}})
 	require.Empty(t, rejected, "late observations must not reach the store or emit a warning")
 	require.Equal(t, finished, recording.Current())
+}
+
+func TestARunThatLostItsPluginSaysSoAndKeepsItsLastMessage(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		cause   error
+		message string
+	}{
+		{"the plugin is gone", status.Error(codes.Unavailable, "resource transport failed"), "The plugin stopped."},
+		{"nobody knows why", context.DeadlineExceeded, "Contact lost."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recording, err := NewRecorder(newRecorderTestService(t), nil, nil).Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, nil, "")
+			require.NoError(t, err)
+			recording.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventProgress, Activity: &resourcev2.ActivityPresentation{Title: "Update", Message: "Waiting for 4 objects."}}})
+			recording.Observe(ActionSnapshot{Sequence: 2, Terminal: true, Event: unobservedActionEvent(tc.cause, "request")})
+			finished := recording.Current()
+			require.Equal(t, "unknown", finished.Task.State)
+			require.Equal(t, tc.message, finished.Presentation.Message)
+			require.Equal(t, "Last message: Waiting for 4 objects.", finished.Presentation.Details)
+		})
+	}
 }

@@ -34,8 +34,8 @@ type List = {
   readonly commands: RunCommands;
   readonly chosen: string | undefined;
   readonly choose: (id: string) => void;
-  /** The list draws no progress, whose place Answer has: the actions give it theirs. */
-  readonly isShort: boolean;
+  /** The column that has Answer in it: the first of these three that the list draws. */
+  readonly answerIn: 'progress' | 'actions' | 'state';
 };
 const ListContext = createContext<List | null>(null);
 
@@ -70,6 +70,12 @@ function AnswerButton({ row }: { readonly row: Operation }) {
       commands.answer(row);
     }}>{ANSWER}</Button>
   );
+}
+
+/** Beside the run that is shown there is no other place for Answer, and its heading says the state. */
+function StateCell({ row }: { readonly row: Operation }) {
+  const { answerIn } = useList();
+  return row.asks && answerIn === 'state' ? <AnswerButton row={row} /> : <OperationState row={row} />;
 }
 
 function ProgressCell({ row }: { readonly row: Operation }) {
@@ -122,8 +128,8 @@ function PlaceCell({ row }: { readonly row: Operation }) {
 
 /** Stop, Retry, Open: each has a place of its own, so that none comes under a pointer that was on its way to another. */
 function ActionsCell({ row }: { readonly row: Operation }) {
-  const { commands, isShort } = useList();
-  if (row.asks && isShort) {
+  const { commands, answerIn } = useList();
+  if (row.asks && answerIn === 'actions') {
     return <span className={styles.answer}><AnswerButton row={row} /></span>;
   }
 
@@ -153,7 +159,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
     id: 'operation', header: 'Operation', fit: 'id', lead: 12, text: (row) => (isSection(row) ? row.title : `${nameOf(row)}${row.actorLabel === 'You' || row.actorLabel === undefined ? '' : ` ${row.actorLabel}`}`),
     cell: (row) => (isSection(row) ? <span className={styles.section}><strong>{row.title}</strong>{row.count === 0 ? null : <span>{row.count.toLocaleString('en-US')}</span>}</span> : <NameCell row={row} />),
   },
-  { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: run((row) => <OperationState row={row} />) },
+  { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: run((row) => <StateCell row={row} />) },
   { id: 'progress', header: 'Progress', fit: 'fixed', width: 240, cell: run((row) => <ProgressCell row={row} />) },
   { id: 'target', header: 'Connection', fit: 'fixed', width: 176, cell: run((row) => <PlaceCell row={row} />) },
   { id: 'source', header: 'Plugin', fit: 'fixed', width: 128, cell: run(({ source }) => <Muted>{source.name === '' ? 'Omniview' : source.name}</Muted>) },
@@ -271,8 +277,9 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
 
   const commands = useRunCommands(operations, open, setStopping);
   const drawn = shown === undefined || isNarrow ? room : BESIDE;
-  const isShort = !drawn.some(({ id }) => id === 'progress') || columns.layout?.hidden?.includes('progress') === true;
-  const context = useMemo<List>(() => ({ commands, chosen: shown?.id, choose: setChosen, isShort }), [commands, shown?.id, isShort]);
+  const isDrawn = (column: string) => drawn.some(({ id }) => id === column) && columns.layout?.hidden?.includes(column) !== true;
+  const answerIn = isDrawn('progress') ? 'progress' : isDrawn('actions') ? 'actions' : 'state';
+  const context = useMemo<List>(() => ({ commands, chosen: shown?.id, choose: setChosen, answerIn }), [commands, shown?.id, answerIn]);
 
   const frame = (content: ReactNode): ReactElement => (
     <div className={styles.operations}>

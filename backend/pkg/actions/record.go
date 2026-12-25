@@ -492,11 +492,22 @@ func (r *nativeRecording) observe(snapshot ActionSnapshot) (bool, error) {
 	if snapshot.Event.Error != nil {
 		// Hub snapshots already carry only public-safe error details.
 		presentation.Details = snapshot.Event.Error.Detail
+		if update == nil && snapshot.Event.Error.Code == observationLostCode {
+			presentation = hostactivity.LostPresentation(presentation, lostWords(snapshot.Event.Error.Detail))
+		}
 	}
 	if snapshot.ResultUnavailable {
 		presentation.Details = "The action completed, but its result could not be included in the activity update."
 	}
 	return r.finish(r.outcome, &presentation)
+}
+
+// lostWords is why a run was lost, by the detail of the event that ended it.
+func lostWords(detail string) string {
+	if detail == hostactivity.PluginStopped || detail == hostactivity.HostStopped {
+		return detail
+	}
+	return hostactivity.ContactLost
 }
 
 func snapshotOutcome(snapshot ActionSnapshot) sdkaction.Outcome {

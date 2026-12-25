@@ -32,12 +32,13 @@ export const CANCELING_FACE: StateFace = { role: 'progress', queued: false, word
 
 export const ASKS_FACE: StateFace = { role: 'attention', word: 'Needs an answer' };
 export const UNANSWERED_FACE: StateFace = { role: 'stopped', word: 'Not answered' };
+export const DECLINED_FACE: StateFace = { role: 'stopped', word: 'Canceled' };
 export const PARTIAL_FACE: StateFace = { role: 'error', word: 'Partially succeeded' };
 /** Brings the question of a run to the front. */
 export const ANSWER = 'Answer';
 export const OPENING_RETRY = 'Opening retry…';
 /** Why the outcome of a run is unknown: nobody was left to say it. */
-export const CONTACT_LOST = 'Contact lost';
+export const CONTACT_LOST = 'Contact lost.';
 export const STOP = 'Stop…';
 
 /** The glyph of Open: the mock's `LuExternalLink`, by name: the kit's registry has it since G3. */

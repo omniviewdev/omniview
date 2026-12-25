@@ -7,7 +7,10 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -528,6 +531,11 @@ func unobservedActionEvent(err error, requestID string) ActionEventDTO {
 	event := actionObservationLostEvent(requestID)
 	if resourcev2.ErrorCode(err) == actionResetRequired {
 		event.Error.Code = actionResetRequired
+	}
+	// The transport to a plugin is a pipe on this machine: it is unavailable once the plugin's process is gone. A plugin that answers has an error of its own.
+	var reply *resourcev2.ResourceOperationError
+	if status.Code(err) == codes.Unavailable && !errors.As(err, &reply) {
+		event.Error.Detail = hostactivity.PluginStopped
 	}
 	return event
 }

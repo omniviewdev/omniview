@@ -399,7 +399,7 @@ func (e heldBackConfirmationError) Unwrap() error { return e.error }
 func consentRefusal(reason string) error {
 	switch reason {
 	case confirmationDenied:
-		return resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
+		return resourcev2.NewError(actionDeclinedCode, hostactivity.QuestionDeclined)
 	case confirmationPaused:
 		return heldBackConfirmationError{resourcev2.NewError(actionDeclinedCode, "The request was not approved.")}
 	case confirmationCancelled:

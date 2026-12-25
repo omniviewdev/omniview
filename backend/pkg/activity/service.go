@@ -234,6 +234,7 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 		}
 		if lostTask {
 			markObservationLost(v.Record.Task)
+			v.Record.Presentation = LostPresentation(v.Record.Presentation, HostStopped)
 			v.Record.FinishedAt = v.Record.UpdatedAt
 		}
 		if lostAlert {
@@ -1020,7 +1021,7 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	case stateUnknown:
 		markObservationLost(v.Record.Task)
 	}
-	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil)
+	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil, "")
 	if err != nil {
 		if v.isNativeStreamingAttempt() {
 			durable := s.state.Records[req.ID]

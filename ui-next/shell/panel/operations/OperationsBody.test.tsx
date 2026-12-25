@@ -326,6 +326,14 @@ describe('a run that needs an answer', () => {
     });
   });
 
+  it('keeps Answer in its row beside the details of another run', async () => {
+    const showQuestion = vi.fn(async () => ({ shown: true, another: false }));
+    const { user } = mount([asks(), task('b', { title: 'Broken', state: 'failed' })], { showQuestion });
+    await user.click(screen.getByRole('button', { name: 'Broken' }));
+    await user.click(screen.getByRole('button', { name: 'Answer' }));
+    expect(showQuestion).toHaveBeenCalledExactlyOnceWith('q');
+  });
+
   it('keeps Answer in its row where the view has no room for the progress', async () => {
     const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')!;
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 640 });

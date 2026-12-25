@@ -31,6 +31,26 @@ type Actor struct {
 // QuestionExpired is the detail of a run whose question nobody answered in time.
 const QuestionExpired = "The confirmation expired."
 
+// QuestionDeclined is the detail of a run whose question was not answered with yes.
+const QuestionDeclined = "The request was not approved."
+
+// Why nobody can say how a run ended.
+const (
+	PluginStopped = "The plugin stopped."
+	HostStopped   = "Omniview stopped."
+	ContactLost   = "Contact lost."
+)
+
+// LostPresentation says why the run of p was lost. What it said last is no news of it any more, and is kept as that.
+func LostPresentation(p resourcev2.ActivityPresentation, why string) resourcev2.ActivityPresentation {
+	if p.Message == "" {
+		p.Details = why
+		return p
+	}
+	p.Details, p.Message = "Last message: "+p.Message, why
+	return p
+}
+
 // Record is the activity view. Producers only report and receive SDK records.
 type Record struct {
 	sdk.Record
@@ -45,8 +65,10 @@ type Record struct {
 	BatchChild      bool                         `json:"batchChild,omitempty"`
 	BatchSkipped    bool                         `json:"batchSkipped,omitempty"`
 	// Unanswered says that the run never began, because nobody answered its question in time. Its saved state is "failed".
-	Unanswered bool        `json:"unanswered,omitempty"`
-	Run        *RunSummary `json:"run,omitempty"`
+	Unanswered bool `json:"unanswered,omitempty"`
+	// Declined says that the run never began, because the person who started it said no to its question. Its saved state is "denied".
+	Declined bool        `json:"declined,omitempty"`
+	Run      *RunSummary `json:"run,omitempty"`
 	// Asking says that the run waits for the answer to its question. It is held in memory only.
 	Asking bool `json:"asking,omitempty"`
 }

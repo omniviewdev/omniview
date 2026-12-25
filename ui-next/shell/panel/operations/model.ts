@@ -184,6 +184,8 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
   const { title, message, details } = record.presentation;
   const said = message ?? (active ? undefined : (details ?? (task.unknownReason ? CONTACT_LOST : undefined)));
   const cause = said === undefined ? undefined : failureText(cleanText(said, MESSAGE));
+  // What it said last, where nobody knows how it ended.
+  const raw = cause?.raw ?? (state === 'unknown' && message !== undefined && details !== undefined && details !== message ? cleanText(details, MESSAGE) : undefined);
   const scope = scopeOf(record);
   const { actor } = record;
   const actorLabel = actor?.kind === 'agent' ? (actor.sessionLabel ? `Agent · Session ${actor.sessionLabel}` : 'Agent')
@@ -196,6 +198,7 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     ...(address === undefined ? {} : { object: cleanText(address.id, LINE) }),
     ...(scope === undefined ? {} : { scope }),
     ...(record.unanswered ? { unanswered: true } : {}),
+    ...(record.declined ? { declined: true } : {}),
     ...(active && record.asking ? { asks: true } : {}),
     ...(record.run === undefined ? {} : { run: record.run }),
     ...(retry === undefined ? {} : { retry }),
@@ -215,7 +218,7 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     unread: dealt ? undefined : unreadOf(record, state, active),
     subject: subjectOf(record.source, resolve, record.presentation.actions),
     message: cause?.text,
-    ...(cause?.raw === undefined ? {} : { raw: cause.raw }),
+    ...(raw === undefined ? {} : { raw }),
   };
 }
 

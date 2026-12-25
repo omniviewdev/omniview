@@ -64,8 +64,9 @@ describe('the status bar', () => {
 
   it('says what the list says of a run that goes on: 1 failing', () => {
     expect(said(by('a', { revision: 1, failed: 1 }))).toEqual(['Update north 1 failing']);
-    expect(said(by('a', { revision: 1, failed: 3 }), by('b', { revision: 1, failed: 1 }), by('c', undefined))).toEqual(['2 failing', '1 running']);
-    expect(said(by('a', { revision: 1, blocked: true }), by('b', { revision: 1, blocked: true }))).toEqual(['2 blocked']);
+    expect(said(by('a', { revision: 1, failed: 3 }), by('b', { revision: 1, failed: 1 }), by('c', undefined))).toEqual(['2 need a look', '1 running']);
+    expect(said(by('a', { revision: 1, blocked: true }), by('b', { revision: 1, blocked: true }))).toEqual(['2 need a look']);
+    expect(said(by('a', { revision: 1, failed: 2 }), by('b', { revision: 1, blocked: true })), 'one fails, the other waits').toEqual(['2 need a look']);
   });
 });
 
