@@ -130,6 +130,11 @@ export type SchemaFormProps = {
   readonly unsetLabel?: string | undefined;
   /** What is true of fields now, by JSON Pointer. It changes nothing of the draft: an empty field stays empty. */
   readonly live?: Readonly<Record<string, SchemaFormLive>> | undefined;
+  /**
+   * Values that stand now, by JSON Pointer, to take into the draft (and report) where the person is to send what stands: each goes into a field that has no value
+   * and follows a later `fill` until the person changes the field; one that `fill` no longer names is taken out again. Pass the same object until it changes.
+   */
+  readonly fill?: Readonly<Record<string, string | boolean>> | undefined;
 } & DataAttributes;
 
 /** What a row does to the draft. Stable for the life of the form, so that a row that did not change is not drawn again. */
@@ -976,13 +981,13 @@ function shiftSet(entries: ReadonlySet<string>, list: string, index: number): Re
   }));
 }
 
-type BodyProps = Omit<SchemaFormProps, 'fields' | 'value' | 'errors'> & {
+type BodyProps = Omit<SchemaFormProps, 'fields' | 'value' | 'errors' | 'unsetLabel' | 'live'> & {
   readonly model: FormModel;
   readonly draft: SchemaFormObject;
   readonly errors: ErrorList;
 };
 
-function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, cancel, ...rest }: BodyProps) {
+function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, submit, cancel, ...rest }: BodyProps) {
   const [stored, setLocal] = useState<Local>(() => fresh(draft, errors, 0));
   const [tried, setTried] = useState(false);
   const [attempts, setAttempts] = useState(0);
@@ -1068,6 +1073,34 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
     now.onSubmit?.({ value: now.draft, changes: changesOf(now.model, now.local.original, now.draft, now.hidden, now.local.structural) });
   }, []);
 
+  // The fields the person changed, and what `fill` put into each of the others.
+  const edited = useRef(new Set<string>());
+  const filled = useRef(new Map<string, SchemaFormValue>());
+  useEffect(() => {
+    if (fill === undefined && filled.current.size === 0) {
+      return;
+    }
+
+    let next = latest.current.draft;
+    for (const pointer of new Set([...filled.current.keys(), ...Object.keys(fill ?? {})])) {
+      const path = pathIn(next, pointer);
+      if (edited.current.has(pointer) || readAt(next, path) !== filled.current.get(pointer)) {
+        continue;
+      }
+
+      const value = fill?.[pointer];
+      if (value === undefined) {
+        filled.current.delete(pointer);
+      } else {
+        filled.current.set(pointer, value);
+      }
+
+      next = change(next, path, value ?? REMOVE);
+    }
+
+    emit(next, {});
+  }, [fill, emit]);
+
   const actions = useMemo<Actions>(() => {
     const marked = (path: FormPath, state: SecretState | undefined): ReadonlyMap<string, SecretState> => {
       const { secrets } = latest.current.local;
@@ -1146,12 +1179,14 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
 
     return {
       set: (path, value) => {
+        edited.current.add(pointerOf(path));
         const { draft: current, local: kept } = latest.current;
         emit(change(current, path, value), { pending: withoutKey(kept.pending, pointerOf(path)) });
       },
       unset: (path) => {
         const { draft: current, local: kept } = latest.current;
         const pointer = pointerOf(path);
+        edited.current.add(pointer);
         emit(change(current, path, REMOVE), {
           pending: withoutUnder(kept.pending, pointer),
           secrets: withoutUnder(kept.secrets, pointer),
@@ -1163,6 +1198,7 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
       number: (path, integer, text, element) => {
         const { draft: current, local: kept } = latest.current;
         const key = pointerOf(path);
+        edited.current.add(key);
         if (text.trim() === '' && !element) {
           emit(change(current, path, REMOVE), { pending: withoutKey(kept.pending, key) });
           return;
@@ -1365,7 +1401,7 @@ function withoutKey(held: ReadonlyMap<string, Pending>, key: string): ReadonlyMa
  * @category Inputs
  * @icon list-checks
  */
-export function SchemaForm({ label, fields, additional, value, onValueChange, errors, onSubmit, submit, cancel, unsetLabel, live, ...rest }: SchemaFormProps) {
+export function SchemaForm({ label, fields, additional, value, onValueChange, errors, onSubmit, submit, cancel, unsetLabel, live, fill, ...rest }: SchemaFormProps) {
   const model = useMemo(() => admitModel(fields, undefined, additional), [fields, additional]);
   const draft = useMemo(() => admitDraft(value), [value]);
   const list = useMemo(() => ('refusal' in model ? NO_ERRORS : redactErrors(model.model, admitErrors(errors))), [model, errors]);
@@ -1388,7 +1424,7 @@ export function SchemaForm({ label, fields, additional, value, onValueChange, er
   return (
     <UnsetLabel.Provider value={unsetLabel}>
       <Live.Provider value={live}>
-        <Body {...dataAttributes(rest)} label={label} onValueChange={onValueChange} onSubmit={onSubmit} submit={submit} cancel={cancel} model={model.model} draft={draft.draft} errors={list} />
+        <Body {...dataAttributes(rest)} label={label} onValueChange={onValueChange} onSubmit={onSubmit} submit={submit} cancel={cancel} model={model.model} draft={draft.draft} errors={list} fill={fill} />
       </Live.Provider>
     </UnsetLabel.Provider>
   );

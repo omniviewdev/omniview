@@ -893,6 +893,28 @@ describe('SchemaForm with what is true now', () => {
     expect(spin('Replicas').value).toBe('3');
   });
 
+  it('takes a value that stands into a field nobody changed, follows it, and never writes over a person', () => {
+    const seen = vi.fn();
+    const form = (fill: Readonly<Record<string, string>>) => <Draft fields={FIELDS} fill={fill} seen={seen} unsetLabel="Default" />;
+    const view = render(form({ '/replicas': '3' }));
+    expect(spin('Replicas').value).toBe('3');
+    expect(seen).toHaveBeenLastCalledWith({ replicas: '3' });
+    view.rerender(form({ '/replicas': '5' }));
+    expect(spin('Replicas').value).toBe('5');
+    // No longer known: what was taken goes, so nothing stale is sent.
+    view.rerender(form({}));
+    expect(spin('Replicas').value).toBe('');
+    view.rerender(form({ '/replicas': '5' }));
+    fireEvent.change(spin('Replicas'), { target: { value: '7' } });
+    view.rerender(form({ '/replicas': '9' }));
+    expect(spin('Replicas').value).toBe('7');
+  });
+
+  it('keeps a value the caller already had', () => {
+    render(<Draft fields={FIELDS} initial={{ replicas: '1' }} fill={{ '/replicas': '3' }} unsetLabel="Default" />);
+    expect(spin('Replicas').value).toBe('1');
+  });
+
   it('names a default with its value, and a yes-or-no with a default has the same three answers as one without', () => {
     const seen = vi.fn();
     render(<Draft
