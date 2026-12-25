@@ -1061,6 +1061,9 @@ async function appears(browser, engine, viewportName, viewport, origin) {
     const before = await page.evaluate(READ_APPEAR);
     // One source: no strip of sources is mounted, and the box of none has been observed since the page began.
     const alone = await page.evaluate(() => ({ strip: document.querySelector('[data-log-session] [data-ov-part="source-chips"]') !== null, told: window.__measures.stripObserved }));
+    // The page's entry leaves a caret in its search field (#1413), which Chromium keeps as a selection after a blur and lays out for by itself when the page changes: taken out, so that the layouts counted are the column's.
+    await page.evaluate(() => { document.activeElement?.blur(); window.getSelection()?.removeAllRanges(); });
+    await page.evaluate(TWO_FRAMES);
     const layoutsBefore = await layouts();
     await page.evaluate(() => { window.__measures.observed = 0; window.__measures.stripObserved = 0; window.__measures.rects = 0; window.__commitsAt = window.__commits.length; window.__fixtureLogs.speak(); });
     await page.waitForFunction(() => [...document.querySelectorAll('[data-log-session] [role=columnheader]')].some((head) => head.textContent === 'Source'), null, { polling: 'raf', timeout: 5000 });
