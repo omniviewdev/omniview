@@ -2,24 +2,27 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 // Keeps what a person reads where it is when a section comes or goes above it. Not every engine holds the scroll to what is read (WebKit does not).
 
-/** Where the first sections in view stood, below the top of the region, and which sections there were. A section is held by its id: its element may be drawn anew when one comes above it. */
+/** Where the sections that take most of the view stood, below the top of the region, and which sections there were. A section is held by its id: its element may be drawn anew when one comes above it. */
 type Held = { readonly sections: string; readonly places: ReadonlyArray<readonly [string | null, number]> };
 
 const sectionsOf = (root: Element) => [...root.querySelectorAll('[data-detail-section]')];
 const idOf = (section: Element) => section.getAttribute('data-detail-section');
 
-/** The first two sections that reach into view: the second stands in for one that goes. */
+/**
+ * The two sections that take most of the view, the larger first; the second stands in for one that goes. What is read is what fills the view: a section that stands above it may go while another comes back between
+ * the two, and holding the topmost would move what is read.
+ */
 function placesOf(root: Element, region: Element): Held['places'] {
-  const places: Array<readonly [string | null, number]> = [];
-  const top = region.getBoundingClientRect().top;
-  for (const section of sectionsOf(root)) {
-    const box = section.getBoundingClientRect();
-    if (box.bottom > top && places.push([idOf(section), box.top - top]) === 2) {
-      break;
-    }
-  }
-
-  return places;
+  const view = region.getBoundingClientRect();
+  return sectionsOf(root)
+    .map((section) => {
+      const box = section.getBoundingClientRect();
+      return { section, place: box.top - view.top, seen: Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top) };
+    })
+    .filter(({ seen }) => seen > 0)
+    .sort((a, b) => b.seen - a.seen)
+    .slice(0, 2)
+    .map(({ section, place }) => [idOf(section), place] as const);
 }
 
 /** How far the first of the held sections that is still there has moved. */
@@ -35,7 +38,7 @@ function movedBy(root: Element, region: Element, places: Held['places']): number
   return 0;
 }
 
-/** `sections` names the sections drawn under `root`, in order. At the start of a page nothing is held: what comes there is meant to be seen. */
+/** `sections` names the sections of the page, in order; those under `root` are what may be held. At the start of a page nothing is held: what comes there is meant to be seen. */
 export function useKeptView(root: RefObject<HTMLElement | null>, sections: string): void {
   const held = useRef<Held | undefined>(undefined);
   useLayoutEffect(() => {

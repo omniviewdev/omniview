@@ -103,7 +103,7 @@ export type DetailSectionBase = {
   readonly action?: { readonly label: string; readonly icon?: IconName | undefined; readonly onSelect: () => void } | undefined;
   /** The order in its column, lowest first; sections of one priority keep the order they were given in. Default 50. */
   readonly priority?: number | undefined;
-  /** Ids of the checks whose findings of this object the section already says ("acme/widget.stopped"): the page's Findings section leaves them out while this section is on screen. */
+  /** Ids of the checks whose findings of this object the section already says ("acme/widget.stopped"): the page's Findings section leaves them out while this section is on screen. Only checks of the page's own plugin count. */
   readonly covers?: readonly string[] | undefined;
 };
 

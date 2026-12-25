@@ -349,5 +349,13 @@ describe('the findings of the object on a detail page', () => {
     await mount(rows.slice(0, 1), undefined, SUBJECT, covered);
     expect(screen.queryByRole('heading', { name: /Findings/ })).toBeNull();
   });
+
+  it('lets a section say only the findings of its own plugin\'s checks: another\'s and a person\'s own stay', async () => {
+    const rows = [row({ labels: { check: 'beta/replicas' } }), row({ id: 'r-2', key: 'f:f-2', label: 'Widget is old', labels: { check: 'user/age' } })];
+    await mount(rows, undefined, SUBJECT, new Set(['beta/replicas', 'user/age']));
+
+    expect(screen.getByText('Widget without replicas')).not.toBeNull();
+    expect(screen.getByText('Widget is old')).not.toBeNull();
+  });
 });
 

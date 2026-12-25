@@ -48,9 +48,9 @@ export default function FindingsSection({ host, subject, open, showProblems }: F
   // The slot draws another section for another object.
   const [view] = useState(() => createSubjectFindings(host, subject));
   const { rows: held, gap, unjudged, failed } = useSyncExternalStore(view.subscribe, view.getSnapshot);
-  // What a section of the page already says is not told again here.
+  // What a section of the page already says is not told again here. A plugin speaks for its own checks only: an id begins with the one who ships the check.
   const covered = useContext(CoveredChecks);
-  const rows = covered.size === 0 ? held : held.filter(({ check }) => !covered.has(check));
+  const rows = covered.size === 0 ? held : held.filter(({ check }) => !(covered.has(check) && check.startsWith(`${subject.plugin}/`)));
   const [opened, setOpened] = useState<Opened | null>(null);
   const [details] = useState(() => (row: Condition, from: Element): void => {
     setOpened({ row, page: pageOf(from) });

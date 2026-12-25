@@ -1298,12 +1298,14 @@ describe('what a page does when a section comes above what is read', () => {
   const made = (id: string): DetailSection => ({ id, kind: 'kv', title: id, rows: [{ label: 'Site', cell: text('north') }] });
   const read = [made('a'), made('b'), made('c')];
 
-  /** Lays the sections out as a browser would: 100 px each, under one another, less what is scrolled. */
+  /** Lays the sections out as a browser would: under one another, 100 px each and one named `tall` 300, less what is scrolled. */
   const layOut = () => vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function box(this: Element) {
     const region = this.closest('[data-ov-part="view-frame-body"]');
-    const place = [...document.querySelectorAll('[data-detail-section]')].indexOf(this);
-    const top = place < 0 || region === null ? 0 : place * 100 - region.scrollTop;
-    const found: DOMRect = { top, bottom: top + (place < 0 ? 600 : 100), left: 0, right: 0, x: 0, y: top, width: 0, height: 0, toJSON: () => undefined };
+    const all = [...document.querySelectorAll('[data-detail-section]')];
+    const place = all.indexOf(this);
+    const high = (one: Element) => (one.getAttribute('data-detail-section') === 'tall' ? 300 : 100);
+    const top = place < 0 || region === null ? 0 : all.slice(0, place).reduce((sum, one) => sum + high(one), 0) - region.scrollTop;
+    const found: DOMRect = { top, bottom: top + (place < 0 ? 600 : high(this)), left: 0, right: 0, x: 0, y: top, width: 0, height: 0, toJSON: () => undefined };
     return found;
   });
 
@@ -1328,6 +1330,21 @@ describe('what a page does when a section comes above what is read', () => {
     scrollTo(0);
     view.rerender(page([made('first'), ...read]));
     expect(region.scrollTop).toBe(0);
+  });
+
+  it('holds what takes most of the view, so that one that comes back above it does not move it', () => {
+    layOut();
+    const sections = [made('a'), made('b'), made('tall')];
+    const view = render(page([made('problem'), ...sections]));
+    const region = screen.getByRole('region', { name: 'Widget content' });
+    region.scrollTop = 250;
+    fireEvent.scroll(region);
+
+    // The problem goes, and a section that stood aside for it comes back above what is read.
+    view.rerender(page([made('a'), made('b'), made('usage'), made('tall')]));
+    expect(region.scrollTop).toBe(250);
+    view.rerender(page([made('a'), made('b'), made('tall')]));
+    expect(region.scrollTop).toBe(150);
   });
 
   it('tells the host\'s own sections which checks the page has already said', () => {

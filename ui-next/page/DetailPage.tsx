@@ -346,8 +346,8 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
   }
 
   return (
-    <div ref={root} className={styles.pair} data-detail-part="overview">
-      <div className={styles.main} data-detail-part="main">
+    <div className={styles.pair} data-detail-part="overview">
+      <div ref={root} className={styles.main} data-detail-part="main">
         {column}
       </div>
       <div className={styles.aside} data-detail-part="aside" role="group" aria-label="Side sections">
