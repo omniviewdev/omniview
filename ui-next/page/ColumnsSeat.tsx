@@ -41,7 +41,7 @@ const NOTHING = (): void => undefined;
 function RowButtons({ seat, offered }: { readonly seat: ColumnsSeatState; readonly offered: readonly OfferedRowButton[] }) {
   const layout = seat.layout;
   const added = layout?.rowButtons;
-  const columns = useMemo(() => offered.filter(({ id, listed }) => listed?.() !== false || added?.includes(id) === true).map(({ id, label, icon }) => ({ id, header: label, icon, defaultHidden: true as const })), [offered, added]);
+  const columns = useMemo(() => offered.filter(({ id, listed }) => listed?.() !== false || added?.includes(id) === true).map(({ id, label, icon, group }) => ({ id, header: label, icon, group, defaultHidden: true as const })), [offered, added]);
   return (
     <ChooserPanel
       label="Row buttons"

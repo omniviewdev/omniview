@@ -17,6 +17,8 @@ import { outletOf } from './detailPlacements';
 import type { ExtensionBinding } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { offerButtons, READING_ID } from './offerButtons';
+import { contributorName } from './notices';
+import { pageButtons } from '../../page/pageButtons';
 import { useResourceOffers } from './DetailOutlets';
 import { useGuardedHeader } from './pageFailures';
 import { useListHeaderMenu, useMenuNotice, useRowMenu } from './pageMenus';
@@ -430,11 +432,24 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   const declared = useSyncExternalStore(actions?.store.subscribe ?? NOTHING_TO_HEAR, () => (type === undefined ? undefined : actions?.store.typeCatalog(entry.id, readIn!, type).declared));
   // And the items other plugins offer to these rows. Which of the owner's points its rows have, only a row says: it is asked of the first one when the list of what can be added opens, which reads nothing (`listedAt`).
   const offers = useRowOffers(entry, wanted);
+  const authority = useContext(ExtensionAuthorityContext);
+  // The offers whose backend action destroys, as far as the catalogues have been read: a string, so that the list renders again only when that changes.
+  const destroying = useSyncExternalStore(actions?.store.subscribe ?? NOTHING_TO_HEAR, () => [...offers.own, ...offers.host].filter((binding) => {
+    const action = authority?.backendActionOf(binding);
+    return action !== undefined && actions !== undefined && [{ connection: '' }, { connection: readIn ?? '' }].some((route) => (
+      actions.store.items({ pluginID: action.pluginID, route, ...(route.connection ? { owner: entry.id } : {}) }).some(({ descriptor }) => descriptor.id === action.id && descriptor.effect === 'destructive')));
+  }).map(({ offer }) => offer).join());
   const offeredRowButtons = useMemo(() => {
     const listedAt = () => rowPointOf(entry.id, definition, committed.read()?.rows?.[0]);
-    const all = [...(declared ? actionButtons(declared) : []), ...offerButtons(offers.own, { listedAt }), ...offerButtons(offers.host, { waits: READING_ID })];
+    const own = [...pageButtons(definition.rowActions), ...(declared ? actionButtons(declared) : [])];
+    const naming = {
+      reserved: new Set(own.map(({ label }) => label)),
+      pluginName: (plugin: string) => contributorName(plugins.getSnapshot(), authority, plugin),
+      destroys: ({ offer }: ExtensionBinding) => destroying.split(',').includes(offer),
+    };
+    const all = [...(declared ? actionButtons(declared) : []), ...offerButtons(offers.own, { ...naming, listedAt }), ...offerButtons(offers.host, { ...naming, waits: READING_ID })];
     return all.length === 0 ? undefined : all;
-  }, [declared, offers, entry.id, definition, committed]);
+  }, [declared, offers, destroying, authority, plugins, entry.id, definition, committed]);
   // A row's extension point is resolved at opening. Only extension-enabled tables carry the owner marker.
   const tableData = owned === undefined && hosted === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
   return <>

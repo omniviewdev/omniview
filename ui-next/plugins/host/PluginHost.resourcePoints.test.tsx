@@ -1306,12 +1306,12 @@ describe('a backend action added as a row button', () => {
   });
 
   /** The list, with the action added in the Columns command as a person adds it. */
-  async function added(label: string, options: Mounted = {}) {
+  async function added(label: string, { contributors = [cogs, bolts], ...options }: Mounted & { readonly contributors?: readonly ExtensionSource[]; readonly others?: readonly PluginEntry[] } = {}) {
     const backend = fakeBackend();
     const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
     layouts.activate();
     backend.answer();
-    const screenOf = await mount('list', [cogs, bolts], { ...options, layouts });
+    const screenOf = await mount('list', contributors, { ...options, layouts });
     await userEvent.click(await screen.findByRole('button', { name: 'Columns' }));
     await userEvent.click(await screen.findByRole('checkbox', { name: label }));
     await userEvent.keyboard('{Escape}');
@@ -1440,10 +1440,10 @@ describe('a backend action added as a row button', () => {
   });
 
   it('offers another plugin\'s item, says it is reading at a row the host has not read, and runs it from there', async () => {
-    const { notices } = await added('Describe cog');
+    const { notices } = await added('Describe cog · cogs');
     const answer = holdAnswers();
 
-    await press('Describe cog for row-7');
+    await press('Describe cog · cogs for row-7');
 
     expect(menuNames()).toEqual(['Reading…']);
     await answer();
@@ -1454,14 +1454,42 @@ describe('a backend action added as a row button', () => {
   });
 
   it('runs another plugin\'s item at once on a row the host has read', async () => {
-    const { notices } = await added('Describe cog');
+    const { notices } = await added('Describe cog · cogs');
     await rest('row-3');
 
-    await press('Describe cog for row-3');
+    await press('Describe cog · cogs for row-3');
 
     expect(screen.queryByRole('menu')).toBeNull();
     await waitFor(() => {
       expect(told(notices())).toContainEqual(['cogs', 'About Held row-3 row-3']);
     });
   });
+
+  it('says whose another plugin\'s item is, in the picker and at the button, where it is named like one of the list\'s own, and marks one that destroys', async () => {
+    const anvil = contributor('anvil', [
+      { id: 'restart', label: 'Restart', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'command', confirm: { title: 'Restart?', body: 'All goes.', verb: 'Restart', destructive: true } } },
+    ], [{ target: 'host/resource-item', offer: 'restart' }]);
+    host.actions = ACTIONS;
+    const theirs = 'Restart (anvil/restart) · Anvil Works';
+    await added('Restart', { contributors: [anvil], others: [{ id: 'anvil', phase: 'ready', name: 'Anvil Works', contribution: acme({ plugin: { ...acme().plugin, name: 'Anvil Works' } }), generation: 'anvil-life' }] });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Columns' }));
+    await userEvent.click(within(screen.getByRole('group', { name: 'Anvil Works' })).getByRole('checkbox', { name: theirs }));
+    await userEvent.keyboard('{Escape}');
+
+    const button = await screen.findByRole('button', { name: `${theirs} for row-2` });
+    expect([button.getAttribute('data-ov-destructive'), screen.getByRole('button', { name: 'Restart for row-2' }).getAttribute('data-ov-destructive')]).toEqual(['', null]);
+  });
+
+  it('marks another plugin\'s backend action as destroying once its catalog says so', async () => {
+    const anvil = contributor('anvil', [{ id: 'wipe', label: 'Wipe all', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'action', id: 'wipe' } }], [{ target: 'host/resource-item', offer: 'wipe' }]);
+    host.actions = [{ ...ACTIONS[1], id: 'wipe', label: 'Wipe', scope: 'plugin' }];
+    await added('Wipe all · anvil', { contributors: [anvil] });
+
+    const button = await screen.findByRole('button', { name: 'Wipe all · anvil for row-2' });
+    await waitFor(() => {
+      expect(button.getAttribute('data-ov-destructive')).toBe('');
+    });
+  });
 });
+

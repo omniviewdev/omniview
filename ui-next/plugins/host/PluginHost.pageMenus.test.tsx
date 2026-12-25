@@ -2483,9 +2483,9 @@ it('lists what other plugins offer at the point of the list\'s rows when the Col
   expect(rowOutlet).not.toHaveBeenCalled();
 
   await userEvent.click(await screen.findByRole('button', { name: 'Columns' }));
-  await userEvent.click(await screen.findByRole('checkbox', { name: 'Always item' }));
+  await userEvent.click(await screen.findByRole('checkbox', { name: /^Always item · / }));
   await userEvent.keyboard('{Escape}');
-  await userEvent.click(await screen.findByRole('button', { name: 'Always item for alpha' }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Always item · .* for alpha$/ }));
 
   await waitFor(() => {
     expect(told(notices())).toHaveLength(1);

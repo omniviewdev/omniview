@@ -9,6 +9,8 @@ export type OfferedRowButton = Omit<DataTableRowButton, 'disabled'> & {
   readonly item: string;
   /** The item the menu shows in its place while what the item is made from is still read. */
   readonly waits?: string | undefined;
+  /** Whose it is, where it is not the list's own: what it is chosen under. */
+  readonly group?: string | undefined;
   /** Whether the list can have this item, asked when a person opens the list of what can be added; absent: it can. One already added is drawn whatever this says. */
   readonly listed?: (() => boolean) | undefined;
 };
