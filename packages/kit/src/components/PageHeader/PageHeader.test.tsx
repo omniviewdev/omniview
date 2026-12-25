@@ -1438,3 +1438,11 @@ describe('the tile of a brand', () => {
     }
   });
 });
+
+// WebKit leaves a button with no tabindex out of the Tab order.
+describe('the path in WebKit', () => {
+  it('makes each part that goes somewhere a Tab stop', () => {
+    render(<PageHeader title="Main" level={2} path={[{ label: 'Sources', onSelect: () => undefined }, { label: 'Main' }]} />);
+    expect(screen.getByRole('button', { name: 'Sources' }).getAttribute('tabindex')).toBe('0');
+  });
+});
