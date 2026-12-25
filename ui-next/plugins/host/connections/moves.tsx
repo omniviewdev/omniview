@@ -329,6 +329,7 @@ export function createMoves(
           return shown === undefined ? route.kind !== 'extension-view' && route.plugin === plugin && connectionOf(route) === undefined : shown.plugin === plugin && shown.key === key;
         }));
       };
+
       // The moves this window still has to tell, by connection.
       const owed = new Map<string, { readonly plugin: string; readonly key: string; readonly move: string }>();
       // `anew` as a move is first heard of: what a page of the connection kept in itself goes with it, once.
