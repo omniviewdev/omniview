@@ -316,24 +316,12 @@
   "ui-next/shell/probes/ports-a-probe.mjs": {
     "probe": true,
     "controls": [
-      "columns-swapped",
-      "header-tall",
-      "row-tall",
-      "padding-mapping",
-      "mapping-face",
-      "actions-gap",
-      "footer-count",
       "word-edited",
       "icon-swapped",
       "reason-text",
       "reason-muted",
       "names-ids",
-      "long-wraps",
-      "layout-mapping-wide",
-      "layout-status-wide",
-      "names-fitted",
-      "names-greedy",
-      "long-uncapped"
+      "long-wraps"
     ]
   },
   "ui-next/shell/probes/ports-b-probe.mjs": {

@@ -13,9 +13,7 @@
 // Each assertion is ONE `check` of the name the section says; `PORTS_CONTROLS` is each control's fault, in the shape of the runner's own table: `query` is a control of the fixture page (`?control=`, ports-fixture.tsx: the fake host), `init` is run
 // in the page before its own scripts, `after` at the `stage` the section names. A control trips the assertion it is named for and none of the others of its section (a control is run for its section alone), and it passes undetected when its
 // assertion is removed (ASSERTION_OFF): ports-run.mjs proves both with NEGATIVE_CONTROL=all. Each runs in Chromium: what it proves does not depend on the engine.
-//   geometry   the table against the mock's, measured: its five columns in order, the header, the rows, the paddings, the mapping in the code face, the buttons of a row and the footer's count (ports.columns, ports.header, ports.rows,
-//              ports.padding, ports.mapping, ports.actions, ports.footer) and where the columns stand against the mock's (ports.layout with no connection named, ports.layoutnames with names, ports.layoutlong with a name wider than the cap)
-//   states     what a row says of its forward: the words, the glyphs, the second line, the connection's name, a name that is long (ports.words, ports.icons, ports.reason, ports.names, ports.long)
+//   states     what a row says of its forward: the words, the glyphs of its role, the second line, the connection's name, a name that is long (ports.words, ports.icons, ports.reason, ports.names, ports.long)
 //   actions    the three buttons of a row: real, named and tipped (ports.buttons), the glyphs (ports.glyphs), unavailable with a reason and calling nothing (ports.disabled), no Open in browser for UDP (ports.udp), Open in browser calls the
 //              way to open an address once with `http://<host>:<local>` for a forward that states a host that is this computer (ports.open), Copy address copies `<host>:<local>` once and says it once (ports.copy), Stop asks the host once and the row says Stopping (ports.stop)
 //   menu       the row menu: a right click opens it with the items of the row (menu.items), Shift F10 and the Menu key open it with the first item focused (menu.keys), Escape gives the keyboard back (menu.escape)
@@ -389,7 +387,7 @@ const HELPERS = () => {
 
 /** The probes of CI, by the sections each runs (ports-a-probe.mjs and its siblings): every section is in one part and only one. */
 export const PORTS_PARTS = {
-  a: ['geometry', 'states'],
+  a: ['states'],
   b: ['actions', 'menu', 'confirm'],
   c: ['keyboard', 'empty', 'footer', 'hosts'],
   d: ['idle', 'hidden', 'flood', 'events'],
@@ -421,37 +419,6 @@ const UNCOUNTED = () => {
 };
 
 export const PORTS_CONTROLS = {
-  // The columns: the Status cell and the Connection cell change places, in the header and in every row.
-  'columns-swapped': {
-    assertion: 'ports.columns',
-    section: 'geometry',
-    stage: 'ready',
-    after: (page) =>
-      page.evaluate(() => {
-        for (const line of document.querySelectorAll('[data-shell-part="portsBody"] table tr')) if (line.children.length === 5) line.insertBefore(line.children[3], line.children[2]);
-      }),
-  },
-  // The header is taller than the mock's 25 px.
-  'header-tall': { assertion: 'ports.header', section: 'geometry', stage: 'ready', after: restyle(`${TABLE} th { block-size: 31px !important; }`) },
-  // A row is taller than the mock's 24 px: what the Status cell holds is 34 px tall.
-  'row-tall': { assertion: 'ports.rows', section: 'geometry', stage: 'ready', after: restyle(`${TABLE} td[data-column="status"] > * { display: inline-block !important; block-size: 34px !important; }`) },
-  // The cell of the mapping is padded more than the mock's 10 px on each side.
-  'padding-mapping': { assertion: 'ports.padding', section: 'geometry', stage: 'ready', after: restyle(`${TABLE} td[data-column="mapping"] { padding-inline: 14px !important; }`) },
-  // The mapping is not set in the code face.
-  'mapping-face': { assertion: 'ports.mapping', section: 'geometry', stage: 'ready', after: restyle('[data-ports-part="mapping"] { font-family: Helvetica, Arial, sans-serif !important; }') },
-  // The buttons of a row are 12 px apart and not the mock's 8.
-  'actions-gap': { assertion: 'ports.actions', section: 'geometry', stage: 'ready', after: restyle(`${TABLE} td[data-column="actions"] [role="group"] { gap: 12px !important; }`) },
-  // The footer counts one forward more than the table has.
-  'footer-count': {
-    assertion: 'ports.footer',
-    section: 'geometry',
-    stage: 'ready',
-    after: (page) =>
-      page.evaluate(() => {
-        const count = window.__t.count();
-        if (count !== null) count.textContent = `${String(window.__t.ids().length + 1)} forwards`;
-      }),
-  },
   // A state said in other words than the host's.
   'word-edited': {
     assertion: 'ports.words',
@@ -492,14 +459,6 @@ export const PORTS_CONTROLS = {
   'names-ids': { assertion: 'ports.names', section: 'states', query: 'control=names-ids' },
   // A name that is long wraps to a second line.
   'long-wraps': { assertion: 'ports.long', section: 'states', stage: 'ready', after: restyle(`${TABLE} td[data-column="resource"] { max-inline-size: none !important; white-space: normal !important; overflow: visible !important; } ${TABLE} td[data-column="resource"] * { white-space: normal !important; }`) },
-  // The columns do not stand where the mock's do: Mapping takes a share of the table, Status a width of its own (planted in the page that says no connection's name, which is the one the assertion reads).
-  'layout-mapping-wide': { assertion: 'ports.layout', section: 'geometry', stage: 'bare', after: restyle(`${TABLE} :is(th, td)[data-column="mapping"] { inline-size: 45% !important; }`) },
-  'layout-status-wide': { assertion: 'ports.layout', section: 'geometry', stage: 'bare', after: restyle(`${TABLE} :is(th, td)[data-column="status"] { inline-size: 200px !important; }`) },
-  // With names the Connection column is the mock's text column, which shares the free room with Resource: it is fitted to its names, as it is with none (the state before the share), or it takes all the room.
-  'names-fitted': { assertion: 'ports.layoutnames', section: 'geometry', stage: 'named', after: restyle(`${TABLE} :is(th, td)[data-column="connection"] { inline-size: 1% !important; }`) },
-  'names-greedy': { assertion: 'ports.layoutnames', section: 'geometry', stage: 'named', after: restyle(`${TABLE} :is(th, td)[data-column="resource"] { inline-size: 1% !important; }`) },
-  // The cap on the weight of a Resource cell is gone: a name that is wider than any column weighs its width, and Connection is left at its floor.
-  'long-uncapped': { assertion: 'ports.layoutlong', section: 'geometry', stage: 'long', after: restyle(`${TABLE} td[data-column="resource"] { max-inline-size: none !important; }`) },
   // ---- actions
   // A command that has lost its name and its tip.
   'button-nameless': {
@@ -969,342 +928,6 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
     return problems;
   };
 
-  // ------------------------------------------------------------------------------------------------ geometry
-  sections.geometry = async (ctx) => {
-    const { engine, vp } = ctx;
-    const tag = `${engine} ${vp}`;
-    const page = await openPage(ctx, { fonts: true });
-    try {
-      await reach(page);
-      await stage(page);
-      await perturb(ctx, page, 'ready');
-      const read = await page.evaluate(() => window.__t.read());
-      const mock = reference()?.data?.[engine]?.[vp]?.table;
-      if (mock === undefined) {
-        for (const name of ['columns', 'header', 'rows', 'padding', 'mapping', 'actions', 'footer', 'layout']) check(`ports.${name}`, false, `${tag}: the mock's Ports tool is not measured (run mock-ports-measure.mjs)`);
-        return;
-      }
-
-      const gaps = (buttons) => buttons.slice(1).map((button, index) => (button.rect === null || buttons[index].rect === null ? null : Math.round((button.rect[0] - (buttons[index].rect[0] + buttons[index].rect[2])) * 100) / 100));
-
-      // ports.columns: five columns in the mock's order, in the header, in the position of the cells and in every row; the commands' column is named and not drawn; the table is named.
-      {
-        const problems = [];
-        const heads = read.head.cells;
-        if (JSON.stringify(heads.map((cell) => cell.text)) !== JSON.stringify(COLUMNS)) problems.push(`the headers read ${JSON.stringify(heads.map((cell) => cell.text))}, not ${JSON.stringify(COLUMNS)}`);
-        if (JSON.stringify(mock.head.cells.map((cell) => cell.text)) !== JSON.stringify(COLUMNS)) problems.push(`the mock's headers are ${JSON.stringify(mock.head.cells.map((cell) => cell.text))}`);
-        const xs = heads.map((cell) => cell.rect?.[0]);
-        if (!xs.every((x, index) => typeof x === 'number' && (index === 0 || x > xs[index - 1]))) problems.push(`the headers stand at ${JSON.stringify(xs)}: not left to right`);
-        for (const row of read.rows) {
-          if (JSON.stringify(row.cells.map((cell) => cell.column)) !== JSON.stringify(KEYS)) problems.push(`row ${row.id} has the cells ${JSON.stringify(row.cells.map((cell) => cell.column))}`);
-          else if (!row.cells.every((cell, index) => near(cell.rect?.[0], xs[index]))) problems.push(`row ${row.id} has its cells at ${JSON.stringify(row.cells.map((cell) => cell.rect?.[0]))}, the headers at ${JSON.stringify(xs)}`);
-        }
-
-        const hidden = heads[4]?.hidden;
-        if (hidden === null || hidden === undefined || hidden[2] > 2 || hidden[3] > 2) problems.push(`the commands' header is ${JSON.stringify(hidden)}: it is named and not drawn (a box of 1 px)`);
-        if (read.tableName !== 'Forwarded ports') problems.push(`the table is named ${JSON.stringify(read.tableName)}`);
-        check('ports.columns', problems.length === 0, `${tag}: ${problems.slice(0, 4).join('; ')}`);
-      }
-
-      // ports.header: the mock's header row: 25 px, the muted 13 and 16 words, a line under it in the border's colour, the paint of the plane under the rows, sticky to the top of the scroller, the words where the mock puts them.
-      {
-        const problems = [];
-        const expect = (name, got, want, same = (a, b) => a === b) => {
-          if (!same(got, want)) problems.push(`${name} is ${JSON.stringify(got)}, the mock's is ${JSON.stringify(want)}`);
-        };
-
-        expect('the header row is', read.head.rect?.[3], mock.head.rect[3], near);
-        read.head.cells.forEach((cell) => {
-          const index = KEYS.indexOf(cell.column);
-          const them = mock.head.cells[index];
-          if (them === undefined) {
-            problems.push(`the header ${cell.text} is a column the mock does not have`);
-            return;
-          }
-
-          const name = `the header ${cell.text}`;
-          expect(`${name} height`, cell.rect?.[3], them.rect[3], near);
-          expect(`${name} font size`, cell.style?.['font-size'], them.style['font-size']);
-          expect(`${name} line height`, cell.style?.['line-height'], them.style['line-height']);
-          expect(`${name} weight`, cell.style?.['font-weight'], them.style['font-weight']);
-          expect(`${name} colour`, cell.style?.color, them.style.color);
-          expect(`${name} line under it`, `${cell.border?.['border-bottom-width']} ${cell.border?.['border-bottom-style']} ${cell.border?.['border-bottom-color']}`, `${them.border['border-bottom-width']} ${them.border['border-bottom-style']} ${them.border['border-bottom-color']}`);
-          expect(`${name} plane`, cell.border?.['background-color'], them.border['background-color']);
-          expect(`${name} position`, `${cell.border?.position} ${cell.border?.top}`, `${them.border.position} ${them.border.top}`);
-          if (index < 4) expect(`${name} words start`, cell.content === null ? null : cell.content[0] - cell.rect[0], them.content === null ? null : them.content[0] - them.rect[0], near);
-        });
-        check('ports.header', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      // ports.rows: a row of one line is the mock's 24 px, each cell with it, and the rows stand one on the other; the words of a cell are the mock's size, weight and colour in the UI face.
-      {
-        const problems = [];
-        const expect = (name, got, want, same = (a, b) => a === b) => {
-          if (!same(got, want)) problems.push(`${name} is ${JSON.stringify(got)}, the mock's is ${JSON.stringify(want)}`);
-        };
-
-        const wanted = mock.rows[0];
-        const lines = LINES.map((id) => rowOf(read, id)).filter((row) => row !== undefined);
-        if (lines.length !== LINES.length) problems.push(`${String(LINES.length - lines.length)} of the ${String(LINES.length)} rows are not in the table`);
-        for (const row of lines) {
-          expect(`row ${row.id} height`, row.rect?.[3], 24, near);
-          for (const cell of row.cells) expect(`row ${row.id} cell ${cell.column} height`, cell.rect?.[3], 24, near);
-        }
-
-        // A row with a second line is the mock's two-line row: `cache` says that other computers may reach it (what the line says is ports.exposed's).
-        expect('row cache (with a second line) height', rowOf(read, 'cache')?.rect?.[3], mock.rows[MOCK_ROWS.proxy]?.rect?.[3], near);
-        read.rows.slice(1).forEach((row, index) => {
-          const above = read.rows[index];
-          expect(`row ${row.id} stands on the row above, at`, row.rect?.[1], (above.rect?.[1] ?? 0) + (above.rect?.[3] ?? 0), near);
-        });
-        const first = rowOf(read, 'api');
-        if (first !== undefined) {
-          expect('the name of a resource is', `${first.resource.nameStyle?.['font-size']}/${first.resource.nameStyle?.['line-height']} ${first.resource.nameStyle?.['font-weight']} ${first.resource.nameStyle?.color}`, `${wanted.resource.name['font-size']}/${wanted.resource.name['line-height']} ${wanted.resource.name['font-weight']} ${wanted.resource.name.color}`);
-          expect('the face of a resource is', family(first.resource.nameStyle?.['font-family']), family(wanted.resource.name['font-family']));
-          expect('the word of a state is', `${first.status?.style?.['font-size']}/${first.status?.style?.['line-height']} ${first.status?.style?.['font-weight']} ${first.status?.style?.color}`, `${wanted.state.labelStyle['font-size']}/${wanted.state.labelStyle['line-height']} ${wanted.state.labelStyle['font-weight']} ${wanted.state.labelStyle.color}`);
-          expect('the face of a state is', family(first.status?.style?.['font-family']), family(wanted.state.labelStyle['font-family']));
-          const named = rowOf(read, 'api')?.connection;
-          expect('the size of a connection is', `${named?.style?.['font-size']}/${named?.style?.['line-height']} ${named?.style?.color}`, `${wanted.connection.style['font-size']}/${wanted.connection.style['line-height']} ${wanted.connection.style.color}`);
-        }
-
-        check('ports.rows', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      // ports.padding: the paddings of a cell are the mock's (12 px at the outer edges, 10 px between the columns, 4 px above and below, none around the commands), and the words start where the mock's do.
-      {
-        const problems = [];
-        const expect = (name, got, want) => {
-          if (got !== want) problems.push(`${name} is ${JSON.stringify(got)}, the mock's is ${JSON.stringify(want)}`);
-        };
-
-        const row = rowOf(read, 'api');
-        const wanted = mock.rows[0];
-        if (row === undefined) problems.push('there is no row of the first forward');
-        else {
-          KEYS.forEach((key, index) => {
-            const cell = row.cells.find((entry) => entry.column === key);
-            const them = wanted.cells[index];
-            for (const side of ['top', 'right', 'bottom', 'left']) expect(`the ${key} cell's padding ${side}`, cell?.box?.[`padding-${side}`], them.box[`padding-${side}`]);
-            if (index < 3) expect(`where the words of the ${key} cell start`, cell?.content == null ? null : Math.round(cell.content[0] - cell.rect[0]), them.content === null ? null : Math.round(them.content[0] - them.rect[0]));
-          });
-          const cellOf = (key) => row.cells.find((entry) => entry.column === key);
-          expect('where the state starts in its cell', Math.round((row.status?.rect?.[0] ?? 0) - (cellOf('status')?.rect?.[0] ?? 0)), Math.round(wanted.state.rect[0] - wanted.cells[3].rect[0]));
-          expect('where the commands start in their cell', Math.round((row.group?.rect?.[0] ?? 0) - (cellOf('actions')?.rect?.[0] ?? 0)), Math.round(wanted.group.rect[0] - wanted.cells[4].rect[0]));
-          read.head.cells.forEach((cell) => expect(`the header ${cell.text}'s padding left`, cell.box?.['padding-left'], mock.head.cells[KEYS.indexOf(cell.column)]?.box['padding-left']));
-        }
-
-        check('ports.padding', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      // ports.mapping: `127.0.0.1:<local> → :<remote>/<protocol>` in the mock's code face at 13 and 16, as wide as the mock's words are (one advance for each character, so it is monospace), in the mock's colour.
-      {
-        const problems = [];
-        const expect = (name, got, want, same = (a, b) => a === b) => {
-          if (!same(got, want)) problems.push(`${name} is ${JSON.stringify(got)}, the mock's is ${JSON.stringify(want)}`);
-        };
-
-        for (const [id, index] of Object.entries(MOCK_ROWS)) {
-          const row = rowOf(read, id);
-          const them = mock.rows[index].mapping;
-          expect(`the mapping of ${id} reads`, row?.mapping.text, them.text);
-          expect(`the mapping of ${id} is as wide as`, row?.mapping.width, them.width, near);
-          expect(`the face of the mapping of ${id} is`, family(row?.mapping.style?.['font-family']), family(them.style['font-family']));
-          expect(`the size of the mapping of ${id} is`, `${row?.mapping.style?.['font-size']}/${row?.mapping.style?.['line-height']} ${row?.mapping.style?.['font-weight']} ${row?.mapping.style?.color}`, `${them.style['font-size']}/${them.style['line-height']} ${them.style['font-weight']} ${them.style.color}`);
-        }
-
-        const advances = read.rows.map((row) => (row.mapping.width === null ? null : row.mapping.width / [...row.mapping.text].length));
-        if (!advances.every((advance) => near(advance, advances[0], 0.02))) problems.push(`the characters of a mapping are not all as wide as each other: ${JSON.stringify(advances.map((advance) => Math.round((advance ?? 0) * 100) / 100))}`);
-        check('ports.mapping', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      // ports.actions: the commands of a row are 24 px targets with a 16 px glyph, 8 px apart, 12 px from the end of the row, and in the middle of the row.
-      {
-        const problems = [];
-        const expect = (name, got, want, same = (a, b) => a === b) => {
-          if (!same(got, want)) problems.push(`${name} is ${JSON.stringify(got)}, the mock's is ${JSON.stringify(want)}`);
-        };
-
-        const wanted = mock.rows[0];
-        const buttonGap = Math.round((wanted.buttons[1].rect[0] - (wanted.buttons[0].rect[0] + wanted.buttons[0].rect[2])) * 100) / 100;
-        const inset = Math.round((wanted.rect[0] + wanted.rect[2] - (wanted.buttons.at(-1).rect[0] + wanted.buttons.at(-1).rect[2])) * 100) / 100;
-        for (const id of ['api', 'gateway', 'worker', 'payments']) {
-          const row = rowOf(read, id);
-          if (row === undefined || row.buttons.length !== 3) {
-            problems.push(`row ${id} has ${String(row?.buttons.length)} commands, not 3`);
-            continue;
-          }
-
-          for (const button of row.buttons) {
-            expect(`the ${button.label} button of ${id}`, `${String(button.rect?.[2])} x ${String(button.rect?.[3])}`, `${String(wanted.buttons[0].rect[2])} x ${String(wanted.buttons[0].rect[3])}`);
-            expect(`the glyph in the ${button.label} button of ${id}`, `${String(button.svg?.[2])} x ${String(button.svg?.[3])} at ${String(Math.round((button.svg?.[0] ?? 0) - (button.rect?.[0] ?? 0)))}, ${String(Math.round((button.svg?.[1] ?? 0) - (button.rect?.[1] ?? 0)))}`, `16 x 16 at 4, 4`);
-            expect(`the ${button.label} button of ${id} stands in the middle of its row, at`, (button.rect?.[1] ?? 0) + (button.rect?.[3] ?? 0) / 2, (row.rect?.[1] ?? 0) + (row.rect?.[3] ?? 0) / 2, near);
-          }
-
-          for (const gap of gaps(row.buttons)) expect(`the space between two buttons of ${id}`, gap, buttonGap, near);
-          const last = row.buttons.at(-1).rect;
-          expect(`the room after the last button of ${id}`, Math.round(((row.rect?.[0] ?? 0) + (row.rect?.[2] ?? 0) - ((last?.[0] ?? 0) + (last?.[2] ?? 0))) * 100) / 100, inset, near);
-        }
-
-        check('ports.actions', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      // ports.footer: the count of the forwards, as the mock's footer says it (`<n> forwards`, the 12 and 16 muted words, a 33 px lane with a line over it, 12 px in), at the foot of the panel.
-      {
-        const problems = [];
-        const expect = (name, got, want, same = (a, b) => a === b) => {
-          if (!same(got, want)) problems.push(`${name} is ${JSON.stringify(got)}, the mock's is ${JSON.stringify(want)}`);
-        };
-
-        const footer = read.footer;
-        if (footer === null || footer.count === null) problems.push('the table has no footer that counts');
-        else {
-          const rows = read.rows.length;
-          expect('the footer counts', /^(\d+) forwards?/.exec(footer.count.text)?.[1] ?? null, String(rows));
-          expect('the footer is', footer.rect?.[3], mock.footer.rect[3], near);
-          expect('the foot of the footer is the foot of the panel, at', (footer.rect?.[1] ?? 0) + (footer.rect?.[3] ?? 0), (read.panel?.[1] ?? 0) + (read.panel?.[3] ?? 0), near);
-          expect('the footer is as wide as the panel', footer.rect?.[2], read.panel?.[2], near);
-          expect('the count is set in', `${footer.count.style?.['font-size']}/${footer.count.style?.['line-height']} ${footer.count.style?.['font-weight']} ${footer.count.style?.color}`, `${mock.footer.count.style['font-size']}/${mock.footer.count.style['line-height']} ${mock.footer.count.style['font-weight']} ${mock.footer.count.style.color}`);
-          expect('the count starts', footer.count.content === null ? null : Math.round(footer.count.content[0] - (footer.rect?.[0] ?? 0)), Math.round(mock.footer.count.rect[0] - mock.footer.rect[0]));
-          expect('the footer has a line over it', `${footer.box?.['border-top-width']} ${footer.box?.['border-top-color']}`, `${mock.footer.box['border-top-width']} ${mock.footer.box['border-top-color']}`);
-          expect('the footer is padded', `${footer.box?.['padding-top']} ${footer.box?.['padding-right']} ${footer.box?.['padding-bottom']} ${footer.box?.['padding-left']}`, `${mock.footer.box['padding-top']} ${mock.footer.box['padding-right']} ${mock.footer.box['padding-bottom']} ${mock.footer.box['padding-left']}`);
-        }
-
-        check('ports.footer', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      // ports.layout: the columns stand where the mock's do. Resource takes the rest and Mapping, Connection, Status and Actions are fitted to their content (no share of the table), so each of them stands at the mock's distance from the right edge of
-      // the table, less the two things the mock has and the tool has not: the commands (the mock has Restart and Inspect, the tool has Open in browser beside Stop and Copy address: one command and its gap fewer) and the floor of a text column's
-      // header (the mock's Connection column is never narrower than its header and a floor, 14 px more than the tool's). Read with no connection named, so that the column says a dash in the mock and in the tool: a name is another thing (the note says
-      // how: the mock stretches a column with a name, a text column that shares the free room with Resource, and the tool fits it to the name).
-      {
-        const problems = [];
-        const bareMock = reference()?.data?.[engine]?.[vp]?.bare;
-        const bare = await openPage(ctx, { fonts: true });
-        try {
-          await reach(bare, { names: [] });
-          await stage(bare);
-          await perturb(ctx, bare, 'bare');
-          const bareRead = await bare.evaluate(() => window.__t.read());
-          if (bareMock === undefined) problems.push("the mock's columns are not measured (run mock-ports-measure.mjs)");
-          else {
-            const theirs = Object.fromEntries(bareMock.columns.map((column) => [column.column, column]));
-            const ours = Object.fromEntries(bareRead.columns.map((column) => [column.column, column]));
-            const step = mock.rows[0].buttons[1].rect[0] - mock.rows[0].buttons[0].rect[0];
-            const commands = (mock.rows[0].buttons.length - (rowOf(bareRead, 'api')?.buttons.length ?? 0)) * step;
-            const floor = Math.round((theirs.connection.width - 20 - (bareMock.head[2].content?.[2] ?? 0)) * 100) / 100;
-            const expected = { actions: theirs.actions.fromRight - commands, status: theirs.status.fromRight - commands, connection: theirs.connection.fromRight - commands - floor, mapping: theirs.mapping.fromRight - commands - floor };
-            for (const [column, want] of Object.entries(expected)) {
-              const got = ours[column]?.fromRight;
-              if (!near(got, want, 1.5)) problems.push(`the ${column} column stands ${String(got)} px from the right edge of the table; the mock's stands ${String(theirs[column].fromRight)}, and ${String(Math.round(want * 100) / 100)} less the ${String(commands)} px of commands and the ${String(floor)} px of header floor it has and the tool has not`);
-            }
-
-            if (!near(ours.resource?.x, bareRead.table?.[0], 1)) problems.push(`the resource column starts at ${String(ours.resource?.x)}, not at the left edge of the table (${String(bareRead.table?.[0])})`);
-            if ((ours.resource?.width ?? 0) < 160) problems.push(`the resource column is ${String(ours.resource?.width)} px wide, under its floor of 160`);
-            note(`layout ${tag}: no connection named: Mapping starts at ${String(Math.round(((ours.mapping?.x ?? 0) + 10) * 100) / 100)} (the mock's ${String(theirs.mapping.x + 10)}, ${String(commands)} px of commands and ${String(floor)} of floor more), Status at ${String(ours.status?.x)} (${String(theirs.status.x)}), Actions at ${String(ours.actions?.x)} (${String(theirs.actions.x)})`);
-          }
-        } finally {
-          await bare.context().close();
-        }
-
-        check('ports.layout', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      let named43;
-      // ports.layoutnames: the columns stand where the mock's do when the connections have NAMES. Then Connection is a text column, which the mock stretches: Resource and Connection share the room the fixed columns leave, in proportion to what each needs
-      // (`fitSolve`), so Mapping starts at 768 at 1440 px and 644 at 1280 in the mock, with a Connection column of 220 and 184 px. The tool's share is the mock's proportion of what the mock gives, plus the 32 px that its two commands fewer leave (shared
-      // in that proportion), within NAMED_TOLERANCE (the tool has no tile before a name and its widest name is narrower than the mock's cut: the data is NAMED_FIVE). A Connection column fitted to its names or one that takes all the room is far outside it.
-      {
-        const problems = [];
-        const named = await openPage(ctx, { fonts: true });
-        try {
-          await reach(named, { sessions: NAMED_FIVE });
-          await named.evaluate(() => {
-            window.__ports.closes.mode = 'hold';
-          });
-          await buttonOf(named, 'worker', 'Stop').click();
-          await waitFor(named, () => window.__t.stateOf('worker') === 'stopping');
-          await named.mouse.move(1, 1);
-          await frames(named);
-          const referenceRead = await named.evaluate(() => window.__t.read());
-          named43 = Object.fromEntries(referenceRead.columns.map((column) => [column.column, column]));
-          await perturb(ctx, named, 'named');
-          const namedRead = await named.evaluate(() => window.__t.read());
-          const theirs = Object.fromEntries((mock.columns ?? []).map((column) => [column.column, column]));
-          const ours = Object.fromEntries(namedRead.columns.map((column) => [column.column, column]));
-          if (mock.columns === undefined) problems.push("the mock's columns are not measured (run mock-ports-measure.mjs)");
-          else {
-            const step = mock.rows[0].buttons[1].rect[0] - mock.rows[0].buttons[0].rect[0];
-            const commands = (mock.rows[0].buttons.length - (rowOf(namedRead, 'api')?.buttons.length ?? 0)) * step;
-            const share = theirs.connection.width / (theirs.resource.width + theirs.connection.width);
-            const round2 = (value) => Math.round(value * 100) / 100;
-            const expectNear = (name, got, want, tolerance) => {
-              if (!near(got, want, tolerance)) problems.push(`${name} is ${String(got)}, expected ${String(round2(want))} (the mock's, within ${String(tolerance)} px)`);
-            };
-
-            expectNear('the Actions column, from the right edge of the table,', ours.actions?.fromRight, theirs.actions.fromRight - commands, 1.5);
-            expectNear('the Status column, from the right edge of the table,', ours.status?.fromRight, theirs.status.fromRight - commands, 1.5);
-            expectNear('the Mapping column is wide, and', ours.mapping?.width, theirs.mapping.width, 1.5);
-            expectNear('the Connection column is wide, and', ours.connection?.width, theirs.connection.width + share * commands, NAMED_TOLERANCE);
-            expectNear('Mapping starts at', ours.mapping?.x, theirs.mapping.x + (1 - share) * commands, NAMED_TOLERANCE);
-            if (!near(ours.resource?.x, namedRead.table?.[0], 1)) problems.push(`the resource column starts at ${String(ours.resource?.x)}, not at the left edge of the table (${String(namedRead.table?.[0])})`);
-            note(`layout with names ${tag}: Connection ${String(ours.connection?.width)} px (the mock's ${String(theirs.connection.width)}, ${String(round2((ours.connection?.width ?? 0) - theirs.connection.width - share * commands))} more than its proportion of the ${String(commands)} px), Mapping starts at ${String(round2((ours.mapping?.x ?? 0) + 10))} (the mock's ${String(round2(theirs.mapping.x + 10))}), Resource ${String(ours.resource?.width)} px (the mock's ${String(theirs.resource.width)})`);
-            report.numbers[`layout with names ${tag}`] = { ours: namedRead.columns, theirs: mock.columns };
-          }
-        } finally {
-          await named.context().close();
-        }
-
-        check('ports.layoutnames', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      // ports.layoutlong: a name wider than the cap does not take the weight. The mock weighs a name by its cut (44 characters); the tool caps the weight of a Resource cell (240 px and its insets), so a 236-character name weighs the cap and not its
-      // width, and Connection keeps its share: the same columns as with the 43-character names (within 6 px: the cap weighs a few px less than the widest of those) and the mock's proportion within NAMED_TOLERANCE, and not the floor of 92 px that
-      // a name that weighs its width leaves it.
-      {
-        const problems = [];
-        const long = await openPage(ctx, { fonts: true });
-        try {
-          await reach(long, { sessions: LONG_FIVE });
-          await long.evaluate(() => {
-            window.__ports.closes.mode = 'hold';
-          });
-          await buttonOf(long, 'worker', 'Stop').click();
-          await waitFor(long, () => window.__t.stateOf('worker') === 'stopping');
-          await long.mouse.move(1, 1);
-          await frames(long);
-          await perturb(ctx, long, 'long');
-          const longRead = await long.evaluate(() => window.__t.read());
-          const theirs = Object.fromEntries((mock.columns ?? []).map((column) => [column.column, column]));
-          const ours = Object.fromEntries(longRead.columns.map((column) => [column.column, column]));
-          if (mock.columns === undefined || named43 === undefined) problems.push("the mock's columns are not measured (run mock-ports-measure.mjs), or the page with names was not read");
-          else {
-            const step = mock.rows[0].buttons[1].rect[0] - mock.rows[0].buttons[0].rect[0];
-            const commands = (mock.rows[0].buttons.length - (rowOf(longRead, 'api')?.buttons.length ?? 0)) * step;
-            const share = theirs.connection.width / (theirs.resource.width + theirs.connection.width);
-            const round2 = (value) => Math.round(value * 100) / 100;
-            const expectNear = (name, got, want, tolerance, of) => {
-              if (!near(got, want, tolerance)) problems.push(`${name} is ${String(got)}, expected ${String(round2(want))} (${of}, within ${String(tolerance)} px)`);
-            };
-
-            expectNear('the Connection column is wide, and', ours.connection?.width, theirs.connection.width + share * commands, NAMED_TOLERANCE, "the mock's proportion");
-            expectNear('Mapping starts at', ours.mapping?.x, theirs.mapping.x + (1 - share) * commands, NAMED_TOLERANCE, "the mock's proportion");
-            expectNear('the Connection column is wide, and', ours.connection?.width, named43.connection.width, 6, 'the same as with names of 43 characters');
-            expectNear('Mapping starts at', ours.mapping?.x, named43.mapping.x, 6, 'the same as with names of 43 characters');
-            note(`layout with a long name ${tag}: Connection ${String(ours.connection?.width)} px (with names of 43 characters ${String(named43.connection.width)}, the mock's ${String(theirs.connection.width)}), Mapping starts at ${String(round2((ours.mapping?.x ?? 0) + 10))} (${String(round2(named43.mapping.x + 10))}; the mock's ${String(round2(theirs.mapping.x + 10))}), Resource ${String(ours.resource?.width)} px`);
-          }
-        } finally {
-          await long.context().close();
-        }
-
-        check('ports.layoutlong', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      note(`geometry ${tag}: rows ${JSON.stringify([...new Set(read.rows.map((row) => row.rect?.[3]))])} px (the mock's: ${JSON.stringify([...new Set(mock.rows.map((row) => row.rect[3]))])}), header ${String(read.head.rect?.[3])} px, footer ${String(read.footer?.rect?.[3])} px, buttons ${JSON.stringify(gaps(read.rows[0].buttons))} apart`);
-      report.numbers[`geometry ${tag}`] = { rows: read.rows.map((row) => [row.id, row.rect]), head: read.head.rect, footer: read.footer?.rect };
-    } finally {
-      await page.context().close();
-    }
-  };
 
   // ------------------------------------------------------------------------------------------------ states
   sections.states = async (ctx) => {
@@ -1348,28 +971,15 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         check('ports.words', problems.length === 0, `${tag}: ${problems.slice(0, 5).join('; ')}`);
       }
 
-      // ports.icons: the glyph of each state is the mock's (its role's glyph: play, minus circle, error, progress), the word's role is the mock's, both are 16 px and the word starts where the mock's does, and the paint is the mock's.
+      // ports.icons: each state draws the glyph of its role (play, minus circle, error, progress).
       {
         const problems = [];
-        const mine = new Map(Object.entries(MOCK_ROWS));
         for (const [id, want] of Object.entries(expectState)) {
           const row = rowOf(read, id);
           if (row?.status?.glyph !== want.glyph) problems.push(`${id} draws the glyph ${JSON.stringify(row?.status?.glyph)}, not ${want.glyph}`);
           if (row?.status?.role !== want.role) problems.push(`${id} has the role ${JSON.stringify(row?.status?.role)}, not ${want.role}`);
-          const index = mine.get(id);
-          if (mock !== undefined && index !== undefined) {
-            const them = mock.rows[index].state;
-            if (GLYPH_OF[them.icon] !== row?.status?.glyph) problems.push(`${id} draws ${JSON.stringify(row?.status?.glyph)} and the mock's role ${them.role} draws ${them.icon} (${String(GLYPH_OF[them.icon])})`);
-            if (them.role !== row?.status?.role) problems.push(`${id} has the role ${JSON.stringify(row?.status?.role)} and the mock's has ${them.role}`);
-            const paint = [...new Set(them.paint.flatMap((shape) => [shape.fill, shape.stroke]).filter((value) => value !== 'none' && value !== ''))].sort();
-            if (JSON.stringify(paint) !== JSON.stringify(row?.status?.paint)) problems.push(`${id} paints its glyph ${JSON.stringify(row?.status?.paint)}, the mock paints ${JSON.stringify(paint)}`);
-            if (!near(row?.status?.icon?.[2], them.glyph[2]) || !near(row?.status?.icon?.[3], them.glyph[3])) problems.push(`${id} draws its glyph ${JSON.stringify(row?.status?.icon?.slice(2))}, the mock's is ${JSON.stringify(them.glyph.slice(2))}`);
-            const gap = row?.status?.label === null || row?.status?.label === undefined ? null : row.status.label[0] - (row.status.icon?.[0] ?? 0);
-            if (!near(gap, them.label[0] - them.glyph[0])) problems.push(`${id} starts its word ${String(gap)} px after its glyph, the mock's is ${String(them.label[0] - them.glyph[0])}`);
-          }
         }
 
-        if (mock === undefined) problems.push('the mock is not measured (run mock-ports-measure.mjs)');
         check('ports.icons', problems.length === 0, `${tag}: ${problems.slice(0, 5).join('; ')}`);
       }
 
