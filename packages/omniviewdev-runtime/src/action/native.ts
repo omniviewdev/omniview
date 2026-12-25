@@ -22,7 +22,7 @@ function encodeAction(pluginID: string, lane: 'unary' | 'stream' | 'read' | 'run
 
 /**
  * One action, and what the host answers: its value, and for a page's run that goes on after the answer the id of its record. `lane` is the host lane it goes through: `unary` is a window's own run; `read` is a page's quiet read (the host runs only an action that reads); and `run` is
- * a page's run (the host asks and records it as a window's run, and bounds the runs in flight). The page lanes take a resource target only.
+ * a page's run (the host asks and records it as a window's run, and bounds the runs in flight). The page lanes take a resource target, or none and no connection for an action of the plugin itself.
  */
 export type ActionLane = 'unary' | 'read' | 'run';
 

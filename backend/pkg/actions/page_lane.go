@@ -23,11 +23,11 @@ import (
 
 // laneRun is the lane of a plugin page's `runAction`. It is a window's run that the page started, unary or, for a streaming action, tracked: the page shares the window's JavaScript realm, so the host
 // cannot tell the page's call from the window's own, and the lane is not a security boundary. It narrows what the sanctioned runtime call asks for, and it holds
-// the host to the rule that the call means what its lane says: an action of a resource or a resource type (never a connection or a plugin, and never an id of the
+// the host to the rule that the call means what its lane says: an action of a resource, a resource type or the plugin itself (never a connection, and never an id of the
 // host's own namespace), asked and recorded as a row menu's run is, with a bound on what a page can put in front of the person.
 const laneRun = "run"
 
-// laneRead is the lane of a plugin page's `callAction`, the quiet read. It is the same window's unary run, narrowed the same way (a resource target, no id of the
+// laneRead is the lane of a plugin page's `callAction`, the quiet read. It is the same window's unary run, narrowed the same way (no connection as its target, no id of the
 // host), and the host holds its meaning too: it runs an action whose descriptor, as the host holds it, says that it reads, and no other.
 const laneRead = "read"
 
@@ -45,7 +45,7 @@ const pageDeclineMemory = 30 * time.Second
 const maxPageDeclines = 256
 
 const (
-	pageTargetRefusal = "A page runs actions on a resource or a resource type."
+	pageTargetRefusal = "A page runs actions on a resource, a resource type or its plugin."
 	pageApplyRefusal  = "A page applies an edit to one resource."
 	pageHostRefusal   = "A page cannot run an action of the host."
 	pageReadRefusal   = "This call runs only actions that read. Use runAction to run an action that changes something."
@@ -99,9 +99,12 @@ func readLaneRefusal() error {
 	return classifyRunError(refusal, true)
 }
 
-// requirePageRequest refuses a request of a page lane that is not about a resource or a resource type, and one that names an action of the host, but for one: the
+// requirePageRequest refuses a request of a page lane that is about a connection, and one that names an action of the host, but for one: the
 // run lane takes the host's apply on one resource (pageApplies). The registry refuses a host id too; the lane says it first, as a refusal of the page's own, so that
 // the page reads it as it reads every other refusal.
+//
+// A request with neither a connection nor a target is about the plugin itself. It is looked up in the plugin's own actions alone and reaches a handler that has no
+// client of a connection, so an action of a connection never runs as one. A resource or a type with no connection is not valid.
 func requirePageRequest(lane string, request resourcev2.ActionRequest) error {
 	if lane == laneRun && request.Action == ApplyActionID {
 		if request.Scope() != sdkaction.ScopeInstance || request.ExpectedDescriptor != nil || request.DelegationToken != nil {
@@ -112,7 +115,7 @@ func requirePageRequest(lane string, request resourcev2.ActionRequest) error {
 	if inHostNamespace(request.Action) {
 		return resourcev2.NewError(actionForbiddenCode, pageHostRefusal)
 	}
-	if scope := request.Scope(); scope != sdkaction.ScopeInstance && scope != sdkaction.ScopeType {
+	if request.Scope() == sdkaction.ScopeConnection {
 		return resourcev2.NewError(actionForbiddenCode, pageTargetRefusal)
 	}
 	return nil

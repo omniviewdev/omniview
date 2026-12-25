@@ -123,6 +123,7 @@ describe('runAction', () => {
       const targetless = common as unknown as ActionRequest;
 
       expect(await runAction({ pluginID, request: targetless })).toEqual({ status: 'denied' });
+      expect(await runAction({ pluginID, request: { ...request, route: { connection: '' } } })).toEqual({ status: 'denied' });
       expect(transport.call).not.toHaveBeenCalled();
     });
 

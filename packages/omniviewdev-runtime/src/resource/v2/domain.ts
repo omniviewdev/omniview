@@ -220,3 +220,12 @@ export type ActionRequest = {
   | { reference: ResourceReference; typeTarget?: never }
   | { reference?: never; typeTarget: TypeActionTarget }
 );
+/**
+ * An action of the plugin itself: it is on no resource and no type, and reads no connection. The empty connection is said, so that a request that lost its connection is never taken for one.
+ * The plugin lists such actions apart from those of its connections, and its handler is given no client of any connection.
+ */
+export type PluginActionRequest = Omit<ActionRequest, 'route' | 'reference' | 'typeTarget'> & {
+  route: { connection: '' };
+  reference?: never;
+  typeTarget?: never;
+};

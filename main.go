@@ -1028,6 +1028,10 @@ func main() {
 		meta, metaErr := pluginManager.GetPluginMeta(id)
 		return meta.Name, metaErr
 	}
+	resourceController.SetPluginNames(func(id string) string {
+		name, _ := pluginName(id) // Without a name the question says the id.
+		return name
+	})
 	names := connectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph, and reads nothing as the host of a connection that is
 	// not connected. It is told of each plugin stop and crash by the controller the manager runs, and here of each

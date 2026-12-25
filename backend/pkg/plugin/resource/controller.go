@@ -108,6 +108,8 @@ type Controller interface {
 	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
 	// SetBroker installs the consent broker during native composition.
 	SetBroker(*actions.Broker)
+	// SetPluginNames installs what a question about a plugin itself calls it.
+	SetPluginNames(func(pluginID string) string)
 	// Endings asks, in the window, about the runs that the end of the host, a plugin or a connection would cut off.
 	Endings(actions.EndWindow) *actions.Endings
 	// SetChangeListConsent says whether the consent window of this build draws an apply's change list; without it every apply is refused.

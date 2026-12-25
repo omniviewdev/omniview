@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 45,
+  "revision": 46,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:bfcccd6cdcf8dcef0cc381db6890ab129c323dd451ffeec2a30d1d18bbe8f04a",
+  "digest": "sha256:00daaa49a20315c18b331d60ffc2d462dc4d27adcea6c7c5d34ef42f0f729210",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -884,6 +884,10 @@
     {
       "key": "export:PlainValue",
       "since": 31
+    },
+    {
+      "key": "export:PluginActionRequest",
+      "since": 46
     },
     {
       "key": "export:PluginData",
@@ -6780,6 +6784,34 @@
     {
       "key": "member:PlainBody.bodyKinds",
       "since": 31
+    },
+    {
+      "key": "member:PluginActionRequest.action",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.expectedDescriptor",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.input",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.reference",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.route",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.route.connection",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.typeTarget",
+      "since": 46
     },
     {
       "key": "member:PluginData.getSnapshot",

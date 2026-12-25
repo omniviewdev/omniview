@@ -450,9 +450,10 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   const target = subject?.name ?? (isBound ? request.target.Object || typeName : '');
   // An agent's object is called by its type too: by its id, as the question binds no name for it.
   const targetKind = subject?.kind ?? (!isBound ? '' : request.typeTarget !== undefined ? 'Type' : request.target.Object === '' ? '' : request.target.ResourceType);
-  // An id that stands under a name: of a type that shares its name, and of a plugin that a file brings, which may call itself anything.
-  const hostID = request.typeTarget?.id ?? (request.stage === 'plugin-install' ? request.target.Object : '');
   const connection = subject?.meta ?? (isBound ? request.connectionName || request.target.Connection : '');
+  // An id that stands under a name: of a type that shares its name, and of a plugin, which may call itself anything.
+  const pluginID = subject?.kind === 'Plugin' && connection === '' && subject.name !== request.target.Provider ? request.target.Provider : '';
+  const hostID = request.typeTarget?.id ?? (request.stage === 'plugin-install' ? request.target.Object : pluginID);
   const connectionID = request.showConnectionID === true ? request.target.Connection : '';
   const scope = subject?.scopeUnknown === true ? undefined : subject?.scope !== undefined ? joined([subject.scope])
     : borrowed?.object !== undefined ? joined([scopeOfObject(borrowed.object)])

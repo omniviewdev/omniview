@@ -361,10 +361,18 @@ func consentRefusal(reason string) error {
 
 const subjectLabelRunes = 128
 
+// pluginSubjectKind is what a question calls a plugin that an action is of.
+const pluginSubjectKind = "Plugin"
+
 func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 	subject := confirmation.Subject
 	if subject == nil {
 		return nil
+	}
+	if h.pluginNames != nil && subject.Kind == pluginSubjectKind && subject.Name == confirmation.PluginID {
+		if name, shown := apperror.PublicText(h.pluginNames(confirmation.PluginID), subjectLabelRunes); shown {
+			subject.Name = name
+		}
 	}
 	// Do not shorten an admitted identifier the person may need to type.
 	const maxIdentityBytes = 4096
@@ -466,7 +474,7 @@ func resourceSubject(target invocation.Target, displayName string, count int) *a
 	case target.Connection != "":
 		name, kind = target.Connection, "Connection"
 	default:
-		name, kind = target.Provider, "Plugin"
+		name, kind = target.Provider, pluginSubjectKind
 	}
 	return &access.Subject{Name: name, Kind: kind, Meta: target.Connection}
 }
