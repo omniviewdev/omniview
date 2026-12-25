@@ -1,0 +1,90 @@
+import { MenuHost, type MenuItem } from '@omniviewdev/kit';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
+import { installPopover, teardown } from '../shell/notices/testing';
+import type { ColumnLayoutBinding } from './columnLayout';
+import { ListPage } from './ListPage';
+import type { OfferedRowButton } from './rowButtons';
+
+// jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
+  return this.getAttribute('role') === 'region' ? 600 : 0;
+} });
+
+beforeAll(installPopover);
+afterAll(teardown);
+afterEach(cleanup);
+
+type Item = { readonly key: string; readonly name: string };
+const ITEMS: readonly Item[] = [{ key: 'a', name: 'alpha' }, { key: 'b', name: 'beta' }];
+const source: ListSource<Item> = { state: { kind: 'ready' }, rows: ITEMS, complete: true, refreshing: false, refresh: async () => undefined };
+const ran = vi.fn();
+const run = (row: Item, disabled?: string): MenuItem => ({ kind: 'action', id: 'run', label: 'Run', disabled, onSelect: () => {
+  ran(row.name);
+} });
+const rowMenu = (row: Item): readonly MenuItem[] => [run(row, row.key === 'a' ? undefined : 'The item is stopped')];
+const definition = {
+  title: 'Items',
+  nouns: { one: 'Item', other: 'Items' },
+  columns: [{ id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => <span>{row.name}</span> }],
+  lines: 1,
+  getRowKey: (row) => row.key,
+  searchText: (row) => row.name,
+  rowMenu,
+} satisfies ListPageDefinition<Item>;
+
+const offered: readonly OfferedRowButton[] = [
+  { id: 'x:run', item: 'page:run', label: 'Run' },
+  { id: 'x:stop', item: 'page:stop', label: 'Stop' },
+  { id: 'x:other', item: 'page:other', label: 'Other' },
+];
+
+function draw(chosen: readonly string[]) {
+  ran.mockClear();
+  const state = { layout: { rowButtons: chosen }, writable: true };
+  const store = { subscribe: () => () => undefined, snapshot: () => state, writer: () => () => undefined, unreadable: () => false, waiting: () => false };
+  const binding = { scope: 'items', store } as unknown as ColumnLayoutBinding;
+  render(
+    <MenuHost>
+      <ListPage definition={definition} source={source} columnLayout={binding} offeredRowButtons={offered} />
+    </MenuHost>,
+  );
+}
+
+describe('ListPage: the buttons a person added to the rows', () => {
+  it('draws the chosen ones that are offered, in the person\'s order', async () => {
+    draw(['x:stop', 'gone', 'x:run']);
+    await screen.findByRole('button', { name: 'Stop for alpha' });
+
+    const names = screen.getAllByRole('button').map((one) => one.getAttribute('aria-label')).filter((name) => name?.endsWith('alpha'));
+    expect(names).toEqual(['Stop for alpha', 'Run for alpha', 'Actions for alpha']);
+  });
+
+  it('runs the item of the row\'s menu at once where the row can', async () => {
+    draw(['x:run']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Run for alpha' }));
+
+    expect([ran.mock.calls, screen.queryByRole('menu')]).toEqual([[['alpha']], null]);
+  });
+
+  it('says why at the button where the row cannot, and runs nothing', async () => {
+    draw(['x:run']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Run for beta' }));
+
+    const why = screen.getByRole('menuitem', { name: 'Run' });
+    expect([why.getAttribute('aria-disabled'), why.getAttribute('aria-description')]).toEqual(['true', 'The item is stopped']);
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it('says so where the row does not offer it', async () => {
+    draw(['x:stop']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop for alpha' }));
+
+    expect(screen.getByRole('menuitem', { name: 'Stop' }).getAttribute('aria-description')).toBe('Not available for this row.');
+  });
+});
