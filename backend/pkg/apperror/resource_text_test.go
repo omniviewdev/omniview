@@ -193,3 +193,11 @@ func TestHostAuthoredDetailIsHeldToTheSameGate(t *testing.T) {
 		t.Fatalf("detail %q", got.Detail)
 	}
 }
+
+// Only the host says that it could not ask: an AppError that a provider in the host's process built with the code carries no mark of the host's, and is a fault of the provider's.
+func TestAProviderCannotSayThatTheHostCouldNotAskWithAnAppError(t *testing.T) {
+	got := ForResource(&AppError{Code: CodeConfirmationUnavailable, Title: "PLUGIN-TITLE", Detail: "PLUGIN-SENTENCE"}, "request-1")
+	if got.Code != "INTERNAL" || strings.Contains(got.Title+got.Detail, "PLUGIN") {
+		t.Fatalf("published %q: %q %q", got.Code, got.Title, got.Detail)
+	}
+}

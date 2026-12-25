@@ -20,8 +20,8 @@ export type TerminalFeedCause = { readonly stage: TerminalFeedStage; readonly me
 /** One shell the host tried to start (host PR #672, `AppError.tried`): where it came from (`requested`, `environment`, `account`, `fallback`), its path, why it was not used (`not-found`, `not-executable`, `not-a-shell`, `other`) and the system's words for `other`. The tokens are the host's: one this page does not know is shown as it was given. */
 export type TerminalShellAttempt = { readonly source: string; readonly path: string; readonly reason: string; readonly detail?: string | undefined };
 
-/** Who ended a process the host ended: a close that was asked for, the window the shell belonged to, the host quitting, or the lease of a terminal that no page held running out (T2-go); `plugin` is a resource shell's page-side word for a host that no longer holds it, since the plugin that ran it stopped. */
-export type TerminalClosedBy = 'request' | 'window' | 'shutdown' | 'detach-timeout' | 'plugin';
+/** Who ended a process the host ended: a close that was asked for, the window the shell belonged to, the host quitting, or the lease of a terminal that no page held running out (T2-go); `released` is a resource shell's page-side word for a host that no longer holds it, without saying why (its plugin stopped, among others). */
+export type TerminalClosedBy = 'request' | 'window' | 'shutdown' | 'detach-timeout' | 'released';
 
 /** How a process ended, when its producer says: the exit code, the signal that ended it, or who closed it, and what the host did with the output of a program that kept the terminal open. */
 export type TerminalExit = {

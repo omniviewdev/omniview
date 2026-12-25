@@ -285,7 +285,7 @@ func ForResource(err error, requestID string) *AppError {
 			code = "INTERNAL"
 		}
 	}
-	if roe != nil && code == CodeConfirmationUnavailable && !errors.As(err, new(confirmationUnavailableError)) {
+	if code == CodeConfirmationUnavailable && !errors.As(err, new(confirmationUnavailableError)) {
 		code = "INTERNAL" // a provider cannot say it for the host
 	}
 	class := classOfError(err, code)
