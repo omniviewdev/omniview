@@ -62,6 +62,7 @@ export function LogsBody({ streams, session, visible, save }: LogsBodyProps) {
           feed={feed}
           session={session.id}
           title={session.title}
+          moved={session.state === 'ended' || session.state === 'failed' ? session.moved : undefined}
           status={status}
           selection={record.selection}
           select={async (selection, limit) => streams.select(session.id, selection, limit)}

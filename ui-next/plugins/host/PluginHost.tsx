@@ -774,7 +774,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   connections?.store.subscribe(showPage);
   // A connection that points elsewhere has the tabs taken off its objects (`moves.ts`).
   connections?.store.onMoves((moves) => {
-    moves.watch(connections.store, tabs, plugins);
+    moves.watch(connections.store, tabs, plugins, store);
   });
 
   showPage();
