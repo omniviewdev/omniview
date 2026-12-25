@@ -12,6 +12,7 @@ vi.mock('./client', async importOriginal => ({ ...(await importOriginal<object>(
 }));
 vi.mock('../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }));
 vi.mock('../visuals/host', () => ({ visualStore: { admit: mocks.admit, hold: mocks.hold, release: mocks.release } }));
+import { admittedAuthority } from '../resource/v2/admittedAuthority';
 import { openSourceView } from '../resource/v2/sourceView';
 import { resourcesOpenRequest } from './open';
 import type { SourceViewClient } from './store';
@@ -466,6 +467,14 @@ describe('source views', () => {
     }) as ViewDataRecord;
     const openedFor = (connection: string, targetId: string) => ({
       viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: { ...request.target, route: { connection } }, targetId,
+    });
+
+    it('notes the authority the host admits a route under, also when it binds the view again under another', async () => {
+      mocks.open.mockResolvedValueOnce(openedFor('east', 'label-1'));
+      await openSourceView('plugin', { ...request, target: { ...request.target, type: 'Widget', route: { connection: 'east' } } });
+      expect(admittedAuthority('plugin', 'east', 'provider', 'Widget')).toBe('authority');
+      event('one', '1', 'reset', { route: { connection: 'east' }, targetId: 'label-2', reset: { reason: 'sourceReset', message: 'Source binding changed.', provider: 'provider', authority: 'another', mode: 'snapshotAndUpdates' } });
+      expect(admittedAuthority('plugin', 'east', 'provider', 'Widget')).toBe('another');
     });
 
     it('gives each record the route and the target label of its view, which the host tells once and no record carries', async () => {
