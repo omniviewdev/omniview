@@ -557,3 +557,11 @@ describe('rows with panels', () => {
     expect(copy.getAttribute('tabindex')).toBeNull();
   });
 });
+
+describe('a state whose word is longer than its track', () => {
+  it('is cut with an ellipsis, not clipped', async () => {
+    const sheet = await readFile(path.join(import.meta.dirname, 'ListRows.module.css'), 'utf8');
+    const cut = cssRules(sheet).find((entry) => entry.selector === '.icon > [data-ov-role]');
+    expect(cut?.declarations).toMatchObject({ overflow: 'hidden', 'text-overflow': 'ellipsis' });
+  });
+});
