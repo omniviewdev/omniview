@@ -768,7 +768,13 @@ func (h *Hub) askInWindow(ctx context.Context, plugin string, action *preparedAc
 		evidence := h.Evidence(counting, plugin, action.Request.Route, action.Request.Reference)
 		confirmation.DependentCounts = &evidence.Counts
 	}
-	return putToWindow(ctx, &confirmation, 1)
+	// The catalog names the type of what is changed; a dependent of another type is a resource.
+	return putToWindow(ctx, &confirmation, 1, func(id string) string {
+		if id == action.Type.Type {
+			return action.Type.DisplayName
+		}
+		return ""
+	})
 }
 
 type batchRecorder interface {

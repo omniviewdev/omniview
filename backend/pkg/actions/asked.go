@@ -3,6 +3,8 @@ package actions
 import (
 	"context"
 	"crypto/sha256"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -150,9 +152,9 @@ type questionSlot struct {
 }
 
 // putToWindow hands the question to the window and refuses the run.
-func putToWindow(ctx context.Context, confirmation *access.Confirmation, targets int) error {
+func putToWindow(ctx context.Context, confirmation *access.Confirmation, targets int, typeName func(string) string) error {
 	if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
-		slot.question, slot.digest = windowQuestion(confirmation, targets), confirmation.DescriptorDigest
+		slot.question, slot.digest = windowQuestion(confirmation, targets, typeName), confirmation.DescriptorDigest
 	}
 	return errAsked
 }
@@ -160,32 +162,51 @@ func putToWindow(ctx context.Context, confirmation *access.Confirmation, targets
 // manyTargets is the most things that are changed on one press with nothing typed.
 const manyTargets = 20
 
-// windowQuestion says a confirmation as the window's small dialog does: a title, one line at most, the verb.
-func windowQuestion(confirmation *access.Confirmation, targets int) *Question {
+// windowQuestion says a confirmation as the window's small dialog does: a title, one line at most, the verb. typeName is what the catalog calls a type, or nil.
+func windowQuestion(confirmation *access.Confirmation, targets int, typeName func(string) string) *Question {
 	message, _, _ := strings.Cut(strings.TrimSpace(confirmation.Message), "\n")
 	question := &Question{
 		ID: "", Title: confirmation.Title, Message: message, Label: confirmation.Label,
-		Destructive: confirmation.Effect == string(sdkaction.EffectDestructive), TypedName: "", Dependents: dependentsLine(confirmation.DependentCounts),
+		Destructive: confirmation.Effect == string(sdkaction.EffectDestructive), TypedName: "", Dependents: dependentsLine(confirmation.DependentCounts, typeName),
 	}
 	if targets > manyTargets {
-		question.TypedName = strings.ToLower(confirmation.Label)
+		question.TypedName = strconv.Itoa(targets)
 	}
 	return question
 }
 
 // dependentsLine is what else a destructive action takes with it, where the graph counted it; empty where it gave no count or counted none. "Not known" is never said as none.
-func dependentsLine(counts *access.DependentCounts) string {
+func dependentsLine(counts *access.DependentCounts, typeName func(string) string) string {
 	if counts == nil || counts.Total == nil || counts.Total.N <= 0 {
 		return ""
 	}
-	total := strconv.Itoa(counts.Total.N)
+	n, total := counts.Total.N, strconv.Itoa(counts.Total.N)
 	if counts.Partial {
 		total = "At least " + total
 	}
-	if counts.Total.N == 1 && !counts.Partial {
-		return "1 resource depends on it."
+	// One type that is all of them is said by its name; else they are resources.
+	noun := "resource"
+	if typeName != nil && counts.OmittedTypes == 0 && len(counts.ByType) == 1 && counts.ByType[0].N == n {
+		if named := typeName(counts.ByType[0].Type); named != "" {
+			noun = named
+		}
 	}
-	return total + " resources depend on it."
+	if n == 1 && !counts.Partial {
+		return "1 " + noun + " depends on it."
+	}
+	return total + " " + plural(noun) + " depend on it."
+}
+
+// plural is the English plural of a type's display name.
+func plural(noun string) string {
+	lower := strings.ToLower(noun)
+	switch {
+	case strings.HasSuffix(lower, "s"), strings.HasSuffix(lower, "x"), strings.HasSuffix(lower, "ch"), strings.HasSuffix(lower, "sh"):
+		return noun + "es"
+	case strings.HasSuffix(lower, "y") && len(lower) > 1 && !strings.ContainsRune("aeiou", rune(lower[len(lower)-2])):
+		return noun[:len(noun)-1] + "ies"
+	}
+	return noun + "s"
 }
 
 // questionsPerWindow bounds the questions a window holds unanswered; the oldest goes first. A question older than questionLife is no longer answered.
@@ -197,6 +218,8 @@ const (
 // totalDependents is the counts of several targets as one: partial where one of them was not counted.
 func totalDependents(counts []*access.DependentCounts) *access.DependentCounts {
 	total, partial, counted := 0, false, false
+	byType := map[string]int{}
+	omitted := 0
 	for _, one := range counts {
 		if one == nil || one.Total == nil {
 			partial = true
@@ -205,11 +228,19 @@ func totalDependents(counts []*access.DependentCounts) *access.DependentCounts {
 		counted = true
 		total += one.Total.N
 		partial = partial || one.Partial
+		omitted += one.OmittedTypes
+		for _, of := range one.ByType {
+			byType[of.Type] += of.N
+		}
 	}
 	if !counted {
 		return nil
 	}
-	return &access.DependentCounts{Total: &access.DependentNumber{N: total}, Partial: partial}
+	sum := &access.DependentCounts{Total: &access.DependentNumber{N: total}, Partial: partial, OmittedTypes: omitted}
+	for _, typ := range slices.Sorted(maps.Keys(byType)) {
+		sum.ByType = append(sum.ByType, access.DependentCount{Type: typ, DependentNumber: access.DependentNumber{N: byType[typ]}})
+	}
+	return sum
 }
 
 type askedQuestion struct {

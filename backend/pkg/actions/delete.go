@@ -367,7 +367,7 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 			if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
 				slot.shown = plan.Evidence
 			}
-			return result, putToWindow(ctx, &confirmation, len(requests))
+			return result, putToWindow(ctx, &confirmation, len(requests), plan.TypeName)
 		}
 		if h.burst(ctx) || h.unbacked() {
 			ctx = context.WithValue(ctx, approvedKey{}, false)
