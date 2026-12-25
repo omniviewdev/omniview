@@ -539,7 +539,7 @@ func actionConfirmation(action *preparedAction, target invocation.Target, revisi
 	generation, _ := action.source.Lifetime.Value(providerGenerationKey{}).(string)
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, descriptor.Effect, text, request.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, action.Type.DisplayName, 1)
-	NameTypeTarget(&confirmation, &action.Type, action.TypeNameShared)
+	NameTypeTarget(&confirmation, &action.Type, action.TypeNameShared())
 	if title != nil {
 		setTitle(&confirmation, title)
 	}
