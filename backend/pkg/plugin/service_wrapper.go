@@ -7,6 +7,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/rail"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/keycustody"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
@@ -95,13 +96,13 @@ func (s *ServiceWrapper) InstallPluginFromPath(ctx context.Context, path string)
 }
 func (s *ServiceWrapper) InstallPluginVersion(ctx context.Context, pluginID, version string) (*config.PluginMeta, error) {
 	if pm, ok := s.Mgr.(*pluginManager); ok {
-		return pm.installPluginVersion(pluginID, version, s.permitsPrivateRegistry(ctx))
+		return pm.installPluginVersion(pluginID, version, s.permitsPrivateRegistry(ctx), keycustody.ByAPerson())
 	}
 	return s.Mgr.InstallPluginVersion(pluginID, version)
 }
 func (s *ServiceWrapper) InstallRegistryRelease(ctx context.Context, pluginID string, selection RegistryRelease) (*config.PluginMeta, error) {
 	if pm, ok := s.Mgr.(*pluginManager); ok {
-		return pm.installRegistryRelease(pluginID, selection, s.permitsPrivateRegistry(ctx))
+		return pm.installRegistryRelease(pluginID, selection, s.permitsPrivateRegistry(ctx), keycustody.ByAPerson())
 	}
 	return s.Mgr.InstallRegistryRelease(pluginID, selection)
 }
@@ -217,7 +218,7 @@ func (s *ServiceWrapper) GetPluginChannelVersions(pluginID, channel string) ([]r
 }
 func (s *ServiceWrapper) InstallPluginChannelVersion(ctx context.Context, pluginID, channel, version string) (*config.PluginMeta, error) {
 	if pm, ok := s.Mgr.(*pluginManager); ok {
-		return pm.installPluginChannelVersion(pluginID, channel, version, s.permitsPrivateRegistry(ctx))
+		return pm.installPluginChannelVersion(pluginID, channel, version, s.permitsPrivateRegistry(ctx), keycustody.ByAPerson())
 	}
 	return s.Mgr.InstallPluginChannelVersion(pluginID, channel, version)
 }

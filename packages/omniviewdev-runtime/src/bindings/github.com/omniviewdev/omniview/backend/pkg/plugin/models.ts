@@ -1716,6 +1716,12 @@ export class CredentialStoreStatus {
     "recovery": StoreRecovery;
 
     /**
+     * Advice is what the keystore of the platform says is missing while the store cannot be used, a fixed sentence for a person,
+     * or empty. It is told in place of the words of the reason.
+     */
+    "advice"?: string;
+
+    /**
      * Unrevoked and UnrevokedUntil are told only by the answer of ResetCredentialStore, and are empty in every other status: how many leases of
      * issuers that revoke the host could not confirm revoked before it erased the store, which are no longer recorded and which nothing asks
      * the issuer to revoke, and the latest instant that one of them can be valid at its service (nothing, when none is known). Unrevocable and

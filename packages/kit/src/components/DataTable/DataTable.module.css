@@ -395,8 +395,7 @@
     outline-offset: -2px;
   }
 
-  /* The button that ends a row and opens its menu (`rowMenuLabel`). It is drawn while the row is under the pointer or holds the focus, and while its menu is open; opacity and not `display`, so that it is always a Tab stop with a name. A
-     screen that cannot hover draws it always. */
+  /* The button that ends a row and opens its menu (`rowMenuLabel`). Every row draws it, with no pointer or focus needed: it is how a person sees that a row has actions. */
   .menu {
     display: inline-grid;
     place-items: center;
@@ -411,13 +410,6 @@
     color: var(--ov-icon);
     cursor: pointer;
     vertical-align: middle;
-    opacity: 0;
-  }
-
-  .row:hover .menu,
-  .row:focus-within .menu,
-  .menu[aria-expanded='true'] {
-    opacity: 1;
   }
 
   /* The commands that end a row, with the menu button after them. */
@@ -433,19 +425,15 @@
     scroll-margin-inline-end: -9999px;
   }
 
-  .menu:hover {
+  /* While its menu is open the button keeps the hover ground: with a button on every row, that says which row the menu is of. */
+  .menu:hover,
+  .menu[aria-expanded='true'] {
     background-color: var(--ov-hover-toolbar);
   }
 
   .menu:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
-  }
-
-  @media (hover: none) {
-    .menu {
-      opacity: 1;
-    }
   }
 
   /* The placeholder rows of a table that is loading: static bars in real rows, so the table keeps its height and its columns when the rows arrive. They

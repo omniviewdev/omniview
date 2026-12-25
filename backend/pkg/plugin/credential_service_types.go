@@ -104,6 +104,9 @@ type CredentialStoreStatus struct {
 	Reason StoredReason `json:"reason"`
 	// Recovery says whether the cause clears by itself (retry) or needs a person (user), and is none when the store is usable.
 	Recovery StoreRecovery `json:"recovery"`
+	// Advice is what the keystore of the platform says is missing while the store cannot be used, a fixed sentence for a person,
+	// or empty. It is told in place of the words of the reason.
+	Advice string `json:"advice,omitempty"`
 	// Unrevoked and UnrevokedUntil are told only by the answer of ResetCredentialStore, and are empty in every other status: how many leases of
 	// issuers that revoke the host could not confirm revoked before it erased the store, which are no longer recorded and which nothing asks
 	// the issuer to revoke, and the latest instant that one of them can be valid at its service (nothing, when none is known). Unrevocable and

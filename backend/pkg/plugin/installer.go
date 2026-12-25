@@ -22,6 +22,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/keycustody"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdkstate "github.com/omniviewdev/plugin-sdk/pkg/state"
@@ -384,14 +385,16 @@ func (pm *pluginManager) InstallPluginVersion(
 	pluginID string,
 	version string,
 ) (meta *config.PluginMeta, err error) {
-	return pm.installPluginVersion(pluginID, version, true)
+	return pm.installPluginVersion(pluginID, version, true, keycustody.Person{})
 }
 
-func (pm *pluginManager) installPluginVersion(pluginID, version string, allowPrivate bool) (*config.PluginMeta, error) {
+func (pm *pluginManager) installPluginVersion(
+	pluginID, version string, allowPrivate bool, person keycustody.Person,
+) (*config.PluginMeta, error) {
 	installMu := pm.installOpsLock(pluginID)
 	installMu.Lock()
 	defer installMu.Unlock()
-	return pm.installPluginVersionLocked(pluginID, version, "", nil, allowPrivate)
+	return pm.installPluginVersionLocked(pluginID, version, "", nil, allowPrivate, person)
 }
 
 // RegistryRelease is a selection from the registry and the installed identity reviewed with it.
@@ -428,10 +431,12 @@ func (selection *RegistryRelease) checkInstalled(current *plugintypes.PluginReco
 
 // InstallRegistryRelease commits the selection only if its installed identity and registry still match.
 func (pm *pluginManager) InstallRegistryRelease(pluginID string, selection RegistryRelease) (*config.PluginMeta, error) {
-	return pm.installRegistryRelease(pluginID, selection, true)
+	return pm.installRegistryRelease(pluginID, selection, true, keycustody.Person{})
 }
 
-func (pm *pluginManager) installRegistryRelease(pluginID string, selection RegistryRelease, allowPrivate bool) (*config.PluginMeta, error) {
+func (pm *pluginManager) installRegistryRelease(
+	pluginID string, selection RegistryRelease, allowPrivate bool, person keycustody.Person,
+) (*config.PluginMeta, error) {
 	if selection.RegistrySource == "" || selection.Version == "" ||
 		!registry.IsArtifactChecksum(selection.ArtifactChecksum) || !validChannelVersion(selection.Channel, selection.Version) {
 		return nil, apperror.New(apperror.TypeValidation, http.StatusUnprocessableEntity,
@@ -453,7 +458,7 @@ func (pm *pluginManager) installRegistryRelease(pluginID string, selection Regis
 	if selection.PinChannel {
 		channel = selection.Channel
 	}
-	return pm.installPluginVersionLocked(pluginID, selection.Version, channel, &selection, allowPrivate)
+	return pm.installPluginVersionLocked(pluginID, selection.Version, channel, &selection, allowPrivate, person)
 }
 
 // Local review also hashes the selected file. Only the signed download path can
@@ -536,6 +541,9 @@ func (pm *pluginManager) downloadRegistryArchive(ctx context.Context, id, versio
 				"Installed plugin belongs to another registry", "Choose a release from the registry shown in the installed plugin’s details.")
 		}
 	}
+	if err = pm.askForToken(ctx, client); err != nil {
+		return "", archiveVerification{}, registryDownloadError(err)
+	}
 	path, digest, err := client.DownloadPluginFromSource(ctx, id, version, source)
 	if err != nil {
 		return "", archiveVerification{}, registryDownloadError(err)
@@ -548,10 +556,12 @@ func (pm *pluginManager) downloadRegistryArchive(ctx context.Context, id, versio
 	return path, archiveVerification{digest: digest, registry: origin, requireDataOnly: selection != nil && selection.RequireDataOnly}, nil
 }
 
-// installPluginVersionLocked requires the plugin's installation lock.
+// installPluginVersionLocked requires the plugin's installation lock. person is the one who asked for the install, or no one.
 //
 //nolint:nonamedreturns // Deferred telemetry records the returned error.
-func (pm *pluginManager) installPluginVersionLocked(pluginID, version, channel string, selection *RegistryRelease, allowPrivate bool) (meta *config.PluginMeta, err error) {
+func (pm *pluginManager) installPluginVersionLocked(
+	pluginID, version, channel string, selection *RegistryRelease, allowPrivate bool, person keycustody.Person,
+) (meta *config.PluginMeta, err error) {
 	ctx, install := pm.beginInstall("registry", pluginID, version)
 	defer func() { install.finish(err) }()
 	if err := pm.guardProductOwned(pluginID); err != nil {
@@ -566,7 +576,7 @@ func (pm *pluginManager) installPluginVersionLocked(pluginID, version, channel s
 	pm.emitter.Emit(EventUpdateStarted, UpdatePayload{PluginID: pluginID, Version: version})
 
 	downloadCtx, downloadSpan := installSpanChild(ctx, "plugin.Download", pluginID, attribute.String("version", version))
-	tmpPath, verification, err := pm.downloadRegistryArchive(downloadCtx, pluginID, version, selection, allowPrivate)
+	tmpPath, verification, err := pm.downloadRegistryArchive(person.Context(downloadCtx), pluginID, version, selection, allowPrivate)
 	if err != nil {
 		installSpanEnd(downloadSpan, err)
 		pm.installLogger().Errorw(ctx, "plugin download failed", "pluginID", pluginID, "version", version,

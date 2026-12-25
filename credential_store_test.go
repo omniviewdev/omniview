@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -624,4 +625,38 @@ func TestTheRecordsTheWiringReturnsSettleWhatAnUninstallOwedBeforeTheFirstAccess
 	require.NoError(t, err)
 	assert.Equal(t, "other-secret", string(record.Secret()), "and the other plugin reads its own")
 	record.Wipe()
+}
+
+// openCount counts how often the custody is asked for a key.
+type openCount struct {
+	keycustody.Custody
+	opens *atomic.Int32
+}
+
+func (c openCount) Open(ctx context.Context, scope keycustody.KeyID) (keycustody.Key, error) {
+	c.opens.Add(1)
+	return c.Custody.Open(ctx, scope)
+}
+
+// A keystore that did not answer within the start's budget is not asked again before the window: the start does not wait for it
+// a second time. The budget here is over before the start begins.
+func TestTheStartDoesNotAskAKeystoreAgainThatDidNotAnswerIt(t *testing.T) {
+	profile := resolveDevelopment(t, t.TempDir())
+	logger, _ := recordingLogger()
+	service, err := appstate.New(appstate.WithRoot(profile.Descriptor.StateRoot), appstate.WithFlock(false))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = service.Close() })
+	manager := plugin.NewManager(logger, service.RootDir(), service.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	manager.SetPluginStateReleaser(service.ReleasePluginRoots)
+	plantRecords(t, profile.Descriptor, service.RootDir(), "flux")
+	selected, refused := credentialCustody(profile.Descriptor, service.RootDir())
+	require.Empty(t, refused)
+	opens := &atomic.Int32{}
+	over, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
+	defer cancel()
+
+	wireCredentialStoreWith(over, manager, openCount{Custody: selected, opens: opens}, "", service.RootDir(), logger)
+	require.NoError(t, manager.Initialize(context.Background()))
+
+	assert.Zero(t, opens.Load())
 }

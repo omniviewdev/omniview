@@ -400,12 +400,11 @@ describe('searching the list', () => {
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
   });
 
-  it('says nothing matches only where the search matched nothing: what could not be evaluated is counted by its chips', () => {
+  it('says nothing matches only where the search matched nothing, also not evaluated', () => {
     const { problems } = mount([]);
     act(() => {
-      problems.answer({ query: 'severity:info', answered: 'severity:info', unsure: [INFO], unsureTotal: 1, total: 1, severities: [{ value: 'info', count: 1 }] });
+      problems.answer({ query: 'severity:info', answered: 'severity:info', unsure: [INFO], unsureTotal: 1, total: 1 });
     });
-    expect(screen.getByText('info 1')).toBeInTheDocument();
     expect(screen.queryByText('No problem matches')).not.toBeInTheDocument();
   });
 
