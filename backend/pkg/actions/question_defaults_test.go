@@ -11,8 +11,8 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// The question is what a person approves: it lists every parameter that runs, set by hand or filled from a default, for one object
-// and for a batch. It lists nothing only for an action that takes no parameters.
+// The question is what a person approves: it lists every parameter that runs, set by hand or filled from a default, and names each that
+// is neither, for one object and for a batch. It lists nothing only for an action that takes no parameters.
 func TestTheQuestionListsEveryParameterThatRuns(t *testing.T) {
 	properties := map[string]sdkaction.SchemaProperty{
 		"force": {Type: "boolean", Title: "Force deletion", Default: json.RawMessage(`false`)},
@@ -23,20 +23,22 @@ func TestTheQuestionListsEveryParameterThatRuns(t *testing.T) {
 	zero := resourcev2.Value{Kind: "int64", Int: "0"}
 	rollback := resourcev2.Value{Kind: "string", String: "rollback"}
 	defaults := []access.Given{{Name: "force", Value: "false", Default: true, Label: "Force deletion"}, {Name: "grace", Value: "30", Default: true}}
+	unset := access.Given{Name: "note", Unset: true}
 	for _, tc := range []struct {
 		name       string
 		properties map[string]sdkaction.SchemaProperty
 		input      map[string]resourcev2.Value
 		want       []access.Given
 	}{
-		{"none set", properties, map[string]resourcev2.Value{}, defaults},
+		{"none set", properties, map[string]resourcev2.Value{}, []access.Given{defaults[0], defaults[1], unset}},
 		{"some set", properties, map[string]resourcev2.Value{"grace": zero, "note": rollback}, []access.Given{
 			{Name: "grace", Value: "0"}, {Name: "note", Value: "rollback"}, defaults[0],
 		}},
 		{"all set", properties, map[string]resourcev2.Value{"force": forced, "grace": zero, "note": rollback}, []access.Given{
 			{Name: "force", Value: "true", Label: "Force deletion"}, {Name: "grace", Value: "0"}, {Name: "note", Value: "rollback"},
 		}},
-		{"parameters and nothing for any", map[string]sdkaction.SchemaProperty{"note": {Type: "string"}}, map[string]resourcev2.Value{}, []access.Given{}},
+		// The plugin picks its own value: that is not "none".
+		{"parameters and nothing for any", map[string]sdkaction.SchemaProperty{"note": {Type: "string"}}, map[string]resourcev2.Value{}, []access.Given{unset}},
 		{"no parameters", map[string]sdkaction.SchemaProperty{}, map[string]resourcev2.Value{}, nil},
 	} {
 		f := newRegistryFixture(t, 1, 1)
@@ -63,7 +65,7 @@ func TestTheQuestionListsEveryParameterThatRuns(t *testing.T) {
 		require.NoError(t, err, tc.name)
 		require.Equal(t, tc.want, batch.Parameters, "a batch: %s", tc.name)
 
-		// An empty list is told apart from none on the wire: the window says "None".
+		// An action that takes none is told apart on the wire from one whose parameters are listed.
 		encoded, err := json.Marshal(single)
 		require.NoError(t, err)
 		require.Equal(t, tc.want != nil, jsonHas(t, encoded, "parameters"), tc.name)
@@ -84,13 +86,14 @@ func TestTheQuestionNamesEachNestedParameterApart(t *testing.T) {
 		return sdkaction.SchemaProperty{Type: "string", Title: title, Default: json.RawMessage(value)}
 	}
 	descriptor := &sdkaction.Descriptor{ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
-		"config":      {Type: "object", Properties: map[string]sdkaction.SchemaProperty{"mode": stated("Mode", `"fast"`), "a.b": stated("", `"x"`)}},
+		"config":      {Type: "object", Properties: map[string]sdkaction.SchemaProperty{"mode": stated("Mode", `"fast"`), "a.b": stated("", `"x"`), "retries": {Type: "integer", Title: "Retries"}}},
+		"timeout":     {Type: "integer"},
 		"config.mode": stated("Literal", `"slow"`),
 		"list":        {Type: "array", Items: &sdkaction.SchemaProperty{Type: "object", Properties: map[string]sdkaction.SchemaProperty{"size": stated("Size", `"big"`)}}},
 		`q"[0]`:       stated("", `"y"`),
 	}}}
 	empty := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}
-	parameters, err := questionParameters(descriptor, resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+	parameters, err := QuestionParameters(descriptor, resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
 		"config": empty, "list": {Kind: "list", List: []resourcev2.Value{empty}},
 	}})
 	require.NoError(t, err)
@@ -102,5 +105,12 @@ func TestTheQuestionNamesEachNestedParameterApart(t *testing.T) {
 	}
 	require.Equal(t, map[string]string{
 		"config": "", "config.mode": "Mode", `config["a.b"]`: "", `["config.mode"]`: "Literal", "list": "", "list[0].size": "Size", `["q\"[0]"]`: "",
+		"config.retries": "Retries", "timeout": "",
 	}, named)
+
+	// An input of null sends nothing: what has no default is still named.
+	parameters, err = QuestionParameters(&sdkaction.Descriptor{ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"timeout": {Type: "integer"}}}},
+		resourcev2.Value{Kind: "null"})
+	require.NoError(t, err)
+	require.Equal(t, []access.Given{{Name: "timeout", Unset: true}}, parameters)
 }

@@ -237,7 +237,7 @@ func bulkConfirmation(group invocation.Target, stamp Stamp, digest, displayName 
 	subject.Object = first.Reference.Address.ID
 	confirmation.Subject = resourceSubject(subject, displayName, len(requests))
 	confirmation.ProviderDeclared = true
-	if confirmation.Parameters, err = questionParameters(descriptor, first.Input); err != nil {
+	if confirmation.Parameters, err = QuestionParameters(descriptor, first.Input); err != nil {
 		return access.Confirmation{}, err
 	}
 	return confirmation, nil

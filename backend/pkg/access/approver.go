@@ -362,6 +362,8 @@ type Given struct {
 	Default bool `json:"default,omitempty"`
 	// Label is the title that the action's schema gives the parameter, where it gives one: what the form called it.
 	Label string `json:"label,omitempty"`
+	// Unset says that nothing was sent for it and its schema states no default: the action picks, and there is no value to show.
+	Unset bool `json:"unset,omitempty"`
 }
 
 // Approver puts one [Confirmation] to whoever may say yes to it, and reports whether they did. On the desktop it is the consent window,

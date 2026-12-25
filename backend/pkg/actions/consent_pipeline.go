@@ -523,7 +523,7 @@ func actionConfirmation(action *preparedAction, target invocation.Target, revisi
 		setTitle(&confirmation, title)
 	}
 	confirmation.ProviderDeclared = true
-	if confirmation.Parameters, err = questionParameters(descriptor, request.Input); err != nil {
+	if confirmation.Parameters, err = QuestionParameters(descriptor, request.Input); err != nil {
 		return access.Confirmation{}, err
 	}
 	return confirmation, nil

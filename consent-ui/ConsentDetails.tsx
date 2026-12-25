@@ -353,9 +353,9 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
   );
 }
 
-// The parameters above are what was sent. Where the action fills in more of its own, everything it runs with is listed, each by its exact name and in full.
+// The parameters above are what was sent. Where the action takes more than that, by a default or by its own choice, every parameter is listed, each by its exact name and in full.
 function RunsWith({ parameters }: { readonly parameters: ActionConfirmProps['request']['parameters'] }) {
-  if (parameters?.some(parameter => parameter.default === true) !== true) {
+  if (parameters?.some(parameter => parameter.default === true || parameter.unset === true) !== true) {
     return null;
   }
 
@@ -363,10 +363,10 @@ function RunsWith({ parameters }: { readonly parameters: ActionConfirmProps['req
     <section aria-label="Parameters the action runs with">
       <h2>Parameters the action runs with</h2>
       <dl>
-        {parameters.map(({ name, value, default: stated }) => (
+        {parameters.map(({ name, value, default: stated, unset }) => (
           <Fragment key={name}>
-            <dt><code><bdi>{visibleText(name)}</bdi></code>{stated === true && ' (default)'}</dt>
-            <dd dir="ltr" data-ov-selectable=""><bdi>{visibleText(value)}</bdi></dd>
+            <dt><code><bdi>{visibleText(name)}</bdi></code>{stated === true && ' (default)'}{unset === true && ' (not set)'}</dt>
+            <dd dir="ltr" data-ov-selectable="">{unset === true ? '—' : <bdi>{visibleText(value)}</bdi>}</dd>
           </Fragment>
         ))}
       </dl>

@@ -302,13 +302,26 @@
     background-color: var(--ov-bg-inline);
   }
 
-  /* One parameter of a borrowed run to a line, its spaces kept. */
+  /* One parameter to a row, its name and its value in columns of their own, its spaces kept. */
   .given {
     margin: 0;
-    padding: 0;
-    list-style: none;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+  }
+
+  .given > div {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    column-gap: var(--ov-spacing-8);
+  }
+
+  .given dt {
+    color: var(--ov-fg-muted);
+  }
+
+  .given dd {
+    min-inline-size: 0;
+    margin: 0;
   }
 
   .quote + * {

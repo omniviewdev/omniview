@@ -327,30 +327,42 @@ function Plugin({ name, id }: { readonly name: string; readonly id: string }) {
   );
 }
 
-// Each parameter is called as its form calls it: by the title its schema gives it, else by the words of its name. Where two would be called alike, the exact
-// name stands beside each.
-// One group of the parameters. Each parameter is one line: a line feed in a value is drawn as its escape, so that no value passes for a second parameter.
+// Each parameter is called as its form calls it: by the title its schema gives it, else by the words of its name. The exact name stands beside a title
+// that could pass for another: two that read alike, or one with a letter that could be drawn as another.
 type Called = Parameters[number] & { readonly label: string; readonly alike: boolean };
 
+// What is written of a parameter's name, and how much of it was cut.
+function nameOf({ name, label, alike }: Called) {
+  const title = cut(label, NAME_LIMIT);
+  const exact = cut(alike && label !== name ? name : '', NAME_LIMIT);
+  return { title: visibleText(title.text), exact: visibleText(exact.text), hidden: title.hidden + exact.hidden };
+}
+
+// One group of the parameters. A title is the plugin's, and may read as "name: value": the value stands in a column of its own. A line feed in a value
+// is drawn as its escape, so that no value passes for a second parameter.
 function ParameterList({ label, parameters }: { readonly label: string; readonly parameters: readonly Called[] }) {
   return (
     <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label={label}>
-      <ul className={styles.given}>
-        {parameters.map(({ name, label: called, alike, value, default: stated }) => {
-          const named = cut(called, NAME_LIMIT);
-          const exact = cut(alike && called !== name ? name : '', NAME_LIMIT);
-          const shown = cut(value, VALUE_LIMIT);
+      <dl className={styles.given}>
+        {parameters.map(parameter => {
+          const { title, exact, hidden } = nameOf(parameter);
+          const shown = cut(parameter.value, VALUE_LIMIT);
           return (
-            <li key={name}>
-              <span className={styles.path}><bdi>{visibleText(named.text)}</bdi></span>
-              {exact.text !== '' && <>{' '}<code className={styles.path}><bdi>{visibleText(exact.text)}</bdi></code></>}: <bdi>{visibleText(shown.text)}</bdi>
-              <Cutoff hidden={named.hidden + exact.hidden + shown.hidden} />
-              {/* A part of its own, so that no value passes for the host's mark. */}
-              {stated === true && <>{' '}<Chip size="small" tone="neutral">default</Chip></>}
-            </li>
+            <div key={parameter.name}>
+              <dt>
+                <bdi>{title}</bdi>
+                {exact !== '' && <>{' '}<code className={styles.path}><bdi>{exact}</bdi></code></>}
+              </dt>
+              <dd>
+                <span className={styles.path}><bdi>{visibleText(shown.text)}</bdi></span>
+                <Cutoff hidden={hidden + shown.hidden} />
+                {/* A part of its own, so that no value passes for the host's mark. */}
+                {parameter.default === true && <>{' '}<Chip size="small" tone="neutral">default</Chip></>}
+              </dd>
+            </div>
           );
         })}
-      </ul>
+      </dl>
     </blockquote>
   );
 }
@@ -360,15 +372,17 @@ function ParameterList({ label, parameters }: { readonly label: string; readonly
 function Given({ parameters, lent }: { readonly parameters: Parameters; readonly lent: boolean }) {
   const headingId = useId();
   const labels = parameters.map(parameter => parameter.label ?? worded(parameter.name));
-  const alike = (label: string) => label.trim().toLowerCase();
+  // Spaces are collapsed where a title is drawn, so they are collapsed where it is compared.
+  const alike = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
   const often = new Map<string, number>();
   for (const label of labels) {
     often.set(alike(label), (often.get(alike(label)) ?? 0) + 1);
   }
 
-  const called = parameters.map((parameter, at) => ({ ...parameter, label: labels[at], alike: (often.get(alike(labels[at])) ?? 0) > 1 }));
+  const called = parameters.map((parameter, at) => ({ ...parameter, label: labels[at], alike: (often.get(alike(labels[at])) ?? 0) > 1 || !/^[ -~]*$/.test(labels[at]) }));
   const taken = called.filter(parameter => parameter.filled);
-  const given = called.filter(parameter => !parameter.filled);
+  const given = called.filter(parameter => !parameter.filled && parameter.unset !== true);
+  const unset = called.filter(parameter => parameter.unset === true);
   return (
     <section className={styles.why} aria-labelledby={headingId}>
       <div id={headingId}><Text as="h2" variant="title">Parameters</Text></div>
@@ -380,6 +394,20 @@ function Given({ parameters, lent }: { readonly parameters: Parameters; readonly
         {lent && <Text as="h3" variant="body">Given to the action</Text>}
         <ParameterList label="Parameters given" parameters={given} />
       </>}
+      {/* Nothing states what these will be: they are named, so that a short list is not read as all there is. Each name is a chip of its own. */}
+      {unset.length > 0 && <Text as="p">
+        Not set:
+        {unset.map(parameter => {
+          const { title, exact, hidden } = nameOf(parameter);
+          return (
+            <Fragment key={parameter.name}>
+              {' '}
+              <Chip size="small" tone="neutral">{exact === '' ? title : `${title} ${exact}`}</Chip>
+              <Cutoff hidden={hidden} />
+            </Fragment>
+          );
+        })}
+      </Text>}
     </section>
   );
 }
