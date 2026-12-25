@@ -45,7 +45,7 @@ function noUpdate(published: Published, row: RowView, offered: Release | undefin
 
   // The newest release cannot run here either: its reason says which is needed.
   const newest = answer.data.versions[0];
-  if (newest?.compatible === false && newest.compatibility_reason !== '') {
+  if (newest !== undefined && !newest.compatible && newest.compatibility_reason !== '') {
     return newest.built_for_older === true ? `${newest.compatibility_reason}.` : newest.compatibility_reason;
   }
 

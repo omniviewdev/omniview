@@ -33,11 +33,6 @@ export class AvailablePlugin {
     "update_available": boolean;
 
     /**
-     * CompatibilityReason says why this Omniview cannot run the latest release, and is empty where it can or the registry does not say.
-     */
-    "compatibility_reason"?: string;
-
-    /**
      * Capabilities are declarations of the latest compatible release. Nil means unrecorded.
      */
     "capabilities": string[] | null;
@@ -114,17 +109,17 @@ export class AvailablePlugin {
      */
     static createFrom($$source: any = {}): AvailablePlugin {
         const $$createField5_0 = $$createType0;
-        const $$createField22_0 = $$createType1;
-        const $$createField23_0 = $$createType3;
+        const $$createField21_0 = $$createType1;
+        const $$createField22_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("tags" in $$parsedSource) {
             $$parsedSource["tags"] = $$createField5_0($$parsedSource["tags"]);
         }
         if ("capabilities" in $$parsedSource) {
-            $$parsedSource["capabilities"] = $$createField22_0($$parsedSource["capabilities"]);
+            $$parsedSource["capabilities"] = $$createField21_0($$parsedSource["capabilities"]);
         }
         if ("theme_summary" in $$parsedSource) {
-            $$parsedSource["theme_summary"] = $$createField23_0($$parsedSource["theme_summary"]);
+            $$parsedSource["theme_summary"] = $$createField22_0($$parsedSource["theme_summary"]);
         }
         return new AvailablePlugin($$parsedSource as Partial<AvailablePlugin>);
     }
