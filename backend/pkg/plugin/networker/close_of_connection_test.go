@@ -40,3 +40,26 @@ func TestTheForwardsOfOneConnectionAreClosed(t *testing.T) {
 	require.Zero(t, c.CountSessions("p", "c"))
 	require.Equal(t, 1, c.CountSessions("p", "d"))
 }
+
+type overtaken struct {
+	closingProvider
+	during func()
+}
+
+func (p *overtaken) StartPortForwardSession(*sdktypes.PluginContext, networker.PortForwardSessionOptions) (*networker.PortForwardSession, error) {
+	p.during()
+	return &networker.PortForwardSession{ID: "late"}, nil
+}
+
+// A forward that was being made when its connection was found to reach another system forwards to the old address: it is closed, and not kept.
+func TestAForwardOvertakenByAMoveIsNotKept(t *testing.T) {
+	provider := &overtaken{closingProvider: closingProvider{Provider: nil, closed: nil}, during: nil}
+	c := &controller{logger: logging.NewNop(), resourceClient: listed{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
+	provider.during = func() { c.CloseSessionsOf("p", "c") }
+
+	_, err := c.StartResourcePortForwardingSession(context.Background(), "p", "c", networker.PortForwardSessionOptions{})
+
+	require.ErrorContains(t, err, "points at another cluster")
+	require.Equal(t, []string{"late"}, provider.closed)
+	require.Zero(t, c.CountSessions("p", "c"))
+}

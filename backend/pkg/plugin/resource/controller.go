@@ -1154,6 +1154,7 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 	asked := c.healthEntryOf(pluginID, connectionID)
 	status, err := provider.CheckConnection(ctx, connectionID)
 	c.healthObserveCheck(pluginID, connectionID, asked, status, err)
+	c.noteReplaced(pluginID, connectionID, err)
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		c.logger.Errorw(

@@ -48,7 +48,8 @@ const shellMovedLine = "\r\nThe connection points at another cluster now.\r\n"
 
 // toldMoved ends the last frame of a shell of such a connection with that line, whatever else was to be said of its end.
 func (c *controller) toldMoved(s *resourceShell, frame *ResourceShellRead) *ResourceShellRead {
-	if c.moved != nil && c.moved(s.plugin, s.route.Connection) {
+	// The plugin may end the shell before the host has closed it.
+	if s.moved || c.moved != nil && c.moved(s.plugin, s.route.Connection) {
 		frame.State, frame.Reason = shellEnded, nil
 		frame.Data = append(frame.Data[:len(frame.Data):len(frame.Data)], shellMovedLine...)
 	}

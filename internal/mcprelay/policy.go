@@ -1090,11 +1090,13 @@ func (c *Config) resetToReadOnly(reads []ToolInfo) resetChange {
 }
 
 // endGrants takes from the rules of one connection of pluginID, its own and every borrower's, what they give beyond what a connection nothing
-// was said of has: an allowance, a wider preset, a tool turned on and a confirmation waived. What refuses stays. reads are the listed tools
-// that read-only gives. It says whether anything changed.
+// was said of has: an allowance, a wider preset, a tool turned on and a confirmation waived. What refuses stays, also what a preset of the
+// person's left out: nothing is given that the rule did not give before. reads are the listed tools that read-only gives. It says whether
+// anything changed.
 func (c *Config) endGrants(pluginID, connectionID string, reads []ToolInfo) bool {
 	changed := false
-	end := func(rows map[string]ConnectionPolicy) {
+	// A row of a connection decides the tools of the plugin that runs them on a connection.
+	end := func(plugin string, rows map[string]ConnectionPolicy) {
 		row, ok := rows[connectionID]
 		if !ok {
 			return
@@ -1103,22 +1105,31 @@ func (c *Config) endGrants(pluginID, connectionID string, reads []ToolInfo) bool
 		if row.Access == actions.AccessAllowed {
 			row.Access, row.AllowedOver = actions.AccessInherit, nil
 		}
-		keeps := row.Preset == "" || row.Preset == actions.PresetNone ||
-			c.Global.Preset == actions.PresetAll && row.Preset != actions.PresetAll ||
-			c.Global.Preset != actions.PresetNone && !c.widerThanReadOnly(row.Preset, reads)
-		if !keeps {
-			row.Preset = ""
-		}
 		overrides, removed := restrictingOnly(row.ToolOverrides)
 		row.ToolOverrides = overrides
+		switch global := c.Global.Preset; {
+		case row.Preset == "" || row.Preset == actions.PresetNone || row.Preset == global || global == actions.PresetAll:
+			// It is no more than a connection nothing was said of has.
+		case row.Preset == actions.PresetAll || global == actions.PresetNone:
+			// Every other one is no more than this.
+			row.Preset = ""
+		case global == actions.PresetReadOnly && !c.widerThanReadOnly(row.Preset, reads):
+		default:
+			// Neither holds the other: what both give stays, of which only the reads can be told.
+			both := slices.DeleteFunc(slices.Clone(reads), func(t ToolInfo) bool {
+				return t.PluginID != plugin || t.Scope != ScopeConnection || global != actions.PresetReadOnly && !slices.Contains(c.presetToolsOf(t)(global), t.MCPName)
+			})
+			row.ToolOverrides = c.turnOn(row.ToolOverrides, row.Preset, both)
+			row.Preset, row.NoneFrom = actions.PresetNone, ""
+		}
 		if removed || row.Access != before.Access || row.Preset != before.Preset {
 			rows[connectionID], changed = row, true
 		}
 	}
-	end(c.Connections[pluginID])
-	end(c.LegacyConnections[pluginID])
-	for _, owners := range c.BorrowedConnections {
-		end(owners[pluginID])
+	end(pluginID, c.Connections[pluginID])
+	end(pluginID, c.LegacyConnections[pluginID])
+	for consumer, owners := range c.BorrowedConnections {
+		end(consumer, owners[pluginID])
 	}
 	return changed
 }

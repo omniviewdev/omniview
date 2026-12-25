@@ -15,6 +15,8 @@ const moved: StateRecord = { connection: at('https://b'), readiness: 'DISCONNECT
 
 function host(first: StateRecord) {
   let record = first;
+  // What the host finds once it has taken an answer.
+  let after: StateRecord | undefined;
   const asked: string[] = [];
   const api: ConnectionsApi = {
     ...unusedVerbs,
@@ -26,7 +28,7 @@ function host(first: StateRecord) {
     },
     accept: async (_plugin: string, _key: string, move: string) => {
       asked.push(`accept ${move}`);
-      record = { ...record, moved: false };
+      record = after ?? { ...record, moved: false };
     },
     onStatus: () => () => undefined,
     onSync: () => () => undefined,
@@ -36,6 +38,9 @@ function host(first: StateRecord) {
     api,
     asked,
     store,
+    movesAgain: (next: StateRecord) => {
+      after = next;
+    },
     says: async (next: StateRecord) => {
       record = next;
       await store.changed();
@@ -98,12 +103,35 @@ describe('a window\'s word of a connection that moved', () => {
     await vi.waitFor(() => {
       expect(verbs.questions.getSnapshot()?.confirmLabel).toBe('Reconnect');
     });
-    expect(verbs.questions.getSnapshot()?.message).toBe(`${SENTENCE} Was https://a, now https://b.`);
+    expect(verbs.questions.getSnapshot()?.message).toBe(`${SENTENCE} Was https://a, now https://b. Reconnect resets its agent access and data sources. Port forwards on it are stopped.`);
     expect(h.asked).toEqual([]);
 
     verbs.questions.confirm();
     await expect(answer).resolves.toEqual({ ok: true });
     expect(h.asked).toEqual(['accept move-1', 'start']);
     expect(h.north().notice).toBeUndefined();
+  });
+
+  it('keeps the word of a further move that its Reconnect did not answer', async () => {
+    const h = host(connected);
+    await h.store.refresh();
+    await h.says(moved);
+    // The host takes the answer, and finds that the connection moved again since.
+    h.movesAgain({ ...moved, connection: at('https://c'), moveID: 'move-2' });
+
+    await expect(h.store.moves()!.reconnect('acme', 'north', 'move-1')).resolves.toMatchObject({ status: 'failed', moved: true });
+    expect(h.north().notice?.id).toBe('move-2');
+    expect(h.asked).toEqual(['accept move-1']);
+  });
+
+  it('says that the address is the same where another cluster came up behind it', async () => {
+    const h = host(connected);
+    await h.store.refresh();
+    await h.says({ ...moved, connection: at('https://a') });
+    const verbs = createConnectionVerbs({ store: h.store, api: h.api, reach: () => ({ tabs: 0, sessions: 0 }) });
+
+    void verbs.connect('acme', 'north');
+
+    expect(verbs.questions.getSnapshot()?.message).toContain(`${SENTENCE} Its address is still https://a.`);
   });
 });

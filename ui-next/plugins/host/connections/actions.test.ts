@@ -236,6 +236,26 @@ describe('going to a connection in a window of its own', () => {
   });
 });
 
+describe('a connection that now points elsewhere, chosen over a draft', () => {
+  it('is gone to once the person said to discard it, where its page tells them', async () => {
+    const open = vi.fn().mockReturnValueOnce({ status: 'confirm' }).mockReturnValue({ status: 'done', id: 't2', focused: true });
+    const actions = createConnectionActions({
+      tabs: { getSnapshot: () => ({ active: null, tabs: {} }), open } as unknown as TabsStore,
+      plugins: { getSnapshot: () => [entry], subscribe: () => () => undefined },
+      connections: {
+        connect: vi.fn(async () => ({ status: 'failed', state: 'failed', reason: 'moved', moved: true })),
+        getSnapshot: () => ({ loaded: true, failed: false, connections: [{ plugin: 'acme', key: 'south', state: 'disconnected', moved: 'move-1' }] }),
+      } as unknown as ConnectionsStore,
+      askDiscard: (_result, confirm) => {
+        confirm();
+      },
+    });
+
+    await expect(actions.go('acme', 'south', { how: 'smart', source: 'palette' })).resolves.toEqual({ ok: true });
+    expect(open).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ confirmed: true }));
+  });
+});
+
 describe('a plugin that is put elsewhere on the rail while the window asks whether to discard a draft', () => {
   // The store gives a plugin another entry object when the host's rail puts it elsewhere, and the load is the same: the open that was confirmed goes through. A plugin that was loaded again in the meantime is another load, and it does not.
   function asking(replacement: PluginEntry) {

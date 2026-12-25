@@ -324,3 +324,134 @@ func TestAStartOvertakenByAMoveDoesNotAcceptIt(t *testing.T) {
 	require.NoError(t, r.start())
 	require.True(t, ctrl.TargetMoved("plugin", "route"))
 }
+
+// Another system can come up behind the same address, with nothing in the Target to say so: the plugin then refuses its checks until the
+// connection is made anew. That is a move like any other: nothing is made anew until a person has answered it.
+func TestAConnectionReplacedBehindItsAddressWaitsForAPerson(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	r := newReaching(t, ctrl, "one")
+	r.says(t, "one", "one")
+	until(func() bool { return r.starts.Load() == 1 })
+	var replaced atomic.Bool
+	replaced.Store(true)
+	r.provider.CheckConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
+		connection := targeted("one")
+		if replaced.Load() {
+			return types.ConnectionStatus{}, resourcev2.NewError("RESET_REQUIRED", "backing identity changed")
+		}
+		return types.ConnectionStatus{Connection: &connection, Status: types.ConnectionStatusConnected}, nil
+	}
+
+	_, err := ctrl.CheckConnection(testInvocationContext(), "plugin", "route")
+	require.Error(t, err)
+
+	until(func() bool { return r.stops.Load() == 1 })
+	require.True(t, r.moved(t))
+	require.ErrorContains(t, r.start(), movedSentence)
+	replaced.Store(false)
+	require.NoError(t, ctrl.AcceptConnectionTarget(aPersons(t), "plugin", "route", r.move(t)))
+	require.False(t, r.moved(t))
+	require.NoError(t, r.start())
+}
+
+// No answer is taken before what the move ends is ended: a late end would take the new connection's work with it.
+func TestAnAnswerWaitsForWhatTheMoveEnds(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	r := newReaching(t, ctrl, "one")
+	r.says(t, "one", "one")
+	until(func() bool { return r.starts.Load() == 1 })
+	release := make(chan struct{})
+	ctrl.OnConnectionMoved(func(string, string) { <-release })
+	ctx, giveUp := context.WithCancel(aPersons(t))
+	ctrl.OnConnectionAccepted(func(string, string) error {
+		giveUp()
+		return nil
+	})
+	r.says(t, "two", "two")
+	named := r.move(t)
+
+	require.ErrorIs(t, ctrl.AcceptConnectionTarget(ctx, "plugin", "route", named), context.Canceled)
+	require.True(t, r.moved(t))
+	close(release)
+	require.NoError(t, ctrl.AcceptConnectionTarget(aPersons(t), "plugin", "route", named))
+	require.EqualValues(t, 1, r.stops.Load(), "it is over before the answer is taken")
+}
+
+// A second window's answer to the same move, given while the first still runs, revokes nothing again.
+func TestAnswersToOneMoveAreTakenOneAfterTheOther(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	r := newReaching(t, ctrl, "one")
+	r.says(t, "one", "one")
+	until(func() bool { return r.starts.Load() == 1 })
+	r.says(t, "two", "two")
+	named := r.move(t)
+	var revokes atomic.Int32
+	second := make(chan error, 1)
+	ctx := aPersons(t)
+	ctrl.OnConnectionAccepted(func(string, string) error {
+		if revokes.Add(1) == 1 {
+			go func() { second <- ctrl.AcceptConnectionTarget(ctx, "plugin", "route", named) }()
+			// Room for the second answer to get as far as it can.
+			for range 10_000 {
+				runtime.Gosched()
+			}
+		}
+		return nil
+	})
+
+	require.NoError(t, ctrl.AcceptConnectionTarget(ctx, "plugin", "route", named))
+	require.NoError(t, <-second)
+	require.EqualValues(t, 1, revokes.Load())
+}
+
+// An answer is of the move it names, also where a later one was answered meanwhile.
+func TestAnAnswerOfAnOlderMoveIsRefusedAlsoWhenNothingWaits(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	r := newReaching(t, ctrl, "one")
+	r.says(t, "one", "one")
+	until(func() bool { return r.starts.Load() == 1 })
+	r.says(t, "two", "two")
+	ctrl.OnConnectionAccepted(func(string, string) error {
+		ctrl.noteTargets("plugin", nil, []types.Connection{targeted("three")})
+		ctrl.TargetMoved("plugin", "route")
+		ctrl.noteTargets("plugin", nil, []types.Connection{targeted("one")})
+		return nil
+	})
+
+	require.ErrorContains(t, ctrl.AcceptConnectionTarget(aPersons(t), "plugin", "route", r.move(t)), "changed again")
+}
+
+// A file that holds nothing says nothing of where a person had the connections, and takes no write.
+func TestANullTargetsFileHoldsTheConnections(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	root, err := ctrl.pluginStoreFn("plugin")
+	require.NoError(t, err)
+	_, err = writeStoreFile(root, connectionTargetsStoreName, []byte("null"))
+	require.NoError(t, err)
+	r := newReaching(t, ctrl, "one")
+	r.says(t, "one", "one")
+	require.True(t, r.moved(t))
+	require.NoError(t, ctrl.AcceptConnectionTarget(aPersons(t), "plugin", "route", r.move(t)))
+}
+
+// A record that could not be written is written by the next listing: without it, a change made while the application is closed is not seen.
+func TestATargetThatCouldNotBeSavedIsSavedByTheNextListing(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	r := newReaching(t, ctrl, "one")
+	ctrl.plugins["plugin"].suppressAutoConnect = true
+	r.says(t, "one", "one")
+	require.False(t, r.moved(t))
+	// A folder stands where the file is to be written.
+	root, err := ctrl.pluginStoreFn("plugin")
+	require.NoError(t, err)
+	require.NoError(t, root.MkdirAll(connectionTargetsStoreName+"/in-the-way", 0o700))
+	require.NoError(t, r.start())
+	require.NoError(t, root.RemoveAll(connectionTargetsStoreName))
+	r.says(t, "one", "one")
+
+	restarted, _ := newTestControllerWithEmitter(t)
+	restarted.pluginStoreFn = ctrl.pluginStoreFn
+	again := newReaching(t, restarted, "two")
+	again.says(t, "two", "two")
+	require.ErrorContains(t, again.start(), movedSentence)
+}

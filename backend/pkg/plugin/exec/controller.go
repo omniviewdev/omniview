@@ -213,6 +213,8 @@ type controller struct {
 	endedFirst map[endedFirst]time.Time
 	// moved is SetMovedConnections's.
 	moved func(pluginID, connectionID string) bool
+	// closes counts CloseSessionsOf by plugin and connection, so that a session that was being made meanwhile is not kept. c.mu guards it.
+	closes map[[2]string]uint64
 	// shellEndWait is how long a launch waits for the frames in which a provider says why it ended a shell's process (zero: resourceShellEndWait); a test makes it short.
 	shellEndWait time.Duration
 }
@@ -752,6 +754,7 @@ func (c *controller) CreateSession(
 	}
 	// Providers retain this context for the session, beyond binding completion.
 	pctx.Context = context.WithoutCancel(pctx.Context)
+	closes := c.closesOf(plugin, connectionID)
 	session, err = client.CreateSession(pctx, opts)
 	if err != nil {
 		return nil, err
@@ -766,6 +769,15 @@ func (c *controller) CreateSession(
 		c.mu.Unlock()
 		c.closeRefusedSession(ctx, pctx, client, plugin, held.pluginID, session.ID)
 		return nil, terminal.IDInUse(session.ID)
+	}
+	if c.closes[[2]string{plugin, connectionID}] != closes {
+		// The connection was found to reach another system while the plugin made this one.
+		c.mu.Unlock()
+		if closeErr := client.CloseSession(pctx, session.ID); closeErr != nil {
+			c.logger.Warnw(ctx, "a session made for a moved connection could not be closed",
+				"sessionID", session.ID, "pluginID", plugin, "errorClass", telemetryutil.ErrorClass(closeErr))
+		}
+		return nil, resourcev2.NewError("CONFLICT", "This connection now points at another cluster.")
 	}
 	c.sessionIndex[session.ID] = sessionIndex{
 		pluginID:     plugin,
@@ -913,17 +925,45 @@ func (c *controller) SetMovedConnections(moved func(pluginID, connectionID strin
 	c.moved = moved
 }
 
-// CloseSessionsOf closes the sessions of a connection, as the connection that now reaches another system takes its with it. A close that
-// fails is logged and keeps its session.
-func (c *controller) CloseSessionsOf(pluginID, connectionID string) {
+func (c *controller) closesOf(pluginID, connectionID string) uint64 {
 	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.closes[[2]string{pluginID, connectionID}]
+}
+
+// CloseSessionsOf closes the sessions of a connection, as the connection that now reaches another system takes its with it: its terminals,
+// its resource shells, and any that is being made. A close that fails is logged and keeps its session.
+func (c *controller) CloseSessionsOf(pluginID, connectionID string) {
 	var ids []string
+	var shells []*resourceShell
+	c.mu.Lock()
+	if c.closes == nil {
+		c.closes = map[[2]string]uint64{}
+	}
+	c.closes[[2]string{pluginID, connectionID}]++
 	for id, session := range c.sessionIndex {
 		if session.pluginID == pluginID && session.connectionID == connectionID && !session.local && !session.ended && !isResourceProcessID(id) {
 			ids = append(ids, id)
 		}
 	}
-	c.mu.RUnlock()
+	for _, s := range c.resourceShells {
+		if s.plugin != pluginID || s.route.Connection != connectionID {
+			continue
+		}
+		// The cause stays with the shell: the person may have answered the move by the time its window reads the last frame.
+		s.moved = true
+		if s.created.IsZero() {
+			// Its launch finds it gone, and ends what it made.
+			c.forgetResourceShellLocked(s)
+		} else if s.output.final == "" {
+			c.finishResourceShellLocked(s, shellEnded)
+			shells = append(shells, s)
+		}
+	}
+	c.mu.Unlock()
+	for _, s := range shells {
+		c.cleanupResourceProcess(s, s.created)
+	}
 	for _, id := range ids {
 		if err := c.CloseSession(id); err != nil {
 			c.logger.Warnw(context.Background(), "a session of a moved connection could not be closed",

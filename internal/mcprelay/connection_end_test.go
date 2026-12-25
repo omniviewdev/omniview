@@ -29,3 +29,39 @@ func TestEndConnectionGrantsEndsWhatWasGivenAndKeepsWhatWasRefused(t *testing.T)
 	require.True(t, after.ConnectionAccess(stays.PluginID, stays.ConnectionID))
 	require.Len(t, after.Connections["kubernetes"]["other"].ToolOverrides, 2)
 }
+
+// A preset of the person's that gives a write and leaves reads out is not dropped for the wider default: the reset gives nothing it did not give.
+func TestEndConnectionGrantsGivesNothingAPresetLeftOut(t *testing.T) {
+	read := ToolInfo{MCPName: "kubernetes_resource_read", PluginID: "kubernetes", Scope: ScopeConnection}
+	other := ToolInfo{MCPName: "kubernetes_resource_list", PluginID: "kubernetes", Scope: ScopeConnection}
+	for name, test := range map[string]struct {
+		global string
+		preset []string
+		on     []string
+	}{
+		"writes alone":   {global: actions.PresetReadOnly, preset: []string{"kubernetes_resource_write"}, on: nil},
+		"a read and one": {global: actions.PresetReadOnly, preset: []string{read.MCPName, "kubernetes_resource_write"}, on: []string{read.MCPName}},
+		"under none":     {global: actions.PresetNone, preset: []string{read.MCPName, "kubernetes_resource_write"}, on: nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := DefaultConfig("token")
+			c.Global.Preset = test.global
+			c.UserPresets = map[string]UserPreset{"mine": {Tools: test.preset, Owners: nil}}
+			c.Connections = map[string]map[string]ConnectionPolicy{"kubernetes": {"prod": {Access: actions.AccessAllowed, Policy: Policy{Preset: "mine", ToolOverrides: nil}}}}
+
+			require.True(t, c.endGrants("kubernetes", "prod", []ToolInfo{read, other}))
+
+			row := c.Connections["kubernetes"]["prod"]
+			require.Equal(t, actions.AccessInherit, row.Access)
+			var on []string
+			for tool, choice := range row.ToolOverrides {
+				require.True(t, *choice.Enabled)
+				on = append(on, tool)
+			}
+			require.Equal(t, test.on, on)
+			if test.global == actions.PresetReadOnly {
+				require.Equal(t, actions.PresetNone, row.Preset, "what the default gives beyond the preset stays refused")
+			}
+		})
+	}
+}

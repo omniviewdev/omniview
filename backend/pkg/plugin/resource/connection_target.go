@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"os"
@@ -45,6 +46,20 @@ type connectionTargets struct {
 	// system it reached before (OnConnectionAccepted).
 	ends    func(pluginID, connectionID string)
 	revokes func(pluginID, connectionID string) error
+	// replaced are the connections whose plugin found another system behind what they say they reach, until a person answers.
+	replaced map[[2]string]bool
+	// ending is, by connection, what is being ended of one that moved: no answer to its move is taken before that is over.
+	ending map[[2]string]*connectionEnding
+	// answering keeps the answers to the move of one connection one after the other.
+	answering map[[2]string]*sync.Mutex
+	// unsaved names the plugins whose accepted targets could not be saved; the next listing tries again.
+	unsaved map[string]bool
+}
+
+// connectionEnding counts the ends that are running of one connection's sessions and client; over is closed when none is.
+type connectionEnding struct {
+	running int
+	over    chan struct{}
 }
 
 // OnConnectionMoved has what the host itself runs on a connection, which no plugin can know to end, ended when the connection reaches another
@@ -95,6 +110,9 @@ func (c *controller) noteTargets(pluginID string, native, listed []types.Connect
 		}
 	}
 	maps.Copy(known, now)
+	if c.targets.unsaved[pluginID] {
+		c.saveAcceptedLocked(pluginID)
+	}
 }
 
 func noted(of *map[string]map[string]string, pluginID string) map[string]string {
@@ -148,7 +166,10 @@ func (c *controller) readAcceptedTargets(pluginID string, into *map[string]strin
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, into)
+	if err = json.Unmarshal(data, into); err == nil && *into == nil {
+		err = errors.New("the file holds no targets")
+	}
+	return err
 }
 
 // TargetMoved says that a connection reaches another system than the one a person last had it connected to.
@@ -191,6 +212,21 @@ func (c *controller) AcceptConnectionTarget(ctx context.Context, pluginID, conne
 
 func (c *controller) answerMove(ctx context.Context, pluginID, connectionID, moveID string) error {
 	changed := resourcev2.NewError("CONFLICT", "This connection changed again. Read what it says now.")
+	key := [2]string{pluginID, connectionID}
+	// One answer at a time: what a second one of the same move finds is that it is answered, and it revokes nothing again.
+	c.targets.mu.Lock()
+	if c.targets.answering == nil {
+		c.targets.answering = map[[2]string]*sync.Mutex{}
+	}
+	one := c.targets.answering[key]
+	if one == nil {
+		one = &sync.Mutex{}
+		c.targets.answering[key] = one
+	}
+	c.targets.mu.Unlock()
+	one.Lock()
+	defer one.Unlock()
+
 	id, waits := c.move(pluginID, connectionID)
 	if moveID == "" || id != moveID {
 		return changed
@@ -209,13 +245,47 @@ func (c *controller) answerMove(ctx context.Context, pluginID, connectionID, mov
 			return resourcev2.NewError("CONNECTION_ERROR", "Agent access and data sources could not be reset.")
 		}
 	}
-	c.targets.mu.Lock()
+	// What the move ends is ended before a start is admitted: a late end would take the new connection's work with it.
+	for {
+		c.targets.mu.Lock()
+		ending := c.targets.ending[key]
+		if ending == nil {
+			break
+		}
+		c.targets.mu.Unlock()
+		select {
+		case <-ending.over:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	defer c.targets.mu.Unlock()
-	if id, waits = c.moveLocked(pluginID, connectionID); waits && id != moveID {
+	if id, _ = c.moveLocked(pluginID, connectionID); id != moveID {
 		return changed
 	}
+	delete(c.targets.replaced, key)
 	c.acceptTargetLocked(pluginID, connectionID, c.targets.listed[pluginID][connectionID])
 	return nil
+}
+
+// noteReplaced takes what a check of a started connection answered. RESET_REQUIRED says that what the connection reaches was replaced behind
+// the same address, which the plugin cannot say in the Target: it is a move like any other.
+func (c *controller) noteReplaced(pluginID, connectionID string, checked error) {
+	if resourcev2.ErrorCode(checked) != scopeCodeResetRequired || !c.connectionStarted(pluginID, connectionID) {
+		return
+	}
+	key := [2]string{pluginID, connectionID}
+	c.targets.mu.Lock()
+	known := c.targets.replaced[key]
+	if c.targets.replaced == nil {
+		c.targets.replaced = map[[2]string]bool{}
+	}
+	c.targets.replaced[key] = true
+	c.targets.mu.Unlock()
+	if !known {
+		c.endMovedConnections(pluginID)
+		c.emitConnectionSync(pluginID)
+	}
 }
 
 // move answers the id of the last move of a connection since the application started, empty for one that has not moved, and whether it reaches
@@ -229,23 +299,30 @@ func (c *controller) move(pluginID, connectionID string) (string, bool) {
 func (c *controller) moveLocked(pluginID, connectionID string) (string, bool) {
 	key := [2]string{pluginID, connectionID}
 	now := c.targets.listed[pluginID][connectionID]
-	// What says nothing now is compared with nothing, and the store is not read for it.
-	was := ""
-	if now != "" {
-		if was = c.acceptedLocked(pluginID)[connectionID]; was == "" && c.targets.damaged[pluginID] {
+	// mark is what the move that waits is to: empty where none does.
+	mark := ""
+	if c.targets.replaced[key] {
+		mark = "replaced " + now
+	} else if now != "" {
+		// What says nothing now is compared with nothing, and the store is not read for it.
+		was := c.acceptedLocked(pluginID)[connectionID]
+		if was == "" && c.targets.damaged[pluginID] {
 			was = unknownTarget
+		}
+		if was != "" && was != now {
+			mark = now
 		}
 	}
 	move := c.targets.moves[key]
-	if now == "" || was == "" || was == now {
+	if mark == "" {
 		if move.target != "" {
 			// The next move is a new one, also one to the same target.
 			c.targets.moves[key] = connectionMove{target: "", id: move.id}
 		}
 		return move.id, false
 	}
-	if move.target != now {
-		move = connectionMove{target: now, id: uuid.NewString()}
+	if move.target != mark {
+		move = connectionMove{target: mark, id: uuid.NewString()}
 		if c.targets.moves == nil {
 			c.targets.moves = map[[2]string]connectionMove{}
 		}
@@ -289,41 +366,73 @@ func (c *controller) acceptTargetLocked(pluginID, connectionID, target string) {
 		}
 		c.targets.damaged[pluginID] = false
 	}
+	c.saveAcceptedLocked(pluginID)
+}
+
+// saveAcceptedLocked writes what a person has the connections of a plugin connected to. The caller holds targets.mu.
+func (c *controller) saveAcceptedLocked(pluginID string) {
 	root, err := c.pluginStoreFn(pluginID)
 	if err == nil {
 		// A map of texts always encodes.
-		data, _ := json.Marshal(accepted)
+		data, _ := json.Marshal(c.targets.accepted[pluginID])
 		_, err = writeStoreFile(root, connectionTargetsStoreName, data)
 	}
+	if c.targets.unsaved == nil {
+		c.targets.unsaved = map[string]bool{}
+	}
+	c.targets.unsaved[pluginID] = err != nil
 	if err != nil {
-		c.logger.Warnw(context.Background(), "what the connection reaches could not be saved; it is forgotten when the application quits",
+		c.logger.Warnw(context.Background(), "what the connection reaches could not be saved; the next listing tries again",
 			"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 	}
 }
 
 // endMovedConnections stops what runs of the connections that now reach another system. The plugin ends the clients of
-// those whose configuration it lists; a saved one that keeps its own configuration runs on until the host stops it.
+// those whose configuration it lists; a saved one that keeps its own configuration runs on until the host stops it. The
+// caller may hold the profiles' lock, which a stop takes.
 func (c *controller) endMovedConnections(pluginID string) {
+	for _, connection := range c.getConnections(pluginID) {
+		c.endMovedConnection(pluginID, connection.ID)
+	}
+}
+
+func (c *controller) endMovedConnection(pluginID, connectionID string) {
+	key := [2]string{pluginID, connectionID}
 	c.targets.mu.Lock()
+	// Counted while the move is known to wait, so that an answer to it waits for this end.
+	if _, waits := c.moveLocked(pluginID, connectionID); !waits {
+		c.targets.mu.Unlock()
+		return
+	}
+	ending := c.targets.ending[key]
+	if ending == nil {
+		ending = &connectionEnding{running: 0, over: make(chan struct{})}
+		if c.targets.ending == nil {
+			c.targets.ending = map[[2]string]*connectionEnding{}
+		}
+		c.targets.ending[key] = ending
+	}
+	ending.running++
 	ends := c.targets.ends
 	c.targets.mu.Unlock()
-	for _, connection := range c.getConnections(pluginID) {
-		id := connection.ID
-		if !c.TargetMoved(pluginID, id) {
-			continue
-		}
-		if ends != nil {
-			go ends(pluginID, id)
-		}
-		if !c.connectionStarted(pluginID, id) {
-			continue
-		}
-		// The caller holds the profiles' lock, which a stop takes.
-		go func() {
-			if _, err := c.StopConnection(invocation.HostContext(context.Background()), pluginID, id); err != nil {
-				c.logger.Warnw(context.Background(), "a connection that reaches another system could not be stopped",
-					"pluginID", pluginID, "connection_id", id, "errorClass", telemetryutil.ErrorClass(err))
+	go func() {
+		defer func() {
+			c.targets.mu.Lock()
+			if ending.running--; ending.running == 0 {
+				delete(c.targets.ending, key)
+				close(ending.over)
 			}
+			c.targets.mu.Unlock()
 		}()
-	}
+		if ends != nil {
+			ends(pluginID, connectionID)
+		}
+		if !c.connectionStarted(pluginID, connectionID) {
+			return
+		}
+		if _, err := c.StopConnection(invocation.HostContext(context.Background()), pluginID, connectionID); err != nil {
+			c.logger.Warnw(context.Background(), "a connection that reaches another system could not be stopped",
+				"pluginID", pluginID, "connection_id", connectionID, "errorClass", telemetryutil.ErrorClass(err))
+		}
+	}()
 }

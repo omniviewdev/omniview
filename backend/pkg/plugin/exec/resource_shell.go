@@ -96,6 +96,8 @@ type resourceShell struct {
 	// created is set once, under controller.mu, when the verified attachment is published.
 	// A zero value is a pending launch: that launch, not window release, owns its rollback.
 	created time.Time
+	// moved says that the shell is over because its connection was found to reach another system. controller.mu guards it.
+	moved bool
 }
 
 func invalidShellRequest() error {

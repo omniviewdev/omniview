@@ -276,5 +276,3 @@ export function refusalOf(connection: HostConnection): string | undefined {
   const busy = connection.busy ?? (connection.state === 'connecting' ? 'connecting' : undefined);
   return busy === undefined ? undefined : `${connection.name} is ${BUSY_WORDS[busy]}. Try again when it has finished.`;
 }
-
-

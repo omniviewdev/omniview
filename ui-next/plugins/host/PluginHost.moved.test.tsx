@@ -162,4 +162,19 @@ describe('a page of a connection that now points at another cluster', () => {
     expect(only.queryByRole('button', { name: 'Connect' })).toBeNull();
     expect(only.queryByText('Disconnected')).toBeNull();
   });
+
+  it('says why a Reconnect the host refused did nothing, beside the button', async () => {
+    const h = host();
+    const only = openWindow(h.api, 'board');
+    const user = userEvent.setup();
+    await only.findByRole('textbox', { name: 'Draft' });
+    h.move();
+    h.accept.mockRejectedValueOnce(new Error('Agent access and data sources could not be reset.'));
+
+    await user.click(await only.findByRole('button', { name: 'Reconnect' }));
+
+    // The sentence of an error that says nothing of itself; the host's own refusals say theirs.
+    await only.findByText(/Port forwards on it are stopped\. The operation could not be completed\./);
+    expect(only.getByRole('button', { name: 'Reconnect' })).toBeTruthy();
+  });
 });

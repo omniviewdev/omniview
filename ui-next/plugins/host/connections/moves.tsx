@@ -1,6 +1,6 @@
 import { Button, Notice } from '@omniviewdev/kit';
 import type { ConnectionVerbResultV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { SCHEMA_LIST_PAGE } from '../../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { GRAPH_PAGE } from '../../../graph/route';
 import { useReportSettled, type Route, type TabsStore } from '../../../shell';
@@ -35,8 +35,13 @@ const addressOf = (labels: Readonly<Record<string, string>> | undefined): string
   Object.entries(labels ?? {}).find(([name]) => name === 'server' || name.endsWith('.server'))?.[1];
 
 /** `MOVED`, with the address it had and the one it has where they are known. */
-export const movedWords = (notice: MoveNotice | undefined): string =>
-  (notice?.to === undefined ? MOVED : `${MOVED} Was ${notice.from ?? 'not known'}, now ${notice.to}.`);
+const movedWords = (notice: MoveNotice | undefined): string => {
+  if (notice?.to === undefined) {
+    return MOVED;
+  }
+
+  return notice.from === notice.to ? `${MOVED} Its address is still ${notice.to}.` : `${MOVED} Was ${notice.from ?? 'not known'}, now ${notice.to}.`;
+};
 
 const idOf = (plugin: string, key: string): string => JSON.stringify([plugin, key]);
 
@@ -103,6 +108,7 @@ type NoticeProps = {
 function MovedNotice({ connection, reconnect, dismiss }: NoticeProps) {
   useReportSettled(true);
   const { plugin, key, moved, notice, busy } = connection;
+  const [failed, setFailed] = useState<string>();
   return (
     <>
       <SelectionCleared />
@@ -114,13 +120,16 @@ function MovedNotice({ connection, reconnect, dismiss }: NoticeProps) {
             if (moved === undefined) {
               dismiss(plugin, key);
             } else {
-              // An answer the host refused leaves the notice, which then says what moved since.
-              reconnect(plugin, key, moved).catch(() => undefined);
+              setFailed(undefined);
+              // An answer the host refused leaves the notice, which then says why, and what moved since.
+              reconnect(plugin, key, moved).catch((error: unknown) => {
+                setFailed(verbFailure(error, RECONNECT_FAILED));
+              });
             }
           }}>{moved === undefined ? DISMISS : RECONNECT}</Button>
         )}
       >
-        {[movedWords(notice), moved === undefined ? undefined : MOVED_ENDS, notice?.discarded === true ? DISCARDED : undefined].filter((sentence) => sentence !== undefined).join(' ')}
+        {[movedWords(notice), moved === undefined ? undefined : MOVED_ENDS, notice?.discarded === true ? DISCARDED : undefined, failed].filter((sentence) => sentence !== undefined).join(' ')}
       </Notice>
     </>
   );
@@ -132,6 +141,8 @@ export type Moves = {
   readonly note: (answer: readonly HostConnection[], previous: readonly HostConnection[]) => readonly HostConnection[];
   /** This window's person dismisses the notice of a move that was answered. Nothing happens while the host still waits. */
   readonly dismiss: (plugin: string, key: string) => void;
+  /** A person's Reconnect: the answer about the move they were shown, then this window's notice of that move goes and it connects. Rejects when the host refuses the answer. */
+  readonly reconnect: (plugin: string, key: string, move: string) => Promise<ConnectOutcome>;
   /** Why a start of `entry` is not asked of the host: nothing unless it waits for a person. */
   readonly refusal: (entry: HostConnection | undefined) => ConnectOutcome | undefined;
   /** What stands in the place of the page at `route`; nothing for a page that is drawn. The very same element while its connection does not change. */
@@ -206,6 +217,12 @@ export function createMoves(
       await changed();
     }
 
+    const notice = moves.get(idOf(plugin, key))?.notice;
+    if (notice !== undefined && notice.id !== move) {
+      // It moved again while the answer was on its way, and nobody has answered for that here.
+      return { status: 'failed', state: 'failed', reason: MOVED, moved: true };
+    }
+
     dismiss(plugin, key);
     return connect(plugin, key);
   };
@@ -216,6 +233,7 @@ export function createMoves(
       return answer.map((entry) => noted(entry, before.get(idOf(entry.plugin, entry.key))));
     },
     dismiss,
+    reconnect,
     refusal: (entry) => (entry?.moved === undefined ? undefined : { status: 'failed', state: 'failed', reason: MOVED, moved: true }),
     page: (entries, known, route) => {
       const shown = shownConnectionOf(entries, known, route);
@@ -239,7 +257,7 @@ export function createMoves(
       }
 
       const subject = { name: entry.name, kind: 'Connection', meta: entry.detail, status: { role: MOVED_FACE.role, label: MOVED_FACE.word } };
-      return questions.ask({ title: RECONNECT, icon: 'plug', tone: 'neutral', subject, message: movedWords(entry.notice), confirmLabel: RECONNECT }, async () => {
+      return questions.ask({ title: RECONNECT, icon: 'plug', tone: 'neutral', subject, message: `${movedWords(entry.notice)} ${MOVED_ENDS}`, confirmLabel: RECONNECT }, async () => {
         try {
           const outcome = await reconnect(plugin, key, move);
           return outcome.status === 'connected' ? { ok: true } : { ok: false, reason: outcome.reason };

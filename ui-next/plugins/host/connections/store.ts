@@ -133,7 +133,7 @@ function reuse(previous: readonly HostConnection[], next: readonly HostConnectio
 
   const kept = next.map((entry) => {
     const before = held.get(idOf(entry.plugin, entry.key));
-    return before?.name === entry.name && before.sourceName === entry.sourceName && before.unnamed === entry.unnamed && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.held === entry.held && before.reason === entry.reason && before.code === entry.code && before.since === entry.since && before.busy === entry.busy && before.moved === entry.moved && before.notice === entry.notice ? before : entry;
+    return before?.name === entry.name && before.sourceName === entry.sourceName && before.unnamed === entry.unnamed && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.held === entry.held && before.reason === entry.reason && before.code === entry.code && before.since === entry.since && before.busy === entry.busy && before.notice === entry.notice ? before : entry;
   });
   return kept.length === previous.length && kept.every((entry, index) => entry === previous[index]) ? previous : kept;
 }
@@ -237,14 +237,19 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   const settle = async (generation: number): Promise<void> => {
     let answer: readonly HostConnection[] | undefined;
     try {
-      const listed = flatten(await api.states());
-      // Loaded at the first move the host knows of. A window that cannot load it takes no answer: it would draw the pages of the other cluster.
+      let listed = flatten(await api.states());
+      // Loaded at the first move the host knows of. A window that cannot load it takes the pages of what moved away as those of a disconnected
+      // connection are (`HeldPage.tsx`), until a later read can: they would read the objects of the other cluster.
       if (!moves && listed.some((entry) => entry.latest)) {
-        const made = await import('./moves');
-        moves ??= made.createMoves(api.accept, connect, changed, () => host, (next) => {
-          host = next;
-          publish();
-        }, moved);
+        try {
+          const made = await import('./moves');
+          moves ??= made.createMoves(api.accept, connect, changed, () => host, (next) => {
+            host = next;
+            publish();
+          }, moved);
+        } catch {
+          listed = listed.map((entry) => (entry.latest ? { ...entry, held: true, state: 'disconnected' } : entry));
+        }
       }
 
       answer = listed;

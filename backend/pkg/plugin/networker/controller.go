@@ -132,6 +132,8 @@ type controller struct {
 	clients      map[string]Provider
 	sessionIndex map[string]sessionIndex
 	stops        map[string]chan struct{}
+	// closes counts CloseSessionsOf by connection, so that a forward that was being made meanwhile is not kept. mu guards it.
+	closes map[sessionIndex]uint64
 }
 
 // SetReferenceAdmitter is configured by native composition before startup.
@@ -585,6 +587,7 @@ func (c *controller) StartResourcePortForwardingSession(
 
 	// Providers retain this context for the session, beyond binding completion.
 	pctx.Context = context.WithoutCancel(pctx.Context)
+	closes := c.closesOf(pluginID, connectionID)
 	session, err := provider.StartPortForwardSession(pctx, opts)
 	if err != nil {
 		telemetryutil.RecordError(span, err)
@@ -606,6 +609,15 @@ func (c *controller) StartResourcePortForwardingSession(
 
 	span.SetAttributes(attribute.String("session_id", session.ID))
 	c.mu.Lock()
+	if c.closes[sessionIndex{pluginID: pluginID, connectionID: connectionID}] != closes {
+		// The connection was found to reach another system while the plugin made this one: it forwards to the old address.
+		c.mu.Unlock()
+		if _, closeErr := provider.ClosePortForwardSession(pctx, session.ID); closeErr != nil {
+			c.logger.Errorw(ctx, "a port forward made for a moved connection could not be closed",
+				"pluginID", pluginID, "sessionID", session.ID, "errorClass", telemetryutil.ErrorClass(closeErr))
+		}
+		return nil, resourcev2.NewError("CONFLICT", "This connection now points at another cluster.")
+	}
 	c.sessionIndex[session.ID] = sessionIndex{
 		pluginID:     pluginID,
 		connectionID: connectionID,
@@ -675,17 +687,27 @@ func (c *controller) ClosePortForwardSession(
 	return session, nil
 }
 
+func (c *controller) closesOf(pluginID, connectionID string) uint64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.closes[sessionIndex{pluginID: pluginID, connectionID: connectionID}]
+}
+
 // CloseSessionsOf ends every port forward of a connection. A forward keeps the address it was started with, so those of a connection that now
 // reaches another system would go on at the old one. A close that fails is logged by the close and keeps its session.
 func (c *controller) CloseSessionsOf(pluginID, connectionID string) {
-	c.mu.RLock()
+	c.mu.Lock()
+	if c.closes == nil {
+		c.closes = map[sessionIndex]uint64{}
+	}
+	c.closes[sessionIndex{pluginID: pluginID, connectionID: connectionID}]++
 	var ids []string
 	for id, session := range c.sessionIndex {
 		if session.pluginID == pluginID && session.connectionID == connectionID {
 			ids = append(ids, id)
 		}
 	}
-	c.mu.RUnlock()
+	c.mu.Unlock()
 	for _, id := range ids {
 		_, _ = c.ClosePortForwardSession(id)
 	}
