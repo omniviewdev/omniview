@@ -262,6 +262,19 @@ describe('usageScale', () => {
 });
 
 describe('Meter with its value above', () => {
+  it('gives the value and the end past the track the tip of the bar', () => {
+    render(usage(640));
+    const tipOf = (part: string) => meter().querySelector(`[data-ov-part="${part}"]`)?.getAttribute('data-ov-tip');
+    expect(tipOf('value')).toBe('125% of limit (512 MiB)');
+    expect(tipOf('cap')).toBe('125% of limit (512 MiB)');
+  });
+
+  it('says of a usage that rounds to nothing that it is under one percent', () => {
+    render(usage(1));
+    expect(parts(meter())[0]?.getAttribute('data-ov-tip')).toBe('<1% of limit (512 MiB)');
+    expect(parts(meter())[0]?.hasAttribute('data-ov-empty')).toBe(false);
+  });
+
   it('has the shape of a value while there is none yet', () => {
     render(usage(undefined));
     expect(screen.getByRole('img', { name: 'Memory, reading' })).toBeTruthy();
@@ -284,6 +297,14 @@ describe('the Meter stylesheet', () => {
   it('sets a value above its bar in figures of one width, and moves the fill over the short duration, 0 ms under reduced motion', () => {
     expect(declarationsOf(css, '.value')).toMatchObject({ 'font-variant-numeric': 'tabular-nums' });
     expect(declarationsOf(css, '.part')?.transition).toContain('var(--ov-duration-short)');
+  });
+
+  it('draws a usage above zero at least one pixel long, and outlines the empty track where its colour would read as full', () => {
+    expect(declarationsOf(css, '.part')).toMatchObject({ 'min-inline-size': '1px' });
+    expect(declarationsOf(css, ':global(:is([data-ov-theme=\'high-contrast-dark\'], [data-ov-theme=\'high-contrast-light\'])) .root:not([data-ov-end=\'none\']) > .track > .rail')).toMatchObject({
+      'background-color': 'transparent',
+      'box-shadow': 'inset 0 0 0 1px var(--ov-progress-track)',
+    });
   });
 
   it('writes only into the component layer', () => {
