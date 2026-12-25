@@ -360,6 +360,8 @@ describe('a long text', () => {
     fireEvent.click(row);
     // jsdom's own style sheet hides an element with `popover`, open or not, so the card is found by what it is and not by its role.
     const card = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Settled"]')!;
+    // The card is its own chunk: wait for it, however long a busy machine takes to load it.
+    await import('./RowNote');
     await vi.waitFor(() => {
       expect(card.querySelector('[data-ov-selectable]')).toHaveTextContent(note);
     });
