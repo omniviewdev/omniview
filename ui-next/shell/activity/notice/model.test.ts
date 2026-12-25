@@ -52,6 +52,13 @@ describe('which runs are told', () => {
     expect(told(run('a', options)) !== undefined).toBe(expected);
   });
 
+  it('counts from the answer, not from the question', () => {
+    const answered = (seconds: number) => ({ answeredAt: stamp(-seconds) });
+    expect(told(run('a', { state: 'failed', took: 60, more: answered(1) }))).toBeUndefined();
+    expect(told(run('a', { state: 'failed', took: 60, more: answered(6) }))).toBeDefined();
+    expect(told(run('a', { state: 'succeeded', took: 200, more: answered(100) }))).toBeUndefined();
+  });
+
   it('tells nothing of a failure that was dealt with', () => {
     expect(told(run('a', { state: 'failed', more: { visibility: { read: false, toastDismissed: true } } }))).toBeUndefined();
   });

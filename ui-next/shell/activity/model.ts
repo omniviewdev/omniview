@@ -205,6 +205,9 @@ function countWord(all: Tally, kind: (typeof WORST_FIRST)[number]): string {
   }
 }
 
+/** Since when a run has worked: the time that its question waited is not its own. */
+export const workedSince = (row: Pick<Operation, 'startedAt' | 'answeredAt'>): number => row.answeredAt ?? row.startedAt;
+
 /** What an activity is called where there is one line for it: what is done to what. */
 export const nameOf = ({ title, object }: Operation): string => (object === undefined || title.split(' ').includes(object) ? title : `${title} ${object}`);
 

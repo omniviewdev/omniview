@@ -1,7 +1,7 @@
 import { ActivityTrack, Button, formatUnit, Icon, IconButton, Popover, Status, Text, tip, useAge } from '@omniviewdev/kit';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
 import { activity } from './activity';
-import { CLASS_GLYPHS, counted, endedWhen, faceOf, hold, isOpenFailure, listed, nameOf, segmentsOf, successWhen, tally, trackOf, windowWorkOf, type Tally } from './activity/model';
+import { CLASS_GLYPHS, counted, endedWhen, faceOf, hold, isOpenFailure, listed, nameOf, segmentsOf, successWhen, tally, trackOf, windowWorkOf, type Tally, workedSince } from './activity/model';
 import { TIMING } from './core/notices';
 import { useMaybeNotices } from './notices/context';
 import { useMaybePanel } from './panel/context';
@@ -49,7 +49,7 @@ function Row({ row, now, lost, undo, onOpen, onClear, onUndo }: RowProps) {
   const place = [[row.target, row.scope].filter((part) => part !== undefined).join(' / ') || undefined, row.actorLabel === 'You' ? undefined : row.actorLabel].filter((part) => part !== undefined).join(' · ');
   const ended = useAge(row.active ? undefined : (row.endedAt ?? row.startedAt), endedWhen);
   // How long work runs, on the one clock of the open popover; for what ended, when it did.
-  const took = Math.max(0, Math.floor(((row.endedAt ?? now) - row.startedAt) / 1000));
+  const took = Math.max(0, Math.floor(((row.endedAt ?? now) - workedSince(row)) / 1000));
   const length = took < 1 ? '<1 s' : formatUnit(took, 'seconds');
   const when = row.active ? length : ended;
   const why = track === undefined ? row.message : track.text;

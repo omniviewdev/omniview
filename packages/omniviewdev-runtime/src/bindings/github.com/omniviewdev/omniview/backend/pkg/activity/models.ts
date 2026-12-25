@@ -167,6 +167,11 @@ export class Record {
      */
     "asking"?: boolean;
 
+    /**
+     * AnsweredAt is when the question before the run was answered: the work began then. It is held in memory only.
+     */
+    "answeredAt"?: string;
+
     /** Creates a new Record instance. */
     constructor($$source: Partial<Record> = {}) {
         if (!("id" in $$source)) {

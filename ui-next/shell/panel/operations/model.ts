@@ -212,6 +212,7 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     target,
     ...(plugin === undefined || connection === undefined || target === undefined ? {} : { connection: { kind: 'connection', plugin, connection } }),
     startedAt: Date.parse(record.createdAt),
+    ...(record.answeredAt === undefined ? {} : { answeredAt: Date.parse(record.answeredAt) }),
     endedAt: active || record.finishedAt === undefined ? undefined : Date.parse(record.finishedAt),
     dealt,
     cancel: batch?.kind === 'child' ? 'none' : cancelOf(task, active, requested),

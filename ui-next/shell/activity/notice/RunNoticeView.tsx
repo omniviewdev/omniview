@@ -15,7 +15,7 @@ export type RunNoticeActions = {
 };
 
 /** The one line that tells of runs which ended, or wait for an answer, while the person looks elsewhere. The layer it is in announces it. */
-export function RunNoticeView({ notice, first, actions }: { readonly notice: RunNotice; readonly first: boolean; readonly actions: RunNoticeActions }) {
+export function RunNoticeView({ notice, first, late = false, actions }: { readonly notice: RunNotice; readonly first: boolean; /** It came while the pointer was in the stack (`useStill`). */ readonly late?: boolean; readonly actions: RunNoticeActions }) {
   // An element that goes away, also under a dialog, does not say that the pointer or the focus has left it.
   useEffect(() => () => {
     actions.hold?.('pointer', false);
@@ -25,7 +25,7 @@ export function RunNoticeView({ notice, first, actions }: { readonly notice: Run
   const { before, object, after, place, word, cause } = fit(notice);
   const line = lineOf(notice);
   return (
-    <div className={styles.notice} role="status" tabIndex={-1} data-notices-part="toast" data-notices-run={notice.class} data-shell-focus={first ? '' : undefined} onPointerEnter={() => {
+    <div className={styles.notice} role="status" tabIndex={-1} data-notices-part="toast" data-notices-run={notice.class} data-late={late ? '' : undefined} data-shell-focus={first ? '' : undefined} onPointerEnter={() => {
       actions.hold?.('pointer', true);
     }} onPointerLeave={() => {
       actions.hold?.('pointer', false);

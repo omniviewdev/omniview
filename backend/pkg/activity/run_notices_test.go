@@ -154,3 +154,27 @@ func TestAHiddenWindowLeavesItsNoticeToOneInSight(t *testing.T) {
 		require.Equal(t, mine(id), s.takeNotices([]string{id}, false, visible(), starter))
 	})
 }
+
+// A run works from the answer to its question on. A window that comes later is told so too, and no file has it.
+func TestARunSaysWhenItsQuestionWasAnswered(t *testing.T) {
+	s, root := testService(t)
+	view := func() Record {
+		t.Helper()
+		require.Len(t, s.Snapshot().Records, 1)
+		return s.Snapshot().Records[0]
+	}
+	id := beginRunTask(t, s)
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, "question"))
+	require.Empty(t, view().AnsweredAt)
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, ""))
+	answered := view().AnsweredAt
+	require.False(t, newer(view().CreatedAt, answered))
+	_, err := s.FinishOwnedTask(checkpointOwner, sdk.FinishTaskRequest{ID: id, State: stateFailed})
+	require.NoError(t, err)
+	require.NotEmpty(t, answered)
+	require.Equal(t, answered, view().AnsweredAt)
+	s.writeRuns()
+	require.NotContains(t, stateFiles(t, root), "answered")
+	require.NoError(t, s.ClearHistory())
+	require.Empty(t, s.answered)
+}

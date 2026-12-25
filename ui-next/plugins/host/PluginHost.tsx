@@ -79,7 +79,7 @@ import type { ToolBadges } from '../../shell/panel/badge';
 import { createRunNotices, type RunNoticesStore } from '../../shell/activity/notice/store';
 import { followRunNames } from '../../shell/activity/page/route';
 import { isInSight } from '../../shell/activity/useSeen';
-import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operation, type Operations } from '../../shell/panel/operations';
+import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
 import type { ProblemsApi } from './problems/api';
 import { createHostProblems, type HostProblems } from './problems/store';
@@ -140,6 +140,7 @@ import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, rail
 import { createLinkHandler } from './links';
 import { createResourceLinks, resourceRoute } from './resources';
 import { NoTabs } from './NoTabs';
+import { runOnScreen, type OnScreen } from './runOnScreen';
 import { contributorName, createHostNotices, mutedPlugins, type HostNotices } from './notices';
 import type { HostValue } from '../../shell/settings/hostValue';
 import { useChromeBindings } from './placements/useChromeBindings';
@@ -853,18 +854,10 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   }, unanswerable: (title, another) => {
     questionNotShown(notices.store, title, another);
   } });
-  // A run on screen is told by its page, its row, or the page of what it runs on.
-  const isOnScreen = (row: Operation): boolean => {
-    if (isInSight(row.id)) {
-      return true;
-    }
-
-    const route = activePageIn(tabs)?.location.route;
-    const of = row.subject?.kind === 'resource' ? resourceRoute(plugins, { plugin: row.subject.plugin, connection: row.subject.connection, reference: { address: row.subject.address } }) : undefined;
-    return route !== undefined && of !== undefined && document.visibilityState !== 'hidden' && routeKey(route) === routeKey(of);
+  const onScreen: OnScreen = {
+    route: () => activePageIn(tabs)?.location.route, resourceRoute: (resource) => resourceRoute(plugins, resource), dialog: () => actions.runner.getSnapshot(), records: feed.getSnapshot,
   };
-
-  const runs = createRunNotices({ operations, take: feed.takeNotices, muted: mutedPlugins(notices.store), inSight: isOnScreen, open: subjectOpener(opening(), 'activity') });
+  const runs = createRunNotices({ operations, take: feed.takeNotices, muted: mutedPlugins(notices.store), inSight: (row) => isInSight(row.id) || runOnScreen(onScreen, row), open: subjectOpener(opening(), 'activity') });
   const settings = createSettingsControl({
     load: async () => import('../../shell/settings/surface'),
     openWindow: openSettingsWindow,

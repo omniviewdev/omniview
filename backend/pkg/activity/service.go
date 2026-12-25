@@ -152,6 +152,8 @@ type Service struct {
 	runsWrite   sync.Mutex
 	runLogs     map[string]runLog
 	runNotices  map[string]runNotice
+	// answered is when the question of each run was answered.
+	answered map[string]string
 
 	actionProgress        map[string]*pendingActionProgress
 	afterActionProgress   func(time.Duration, func()) actionProgressTimer
@@ -1070,6 +1072,10 @@ func (s *Service) SetOwnedTaskAsking(owner, id, question string) error {
 	}
 	if question == "" {
 		delete(s.asking, id)
+		if s.answered == nil {
+			s.answered = make(map[string]string)
+		}
+		s.answered[id] = now()
 	} else {
 		s.asking[id] = question
 	}

@@ -1,5 +1,5 @@
 import type { Operation } from '../../panel/operations/types';
-import { faceOf, isOpenFailure, middle, nameOf } from '../model';
+import { faceOf, isOpenFailure, middle, nameOf, workedSince } from '../model';
 
 // Which runs are worth a notice while a person looks elsewhere, and what the one notice of a window says. Facts in, a decision out.
 
@@ -43,7 +43,7 @@ export function classOf(row: Operation): NoticeClass | undefined {
     return undefined;
   }
 
-  const took = (row.endedAt ?? row.startedAt) - row.startedAt;
+  const took = row.endedAt === undefined ? 0 : row.endedAt - workedSince(row);
   if (isOpenFailure(row) && (row.state === 'failed' || row.state === 'unknown')) {
     return took >= NOTICE_TIMES.failure ? row.state : undefined;
   }

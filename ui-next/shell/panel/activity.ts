@@ -58,6 +58,8 @@ export type ActivityRecordLike = {
   readonly declined?: boolean | undefined;
   /** The run waits for the answer to its question. */
   readonly asking?: boolean | undefined;
+  /** RFC 3339: when that question was answered. The work began then. */
+  readonly answeredAt?: string | undefined;
   /** There is a run to read (`ActivityFeed.readRun`), and what a list shows of it. */
   readonly run?: { readonly revision: number; readonly phase?: string | undefined; readonly failed?: number | undefined; readonly blocked?: boolean | undefined; readonly unknown?: boolean | undefined } | undefined;
   readonly presentation: {

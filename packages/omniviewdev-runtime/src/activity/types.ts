@@ -148,6 +148,8 @@ export type ActivityRecord = {
   readonly run?: ActivityRunSummary;
   /** The run waits for the answer to its question. */
   readonly asking?: boolean;
+  /** When that question was answered, RFC 3339: the work began then. */
+  readonly answeredAt?: string;
   data?: Value;
   task?: {
     state: TaskState;
