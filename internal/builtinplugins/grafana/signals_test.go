@@ -160,7 +160,7 @@ func (p *prometheus) answer(w http.ResponseWriter, path, body string) {
 			}
 			// And of one that it does not allow, that it is not allowed.
 			if code == http.StatusForbidden {
-				answer = `{"message":"permission denied"}`
+				answer = promRefusal
 			}
 			if p.says != "" {
 				answer = p.says

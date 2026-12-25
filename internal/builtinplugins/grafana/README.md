@@ -18,7 +18,7 @@ The credential slot `token` takes a bearer credential, bound per datasource. The
 
 ## A test
 
-Three steps: the server answered, it accepted the sign-in, and it has data. A test that passed reads one number with its last hour: the CPU in use (`sum(rate(container_cpu_usage_seconds_total{...}[5m]))`), and where the source has none the targets that are up (`sum(up)`). A source with neither is asked for the names of its labels in that hour: one that has any passes with no number. A Grafana also offers its Prometheus data sources for `datasource_uid`; a token that may list them needs no UID typed.
+Three steps: the server answered, it accepted the sign-in, and it has data. A test that passed reads one number with its last hour: the CPU in use (`sum(rate(container_cpu_usage_seconds_total{...}[5m]))`), and where the source has none the targets that are up (`sum(up)`). A source with neither, or whose query is refused as one too heavy is, is asked for the names of its labels in that hour: one that has any passes with no number. A Grafana also offers its Prometheus data sources for `datasource_uid`; a token that may list them needs no UID typed.
 
 No text of a server is in an answer. A failure is said by the steps and one issue:
 
@@ -26,7 +26,7 @@ No text of a server is in an answer. A failure is said by the steps and one issu
 | --- | --- | --- | --- | --- |
 | Nothing answered | failed | skipped | skipped | `unreachable` |
 | The sign-in was refused (401) | passed | failed | skipped | `unauthorized` |
-| The sign-in may not read (403 that the API itself answers) | passed | passed | failed | `unauthorized` |
+| The sign-in may not read (403 with `status: "error"`, or of a Grafana with a `message`) | passed | passed | failed | `unauthorized` |
 | A sign-in, block or other page answered (403 included), or a redirect | passed | skipped | failed | `url`, `failed` |
 | A Grafana too old to serve a data source by its UID | passed | passed | failed | `url`, `failed` |
 | A Grafana with no data source of the UID | passed | passed | failed | `datasource_uid`, `failed` |

@@ -174,7 +174,8 @@ type listing struct {
 	// choices are its Prometheus data sources, at most as many as a test offers, and more says that there are others.
 	choices []signals.TestChoice
 	more    bool
-	// named says that the list holds the UID of the datasource, and unread that not all of it was read.
+	// named says that the list holds the UID of the datasource as a Prometheus one, and unread that not all of it was
+	// read.
 	named, unread bool
 }
 
@@ -205,7 +206,7 @@ func (c call) sources(ctx context.Context) (listing, error) {
 	}
 	uid := c.target.value(settingUID)
 	out.unread, err = entries(body, maxListed, func(each source) {
-		out.named = out.named || each.UID == uid
+		out.named = out.named || each.Type == kindPrometheus && each.UID == uid
 		switch {
 		case each.Type != kindPrometheus || !datasourceUID.MatchString(each.UID):
 		case len(out.choices) == signals.MaxTestChoices:
@@ -315,7 +316,8 @@ func (c call) read(ctx context.Context, out *trial) *signals.TestResult {
 	// Not checked: the source answered and took the sign-in, and nothing is known of its data.
 	case errors.Is(first, errDeadline):
 		out.result.OK = true
-	case first == nil:
+	// A query that is refused, as one that is too heavy is, says nothing of the data either.
+	case first == nil || errors.Is(first, errRefused):
 		if has, err := c.labelled(ctx, started); err == nil {
 			result := signals.CheckFailed
 			if has {

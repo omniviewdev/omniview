@@ -74,6 +74,8 @@ const (
 	login  = `<!doctype html><title>Sign in</title>`
 	listed = `[{"uid":"p1","name":"Prometheus prod","type":"prometheus"},{"uid":"l1","name":"Loki","type":"loki"},{"uid":"p2","name":"Mimir","type":"prometheus"}]`
 	health = `{"database":"ok","version":"11.1.0"}`
+	// promRefusal is a refusal as the servers of the Prometheus API write one.
+	promRefusal = `{"status":"error","errorType":"forbidden","error":"not allowed"}`
 )
 
 func matrix(values ...string) string {
@@ -220,8 +222,11 @@ func TestARefusedSignInFailsTheSecondStepAndSkipsTheThird(t *testing.T) {
 }
 
 func TestASignInThatMayNotReadIsAcceptedAndFailsTheThirdStep(t *testing.T) {
+	refusals := map[string]string{
+		"prometheus": promRefusal, "grafana": `{"message":"permission denied"}`, "grafana_cloud": promRefusal,
+	}
 	for _, kind := range products() {
-		got := tried(t, &product{answers: refusingAll(http.StatusForbidden, `{"message":"permission denied"}`)}, typed(kind))
+		got := tried(t, &product{answers: refusingAll(http.StatusForbidden, refusals[kind])}, typed(kind))
 		assert.False(t, got.OK, kind)
 		assert.Equal(t, "answered passed, signedIn passed, hasData failed", results(got.Checks), kind)
 		assert.Equal(t, []signals.SettingIssue{{Code: signals.IssueUnauthorized}}, got.Issues, kind)
@@ -253,6 +258,37 @@ func TestAPageInFrontOfTheServerIsSaidOfTheAddress(t *testing.T) {
 			assert.Equal(t, "answered passed, signedIn skipped, hasData failed", results(got.Checks), "%s %s", name, kind)
 			assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueFailed}}, got.Issues, "%s %s", name, kind)
 		}
+	}
+}
+
+// A gateway refuses with a message of its own: only a Grafana's refusal is one.
+func TestABareMessageIsARefusalOfAGrafanaAlone(t *testing.T) {
+	for _, kind := range []string{"prometheus", "grafana_cloud"} {
+		got := tried(t, &product{answers: refusingAll(http.StatusForbidden, `{"message":"Forbidden"}`)}, typed(kind))
+		assert.Equal(t, "answered passed, signedIn skipped, hasData failed", results(got.Checks), kind)
+		assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueFailed}}, got.Issues, kind)
+	}
+}
+
+// A query that is refused, as one that is too heavy is, says nothing of the data.
+func TestARefusedSampleQueryAsksForAnyLabel(t *testing.T) {
+	for name, c := range map[string]struct{ labels, steps string }{
+		"some": {`{"status":"success","data":["job"]}`, "hasData passed"},
+		"none": {`{"status":"success","data":[]}`, "hasData failed"},
+	} {
+		got := tried(t, &product{answers: func(path, query string) reply {
+			switch {
+			case path == "/api/v1/labels":
+				return reply{http.StatusOK, c.labels}
+			case query == "sum(up)":
+				return reply{http.StatusOK, empty}
+			case strings.HasSuffix(path, "/query_range"):
+				return reply{http.StatusUnprocessableEntity, `{"status":"error","errorType":"execution","error":"too many samples"}`}
+			}
+			return serving(path, query)
+		}}, typed("prometheus"))
+		assert.True(t, got.OK, name)
+		assert.Equal(t, "answered passed, signedIn passed, "+c.steps, results(got.Checks), name)
 	}
 }
 
@@ -299,6 +335,11 @@ func TestAGrafanaThatDoesNotServeTheUIDSaysWhy(t *testing.T) {
 	old := tried(t, &product{answers: answers}, typed("grafana"))
 	assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueFailed}}, old.Issues)
 	assert.Equal(t, "answered passed, signedIn passed, hasData failed", results(old.Checks))
+
+	// The UID of a data source that is not a Prometheus one is not one that Omniview can use, at any version.
+	other := tried(t, &product{answers: answers}, typed("grafana", settingUID, "l1"))
+	assert.Equal(t, []signals.SettingIssue{{Field: settingUID, Code: signals.IssueFailed}}, other.Issues)
+	require.NotNil(t, other.Choices)
 
 	unknown := tried(t, &product{answers: answers}, typed("grafana", settingUID, "nope"))
 	assert.Equal(t, []signals.SettingIssue{{Field: settingUID, Code: signals.IssueFailed}}, unknown.Issues)
