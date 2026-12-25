@@ -2,9 +2,11 @@
 import { StrictMode, type ReactNode } from 'react';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ResourceReference } from '../resource/v2/reference';
 import type { HostRecord } from '../resource/v2/host';
 import { resetSweep } from './ids';
 import { LiveSignalsScope, type LiveCadence } from './live';
+import { useSignalQuery } from './useSignalQuery';
 import { useTableSignalDemand, type TableSignalDemand, type UseTableSignalDemandOptions } from './useTableSignalDemand';
 
 interface Asked {
@@ -813,16 +815,59 @@ describe('useTableSignalDemand', () => {
       expect(cell(result.current, first)).toBe('none');
       // A cell hears of it: what it asks for the last value is another function.
       expect(result.current.lastOf).not.toBe(before);
-      expect(result.current.lastOf(first, 'cpu')).toMatchObject({ old: true, result: { series: [{ values: [0.7] }] } });
+      expect(result.current.lastOf(first, 'cpu')).toMatchObject({ old: false, result: { series: [{ values: [0.7] }] } });
 
-      // Rows that come into view afterwards were not asked for.
-      await mount(result, second);
+      // Rows that come into view afterwards were not asked for, and nothing is read again when they are gone.
+      const leave = await mount(result, second);
+      leave();
+      await pass(200);
       expect(host.log).toEqual(['read']);
 
       asked.current = 2;
       rerender(base);
       await settle();
       expect(host.log).toEqual(['read', 'read']);
+    });
+
+    it('shows a value a person asked for as current for two intervals, then as old, and tells its cells', async () => {
+      const asked = { current: 0 };
+      const { result, rerender } = scoped({ current: 'off' }, asked);
+      await mount(result, first);
+      asked.current = 1;
+      rerender(base);
+      await settle();
+      const current = result.current.lastOf;
+      expect(current(first, 'cpu')).toMatchObject({ old: false });
+
+      await pass(60_001);
+
+      expect(result.current.lastOf).not.toBe(current);
+      expect(result.current.lastOf(first, 'cpu')).toMatchObject({ old: true });
+      expect(host.log).toEqual(['read']);
+    });
+
+    it('stays idle while off, also once it has read, and reads no range', async () => {
+      const asked = { current: 0 };
+      const subject = { pluginId: 'inventory', route: { connection: 'tenant' }, reference: member('one').record.reference as ResourceReference };
+      const view = renderHook(
+        () => ({
+          now: useSignalQuery({ subjects: [subject], signals: ['cpu'], intervalMs: 30_000 }),
+          past: useSignalQuery({ subjects: [subject], signals: ['cpu'], intervalMs: 60_000, window: { range: { durationMs: 3_600_000, stepMs: 60_000 } } }),
+        }),
+        { wrapper: ({ children }: { children?: ReactNode }) => <LiveSignalsScope cadence="off" asked={asked.current}>{children}</LiveSignalsScope> },
+      );
+      await settle();
+      asked.current = 1;
+      view.rerender();
+      await settle();
+      act(() => {
+        view.result.current.past.refresh();
+      });
+      await settle();
+
+      expect(host.log).toEqual(['read']);
+      expect(view.result.current.now).toMatchObject({ phase: 'idle', off: true, error: undefined });
+      expect(view.result.current.now.lastOf(subject, 'cpu')).toMatchObject({ result: { series: [{ values: [0.7] }] } });
     });
 
     it('reads once at the reader\'s own refresh, and nothing for a reader that comes after the person asked', async () => {
