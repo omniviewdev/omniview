@@ -6,10 +6,12 @@ import (
 	"context"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type lookedFS struct {
@@ -27,7 +29,9 @@ func (f *lookedFS) Readlink(p string) (string, error)              { return os.R
 func (f *lookedFS) ReadDir(p string, n int) ([]fs.DirEntry, error) { return OSFS{}.ReadDir(p, n) }
 
 func TestAWalkWithNoDirectoriesLooksAtNothing(t *testing.T) {
-	dir := t.TempDir()
+	// The real path: what may be looked at is given in every spelling, and macOS's temporary directory lies behind a link.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	files := &lookedFS{}
 	r := New(Config{FS: files})
 	c := newCall(context.Background(), r)
