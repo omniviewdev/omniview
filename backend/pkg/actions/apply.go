@@ -566,10 +566,19 @@ func (h *Hub) PreviewNativeApply(ctx context.Context, pluginID string, input res
 	if err = readElsewhere(input.Input, plan.Representation); err != nil {
 		return none, err
 	}
-	if request, _, err = writeOnto(plan, input.Input, request); err != nil {
+	var preview ApplyPreview
+	err = whileMoved(plan.Context, &plan, func() error {
+		onNow, _, ontoErr := writeOnto(plan, input.Input, request)
+		if ontoErr != nil {
+			return ontoErr
+		}
+		preview, ontoErr = h.previewApplyPlan(plan, onNow)
+		return ontoErr
+	})
+	if err != nil {
 		return none, err
 	}
-	return h.previewApplyPlan(plan, request)
+	return preview, nil
 }
 
 func (h *Hub) previewApplyPlan(plan ApplyPlan, request resourcev2.MutationRequest) (ApplyPreview, error) {
