@@ -20,6 +20,7 @@ export {
     AuthorityEvidence,
     CatalogPresentationChange,
     CatalogRevisionChange,
+    Concealed,
     ConnectionHeldPayload,
     ConnectionProfile,
     ConnectionProfileCredentials,

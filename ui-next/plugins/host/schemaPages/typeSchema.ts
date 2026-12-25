@@ -2,6 +2,7 @@ import type { FormFieldType, FormScalar, SchemaFormField, SchemaFormItem, Schema
 import type { FieldPath, Value } from '@omniviewdev/runtime/ui/v2';
 import { own } from './cells';
 import { at, member, pointerOf, readingOf, same } from './editDraft';
+import { nameWords } from './words';
 
 // What the editor reads of the schema the host renders (`#/definitions/n<N>`, with `allOf` where a reference has words of its own): the field model of the form, and whether an edit changes what the schema or the type says the server owns. A
 // plugin wrote the schema, so every walk is bounded, and only own members are read. A mark of read-only or write-only counts wherever it stands, in any branch of a union too; a branch decides no shape of the form.
@@ -242,7 +243,9 @@ export function formModelOf(document: unknown, readOnlyPaths: readonly FieldPath
       // What a required object or list owes is asked of its members. A write-only value that the record does not hold was not read, and the server holds it: it is not asked for again.
       const unread = (where.secret || child.writeOnly) && at.stored === undefined;
       const required = place.required.has(name) && !holdsMore(child) && !unread ? true : undefined;
-      fields.push({ ...itemOf(child, depth, above, at), name, required });
+      const item = itemOf(child, depth, above, at);
+      // The words the page of the object says the field by, where the schema gives no title.
+      fields.push({ ...item, label: item.label ?? nameWords(name), name, required });
     }
 
     return fields;

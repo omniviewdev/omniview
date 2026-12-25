@@ -745,6 +745,30 @@ describe('ObjectTree at scale', () => {
   });
 });
 
+describe('ObjectTree names', () => {
+  it('says a member by the words the caller gives, and copies it by its name', () => {
+    const copied: ObjectCopy[] = [];
+    render(<Harness value={{ dnsNames: 'a.example' }} labelOf={(at) => (at.join() === 'dnsNames' ? 'Dns names' : undefined)} onCopy={(copy) => copied.push(copy)} />);
+    fireEvent.copy(screen.getByRole('treeitem', { name: /^Dns names/ }));
+    expect(copied[0]?.path).toEqual(['dnsNames']);
+  });
+
+  it('counts no match for the name of the tree itself, which is no row', () => {
+    render(<Harness value={{ size: 1 }} labelOf={() => undefined} />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Widget' } });
+    expect(screen.queryByText(/^1 match/)).toBeNull();
+  });
+
+  it('finds a member by the words on screen and by its own name', () => {
+    render(<Harness value={{ dnsNames: 'a.example', other: 'b' }} labelOf={(at) => (at.join() === 'dnsNames' ? 'DNS names' : undefined)} />);
+    for (const query of ['dns names', 'dnsNames']) {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: query } });
+      expect(screen.getByRole('treeitem', { name: /^DNS names/ })).toBeDefined();
+      expect(screen.queryByRole('treeitem', { name: /^other/ })).toBeNull();
+    }
+  });
+});
+
 describe('ObjectTree concealed values', () => {
   const secret = (value: string) => concealedValue({ reveal: async () => value, resetKey: value });
   const held = () => document.documentElement.outerHTML;

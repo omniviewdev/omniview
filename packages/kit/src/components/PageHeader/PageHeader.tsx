@@ -1,5 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { compactAge } from '../../table/age/formatAge';
+import { useAge } from '../../table/age/useAge';
 import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
@@ -140,6 +142,8 @@ export type PageHeaderProps = {
    * nothing below the header moves when it starts, ends, fails, retries or clears.
    */
   readonly operation?: PageOperation | null | undefined;
+  /** When what the page shows was read, in epoch milliseconds, where nothing keeps it current: the header says how long ago. */
+  readonly readAt?: number | undefined;
   /**
    * Set while what the page shows may be out of date: the page keeps showing its rows and says so with `StaleIndicator`, the warning glyph alone, in the lane before Refresh, which is how the person asks again. The mark appears once `stale` has stayed set for `graceMs`
    * (`STALE_GRACE_MS` when absent) and goes with it, so a change that is current again within the grace is never seen. `label` is its accessible name and its tip: what may be out of date and what to do about it.
@@ -322,7 +326,12 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
  * @category Page structure
  * @icon heading
  */
-export function PageHeader({ title, subtitle, level = 1, path, tile: named, state, facts, note, layout, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, label, ...rest }: PageHeaderProps) {
+/** How long ago what the page shows was read, for a page that nothing keeps current. Its words move by themselves, by the clock of the ages. */
+function ReadMark({ at }: { readonly at: number }) {
+  return <span className={styles.read} data-ov-part="read">{`Read ${useAge(at, compactAge)} ago`}</span>;
+}
+
+export function PageHeader({ title, subtitle, level = 1, path, tile: named, state, facts, note, layout, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, readAt, label, ...rest }: PageHeaderProps) {
   const inherited = useContext(PageTile);
   const offered = useContext(PageLive);
   const live = level === 1 ? offered : undefined;
@@ -354,7 +363,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
   const labelled = [primary, ...drawn, danger].flatMap((command) => (command === undefined ? [] : [command]));
   const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0);
   // The mark is not counted in the mode (see `stale`); a lane that holds it alone is still a lane.
-  const hasLane = labelled.length + icons > 0 || stale !== undefined || layout !== undefined || live !== undefined;
+  const hasLane = labelled.length + icons > 0 || readAt !== undefined || stale !== undefined || layout !== undefined || live !== undefined;
   const liveFace = live?.options.find((option) => option.id === live.value)?.face;
   // The choice is a short word: with Refresh alone it stays on the title's row.
   const mode = labelled.length === 0 && icons === 1 && layout === undefined ? 'icon-only' : laneMode({
@@ -463,6 +472,8 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
         {inRow ? slot : null}
         {hasLane ? (
           <div className={styles.commands} role="group" aria-label={label ?? `${title} commands`}>
+            {/* First in a lane that lies at the trailing edge: its coming and its words move no command. */}
+            {readAt === undefined ? null : <ReadMark at={readAt} />}
             {layout}
             {primary === undefined ? null : <Labelled command={holding(primary)} variant="primary" menuRevision={menuRevision} onRefused={onMenuRefused} />}
             {drawn.map((command) => (

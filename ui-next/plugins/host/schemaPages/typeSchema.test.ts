@@ -76,9 +76,14 @@ describe('the form of a type', () => {
     expect(held).toMatchObject({ name: 'held', readOnly: true });
     expect(part?.children?.map((field) => [field.name, field.readOnly ?? false, field.writeOnly ?? false])).toEqual([['size', false, true], ['owner', true, false]]);
     // A branch decides no shape: a field with no type of its own takes any value.
-    expect(either).toEqual({ name: 'either' });
+    expect(either).toEqual({ name: 'either', label: 'Either' });
     expect(readOnlyChange(value({ part: { owner: 'a' } }), value({ part: { owner: 'b' } }), [], union)).toBe('/part/owner');
     expect(readOnlyChange(value({ either: { seen: 'a' } }), value({ either: { seen: 'b' } }), [], union)).toBe('/either/seen');
+  });
+
+  it('says a field by the words of the object page, and by its title where the schema gives one', () => {
+    const document = { type: 'object', properties: { dnsNames: { type: 'string' }, hostIPs: { type: 'string' }, size: { type: 'string', title: 'How big' } } };
+    expect(fieldsOf(formModelOf(document, [], empty)).map((field) => field.label)).toEqual(['DNS names', 'Host IPs', 'How big']);
   });
 
   it('is not made of a schema that it cannot read whole', () => {

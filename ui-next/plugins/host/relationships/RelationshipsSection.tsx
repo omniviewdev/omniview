@@ -12,7 +12,7 @@ import type { Refreshes } from './refreshes';
 import { RelationshipGraph } from './RelationshipGraph';
 import styles from './RelationshipsSection.module.css';
 import { SECTION_ID, TITLE } from './section';
-import { ACTIONS, FAILED, GRAPH, INDEX, LINKS, MARKS, MORE, NOT_READ, NO_PAGE, OUTSIDE, ROW_MARKS, STUBS } from './words';
+import { ACTIONS, FAILED, GRAPH, INDEX, LINKS, MARKS, MORE, NOT_READ, NO_PAGE, ROW_MARKS, STUBS } from './words';
 
 // The Relationships section of a detail page (`host/relationships`): what the object is related to, from the hub, grouped by relationship and by which way it reads from the object, with how many of each. It draws only when it has something to say: an object
 // that is related to nothing, as far as could be read, has no section, and an answer that could not read everything says what it did not read and why, by marks, so that "nothing is related" is never told of a read that could not see. A row is a reference to the resource
@@ -38,13 +38,9 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
   switch (state.kind) {
     case 'loading':
     case 'missing':
-      return null;
+    // A kind the host has no live relationships for has no section: there is nothing to draw, and a card that says so is one a person reads for nothing.
     case 'outside':
-      return (
-        <SectionCard title={TITLE} pad data-detail-section={SECTION_ID}>
-          <Text as="p" variant="caption" tone="muted">{OUTSIDE}</Text>
-        </SectionCard>
-      );
+      return null;
     case 'failed':
       return (
         <SectionCard title={TITLE} pad data-detail-section={SECTION_ID}>

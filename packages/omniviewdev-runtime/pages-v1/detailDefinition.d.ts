@@ -406,6 +406,11 @@ export type DetailSource = {
   readonly state: DetailState;
   /** The object: present once `state` is `ready`, and kept while a refresh runs and after a failure that follows it. */
   readonly view: DetailView | undefined;
+  /**
+   * When what is drawn was read, in epoch milliseconds, where nothing keeps it current: the oldest such read of the page. The header says how long ago, and the page asks `refresh` again when a person comes back to it and that is more than
+   * a minute. Left out while everything drawn is kept current.
+   */
+  readonly readAt?: number | undefined;
   /** A refresh runs on a view that stays on screen, whoever asked for it. */
   readonly refreshing: boolean;
   /**
