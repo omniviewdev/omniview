@@ -101,7 +101,8 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const places = useMemo(() => (type.writeOnly === undefined ? undefined : withheldOf(type.writeOnly)), [type.writeOnly]);
   const held = useMemo(() => (whole === undefined || places === undefined ? undefined : withholdWriteOnly(whole, places, HIDDEN).body), [whole, places]);
   // Nor before the host says which of them may be secret. The Raw tab is the body as it is but for its write-only values; the Overview covers those until a person asks for one.
-  const screen = useCovered(plugin, connection, type.type, places, held);
+  const incarnation = record?.record.reference.incarnation ?? '';
+  const screen = useCovered(plugin, connection, type.type, places, incarnation, held);
   const overview = useMemo(() => (screen?.paths === undefined ? undefined : cover(screen.body, screen.paths, COVERED)), [screen]);
   const unscreened = screen !== undefined && screen.paths === undefined ? UNSCREENED : undefined;
   const unjudged = whole !== undefined && places === undefined;
@@ -285,7 +286,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
             {unsaid === undefined ? null : <Notice>{unsaid}</Notice>}
             {unscreened === undefined ? null : <Notice>{unscreened}</Notice>}
             {uneditable === undefined ? null : <Text as="p" tone="muted">{uneditable}</Text>}
-            {screen?.paths === undefined ? null : <ObjectSections body={screen.body} covered={screen.paths} incarnation={record?.record.reference.incarnation ?? ''} presentation={type.presentation} />}
+            {screen?.paths === undefined ? null : <ObjectSections body={screen.body} covered={screen.paths} incarnation={incarnation} presentation={type.presentation} />}
           </>
         )}
         relationships={relationships}
