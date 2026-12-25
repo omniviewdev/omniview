@@ -116,6 +116,8 @@ function pathOf(page: PageView, byId: ReadonlyMap<string, PageView>): string {
 /** Pages, groups, setting labels and the words that name them: everything a search can reach, with where it is. Settings that can become visible later are kept; `searchOf` drops the hidden ones. */
 function candidatesOf(pages: readonly PageView[], matcher: Matcher | undefined): readonly Hit[] {
   const hits: Hit[] = [];
+  // Settings that only their description finds: shown where no name does, so that a word of a sentence never crowds out the setting of that name.
+  const described: Hit[] = [];
   if (matcher === undefined) {
     return hits;
   }
@@ -168,13 +170,14 @@ function candidatesOf(pages: readonly PageView[], matcher: Matcher | undefined):
       }
 
       const group = owner === undefined ? undefined : sectionOf.get(owner)?.label;
-      if (field !== undefined && (matcher.test(field.label) || matcher.test(field.help) || reads(field.spec.keywords))) {
-        hits.push({ page, title: field.label, field: id, needs: [id], path: group === undefined ? path : `${path} › ${group}` });
+      if (field !== undefined) {
+        const found = matcher.test(field.label) || reads(field.spec.keywords) ? hits : matcher.test(field.help) ? described : undefined;
+        found?.push({ page, title: field.label, field: id, needs: [id], path: group === undefined ? path : `${path} › ${group}` });
       }
     }
   }
 
-  return hits;
+  return hits.length > 0 ? hits : described;
 }
 
 function searchOf(pages: readonly PageView[], matcher: Matcher | undefined) {
