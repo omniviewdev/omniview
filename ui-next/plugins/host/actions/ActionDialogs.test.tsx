@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Value } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { NoticesProvider, type NoticesBindings } from '../../../shell/notices/context';
 import { installDialog } from '../../../shell/palette/testing';
 import { ConnectionNames } from '../connectionName';
 import { ActionDialogs } from './ActionDialogs';
@@ -20,7 +21,7 @@ beforeAll(installDialog);
 beforeEach(() => vi.resetAllMocks());
 afterEach(cleanup);
 
-function setup(names?: ConnectionNames) {
+function setup(names?: ConnectionNames, notices: NoticesBindings | null = null) {
   const store: ActionStore = {
     current: () => true, subscribe: () => () => undefined,
     snapshot: () => 0, items: () => [], retain: () => () => undefined,
@@ -30,7 +31,7 @@ function setup(names?: ConnectionNames) {
     requestAccess: () => () => undefined,
   };
   const runner = createActionRunner(store);
-  render(<QueryClientProvider client={new QueryClient()}><ActionDialogs runner={runner} names={names} /></QueryClientProvider>);
+  render(<QueryClientProvider client={new QueryClient()}><NoticesProvider notices={notices}><ActionDialogs runner={runner} names={names} /></NoticesProvider></QueryClientProvider>);
   const action: ActionItemV1 = {
     ref: {
       action: 'preview', target: { pluginID: 'fixture', route: { connection: '' } },
@@ -153,3 +154,14 @@ it('draws a tab in a result as the space it stands for', async () => {
   await act(async () => runner.runAction(action));
   expect(within(screen.getByRole('dialog', { name: 'Preview' })).getByText('a b')).toBeVisible();
 });
+
+it('says a result with nothing to show in a quiet notice, and opens no dialog', async () => {
+  const notify = vi.fn();
+  const { runner, action } = setup(undefined, { store: { notify } } as unknown as NoticesBindings);
+  native.callHostAction.mockResolvedValue({ kind: 'null' });
+  await act(async () => runner.runAction(action));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'The action finished.', detail: 'Preview', severity: 'success' }));
+  runner.dispose();
+});
+

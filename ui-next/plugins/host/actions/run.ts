@@ -650,7 +650,9 @@ function factsOf(value: Value): ResultFacts | undefined {
 
 function displayResult(item: ActionItemV1, value: Value | undefined): { message: string; text: string | undefined; facts?: ResultFacts | undefined } {
   const { outputSchema, hidden, confirmation } = item.descriptor;
-  if (outputSchema === undefined || hidden === true || confirmation !== undefined || value === undefined || value === null) {
+  // A null or an empty map is nothing to show.
+  const empty = value?.kind === 'null' || (value?.kind === 'map' && Object.keys(value.value).length === 0);
+  if (outputSchema === undefined || hidden === true || confirmation !== undefined || value === undefined || value === null || empty) {
     return { message: 'The action finished.', text: undefined };
   }
 
