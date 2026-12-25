@@ -193,7 +193,7 @@ describe('problem fixes', () => {
     act(() => {
       trigger.focus();
     });
-    await userEvent.setup().keyboard('{ArrowDown}');
+    await userEvent.setup().keyboard('{Enter}');
     const menu = within(await screen.findByRole('menu', { name: 'Fix Did not start' }));
     expect(menu.getByRole('menuitem', { name: 'Diagnose device' })).toBeInTheDocument();
 
@@ -527,10 +527,15 @@ describe('opening a problem', () => {
     expect(open).toHaveBeenLastCalledWith({ kind: 'plugin', plugin: 'alpha' }, expect.objectContaining({ type: 'click' }));
   });
 
-  it('is a Tab stop in every row, the one that cannot be opened as well: it is there and says why', () => {
+  it('is reached in every row, the one that cannot be opened as well: it is there and says why', async () => {
     mount([INFO, ERROR, WARNING]);
-    for (const button of screen.getAllByRole('button')) {
-      expect(button.tabIndex).toBe(0);
+    const buttons = screen.getByRole('table').querySelectorAll<HTMLElement>('tbody button');
+    act(() => {
+      buttons[0]?.focus();
+    });
+    for (const button of [...buttons].slice(1)) {
+      await userEvent.keyboard('{ArrowDown}');
+      expect(button).toHaveFocus();
     }
   });
 
