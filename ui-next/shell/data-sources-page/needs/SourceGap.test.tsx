@@ -122,6 +122,15 @@ describe('the way in from a chart', () => {
     expect(window.activate).toHaveBeenCalledWith('charted');
   });
 
+  it('takes one line once no reading is on its way: no chart is held for its height while it reads, offers or says a failure', async () => {
+    await gap();
+    const held = () => [document.querySelector('[data-detail-section="history"] [inert]'), screen.queryByRole('radiogroup')];
+    expect(held()).toEqual([null, null]);
+    await flush();
+    expect(screen.getByText('No history yet')).toBeTruthy();
+    expect(held()).toEqual([null, null]);
+  });
+
   it('asks each connection that keeps sources once, however many of them are shared, among a hundred and one connections', async () => {
     const asked: string[] = [];
     const two = { 'beta/b-1': [...BOUND['beta/b-1'], { provider: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-2', values: [] }] };
