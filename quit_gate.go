@@ -49,7 +49,6 @@ func newQuitGate(approve func() bool) *quitGate {
 	q.approve = approve
 	q.again = make(chan struct{})
 	q.signals = make(chan os.Signal, 1)
-	signal.Notify(q.signals, os.Interrupt, syscall.SIGTERM)
 	return q
 }
 
@@ -164,11 +163,14 @@ func (q *quitGate) guard(endings *actions.Endings) {
 	}
 }
 
-// listen follows guard, drain and resume: a signal can use them at once.
+// listen takes the signals once the application runs. Before that nothing can quit it, and a signal ends the process as it does any other.
 func (q *quitGate) listen() {
-	go func() {
-		for range q.signals {
-			q.begin(true)
-		}
-	}()
+	signal.Notify(q.signals, os.Interrupt, syscall.SIGTERM)
+	go q.hear()
+}
+
+func (q *quitGate) hear() {
+	for range q.signals {
+		q.begin(true)
+	}
 }

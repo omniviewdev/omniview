@@ -1416,6 +1416,10 @@ func main() {
 		return mode
 	}, activeWorkLister(execController, logsController, networkerController, activityService, endings))
 	endings.AlsoEnds = endsWithConnection(execController, networkerController)
+	endings.PluginName = func(id string) string {
+		name, _ := pluginName(id) // Without a name the question says the id.
+		return name
+	}
 	updateService.prepareEnd = func(ctx context.Context) (func(), error) {
 		return endings.Prepare(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: ""}, Verb: "Restart", Do: "restart", Certain: false}, nil)
 	}
@@ -1627,7 +1631,7 @@ func main() {
 			}
 		}
 		desktopQuit.resume = app.Quit
-		desktopQuit.listen()
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { desktopQuit.listen() })
 	}
 
 	// Register controllers before bootstrap: bootstrap loads plugins and their

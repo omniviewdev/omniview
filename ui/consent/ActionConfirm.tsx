@@ -1,6 +1,6 @@
 import { Button } from '@omniviewdev/base-ui';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, KEEP_RUNNING, visibleText } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, KEEP_RUNNING, sourceOf, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
 import styles from './ActionConfirm.module.css';
 
@@ -42,11 +42,11 @@ export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
           onDecision(false);
         }
       }}>
-      <h1 id={titleId} className={styles.title}>{ending?.title ?? CONSENT_TITLE}</h1>
+      <h1 id={titleId} className={styles.title}>{ending === undefined ? CONSENT_TITLE : visibleText(ending.title)}</h1>
       <section className={styles.details} aria-label="Request details" tabIndex={0}>
         {ending !== undefined ? (
           <>
-            <ul id={messageId}>{ending.operations.map(({ title, state, where = '' }, index) => <li key={index}><bdi>{visibleText(title)}</bdi> ·{where !== '' && <> <bdi>{visibleText(where)}</bdi> ·</>} {state}</li>)}</ul>
+            <ul id={messageId}>{ending.operations.map((operation, index) => <li key={index}><bdi>{visibleText(operation.title)}</bdi> · <bdi>{sourceOf(operation)}</bdi> · {operation.state}</li>)}</ul>
             {ending.alsoEnds !== '' && <p>Also ends: {ending.alsoEnds}</p>}
           </>
         ) : <>

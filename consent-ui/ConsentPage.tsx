@@ -128,8 +128,8 @@ type Confirmation = BaseConfirmation & (
   | { readonly stage: 'end-operations'; readonly operations: readonly EndedOperation[]; readonly stopping: boolean; /** What else ends, in the host's words. */ readonly alsoEnds: string }
 );
 
-/** The title is a plugin's text, the state the host's word, and `where` the name of a connection. */
-export type EndedOperation = { readonly title: string; readonly state: string; readonly where?: string };
+/** The title is a plugin's text, the state the host's word; `plugin` and `where` name the plugin that runs it, from the host's records, and the connection. */
+export type EndedOperation = { readonly title: string; readonly state: string; readonly plugin: string; readonly where?: string };
 
 export type TitlePart = { readonly text: string; readonly value?: true; readonly name?: string };
 
@@ -189,7 +189,7 @@ function decodeSubject(value: unknown): Subject | undefined {
 const isTitlePart = (part: unknown) => isJsonObject(part) && hasOnly(part, ['text', 'value', 'name']) && isText(part.text) && part.text !== ''
   && (part.value === undefined || part.value === true) && isOptionalText(part.name);
 
-const isEndedOperation = (value: unknown): value is EndedOperation => isJsonObject(value) && hasOnly(value, ['title', 'state', 'where']) && isText(value.title) && isText(value.state) && value.state !== '' && isOptionalText(value.where);
+const isEndedOperation = (value: unknown): value is EndedOperation => isJsonObject(value) && hasOnly(value, ['title', 'state', 'plugin', 'where']) && isText(value.title) && isText(value.state) && value.state !== '' && isText(value.plugin) && value.plugin !== '' && isOptionalText(value.where);
 const areEndedOperations = (value: unknown): value is readonly EndedOperation[] => Array.isArray(value) && value.length > 0 && value.every(isEndedOperation);
 
 const isTypeTarget = (value: unknown) => isJsonObject(value) && hasOnly(value, ['name', 'id', 'idDimension']) && isText(value.name) && isOptionalText(value.id) && isOptionalText(value.idDimension);

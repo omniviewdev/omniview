@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -13,11 +14,12 @@ import (
 // The manager is nil: a wrapper that ends a plugin before the person allowed it panics.
 func TestNoPluginEndsBeforeThePersonAllowsIt(t *testing.T) {
 	kept := errors.New("kept")
-	for verb, end := range map[string]func(*ServiceWrapper) error{
-		"Reload plugin":    func(s *ServiceWrapper) error { _, err := s.ReloadPlugin(t.Context(), "acme"); return err },
-		"Disable plugin":   func(s *ServiceWrapper) error { _, err := s.SetPluginEnabled(t.Context(), "acme", false); return err },
-		"Uninstall plugin": func(s *ServiceWrapper) error { _, err := s.UninstallPlugin(t.Context(), "acme"); return err },
-		"Unlink plugin":    func(s *ServiceWrapper) error { _, err := s.UnlinkDevPlugin(t.Context(), "acme"); return err },
+	for call, end := range map[string]func(*ServiceWrapper) error{
+		"Reload plugin, by a retry": func(s *ServiceWrapper) error { _, err := s.RetryFailedPlugin(t.Context(), "acme"); return err },
+		"Reload plugin":             func(s *ServiceWrapper) error { _, err := s.ReloadPlugin(t.Context(), "acme"); return err },
+		"Disable plugin":            func(s *ServiceWrapper) error { _, err := s.SetPluginEnabled(t.Context(), "acme", false); return err },
+		"Uninstall plugin":          func(s *ServiceWrapper) error { _, err := s.UninstallPlugin(t.Context(), "acme"); return err },
+		"Unlink plugin":             func(s *ServiceWrapper) error { _, err := s.UnlinkDevPlugin(t.Context(), "acme"); return err },
 	} {
 		var asked string
 		s := &ServiceWrapper{Mgr: nil, AuthorizePrivateRegistry: nil, AuthorizeLocalInstall: nil, ApproveInstall: nil, AuthorizeMainWindow: nil,
@@ -26,6 +28,7 @@ func TestNoPluginEndsBeforeThePersonAllowsIt(t *testing.T) {
 				return nil, kept
 			}}
 		require.ErrorIs(t, end(s), kept)
+		verb, _, _ := strings.Cut(call, ",")
 		require.Equal(t, verb+" acme", asked)
 	}
 }

@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import type { ActionConfirmProps, TitlePart } from './ConsentPage';
+import type { ActionConfirmProps, EndedOperation, TitlePart } from './ConsentPage';
 import type { DependentCounts, LinkedEvidence, LinkedResource, NativeDetails } from './NativeArguments';
 
 export const CONSENT_TITLE = 'Allow action request?';
@@ -506,3 +506,6 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
     </>
   );
 }
+
+/** Whose operation it is: the plugin, as the host's records name it, and the connection. */
+export const sourceOf = ({ plugin, where = '' }: EndedOperation): string => [plugin, where].filter((part) => part !== '').map((part) => visibleText(part)).join(' · ');

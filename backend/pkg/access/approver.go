@@ -309,8 +309,9 @@ type Confirmation struct {
 type EndedOperation struct {
 	Title string `json:"title"`
 	State string `json:"state"`
-	// Where names the connection, where the question is about more than one.
-	Where string `json:"where,omitempty"`
+	// Plugin is what the host's records call the plugin that runs it, and Where the connection.
+	Plugin string `json:"plugin"`
+	Where  string `json:"where,omitempty"`
 }
 
 // EndChange is what is new for the open window of a question about an end: the operations and the title that counts them, and with Raise a

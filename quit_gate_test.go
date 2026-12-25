@@ -110,7 +110,7 @@ func TestASignalWinsOverTheQuestionWheneverItComes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, open := range []bool{false, true} {
 			q, _, _, stops, resumed := endingGate()
-			q.listen()
+			go q.hear()
 			if open {
 				require.False(t, q.shouldQuit(false))
 				synctest.Wait()

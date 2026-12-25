@@ -2,6 +2,8 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
+	"strconv"
 	"testing"
 	"time"
 
@@ -93,7 +95,7 @@ func TestKeepRunningEndsNothingAndAdmitsRunsAgain(t *testing.T) {
 	question := receiveConsentTest(t, window.shown)
 	require.Equal(t, "Quit and stop 1 running operation?", question.Title)
 	require.Equal(t, "Stop and quit", question.Label)
-	require.Equal(t, []access.EndedOperation{{Title: "Run native stream", State: "Running", Where: ""}}, question.Operations)
+	require.Equal(t, []access.EndedOperation{{Title: "Run native stream", State: "Running", Plugin: pipelineGuardPlugin, Where: ""}}, question.Operations)
 	require.False(t, question.Stopping)
 
 	window.answer <- false
@@ -352,4 +354,63 @@ func TestADisconnectNamesItsConnectionAndWhatElseEnds(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, ran)
 	release()
+}
+
+func TestOneQuestionAboutAnEndIsOpenAtATime(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window := newEndWindow()
+	endings := NewEndings(f.hub, window)
+	disconnect := quitting()
+	disconnect.Scope.PluginID, disconnect.Scope.ConnectionID = pipelineGuardPlugin, f.request.Request.Route.Connection
+	disconnect.Verb, disconnect.Do, disconnect.Certain = "Disconnect", "disconnect", false
+
+	first := prepareEnd(t, endings, disconnect, nil)
+	receiveConsentTest(t, window.shown)
+	joined := prepareEnd(t, endings, disconnect, nil)
+	require.True(t, receiveConsentTest(t, window.changes).Raise, "the same end joins the open question")
+	require.Empty(t, window.shown)
+
+	quit := prepareEnd(t, endings, quitting(), nil)
+	for _, replaced := range []<-chan endResult{first, joined} {
+		require.Equal(t, apperror.CodeDeclined, apperror.ForResource(receiveConsentTest(t, replaced).err, "").Code, "a quit replaces it")
+	}
+	require.Contains(t, receiveConsentTest(t, window.shown).Title, "Quit")
+
+	reload := disconnect
+	reload.Scope.ConnectionID, reload.Verb, reload.Do = "", "Reload plugin", "reload"
+	waiting := make([]<-chan endResult, 0, 9)
+	for range cap(waiting) {
+		waiting = append(waiting, prepareEnd(t, endings, reload, nil))
+	}
+	refused := make(chan endResult, len(waiting))
+	for _, one := range waiting {
+		go func() { refused <- <-one }()
+	}
+	require.Equal(t, "RESOURCE_LIMIT", apperror.ForResource(receiveConsentTest(t, refused).err, "").Code, "eight wait, and no more")
+	require.Empty(t, window.shown, "a second question beside the open one")
+
+	window.answer <- false
+	require.Error(t, receiveConsentTest(t, quit).err)
+	require.Contains(t, receiveConsentTest(t, window.shown).Title, "Reload", "the next is asked once the first is answered")
+	require.Empty(t, f.stopped)
+	window.answer <- true
+	receiveConsentTest(t, f.stopped)
+	close(f.finish)
+	for range len(waiting) - 1 {
+		require.NoError(t, receiveConsentTest(t, refused).err, "one answer is the answer of all that joined")
+	}
+}
+
+func TestAQuestionNamesThePluginsFromTheHostsRecords(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window := newEndWindow()
+	endings := NewEndings(f.hub, window)
+	endings.PluginName = func(id string) string { return "Named “" + id + "”" }
+	go func() { _, _ = endings.PreparePlugin(t.Context(), pipelineGuardPlugin, "Disable plugin", "disable") }()
+	question := receiveConsentTest(t, window.shown)
+	encoded, err := json.Marshal(question.Operations)
+	require.NoError(t, err)
+	require.Contains(t, string(encoded), `"plugin":`+strconv.Quote("Named "+pipelineGuardPlugin))
+	require.Equal(t, "Disable plugin “Named "+pipelineGuardPlugin+"” and stop 1 running operation?", question.Title)
+	window.answer <- false
 }

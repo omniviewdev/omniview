@@ -663,10 +663,10 @@ func TestAFollowedPageSaysThatItLivesAndHearsWhatChanged(t *testing.T) {
 		require.Equal(t, aliveInterval, time.Since(begun))
 		require.Equal(t, 1, beats)
 
-		d.follow(access.EndChange{Raise: false, Title: "Quit and stop 2 running operations?", Operations: []access.EndedOperation{{Title: "a", State: "Running", Where: ""}}})
+		d.follow(access.EndChange{Raise: false, Title: "Quit and stop 2 running operations?", Operations: []access.EndedOperation{{Title: "a", State: "Running", Plugin: "p", Where: ""}}})
 		answer := alive()
 		require.Equal(t, http.StatusOK, answer.Code)
-		require.JSONEq(t, `{"title":"Quit and stop 2 running operations?","operations":[{"title":"a","state":"Running"}]}`, answer.Body.String())
+		require.JSONEq(t, `{"title":"Quit and stop 2 running operations?","operations":[{"title":"a","state":"Running","plugin":"p"}]}`, answer.Body.String())
 		d.invalidate()
 		var output bytes.Buffer
 		d.report(&output)

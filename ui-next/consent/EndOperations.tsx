@@ -1,6 +1,6 @@
 import { FormActions, ListRows, Status, Text, TooltipHost } from '@omniviewdev/kit';
 import { useEffect, useId, useRef } from 'react';
-import { KEEP_RUNNING, visibleText } from '../../consent-ui/ConsentDetails';
+import { KEEP_RUNNING, sourceOf, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
 import styles from './ActionConfirm.module.css';
 import { useArmed } from './armed';
@@ -39,13 +39,13 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
   return (
     <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId}>
       <header ref={header} className={styles.header}>
-        <div id={titleId} className={styles.title}><Text as="h1" variant="heading">{title}</Text></div>
+        <div id={titleId} className={styles.title}><Text as="h1" variant="heading">{visibleText(title)}</Text></div>
       </header>
       <div ref={scroller} className={styles.scroll} role="region" aria-label="Operations" data-ov-scroll-region="" tabIndex={0}>
         <ListRows label="Running operations" rows={operations.map((operation, index) => {
           const name = visibleText(operation.title);
-          const where = visibleText(operation.where ?? '');
-          return { id: String(index), title: <bdi>{name}</bdi>, detail: where === '' ? undefined : <bdi>{where}</bdi>, tip: where === '' ? name : `${name}, ${where}`, meta: <Status role="progress">{operation.state}</Status> };
+          const source = sourceOf(operation);
+          return { id: String(index), title: <bdi>{name}</bdi>, detail: <bdi>{source}</bdi>, tip: `${name}, ${source}`, meta: <Status role="progress">{operation.state}</Status> };
         })} />
         {alsoEnds !== '' && <div className={styles.also}><Text as="p" tone="muted">Also ends: {alsoEnds}</Text></div>}
       </div>

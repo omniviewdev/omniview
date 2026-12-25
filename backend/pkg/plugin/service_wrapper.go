@@ -163,6 +163,12 @@ func (s *ServiceWrapper) ReloadPlugin(ctx context.Context, id string) (plugintyp
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.ReloadPlugin(id))
 }
 func (s *ServiceWrapper) RetryFailedPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
+	// It is a reload, of a plugin that may run after all.
+	release, err := s.prepareEnd(ctx, id, "Reload plugin", "reload")
+	if err != nil {
+		return plugintypes.PluginInfo{}, err
+	}
+	defer release()
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.RetryFailedPlugin(id))
 }
 func (s *ServiceWrapper) UninstallPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {

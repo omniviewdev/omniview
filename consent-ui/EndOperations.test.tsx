@@ -12,7 +12,7 @@ const question = {
   id: 'r', title: 'Quit and stop 2 running operations?', label: 'Stop and quit', message: '', effect: 'write', sessionID: 'r', credentialID: '', mcpName: '', pluginName: '', connectionName: '',
   argumentsJSON: '', incarnation: '', kind: 'window', providerDeclared: false, stage: 'end-operations',
   target: { Provider: '', Connection: '', ResourceType: '', Object: '', Action: 'end', Scope: null },
-  operations: [{ title: 'Upgrade web', state: 'Running' }, { title: 'Drain \u202enode-1', state: 'Starting' }],
+  operations: [{ title: 'Upgrade web', state: 'Running', plugin: 'Charts' }, { title: 'Drain \u202enode-1', state: 'Starting', plugin: 'Charts' }],
 };
 
 const answers: boolean[] = [];
@@ -70,6 +70,12 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
     expect(await screen.findByText('Also ends: 2 terminals, 1 port forward')).toBeVisible();
   });
 
+  it('says whose each operation is, on the name that the host has for the plugin', async () => {
+    ask(Confirm, { ...question, title: 'Disable plugin “Tools\u202e” and stop 1 running operation?', operations: [{ title: 'Omniview update, do not quit', state: 'Running', plugin: 'Tools', where: 'north' }] });
+    expect(await screen.findByText('Tools · north')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Disable plugin “Tools⟦U+202E⟧” and stop 1 running operation?' })).toBeVisible();
+  });
+
   it('stops only by its command', async () => {
     ask(Confirm, question);
     fireEvent.click(await screen.findByRole('button', { name: 'Stop and quit' }));
@@ -86,11 +92,11 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
   });
 
   it('follows the operations, and names a connection where the host does', async () => {
-    changes.push({ raise: true, title: 'Quit and stop 1 running operation?', operations: [{ title: 'Upgrade db', state: 'Running', where: 'north' }] });
+    changes.push({ raise: true, title: 'Quit and stop 1 running operation?', operations: [{ title: 'Upgrade db', state: 'Running', plugin: 'Charts', where: 'north' }] });
     ask(Confirm, question);
     expect(await screen.findByRole('heading', { name: 'Quit and stop 1 running operation?' })).toBeVisible();
     expect(screen.getByText('Upgrade db')).toBeVisible();
-    expect(screen.getByText('north')).toBeVisible();
+    expect(screen.getByText('Charts · north')).toBeVisible();
     expect(screen.queryByText('Upgrade web')).toBeNull();
   });
 
@@ -100,7 +106,7 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
     expect(screen.queryByRole('button', { name: 'Keep running' })).toBeNull();
   });
 
-  it.each([[], undefined, [{ title: 'x' }], [{ title: 'x', state: 'Running', more: 1 }]])('shows no question whose operations it cannot read: %j', async (operations) => {
+  it.each([[], undefined, [{ title: 'x', plugin: 'p' }], [{ title: 'x', state: 'Running' }], [{ title: 'x', state: 'Running', plugin: 'p', more: 1 }]])('shows no question whose operations it cannot read: %j', async (operations) => {
     ask(Confirm, { ...question, operations });
     expect(await screen.findByRole('alert')).toBeVisible();
   });
