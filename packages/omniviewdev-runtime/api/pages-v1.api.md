@@ -33,6 +33,7 @@ import type { LogFeedSourceState } from '@omniviewdev/kit';
 import { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import type { MenuItem } from '@omniviewdev/kit';
 import type { MenuSource } from '@omniviewdev/kit';
+import type { MeterStripItem } from '@omniviewdev/kit';
 import type { NoticeTone } from '@omniviewdev/kit';
 import type { PageHeaderCommand } from '@omniviewdev/kit';
 import type { PageHeaderCommands } from '@omniviewdev/kit';
@@ -292,6 +293,13 @@ export type DetailListSection = DetailSectionBase & {
 };
 
 // @public
+export type DetailMetersSection = DetailSectionBase & {
+    readonly kind: 'meters';
+    readonly placement?: DetailPlacement | undefined;
+    readonly items: readonly MeterStripItem[];
+};
+
+// @public
 export type DetailOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
 
 // @public (undocumented)
@@ -328,7 +336,7 @@ export type DetailPageViewV1 = {
 export type DetailPlacement = 'main' | 'aside';
 
 // @public
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
+export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailMetersSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
 
 // @public
 export type DetailSectionBase = {

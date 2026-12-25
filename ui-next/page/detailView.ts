@@ -201,6 +201,7 @@ export function hasContent(section: DetailSection): boolean {
       return !Array.isArray(section.rows) || section.rows.length > 0;
     case 'tags':
     case 'stats':
+    case 'meters':
       return !Array.isArray(section.items) || section.items.length > 0;
     case 'bar':
     case 'donut':

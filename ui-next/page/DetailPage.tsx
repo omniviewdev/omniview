@@ -15,6 +15,7 @@ import {
   SegmentedControl,
   Stack,
   StackBar,
+  MeterStrip,
   StatStrip,
   TabPanel,
   Tabs,
@@ -216,6 +217,12 @@ function SectionView({ section, cut, initialFit }: SectionProps) {
           <StatStrip label={section.title} items={section.items} columns={section.columns} />
         </SectionCard>
       );
+    case 'meters':
+      return (
+        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
+          <MeterStrip label={section.title} items={section.items} />
+        </SectionCard>
+      );
     case 'bar':
       return (
         <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
@@ -283,7 +290,7 @@ type OverviewProps = {
 };
 
 /** The kinds that take a whole row of the main column: their columns or their axis read across. The others (facts, tags, a list, a bar, a ring) share a row with their neighbours where the width holds two. */
-const WIDE: ReadonlySet<DetailSection['kind']> = new Set(['table', 'stats', 'chart', 'buckets']);
+const WIDE: ReadonlySet<DetailSection['kind']> = new Set(['table', 'stats', 'meters', 'chart', 'buckets']);
 
 /**
  * The Overview (design 13 OVW1): the sections with something to say, the main column's first at the top of the panel and the aside's beside it from 992 px of page width, under it below. Nothing stands between the strip

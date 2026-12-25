@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 20,
+  "revision": 21,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:100ea3fb565178221df2594fca8c2863892018e26cc92385e1cbadc861ff2a5f",
+  "digest": "sha256:7983676968e3efb3e79c43621304ee0127a2278aa79c1ecc01797ad7ab18f2c8",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1872,6 +1872,18 @@
     {
       "key": "export:MeterReference",
       "since": 19
+    },
+    {
+      "key": "export:MeterStrip",
+      "since": 21
+    },
+    {
+      "key": "export:MeterStripItem",
+      "since": 21
+    },
+    {
+      "key": "export:MeterStripProps",
+      "since": 21
     },
     {
       "key": "export:MiddleEllipsis",
@@ -11084,6 +11096,46 @@
     {
       "key": "member:MeterReference.value",
       "since": 19
+    },
+    {
+      "key": "member:MeterStripItem.age",
+      "since": 21
+    },
+    {
+      "key": "member:MeterStripItem.format",
+      "since": 21
+    },
+    {
+      "key": "member:MeterStripItem.id",
+      "since": 21
+    },
+    {
+      "key": "member:MeterStripItem.label",
+      "since": 21
+    },
+    {
+      "key": "member:MeterStripItem.note",
+      "since": 21
+    },
+    {
+      "key": "member:MeterStripItem.pending",
+      "since": 21
+    },
+    {
+      "key": "member:MeterStripItem.references",
+      "since": 21
+    },
+    {
+      "key": "member:MeterStripItem.value",
+      "since": 21
+    },
+    {
+      "key": "member:MeterStripProps.items",
+      "since": 21
+    },
+    {
+      "key": "member:MeterStripProps.label",
+      "since": 21
     },
     {
       "key": "member:MiddleEllipsisProps.children",
