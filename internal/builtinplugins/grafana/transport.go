@@ -3,6 +3,8 @@ package grafana
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,7 +38,28 @@ var (
 	errForbidden = fmt.Errorf("grafana: the metrics server does not allow the read: %w", errDenied)
 	errNotAPI    = fmt.Errorf("grafana: what answered is not the metrics API: %w", errFailed)
 	errNotFound  = fmt.Errorf("grafana: there is nothing at the address: %w", errNotAPI)
+
+	// A server whose certificate is not trusted answered nothing that is read, as one that was not reached.
+	errUntrusted = fmt.Errorf("grafana: the certificate of the metrics server is not trusted: %w", errUnreachable)
+	errWrongName = fmt.Errorf("grafana: the certificate of the metrics server is for another name: %w", errUnreachable)
+	errExpired   = fmt.Errorf("grafana: the certificate of the metrics server is out of its time: %w", errUnreachable)
 )
+
+// untrusted says what is wrong with the certificate that a handshake refused, and nil for an error of another kind.
+func untrusted(err error) error {
+	var refused *tls.CertificateVerificationError
+	var name x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	switch {
+	case !errors.As(err, &refused):
+		return nil
+	case errors.As(err, &name):
+		return errWrongName
+	case errors.As(err, &invalid) && invalid.Reason == x509.Expired:
+		return errExpired
+	}
+	return errUntrusted
+}
 
 // status is what a frame says of a request that failed. A query that the server refused is one that is wrong, and is not
 // said to have failed as a source that answers nothing that can be read is.
@@ -216,6 +239,9 @@ func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, er
 	case errors.Is(err, errRedirect):
 		return nil, errNotAPI
 	case err != nil && caller.Err() == nil:
+		if refused := untrusted(err); refused != nil {
+			return nil, refused
+		}
 		return nil, errUnreachable
 	case err != nil:
 		return nil, errFailed
@@ -240,6 +266,9 @@ func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, er
 	// a server of HTTPS asked in plain HTTP does, is no refusal of a query.
 	case (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) && isError(response.Body):
 		return nil, errRefused
+	// A Grafana before 9 answers the path of a data source by its UID with a 400 of its own.
+	case response.StatusCode == http.StatusBadRequest && c.target.kind() == kindGrafana:
+		return nil, errNotFound
 	case response.StatusCode < 200 || response.StatusCode >= 300:
 		return nil, errFailed
 	}

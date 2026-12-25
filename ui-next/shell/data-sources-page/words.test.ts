@@ -10,15 +10,23 @@ const FORM: Form = {
   credentialSlots: [],
 };
 
-const tested = (ok: boolean, answered: string, signedIn: string, hasData: string, issue?: { field: string; code: string }): TestResult => ({
+const tested = (ok: boolean, answered: string, signedIn: string, hasData: string, ...issues: Array<{ field: string; code: string }>): TestResult => ({
   ok,
-  issues: issue === undefined ? [] : [issue],
+  issues,
   checks: [{ step: 'answered', result: answered }, { step: 'signedIn', result: signedIn }, { step: 'hasData', result: hasData }],
 });
 
 describe('what a test found, in words', () => {
   it.each([
     ['nothing there', tested(false, 'failed', 'skipped', 'skipped', { field: '', code: 'unreachable' }), 'Nothing answered at this address.'],
+    ['a server that is slow', tested(false, 'failed', 'skipped', 'skipped', { field: '', code: 'unreachable' }, { field: 'address', code: 'unreachable' }), 'The server took too long to answer.'],
+    ['an unknown issuer', tested(false, 'passed', 'skipped', 'skipped', { field: 'address', code: 'unreachable' }), 'The server answered with a certificate that no authority this computer trusts has signed.'],
+    ['a certificate of another name', tested(false, 'passed', 'skipped', 'skipped', { field: 'address', code: 'unreachable' }, { field: 'address', code: 'invalid' }), 'The server answered with a certificate for another name than the address.'],
+    ['a certificate out of its time', tested(false, 'passed', 'skipped', 'skipped', { field: 'address', code: 'unreachable' }, { field: '', code: 'invalid' }), 'The server answered with a certificate that has expired or is not yet valid.'],
+    ['an error of the server', tested(false, 'passed', 'skipped', 'failed', { field: '', code: 'failed' }), 'The server answered with an error.'],
+    ['an error of the server to a test with no sign-in', tested(false, 'passed', 'skipped', 'failed', { field: '', code: 'unreachable' }), 'The server answered with an error.'],
+    ['data that was not checked', tested(true, 'passed', 'passed', 'skipped'), 'The address answered. Reading its data was not checked.'],
+    ['a server that wants a sign-in', { ok: true, issues: [], checks: [{ step: 'answered', result: 'passed' }, { step: 'signedIn', result: 'skipped' }] }, 'The address answered, and it wants a sign-in. Reading its data was not checked.'],
     ['a refused sign-in', tested(false, 'passed', 'failed', 'skipped', { field: '', code: 'unauthorized' }), 'The server refused the sign-in.'],
     ['a sign-in that may not read', tested(false, 'passed', 'passed', 'failed', { field: '', code: 'unauthorized' }), 'The sign-in is accepted, but it may not read the data. It lacks a permission.'],
     ['a page in front of the server', tested(false, 'passed', 'skipped', 'failed', { field: 'address', code: 'failed' }), 'Something else answered at this address, such as a proxy or its sign-in page.'],

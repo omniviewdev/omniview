@@ -489,7 +489,7 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 			target.lease = p.leaseOf(in.ID, in.CredentialSlot)
 		}
 	}
-	result, late := target.try(ctx)
+	result, late := target.try(ctx, !in.ByID() && !in.WithSignIn())
 	// No issue says that a source was not read in time, which a read of it says as this.
 	if in.ByID() && late {
 		return nil, signals.DeadlineExceeded(errDeadline)

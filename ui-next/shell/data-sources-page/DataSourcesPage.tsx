@@ -213,7 +213,7 @@ function Editor({ client, target, form, saved, busy, run, listed, saving, reread
         {form.fields.map((field) => {
           const issue = issuesOf(field.name);
           return (
-            <Field key={field.name} label={field.display} required={field.required} help={field.help || undefined} message={issue === undefined ? undefined : { kind: 'error', text: wordsOf(issue) }}>
+            <Field key={field.name} label={field.display} required={field.required} help={field.help || undefined} message={issue === undefined || verdict !== undefined ? undefined : { kind: 'error', text: wordsOf(issue) }}>
               <SettingInput
                 field={field}
                 value={values.get(field.name) ?? ''}
@@ -237,7 +237,7 @@ function Editor({ client, target, form, saved, busy, run, listed, saving, reread
           </Field>
         )}
       </fieldset>
-      {tested?.result.ok === true ? <Notice tone="success" live="status">{tested.unsaved && form.credentialSlots.length > 0 ? UNPROVEN : (verdict ?? 'The test passed.')}</Notice> : null}
+      {tested?.result.ok === true ? <Notice tone="success" live="status">{verdict ?? (tested.unsaved && form.credentialSlots.length > 0 ? UNPROVEN : 'The test passed.')}</Notice> : null}
       {tested?.result.ok === false ? <Notice tone="error" live="status">{verdict ?? (general === undefined ? 'The test failed.' : `${wordsOf(general)}${general === 'invalid' ? neededPerhaps(form, values) : ''}`)}</Notice> : null}
       {refused === undefined ? null : <Notice tone="error" live="alert">{refused}</Notice>}
     </Sheet>

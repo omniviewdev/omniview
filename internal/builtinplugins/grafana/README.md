@@ -25,10 +25,15 @@ No text of a server is in an answer. A failure is said by the steps and one issu
 | What happened | answered | signedIn | hasData | Issue |
 | --- | --- | --- | --- | --- |
 | Nothing answered | failed | skipped | skipped | `unreachable` |
+| No answer in time | failed | skipped | skipped | `unreachable`, then `url`, `unreachable` |
+| A certificate of an unknown issuer, or one that is refused for another reason | passed | skipped | skipped | `url`, `unreachable` |
+| A certificate for another name | passed | skipped | skipped | `url`, `unreachable`, then `url`, `invalid` |
+| A certificate that has expired or is not yet valid | passed | skipped | skipped | `url`, `unreachable`, then `invalid` |
+| The server answered with an error (429, 5xx, a cut answer) | passed | skipped or passed | failed | `failed` |
 | The sign-in was refused (401) | passed | failed | skipped | `unauthorized` |
 | The sign-in may not read (403 with `status: "error"`, or of a Grafana with a `message`) | passed | passed | failed | `unauthorized` |
 | A sign-in, block or other page answered (403 included), or a redirect | passed | skipped | failed | `url`, `failed` |
-| A Grafana too old to serve a data source by its UID | passed | passed | failed | `url`, `failed` |
+| A Grafana too old to serve a data source by its UID (it answers 404, or 400 before 9) | passed | passed | failed | `url`, `failed` |
 | A Grafana with no data source of the UID | passed | passed | failed | `datasource_uid`, `failed` |
 | A Grafana that does not serve the UID and does not let its sources be listed | passed | passed | failed | `failed` |
 | No UID yet | passed | passed | skipped | `datasource_uid`, `required` |
@@ -36,7 +41,7 @@ No text of a server is in an answer. A failure is said by the steps and one issu
 
 A server that checks no sign-in accepts any token: the step then says only that it did not refuse it.
 
-With no sign-in the SDK says `signedIn` as skipped, a server that wants one counts as reached, and `failed` reads as `unreachable`.
+With no sign-in the SDK says `signedIn` as skipped, a server that wants one counts as reached, and `failed` reads as `unreachable`. Such a test of a server that answered 401 has no `hasData` step at all, which is how the page knows to say that the server wants a sign-in.
 
 ## Rules
 

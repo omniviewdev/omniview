@@ -3,7 +3,16 @@ package grafana
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"io"
+	"log"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -78,11 +87,23 @@ const (
 	promRefusal = `{"status":"error","errorType":"forbidden","error":"not allowed"}`
 )
 
-func matrix(values ...string) string {
+// matrix is a range answer whose points are spaced by every and end now, as those of a server that is scraped are.
+func matrixEvery(every time.Duration, values ...string) string {
+	first := time.Now().Add(-time.Duration(len(values)-1) * every).Unix()
 	points := make([]string, len(values))
 	for i, value := range values {
-		points[i] = "[" + strconv.Itoa(1700000000+60*i) + `,"` + value + `"]`
+		points[i] = point(first+int64(i)*int64(every/time.Second), value)
 	}
+	return matrixOf(points...)
+}
+
+func matrix(values ...string) string { return matrixEvery(time.Minute, values...) }
+
+func point(at int64, value string) string {
+	return "[" + strconv.FormatInt(at, 10) + `,"` + value + `"]`
+}
+
+func matrixOf(points ...string) string {
 	return `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[` + strings.Join(points, ",") + `]}]}}`
 }
 
@@ -128,6 +149,14 @@ func products() []string { return []string{"prometheus", "grafana", "grafana_clo
 // tried tests the datasource through the SDK's server and client, as the host does, against the product.
 func tried(t *testing.T, server *product, datasource signals.Datasource) signals.TestResult {
 	t.Helper()
+	result := triedOver(t, server, datasource)
+	assert.NotContains(t, strings.Join(server.asked, " "), secret)
+	return result
+}
+
+// triedOver is tried over any way to a server.
+func triedOver(t *testing.T, server http.RoundTripper, datasource signals.Datasource) signals.TestResult {
+	t.Helper()
 	provider := NewProvider(func() (*os.Root, error) { return os.OpenRoot(t.TempDir()) }, &keys{})
 	provider.roundTripper = server
 	served, err := serve(provider)
@@ -137,7 +166,6 @@ func tried(t *testing.T, server *product, datasource signals.Datasource) signals
 	response, err := served.client.Configure(t.Context(), request)
 	require.NoError(t, err)
 	require.NoError(t, response.Validate(request))
-	assert.NotContains(t, strings.Join(server.asked, " "), secret)
 	return *response.Test
 }
 
@@ -324,27 +352,138 @@ func TestAListThatDoesNotAnswerBlamesNeitherTheUIDNorTheAddress(t *testing.T) {
 }
 
 // A Grafana with no way to a data source by its UID says so of the address when it lists that UID, which an old one does, and
-// of the UID when it does not list it.
+// of the UID when it does not list it. Grafana 9 answers the path with 404, and Grafana 8 with 400.
 func TestAGrafanaThatDoesNotServeTheUIDSaysWhy(t *testing.T) {
-	answers := func(path, query string) reply {
-		if strings.HasPrefix(path, "/api/datasources/proxy/") {
-			return reply{http.StatusNotFound, `{"message":"Not found"}`}
+	for name, without := range map[string]reply{
+		"not found": {http.StatusNotFound, `{"message":"Not found"}`},
+		"before 9":  {http.StatusBadRequest, `{"message":"id is invalid"}`},
+	} {
+		answers := func(path, query string) reply {
+			if strings.HasPrefix(path, "/api/datasources/proxy/") {
+				return without
+			}
+			return serving(path, query)
+		}
+		old := tried(t, &product{answers: answers}, typed("grafana"))
+		assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueFailed}}, old.Issues, name)
+		assert.Equal(t, "answered passed, signedIn passed, hasData failed", results(old.Checks), name)
+
+		// The UID of a data source that is not a Prometheus one is not one that Omniview can use, at any version.
+		other := tried(t, &product{answers: answers}, typed("grafana", settingUID, "l1"))
+		assert.Equal(t, []signals.SettingIssue{{Field: settingUID, Code: signals.IssueFailed}}, other.Issues, name)
+		require.NotNil(t, other.Choices, name)
+
+		unknown := tried(t, &product{answers: answers}, typed("grafana", settingUID, "nope"))
+		assert.Equal(t, []signals.SettingIssue{{Field: settingUID, Code: signals.IssueFailed}}, unknown.Issues, name)
+		require.NotNil(t, unknown.Choices, "and offers what it has")
+		assert.Len(t, unknown.Choices.Choices, 2, name)
+	}
+}
+
+// certificate is one for 127.0.0.1 that signs itself and is valid until the time.
+func certificate(t *testing.T, until time.Time) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "metrics"}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
+		NotBefore: until.Add(-24 * time.Hour), NotAfter: until, IsCA: true, BasicConstraintsValid: true,
+		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+// A server with a certificate that is not trusted did answer: the test says so, and why, and sends it no token. The
+// issue that follows the first says which of the three it is.
+func TestACertificateThatIsNotTrustedIsNotAServerThatDidNotAnswer(t *testing.T) {
+	address := signals.SettingIssue{Field: settingURL, Code: signals.IssueUnreachable}
+	for name, c := range map[string]struct {
+		until   time.Time
+		trusted bool
+		host    string
+		issues  []signals.SettingIssue
+	}{
+		"an unknown issuer": {time.Now().Add(time.Hour), false, "127.0.0.1", []signals.SettingIssue{address}},
+		"another name": {
+			time.Now().Add(time.Hour), true, "localhost",
+			[]signals.SettingIssue{address, {Field: settingURL, Code: signals.IssueInvalid}},
+		},
+		"expired": {time.Now().Add(-time.Hour), true, "127.0.0.1", []signals.SettingIssue{address, {Code: signals.IssueInvalid}}},
+	} {
+		asked := 0
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked++ }))
+		cert := certificate(t, c.until)
+		server.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+		server.Config.ErrorLog = log.New(io.Discard, "", 0)
+		server.StartTLS()
+		defer server.Close()
+		roots := x509.NewCertPool()
+		if c.trusted {
+			parsed, err := x509.ParseCertificate(cert.Certificate[0])
+			require.NoError(t, err)
+			roots.AddCert(parsed)
+		}
+		transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
+		at := strings.Replace(server.URL, "127.0.0.1", c.host, 1)
+		for _, signed := range []bool{true, false} {
+			datasource := typed("prometheus", settingURL, at)
+			if !signed {
+				datasource.ID, datasource.CredentialSlot = "", ""
+			}
+			got := triedOver(t, transport, datasource)
+			assert.False(t, got.OK, name)
+			assert.Equal(t, "answered passed, signedIn skipped, hasData skipped", results(got.Checks), name)
+			assert.Equal(t, c.issues, got.Issues, "%s, signed %v", name, signed)
+		}
+		assert.Zero(t, asked, name)
+	}
+}
+
+// A server that wants a sign-in and was given none was reached. Its test says nothing of its data, not even that the
+// step was skipped, by which the page says that it wants a sign-in.
+func TestAServerThatWantsASignInThatWasNotGivenIsSaidToWantOne(t *testing.T) {
+	unsigned := typed("prometheus")
+	unsigned.ID, unsigned.CredentialSlot = "", ""
+	got := tried(t, &product{answers: refusingAll(http.StatusUnauthorized, `{}`)}, unsigned)
+	assert.True(t, got.OK)
+	assert.Equal(t, "answered passed, signedIn skipped", results(got.Checks))
+}
+
+// A server that does not answer in time is not one that nothing is at: a second issue says so.
+func TestAServerThatTakesTooLongIsNotOneThatNothingIsAt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		provider := NewProvider(nil, &keys{})
+		provider.roundTripper = hanging{product: &product{answers: serving}, path: "/"}
+		defer func() { require.NoError(t, provider.Close()) }()
+		datasource := typed("prometheus")
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+
+		response, err := provider.Configure(ctx, signals.ConfigureRequest{Connection: ConnectionID, Test: &datasource})
+
+		require.NoError(t, err)
+		assert.Equal(t, "answered failed, signedIn skipped, hasData skipped", results(response.Test.Checks))
+		assert.Equal(t, []signals.SettingIssue{
+			{Code: signals.IssueUnreachable}, {Field: settingURL, Code: signals.IssueUnreachable},
+		}, response.Test.Issues)
+	})
+}
+
+// A point of another time than the hour that was asked for is not what the source says now.
+func TestAPointOutsideTheHourThatWasAskedForIsNoPoint(t *testing.T) {
+	got := tried(t, &product{answers: func(path, query string) reply {
+		if strings.HasSuffix(path, "/query_range") {
+			now := time.Now()
+			return reply{http.StatusOK, matrixOf(
+				point(now.AddDate(0, 0, -400).Unix(), "1"), point(now.Add(-time.Minute).Unix(), "2"), point(now.AddDate(1, 0, 0).Unix(), "3"))}
 		}
 		return serving(path, query)
-	}
-	old := tried(t, &product{answers: answers}, typed("grafana"))
-	assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueFailed}}, old.Issues)
-	assert.Equal(t, "answered passed, signedIn passed, hasData failed", results(old.Checks))
-
-	// The UID of a data source that is not a Prometheus one is not one that Omniview can use, at any version.
-	other := tried(t, &product{answers: answers}, typed("grafana", settingUID, "l1"))
-	assert.Equal(t, []signals.SettingIssue{{Field: settingUID, Code: signals.IssueFailed}}, other.Issues)
-	require.NotNil(t, other.Choices)
-
-	unknown := tried(t, &product{answers: answers}, typed("grafana", settingUID, "nope"))
-	assert.Equal(t, []signals.SettingIssue{{Field: settingUID, Code: signals.IssueFailed}}, unknown.Issues)
-	require.NotNil(t, unknown.Choices, "and offers what it has")
-	assert.Len(t, unknown.Choices.Choices, 2)
+	}}, typed("prometheus"))
+	require.NotNil(t, got.Sample)
+	require.Len(t, got.Sample.Points, 1)
+	assert.InDelta(t, 2, got.Sample.Value, 0)
 }
 
 func TestAGrafanaOffersItsPrometheusSources(t *testing.T) {
@@ -383,9 +522,9 @@ func TestATestShowsWhatTheSourceSaysNow(t *testing.T) {
 		assert.Equal(t, "CPU in use", got.Sample.Name)
 		assert.Equal(t, "cores", got.Sample.Unit)
 		assert.InDelta(t, 3.42, got.Sample.Value, 0)
-		assert.Equal(t, []signals.SamplePoint{
-			{Time: 1_700_000_000_000_000, Value: 3.1}, {Time: 1_700_000_180_000_000, Value: 3.42},
-		}, got.Sample.Points, "a number that is no number is no point")
+		require.Len(t, got.Sample.Points, 2, "a number that is no number is no point")
+		assert.InDelta(t, 3.1, got.Sample.Points[0].Value, 0)
+		assert.Equal(t, (3 * time.Minute).Microseconds(), got.Sample.Points[1].Time-got.Sample.Points[0].Time)
 	}
 }
 
@@ -488,11 +627,14 @@ func TestAListIsNotReadPastWhatIsSaidOfIt(t *testing.T) {
 	assert.True(t, response.Test.Choices.More)
 }
 
-// hanging never answers a list of data sources.
-type hanging struct{ *product }
+// hanging never answers a request of the path, or, of "/", any.
+type hanging struct {
+	*product
+	path string
+}
 
 func (h hanging) RoundTrip(request *http.Request) (*http.Response, error) {
-	if request.URL.Path == "/api/datasources" {
+	if request.URL.Path == h.path || h.path == "/" {
 		<-request.Context().Done()
 		return nil, request.Context().Err()
 	}
@@ -504,7 +646,7 @@ func (h hanging) RoundTrip(request *http.Request) (*http.Response, error) {
 func TestAListThatHangsCostsNeitherTheSampleNorTheTest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		provider := NewProvider(nil, &keys{})
-		provider.roundTripper = hanging{&product{answers: serving}}
+		provider.roundTripper = hanging{product: &product{answers: serving}, path: "/api/datasources"}
 		defer func() { require.NoError(t, provider.Close()) }()
 		datasource := typed("grafana")
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
@@ -528,7 +670,7 @@ func TestASampleIsAtMostAnHourOfPoints(t *testing.T) {
 	}
 	got := tried(t, &product{answers: func(path, query string) reply {
 		if strings.HasSuffix(path, "/query_range") {
-			return reply{http.StatusOK, matrix(many...)}
+			return reply{http.StatusOK, matrixEvery(30*time.Second, many...)}
 		}
 		return serving(path, query)
 	}}, typed("prometheus"))
@@ -545,7 +687,7 @@ func TestATestWithNoSignInSendsNoneToAProductOfAnyKind(t *testing.T) {
 		server := &product{answers: refusingAll(http.StatusUnauthorized, `{}`)}
 		got := tried(t, server, unsigned)
 		assert.True(t, got.OK, kind)
-		assert.Equal(t, "answered passed, signedIn skipped, hasData skipped", results(got.Checks), kind)
+		assert.Equal(t, "answered passed, signedIn skipped", results(got.Checks), kind)
 		assert.Equal(t, []string{""}, slices.Compact(server.sent), kind)
 	}
 }

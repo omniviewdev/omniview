@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,8 +17,8 @@ import (
 )
 
 // A test takes three steps: the server answered, it accepted the sign-in, and it has data. What failed is said by the
-// steps, and by one issue whose field is the address or the UID where the failure is one of them. No step and no issue
-// holds anything that a server answered.
+// steps, and by an issue whose field is the address or the UID where the failure is one of them. Where the two do not
+// say it, a second issue does (the certificate, the time). No step and no issue holds anything that a server answered.
 
 const (
 	// sampleStep is between two points of a sample, which is the last hour.
@@ -62,11 +63,44 @@ func (t *trial) fail(field string, code signals.SettingIssueCode) *signals.TestR
 	return &t.result
 }
 
+// also adds the issue that says which failure of its kind it is.
+func (t *trial) also(field string, code signals.SettingIssueCode) {
+	t.result.Issues = append(t.result.Issues, signals.SettingIssue{Field: field, Code: code})
+}
+
+// untried takes out the step of the data, of a server that wanted a sign-in and was given none. A step that is skipped
+// says that data was not checked; one that is not there says, of a test that sent no sign-in, that the server wants one.
+func (t *trial) untried() {
+	t.result.Checks = slices.DeleteFunc(t.result.Checks, func(c signals.TestCheck) bool { return c.Step == signals.CheckHasData })
+}
+
+// unreached is the test of a server that answered nothing that was read, for the reason.
+func (t *trial) unreached(err error, took time.Duration) *signals.TestResult {
+	certificate := errors.Is(err, errUntrusted) || errors.Is(err, errWrongName) || errors.Is(err, errExpired)
+	// A server with a certificate that is refused did answer.
+	if certificate {
+		t.mark(signals.CheckAnswered, signals.CheckPassed, took)
+		t.fail(settingURL, signals.IssueUnreachable)
+	} else {
+		t.mark(signals.CheckAnswered, signals.CheckFailed, took)
+		t.fail("", signals.IssueUnreachable)
+	}
+	switch {
+	case errors.Is(err, errWrongName):
+		t.also(settingURL, signals.IssueInvalid)
+	case errors.Is(err, errExpired):
+		t.also("", signals.IssueInvalid)
+	case errors.Is(err, errDeadline):
+		t.also(settingURL, signals.IssueUnreachable)
+	}
+	return &t.result
+}
+
 // try tests the datasource of the call. The first request says whether the server answers and takes the sign-in: a query
 // that needs no data, or, of a Grafana with no UID yet, the list of its data sources. A Grafana also offers the UIDs of
 // its Prometheus data sources. late says that the server did not answer in time, which the caller may say in its own
-// words.
-func (c call) try(ctx context.Context) (*signals.TestResult, bool) {
+// words. bare says that the test sends no sign-in of values that are not saved.
+func (c call) try(ctx context.Context, bare bool) (*signals.TestResult, bool) {
 	out := newTrial()
 	grafana := c.target.kind() == kindGrafana
 	chosen := !grafana || c.target.value(settingUID) != ""
@@ -84,8 +118,7 @@ func (c call) try(ctx context.Context) (*signals.TestResult, bool) {
 		// The server was not asked: the sign-in that the datasource needs cannot be read.
 		return out.fail("", signals.IssueRequired), false
 	case errors.Is(err, errDeadline), errors.Is(err, errUnreachable), errors.Is(err, errStopped):
-		out.mark(signals.CheckAnswered, signals.CheckFailed, took)
-		return out.fail("", signals.IssueUnreachable), errors.Is(err, errDeadline)
+		return out.unreached(err, took), errors.Is(err, errDeadline)
 	}
 	out.mark(signals.CheckAnswered, signals.CheckPassed, took)
 	switch {
@@ -105,6 +138,9 @@ func (c call) try(ctx context.Context) (*signals.TestResult, bool) {
 		return out.fail("", signals.IssueUnauthorized), false
 	case errors.Is(err, errDenied):
 		out.mark(signals.CheckSignedIn, signals.CheckFailed, 0)
+		if bare {
+			out.untried()
+		}
 		return out.fail("", signals.IssueUnauthorized), false
 	case errors.Is(err, errNotFound) && grafana && chosen:
 		return c.missing(ctx, out), false
@@ -337,8 +373,8 @@ func (c call) read(ctx context.Context, out *trial) *signals.TestResult {
 }
 
 // hour is the span of a sample, which ends at now, as the parameters of the Prometheus API say it.
-func hour(now time.Time) (string, string) {
-	return strconv.FormatInt(now.Add(-(signals.MaxSamplePoints-1)*sampleStep).Unix(), 10), strconv.FormatInt(now.Unix(), 10)
+func hour(now time.Time) (int64, int64) {
+	return now.Add(-(signals.MaxSamplePoints - 1) * sampleStep).Unix(), now.Unix()
 }
 
 // labelled says whether the source has any label in the hour of a sample.
@@ -348,7 +384,9 @@ func (c call) labelled(ctx context.Context, now time.Time) (bool, error) {
 		return false, err
 	}
 	start, end := hour(now)
-	u.RawQuery = url.Values{paramStart: {start}, paramEnd: {end}, "limit": {"1"}}.Encode()
+	u.RawQuery = url.Values{
+		paramStart: {strconv.FormatInt(start, 10)}, paramEnd: {strconv.FormatInt(end, 10)}, "limit": {"1"},
+	}.Encode()
 	data, err := c.asked(ctx, u, nil)
 	if err != nil {
 		return false, err
@@ -359,7 +397,7 @@ func (c call) labelled(ctx context.Context, now time.Time) (bool, error) {
 }
 
 // points reads the last hour of the first series of a query, at most as many points as a sample holds, oldest first. A
-// value that is no finite number is no point.
+// value that is no finite number is no point, and neither is one of a time outside the hour.
 func (c call) points(ctx context.Context, query string, now time.Time) ([]signals.SamplePoint, error) {
 	u, err := c.api("/api/v1/query_range")
 	if err != nil {
@@ -367,7 +405,8 @@ func (c call) points(ctx context.Context, query string, now time.Time) ([]signal
 	}
 	start, end := hour(now)
 	data, err := c.asked(ctx, u, url.Values{
-		paramQuery: {query}, paramStart: {start}, paramEnd: {end}, "step": {strconv.Itoa(int(sampleStep / time.Second))},
+		paramQuery: {query}, paramStart: {strconv.FormatInt(start, 10)}, paramEnd: {strconv.FormatInt(end, 10)},
+		"step": {strconv.Itoa(int(sampleStep / time.Second))},
 	})
 	if err != nil {
 		return nil, err
@@ -389,7 +428,7 @@ func (c call) points(ctx context.Context, query string, now time.Time) ([]signal
 	_, err = entries(values, maxRead, func(pair [2]json.RawMessage) {
 		at, atErr := strconv.ParseFloat(string(pair[0]), 64)
 		value, valueErr := strconv.ParseFloat(strings.Trim(string(pair[1]), `"`), 64)
-		if atErr != nil || valueErr != nil || math.IsNaN(value) || math.IsInf(value, 0) || at < 0 || at > float64(now.Unix()+1<<32) {
+		if atErr != nil || valueErr != nil || math.IsNaN(value) || math.IsInf(value, 0) || at < float64(start) || at > float64(end) {
 			return
 		}
 		point := signals.SamplePoint{Time: int64(at * float64(time.Second/time.Microsecond)), Value: value}
