@@ -29,7 +29,7 @@ export type MeterStripProps = {
   readonly items: readonly MeterStripItem[];
 } & DataAttributes;
 
-function Item({ label, value, references = [], format, age, pending, note }: MeterStripItem) {
+function Item({ item: { label, value, references = [], format, age, pending, note } }: { readonly item: MeterStripItem }) {
   const known = value !== undefined && Number.isFinite(value);
   const { max, parts, marks, end, cap } = usageScale(value, references, format);
   const share = parts[0]?.label;
@@ -76,7 +76,7 @@ export function MeterStrip({ label, items, ...rest }: MeterStripProps) {
   return (
     <div {...dataAttributes(rest)} className={styles.strip} role="group" aria-label={label} data-ov-part="meter-strip">
       {items.map((item) => (
-        <Item key={item.id} {...item} />
+        <Item key={item.id} item={item} />
       ))}
     </div>
   );
