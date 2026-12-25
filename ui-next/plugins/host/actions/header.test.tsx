@@ -50,10 +50,10 @@ function DetailHeaderView({ target, capture }: Pick<Parameters<typeof ListAction
   return <PageHeader title="Item" commands={useActionHeader(undefined, 'instance', target, capture)} />;
 }
 
-function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial = target) {
+function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial = target, askAccess?: Parameters<typeof createActionStore>[3]) {
   // What the window offers is of the page's target as it is now.
   let shown = initial;
-  const store = createActionStore(async () => [descriptor]);
+  const store = createActionStore(async () => [descriptor], undefined, undefined, askAccess);
   const readItems = vi.spyOn(store, 'items');
   const runner = createActionRunner(store);
   const publications = new Set<() => void>();
@@ -235,3 +235,37 @@ it.each(['publication', 'commit'] as const)('cancels pending native consent when
   expect(cancel).toHaveBeenCalledOnce();
   act(mounted.dispose);
 });
+
+it('asks the provider of an action its header draws, and again for a new version, without which the action is never on', async () => {
+  const object: ActionTargetV1 = { ...target, typeTarget: undefined, reference: { address: { provider: 'fixture', authority: 'realm', type: 'fixture/item', scope: [], id: 'one' }, incarnation: 'birth' } };
+  const asked = vi.fn(async () => [{ action: 'restart', state: 'allowed' as const }]);
+  native.startResourceAction.mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel: async () => undefined }));
+  native.withHostActionConnectionReady.mockImplementation(async (_plugin, _route, run: () => unknown) => run());
+  native.watchHostActionReadiness.mockReturnValue(() => undefined);
+  const page = setup({ ...inspect, id: 'restart', label: 'Restart', scope: 'instance', effect: 'write', availability: { reason: 'Not permitted.', provider: { operations: ['items:restart'] } } }, undefined, object, asked);
+  const restart = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Item' }));
+    return screen.findByRole('menuitem', { name: 'Restart' });
+  };
+
+  const item = await restart();
+  await waitFor(() => {
+    expect(item.getAttribute('aria-disabled')).toBeNull();
+  });
+  expect(asked).toHaveBeenCalledOnce();
+  fireEvent.keyDown(item, { key: 'Escape' });
+  page.show({ ...object, record: { reference: object.reference!, sourceRevision: '2' } satisfies Partial<NonNullable<ActionTargetV1['record']>> as never });
+  const newer = await restart();
+  await waitFor(() => {
+    expect(newer.getAttribute('aria-disabled')).toBeNull();
+  });
+  expect(asked).toHaveBeenCalledTimes(2);
+
+  fireEvent.click(newer);
+
+  await waitFor(() => {
+    expect(native.startResourceAction).toHaveBeenCalledOnce();
+  });
+  page.dispose();
+});
+
