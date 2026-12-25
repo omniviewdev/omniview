@@ -116,6 +116,8 @@
     grid-template-columns: minmax(96px, 140px) minmax(0, 1fr);
     column-gap: var(--ov-spacing-6);
     min-width: 0;
+    /* It belongs to the field above it, not to the one below. */
+    padding-block-end: var(--ov-spacing-24);
   }
 
   .note > * {

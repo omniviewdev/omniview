@@ -17,6 +17,10 @@
     gap: var(--ov-spacing-8);
   }
 
+  .place {
+    overflow-wrap: anywhere;
+  }
+
   [data-ov-at] .place {
     display: none;
   }

@@ -179,10 +179,8 @@ function Conflicted({ conflict, mine, theirs, waiting, rewrites, onKeep, onTake 
     <div role="group" aria-label={`${path} changed underneath`} data-conflict="">
       <Stack gap={4} align="stretch">
         {/* Its place is not said again where it stands at its field (the form's `data-ov-at`). */}
-        <div className={styles.value}>
-          <div className={styles.place}><Text as="p" selectable>{path}</Text></div>
-          {conflict.orphaned ? <Status role="attention">Parent removed</Status> : null}
-        </div>
+        <div className={styles.place}><Text as="p" selectable>{path}</Text></div>
+        {conflict.orphaned ? <div><Status role="attention">Parent removed</Status></div> : null}
         <KeyValue labelWidth={96} rows={[sideRow('Mine', typed, from), sideRow('Theirs', there, from)]} />
         {open && cut ? (
           <div className={styles.wholes}>
