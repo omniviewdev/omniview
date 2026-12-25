@@ -456,3 +456,39 @@ func (c *retryLanes) RunPageAction(ctx context.Context, pluginID string, input r
 func (c *retryLanes) RetryAction(ctx context.Context, pluginID string, input RetryRequest) (sdkactivity.Record, error) {
 	return c.hub.RetryAction(ctx, pluginID, input)
 }
+
+// A write whose first event a slow admission webhook holds back is given the minute a write that is one call is commonly given by its server.
+func TestAWritesFirstEventIsWaitedForAMinute(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fixture := newRegistryFixture(t, 1, 1)
+		requireActionConsent(fixture, true, sdkaction.EffectWrite)
+		controller := hubLanes{wailsLaneController: &wailsLaneController{}}
+		service, window, _ := newWailsLaneFixture(t, &controller)
+		provider := writingProvider{
+			pipelineGuardProvider: &pipelineGuardProvider{registryTestProvider: &fixture.p},
+			entered:               make(chan context.Context), release: make(chan struct{}),
+		}
+		source := fixture.source(t.Context())
+		source.Provider = provider
+		hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: source}, nil)
+		controller.hub = hub
+		activities := usePipelineGuardRecorder(t, hub)
+		hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+		encoded, err := json.Marshal(sdkactivity.StartResourceActionRequest{
+			PluginID: pipelineGuardPlugin, Request: pipelineGuardRequest(fixture), Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
+		})
+		require.NoError(t, err)
+		_, err = service.Run(window, pipelineGuardPlugin, laneTracked, string(encoded))
+		require.NoError(t, err, "answered at the admission")
+		<-provider.entered
+
+		time.Sleep(55 * time.Second)
+		synctest.Wait()
+		close(provider.release)
+		synctest.Wait()
+
+		records := activities.Snapshot().Records
+		require.Len(t, records, 1)
+		require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)
+	})
+}

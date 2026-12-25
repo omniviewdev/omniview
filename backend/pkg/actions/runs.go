@@ -20,6 +20,8 @@ const (
 	actionTerminalRetention   = 30 * time.Second
 	actionObservationLifetime = 10 * time.Minute
 	actionStartupTimeout      = 30 * time.Second
+	// A write's first event waits on the server's own admission, which may be as slow as any write that is one call.
+	actionWriteStartupTimeout = time.Minute
 	actionSnapshotBudget      = 64 * 1024
 	actionRealmQuota          = 32
 	actionTotalQuota          = 64

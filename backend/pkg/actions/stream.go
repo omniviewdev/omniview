@@ -155,7 +155,11 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	if nativeStop {
 		opening.nativeStop = reservation.requestCancel
 	}
-	stopBridge := opening.bridge(ctx, cancelCause)
+	startup := actionStartupTimeout
+	if action.writes() {
+		startup = actionWriteStartupTimeout
+	}
+	stopBridge := opening.bridge(ctx, cancelCause, startup)
 	defer stopBridge()
 	defer func() {
 		if !transferred && !nativeReply {
@@ -345,8 +349,8 @@ func (s *streamEstablishment) stopNative() {
 	})
 }
 
-func (s *streamEstablishment) bridge(ctx context.Context, cancel context.CancelCauseFunc) func() {
-	s.deadline = time.Now().Add(actionStartupTimeout)
+func (s *streamEstablishment) bridge(ctx context.Context, cancel context.CancelCauseFunc, startup time.Duration) func() {
+	s.deadline = time.Now().Add(startup)
 	// Once ctx or the deadline ended, checkOpen lets nothing be sent or committed any more, so the lock need not be held for the plugin's answer.
 	cancelOpening := func(err error) {
 		s.mu.Lock()
@@ -358,12 +362,12 @@ func (s *streamEstablishment) bridge(ctx context.Context, cancel context.CancelC
 		}
 	}
 	stopOpen := context.AfterFunc(ctx, func() { cancelOpening(ctx.Err()) })
-	startup := time.AfterFunc(actionStartupTimeout, func() {
+	expiry := time.AfterFunc(startup, func() {
 		s.expired.Store(true)
 		cancelOpening(context.DeadlineExceeded)
 	})
 	return func() {
-		startup.Stop()
+		expiry.Stop()
 		stopOpen()
 	}
 }
