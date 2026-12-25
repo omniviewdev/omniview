@@ -10,6 +10,7 @@ import { ErrorTypes, type AppError } from '../errors/types';
 import { observeEventsLink, onEventsReconnect, type EventsLink } from '../eventsReconnect';
 import { observeFrontendOperation, recordFrontendSpan } from '../telemetry/frontendSpans';
 import { VIEW_LINGER_MS } from '../viewdata/limits';
+import { isSilent, silentSentence } from './silentSentence';
 
 /**
  * How long a connection's readiness outlives its last observer: its snapshot and generation, with the lifecycle events still followed,
@@ -57,6 +58,8 @@ type Entry = {
   idle?: ReturnType<typeof setTimeout>;
   /** When a check or a start last answered, or a lifecycle event last said, what the connection is. */
   heardAt?: number;
+  /** When the host found the connection's server no longer answering: kept until it answers again or is disconnected, since a check does not say it. */
+  silentSince?: number;
   /** Event transport continuity in which the snapshot was confirmed. Only callAction uses it. */
   actionEventsEpoch?: number;
 };
@@ -87,6 +90,7 @@ function getEntry(pluginID: string, connectionID: string): Entry {
 
 function publish(entry: Entry, snapshot: Snapshot) {
   if (entry.snapshot.phase === 'connected' && snapshot.phase !== 'connected') entry.generation = ++generation;
+  if (snapshot.phase === 'connected' || snapshot.phase === 'disconnected') entry.silentSince = undefined;
   entry.snapshot = snapshot;
   for (const listener of entry.listeners) listener();
 }
@@ -120,21 +124,27 @@ function safeMessage(value?: string): string | undefined {
   return message;
 }
 
-function statusSnapshot(status: Pick<ConnectionStatus, 'status' | 'error' | 'details'>, connection?: Connection): Snapshot {
+function statusSnapshot(status: Pick<ConnectionStatus, 'status' | 'error' | 'details'>, connection?: Connection, silentSince?: number): Snapshot {
   const phase = phaseForStatus(status.status);
   return {
     phase,
     connection,
-    message: safeMessage(status.error || status.details) || (phase === 'error' ? 'The connection is not ready.' : undefined),
+    message: phase === 'error' && connection && silentSince !== undefined && isSilent(status.status, silentSince)
+      ? silentSentence(connection.name, silentSince, safeMessage(status.error))
+      : safeMessage(status.error || status.details) || (phase === 'error' ? 'The connection is not ready.' : undefined),
   };
 }
 
-function failureSnapshot(error: unknown, connection?: Connection): Snapshot {
+function failureSnapshot(error: unknown, connection?: Connection, silentSince?: number): Snapshot {
   const parsed = parseAppError(error);
   const phase = parsed.status === 401 ? 'unauthorized'
     : parsed.status === 403 ? 'forbidden'
       : parsed.status === 404 ? 'not-found' : 'error';
-  return { phase, connection, message: safeMessage(parsed.detail || parsed.title) };
+  // A start that failed for a known reason, such as a refused port or a host that is not known, keeps its words, and so does a server that answered with an error.
+  const message = phase === 'error' && connection && isSilent(parsed.code, silentSince)
+    ? silentSentence(connection.name, silentSince, safeMessage(parsed.detail))
+    : safeMessage(parsed.detail || parsed.title);
+  return { phase, connection, message };
 }
 
 function readinessProblem(phase: ConnectionReadinessPhase, message: string, failure: unknown): AppError {
@@ -211,11 +221,12 @@ function listen() {
       if (entry.stop && data.status !== 'DISCONNECTED') return;
       // An invalidated start can still emit its final event before its RPC settles.
       if (data.status !== 'DISCONNECTED' && entry.starts.size && entry.operation?.kind !== 'start') return;
+      if (data.status === 'FAILED' && data.since != null) entry.silentSince = Date.parse(data.since);
       // A start that failed with an error says why, in the host's public error: the one its own rejection carries. Both make the same snapshot, so the class of the
       // failure (sign in, access denied, not found) and its sentence stay whichever is heard first, and an event heard after the rejection does not replace them.
       const snapshot = data.status === 'FAILED' && data.error != null
-        ? failureSnapshot(data.error, entry.snapshot.connection)
-        : statusSnapshot({ status: data.status as ConnectionStatus['status'], error: '', details: '' }, entry.snapshot.connection);
+        ? failureSnapshot(data.error, entry.snapshot.connection, entry.silentSince)
+        : statusSnapshot({ status: data.status as ConnectionStatus['status'], error: '', details: '' }, entry.snapshot.connection, entry.silentSince);
       // Events outrank responses from checks/starts that began before this event.
       entry.heardAt = Date.now();
       entry.actionEventsEpoch = actionEventsEpoch;
@@ -316,13 +327,13 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
       if (entry.version === version) {
         entry.heardAt = Date.now();
         entry.actionEventsEpoch = startedEventsEpoch;
-        publish(entry, statusSnapshot(status, status.connection ?? entry.snapshot.connection));
+        publish(entry, statusSnapshot(status, status.connection ?? entry.snapshot.connection, entry.silentSince));
       }
       return status;
     }, (error: unknown) => {
       if (entry.version === version) {
         entry.heardAt = Date.now();
-        publish(entry, failureSnapshot(error, entry.snapshot.connection));
+        publish(entry, failureSnapshot(error, entry.snapshot.connection, entry.silentSince));
       }
       throw error;
     })

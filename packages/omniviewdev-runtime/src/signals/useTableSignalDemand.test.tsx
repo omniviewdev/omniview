@@ -761,9 +761,16 @@ describe('useTableSignalDemand', () => {
       return { ...view, reading };
     };
 
+    it('tells the page that it reads live values only once it has a row to read: a table that could not be loaded offers no choice', () => {
+      const { reading } = scoped({ current: 'normal' });
+
+      expect(reading.count).toBe(0);
+    });
+
     it('tells the page that it reads live values, whatever the choice', async () => {
       for (const current of ['normal', 'off'] as const) {
-        const { reading, unmount } = scoped({ current });
+        const { result, reading, unmount } = scoped({ current });
+        await mount(result, first);
         expect(reading.count, current).toBeGreaterThan(0);
         unmount();
         expect(reading.count, current).toBe(0);

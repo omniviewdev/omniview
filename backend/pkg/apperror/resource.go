@@ -111,7 +111,7 @@ func classifyResource(code string) (string, resourceClass) {
 	case CodeDeclined:
 		c = resourceClass{TypeActionDeclined, statusClientClosedRequest, "none", "Declined", "The request was not approved."}
 	case "UNAUTHORIZED":
-		c = resourceClass{TypeResourceUnauthorized, 401, "none", "Authentication required", "The provider requires authentication."}
+		c = resourceClass{TypeResourceUnauthorized, 401, "none", "Authentication required", "The connection needs you to sign in."}
 	case "NOT_FOUND":
 		c = resourceClass{TypeResourceNotFound, 404, "none", "Not found", "The requested resource was not found."}
 	case "ALREADY_EXISTS", "CONFLICT":
@@ -127,7 +127,7 @@ func classifyResource(code string) (string, resourceClass) {
 	case CodeEnding:
 		c = resourceClass{TypeConnectionFailed, 503, "none", "Not started", "The action did not run: what it runs on is ending."}
 	case "CERTIFICATE_ERROR":
-		c = resourceClass{TypeConnectionFailed, 502, "reconnect", "Connection failed", "The provider connection could not be verified."}
+		c = resourceClass{TypeConnectionFailed, 502, "reconnect", "Connection failed", "The certificate of the server could not be verified."}
 	case "RESOURCE_LIMIT":
 		c = resourceClass{TypeResourceLimit, 429, "correctRequest", "Resource limit", "The operation exceeds a host resource limit."}
 	case "CONTINUATION_EXPIRED":

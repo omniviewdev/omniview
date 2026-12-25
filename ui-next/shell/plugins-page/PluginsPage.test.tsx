@@ -98,6 +98,7 @@ type Options = {
   readonly openAppearance?: boolean;
   readonly local?: PluginsPageDeps['local'];
   readonly readInstalledReadme?: PluginsPageDeps['readInstalledReadme'];
+  readonly elsewhere?: PluginsPageDeps['elsewhere'];
   readonly development?: PluginsPageDeps['development'];
   readonly kept?: PluginsPageDeps['kept'];
   readonly registries?: PluginsPageDeps['registries'];
@@ -131,6 +132,7 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
     readInstalledReadme: options.readInstalledReadme,
     development: options.development,
     kept: options.kept,
+    elsewhere: options.elsewhere,
     registries: options.registries,
     events: h.events.source,
     seed: options.seeded === true ? () => plugins : undefined,
@@ -1373,6 +1375,18 @@ describe('registry', () => {
     expect(local.pickFolder).not.toHaveBeenCalled();
   });
 
+  it('says nothing where the person kept what an install from a file would have ended', async () => {
+    const problem = { type: 'omniview:action/declined', title: 'Declined', status: 499, detail: 'The request was not approved.', code: 'DECLINED' };
+    const installFile = vi.fn<Local['installFile']>().mockRejectedValue(new Error(JSON.stringify(problem)));
+    const { notices } = await mount([], { entries: [], local: hostAlone({ installFile }) });
+
+    await fromFile();
+    await flush();
+
+    expect(installFile).toHaveBeenCalledOnce();
+    expect(notices.store.getSnapshot().recent).toEqual([]);
+  });
+
   it.each([
     ['a dialog the person cancelled', { type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled by the user.' },
       { severity: 'info', title: 'Nothing was added' }],
@@ -1936,6 +1950,17 @@ describe('Uninstall', () => {
 
     const section = within(dialog()).getByRole('heading', { name: 'Open tabs', hidden: true }).parentElement;
     expect(section).toHaveTextContent(sentence);
+  });
+
+  it('counts the tabs of the other windows too', async () => {
+    const elsewhere = async () => Promise.resolve([{ plugin: 'alpha', contribution: 'items', params: {} }, { plugin: 'beta', contribution: 'items', params: {} }]);
+    await mount(four, { open: ['widgets', 'gadgets'], elsewhere });
+
+    await choose('Uninstall…');
+
+    await waitFor(() => {
+      expect(within(dialog()).getByRole('heading', { name: 'Open tabs', hidden: true }).parentElement).toHaveTextContent('3 open tabs of Alpha will stay open and say it is not installed.');
+    });
   });
 });
 

@@ -1,3 +1,4 @@
+import { isSilent, silentSentence } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
 import { nameText } from '../connectionName';
 import type { ConnectionsApi, StateRecord } from './api';
 import type { Moves } from './moves';
@@ -117,7 +118,9 @@ function flatten(answer: Readonly<Record<string, readonly StateRecord[]>>): Host
       const source = nameText(record.sourceName);
       const found = record.readinessSince === undefined ? Number.NaN : Date.parse(record.readinessSince);
       const since = state === 'connected' || Number.isNaN(found) ? undefined : found;
-      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), ...(source === undefined ? {} : { sourceName: source }), ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, ...(record.held ? { held: true as const } : {}), reason, ...(code === undefined ? {} : { code }), ...(since === undefined ? {} : { since }), latest: record.moveID, moved: record.moved ? record.moveID : undefined });
+      // A server that went silent, or gave a start no answer in time, is said as the pages say it, without the name that every row shows; a failure with a reason of its own keeps it.
+      const silent = state === 'unreachable' && isSilent(record.readinessError?.code, since);
+      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), ...(source === undefined ? {} : { sourceName: source }), ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, ...(record.held ? { held: true as const } : {}), reason: silent ? silentSentence(undefined, since, reason) : reason, ...(code === undefined ? {} : { code }), ...(since === undefined ? {} : { since }), latest: record.moveID, moved: record.moved ? record.moveID : undefined });
     }
   }
 
@@ -426,6 +429,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     }
   };
 
+  const rowOf = (plugin: string, key: string) => snapshot.connections.find((candidate) => candidate.plugin === plugin && candidate.key === key);
+
   /** Runs the start that `connect` marked, and settles what the window knows once it ended: the list is read again, and only then does the mark go. The outcome is the start's own, whichever way it ended, or the one after a sign-in (`signedIn`). */
   const finish = async (plugin: string, key: string, id: string): Promise<ConnectOutcome> => {
     const first = await ended(plugin, key);
@@ -438,7 +443,9 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       publish();
     }
 
-    return outcome;
+    // What the row says of a start that failed is what its caller is told: a start that met a connection the host had lost says nothing of its own, and a start that was given up can say less than the host kept.
+    const row = rowOf(plugin, key);
+    return row?.reason === undefined ? outcome : { status: 'failed', state: row.state as Exclude<typeof row.state, 'connected' | 'connecting' | 'disconnected'>, reason: row.reason };
   };
 
   const connect = async (plugin: string, key: string): Promise<ConnectOutcome> => {
@@ -449,7 +456,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     }
 
     // A connection that a verb holds is not started: a start while it is being stopped or removed would undo what the person asked for.
-    const entry = snapshot.connections.find((candidate) => candidate.plugin === plugin && candidate.key === key);
+    const entry = rowOf(plugin, key);
     const refusal = holds.has(id) && entry !== undefined ? refusalOf(entry) : undefined;
     if (refusal !== undefined) {
       return { status: 'failed', state: 'failed', reason: refusal };
@@ -478,7 +485,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   };
 
   const hold = (plugin: string, key: string, busy: Exclude<ConnectionBusy, 'connecting'>): Hold => {
-    const entry = snapshot.connections.find((candidate) => candidate.plugin === plugin && candidate.key === key);
+    const entry = rowOf(plugin, key);
     if (entry === undefined) {
       return { ok: false, reason: NOT_LISTED };
     }

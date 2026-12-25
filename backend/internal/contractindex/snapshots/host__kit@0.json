@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 29,
+  "revision": 30,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:f896d4e95e0be97ee896e73ba33b11788c4506929158656102aea8f1c33356fa",
+  "digest": "sha256:98cb7f0bf28f8c43a57825cc1bf5cbfb3bfd19d54e866c51172b7c7489c63bbc",
   "items": [
     {
       "key": "export:AccessChip",
@@ -3676,6 +3676,10 @@
     {
       "key": "export:selectionMatchesRow",
       "since": 0
+    },
+    {
+      "key": "export:setEditorAppChords",
+      "since": 30
     },
     {
       "key": "export:shapeGraph",
@@ -13956,6 +13960,22 @@
     {
       "key": "member:ScopePickerMany.onChange",
       "since": 0
+    },
+    {
+      "key": "member:ScopePickerModel.action",
+      "since": 30
+    },
+    {
+      "key": "member:ScopePickerModel.action.icon",
+      "since": 30
+    },
+    {
+      "key": "member:ScopePickerModel.action.label",
+      "since": 30
+    },
+    {
+      "key": "member:ScopePickerModel.action.onSelect",
+      "since": 30
     },
     {
       "key": "member:ScopePickerModel.current",

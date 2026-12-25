@@ -40,7 +40,8 @@ describe('disconnect', () => {
   it('is the last row of the connection picker while the connection is connected, and asks', async () => {
     const user = await mount('north', [record('north', 'CONNECTED'), record('south', 'DISCONNECTED')]);
     await user.click(await screen.findByRole('button', { name: /^Connection: north/ }, { timeout: 4000 }));
-    await user.click(screen.getByRole('option', { name: 'Disconnect', hidden: true }));
+    // The row says which connection: under the last one of the list it would read as that one's.
+    await user.click(screen.getByRole('option', { name: 'Disconnect north', hidden: true }));
     await asked('north');
   });
 
@@ -57,7 +58,7 @@ describe('disconnect', () => {
     const user = await mount('south', [record('north', 'CONNECTED'), record('south', 'DISCONNECTED')]);
     await user.click(await screen.findByRole('button', { name: /^Connection: south/ }, { timeout: 4000 }));
     expect(screen.getByRole('option', { name: /north/, hidden: true })).toBeTruthy();
-    expect(screen.queryByRole('option', { name: 'Disconnect', hidden: true })).toBeNull();
+    expect(screen.queryByRole('option', { name: /^Disconnect/, hidden: true })).toBeNull();
   });
 
   it('is a row of the palette for each connected connection, and asks', async () => {

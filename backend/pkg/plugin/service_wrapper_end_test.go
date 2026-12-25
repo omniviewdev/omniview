@@ -46,8 +46,8 @@ func TestAPackageAsksOnlyOnceItIsChecked(t *testing.T) {
 
 	kept := errors.New("kept")
 	var asked []string
-	pm.SetPrepareReplace(func(_ context.Context, id string) (func(), error) {
-		asked = append(asked, id)
+	pm.SetPrepareReplace(func(_ context.Context, id, verb, _ string) (func(), error) {
+		asked = append(asked, verb+" "+id)
 		return nil, kept
 	}, nil)
 	_, err = pm.InstallPluginVersion(themeOwner, "2.0.0") // Signed with a key that is not trusted.
@@ -55,6 +55,6 @@ func TestAPackageAsksOnlyOnceItIsChecked(t *testing.T) {
 	require.Empty(t, asked)
 	_, err = pm.InstallPluginFromPath(themeArchive(t, "3.0.0", themeFamily("#375DA1")))
 	require.ErrorIs(t, err, kept)
-	require.Equal(t, []string{themeOwner}, asked)
+	require.Equal(t, []string{"Update plugin " + themeOwner}, asked)
 	require.Equal(t, "1.0.0", listedPlugin(t, pm, themeOwner).Metadata.Version)
 }

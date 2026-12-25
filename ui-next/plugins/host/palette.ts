@@ -60,6 +60,7 @@ import { ACCEPT_PALETTE_ACTION, findPaletteAction, PREVIEW_PALETTE_ACTION, proje
 import { followActive, triggerAction } from './actions/run';
 import type { ActionItemV1 } from './actions/types';
 import { laneNameOf, type ConnectionNames } from './connectionName';
+import { disconnectLabel } from './connections/picker';
 import type { ConnectionVerbs, HostConnections } from './connections';
 import type { HostConnection } from './connections/types';
 import { faceOf } from './connections/words';
@@ -940,10 +941,11 @@ function connectionsOf({ plugins, connections, verbs }: HostPaletteDeps, scope: 
       rows.push({
         ...go,
         id: `disconnect:${connection.plugin}:${connection.key}`,
-        title: `Disconnect ${connection.name}`,
+        title: disconnectLabel(connection.name),
         icon: 'unplug',
         subject: undefined,
-        keywords: wordsOf([entry.label, 'connection', 'disconnect']),
+        // Found by the whole name, whatever the title cuts of it.
+        keywords: wordsOf([entry.label, 'connection', 'disconnect', connection.name]),
         command: { id: DISCONNECT_CONNECTION, arg },
       });
     }

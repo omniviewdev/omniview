@@ -1,7 +1,7 @@
 import { GRAPH_PAGE, requestOf } from '../../../graph/route';
 import type { PanelStore, TabsStore } from '../../../shell';
 import type { TabRoute } from '../../../shell/core/tabs';
-import { readSession } from '../../../shell/session/document';
+import { savedRoutes } from '../../../shell/session/savedRoutes';
 import { SESSION_SLOT } from '../../../shell/session/window';
 import { connectionOf } from '../contributions';
 import { HOST_PLUGIN } from '../hostPages';
@@ -25,15 +25,6 @@ function readsIn(route: TabRoute, plugin: string, key: string): boolean {
 
   const { request } = requestOf(route.params);
   return request.plugin === plugin && request.connection === key;
-}
-
-/** The tabs of a saved session that are read in the connection. What of it cannot be read counts nothing: another window of this build saved it, a moment ago. */
-function savedTabs(text: string | undefined, plugin: string, key: string): number {
-  const session = readSession(text);
-  const list = session.kind === 'saved' ? (session.tabs as { readonly tabs?: unknown } | undefined)?.tabs : undefined;
-  return Array.isArray(list)
-    ? list.filter((tab: { readonly route?: TabRoute } | null) => typeof tab?.route?.plugin === 'string' && (tab.route.kind === 'extension-view' || typeof tab.route.params === 'object') && readsIn(tab.route, plugin, key)).length
-    : 0;
 }
 
 /** The tabs with unsaved changes that another window says are read in the connection. */
@@ -65,7 +56,7 @@ export function reachOf(tabs: TabsStore, panel: PanelStore, windows?: Pick<Windo
 
     const elsewhere = windows?.states === undefined ? Promise.resolve([0, 0] as const) : Promise.all([windows.name(), windows.states()]).then(
       ([name, saved]) => Object.entries(saved).reduce<readonly [number, number]>(([count, unsaved], [other, slots]) => (other === name ? [count, unsaved]
-        : [count + savedTabs(slots?.[SESSION_SLOT], plugin, key), unsaved + unsavedTabs(slots?.[UNSAVED_SLOT], plugin, key)]), [0, 0]),
+        : [count + savedRoutes(slots?.[SESSION_SLOT]).filter((route) => readsIn(route, plugin, key)).length, unsaved + unsavedTabs(slots?.[UNSAVED_SLOT], plugin, key)]), [0, 0]),
       () => [0, 0] as const,
     );
     // The host counts the terminals of every window: where it says them, this window's are not counted a second time.

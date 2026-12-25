@@ -7,6 +7,7 @@ import {
   type ActionSnapshot, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { PreviewAsk } from './ActionParameters';
+import { places } from './places';
 import { pinActionReadiness } from './readiness';
 import type { Refused } from './refusal';
 import type { Filling } from './filled';
@@ -25,7 +26,13 @@ type LiveOptions = {
 type BulkOptions = LiveOptions & { readonly input?: Value };
 /** The newest version of the object an action was chosen on, or why that object can no longer take it. */
 export type Followed = ActionItemV1 | 'gone' | 'replaced' | 'withdrawn' | 'elsewhere';
+/** What a person typed in a form. */
+export type Typed = Refused['draft'];
 type RunOptions = BulkOptions & {
+  /** Whether the person is still where the action was chosen. With it, a form that can no longer be sent offers to be opened anew (`places`). */
+  readonly stays?: (() => boolean) | undefined;
+  /** What the form starts with: what was typed in the one it is opened in place of. */
+  readonly draft?: Refused['draft'] | undefined;
   /**
    * The same action on the newest version of the same object. With it, `current` speaks of the place alone, and a new version of the object withdraws nothing:
    * the form and the call belong to the object. `undefined` where it cannot be told just now, from which nothing is concluded.
@@ -63,8 +70,12 @@ export type ActionDialog = DialogBase & (
     readonly kind: 'parameters'; readonly item: ActionItemV1; readonly validateInput: ValidateInput;
     /** The read that says what stands in the form's fields now, for one object, where the action names one (`Descriptor.formState`). */
     readonly state?: FormStateSource | undefined;
-    /** Why the newest version of the object cannot take the action now: the form stays and nothing is sent. */
+    /** Why the form cannot be sent: it stays, with what was typed, and nothing is sent. */
     readonly blocked: string | undefined;
+    /** Opens the form anew with what was typed, in place of the one that cannot be sent. `null`: not yet. Absent: the form can be sent, or cannot be opened anew. */
+    readonly again?: ((typed: Refused['draft']) => void) | null | undefined;
+    /** What the form starts with. */
+    readonly draft?: Refused['draft'] | undefined;
     /** Present only when the action declares a dry run. */
     readonly preview: PreviewDialog | undefined;
     /** The last run of this form, refused by field. */
@@ -102,6 +113,7 @@ export type ActionRunner = {
 
 const stale = 'This action is no longer available for the current target.';
 const remade = 'The connection changed. Open the action again.';
+const changedPage = 'This page changed.';
 const lapses = {
   gone: 'This resource is no longer here. It was deleted, or it left this view.',
   replaced: 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.',
@@ -651,7 +663,10 @@ type Intent = {
 };
 
 /** One runner per window. The store supplies catalog-issued items with body-free targets. */
-export function createActionRunner(store: ActionStore): ActionRunner {
+/** A connection as a form found it: whether it has since come to reach another system, and a way to hear that it may have. */
+export type Moves = (pluginID: string, connection: string) => { readonly moved: () => boolean; readonly watch: (notify: () => void) => () => void };
+
+export function createActionRunner(store: ActionStore, moves?: Moves): ActionRunner {
   let dialog: ActionDialog | null = null;
   let resultCurrent: (() => boolean) | undefined;
   let releaseResult: (() => void) | undefined;
@@ -671,6 +686,8 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       listener();
     }
   };
+
+  let afterwards: (() => void) | undefined;
 
   const show = (next: ActionDialog | null) => {
     if (next === dialog) {
@@ -706,7 +723,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
   const ask = async (
     { id, signal, cancel }: Intent, item: ActionItemV1, validateInput: ValidateInput, preview?: PreviewDialog,
     refused?: Refused, keep: (draft: Refused['draft']) => void = () => undefined, about: About = { items: [item], subject: undefined },
-    blocked?: string, admit: (value: Value) => boolean = () => true, edit: () => void = () => undefined,
+    blocked?: string, admit: (value: Value) => boolean = () => true, edit: () => void = () => undefined, typed?: Refused['draft'],
   ): Promise<Value> => {
     return new Promise<Value>((resolve, reject) => {
       const abort = () => {
@@ -715,7 +732,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
       signal.addEventListener('abort', abort, { once: true });
       show({
-        id, about, kind: 'parameters', item, blocked, validateInput, preview, refused, keep, edit, dismiss: cancel,
+        id, about, kind: 'parameters', item, blocked, validateInput, preview, refused, keep, edit, dismiss: cancel, draft: typed,
         state: about.items.length === 1 ? formStateOf(item) : undefined,
         submit: value => {
           if (dialog?.id !== id || dialog.kind !== 'parameters' || !admit(value)) {
@@ -732,8 +749,8 @@ export function createActionRunner(store: ActionStore): ActionRunner {
   async function invoke<T>(
     available: () => boolean, options: LiveOptions | undefined, work: (intent: Intent) => Promise<T>,
     { catalogItem, about, showErrors = true, currentBeforeSend, release, revise, interrupted }: {
-      /** Whether the connection is no longer the one the form was opened in: the form then stays to be read, and nothing of it is sent. */
-      readonly interrupted?: () => boolean;
+      /** Whether the open form can no longer be sent for a change under it: it then stays, saying so, and nothing of it is sent. */
+      readonly interrupted?: (current: () => boolean) => boolean;
       /** Hears each change that leaves the run current, to bring its form up to the newest version. */
       readonly revise?: (intent: Intent) => void;
       readonly catalogItem?: ActionItemV1 | undefined;
@@ -794,7 +811,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
           show(null);
         }
         // A form has nothing on its way, so a connection made again fails nothing: it stays.
-      } else if (!signal.aborted && !interrupted?.()) {
+      } else if (!signal.aborted && !interrupted?.(current)) {
         if (!current()) {
           // A write handed to the host is withdrawn: what is said of it depends on whether the host had a question to hold it at.
           withdraw(new RunIssue(written === undefined ? stale : withdrawnCall(moved, written.asked)));
@@ -873,6 +890,11 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       } else {
         clean();
       }
+
+      // What waited for this run to be over, as the form that takes the place of its.
+      const next = afterwards;
+      afterwards = undefined;
+      next?.();
     }
   }
 
@@ -952,13 +974,59 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     const available = () => hasEvidence && item.disabledReason === undefined && (follow !== undefined || store.current(item));
     // The connection as the action found it (of another plugin than the action's own, where it borrows one).
     const opened = pinActionReadiness(item.descriptor.connectionOwner ?? item.ref.target.pluginID, item.ref.target.route);
-    /** Says on the open form that its connection is no longer the one it was opened in. */
-    const keptForm = () => {
-      if (dialog?.kind !== 'parameters' || !opened.madeAgain()) {
+    // A connection that comes to reach another system takes its open form with it: what was typed was meant for the other one.
+    const move = moves?.(item.descriptor.connectionOwner ?? item.ref.target.pluginID, item.ref.target.route.connection);
+    const unwatchMove = move?.watch(() => {
+      if (move.moved() && dialog?.kind === 'parameters') {
+        dialog.dismiss();
+      }
+    });
+    const stays = options?.stays;
+    const openAgain = (typed: Refused['draft']) => {
+      const take = places.find(item);
+      const open = typeof take === 'function' ? take() : undefined;
+      if (open !== undefined && dialog?.kind === 'parameters') {
+        afterwards = () => {
+          open(typed, options?.preview === true);
+        };
+
+        dialog.dismiss();
+      }
+    };
+
+    /** A form that lapsed stays lapsed, and from then on the pages that stand are asked of it. */
+    let lapsed = false;
+    let unwatch: (() => void) | undefined;
+    /**
+     * Keeps the open form where it can no longer be sent for a change under it: its connection was made again, or, where the place can open it anew, what it was opened on was read again while the person stayed. Nothing was sent, so nothing
+     * failed. A connection that was removed ends the form.
+     *
+     * Opened anew it is by a page that stands then, which need not be the one it was opened on.
+     */
+    const keptForm = (current: () => boolean) => {
+      if (dialog?.kind !== 'parameters' || opened.removed()) {
         return false;
       }
 
-      show({ ...dialog, blocked: remade });
+      const here = stays?.() === true;
+      if (!lapsed) {
+        if (!opened.madeAgain() && !(here && !current())) {
+          return false;
+        }
+
+        lapsed = true;
+        unwatch = stays && places.watch(() => keptForm(current));
+      }
+
+      const found = here ? places.find(item) : undefined;
+      // An object that is no longer there is said to be gone: there is nothing to open the form on.
+      const blocked = found === 'gone' ? lapses.gone : opened.madeAgain() ? remade : changedPage;
+      const again = !here || found === 'gone' ? undefined : found === undefined ? null : openAgain;
+      // Only a change is shown: what draws it asks this again.
+      if (dialog.blocked !== blocked || dialog.again !== again) {
+        show({ ...dialog, blocked, again });
+      }
+
       return true;
     };
 
@@ -1024,7 +1092,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
        * again for each version, so a press can fall in between: it is held, and taken as soon as the object can be told.
        */
       const admit = (value: Value): boolean => {
-        if (keptForm()) {
+        if (keptForm(current)) {
           return false;
         }
 
@@ -1069,7 +1137,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         const input = asks
           ? await ask(intent, drawn ? { ...latest, descriptor: drawn } : latest, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
             draft = value;
-          }, { items: [item], subject: options?.subject }, lapse?.message, admit, edit)
+          }, { items: [item], subject: options?.subject }, lapse?.message, admit, edit, options?.draft)
           : retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : emptyParameters(descriptor);
         verify();
         const catalogToken = tracked ? store.catalogToken(shown) : undefined;
@@ -1132,7 +1200,11 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       revise: follow === undefined ? undefined : revise,
       interrupted: keptForm,
       currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,
-      release: options?.release,
+      release: () => {
+        unwatch?.();
+        unwatchMove?.();
+        options?.release?.();
+      },
     });
   }
 
