@@ -189,18 +189,25 @@ func TestManagedBridgeOwnsActualProcessesThroughHostCrash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(manifest, []byte(`{"name":"changed"}`), 0600); err != nil {
-		t.Fatal(err)
+	// The child may still be starting, and node reads this file as it starts: it is replaced whole, never truncated.
+	replace := func(data []byte) {
+		t.Helper()
+		next := manifest + ".next"
+		if err = os.WriteFile(next, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.Rename(next, manifest); err != nil {
+			t.Fatal(err)
+		}
 	}
+	replace([]byte(`{"name":"changed"}`))
 	request.Start = &wrong
 	if _, conflict := call(request, "Bearer "+string(token)); conflict.Error == nil || conflict.Process != nil || conflict.StartRefused == nil || *conflict.StartRefused {
 		t.Fatal("conflicting replay disclosed a handle or authorized lease release")
 	}
 	request.Start = &start
 	_, duplicate := call(request, "Bearer "+string(token))
-	if err = os.WriteFile(manifest, original, 0600); err != nil {
-		t.Fatal(err)
-	}
+	replace(original)
 	if duplicate.Error != nil || duplicate.Process == nil || duplicate.Process.ProcessID != result.Process.ProcessID || len(s.managedProcesses) != 1 {
 		t.Fatal("same accepted start was not reconciled idempotently")
 	}
