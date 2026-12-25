@@ -50,3 +50,36 @@ func TestAWatchedChangeThatEndedTheClientIsToldToTheWindows(t *testing.T) {
 		})
 	}
 }
+
+// A connection that the listing drops has its client ended too, and one that comes back is another listing of it: both are told, so that a page
+// that reads it offers to connect again, and connects once it is back.
+func TestAConnectionThatIsDroppedAndReturnsIsToldToTheWindows(t *testing.T) {
+	ctrl, emitter := newTestControllerWithEmitter(t)
+	provider := &readinessTestProvider{
+		mockProvider: connectionOverlayTestProvider(profileTestConnection("route", "A")),
+		status:       types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}, statusFunc: nil,
+	}
+	registerMockPlugin(ctrl, "plugin", provider)
+	listed := []types.Connection{profileTestConnection("route", "A")}
+	provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return listed, nil }
+	told := func() []string {
+		t.Helper()
+		_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider, ctrl.plugins["plugin"])
+		require.NoError(t, err)
+		var statuses []string
+		for _, event := range emitter.EventsWithKey(EventConnectionStatus) {
+			payload, ok := event.Data[0].(ConnectionStatusPayload)
+			require.True(t, ok)
+			statuses = append(statuses, payload.ConnectionID+" "+payload.Status)
+		}
+		return statuses
+	}
+	gone := "route " + string(types.ConnectionStatusDisconnected)
+
+	require.Empty(t, told(), "a connection that is listed for the first time")
+	listed = nil
+	require.Equal(t, []string{gone}, told(), "dropped")
+	listed = []types.Connection{profileTestConnection("route", "A")}
+	require.Equal(t, []string{gone, gone}, told(), "back")
+	require.Equal(t, []string{gone, gone}, told(), "listed as before")
+}
