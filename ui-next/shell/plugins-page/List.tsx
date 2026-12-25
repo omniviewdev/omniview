@@ -74,7 +74,7 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
         {' '}
         <Line gap={6} data-pl-part="row-line2">
           {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <span data-pl-part={update ? 'row-update' : undefined}>{status}{status === unverified ? ' ' : ' · '}</span>}
-          <span className={rowStyles.clip} data-ov-clip="">{[plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
+          <span className={rowStyles.clip} data-ov-clip="">{(row === undefined ? plugin.compatibility_reason : undefined) || [plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
         </Line>
       </span>
       <span className={styles.score}>

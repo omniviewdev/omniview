@@ -1531,7 +1531,7 @@ describe('registry', () => {
       install,
     }) });
     await user.click(await screen.findByRole('radio', { name: 'Registry 1' }));
-    expect(await screen.findByText('No verified recommendation. Check Versions for published packages.')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Install' })).toHaveAccessibleDescription('The registry did not report a reviewable package for this platform.');
     expect(pages).toEqual([0]);
     await user.click(screen.getByRole('tab', { name: 'Versions' }));
     const first = await screen.findByRole('row', { name: /3\.0\.0/ });
@@ -1607,12 +1607,28 @@ describe('registry', () => {
       },
     }) });
     await user.click(await screen.findByRole('radio', { name: 'Registry 1' }));
-    expect(await screen.findByText('No verified recommendation. Check Versions for published packages.')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Choose version' })).toBeInTheDocument();
     expect(pages).toEqual([0]);
     await user.click(screen.getByRole('tab', { name: 'Versions' }));
     await user.click(await screen.findByRole('button', { name: 'Load older releases' }));
     expect(within(await screen.findByRole('row', { name: /2\.0\.0-feature-onward/ })).getByRole('button', { name: 'Install' })).not.toHaveAttribute('aria-disabled', 'true');
     expect(pages).toEqual([0, 1, 2]);
+  });
+
+  it('says once, on the row and on the page, which version a plugin with none for this Omniview needs', async () => {
+    const reason = 'Update Omniview to 9.0.0 or newer.';
+    await mount([], { entries: [], registry: registryFixture({
+      catalog: async () => [catalogEntry('berry', { compatibility_reason: reason })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0', { compatible: false, compatibility_reason: reason })], effectiveChannel: 'stable', more: false }),
+    }) });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('radio', { name: 'Registry 1' }));
+
+    const install = await screen.findByRole('button', { name: 'Install' });
+    const page = screen.getByRole('region', { name: 'Berry' });
+    expect(within(page).getByRole('status')).toHaveTextContent(new RegExp(`^${reason}$`));
+    expect(install).toHaveAccessibleDescription(reason);
+    expect(document.querySelector('[data-pl-id="berry"]')).toHaveTextContent(reason);
   });
 
   it('offers a late host-channel release on refresh but only follows it after installation is confirmed', async () => {
@@ -1628,7 +1644,7 @@ describe('registry', () => {
       install,
     }) });
     await user.click(await screen.findByRole('radio', { name: 'Registry 1' }));
-    await screen.findByText('No verified recommendation. Check Versions for published packages.');
+    await screen.findByRole('button', { name: 'Choose version' });
     await user.click(screen.getByRole('button', { name: 'Refresh the registry' }));
     const offer = await screen.findByRole('button', { name: `Install ${next.version}` });
     await user.click(offer);

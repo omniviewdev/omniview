@@ -19,6 +19,8 @@ export type CatalogPlugin = {
   readonly review_count: number;
   readonly latest_version: string;
   readonly latest_release_at?: string | null | undefined;
+  /** Why this Omniview cannot run the latest release, in the host's words: which version it needs. */
+  readonly compatibility_reason?: string | undefined;
   /** Manifest declarations for the catalog release, if the registry recorded them. */
   readonly capabilities?: readonly string[] | null | undefined;
   readonly theme_summary?: {

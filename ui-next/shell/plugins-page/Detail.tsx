@@ -2,7 +2,7 @@ import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from 
 import { lazy, Suspense, useId, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
 import { waitsSentence, waitsUnavailableSentence } from '../../plugins/loader/failure';
-import { availableRelease, channelOf, isPortableTheme, registryInstallation, otherRegistry, unverifiedInstallation, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type RegistryClient, type Release, type Source } from './core/catalog';
+import { blockedRelease, availableRelease, channelOf, isPortableTheme, registryInstallation, otherRegistry, unverifiedInstallation, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type RegistryClient, type Release, type Source } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
 import { RUNNING, undeclaredCapabilitiesSentence } from './core/words';
 import styles from './Detail.module.css';
@@ -117,6 +117,8 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
   const reviewed = offeredRead.data;
   const update = updates(recommended) ? recommended : updates(reviewed) && availableRelease(reviewed) ? reviewed : undefined;
   const currentRelease = browse ? (recommended ?? recommendation.data?.versions[0]) : undefined;
+  // Why the newest release cannot be installed here, where no release is offered: which version it needs.
+  const blocked = recommended !== undefined || currentRelease === undefined ? undefined : blockedRelease(currentRelease);
   const alternatives = recommendation.data !== undefined && (recommendation.data.more !== false || recommendation.data.versions.length > 1);
   const actionBlocked = releaseBusy === true ? WAIT : releaseChangeBlocked(row, registrySource);
   const active = health?.state.kind === 'running' || health?.state.kind === 'degraded';
@@ -161,8 +163,8 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
     : { ...health.state, title: `${health.plugin.name} waits for ${waitsOn}`, sentence: owner === undefined ? waitsUnavailableSentence(waitsOn) : waitsSentence(waitsOn, health.state.needsOmniview) };
   const lane = health !== undefined && state !== undefined ? <StatusLane state={state} working={health.op !== null || working !== undefined} update={notes} /> : (
     <div className={styles.offerLane} data-pl-part="lane" role="status">
-      <Text as="p" variant="title">{working ?? (otherSource === undefined && unverified === undefined && recommendation.isPending ? 'Checking releases…' : noInstallation)}</Text>
-      <Text as="p" tone="muted">{otherSource ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : recommended === undefined && !recommendation.isPending ? 'No verified recommendation. Check Versions for published packages.' : null)}</Text>
+      <Text as="p" variant="title">{working ?? (otherSource === undefined && unverified === undefined && recommendation.isPending ? 'Checking releases…' : (unconfirmed ? undefined : blocked) ?? noInstallation)}</Text>
+      <Text as="p" tone="muted">{otherSource ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : null)}</Text>
     </div>
   );
   const releaseState = registry === undefined || history.data !== undefined ? undefined : history.isError
@@ -261,10 +263,11 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
           onVersions={alternatives ? openVersions : undefined}
           onOpenLink={onOpenLink}
           action={row !== undefined ? updateAction
-            : recommended === undefined ? { label: 'Install', reason: recommendation.isPending ? 'Checking releases…' : 'No verified recommendation. Check Versions.' }
-              : { label: `Install ${recommended.version}`, reason: actionBlocked, run: () => {
-                choose(recommended, true);
-              } }}
+            : recommended !== undefined ? { label: `Install ${recommended.version}`, reason: actionBlocked, run: () => {
+              choose(recommended, true);
+            } }
+              : alternatives ? { label: 'Choose version', run: openVersions }
+                : { label: 'Install', reason: recommendation.isPending ? 'Checking releases…' : blocked ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : 'No package is published.') }}
         />
       )}
       {health === undefined || state?.kind !== 'incompatible' || state.needsOmniview ? failed ?? lane : (
