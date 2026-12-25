@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 17,
+  "revision": 19,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:19cd3aa0d65e09571e34fa0d67910bbf8d15c63f68c60c7d7e4144bba83ed1e7",
+  "digest": "sha256:063057b123a732ada6c71310105342c16b05402c999d5f9329a04fe62c7f10c3",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1602,6 +1602,10 @@
       "since": 0
     },
     {
+      "key": "export:ListRowPanel",
+      "since": 18
+    },
+    {
       "key": "export:ListRows",
       "since": 0
     },
@@ -1864,6 +1868,10 @@
     {
       "key": "export:MeterProps",
       "since": 0
+    },
+    {
+      "key": "export:MeterReference",
+      "since": 19
     },
     {
       "key": "export:MiddleEllipsis",
@@ -3656,6 +3664,10 @@
     {
       "key": "export:undatedChangeTimes",
       "since": 0
+    },
+    {
+      "key": "export:usageScale",
+      "since": 19
     },
     {
       "key": "export:useAge",
@@ -9798,12 +9810,24 @@
       "since": 0
     },
     {
+      "key": "member:ListRow.panel",
+      "since": 18
+    },
+    {
       "key": "member:ListRow.selected",
       "since": 0
     },
     {
       "key": "member:ListRow.to",
       "since": 0
+    },
+    {
+      "key": "member:ListRowPanel.content",
+      "since": 18
+    },
+    {
+      "key": "member:ListRowPanel.label",
+      "since": 18
     },
     {
       "key": "member:ListRowsProps.label",
@@ -11002,6 +11026,14 @@
       "since": 0
     },
     {
+      "key": "member:MeterProps.age",
+      "since": 19
+    },
+    {
+      "key": "member:MeterProps.cap",
+      "since": 19
+    },
+    {
       "key": "member:MeterProps.end",
       "since": 0
     },
@@ -11026,12 +11058,28 @@
       "since": 0
     },
     {
+      "key": "member:MeterProps.valuePlace",
+      "since": 19
+    },
+    {
       "key": "member:MeterProps.valueText",
       "since": 0
     },
     {
       "key": "member:MeterProps.valueWidth",
       "since": 0
+    },
+    {
+      "key": "member:MeterReference.name",
+      "since": 19
+    },
+    {
+      "key": "member:MeterReference.role",
+      "since": 19
+    },
+    {
+      "key": "member:MeterReference.value",
+      "since": 19
     },
     {
       "key": "member:MiddleEllipsisProps.children",
@@ -16640,6 +16688,26 @@
     {
       "key": "member:sortableStep.().before",
       "since": 0
+    },
+    {
+      "key": "member:usageScale.().cap",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().end",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().marks",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().max",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().parts",
+      "since": 19
     }
   ]
 }

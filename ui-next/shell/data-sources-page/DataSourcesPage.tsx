@@ -12,7 +12,7 @@ import styles from './DataSourcesPage.module.css';
 import { oneAtATime } from './oneAtATime';
 import { RoutesSection } from './Routes';
 import type { Datasource, DatasourcesClient, Form, Provider, SettingField, Target, TestResult } from './types';
-import { sentenceOf } from './words';
+import { sentenceOf, verdictOf } from './words';
 
 // The Data sources page of the host: for every connection of a plugin that serves signals and answers a form, the datasources saved for it, and the form to add, test, change and delete one. It is a host page and knows no plugin: what a datasource
 // takes, what it is called and what it may be bound to are what the plugin's form says. No setting is a secret; a credential is bound to a slot of a SAVED datasource with the sheet of the Credentials page, and never passes through this one.
@@ -185,6 +185,7 @@ function Editor({ client, target, form, saved, busy, run, listed, saving, reread
 
   const issuesOf = (field: string): string | undefined => tested?.result.issues.find((issue) => issue.field === field)?.code;
   const general = issuesOf('');
+  const verdict = tested === undefined ? undefined : verdictOf(form, tested.result);
   const missing = name === '' ? 'Give it a name.' : form.fields.some((field) => field.required && field.type !== 'boolean' && (values.get(field.name) ?? '') === '') ? 'Fill the required fields.' : undefined;
   const working = busy ? 'Working' : undefined;
 
@@ -212,7 +213,7 @@ function Editor({ client, target, form, saved, busy, run, listed, saving, reread
         {form.fields.map((field) => {
           const issue = issuesOf(field.name);
           return (
-            <Field key={field.name} label={field.display} required={field.required} help={field.help || undefined} message={issue === undefined ? undefined : { kind: 'error', text: wordsOf(issue) }}>
+            <Field key={field.name} label={field.display} required={field.required} help={field.help || undefined} message={issue === undefined || verdict !== undefined ? undefined : { kind: 'error', text: wordsOf(issue) }}>
               <SettingInput
                 field={field}
                 value={values.get(field.name) ?? ''}
@@ -236,8 +237,8 @@ function Editor({ client, target, form, saved, busy, run, listed, saving, reread
           </Field>
         )}
       </fieldset>
-      {tested?.result.ok === true ? <Notice tone="success" live="status">{tested.unsaved && form.credentialSlots.length > 0 ? UNPROVEN : 'The test passed.'}</Notice> : null}
-      {tested?.result.ok === false ? <Notice tone="error" live="status">{general === undefined ? 'The test failed.' : `${wordsOf(general)}${general === 'invalid' ? neededPerhaps(form, values) : ''}`}</Notice> : null}
+      {tested?.result.ok === true ? <Notice tone="success" live="status">{verdict ?? (tested.unsaved && form.credentialSlots.length > 0 ? UNPROVEN : 'The test passed.')}</Notice> : null}
+      {tested?.result.ok === false ? <Notice tone="error" live="status">{verdict ?? (general === undefined ? 'The test failed.' : `${wordsOf(general)}${general === 'invalid' ? neededPerhaps(form, values) : ''}`)}</Notice> : null}
       {refused === undefined ? null : <Notice tone="error" live="alert">{refused}</Notice>}
     </Sheet>
   );

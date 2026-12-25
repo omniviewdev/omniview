@@ -129,13 +129,13 @@ func TestAWindowTriesASourceAndReadsWhatTheTestFound(t *testing.T) {
 		}
 		return signals.ConfigureResponse{Test: &signals.TestResult{
 			OK:      true,
-			Checks:  []signals.TestCheck{{Step: signals.CheckAnswered, Result: signals.CheckPassed, Milliseconds: 34}},
+			Checks:  []signals.TestCheck{{Step: signals.CheckAnswered, Result: signals.CheckPassed, Milliseconds: 34, Reason: signals.ReasonTooSlow}},
 			Sample:  &signals.TestSample{Name: "CPU", Unit: "percent", Value: 2.5, Points: []signals.SamplePoint{{Time: 1, Value: 2}}},
 			Choices: &signals.TestChoices{Field: "uid", Choices: []signals.TestChoice{{Value: "abc", Name: "Main"}}},
 		}}, nil
 	})
 	answer, err := d.service.TrySource(ctx, trySaved)
-	assert.JSONEq(t, `{"ok":true,"issues":[],"checks":[{"step":"answered","result":"passed","milliseconds":34}],`+
+	assert.JSONEq(t, `{"ok":true,"issues":[],"checks":[{"step":"answered","result":"passed","milliseconds":34,"reason":"tooSlow"}],`+
 		`"sample":{"name":"CPU","unit":"percent","value":2.5,"points":[{"time":1,"value":2}]},`+
 		`"choices":{"field":"uid","choices":[{"value":"abc","name":"Main"}],"more":false}}`, answered(t, answer, err))
 	require.Len(t, d.person.asked, 1)

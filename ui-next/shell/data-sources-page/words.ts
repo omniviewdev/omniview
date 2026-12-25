@@ -1,4 +1,61 @@
 import { parseAppError } from '../../../packages/omniviewdev-runtime/src/errors/parseAppError';
+import { BOUNDS, plain } from '../credentials-page/core/text';
+import type { Form, TestResult } from './types';
 
 /** What the host said of a call that failed, in its own words. */
 export const sentenceOf = (error: unknown): string => parseAppError(error).detail || 'Omniview did not answer.';
+
+/** The sentence for each reason that a step gives. A reason of a later version of the SDK has none here and says nothing. */
+const REASONS = new Map([
+  ['certificateUntrusted', 'The server answered with a certificate that this computer does not trust.'],
+  ['certificateWrongName', 'The server answered with a certificate for another name than the address.'],
+  ['certificateExpired', 'The server answered with a certificate that has expired or is not yet valid.'],
+  ['tooSlow', 'The server took too long to answer.'],
+  ['signInWanted', 'The address answered, and it wants a sign-in. Reading its data was not checked.'],
+  ['serverError', 'The server answered with an error.'],
+  ['unexpectedAnswer', 'Something else answered at this address, such as a proxy or its sign-in page.'],
+  ['notOffered', 'The server does not offer what Omniview asks for. It may be an older version.'],
+  ['noPermission', 'The sign-in is accepted, but it may not read the data. It lacks a permission.'],
+  ['addressNotFound', 'The name in this address cannot be found. Check its spelling, and the network or VPN that it needs.'],
+  ['connectionRefused', 'The machine at this address refused the connection. Check the port, and that the server is running.'],
+  ['limitReached', 'The server says that a limit is reached. Try again later.'],
+]);
+
+/**
+ * What the steps of a test say of it beyond its issue, in the host's words, and `undefined` where they say no more. No plugin sends a sentence: a step's
+ * reason, the steps and the field of the issue place the failure.
+ */
+export function verdictOf(form: Form, result: TestResult): string | undefined {
+  const state = (step: string): string | undefined => result.checks?.find((check) => check.step === step)?.result;
+  // The reason of a step that passed explains nothing that failed.
+  const because = result.checks?.find((check) => check.result !== 'passed' && REASONS.has(check.reason ?? ''))?.reason;
+  if (because !== undefined) {
+    // A permission may be lacking with no sign-in at all, as of a file.
+    return because === 'noPermission' && state('signedIn') !== 'passed' ? 'It may not be read: a permission is missing.' : REASONS.get(because);
+  }
+
+  if (result.ok) {
+    if (state('hasData') === 'failed') {
+      return 'The test passed. There is no data to read yet.';
+    }
+
+    return state('hasData') === 'skipped' ? 'The address answered. Reading its data was not checked.' : undefined;
+  }
+
+  if (state('answered') === 'failed') {
+    return 'Nothing answered at this address.';
+  }
+
+  if (state('signedIn') === 'failed') {
+    return 'The server refused the sign-in.';
+  }
+
+  // A value that the server does not have. An address is no such value, and one that is only missing says so at its field.
+  const [issue] = result.issues;
+  const field = form.fields.find((each) => each.name === issue?.field);
+  if (state('hasData') !== 'failed' || field === undefined || field.type === 'url' || issue?.code === 'required') {
+    return undefined;
+  }
+
+  return `The server has nothing under this \u201c${plain(field.display, BOUNDS.label)}\u201d.`;
+}
