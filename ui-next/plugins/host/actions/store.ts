@@ -711,6 +711,7 @@ export function createActionStore(
         if (record?.sourceRevision !== undefined) {
           recordRevisions.set(item, record.sourceRevision);
         }
+
         return item;
       });
     },
