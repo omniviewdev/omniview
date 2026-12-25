@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -1395,6 +1396,11 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 	if len(frames) != 0 {
 		frameContext = frames[0]
 	}
+	// A session of an object keeps its one row below.
+	var named []string
+	if s.object == nil && frameContext.descriptor != nil {
+		named = namedRowKeys(s.target, frameContext.descriptor)
+	}
 	// The receipt is independent of provider versions, names and UIDs. An unchanged sibling
 	// retains its receipt. A replacement at the same address and UID cannot replay its predecessor.
 	var receipt string
@@ -1473,7 +1479,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			if !exists && len(s.staging) >= stagingLimit {
 				return true, resourcev2.NewError("RESOURCE_LIMIT", "Source snapshot exceeds host limits.")
 			}
-			if s.object != nil && key != s.object.key {
+			if s.object != nil && key != s.object.key || named != nil && !slices.Contains(named, key) {
 				continue
 			}
 			member.admission = s.memberAdmission()
@@ -1563,7 +1569,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			} else {
 				continue
 			}
-			if s.object != nil && key != s.object.key {
+			if s.object != nil && key != s.object.key || named != nil && !slices.Contains(named, key) {
 				continue
 			}
 			if change.Reference != nil && change.Reference.Incarnation != nil {

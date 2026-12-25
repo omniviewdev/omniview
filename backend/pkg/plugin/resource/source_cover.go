@@ -148,7 +148,8 @@ func (sc *sourceCoordinator) attachCover(opctx context.Context, interest *source
 // joinWider makes the interest read a session that follows more than the reader asks for, and reports whether one did: nothing is asked of the plugin, and the reader's view tells it the
 // rows it asked for. The host is asked first whether it may show the reader all that the session reads, as it asks at every frame. A reader that it may not, reads a session of its own.
 // An object is read so only while the session holds it. Whether an object that a list lacks exists is a question for the plugin.
-func (sc *sourceCoordinator) joinWider(opctx context.Context, interest *sourceInterest, want sourceCover, object *sourceObject) (bool, error) {
+// The same holds for the rows that a list names by their IDs (namedRowKeys): each is held, or the reader has a session of its own.
+func (sc *sourceCoordinator) joinWider(opctx context.Context, interest *sourceInterest, want sourceCover, object *sourceObject, named []string) (bool, error) {
 	for _, s := range sc.coverCandidates(want) {
 		s.mu.Lock()
 		sc.mu.Lock()
@@ -156,14 +157,15 @@ func (sc *sourceCoordinator) joinWider(opctx context.Context, interest *sourceIn
 		if object != nil {
 			whole = whole && s.members[object.key].header != nil
 		}
+		whole = whole && s.holdsRowsLocked(named)
 		key, target, usable := s.key, s.target, whole && sc.coverUsableLocked(s, want)
 		sc.mu.Unlock()
 		s.mu.Unlock()
-		if !usable || object == nil && scopeSame(target.Scope, want.target.Scope) || s.admitReader(context.WithoutCancel(interest.ctx), observedWatchOperation, target) != nil {
+		if !usable || object == nil && named == nil && scopeSame(target.Scope, want.target.Scope) || s.admitReader(context.WithoutCancel(interest.ctx), observedWatchOperation, target) != nil {
 			continue
 		}
 		// The interest is the session's from the join on, and what reads the interests of a session finds the part there.
-		interest.part = &sourcePart{scope: want.target.Scope, object: object}
+		interest.part = &sourcePart{scope: want.target.Scope, named: named, object: object}
 		if joined, err := sc.joinSession(opctx, s, key, interest, want.binding); joined || err != nil {
 			return joined, err
 		}
@@ -178,7 +180,41 @@ func (s *sourceSession) holdsWholeLocked() bool {
 	return !s.superseded && s.provenance != nil && s.provenance.coverage.Enumeration == resourcev2.EnumerationExhausted
 }
 
-// withoutID is the scope with every value of the dimension that selects the id of an object: the rows of a list, of which the host picks the one by its address (sourcePart.object).
+// holdsRowsLocked says that the session holds every one of the rows. The caller holds the session's lock.
+func (s *sourceSession) holdsRowsLocked(keys []string) bool {
+	return !slices.ContainsFunc(keys, func(key string) bool { return s.members[key].header == nil })
+}
+
+// namedRowKeys are the keys of the rows that the target names by their IDs, on the dimension that selects the ID (Dimension.SelectsID), within one value of every identity dimension. It is nil for
+// a target that names no such rows. The plugin is to read those rows and no other, and the host tells no other, whatever the plugin or a wider list answers.
+func namedRowKeys(target resourcev2.ReadTarget, descriptor *resourcev2.ResourceType) []string {
+	at := slices.IndexFunc(descriptor.QueryDimensions, func(d resourcev2.Dimension) bool { return d.SelectsID })
+	if at < 0 {
+		return nil
+	}
+	ids := scopeConstraintOf(target.Scope, descriptor.QueryDimensions[at].Name)
+	if ids == nil || ids.Match != resourcev2.ScopeOneOf || ids.Values == nil {
+		return nil
+	}
+	target.Scope = slices.Clone(target.Scope)
+	one := scopeConstraintOf(target.Scope, ids.Dimension)
+	var keys []string
+	for _, id := range *ids.Values {
+		one.Values = &[]string{id}
+		address, ok := resourcev2.PointReadAddress(target, *descriptor)
+		if !ok {
+			return nil
+		}
+		key, err := resourcev2.AddressKey(address)
+		if err != nil {
+			return nil
+		}
+		keys = append(keys, key)
+	}
+	return keys
+}
+
+// withoutID is the scope with every value of the dimension that selects the id of an object: the rows of a list, of which the host picks those that are asked for by their addresses (sourcePart.object, sourcePart.named).
 func withoutID(scope resourcev2.QueryScope, descriptor resourcev2.ResourceType) resourcev2.QueryScope {
 	scope = slices.Clone(scope)
 	for _, dimension := range descriptor.QueryDimensions {

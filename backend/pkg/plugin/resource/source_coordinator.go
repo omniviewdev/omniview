@@ -528,8 +528,14 @@ func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID,
 	// how the type is read: what else such a binding requires is checked at every frame of a session of its own (objectReadFencedLocked).
 	if interest.joinPolicy == joinWiderList && mode == resourcev2.SourceModeSnapshotAndUpdates && (object == nil || interest.unconditional && !object.guarded) {
 		want := sourceCover{pluginID: pluginID, window: "", audience: audience, generation: generation, binding: binding, target: target, exact: false, names: false}
-		want.target.Scope = withoutID(target.Scope, binding.Descriptor)
-		if joined, joinErr := sc.joinWider(opctx, interest, want, object); joined || joinErr != nil {
+		var named []string
+		if object == nil {
+			named = namedRowKeys(target, &binding.Descriptor)
+		}
+		if object != nil || named != nil {
+			want.target.Scope = withoutID(target.Scope, binding.Descriptor)
+		}
+		if joined, joinErr := sc.joinWider(opctx, interest, want, object, named); joined || joinErr != nil {
 			cancel()
 			return joinErr
 		}
