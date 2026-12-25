@@ -250,7 +250,7 @@ func pinnedModule(t testing.TB, path string) pin {
 	}
 	_, source, _, _ := runtime.Caller(0)
 	repository := filepath.Join(filepath.Dir(source), "..", "..", "..")
-	cmd := exec.Command(fixtures.goTool, "list", "-mod=readonly", "-m", "-json", path) //nolint:gosec // The go command found when the package loaded, and a module path that a test names.
+	cmd := exec.CommandContext(t.Context(), fixtures.goTool, "list", "-mod=readonly", "-m", "-json", path) //nolint:gosec // The go command found when the package loaded, and a module path that a test names.
 	cmd.Dir = repository
 	cmd.Env = append(slices.Clone(fixtures.ambient), "GOWORK=off", "GOFLAGS=", "GOMODCACHE="+fixtures.paths().Modules)
 	output, err := cmd.Output()
