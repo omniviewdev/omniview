@@ -54,6 +54,19 @@
     line-height: var(--ov-lh-16);
   }
 
+  .stands {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-height: var(--ov-control-height);
+  }
+
+  .word {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
   /* The sentence of an error on a group: the words and the role carry it, the colour only repeats it. */
   .message {
     margin: 0;

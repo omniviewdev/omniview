@@ -1,5 +1,6 @@
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Badge } from '../Badge';
 import { Button } from '../Button';
 import { Field, type FieldMessage } from '../Field';
 import { FormActions, type FormCancel } from '../FormActions';
@@ -43,7 +44,7 @@ import {
   type SchemaFormObject,
   type SchemaFormValue,
 } from './draft';
-import { HELP_AT, SCHEMA_FORM_BUDGETS, admitModel, type FieldNode, type FormModel, type FormPath, type SchemaFormField, type SchemaFormItem } from './model';
+import { SCHEMA_FORM_BUDGETS, admitModel, type FieldNode, type FormModel, type FormPath, type SchemaFormField, type SchemaFormItem } from './model';
 import styles from './SchemaForm.module.css';
 
 /** What the lane of a field says before it cuts the sentence: 80 characters; the whole sentence is the control's description. */
@@ -383,15 +384,6 @@ function idsOf(rows: ReadonlyMap<string, readonly string[]>, pointer: string, le
 const memberAt = (value: SchemaFormValue | undefined, name: string): SchemaFormValue | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, name) ? (value as SchemaFormObject)[name] : undefined;
 
-function describedBy(node: FieldNode): { readonly help: string | undefined; readonly info: string | undefined } {
-  const text = node.description;
-  if (text === undefined) {
-    return { help: undefined, info: undefined };
-  }
-
-  return text.length <= HELP_AT ? { help: text, info: undefined } : { help: undefined, info: text };
-}
-
 type SlotProps = {
   readonly node: FieldNode;
   readonly label: string;
@@ -403,15 +395,14 @@ type SlotProps = {
 
 /** The field around a control: its label, its description and its lane. */
 function Slot({ node, label, message, secret, status, children }: SlotProps) {
-  const { help: description, info } = describedBy(node);
-  const help = status === undefined || description === undefined ? status ?? description : `${status}. ${description}`;
   return (
     <Field
       label={label}
       required={node.required}
       aside={node.deprecated ? 'deprecated' : undefined}
-      help={help}
-      info={info}
+      // What is true of the field now is on the page; what it is for is behind the mark beside its label.
+      help={status}
+      info={node.description}
       message={message}
       lane
       mark={secret === true ? { icon: 'lock', label: 'Secret', detail: `Its value is never shown.${node.withheld ? ' Leave it empty to keep it.' : ''}` } : undefined}
@@ -435,28 +426,46 @@ type LeafProps = {
   readonly actions: Actions;
 };
 
+/** A control with the word for what it shows beside it. The word's room is kept while it is not said, so that nothing moves; while it is, the control is described by it. */
+function Stands({ word, shown, children }: { readonly word: string; readonly shown: boolean; readonly children: ReactNode }) {
+  const field = useContext(FieldContext);
+  const id = useId();
+  const context = useMemo(() => field && { ...field, describedBy: [field.describedBy, shown ? id : undefined].filter(Boolean).join(' ') || undefined }, [field, shown, id]);
+  return (
+    <div className={styles.stands}>
+      <FieldContext.Provider value={context}>{children}</FieldContext.Provider>
+      <span id={id} className={styles.word} style={shown ? undefined : HIDDEN}>{word}</span>
+    </div>
+  );
+}
+
+const HIDDEN = { visibility: 'hidden' } as const;
+
 /** A plain yes or no. With a default the switch shows what the server uses until it is pressed; without one, neither answer is claimed. */
 function YesNo({ node, label, path, value, element, message, actions }: Pick<LeafProps, 'node' | 'label' | 'path' | 'value' | 'element' | 'actions'> & { readonly message: FieldMessage | undefined }) {
   const unsetLabel = useContext(UnsetLabel);
   const status = useContext(Live)?.[pointerOf(path)]?.status;
   const fallback = node.placeholder === 'true' ? true : node.placeholder === 'false' ? false : undefined;
   const optional = !node.required && !element;
-  // A form whose unset value has a word offers it beside On and Off, with what it means where that is stated; without one a switch shows the default.
-  if (fallback !== undefined && unsetLabel === undefined) {
+  // With a default the switch shows it until it is pressed. A form whose unset value has a word (`unsetLabel`) says which it is: the word stands beside the switch while nothing is sent for it, and pressing back to the default takes it away again.
+  if (fallback !== undefined) {
+    const stands = value === undefined && unsetLabel !== undefined;
+    const toggle = (
+      <Toggle
+        checked={typeof value === 'boolean' ? value : fallback}
+        onCheckedChange={(next) => {
+          actions.set(path, next === fallback && optional && unsetLabel !== undefined ? REMOVE : next);
+        }}
+      />
+    );
     return (
       <Slot node={node} label={label} message={message} status={status}>
-        <Toggle
-          checked={typeof value === 'boolean' ? value : fallback}
-          onCheckedChange={(next) => {
-            actions.set(path, next);
-          }}
-        />
+        {unsetLabel === undefined ? toggle : <Stands word={unsetLabel.toLowerCase()} shown={stands}>{toggle}</Stands>}
       </Slot>
     );
   }
 
-  const unset = fallback === undefined ? unsetLabel ?? 'Not set' : `${unsetLabel ?? 'Not set'} (${fallback ? 'on' : 'off'})`;
-  const options: SegmentedOption[] = [...(optional ? [{ value: '', label: unset }] : []), { value: 'true', label: 'On' }, { value: 'false', label: 'Off' }];
+  const options: SegmentedOption[] = [...(optional ? [{ value: '', label: unsetLabel ?? 'Not set' }] : []), { value: 'true', label: 'On' }, { value: 'false', label: 'Off' }];
   return (
     <Slot node={node} label={label} message={message} status={status}>
       <SegmentedControl
@@ -723,17 +732,18 @@ type FrameProps = {
 };
 
 function Frame({ node, label, children, message, onUnset }: FrameProps) {
-  const { help, info } = describedBy(node);
-  const text = help ?? info;
+  const text = node.description;
+  const noteId = useId();
   return (
-    <fieldset className={styles.group} data-ov-part="group" aria-label={label}>
+    <fieldset className={styles.group} data-ov-part="group" aria-label={label} aria-describedby={text === undefined ? undefined : noteId}>
       <legend className={styles.legend}>
         {label}
         {node.required ? <span aria-hidden="true"> *</span> : null}
         {node.deprecated ? <span className={styles.aside}> deprecated</span> : null}
+        {text === undefined ? null : <Badge icon="info" label={`About ${label}`} detail={text} />}
         {onUnset === undefined ? null : <IconButton size="row" variant="ghost" icon="close" label={`Unset ${label}`} onClick={onUnset} />}
       </legend>
-      {text === undefined ? null : <p className={styles.help}>{text}</p>}
+      {text === undefined ? null : <span id={noteId} hidden>{text}</span>}
       {message === undefined ? null : (
         <p className={styles.message} role="alert">
           {`Error: ${message}`}
