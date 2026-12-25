@@ -408,6 +408,9 @@ func frontendErrorFor(err error, keychain bool) error {
 		}
 	case errors.As(err, &unavailable):
 		if text, ok := storedReasonWordsFor(keychain)[unavailable.Reason]; ok {
+			if unavailable.Advice != "" {
+				text.detail = unavailable.Advice
+			}
 			return credentialAppError(err, text, "")
 		}
 	case errors.As(err, &binding):

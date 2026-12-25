@@ -31,7 +31,7 @@ func (p *pendingActionProgress) stop() {
 }
 
 // ReportActionProgress queues the latest progress for a native-owned active
-// task and returns its current durable record. The first fresh report opens a
+// task and returns its current published record. The first fresh report opens a
 // 250 ms window; subsequent reports replace its payload without moving the
 // deadline. Explicit task reports and terminal outcomes do not wait for it.
 func (s *Service) ReportActionProgress(owner string, req sdk.ReportTaskRequest) (sdk.Record, error) {
@@ -98,7 +98,7 @@ func (s *Service) flushActionProgress(id string, p *pendingActionProgress) {
 	}
 	p.timer = nil
 	v := s.state.Records[id]
-	_, err := s.persistAndPublishLocked(applyTaskReport(v, p.report))
+	_, err := s.commitProgressLocked(applyTaskReport(v, p.report))
 	if err == nil {
 		delete(s.actionProgress, id)
 	}

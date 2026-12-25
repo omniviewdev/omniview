@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
@@ -284,4 +285,96 @@ func TestOnlyTheBuiltInRegistryCallsItsPluginsOfficial(t *testing.T) {
 		require.Len(t, plugins, 1)
 		require.Equal(t, source.Builtin, plugins[0].Official, source.Name)
 	}
+}
+
+// personsVault is a token store that asks a person when a person's own action reads, as the Secret Service's does. It notes,
+// for each read, whether it was one under which the person could be asked.
+type personsVault struct {
+	registryTestVault
+	asked []bool
+	// left is the time that the first read of each call had, when it had an end.
+	left []time.Duration
+}
+
+func (*personsVault) PromptsForAPerson() {}
+
+func (v *personsVault) Get(ctx context.Context, _ string) (string, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.asked = append(v.asked, keycustody.PromptsAllowed(ctx))
+	var left time.Duration
+	if end, bounded := ctx.Deadline(); bounded {
+		left = time.Until(end)
+	}
+	v.left = append(v.left, left)
+	return "a-token", nil
+}
+
+func (v *personsVault) reads() []bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	asked := v.asked
+	v.asked, v.left = nil, nil
+	return asked
+}
+
+// The token is read for every request. What a person starts in the window may ask them; what the host starts by itself may not.
+func TestWhatAPersonStartsReadsTheTokenSoThatTheyCanBeAsked(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	vault := &personsVault{registryTestVault: registryTestVault{items: map[string]string{}}}
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient("https://public.example.test")
+	pm.registries = newRegistrySet(pm, vault)
+	allow := func(context.Context) bool { return true }
+	service := &RegistryService{set: pm.registries, authorize: allow}
+	require.NoError(t, service.SaveRegistry(t.Context(), "", "Team", server.URL, ""))
+	listed, err := service.ListRegistries(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, service.SetRegistryToken(t.Context(), listed.Registries[1].Source, "a-token"))
+	listed, err = service.ListRegistries(t.Context())
+	require.NoError(t, err)
+	source := listed.Registries[1].Source
+	selection := RegistryRelease{Version: "1.0.0", Channel: "stable", RegistrySource: source, ArtifactChecksum: strings.Repeat("a", 64)}
+	binding := &ServiceWrapper{Mgr: pm, AuthorizePrivateRegistry: allow}
+	all := func(asked []bool, want bool, what string) {
+		t.Helper()
+		require.NotEmpty(t, asked, what)
+		for _, got := range asked {
+			assert.Equal(t, want, got, what)
+		}
+	}
+
+	firstRead := func(what string) {
+		t.Helper()
+		vault.mu.Lock()
+		defer vault.mu.Unlock()
+		require.NotEmpty(t, vault.left, what)
+		// The prompt has its own time, which is longer than a request's.
+		assert.Greater(t, vault.left[0], time.Minute, what)
+		assert.LessOrEqual(t, vault.left[0], registryPromptTimeout, what)
+	}
+	_, _ = service.ListRegistryPlugins(t.Context(), source)
+	firstRead("the catalogue")
+	all(vault.reads(), true, "the catalogue that a person opens")
+	_, _ = service.GetRegistryReadme(t.Context(), source, "a-plugin")
+	all(vault.reads(), true, "a page of the catalogue")
+	_, _ = binding.InstallRegistryRelease(t.Context(), "a-plugin", selection)
+	firstRead("an install")
+	all(vault.reads(), true, "an install or an update that a person presses")
+
+	client, _, err := pm.registryClientForSource(t.Context(), source)
+	require.NoError(t, err)
+	_, _ = client.ListPlugins(t.Context())
+	all(vault.reads(), false, "a read of the host's own")
+	_, _ = pm.InstallRegistryRelease("a-plugin", selection)
+	all(vault.reads(), false, "an install that no window asked for")
+}
+
+// The catalogue shows the sentence that it is given, so a wait that ran out is one too, and not the words of a context.
+func TestAReadThatRanOutOfTimeIsSaidInWords(t *testing.T) {
+	err := registryReadError(fmt.Errorf("get: %w", context.DeadlineExceeded))
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NotContains(t, err.Error(), "context")
 }

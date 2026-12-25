@@ -923,10 +923,13 @@ func main() {
 	inventoryBinding := resource.NewEstateInventoryBinding(authenticatedWindows, attachInventory)
 	resourceVisuals := derived.NewResourceVisuals(visualEngine, resourceUIRealm, visualAssets)
 	// Only a window the realm saw the host create is shown the session of an agent that made an action, in the snapshot it is answered with: a page of a browser, and a session of
-	// the audit gateway, are not. No event carries it: the emit below reaches every window and every socket, whichever subscription the change was built for.
-	activityService, err := activity.NewService(stateDir.RootDir(), func(topic string, change activity.Change) {
-		app.Event.Emit(topic, change)
-	}, activity.WithHostWindows(resourceUIRealm))
+	// the audit gateway, are not. No event carries it: in server mode the broadcast below reaches every page and every socket, whichever subscription the change was built for.
+	var broadcastActivity func(string, activity.Change)
+	if browserSockets != nil {
+		broadcastActivity = func(topic string, change activity.Change) { app.Event.Emit(topic, change) }
+	}
+	activityFeeds := activity.NewWindowFeeds(broadcastActivity)
+	activityService, err := activity.NewService(stateDir.RootDir(), activityFeeds.Deliver, activity.WithHostWindows(resourceUIRealm))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: cannot open activity history: %v\n", err)
 		os.Exit(1)
@@ -1625,7 +1628,7 @@ func main() {
 	services := []application.Service{
 		// 1. Controllers — need ctx before plugin loading
 		application.NewService(actionService),
-		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm}),
+		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm, Feeds: activityFeeds}),
 		// Wails shuts services down in reverse order. The relay and resource
 		// controller settle action observations before graph history closes,
 		// and only the admin service closes it.

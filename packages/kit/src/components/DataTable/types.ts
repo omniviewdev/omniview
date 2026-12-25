@@ -165,7 +165,7 @@ export type DataTableProps<TRow> = {
    */
   readonly rowMenu?: string | undefined;
   /**
-   * With `rowMenu`: each row ends in a button that opens the row's menu, named by what this says of the row ("Actions for web-1"). It is drawn while the row is under the pointer or holds the focus and is always a Tab stop, and its column
+   * With `rowMenu`: each row ends in a button that opens the row's menu, named by what this says of the row ("Actions for web-1"). Every row draws it, it is a Tab stop, and its column
    * stays at the end edge while the table scrolls sideways.
    */
   readonly rowMenuLabel?: ((row: TRow) => string) | undefined;

@@ -606,7 +606,7 @@ func TestAContextThatHasEndedIsNeverLetIntoTheGate(t *testing.T) {
 		if err := shared.enter(ended); !errors.Is(err, context.Canceled) {
 			t.Fatalf("attempt %d: a context that had ended was let in: %v", attempt, err)
 		}
-		if len(shared) != 0 {
+		if len(shared.turn) != 0 {
 			t.Fatalf("attempt %d: the gate that refused it is not free", attempt)
 		}
 	}
