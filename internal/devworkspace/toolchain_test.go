@@ -230,12 +230,12 @@ func TestPrivateNodeAliasesExecuteActualRenamedRuntime(t *testing.T) {
 	}
 	defer source.Close()
 	if err = writeExecutable(func() error {
-		target, err := os.OpenFile(renamed, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
-		if err != nil {
-			return err
+		target, openErr := os.OpenFile(renamed, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
+		if openErr != nil {
+			return openErr
 		}
-		_, err = io.Copy(target, source)
-		return errors.Join(err, target.Close())
+		_, copyErr := io.Copy(target, source)
+		return errors.Join(copyErr, target.Close())
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -267,9 +267,9 @@ func TestPrivateNodeAliasesExecuteActualRenamedRuntime(t *testing.T) {
 				cmd := command()
 				cmd.Dir = root
 				cmd.Env = env
-				raw, err := cmd.CombinedOutput()
-				if err != nil {
-					t.Fatalf("actual node alias failed: %v\n%s", err, raw)
+				raw, runErr := cmd.CombinedOutput()
+				if runErr != nil {
+					t.Fatalf("actual node alias failed: %v\n%s", runErr, raw)
 				}
 				var got struct {
 					Node string
