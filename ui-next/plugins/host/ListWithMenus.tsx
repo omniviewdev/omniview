@@ -6,10 +6,11 @@ import type { ListPageProps } from '../../page';
 import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { copyToClipboard, useMaybeNotices } from '../../shell';
 import { useActionHost } from './actions/context';
-import { ACCESS_CHECKING } from './actions/availability';
+import { ACCESS_CHECKING, sameReference } from './actions/availability';
 import { actionButtons, joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { pinActionReadiness } from './actions/readiness';
-import { triggerAction, type Followed, type Reopen, type Typed } from './actions/run';
+import { places, sameAction } from './actions/places';
+import { triggerAction, type Followed, type Typed } from './actions/run';
 import { addressInActionType } from './actions/target';
 import type { PluginSource } from './contributions';
 import { placeNow, type PlaceHost } from './detailScope';
@@ -315,39 +316,12 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       };
     };
 
-    /** The row of the same object as the list shows it now, where the action is offered on it. */
-    const rowNow = (id: string) => {
-      const latest = committed.read();
-      // The object, not its row: a list that was read again may key its rows anew.
-      return latest?.visibleRows?.find(candidate => {
-        const found = rowEvidence(latest.recordOf, latest.typeTarget, candidate, connection);
-        return found?.addressKey === addressKey && found.record.reference.incarnation === incarnation &&
-          store.items(actionTarget(found)).some(item => item.ref.action === id);
-      });
-    };
-
-    const reopenOf = (id: string, preview: boolean): Reopen => ({
-      here: () => tabs.getSnapshot().active === tabId && tabs.getSnapshot().activeVisit === place.visit.visit,
-      ready: () => rowNow(id) !== undefined,
-      take: () => {
-        const now = rowNow(id);
-        chooser.publish(undefined);
-        if (now !== undefined) {
-          builder.read()?.(now, []);
-        }
-
-        const again = chooser.read();
-        return again && ((typed) => {
-          again(id, preview, typed);
-        });
-      },
-    });
-
     const choose = (id: string, preview: boolean, typed?: Typed) => {
       const chosen = follow();
       const item = chosen && store.items(actionTarget(chosen)).find(({ descriptor }) => descriptor.id === id);
       if (item !== undefined) {
-        triggerAction(runner, item, { current: here, follow: newestOf(chosen!.row, id), watch: watchRun, draft: typed, reopen: reopenOf(id, preview), ...(preview ? { preview } : {}) });
+        const stays = () => tabs.getSnapshot().active === tabId && tabs.getSnapshot().activeVisit === place.visit.visit;
+        triggerAction(runner, item, { current: here, follow: newestOf(chosen!.row, id), watch: watchRun, draft: typed, stays, ...(preview ? { preview } : {}) });
       }
     };
 
@@ -456,6 +430,33 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   useLayoutEffect(() => {
     builder.publish(appendActions);
   }, [builder, appendActions]);
+  // A form that lapsed is opened anew on the row of its object, by whichever list of it is on screen then.
+  useLayoutEffect(() => places.stand((item) => {
+    const latest = committed.read();
+    const { reference } = item.ref.target;
+    if (reference === undefined || latest?.actionScope === undefined || tabs.getSnapshot().active !== tabId) {
+      return undefined;
+    }
+
+    const { actions: { store }, connection } = latest.actionScope;
+    const row = latest.visibleRows?.find((candidate) => {
+      const found = rowEvidence(latest.recordOf, latest.typeTarget, candidate, connection);
+      return found !== undefined && sameReference(found.record.reference, reference) &&
+        store.items({ pluginID: entry.id, route: found.route, reference: found.record.reference, record: found.record }).some((one) => sameAction(one, item));
+    });
+    // The row's menu is built anew, as when it is opened, and the action is chosen in it.
+    return row === undefined ? undefined : () => {
+      chooser.publish(undefined);
+      builder.read()?.(row, []);
+      const choose = chooser.read();
+      return choose && ((typed, preview) => {
+        choose(item.ref.action, preview, typed);
+      });
+    };
+  }), [committed, chooser, builder, entry.id, tabs, tabId]);
+  useLayoutEffect(() => {
+    places.changed();
+  });
   // The items of the owner's point stand with the owner's own, then the actions, then the host's points', as in the page's menu.
   const listed = actionScope === undefined ? owned : appendActions;
   const extendRowMenu = useMemo<ListPageProps<TRow>['extendRowMenu']>(

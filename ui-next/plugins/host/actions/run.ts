@@ -7,6 +7,7 @@ import {
   type ActionSnapshot, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { PreviewAsk } from './ActionParameters';
+import { places } from './places';
 import { pinActionReadiness } from './readiness';
 import type { Refused } from './refusal';
 import type { Filling } from './filled';
@@ -25,19 +26,11 @@ type LiveOptions = {
 type BulkOptions = LiveOptions & { readonly input?: Value };
 /** The newest version of the object an action was chosen on, or why that object can no longer take it. */
 export type Followed = ActionItemV1 | 'gone' | 'replaced' | 'withdrawn' | 'elsewhere';
-/** How a form that can no longer be sent is opened anew, for a place that can say what its object is now. */
-export type Reopen = {
-  /** Whether the person is still where the form was opened. */
-  readonly here: () => boolean;
-  /** Whether the action can be opened on its object now. */
-  readonly ready: () => boolean;
-  /** Takes the object as the place has it now, and answers how to open the form on it with what was typed; nothing where it cannot. */
-  readonly take: () => ((typed: Typed) => void) | undefined;
-};
 /** What a person typed in a form. */
 export type Typed = Refused['draft'];
 type RunOptions = BulkOptions & {
-  readonly reopen?: Reopen;
+  /** Whether the person is still where the action was chosen. With it, a form that can no longer be sent offers to be opened anew (`places`). */
+  readonly stays?: (() => boolean) | undefined;
   /** What the form starts with: what was typed in the one it is opened in place of. */
   readonly draft?: Refused['draft'] | undefined;
   /**
@@ -943,36 +936,47 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     const available = () => hasEvidence && item.disabledReason === undefined && (follow !== undefined || store.current(item));
     // The connection as the action found it (of another plugin than the action's own, where it borrows one).
     const opened = pinActionReadiness(item.descriptor.connectionOwner ?? item.ref.target.pluginID, item.ref.target.route);
-    const reopen = options?.reopen;
+    const stays = options?.stays;
     const openAgain = (typed: Refused['draft']) => {
-      const open = reopen?.take();
+      const open = places.find(item)?.();
       if (open !== undefined && dialog?.kind === 'parameters') {
         afterwards = () => {
-          open(typed);
+          open(typed, options?.preview === true);
         };
 
         dialog.dismiss();
       }
     };
 
-    let isLapsed = false;
+    /** The form that lapsed: from then on the pages that stand are asked of it. */
+    let lapsed: { readonly id: number; readonly unwatch: () => void } | undefined;
     /**
      * Keeps the open form where it can no longer be sent for a change under it: its connection was made again, or, where the place can open it anew, what it was opened on was read again while the person stayed. Nothing was sent, so nothing
      * failed. A connection that was removed ends the form.
+     *
+     * Opened anew it is by a page that stands then, which need not be the one it was opened on.
      */
     const keptForm = (current: () => boolean) => {
       if (dialog?.kind !== 'parameters' || opened.removed()) {
         return false;
       }
 
-      const here = reopen?.here() === true;
-      isLapsed ||= opened.madeAgain() || (here && !current());
-      if (!isLapsed) {
-        return false;
+      const here = stays?.() === true;
+      if (lapsed === undefined) {
+        if (!opened.madeAgain() && !(here && !current())) {
+          return false;
+        }
+
+        const { id } = dialog;
+        lapsed = { id, unwatch: stays === undefined ? () => undefined : places.watch(() => {
+          if (dialog?.id === id) {
+            keptForm(current);
+          }
+        }) };
       }
 
       const blocked = opened.madeAgain() ? remade : changedPage;
-      const again = here ? (reopen.ready() ? openAgain : null) : undefined;
+      const again = here ? (places.find(item) === undefined ? null : openAgain) : undefined;
       // Only a change is shown: what draws it asks this again.
       if (dialog.blocked !== blocked || dialog.again !== again) {
         show({ ...dialog, blocked, again });
@@ -1151,7 +1155,10 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       revise: follow === undefined ? undefined : revise,
       interrupted: keptForm,
       currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,
-      release: options?.release,
+      release: () => {
+        lapsed?.unwatch();
+        options?.release?.();
+      },
     });
   }
 

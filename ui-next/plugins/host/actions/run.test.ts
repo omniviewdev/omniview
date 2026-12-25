@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as HostRuntime from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { ActionSnapshot, DeleteBatchResult } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { filledFrom } from './filled';
+import { places } from './places';
 import { createActionRunner, triggerAction, type Followed, type Typed } from './run';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_DELETE_ENTRY, type ActionItemV1 } from './types';
@@ -1098,22 +1099,20 @@ describe('a form belongs to the object, not to one version of it', () => {
     const action = item(taint);
     const { runner } = setup();
     let notify = (): void => undefined;
-    let ready = false;
     let live = true;
     const second: Array<Promise<void>> = [];
+    // No page stands yet that has the object.
+    let ready = false;
+    const stop = places.stand(() => (ready ? () => (typed) => {
+      second.push(runner.runAction(action, { draft: typed }));
+    } : undefined));
     const run = runner.runAction(action, {
       current: () => live,
       watch: (changed) => {
         notify = changed;
         return () => undefined;
       },
-      reopen: {
-        here: () => true,
-        ready: () => ready,
-        take: () => (typed) => {
-          second.push(runner.runAction(action, { draft: typed }));
-        },
-      },
+      stays: () => true,
     });
     const id = formOf(runner).id;
 
@@ -1121,8 +1120,9 @@ describe('a form belongs to the object, not to one version of it', () => {
     notify();
     expect(formOf(runner)).toMatchObject({ id, blocked: 'This page changed.', again: null });
 
+    // A page that stands later is asked without a word from the place the form was opened in.
     ready = true;
-    notify();
+    places.changed();
     const typed = { mode: 'kept' } as unknown as Typed;
     formOf(runner).again?.(typed);
 
@@ -1135,6 +1135,7 @@ describe('a form belongs to the object, not to one version of it', () => {
     expect(native.startResourceAction).not.toHaveBeenCalled();
     formOf(runner).dismiss();
     await expect(second[0]).rejects.toThrow('The action was cancelled.');
+    stop();
   });
 
   it('keeps the form through many versions and sends the descriptor of the newest one', async () => {

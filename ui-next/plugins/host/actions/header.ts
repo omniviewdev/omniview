@@ -4,6 +4,7 @@ import { preloadDialogPart } from './dialogPart';
 import { useActionHost } from './context';
 import type { ActionHost } from './host';
 import { projectHeader } from './project/header';
+import { places, sameAction, type Take } from './places';
 import { actionPendingKey, followActive, triggerAction, type Typed } from './run';
 import type { ActionStore } from './store';
 import type { ActionItemV1, ActionTargetV1 } from './types';
@@ -45,6 +46,17 @@ function createHeaderAuthority() {
       // Filter/readiness evidence can change without replacing the action target.
       observer?.();
     },
+    /** How the action of a lapsed form is opened anew on this page, where the page is on screen and offers it on the same object. */
+    find(item: ActionItemV1): Take | undefined {
+      const now = committed;
+      const next = now?.target === undefined ? undefined : now.host.store.items(now.target).find((one) => sameAction(one, item));
+      return now === undefined || next === undefined ? undefined : () => {
+        const still = now.capture();
+        return !still?.() ? undefined : (typed) => {
+          this.run(now.host, next, still, typed);
+        };
+      };
+    },
     select(host: ActionHost, target: ActionTargetV1, item: ActionItemV1, capture: Capture) {
       const binding = committed;
       if (binding?.target !== target || binding.host !== host || !host.store.current(item)) {
@@ -65,8 +77,6 @@ function createHeaderAuthority() {
     },
     run(host: ActionHost, item: ActionItemV1, stillHere: () => boolean, draft: Typed | undefined) {
       const newest = followActive(host, item);
-      // The same action on the object as the page has it now.
-      const offered = () => committed?.target === undefined ? undefined : committed.host.store.items(committed.target).find((one) => one.ref.action === item.ref.action);
       // A page that is not run for a while, as one of a held connection, has let go of its binding: the person has not left it.
       const stays = host.stays();
       triggerAction(host.runner, item, {
@@ -81,18 +91,7 @@ function createHeaderAuthority() {
           };
         },
         draft,
-        reopen: {
-          here: stays,
-          ready: () => offered() !== undefined,
-          take: () => {
-            const next = offered();
-            const still = next === undefined ? undefined : committed?.capture();
-            const now = committed;
-            return next === undefined || now === undefined || !still?.() ? undefined : (typed) => {
-              this.run(now.host, next, still, typed);
-            };
-          },
-        },
+        stays,
       });
     },
   };
@@ -153,8 +152,10 @@ export function useActionHeader(
   useLayoutEffect(() => () => {
     authority.unbind();
   }, [authority]);
+  useLayoutEffect(() => places.stand((item) => authority.find(item)), [authority]);
   useLayoutEffect(() => {
     authority.changed();
+    places.changed();
   });
 
   return useMemo(() => {

@@ -21,7 +21,7 @@ type Posted = NoticesState['recent'][number];
 // The records this feature posts, by what it writes on them: the app's titles, and for plugins a title of availability over its own action.
 const isAppRecord = (record: Posted): boolean => /^Omniview \S+ is (available|ready to install)$/u.test(record.name);
 const isPluginRecord = (record: Posted): boolean => /(is|are) available$/u.test(record.name) && record.actions.some((action) => action.label === VIEW_UPDATES);
-const isHeldRecord = (record: Posted): boolean => / is waiting for /u.test(record.name) && record.actions.some((action) => action.label === 'Update');
+const isHeldRecord = (record: Posted): boolean => record.name.endsWith(' is waiting') && record.actions.some((action) => action.label === 'Update');
 const isAppliedRecord = (record: Posted): boolean => /plugins? (was|were) updated$/u.test(record.name) && record.actions.some((action) => action.label === VIEW_UPDATES);
 
 /** Watches `updates` and posts to `notices`; answers what ends the watch. */
@@ -42,8 +42,8 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
     }
   };
 
-  const post = (title: string, actions: NonNullable<NoticeInput['actions']>): void => {
-    mine.add(notices.notify({ title, severity: 'info', initiator: 'system', actions }).id);
+  const post = (title: string, actions: NonNullable<NoticeInput['actions']>, detail?: string): void => {
+    mine.add(notices.notify({ title, detail, severity: 'info', initiator: 'system', actions }).id);
   };
 
   const sweep = (): void => {
@@ -103,7 +103,7 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
       if (!waiting.has(key)) {
         clearTimeout(timer);
         holds.delete(key);
-        remove((record) => isHeldRecord(record) && record.name.startsWith(said));
+        remove((record) => isHeldRecord(record) && record.name === said);
       }
     }
 
@@ -112,13 +112,13 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
         continue;
       }
 
-      const said = `${item.name} ${item.version} is waiting for `;
+      const said = `${item.name} ${item.version} is waiting`;
       holds.set(key, { said, timer: setTimeout(() => {
         const now = updates.getSnapshot().plugins.available.find((one) => keyOf(one) === key);
         if (now !== undefined) {
-          post(`${said}${waitedFor(now)}`, [{ id: 'update', label: 'Update', primary: true, run: () => {
+          post(said, [{ id: 'update', label: 'Update', primary: true, run: () => {
             updates.request();
-          } }]);
+          } }], `For ${waitedFor(now)}.`);
         }
       }, HELD_MS) });
     }

@@ -548,6 +548,19 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
     }
   };
 
+  /** The plugin's process ends and is started again: a new load of it, under a new generation. */
+  const restart = async () => {
+    const [first, ...rest] = plugins.getSnapshot();
+    act(() => {
+      plugins.set([{ id: first!.id, name: first!.name, phase: 'loading' }, ...rest]);
+    });
+    await act(async () => authority.replaceSources([peer, { ...owner, generation: 'owner-again' }]));
+    act(() => {
+      plugins.set([{ ...first!, generation: 'owner-again' }, ...rest]);
+    });
+    await act(async () => undefined);
+  };
+
   const tree = <MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()}
     terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} session={captured} activity={activity}
     graph={sources ? { ...sources.source, recorded: { getSnapshot: () => recorded, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => false } : undefined}
@@ -568,7 +581,7 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
     baseline.windowCommits += 1;
   }}>{root}</Profiler>);
   await (kind === 'list' ? screen.findByRole('button', { name: 'alpha' }) : screen.findByRole('button', { name: kind === 'item' ? 'Attach' : 'Card a' }));
-  return { authority, set, relist, relisted, hold, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
+  return { authority, set, relist, relisted, hold, restart, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
 }
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
@@ -1094,6 +1107,45 @@ it('opens a row action form again with what was typed once its connection is the
   set([{ ...original, key: 'alpha-reread', record: { ...original.record!, key: 'alpha-reread' } }]);
 
   expect(within(form).getByRole('alert')).toHaveTextContent('The connection changed. Open the action again.');
+  await user.click(within(form).getByRole('button', { name: 'Open again' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: /^Report item/ })).toBeVisible();
+  });
+  const again = screen.getByRole('dialog', { name: /^Report item/ });
+  expect(within(again).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+  await user.click(within(again).getByRole('button', { name: 'Report item' }));
+  expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
+});
+
+// A plugin whose process ends is loaded anew: its pages are new ones, and the form has to find the object on the one that is on screen then.
+it.each(['list', 'item'] as const)('opens a form of a %s page again with what was typed after its plugin was started again', async (kind) => {
+  const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
+  serveRowActions([descriptor]);
+  const { restart } = await mount(kind, kind === 'list' ? { rows: [observedRow(ROWS[0])], record: row => row.record, menu: false, outlet: false } : {});
+  await act(async () => undefined);
+  vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+  await act(async () => {
+    await requireConnectionReady('owner', 'west');
+  });
+  const user = userEvent.setup();
+  if (kind === 'list') {
+    openRow('alpha');
+  } else {
+    await user.click(await screen.findByRole('button', { name: 'More actions for alpha' }));
+  }
+
+  await user.click(await screen.findByRole('menuitem', { name: 'Report item' }));
+  const form = await screen.findByRole('dialog', { name: /^Report item/ });
+  await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
+
+  await restart();
+  expect(screen.queryByRole('dialog', { name: / failed$/ })).toBeNull();
+  expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+
+  await waitFor(() => {
+    expect(within(form).getByRole('button', { name: 'Open again' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
   await user.click(within(form).getByRole('button', { name: 'Open again' }));
   await waitFor(() => {
     expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull();

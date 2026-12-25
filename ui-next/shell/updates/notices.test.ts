@@ -101,7 +101,8 @@ describe('update notices', () => {
     const { updates, notices, titles } = await watched(host);
     await updates.check();
     await settle();
-    const said = 'Gadget 1.2.0 is waiting for unsaved changes in 1 tab';
+    // The title stays short whatever it waits for: what that is, is the sentence under it.
+    const said = 'Gadget 1.2.0 is waiting';
     await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
     expect(titles()).not.toContain(said);
 
@@ -109,6 +110,7 @@ describe('update notices', () => {
     expect(titles().filter((title) => title === said)).toHaveLength(1);
     const record = notices.store.getSnapshot().recent.find((one) => one.name === said);
     expect(record?.actions.map((action) => action.label)).toEqual(['Update']);
+    expect(record?.text).toBe('For unsaved changes in 1 tab.');
     await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
     expect(titles().filter((title) => title === said)).toHaveLength(1);
 
