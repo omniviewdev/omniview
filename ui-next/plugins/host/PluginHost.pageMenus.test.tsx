@@ -1935,6 +1935,8 @@ it('serves a page read in no connection, the landing, with no connection to veri
 
 // The quick view of a custom page (LH4c) has no menu of its own to fill: its More actions is the page's own `useMenu` (`menu: { id, key }`), so the page asks for what contributors offer inside its menu's opening, as it does for a card, and names the thing (`about`) so that a contributed command says it was chosen for it and not for the page.
 it('opens the page\'s own menu behind More actions of its quick view, with what contributors offer after its own items, and a chosen one runs as it does in the page', async () => {
+  // jsdom's own window, 1,024 px, is narrower than the least one that draws the right region.
+  vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1280);
   const { notices } = await mount('landing');
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Show quick view' }));
