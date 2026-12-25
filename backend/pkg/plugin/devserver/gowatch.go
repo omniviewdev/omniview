@@ -399,7 +399,7 @@ func (gw *goWatcherProcess) debounceRebuild(mu *sync.Mutex, timers map[string]*t
 	t, exists := timers[name]
 	if !exists {
 		t = time.AfterFunc(math.MaxInt64, func() {
-			gw.handleRebuild(name, nil)
+			_ = gw.handleRebuild(name, nil) // The build records and reports its own failure.
 			mu.Lock()
 			delete(timers, name)
 			mu.Unlock()

@@ -426,7 +426,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         };
       },
     };
-  }, [committed, chooser, builder, scope, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer]);
+  }, [committed, chooser, scope, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer]);
   useLayoutEffect(() => {
     builder.publish(appendActions);
   }, [builder, appendActions]);

@@ -552,11 +552,11 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
   const restart = async () => {
     const [first, ...rest] = plugins.getSnapshot();
     act(() => {
-      plugins.set([{ id: first!.id, name: first!.name, phase: 'loading' }, ...rest]);
+      plugins.set([{ id: first.id, name: first.name, phase: 'loading' }, ...rest]);
     });
     await act(async () => authority.replaceSources([peer, { ...owner, generation: 'owner-again' }]));
     act(() => {
-      plugins.set([{ ...first!, generation: 'owner-again' }, ...rest]);
+      plugins.set([{ ...first, generation: 'owner-again' }, ...rest]);
     });
     await act(async () => undefined);
   };
