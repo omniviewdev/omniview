@@ -1,15 +1,7 @@
-import type * as Part from './ActionDialog';
+import { lazyPart } from '../lazyPart';
 
-/** Loads the part that draws an action's dialogs: asked where actions are offered, so that it is there when one is chosen. A load that failed is forgotten and tried again at the next ask. */
-let part: Promise<typeof Part> | undefined;
-
-export async function loadDialogPart(): Promise<typeof Part> {
-  part ??= import('./ActionDialog').catch((error: unknown) => {
-    part = undefined;
-    throw error;
-  });
-  return part;
-}
+/** Loads the part that draws an action's dialogs: asked where actions are offered, so that it is there when one is chosen. A load that failed is asked for anew at the next ask. */
+export const loadDialogPart = lazyPart(async () => import('./ActionDialog'));
 
 /** The same, where nothing waits for it. */
 export function preloadDialogPart(): void {
