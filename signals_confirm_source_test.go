@@ -157,3 +157,27 @@ func TestNoTextFieldNamesTheHostOfTheQuestion(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(read, "It sends to:"))
 	assert.Contains(t, read, "It sends to:\n  https://evil.example:443")
 }
+
+func TestAQuestionNamesTheProductAsThePluginsTextAndMarksAChange(t *testing.T) {
+	question := sourceQuestionOf(hubsignals.ConfigTest, nil)
+	question.Type = &hubsignals.QuestionType{ID: "cloud", Name: "Hosted \"metrics\""}
+	_, message, fits := configQuestionText(question)
+	require.True(t, fits)
+	assert.Contains(t, plain(message), `Type: "Hosted \"metrics\"", id "cloud"`, "a quote of the name closes nothing")
+
+	question = sourceQuestionOf(hubsignals.ConfigSave, nil)
+	question.DatasourceID, question.Type = "ds-1", &hubsignals.QuestionType{ID: "cloud", Name: "Hosted metrics"}
+	question.Replaces = &hubsignals.ReplacedDatasource{
+		Name: question.Datasource, Settings: question.Settings, CredentialSlot: question.CredentialSlot,
+		Type: &hubsignals.QuestionType{ID: "open", Name: "Open metrics"}, TypeChanged: true,
+	}
+	_, message, fits = configQuestionText(question)
+	require.True(t, fits)
+	assert.Contains(t, plain(message), `Type (changed): "Hosted metrics", id "cloud"`)
+	assert.Contains(t, plain(message), `was "Open metrics", id "open"`)
+
+	question.Replaces.Type, question.Replaces.TypeChanged = question.Type, false
+	_, message, _ = configQuestionText(question)
+	assert.Contains(t, plain(message), `Type: "Hosted metrics", id "cloud"`)
+	assert.NotContains(t, plain(message), "Open metrics")
+}

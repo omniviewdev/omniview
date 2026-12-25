@@ -82,7 +82,7 @@ func TestAQuestionNamesEverySettingTheSlotAndItsPins(t *testing.T) {
 		Replaces: &hub.ReplacedDatasource{
 			Name:           "main",
 			Settings:       []hub.QuestionSetting{shown("url", mainURL, pinnedOrigin), shown("mirror", mirrorURL, mirrorOrigin), shown("note", "plain words", "")},
-			CredentialSlot: "pinned", Origins: []string{pinnedOrigin}, Incomplete: false, NameChanged: false, SlotChanged: false,
+			CredentialSlot: "pinned", Origins: []string{pinnedOrigin}, Incomplete: false, NameChanged: false, SlotChanged: false, Type: nil, TypeChanged: false,
 		},
 		Details: nil,
 	}
@@ -330,5 +330,49 @@ func TestADestinationThatCannotBeNamedIsNotAskedAbout(t *testing.T) {
 			_, err := b.do(t, signals.ConfigureRequest{Delete: &signals.DeleteDatasource{ID: "ds-1"}})
 			require.NoError(t, err, "a datasource that cannot be used can still be removed")
 		})
+	}
+}
+
+// productForm offers two products of one address.
+func productForm() signals.Form {
+	product := func(id, name string) signals.SourceType {
+		return signals.SourceType{ID: id, Name: name, Fields: []signals.SourceField{{Name: "url", Required: true}}}
+	}
+	return signals.Form{
+		Fields: []signals.SettingField{{Name: "url", Type: signals.SettingURL, Required: true}},
+		Types:  []signals.SourceType{product("open", "Open metrics"), product("cloud", "Hosted metrics")},
+	}
+}
+
+// The product of a datasource is no setting, so a question names it by itself, and says that a Save gives a saved one
+// another although nothing else of it changes.
+func TestAQuestionNamesTheProductAndThatItChanges(t *testing.T) {
+	of := func(product string) signals.Datasource {
+		d := datasource("", "url", mainURL)
+		d.Type = product
+		return d
+	}
+	open, cloud := &hub.QuestionType{ID: "open", Name: "Open metrics"}, &hub.QuestionType{ID: "cloud", Name: "Hosted metrics"}
+
+	saved, held := of("cloud"), of("open")
+	got := put(t, productForm(), signals.ConfigureRequest{Save: &saved}, held)
+	assert.Equal(t, cloud, got.Type)
+	require.NotNil(t, got.Replaces)
+	assert.Equal(t, open, got.Replaces.Type)
+	assert.True(t, got.Replaces.TypeChanged)
+
+	same := put(t, productForm(), signals.ConfigureRequest{Save: &held}, held)
+	assert.Equal(t, open, same.Type)
+	assert.False(t, same.Replaces.TypeChanged)
+
+	for name, request := range map[string]signals.ConfigureRequest{
+		"a test of values that are not saved": {Test: &saved},
+		"a test of a saved datasource":        {Test: &signals.Datasource{ID: "ds-1"}},
+	} {
+		want := cloud
+		if request.Test.ByID() {
+			want = open
+		}
+		assert.Equal(t, want, put(t, productForm(), request, held).Type, name)
 	}
 }

@@ -57,3 +57,33 @@ func TestNoHintPointsBelowAnEmbeddedResource(t *testing.T) {
 	assert.Equal(t, []resource.ColumnHint{column("size", "spec", "size")}, presentationOf(t, served, "widgets").Columns)
 	assert.Equal(t, 1, served.Dropped.Presentation)
 }
+
+// An encoded value (`format: byte` or `binary`) often says how it is written and not that it is secret, so it withholds the values it can reach and leaves the rest of the type. A password, a write-only value and `x-sensitive`
+// still withhold the whole type: a controller may repeat such a value in a status or a message.
+func TestAnEncodedValueWithholdsWhatItReachesAndNoMore(t *testing.T) {
+	declared := declaredPresentation(column("size", "spec", "size"), column("blob", "spec", "blob"))
+	served := func(t *testing.T, schema string) []resource.ColumnHint {
+		f := newPresentationFixture(t, map[string]string{"widgets": schema}, presentedType("widgets", declared))
+		f.readSchema(t, "widgets")
+		p := presentationOf(t, f.catalog(t), "widgets")
+		return p.Columns
+	}
+
+	// The good case: a body of bytes deep in a route, and the values beside it (Istio's VirtualService).
+	blob := `,"blob":{"type":"string","format":"byte"}`
+	assert.Equal(t, []resource.ColumnHint{column("size", "spec", "size")}, served(t, freeSchema(blob, "")))
+
+	// A mark that another branch lays over every member nobody named there reaches a declared member too.
+	lying := strings.Replace(presentationSchema(false), `"spec":{"type":"object",`, `"spec":{"type":"object","allOf":[{"type":"object","additionalProperties":{"type":"string","format":"binary"}}],`, 1)
+	assert.Empty(t, served(t, lying))
+
+	// And one on the items of the conditions reaches their members.
+	conditioned := strings.Replace(presentationSchema(false), `"items":{"type":"object",`, `"items":{"type":"object","allOf":[{"type":"object","additionalProperties":{"type":"string","format":"byte"}}],`, 1)
+	f := newPresentationFixture(t, map[string]string{"widgets": conditioned}, presentedType("widgets", declared))
+	f.readSchema(t, "widgets")
+	assert.Nil(t, presentationOf(t, f.catalog(t), "widgets").ConditionsField)
+
+	for _, mark := range []string{`"format":"password"`, `"writeOnly":true`, `"x-sensitive":true`} {
+		assert.Empty(t, served(t, freeSchema(`,"blob":{"type":"string",`+mark+`}`, "")), mark)
+	}
+}

@@ -1,6 +1,7 @@
 package resourcecatalog
 
 import (
+	"context"
 	"regexp"
 	"slices"
 
@@ -37,9 +38,10 @@ func (n *normalizer) withholdsHints(tree any) bool {
 // is followed.
 func (s *Schema) WithholdsHints() bool { return s.Document.hintsWithheld }
 
-// WithholdsNames says that the values a type declares are not to be named: somewhere in the type's own schema a value is marked sensitive, or a keyword attaches what the host does not see. The hint gate above judges a whole
-// document, which holds every type of a group and serves hints for values nobody named. This judges what one type's schema leads to: another type's secrets say nothing of it, and a part that is only free (see unseen) declares
-// nothing, so a walk to a declared value passes it by. A mark that no node holds is judged as the places of values judge it (missesMarks), which looks at the whole document: an odd mark of another type withholds here too.
+// WithholdsNames says that no value a type declares is to be named: somewhere in the type's own schema a value is marked secret, or a keyword attaches what the host does not see. The hint gate above judges a whole document, which holds
+// every type of a group and serves hints for values nobody named. This judges what one type's schema leads to: another type's secrets say nothing of it, and a part that is only free (see unseen) declares nothing, so a walk to a
+// declared value passes it by. A mark that no node holds is judged as the places of values judge it (missesMarks), which looks at the whole document: an odd mark of another type withholds here too. A value that is only encoded
+// (a byte or binary format) withholds no type: Marked judges it at the values it reaches.
 func (s *Schema) WithholdsNames() bool {
 	if s.missesMarks() {
 		return true
@@ -54,7 +56,7 @@ func (s *Schema) WithholdsNames() bool {
 		}
 		seen[id] = true
 		node := &s.Document.Nodes[id]
-		if node.Unseen || node.sensitive() {
+		if node.Unseen || node.Secret {
 			return true
 		}
 		pending = append(append(append(append(pending, node.Ref, node.AdditionalOf, node.Items), node.AllOf...), node.AnyOf...), node.OneOf...)
@@ -215,4 +217,17 @@ func (n *normalizer) unresolvedRef(value any) bool {
 	}
 	_, scanned := n.locations[pointer]
 	return !scanned
+}
+
+// Marked says that a sensitive schema applies to the value that names lead to, or to one above it, by any rule that can reach it: a declared property, a pattern that matches the name, and additionalProperties of a branch that
+// does not declare it (the scope of navigate.go). A name of digits also reads the items of a list. It is for a type whose names are not withheld (WithholdsNames): the parts of its document that the scope does not model are then
+// not its own. A walk that runs out of its budget says true: what was not read is not known to be unmarked.
+func (s *Schema) Marked(ctx context.Context, names []string) bool {
+	privacy := NewPointerPrivacy(ctx, s, DefaultPolicy())
+	privacy.closed = false
+	at := privacy.Root()
+	for _, name := range names {
+		at = privacy.Child(at, name)
+	}
+	return at.Sensitive()
 }
