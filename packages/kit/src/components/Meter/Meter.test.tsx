@@ -307,7 +307,7 @@ describe('Meter with its value above', () => {
 
   it('has the shape of a value while there is none yet', () => {
     render(usage(undefined));
-    expect(screen.getByRole('img', { name: 'Memory, reading' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Memory, reading: Request 128 MiB; Limit 512 MiB' })).toBeTruthy();
     expect(meter().querySelector('[data-ov-part="value"]')).not.toBeNull();
     expect(meter().querySelector('[data-ov-part="track"]')).not.toBeNull();
     expect(meter().getAttribute('data-ov-cap')).toBe('reserved');

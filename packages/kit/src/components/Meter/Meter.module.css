@@ -325,6 +325,16 @@
     flex: none;
   }
 
+  /* The text is what is cut where the cell is too narrow: the clock of an old value stands after it, whole. */
+  .figure {
+    min-inline-size: 0;
+    overflow: hidden;
+  }
+
+  .root[data-ov-value='above'] > .value > svg {
+    flex: none;
+  }
+
   /* While it is read: a block where the value will stand. */
   .reading {
     inline-size: 48px;

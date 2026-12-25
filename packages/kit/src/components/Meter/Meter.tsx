@@ -82,18 +82,27 @@ export function usageScale(value: number | undefined, references: readonly Meter
   const ceiling = first('ceiling');
   const target = first('target');
   const scale = ceiling ?? target;
-  if (value === undefined || scale === undefined) {
-    return { max: 1, parts: [], end: value === undefined ? 'closed' : 'none', cap: 'reserved' };
+  if (scale === undefined) {
+    return { max: 1, parts: [], end: 'none', cap: 'reserved' };
+  }
+
+  // The scale, its marks and its end come from the references alone: a value that goes away and comes back moves none of them.
+  const drawn = {
+    max: scale.value,
+    // Marks are drawn against a ceiling: a target alone is the end of an open track.
+    marks: ceiling === undefined ? [] : [target, ceiling].flatMap((reference) => (reference === undefined ? [] : [{ at: reference.value, label: `${reference.name} ${format(reference.value)}` }])),
+    end: ceiling === undefined ? ('open' as const) : ('closed' as const),
+  };
+  // An amount that is no number is one that is not known.
+  if (value === undefined || !Number.isFinite(value)) {
+    return { ...drawn, parts: [], cap: 'reserved' };
   }
 
   const share = value / scale.value;
   const percent = value > 0 && share < 0.005 ? '<1' : String(Math.round(share * 100));
   return {
-    max: scale.value,
-    parts: [{ value, label: `${percent}% of ${scale.name.toLowerCase()} (${format(scale.value)})`, tone: ceiling === undefined || share < WARNING ? undefined : share < ERROR ? 'warning' : 'error' }],
-    // Marks are drawn against a ceiling: a target alone is the end of an open track.
-    marks: ceiling === undefined ? [] : [target, ceiling].flatMap((reference) => (reference === undefined ? [] : [{ at: reference.value, label: `${reference.name} ${format(reference.value)}` }])),
-    end: ceiling === undefined ? 'open' : 'closed',
+    ...drawn,
+    parts: [{ value, label: `${percent}% of ${scale.name.toLowerCase()} (${format(scale.value)})${share > 1 ? ', over' : ''}`, tone: ceiling === undefined || share < WARNING ? undefined : share < ERROR ? 'warning' : 'error' }],
     cap: share <= 1 ? 'reserved' : ceiling === undefined ? 'neutral' : 'error',
   };
 }
@@ -140,7 +149,7 @@ export function Meter({ label, max, parts, marks, end = 'closed', cap, size = 's
   const barTip = above ? parts[0]?.label : undefined;
   const figure = valueText === undefined && !above ? null : (
     <span {...dataAttributes(tip([barTip, read].filter((words) => words !== undefined).join('\n')))} className={styles.value} data-ov-part="value" data-ov-width={valueWidth}>
-      {valueText ?? <span className={styles.reading} />}
+      {above && valueText !== undefined ? <span className={styles.figure} data-ov-part="figure">{valueText}</span> : valueText ?? <span className={styles.reading} />}
       {read === undefined ? null : <Icon name="clock" />}
     </span>
   );
