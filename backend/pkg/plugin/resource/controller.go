@@ -267,7 +267,9 @@ type controller struct {
 	// Guarded by connsMu.
 	lostConnections map[string]map[string][]types.Connection
 	// stoppedOwners are, by plugin, the ids of the connections that it listed when it stopped. Guarded by connsMu.
-	stoppedOwners        map[string]map[string]struct{}
+	stoppedOwners map[string]map[string]struct{}
+	// droppedConnections are the connections that a listing dropped and none has listed since. Guarded by profilesMu.
+	droppedConnections   map[healthKey]bool
 	profilesMu           sync.Mutex
 	profileNative        map[string][]types.Connection
 	connectionChangeHook func(pluginID, connectionID string) func()

@@ -1,6 +1,6 @@
 import React from 'react';
 import { CancelledError, hashKey, useQueryClient } from '@tanstack/react-query';
-import { isConnectionReadinessCurrent } from '../connection/connectionReadiness';
+import { isConnectionReadinessCurrent, requireConnectionReady } from '../connection/connectionReadiness';
 import { parseAppError } from '../errors/parseAppError';
 import { useOwnerPluginId } from '../hooks/boundPlugin';
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
@@ -193,14 +193,19 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
   const snapshot = told ? undefined : entry?.attempt.view?.getSnapshot();
   const shown = told ?? (snapshot?.complete && source ? shownOf(snapshot, source) : undefined);
   const again = opened?.again;
+  const failed = shown?.state.phase === 'failed' || shown?.state.phase === 'unavailable';
   const refresh = React.useCallback(async () => {
     again?.();
     const live = registry?.views.get(viewKey);
     if (!registry || !open || !source || !live || generation === undefined) return;
+    // A failed read asks first whether the connection is still there. The host may have ended it without this window hearing, and a page offers to connect again only for a connection it knows to be gone.
+    if (failed) {
+      try { await requireConnectionReady(pluginID, connectionID); } catch { return; }
+    }
     await refreshView(registry, viewKey, live, specOf(open, source, key), generation).catch((error: unknown) => {
       if (!(error instanceof CancelledError)) throw error;
     });
-  }, [registry, open, source, viewKey, generation, key, again]);
+  }, [registry, open, source, viewKey, generation, key, again, failed, pluginID, connectionID]);
   // The count is the view's, added to what the binding's readers had before the view opened, so every reader of the view reports the same number. With no view (the connection is not ready) a reader reports what it last told.
   const answered = entry ? entry.base + (shown?.answers ?? 0) : published ? published.entry.base + published.answers : 0;
   // A list's data is a list whatever is wrong with its binding.

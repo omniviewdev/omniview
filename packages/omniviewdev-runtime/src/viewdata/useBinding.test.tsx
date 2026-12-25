@@ -20,6 +20,7 @@ vi.mock('../visuals/host', () => ({ visualStore: { admit: vi.fn(), hold: vi.fn()
 import { invalidateConnectionReadiness, resetConnectionReadinessForTests } from '../connection/connectionReadiness';
 import { PluginContext } from '../context/plugins/PluginContext';
 import { PanelVisibility } from '../context/visibility/PanelVisibilityContext';
+import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
 import { useResources } from '../hooks/resource/useResources';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../telemetry/frontendSpans';
 import type { HostRecord, HostSourceStatus, ViewDataEvent } from '../resource/v2/host';
@@ -960,5 +961,16 @@ describe('an object binding by the handle of a row', () => {
 
     await waitFor(() => { expect(view.result.current.state.phase).toBe('not-found'); });
     expect(mocks.open).not.toHaveBeenCalled();
+  });
+});
+
+describe('a retry of a failed read', () => {
+  it('asks whether the connection is still there, so that a page whose connection ended unheard can connect again', async () => {
+    mocks.open.mockRejectedValue(new Error('the route is gone'));
+    const view = renderHook(() => ({ read: useBinding(binding), connection: useConnectionReadiness({ pluginID: 'plugin', connectionID: 'c' }) }), { wrapper });
+    await waitFor(() => { expect(view.result.current.read.state.phase).toBe('failed'); });
+    mocks.check.mockResolvedValue({ status: 'DISCONNECTED', connection: { id: 'c' }, error: '', details: '' });
+    await act(async () => { await view.result.current.read.refresh(); });
+    expect(view.result.current.connection.phase).toBe('disconnected');
   });
 });
