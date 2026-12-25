@@ -143,7 +143,7 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 		recorded := ctx
 		if tool.ConnectionOwner != "" && attempt.connection != nil {
 			// The row says which connection of the owner the run used, by the name the person gave it.
-			recorded = actions.WithRecordedOwner(ctx, tool.ConnectionOwner, r.shownName(ctx, tool, *attempt.connection))
+			recorded = actions.WithRecordedOwner(ctx, tool.ConnectionOwner, attempt.connection.ID, r.shownName(ctx, tool, *attempt.connection))
 		}
 		ctx, err = r.beginAgentAttempt(recorded, attempt, req)
 		if err != nil {
