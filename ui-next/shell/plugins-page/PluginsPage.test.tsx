@@ -1058,6 +1058,7 @@ describe('registry', () => {
     expect(row).toHaveTextContent('Built for an older Omniview. It may not run here.');
     expect(row).not.toHaveTextContent('Compatible');
     await user.click(within(row).getByRole('button', { name: 'Update' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Built for an older Omniview. It may not run here.');
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
 
     expect(await within(detail()).findByText('This plugin was built for a different version of Omniview. The installed version was kept.')).toBeInTheDocument();
