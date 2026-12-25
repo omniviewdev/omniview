@@ -19,6 +19,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
@@ -379,8 +380,8 @@ func (s *ServiceWrapper) admitCredentialCopy(ctx context.Context, kind string) (
 	}
 	endpoint := r.endpointLocked()
 	request := settingsConfirmation("copy-credential", "Copy agent server credential",
-		"The clipboard will contain a credential. Anyone with it can use the agent server as its policy allows. "+
-			"It is taken off the clipboard after a minute, if it is still there.",
+		"Anyone with the copied credential can use the agent server as its policy allows."+explains+
+			"The clipboard will contain it. It is taken off the clipboard after a minute, if it is still there.",
 		"Copy credential", globalPolicyScope(), map[string]string{"endpoint": endpoint, "format": format})
 	request.Stage = "credential"
 	if err := s.approveSettingsLocked(ctx, request); err != nil {
@@ -435,7 +436,7 @@ func (s *ServiceWrapper) SetEnabled(ctx context.Context, enabled bool) error {
 			defaultAccess = actions.AccessBlocked
 		}
 		return settingsConfirmation("enable", "Enable agent server",
-			"Clients with the agent server credential can use the tools and connections permitted by your policy. "+next.Context.sentence(),
+			"Clients with the agent server credential can use the tools and connections permitted by your policy.\n"+next.Context.sentence(),
 			"Enable server", globalPolicyScope(), map[string]string{
 				"port": strconv.Itoa(next.Port), "global preset": next.Global.Preset,
 				"connection default": defaultAccess,
@@ -472,8 +473,8 @@ func (s *ServiceWrapper) SetPort(ctx context.Context, port int) error {
 		}
 		next.Port = port
 		return settingsConfirmation("port", "Change the agent server port",
-			"Every client is cut off and must be set up with the new port. Clients that still use the old port send their token there, "+
-				"to whatever program listens on it: rotate the token afterwards if that matters.",
+			"Every client is cut off.\nClients that still use the old port send their token there, to whatever program listens on it."+explains+
+				"Every client must be set up with the new port. Rotate the token afterwards if that matters.",
 			"Change port", globalPolicyScope(), map[string]string{
 				settingsBeforeKey: strconv.Itoa(before.Port), settingsAfterKey: strconv.Itoa(port),
 			}), nil
@@ -511,16 +512,19 @@ func (s *ServiceWrapper) ResetAgentTools(ctx context.Context) error {
 		if change.Choices == 0 && change.Connections == 0 && before.Global.Preset == next.Global.Preset && !before.GraphReads {
 			return settingsWithoutConfirmation(errSettingsUnchanged)
 		}
-		// The consent window cuts a long message: what opens comes first.
+		// What opens and what is lost is a line each, in the open.
 		var message string
 		if before.Global.Preset == actions.PresetNone && next.Global.Preset == actions.PresetReadOnly {
-			message = "Your preset was None, so the read tools open. "
+			message = "Your preset was None, so the read tools open.\n"
 		}
-		message += "Agents can change nothing afterwards: wider presets and tool choices go. " +
-			"Blocks, tools you turned off and confirmations stay. Graph reads are turned off."
+		message += "Wider presets and tool choices are removed."
 		if change.Own {
-			message += " A preset of your own becomes None with its read tools on."
+			message += "\nA preset of your own becomes None with its read tools on."
 		}
+		if before.GraphReads {
+			message += "\nGraph reads are turned off."
+		}
+		message += explains + "Agents can change nothing afterwards. Blocks, tools you turned off and confirmations stay."
 		return settingsConfirmation("reset-tools", "Reset agent tools to read-only", message,
 			"Reset tools", globalPolicyScope(), map[string]string{
 				"connections that change": strconv.Itoa(change.Connections), "tool choices removed": strconv.Itoa(change.Choices),
@@ -587,7 +591,7 @@ func (s *ServiceWrapper) SetBlockConnectionsByDefault(ctx context.Context, block
 			return settingsWithoutConfirmation(nil)
 		}
 		return settingsConfirmation("connection-default", "Allow connections by default",
-			"Clients may use current and future connections that inherit the default. Explicitly blocked connections stay blocked.",
+			"Clients may use current and future connections that inherit the default."+explains+"Explicitly blocked connections stay blocked.",
 			"Allow by default", globalPolicyScope(), map[string]string{
 				settingsScopeKey: "All connections that inherit access", settingsBeforeKey: actions.AccessBlocked, settingsAfterKey: actions.AccessAllowed,
 			}), nil
@@ -620,7 +624,7 @@ func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, pluginID string, 
 		// One approval lets the plugin's tools through, and its agent content too if that switch is on: the question says which.
 		content := before.agentContentOn(pluginID)
 		title, label := "Enable plugin tools for MCP", "Enable plugin tools"
-		message := "Clients may use this plugin's tools as allowed by your policy. Its agent content stays off."
+		message := "Clients may use this plugin's tools as allowed by your policy." + explains + "Its agent content stays off."
 		if content {
 			title, label = "Enable plugin tools and agent content for MCP", "Enable tools and content"
 			message = "Clients may use this plugin's tools and agent content as allowed by your policy."
@@ -651,7 +655,7 @@ func (s *ServiceWrapper) SetContextSharing(ctx context.Context, level ContextSha
 				return settingsWithoutConfirmation(nil)
 			}
 			return settingsConfirmation("context-sharing", "Share more of what is open with agents",
-				"Clients with the agent server credential may be shown more of what you have open in Omniview. "+next.Context.sentence(),
+				"Clients with the agent server credential may be shown more of what you have open in Omniview.\n"+next.Context.sentence(),
 				"Share more", globalPolicyScope(), map[string]string{
 					settingsScopeKey: "Context sharing level", settingsBeforeKey: string(before.sharing()), settingsAfterKey: string(level),
 				}), nil
@@ -672,7 +676,7 @@ func (s *ServiceWrapper) SetResponseBytes(ctx context.Context, bytes int) error 
 				return settingsWithoutConfirmation(nil)
 			}
 			return settingsConfirmation("response-bytes", "Send agents larger replies",
-				"Replies to AI tools go from "+sizeText(before.Response.Bytes)+" to "+sizeText(bytes)+". "+
+				"Replies to AI tools go from "+sizeText(before.Response.Bytes)+" to "+sizeText(bytes)+"."+explains+
 					"Clients with the agent server credential may be sent larger replies of what they are already allowed to read.",
 				"Allow larger replies", globalPolicyScope(), map[string]string{
 					settingsScopeKey: "Reply size in bytes", settingsBeforeKey: strconv.Itoa(before.Response.Bytes), settingsAfterKey: strconv.Itoa(bytes),
@@ -718,7 +722,7 @@ func (s *ServiceWrapper) SetAgentContent(ctx context.Context, pluginID string, e
 			}
 			message := "Clients may be shown what this plugin offers agents, as allowed by your policy."
 			if !before.PluginOn(pluginID) {
-				message += " Nothing is shown while the plugin is switched off."
+				message += explains + "Nothing is shown while the plugin is switched off."
 			}
 			return settingsConfirmation("agent-content", "Show plugin content to agents", message,
 				"Show plugin content", Scope{PluginID: pluginID, ConnectionID: ""}, map[string]string{
@@ -762,8 +766,17 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 			"confirmation before": overrideSetting(old.Confirm, "ask", "do not ask"),
 			"confirmation after":  overrideSetting(override.Confirm, "ask", "do not ask"),
 		}
+		// What the override takes from the person's say is a line each, with the tool's name.
+		tool := apperror.CleanDisplayText(mcpName)
+		var takes []string
+		if overrideWidens(old.Confirm, override.Confirm, false) {
+			takes = append(takes, tool+": "+overrideSetting(old.Confirm, "asks", "does not ask")+" → "+overrideSetting(override.Confirm, "asks", "does not ask")+".")
+		}
+		if overrideWidens(old.Enabled, override.Enabled, true) {
+			takes = append(takes, tool+": "+overrideSetting(old.Enabled, "enabled", "disabled")+" → "+overrideSetting(override.Enabled, "enabled", "disabled")+".")
+		}
 		return settingsConfirmation("tool-override", "Change agent tool permissions",
-			"This override can grant access or reduce confirmation. Mandatory confirmations still apply.",
+			strings.Join(takes, "\n")+explains+"Mandatory confirmations still apply.",
 			"Allow override", scope, details), nil
 	})
 }
@@ -775,7 +788,7 @@ func (s *ServiceWrapper) ClearQuarantine(ctx context.Context) error {
 	return s.updateSettings(ctx, func(before *Config, next *Config) (access.Confirmation, error) {
 		next.Quarantine = nil
 		return settingsConfirmation("clear-quarantine", "Remove saved tool choices that are not applied",
-			"These saved tool choices belong to a plugin id that is no longer allowed. Removing them cannot be undone.",
+			"Removing them cannot be undone."+explains+"These saved tool choices belong to a plugin id that is no longer allowed.",
 			"Remove", Scope{PluginID: "", ConnectionID: ""}, map[string]string{"saved tool choices": strconv.Itoa(len(before.Quarantine))}), nil
 	})
 }
@@ -821,8 +834,8 @@ func (s *ServiceWrapper) LiftInheritedNone(ctx context.Context, pluginID, connec
 			return settingsWithoutConfirmation(liftErr)
 		}
 		return settingsConfirmation("connection-none-lift", "Use the default preset again",
-			"Lifts the preset None that this connection has from an earlier id. Agents may then use the tools of the default preset on it, "+
-				"less what the earlier rule and your tool choices turn off, now and as the default changes.",
+			"Agents may then use the tools of the default preset on this connection, also when it changes."+explains+
+				"Lifts the preset None that it has from an earlier id. What the earlier rule and your tool choices turn off stays off.",
 			"Use the default", scope, map[string]string{
 				settingsScopeKey: label, settingsBeforeKey: currentPreset(before, scope), settingsAfterKey: currentPreset(next, scope),
 			}), nil

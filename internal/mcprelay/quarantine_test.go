@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -443,4 +444,17 @@ func TestAGrantSavedNowIsStampedWithItsOwnerAndStaysActive(t *testing.T) {
 	require.Len(t, owners, len(cfg.UserPresets["Mine now"].Tools), "every tool of the preset has an owner")
 	require.Empty(t, cfg.Quarantine)
 	require.Contains(t, toolNames(t, h.connect(t, nil)), "a_b_list_connections")
+}
+
+// The question of an override says in the open which tool, and what of it the override takes away from the person's say.
+func TestTheOverrideQuestionSaysTheToolAndWhatChanges(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(false), Confirm: new(true)}))
+	person := &askedBroker{answer: false}
+	setBroker(h.relay, person.broker())
+
+	require.Error(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(true), Confirm: new(false)}))
+
+	open, _, _ := strings.Cut(person.questions()[0].Message, "\n\n")
+	require.Equal(t, "alpha_ping: asks → does not ask.\nalpha_ping: disabled → enabled.", open)
 }

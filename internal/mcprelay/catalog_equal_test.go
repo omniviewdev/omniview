@@ -138,6 +138,7 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"Language":          func(b *ResourceBinding) { b.Language += "x" },
 		"Action":            func(b *ResourceBinding) { b.Action += "x" },
 		"TypeAction":        func(b *ResourceBinding) { b.TypeAction = !b.TypeAction },
+		"SharedName":        func(b *ResourceBinding) { b.SharedName = !b.SharedName },
 		"Dimensions":        func(b *ResourceBinding) { b.Dimensions = []string{"other"} },
 		"Logs":              func(b *ResourceBinding) { b.Logs = newLiveLogsReader() },
 		"LogsV2":            func(b *ResourceBinding) { b.LogsV2 = &fakeLogsV2{} },
