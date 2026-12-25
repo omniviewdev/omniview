@@ -104,12 +104,13 @@ const HELD_BACK_UPDATE: ReleaseFailure = {
 function manifestRefusal(problem: AppError, installed: boolean): ReleaseFailure | undefined {
   const kept = installed ? 'The installed version was kept.' : 'Nothing was installed.';
   // A package of an older plugin format says so in the host's words; the line that refused it stays in the host's log.
-  if (problem.type === 'omniview:validation' && problem.code === 'PLUGIN_BUILT_FOR_OLDER_OMNIVIEW') {
-    return { title: problem.title, detail: kept };
+  const older = problem.code === 'PLUGIN_BUILT_FOR_OLDER_OMNIVIEW';
+  if (problem.type !== 'omniview:validation' || (!older && problem.code !== 'INVALID_PLUGIN_MANIFEST')) {
+    return undefined;
   }
 
-  if (problem.type !== 'omniview:validation' || problem.code !== 'INVALID_PLUGIN_MANIFEST') {
-    return undefined;
+  if (older) {
+    return { title: problem.title, detail: kept };
   }
 
   const location = /plugin\.yaml: (line \d+): .* \(at ([\w.$[\]…\\-]+)\)$/u.exec(problem.detail);

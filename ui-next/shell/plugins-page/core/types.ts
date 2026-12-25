@@ -86,8 +86,7 @@ export type Installed = {
   /** What it reads through other plugins and why an optional part gives nothing, and what it lends, as sentences; absent for none. */
   readonly reads?: string | undefined;
   readonly shares?: string | undefined;
-  /** The types that `reads` or `shares` only counts, by their words; absent where each is named. */
-  readonly readsTypes?: string | undefined;
+  /** The types that `shares` only counts, by their words; absent where each is named. */
   readonly sharesTypes?: string | undefined;
   readonly capabilities: readonly string[];
   readonly declarationsKnown: boolean;

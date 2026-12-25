@@ -17,13 +17,7 @@ function typeWords(pattern: string): string {
   return `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
 }
 
-/** Every type by its word: what stands behind a count of them. */
-export const typeList = (types: readonly string[]): string => types.map(typeWords).join(', ');
-
-/** The most types a fact names one by one: more are counted, so that no list of long group names fills it. */
-export const NAMED_TYPES = 3;
-
-const typesWords = (types: readonly string[]): string => (types.length > NAMED_TYPES ? `${types.length} types` : typeList(types));
+export const typesWords = (types: readonly string[]): string => types.map(typeWords).join(', ');
 
 /** What a plugin borrows through another, or why an optional part of that gives nothing. `changes` says the requirement asks to update; `code` is the host's own. */
 export function readsSentence(owner: string, types: readonly string[], changes: boolean, code: string | undefined): string {
@@ -45,7 +39,8 @@ export function readsSentence(owner: string, types: readonly string[], changes: 
 /** What a plugin lends of its connections. The host never lends a sensitive type or a write-only value. */
 export function sharesSentence(types: readonly string[], changes: boolean): string {
   if (!types.includes('*')) {
-    return `${typesWords(types)}, for ${changes ? 'reading and changing' : 'reading'}`;
+    // More than three are counted, so that no list of long group names fills the fact; the card names them in its tooltip.
+    return `${types.length > 3 ? `${types.length} types` : typesWords(types)}, for ${changes ? 'reading and changing' : 'reading'}`;
   }
 
   // An export of every type never lends changing them: only what is named beside it can be changed.
