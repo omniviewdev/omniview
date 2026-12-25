@@ -1,8 +1,9 @@
+import { setEditorAppChords } from '@omniviewdev/kit';
 import { useLayoutEffect } from 'react';
 import { platformOf } from '../core/chords';
 import { isNativeWindow } from '../core/native';
 import { createHostDocument, runtimeHostDocumentClient } from '../settings/hostDocument';
-import { createKeymapBindings, installKeymap, KEYMAP_DOCUMENT, type KeymapBindings } from './bindings';
+import { createKeymapBindings, installKeymap, KEYMAP_DOCUMENT, keymapOf, watchKeymap, type KeymapBindings } from './bindings';
 
 // The store of a person's bindings that a window of this page uses, and the one place a window makes it its keymap. Every window the app has (the workspace, the Settings window) is its own page with its own `window`, so each has a store
 // of its own over the host's category `keymap`: a change made in one reaches the others through the host's `settings/changed`, as any other document does (`../settings/hostDocument.ts`).
@@ -46,6 +47,19 @@ export function keymapBindingsOf(scope: Window): KeymapBindings {
 /** What a window does where it starts: its store is its keymap, so its own chords follow the person's bindings, for as long as the component that calls this is mounted. Answers the store. */
 export function useInstalledKeymap(): KeymapBindings {
   const bindings = keymapBindingsOf(window);
-  useLayoutEffect(() => installKeymap(window, bindings), [bindings]);
+  useLayoutEffect(() => {
+    const uninstall = installKeymap(window, bindings);
+    // The editors are told the application's chords, so that their engine holds nothing on them, now and as the person changes one.
+    const tell = () => {
+      setEditorAppChords(keymapOf(window).editorChords());
+    };
+
+    const unwatch = watchKeymap(window, tell);
+    tell();
+    return () => {
+      unwatch();
+      uninstall();
+    };
+  }, [bindings]);
   return bindings;
 }
