@@ -362,11 +362,11 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 	if err != nil {
 		return nil, err
 	}
-	dropped, changed := c.movedConnections(pluginID, effective)
+	_, changed := c.movedConnections(pluginID, effective)
 	if err = c.publishListedConnections(ctx, pluginID, generation, c.profileNative[pluginID], effective); err != nil {
 		return nil, err
 	}
-	c.tellEndedClients(ctx, pluginID, raw, effective, dropped, changed)
+	c.tellEndedClients(ctx, pluginID, raw, changed)
 	return effective, nil
 }
 
@@ -397,12 +397,6 @@ func (c *controller) publishListedConnections(ctx context.Context, pluginID stri
 		if err != nil {
 			return err
 		}
-		if retirement.remove {
-			// A connection that the listing dropped is not connected.
-			for _, id := range retirement.routes {
-				c.checkHost.Load().connectionStopped(pluginID, id)
-			}
-		}
 	}
 	if err := c.publishProfileConnections(ctx, pluginID, generation, native, listed); err != nil {
 		return err
@@ -413,6 +407,7 @@ func (c *controller) publishListedConnections(ctx context.Context, pluginID stri
 	// The list says what the plugin owns now: what it listed when it last stopped says nothing more.
 	delete(c.stoppedOwners, pluginID)
 	c.connsMu.Unlock()
+	c.tellDroppedConnections(pluginID, listed, dropped)
 	return nil
 }
 
@@ -501,41 +496,39 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 		}
 		c.forgetCredentialAttachments(pluginID, stale)
 	}
-	dropped, changed := c.movedConnections(pluginID, connections)
+	_, changed := c.movedConnections(pluginID, connections)
 	if err = c.publishListedConnections(ctx, pluginID, generation, native, connections); err != nil {
 		return nil, err
 	}
 	c.emitConnectionSync(pluginID)
-	c.tellEndedClients(ctx, pluginID, provider, connections, dropped, changed)
+	c.tellEndedClients(ctx, pluginID, provider, changed)
 	c.scheduleAutoConnect(pluginID, connections, types.ConnectionAutoConnectTriggerConnectionDiscovered)
 	return connections, nil
 }
 
-// tellEndedClients tells, for the caller that holds profilesMu, every window of the connections whose client the plugin ended. A plugin ends
-// the client of a connection that it no longer lists, or whose configuration it changed itself, and says nothing of it: without this a window goes
-// on reading a client that is gone, and offers no way to connect again. A dropped connection that is listed again is told once more, because
-// what a window tried while it was gone failed.
-func (c *controller) tellEndedClients(ctx context.Context, pluginID string, provider any, listed []types.Connection, dropped, changed []string) {
-	ended := func(id string) {
-		c.healthUntrack(pluginID, id)
-		c.checkHost.Load().connectionStopped(pluginID, id)
-		c.emitConnectionStatus(ConnectionStatusPayload{
-			PluginID: pluginID, ConnectionID: id, Status: string(types.ConnectionStatusDisconnected), Name: "", Error: nil, Since: nil,
-		})
-	}
+// tellDroppedConnections tells, for the caller that holds profilesMu, every window of the connections that a listing dropped: the plugin ends
+// their clients and says nothing of it, so a window would go on reading one. They are told as not found, which no page answers by connecting, and
+// as disconnected when a later listing has them again, which a page on screen answers by connecting once.
+func (c *controller) tellDroppedConnections(pluginID string, listed []types.Connection, dropped []string) {
 	if len(dropped) != 0 && c.droppedConnections == nil {
 		c.droppedConnections = make(map[healthKey]bool)
 	}
 	for _, id := range dropped {
 		c.droppedConnections[healthKey{pluginID, id}] = true
-		ended(id)
+		c.tellClientEnded(pluginID, id, types.ConnectionStatusNotFound)
 	}
 	for _, connection := range listed {
 		if key := (healthKey{pluginID, connection.ID}); c.droppedConnections[key] {
 			delete(c.droppedConnections, key)
-			changed = append(changed, connection.ID)
+			c.tellClientEnded(pluginID, connection.ID, types.ConnectionStatusDisconnected)
 		}
 	}
+}
+
+// tellEndedClients tells every window of the changed connections whose client the plugin ended. A plugin ends the client of a connection whose
+// configuration it changed itself and says nothing of it: without this a window goes on reading a client that is gone, and offers no way to
+// connect again.
+func (c *controller) tellEndedClients(ctx context.Context, pluginID string, provider any, changed []string) {
 	readiness, ok := provider.(resourcev2.ConnectionReadinessProvider)
 	if !ok {
 		return
@@ -545,8 +538,17 @@ func (c *controller) tellEndedClients(ctx context.Context, pluginID string, prov
 		if err != nil || status.Status != types.ConnectionStatusDisconnected {
 			continue // What it cannot say, the next read of the connection finds.
 		}
-		ended(id)
+		c.tellClientEnded(pluginID, id, status.Status)
 	}
+}
+
+// tellClientEnded forgets what the host kept of a connection's client and tells every window that it is gone.
+func (c *controller) tellClientEnded(pluginID, connectionID string, status types.ConnectionStatusCode) {
+	c.healthUntrack(pluginID, connectionID)
+	c.checkHost.Load().connectionStopped(pluginID, connectionID)
+	c.emitConnectionStatus(ConnectionStatusPayload{
+		PluginID: pluginID, ConnectionID: connectionID, Status: string(status), Name: "", Error: nil, Since: nil,
+	})
 }
 
 // movedConnections is, for the caller that holds profilesMu, the connections that the host holds, or held before a failure
