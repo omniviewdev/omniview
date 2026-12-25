@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -301,4 +302,40 @@ func TestInstalledNativeWire3ReplacementRollsBack(t *testing.T) {
 		assert.NotEqual(t, EventInventoryChanged, event.event)
 		assert.NotEqual(t, EventInstallFinished, event.event)
 	}
+}
+
+// Windows refuses to move a directory with a file open beneath it, as another program may hold one of a plugin for a moment.
+// An update that meets that changes nothing: the installed version goes on serving, and the same update succeeds afterwards.
+func TestInstalledNativeUpdateRefusedByAnOpenFileKeepsTheInstalledVersion(t *testing.T) {
+	if runtime.GOOS != goosWindows {
+		t.Skip("only Windows refuses to move a directory with a file open beneath it")
+	}
+	pm, controller := newInstalledNativeManager(t)
+	const id = "installed-native"
+	installNativeProcessFixture(t, pm, id, "2.0.0", "current")
+	require.NoError(t, pm.pluginsRoot.WriteFile(id+"/held", nil, 0600))
+	_, err := pm.LoadPlugin(id, nil)
+	require.NoError(t, err)
+	assertInstalledNativeServing(t, pm, controller, id, "native/object")
+	require.NoError(t, pm.writePluginStateJSON())
+	held, err := os.Open(filepath.Join(pm.pluginsRoot.ResolvePath(""), id, "held"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = held.Close() })
+	archive := installedNativeArchive(t, id, "3.0.0", "current")
+
+	_, err = pm.InstallPluginFromPath(archive)
+	require.Error(t, err)
+	info, err := pm.GetPlugin(id)
+	require.NoError(t, err)
+	assert.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
+	assert.Equal(t, "2.0.0", info.Metadata.Version)
+	assertInstalledNativeServing(t, pm, controller, id, "native/object")
+
+	require.NoError(t, held.Close())
+	_, err = pm.InstallPluginFromPath(archive)
+	require.NoError(t, err)
+	info, err = pm.GetPlugin(id)
+	require.NoError(t, err)
+	assert.Equal(t, "3.0.0", info.Metadata.Version)
+	assertInstalledNativeServing(t, pm, controller, id, "native/object")
 }
