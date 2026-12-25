@@ -986,6 +986,20 @@ it('sends beside the edit the object as the page was shown it at the revision th
   ]);
 });
 
+it('leaves the object as read out where the request would not carry it beside the edit, and sends the edit', async () => {
+  const { actions, open, record, apply, send, sent } = applyWindow();
+  const place = open('north');
+  // Once it is within what one request holds; twice it is not.
+  const items = Array.from({ length: 50_000 }, () => 'x');
+  const shown = Object.assign(record('a'), { record: { sourceRevision: 'r1', body: { items }, coverage: { kind: 'complete' } } });
+  actions.publish({}, place, { instance: shown, current: () => true });
+  const asked = apply();
+  const object = { kind: 'map', value: { items: { kind: 'list', value: items.map((value) => ({ kind: 'string', value })) } } };
+  const input = { kind: 'map', value: { ...asked.input.value, object } };
+  await runPageRequest(owner.id, { ...asked, input }, new AbortController().signal, send);
+  expect(sent).toEqual([expect.objectContaining({ input })]);
+});
+
 /** A sent apply whose question is open, and the window's own record of the object published under it. */
 async function openQuestion() {
   const harness = applyWindow();

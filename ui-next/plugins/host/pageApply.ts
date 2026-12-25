@@ -1,4 +1,5 @@
-import type { Value } from '@omniviewdev/runtime/ui/v2';
+import type { ActionRequest, ResourceReference, Value } from '@omniviewdev/runtime/ui/v2';
+import { assertHostActionRequestBudget } from '../../../packages/omniviewdev-runtime/src/action/host';
 import { APPLY_ACTION, type PageApplyAdmission, type PageApplyAsk } from '../loader/pageApplyGate';
 import type { AppliedRecord } from './actions/host';
 import type { PageFacts } from './context';
@@ -19,10 +20,28 @@ function onScreen(facts: PageFacts | undefined, record: AppliedRecord | undefine
 }
 
 /**
+ * `input` with `base`, the object as it was read, beside it, or `input` alone where the request would then be over what one request holds (the object goes twice): an edit that could be sent is still sent, and
+ * the host takes it only if the object is still at the revision it was made of.
+ */
+export function withBase(pluginID: string, request: { readonly route: ActionRequest['route']; readonly action: string; readonly reference: ResourceReference }, input: Extract<Value, { readonly kind: 'map' }>, base: Value): Value {
+  const both: Value = Object.freeze({ kind: 'map', value: Object.freeze({ ...input.value, base }) });
+  try {
+    assertHostActionRequestBudget(pluginID, { lane: 'unary', request: { ...request, input: both } });
+    return both;
+  } catch (error) {
+    if (!(error instanceof RangeError)) {
+      throw error;
+    }
+
+    return input;
+  }
+}
+
+/**
  * The page's document with, beside it, the object as the window showed it at the revision the document was made of: what tells the host the edit from what the cluster wrote since. It is the window's word
  * alone: what a page sends under that name is dropped. An edit of a revision that the window does not show goes as it is, and the host then takes it only if the object is still at that revision.
  */
-function shownWith(input: Value, record: AppliedRecord): Value {
+function shownWith(pluginID: string, connection: string, input: Value, record: AppliedRecord): Value {
   if (input.kind !== 'map') {
     return input;
   }
@@ -30,7 +49,8 @@ function shownWith(input: Value, record: AppliedRecord): Value {
   const { base: _claimed, ...own } = input.value;
   const revision = own.expectedRevision;
   const base = revision?.kind === 'string' ? record.baseAt(revision.value) : undefined;
-  return Object.freeze({ kind: 'map', value: Object.freeze(base === undefined ? own : { ...own, base }) });
+  const without: Value = Object.freeze({ kind: 'map', value: Object.freeze(own) });
+  return base === undefined ? without : withBase(pluginID, { route: { connection }, action: APPLY_ACTION, reference: record.subject.reference }, without, base);
 }
 
 /**
@@ -49,7 +69,7 @@ export function admitPageApply(shown: PageApplyWindow, pluginID: string, ask: Pa
     return undefined;
   }
 
-  const request = Object.freeze({ route: Object.freeze({ connection }), action: APPLY_ACTION, reference: record.subject.reference, input: shownWith(ask.input, record) });
+  const request = Object.freeze({ route: Object.freeze({ connection }), action: APPLY_ACTION, reference: record.subject.reference, input: shownWith(pluginID, connection, ask.input, record) });
   return Object.freeze({
     request,
     current: () => onScreen(shown.facts(), record, pluginID, connection) && record.current(),

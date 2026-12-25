@@ -13,14 +13,20 @@ import (
 // applyMovedSentence closes a question of an apply that the object no longer answers.
 const applyMovedSentence = "The object changed. Review again."
 
-// applyUnreadSentence is said of an apply whose object could not be read: nothing was sent.
-const applyUnreadSentence = "The resource could not be read, so nothing was saved."
+// What is said of an apply that failed before it was sent: that its object could not be read, or, of anything after that, only that nothing was saved.
+const (
+	applyUnreadSentence  = "The resource could not be read, so nothing was saved."
+	applyUnsavedSentence = "Nothing was saved."
+)
 
 func applyMoved() error { return resourcev2.NewError(applyConflictCode, applyMovedSentence) }
 
-// ApplyUnsaved is a failure to read the object, or to check the write, before it was sent, as every caller can read it: one that goes by the class alone takes a timeout or a lost connection for
+// ApplyUnread is a failure to read the object of an apply, as unsaved says it.
+func ApplyUnread(err error) error { return unsaved(err, applyUnreadSentence) }
+
+// unsaved is a failure before the write was sent, as every caller can read it: one that goes by the class alone takes a timeout or a lost connection for
 // a write that may have been made. A class that already says that nothing was written, and a cancellation, stay what they are.
-func ApplyUnsaved(err error) error {
+func unsaved(err error, sentence string) error {
 	switch resourcev2.ErrorCode(err) {
 	case applyConflictCode, actionForbiddenCode, "UNAUTHORIZED", "NOT_FOUND", "UNSUPPORTED", "INVALID_REQUEST", "RESOURCE_LIMIT", actionResetRequired, actionDeclinedCode, actionCancelledCode:
 		return err
@@ -28,7 +34,7 @@ func ApplyUnsaved(err error) error {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return err
 	}
-	return invalidApply(applyUnreadSentence)
+	return invalidApply(sentence)
 }
 
 // onto is the edit as it stands on the object as it was just read. An edit of that very revision is taken as it is. One of an earlier revision is put onto
@@ -46,6 +52,20 @@ func onto(plan ApplyPlan, params resourcev2.Value, draft resourcev2.MutationRequ
 	return draft, nil
 }
 
+// writeOnto is the edit on the object as it was just read (see onto) and the write made of it, for a review and for a question alike.
+func writeOnto(plan ApplyPlan, params resourcev2.Value, draft resourcev2.MutationRequest) (resourcev2.MutationRequest, applyWrite, error) {
+	request, err := onto(plan, params, draft)
+	if err != nil {
+		return request, applyWrite{}, err
+	}
+	write := applyWriteOf(plan, request)
+	// As after the yes (see settleApply): of a newer version the host cannot say what a write-only value holds.
+	if *request.ExpectedRevision != *draft.ExpectedRevision && setsWriteOnly(plan.WriteOnly, write.sent) {
+		return request, write, applyMoved()
+	}
+	return request, write, nil
+}
+
 // applyQuestion is one write as it is to be asked about: the request on the object as it was read, the write made of it, and its change list.
 type applyQuestion struct {
 	request resourcev2.MutationRequest
@@ -56,15 +76,11 @@ type applyQuestion struct {
 // questionOf makes the question of the edit on the object of the plan, or says why nobody is asked.
 func questionOf(plan ApplyPlan, params resourcev2.Value, draft resourcev2.MutationRequest) (applyQuestion, error) {
 	var question applyQuestion
-	request, err := onto(plan, params, draft)
+	request, write, err := writeOnto(plan, params, draft)
 	if err != nil {
 		return question, err
 	}
-	question.request, question.write = request, applyWriteOf(plan, request)
-	// As after the yes (see settleApply): of a newer version the host cannot say what a write-only value holds.
-	if *request.ExpectedRevision != *draft.ExpectedRevision && setsWriteOnly(plan.WriteOnly, question.write.sent) {
-		return question, applyMoved()
-	}
+	question.request, question.write = request, write
 	question.review.sent = question.write.diff(plan)
 	if refusal := cmp.Or(ownedRefusal(plan, request.Input), WriteOnlyRefusal(plan.WriteOnly, plan.Stored, question.write.sent.Patch), question.review.sent.refusal()); refusal != "" {
 		return question, invalidApply(refusal)
@@ -76,7 +92,7 @@ func questionOf(plan ApplyPlan, params resourcev2.Value, draft resourcev2.Mutati
 func questionAnew(ctx context.Context, plan *ApplyPlan, params resourcev2.Value, draft resourcev2.MutationRequest, question *applyQuestion) (bool, error) {
 	record, err := rereadApply(ctx, *plan)
 	if err != nil {
-		return false, ApplyUnsaved(err)
+		return false, err
 	}
 	if *record.SourceRevision == plan.StoredRevision {
 		return false, nil
@@ -132,14 +148,14 @@ func (h *Hub) dispatchApply(pluginID string, plan ApplyPlan, asked, write applyW
 		}
 		again, settleErr := settleApply(plan.Context, plan, asked, draft, review)
 		if settleErr != nil {
-			return false, settleErr
+			return false, unsaved(settleErr, applyUnsavedSentence)
 		}
 		if *again.sent.ExpectedRevision == *write.sent.ExpectedRevision {
 			return true, err
 		}
 		write = again
 		if err = plan.Recheck(plan.Context, write.sent); err != nil {
-			return false, err
+			return false, unsaved(err, applyUnsavedSentence)
 		}
 		if h.runs.Blocked(pluginID) {
 			return false, unavailableAction()
@@ -191,7 +207,8 @@ func settleApply(ctx context.Context, plan ApplyPlan, asked applyWrite, draft re
 func rereadApply(ctx context.Context, plan ApplyPlan) (resourcev2.Record, error) {
 	ctx, cancel := context.WithTimeout(ctx, actionPreviewDeadline)
 	defer cancel()
-	return plan.Reread(ctx)
+	record, err := plan.Reread(ctx)
+	return record, ApplyUnread(err)
 }
 
 // same says that two change lists read alike to a person.

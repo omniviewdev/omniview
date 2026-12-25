@@ -60,7 +60,7 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	anyRevision.ExpectedRevision = nil
 	stored, err := c.readApplyBase(ctx, source, getter, descriptor, anyRevision)
 	if err != nil {
-		return actions.ApplyPlan{}, actions.ApplyUnsaved(err)
+		return actions.ApplyPlan{}, actions.ApplyUnread(err)
 	}
 	schema, withheld, cause := c.applySchema(ctx, pluginID, provider, generation, request, stored.Representation, nil)
 	if err = source.checkStamp(ctx, stamp); err != nil {

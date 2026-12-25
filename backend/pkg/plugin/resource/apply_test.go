@@ -472,6 +472,29 @@ func TestApplyAsksNothingWhereTheEditNoLongerHolds(t *testing.T) {
 	}
 }
 
+// What a window says was read is only what its edit is told from: the question lists the object as the host reads it against what is written.
+func TestAFalseBaseHidesNothingThatIsWritten(t *testing.T) {
+	// It says the edited place was read as the edit has it, so that place is nobody's edit: it keeps the stored value, and is not listed.
+	f := newApplyFixture(t)
+	input := f.based(t, "r1", map[string]resourcev2.Value{"extra": str("new")})
+	input.Input.Map["base"].Map["replicas"] = num("3")
+	f.restore("r2", func(map[string]resourcev2.Value) {})
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.NoError(t, err)
+	require.Equal(t, []access.Change{{Path: "/extra", Op: "add", After: `"new"`}}, f.asked[0].Context.Changes)
+	require.Equal(t, num("1"), f.mutations[0].Input.Map["replicas"])
+
+	// It says the place held what nothing holds: the edit no longer holds, and nobody is asked.
+	f = newApplyFixture(t)
+	input = f.based(t, "r1", nil)
+	input.Input.Map["base"].Map["replicas"] = num("7")
+	f.restore("r2", func(map[string]resourcev2.Value) {})
+	_, err = f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.Equal(t, "The object changed. Review again.", requireAppError(t, err).Detail)
+	require.Empty(t, f.asked)
+	require.Empty(t, f.mutations)
+}
+
 // The object can move under the dry run too, several times a second: the question opens on the version the server answered about.
 func TestApplyAsksTheServerAgainWhenTheObjectMovesUnderTheDryRun(t *testing.T) {
 	f := newApplyFixture(t)
@@ -515,6 +538,29 @@ func TestApplySaysNothingWasSavedWhereTheObjectCannotBeRead(t *testing.T) {
 			require.Empty(t, f.mutations)
 		})
 	}
+}
+
+// What fails after the object was read is not said to be a read.
+func TestApplySaysOnlyThatNothingWasSavedWhereTheSecondDryRunFails(t *testing.T) {
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true})
+	asked := false
+	provider.stores = func(sent resourcev2.MutationRequest) (resourcev2.Value, error) {
+		if asked {
+			return resourcev2.Value{}, resourcev2.NewError("TIMEOUT", "the server is slow")
+		}
+		return sent.Input, nil
+	}
+	f.onAsk = func() {
+		asked = true
+		f.restore("r2", func(body map[string]resourcev2.Value) { body["ready"] = num("2") })
+	}
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	problem := requireAppError(t, err)
+	require.Equal(t, "INVALID_REQUEST", problem.Code)
+	require.Equal(t, "Nothing was saved.", problem.Detail)
+	require.True(t, problem.NotDispatched)
+	require.Empty(t, f.mutations)
 }
 
 // The plugin's server is asked again about the newest version, and the yes holds only where it would store what the question showed.

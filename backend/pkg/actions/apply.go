@@ -387,7 +387,7 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 		if err == nil {
 			err = plan.Recheck(pending.ctx, write.sent)
 		}
-		err = ApplyUnsaved(err)
+		err = unsaved(err, applyUnsavedSentence)
 	}
 	if err == nil && h.runs.Blocked(pluginID) {
 		err = unavailableAction()
@@ -566,7 +566,7 @@ func (h *Hub) PreviewNativeApply(ctx context.Context, pluginID string, input res
 	if err = readElsewhere(input.Input, plan.Representation); err != nil {
 		return none, err
 	}
-	if request, err = onto(plan, input.Input, request); err != nil {
+	if request, _, err = writeOnto(plan, input.Input, request); err != nil {
 		return none, err
 	}
 	return h.previewApplyPlan(plan, request)
