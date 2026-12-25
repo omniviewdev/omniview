@@ -18,7 +18,6 @@ const (
 	secretLocked
 	// secretOtherLocked says that none was found, and a keyring other than the default one is locked.
 	secretOtherLocked
-	secretNotSupported
 	// secretNotAllowed says that the application keeps items shut, in a keyring that is not locked.
 	secretNotAllowed
 	secretDismissed
@@ -53,7 +52,7 @@ var (
 		"cannot be read or saved. Check your keyring application, then try again."}
 )
 
-var secretKeystore = keystore{kind: KindLinuxSecretService, classify: classifySecret, noAnswer: secretNoAnswer, dismissed: secretDismissed} //nolint:gochecknoglobals // Immutable.
+var secretKeystore = keystore{kind: KindLinuxSecretService, classify: classifySecret, dismissed: secretDismissed} //nolint:gochecknoglobals // Immutable.
 
 // classifySecret is classify for the statuses of a Secret Service.
 func classifySecret(operation keychainOperation, status int32) error {

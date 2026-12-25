@@ -7,7 +7,6 @@ import (
 	"maps"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -390,40 +389,6 @@ type waitingContext struct {
 func (c *waitingContext) Done() <-chan struct{} {
 	c.once.Do(func() { close(c.waits) })
 	return c.Context.Done()
-}
-
-// A frozen service costs one wait for a reply, and not one for each call that was queued behind it. The next attempt asks again.
-func TestCallsThatWaitedBehindOneThatGotNoAnswerFailAtOnce(t *testing.T) {
-	var dials atomic.Int32
-	entered, release := make(chan struct{}, 8), make(chan struct{})
-	custody, err := newKeystoreCustody(secretKeystore, secretService{dial: func(context.Context) (secretSession, int32) {
-		dials.Add(1)
-		entered <- struct{}{}
-		<-release
-		return nil, secretNoAnswer
-	}}, newProductionMarker(t, "stable"), newGate())
-	require.NoError(t, err)
-	answers := make(chan error, 2)
-	open := func(ctx context.Context) {
-		_, openErr := custody.Open(ctx, NewKeyID())
-		answers <- openErr
-	}
-	go open(context.Background())
-	<-entered
-	queued := &waitingContext{Context: context.Background(), waits: make(chan struct{})}
-	go open(queued)
-	<-queued.waits
-
-	close(release)
-
-	for range 2 {
-		answer := <-answers
-		require.ErrorIs(t, answer, ErrUnavailable)
-		assert.Equal(t, errSecretServiceSilent.sentence, Advice(answer))
-	}
-	assert.EqualValues(t, 1, dials.Load(), "the call that waited did not ask the service")
-	open(context.Background())
-	assert.EqualValues(t, 2, dials.Load(), "a later attempt does")
 }
 
 // KeePassXC says that an item is locked until it has allowed the connection that asks, with its database unlocked: the

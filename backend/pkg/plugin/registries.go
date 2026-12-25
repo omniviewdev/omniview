@@ -56,6 +56,7 @@ var (
 	errRegistryLocked   = errors.New("The system keychain is locked or denied access. Unlock it and try again.")
 	errRegistryNoVault  = errors.New("The system keychain is not available on this host.")
 	errRegistryDamaged  = errors.New("The registry token in the system keychain is not one that Omniview saved. Save it again in Settings.")
+	errRegistrySlow     = &registryKeyringError{is: context.DeadlineExceeded, sentence: "The registry did not answer in time. Try again."}
 )
 
 // Registry describes a configured source without returning its token.
@@ -297,7 +298,11 @@ func (pm *pluginManager) askForToken(ctx context.Context, client *registry.Clien
 	}
 	prompt, cancel := context.WithTimeout(ctx, registryPromptTimeout)
 	defer cancel()
-	return client.ReadTokenAhead(prompt)
+	err := client.ReadTokenAhead(prompt)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return errRegistryLocked // Nobody answered the keyring's prompt.
+	}
+	return err
 }
 
 func (pm *pluginManager) primaryRegistry() Registry {

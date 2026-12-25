@@ -3,15 +3,8 @@
 package keycustody
 
 import (
-	"bytes"
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/hkdf"
-	"crypto/rand"
-	"crypto/sha256"
 	"errors"
-	"math/big"
 	"os"
 	"slices"
 	"strings"
@@ -72,20 +65,25 @@ func newSecretService(link *busLink, limit limiter) secretService {
 }
 
 // busLink keeps one connection to the session bus from call to call. A keyring application may remember what a person allowed by
-// the connection that asked (KeePassXC does), and the session that values cross in belongs to the connection that opened it.
+// the connection that asked (KeePassXC does).
 type busLink struct {
 	connect busConnect
 	mu      sync.Mutex
 	kept    *busSession
+	// frozen is closed once a service that left a call unanswered has answered again, and is nil until one has.
+	frozen chan struct{}
 }
 
 // processBus is the connection of the process, which its custodies and its registry tokens share.
-var processBus = &busLink{connect: connectSessionBus, mu: sync.Mutex{}, kept: nil} //nolint:gochecknoglobals // One connection for the process is the point of it.
+var processBus = &busLink{connect: connectSessionBus, mu: sync.Mutex{}, kept: nil, frozen: nil} //nolint:gochecknoglobals // One connection for the process is the point of it.
 
 // dial is the kept connection while it can be used, and another once it cannot.
 func (l *busLink) dial(ctx context.Context, limit limiter) (secretSession, int32) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.silent() {
+		return nil, secretNoAnswer
+	}
 	if l.kept != nil && !l.kept.serves(ctx, limit) {
 		l.kept.close()
 		l.kept = nil
@@ -95,10 +93,42 @@ func (l *busLink) dial(ctx context.Context, limit limiter) (secretSession, int32
 		if status != secretOK {
 			return nil, status
 		}
+		session.unanswered = func() { l.watch(session.conn) }
 		l.kept = session
 	}
 	l.kept.limit = limit
 	return keptSession{l.kept}, secretOK
+}
+
+// silent says that a service is known not to answer. l.mu is held.
+func (l *busLink) silent() bool {
+	if l.frozen == nil {
+		return false
+	}
+	select {
+	case <-l.frozen:
+		return false
+	default:
+		return true
+	}
+}
+
+// watch asks a service that left a call unanswered for one thing more, with no end to the wait, and until that is answered every
+// call is told at once that the service does not answer: a service that is frozen is waited for once. The reply of a service that
+// is thawed, or the bus's word that it is gone, ends it, and so does the end of the connection.
+func (l *busLink) watch(conn *dbus.Conn) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.silent() {
+		return
+	}
+	answered := make(chan struct{})
+	l.frozen = answered
+	call := conn.Object(secretBusName, secretBusPath).Go(secretServiceName+".ReadAlias", 0, make(chan *dbus.Call, 1), "default")
+	go func() {
+		<-call.Done
+		close(answered)
+	}()
 }
 
 // keptSession is a busSession that outlives the call.
@@ -110,9 +140,8 @@ func (keptSession) close() {}
 type busSession struct {
 	conn  *dbus.Conn
 	limit limiter
-	// opened is the session that values cross in, once one is opened, and owner the connection of the service that it is with.
-	opened *transfer
-	owner  string
+	// unanswered is told that a reply of the service did not come within its limit.
+	unanswered func()
 }
 
 // busConnect opens a connection to the bus, which is not authenticated yet.
@@ -173,29 +202,16 @@ func greet(ctx, bounded context.Context, connect busConnect) (*busSession, int32
 		_ = conn.Close()
 		return nil, secretNoBus
 	}
-	return &busSession{conn: conn, limit: nil, opened: nil, owner: ""}, secretOK
+	return &busSession{conn: conn, limit: nil, unanswered: nil}, secretOK
 }
 
-// serves says whether the connection can be used for another call: it is up, and the application that its session was opened
-// with, if one was, still has the service's name.
+// serves says whether the connection can be used for another call.
 func (s *busSession) serves(ctx context.Context, limit limiter) bool {
-	// A caller that gives up here does not cost the connection: the bus answers at once.
+	// A caller that gives up here does not cost the connection: the bus, which answers, answers at once.
 	bounded, cancel := limit(context.WithoutCancel(ctx))
 	defer cancel()
-	owner, err := s.serviceOwner(bounded)
-	var reply dbus.Error
-	if err != nil && (!errors.As(err, &reply) || reply.Name != busName+".Error.NameHasNoOwner") {
-		return false
-	}
-	return s.opened == nil || s.owner == owner
-}
-
-// serviceOwner is the connection that has the service's name. The bus answers it, so that a service that is frozen does not
-// hold it up.
-func (s *busSession) serviceOwner(ctx context.Context) (string, error) {
-	var owner string
-	err := s.conn.BusObject().CallWithContext(ctx, busName+".GetNameOwner", 0, secretBusName).Store(&owner)
-	return owner, err
+	var id string
+	return s.conn.BusObject().CallWithContext(bounded, busName+".GetId", 0).Store(&id) == nil
 }
 
 func (s *busSession) close() { _ = s.conn.Close() }
@@ -204,7 +220,12 @@ func (s *busSession) close() { _ = s.conn.Close() }
 func (s *busSession) call(ctx context.Context, path dbus.ObjectPath, method string, args []any, out ...any) int32 {
 	bounded, cancel := s.limit(ctx)
 	defer cancel()
-	return statusOfReply(bounded, s.conn.Object(secretBusName, path).CallWithContext(bounded, method, 0, args...).Store(out...))
+	status := statusOfReply(bounded, s.conn.Object(secretBusName, path).CallWithContext(bounded, method, 0, args...).Store(out...))
+	// A caller whose own context ended says nothing of the service.
+	if status == secretNoAnswer && ctx.Err() == nil && s.unanswered != nil {
+		s.unanswered()
+	}
+	return status
 }
 
 func statusOfReply(ctx context.Context, err error) int32 {
@@ -221,8 +242,6 @@ func statusOfReply(ctx context.Context, err error) int32 {
 	switch {
 	case reply.Name == "org.freedesktop.Secret.Error.IsLocked":
 		return secretLocked
-	case reply.Name == "org.freedesktop.DBus.Error.NotSupported":
-		return secretNotSupported
 	case reply.Name == "org.freedesktop.DBus.Error.ServiceUnknown", reply.Name == "org.freedesktop.DBus.Error.NameHasNoOwner",
 		strings.HasPrefix(reply.Name, "org.freedesktop.DBus.Error.Spawn."):
 		return secretNoService
@@ -266,16 +285,26 @@ func (s *busSession) keyrings(ctx context.Context) ([]string, int32) {
 	return pathNames(slices.DeleteFunc(all, func(keyring dbus.ObjectPath) bool { return keyring == session })), secretOK
 }
 
-// createKeyring asks the service for a collection that the alias "default" names, which it makes once the person has answered
-// its prompt. The path of the new collection is read from the alias afterwards.
+// createKeyring asks the service for a collection, which it makes once the person has answered its prompt, and then names it the
+// default one. The creation is asked for without the alias: KWallet writes the alias of a creation before the person has answered,
+// and keeps it when they cancel.
 func (s *busSession) createKeyring(ctx context.Context) int32 {
 	properties := map[string]dbus.Variant{secretCollectionName + ".Label": dbus.MakeVariant("Default keyring")}
 	var keyring, prompt dbus.ObjectPath
-	status := s.call(ctx, secretBusPath, secretServiceName+".CreateCollection", []any{properties, "default"}, &keyring, &prompt)
+	status := s.call(ctx, secretBusPath, secretServiceName+".CreateCollection", []any{properties, ""}, &keyring, &prompt)
 	if status != secretOK {
 		return status
 	}
-	return s.prompt(ctx, prompt, true)
+	if prompt != noObject {
+		made, answer := s.prompt(ctx, prompt, true)
+		if answer != secretOK {
+			return answer
+		}
+		if made.Store(&keyring) != nil {
+			return secretFailed
+		}
+	}
+	return s.call(ctx, secretBusPath, secretServiceName+".SetAlias", []any{"default", keyring})
 }
 
 func (s *busSession) lockedKeyrings(ctx context.Context) ([]string, int32) {
@@ -320,7 +349,8 @@ func (s *busSession) unlock(ctx context.Context, objects []string, interactive b
 	if status := s.call(ctx, secretBusPath, secretServiceName+".Unlock", []any{paths}, &unlocked, &prompt); status != secretOK {
 		return status
 	}
-	return s.prompt(ctx, prompt, interactive)
+	_, status := s.prompt(ctx, prompt, interactive)
+	return status
 }
 
 // sessionSecret is the Secret struct of the specification.
@@ -331,171 +361,67 @@ type sessionSecret struct {
 	ContentType string
 }
 
-// dhAlgorithm is the session in which a value crosses the bus encrypted: a Diffie-Hellman exchange over the second Oakley group
-// (RFC 2409), a key of AES-128 by HKDF-SHA256 of the shared secret, and CBC with PKCS #7 padding.
-const dhAlgorithm = "dh-ietf1024-sha256-aes128-cbc-pkcs7"
-
-// oakleyGroup2 is the prime of that group, whose generator is 2.
-const oakleyGroup2 = "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DD" +
-	"EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED" +
-	"EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE65381FFFFFFFFFFFFFFFF"
-
-const (
-	hexadecimal = 16
-	generator   = 2
-	bitsPerByte = 8
-)
-
-// transfer is a session of the service, over which values cross the bus: encrypted with block, or plain when the service has no
-// other algorithm, which only the user's own processes reach, and each of those can ask the service for the value.
-type transfer struct {
-	session dbus.ObjectPath
-	block   cipher.Block
-}
-
-// open is the session of the connection, which is made for the first value.
-func (s *busSession) open(ctx context.Context) (transfer, int32) {
-	if s.opened != nil {
-		return *s.opened, secretOK
-	}
-	opened, status := s.negotiate(ctx)
-	if status != secretOK {
-		return opened, status
-	}
-	bounded, cancel := s.limit(ctx)
-	defer cancel()
-	owner, err := s.serviceOwner(bounded)
-	if status = statusOfReply(bounded, err); status != secretOK {
-		return opened, status
-	}
-	s.opened, s.owner = &opened, owner
-	return opened, secretOK
-}
-
-func (s *busSession) negotiate(ctx context.Context) (transfer, int32) {
-	prime, ok := new(big.Int).SetString(oakleyGroup2, hexadecimal)
-	private, err := rand.Int(rand.Reader, prime)
-	if !ok || err != nil {
-		return transfer{session: "", block: nil}, secretFailed
-	}
-	public := new(big.Int).Exp(big.NewInt(generator), private, prime)
+// open opens a session of the "plain" algorithm, over which one value crosses the bus, and returns it with what closes it. The
+// session bus is reached only by the user's own processes, and each of those can ask the service for the value. The encrypted
+// algorithm is not used: KWallet derives another key than the specification's for one exchange in some hundreds, and refuses it
+// altogether without an optional package.
+func (s *busSession) open(ctx context.Context) (dbus.ObjectPath, func(), int32) {
 	var output dbus.Variant
 	var session dbus.ObjectPath
-	status := s.call(ctx, secretBusPath, secretServiceName+".OpenSession",
-		[]any{dhAlgorithm, dbus.MakeVariant(public.Bytes())}, &output, &session)
-	if status == secretNotSupported {
-		status = s.call(ctx, secretBusPath, secretServiceName+".OpenSession", []any{"plain", dbus.MakeVariant("")}, &output, &session)
-		return transfer{session: session, block: nil}, status
-	}
-	if status != secretOK {
-		return transfer{session: "", block: nil}, status
-	}
-	theirs, ok := output.Value().([]byte)
-	server := new(big.Int).SetBytes(theirs)
-	if !ok || server.Cmp(big.NewInt(1)) <= 0 || server.Cmp(prime) >= 0 {
-		return transfer{session: "", block: nil}, secretFailed
-	}
-	// The shared secret has the length of the prime, with the zeros that lead it.
-	shared := new(big.Int).Exp(server, private, prime).FillBytes(make([]byte, (prime.BitLen()+bitsPerByte-1)/bitsPerByte))
-	defer clear(shared)
-	key, err := hkdf.Key(sha256.New, shared, nil, "", aes.BlockSize)
-	if err != nil {
-		return transfer{session: "", block: nil}, secretFailed
-	}
-	defer clear(key)
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return transfer{session: "", block: nil}, secretFailed
-	}
-	return transfer{session: session, block: block}, secretOK
-}
-
-// seal is the value as the session carries it.
-func (t transfer) seal(value []byte) sessionSecret {
-	secret := sessionSecret{Session: t.session, Parameters: nil, Value: value, ContentType: "application/octet-stream"}
-	if t.block == nil {
-		return secret
-	}
-	padding := aes.BlockSize - len(value)%aes.BlockSize
-	secret.Value = make([]byte, len(value)+padding)
-	copy(secret.Value, value)
-	for i := len(value); i < len(secret.Value); i++ {
-		secret.Value[i] = byte(padding)
-	}
-	secret.Parameters = make([]byte, aes.BlockSize)
-	_, _ = rand.Read(secret.Parameters) // Read never fails.
-	cipher.NewCBCEncrypter(t.block, secret.Parameters).CryptBlocks(secret.Value, secret.Value)
-	return secret
-}
-
-// unseal is the value that the session carried. It is decrypted where it is.
-func (t transfer) unseal(secret sessionSecret) ([]byte, int32) {
-	if t.block == nil {
-		return secret.Value, secretOK
-	}
-	value := secret.Value
-	if len(secret.Parameters) != aes.BlockSize || len(value) == 0 || len(value)%aes.BlockSize != 0 {
-		return nil, secretFailed
-	}
-	cipher.NewCBCDecrypter(t.block, secret.Parameters).CryptBlocks(value, value)
-	padding := int(value[len(value)-1])
-	if padding == 0 || padding > aes.BlockSize ||
-		!bytes.Equal(value[len(value)-padding:], bytes.Repeat(value[len(value)-1:], padding)) {
-		clear(value)
-		return nil, secretFailed
-	}
-	return value[:len(value)-padding], secretOK
+	status := s.call(ctx, secretBusPath, secretServiceName+".OpenSession", []any{"plain", dbus.MakeVariant("")}, &output, &session)
+	// The close is sent and not waited for, so that it costs nothing when the service does not answer.
+	return session, func() {
+		if status == secretOK {
+			s.conn.Object(secretBusName, session).Call("org.freedesktop.Secret.Session.Close", dbus.FlagNoReplyExpected)
+		}
+	}, status
 }
 
 func (s *busSession) secret(ctx context.Context, item string) ([]byte, int32) {
-	session, status := s.open(ctx)
+	session, done, status := s.open(ctx)
 	if status != secretOK {
 		return nil, status
 	}
+	defer done()
 	var secret sessionSecret
-	if status = s.call(ctx, dbus.ObjectPath(item), secretItemName+".GetSecret", []any{session.session}, &secret); status != secretOK {
-		return nil, s.renew(status)
-	}
-	value, status := session.unseal(secret)
-	// A value that cannot be decrypted says that the two sides do not have one session.
-	return value, s.renew(status)
-}
-
-// renew drops the session after a call that used it failed with an error that says nothing more: a service may have closed it,
-// and the next call opens another.
-func (s *busSession) renew(status int32) int32 {
-	if status == secretFailed {
-		s.opened = nil
-	}
-	return status
+	status = s.call(ctx, dbus.ObjectPath(item), secretItemName+".GetSecret", []any{session}, &secret)
+	return secret.Value, status
 }
 
 func (s *busSession) create(
 	ctx context.Context, keyring, label string, attributes map[string]string, secret []byte, replace, interactive bool,
 ) int32 {
-	session, status := s.open(ctx)
+	session, done, status := s.open(ctx)
 	if status != secretOK {
 		return status
 	}
+	defer done()
 	properties := map[string]dbus.Variant{
 		secretItemName + ".Label":      dbus.MakeVariant(label),
 		secretItemName + ".Attributes": dbus.MakeVariant(attributes),
 	}
 	var item, prompt dbus.ObjectPath
 	status = s.call(ctx, dbus.ObjectPath(keyring), secretCollectionName+".CreateItem",
-		[]any{properties, session.seal(secret), replace}, &item, &prompt)
-	if status != secretOK {
-		return s.renew(status)
-	}
-	return s.prompt(ctx, prompt, interactive)
-}
-
-func (s *busSession) set(ctx context.Context, item string, secret []byte) int32 {
-	session, status := s.open(ctx)
+		[]any{properties, valueIn(session, secret), replace}, &item, &prompt)
 	if status != secretOK {
 		return status
 	}
-	return s.renew(s.call(ctx, dbus.ObjectPath(item), secretItemName+".SetSecret", []any{session.seal(secret)}))
+	_, status = s.prompt(ctx, prompt, interactive)
+	return status
+}
+
+func (s *busSession) set(ctx context.Context, item string, secret []byte) int32 {
+	session, done, status := s.open(ctx)
+	if status != secretOK {
+		return status
+	}
+	defer done()
+	return s.call(ctx, dbus.ObjectPath(item), secretItemName+".SetSecret", []any{valueIn(session, secret)})
+}
+
+// valueIn is the value as the session carries it.
+func valueIn(session dbus.ObjectPath, value []byte) sessionSecret {
+	return sessionSecret{Session: session, Parameters: nil, Value: value, ContentType: "application/octet-stream"}
 }
 
 func (s *busSession) delete(ctx context.Context, item string, interactive bool) int32 {
@@ -503,18 +429,21 @@ func (s *busSession) delete(ctx context.Context, item string, interactive bool) 
 	if status := s.call(ctx, dbus.ObjectPath(item), secretItemName+".Delete", nil, &prompt); status != secretOK {
 		return status
 	}
-	return s.prompt(ctx, prompt, interactive)
+	_, status := s.prompt(ctx, prompt, interactive)
+	return status
 }
 
 // prompt raises the prompt that a call of the service answered with, and waits for the person for as long as the context lets it,
-// and no longer than the application that raised it keeps the service's name. Its answer is taken from that application alone.
-// A prompt that is given up on is dismissed, so that the next call does not put a second one beside it.
-func (s *busSession) prompt(ctx context.Context, path dbus.ObjectPath, interactive bool) int32 {
+// and no longer than the application that raised it keeps the service's name. Its answer, with what the prompt made, is taken from
+// that application alone. A prompt that is given up on is left on the screen: GNOME Keyring 46.1 aborts on a Dismiss of its unlock
+// prompt, and the person can still answer it or close it.
+func (s *busSession) prompt(ctx context.Context, path dbus.ObjectPath, interactive bool) (dbus.Variant, int32) {
+	var none dbus.Variant
 	if path == noObject {
-		return secretOK
+		return none, secretOK
 	}
 	if !interactive {
-		return secretLocked
+		return none, secretLocked
 	}
 	defer asking(ctx)()
 	signals := make(chan *dbus.Signal, signalBuffer)
@@ -528,37 +457,38 @@ func (s *busSession) prompt(ctx context.Context, path dbus.ObjectPath, interacti
 		dbus.WithMatchArg(0, secretBusName),
 	}
 	if status := statusOfReply(bounded, s.conn.AddMatchSignalContext(bounded, changes...)); status != secretOK {
-		return status
+		return none, status
 	}
 	defer s.unmatch(ctx, changes)
-	owner, err := s.serviceOwner(bounded)
+	var owner string
+	err := s.conn.BusObject().CallWithContext(bounded, busName+".GetNameOwner", 0, secretBusName).Store(&owner)
 	if status := statusOfReply(bounded, err); status != secretOK {
-		return status
+		return none, status
 	}
 	completed := []dbus.MatchOption{
 		dbus.WithMatchSender(owner), dbus.WithMatchObjectPath(path), dbus.WithMatchInterface(secretPromptName),
 		dbus.WithMatchMember("Completed"),
 	}
 	if status := statusOfReply(bounded, s.conn.AddMatchSignalContext(bounded, completed...)); status != secretOK {
-		return status
+		return none, status
 	}
 	defer s.unmatch(ctx, completed)
-	status := s.call(ctx, path, secretPromptName+".Prompt", []any{""})
-	for status == secretOK {
+	if status := s.call(ctx, path, secretPromptName+".Prompt", []any{""}); status != secretOK {
+		return none, status
+	}
+	for {
 		select {
 		case signal, ok := <-signals:
 			if !ok {
-				return secretFailed
+				return none, secretFailed
 			}
-			if answer, ended := endOfPrompt(signal, owner, path); ended {
-				return answer
+			if made, answer, ended := endOfPrompt(signal, owner, path); ended {
+				return made, answer
 			}
 		case <-ctx.Done():
-			status = secretNoAnswer
+			return none, secretNoAnswer
 		}
 	}
-	s.dismiss(ctx, owner, path)
-	return status
 }
 
 // unmatch takes a signal match back from the connection, which outlives the call that asked for it.
@@ -568,26 +498,21 @@ func (s *busSession) unmatch(ctx context.Context, match []dbus.MatchOption) {
 	_ = s.conn.RemoveMatchSignalContext(bounded, match...)
 }
 
-// dismiss takes a prompt back. It is sent to the application that raised it, so that no other is started for it.
-func (s *busSession) dismiss(ctx context.Context, owner string, path dbus.ObjectPath) {
-	bounded, cancel := s.limit(context.WithoutCancel(ctx))
-	defer cancel()
-	s.conn.Object(owner, path).CallWithContext(bounded, secretPromptName+".Dismiss", 0)
-}
-
-// endOfPrompt says whether the signal ends the wait for the prompt, and how. The bus sends signals of its own on every
-// connection, and any process may send one to this one: the sender, which the bus sets, is what tells them.
-func endOfPrompt(signal *dbus.Signal, owner string, path dbus.ObjectPath) (int32, bool) {
+// endOfPrompt says whether the signal ends the wait for the prompt, and how, with what the prompt made. The bus sends signals of
+// its own on every connection, and any process may send one to this one: the sender, which the bus sets, is what tells them.
+func endOfPrompt(signal *dbus.Signal, owner string, path dbus.ObjectPath) (dbus.Variant, int32, bool) {
+	var none dbus.Variant
 	switch {
 	case signal.Sender == busName && signal.Name == ownerChanged:
 		gone := len(signal.Body) == 3 && signal.Body[0] == secretBusName && signal.Body[1] == owner
-		return secretNoAnswer, gone
+		return none, secretNoAnswer, gone
 	case signal.Sender == owner && signal.Path == path && signal.Name == secretPromptCompleted && len(signal.Body) == 2:
 		if dismissed, valid := signal.Body[0].(bool); !valid || dismissed {
-			return secretDismissed, true
+			return none, secretDismissed, true
 		}
-		return secretOK, true
+		made, _ := signal.Body[1].(dbus.Variant)
+		return made, secretOK, true
 	default:
-		return secretOK, false
+		return none, secretOK, false
 	}
 }

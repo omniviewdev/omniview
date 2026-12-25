@@ -138,8 +138,11 @@ func registryReadError(err error) error {
 	if errors.As(err, &keyring) {
 		return keyring // A fixed sentence of the keystore.
 	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return errRegistrySlow
+	}
 	for _, safe := range []error{
-		context.Canceled, context.DeadlineExceeded, errRegistryNoToken, errRegistryLocked, errRegistryNoVault, errRegistryDamaged,
+		context.Canceled, errRegistryNoToken, errRegistryLocked, errRegistryNoVault, errRegistryDamaged,
 		errRegistryToken,
 	} {
 		if errors.Is(err, safe) {

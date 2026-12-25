@@ -370,3 +370,11 @@ func TestWhatAPersonStartsReadsTheTokenSoThatTheyCanBeAsked(t *testing.T) {
 	_, _ = pm.InstallRegistryRelease("a-plugin", selection)
 	all(vault.reads(), false, "an install that no window asked for")
 }
+
+// The catalogue shows the sentence that it is given, so a wait that ran out is one too, and not the words of a context.
+func TestAReadThatRanOutOfTimeIsSaidInWords(t *testing.T) {
+	err := registryReadError(fmt.Errorf("get: %w", context.DeadlineExceeded))
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NotContains(t, err.Error(), "context")
+}

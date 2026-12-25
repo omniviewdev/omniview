@@ -174,27 +174,22 @@ type replaceableKeychain interface {
 	replace(ctx context.Context, item keychainItem, secret []byte, interactive bool) int32
 }
 
-// keystore is what tells one platform's keystore from another: the kind that a store file records, what its statuses mean, the
-// status of a call that it did not answer, and that of a prompt that a person dismissed. A status that a keystore has none of is
-// 0, which is success.
+// keystore is what tells one platform's keystore from another: the kind that a store file records, what its statuses mean, and the
+// status of a prompt that a person dismissed, which is 0, success, for a keystore that has no such answer.
 type keystore struct {
 	kind      Kind
 	classify  func(operation keychainOperation, status int32) error
-	noAnswer  int32
 	dismissed int32
 }
 
 // macKeystore is the login keychain.
-var macKeystore = keystore{kind: KindMacOSKeychain, classify: classify, noAnswer: 0, dismissed: 0} //nolint:gochecknoglobals // Immutable.
+var macKeystore = keystore{kind: KindMacOSKeychain, classify: classify, dismissed: 0} //nolint:gochecknoglobals // Immutable.
 
 // gate lets one call at a time into the keychain. Whether a call may ask a person is a setting of the whole process in the
 // operating system, so that two calls must not overlap, and a call that waits for a person must not be joined by a second
 // prompt for the same person: the later calls wait outside, each for as long as its own context lets it.
 type gate struct {
 	turn chan struct{}
-	// unanswered counts the calls that the keystore did not answer. A call that waited for its turn while one did is answered
-	// the same at once: a keystore that is frozen costs one wait, and not one for each call behind it.
-	unanswered *atomic.Uint64
 	// dismissed counts the prompts that a person dismissed (see Person).
 	dismissed *atomic.Uint64
 	// prompt says whether a prompt is on the screen.
@@ -203,7 +198,7 @@ type gate struct {
 
 func newGate() gate {
 	return gate{
-		turn: make(chan struct{}, 1), unanswered: new(atomic.Uint64), dismissed: new(atomic.Uint64),
+		turn: make(chan struct{}, 1), dismissed: new(atomic.Uint64),
 		prompt: &promptMark{mu: sync.Mutex{}, up: make(chan struct{})},
 	}
 }
@@ -353,22 +348,13 @@ func (o outcome) wipe() { clear(o.data) }
 // waiting for it any more. The gate stays held until the outcome is handed over or wiped, so that a call that gets in after a
 // call that was given up on finds nothing of it left.
 func (k *keychain) call(ctx context.Context, fn func(context.Context) outcome) (outcome, error) {
-	unanswered := k.gate.unanswered.Load()
 	if err := k.gate.enter(ctx); err != nil {
 		return outcome{status: errSecSuccess, data: nil, length: 0}, err
-	}
-	if k.gate.unanswered.Load() != unanswered {
-		k.gate.leave()
-		return outcome{status: k.noAnswer, data: nil, length: 0}, nil
 	}
 	finished := make(chan outcome)
 	abandoned := make(chan struct{})
 	go func() {
 		result := fn(context.WithValue(ctx, gateKey{}, k.gate))
-		// A caller whose own context ended says nothing of the keystore.
-		if k.noAnswer != 0 && result.status == k.noAnswer && ctx.Err() == nil {
-			k.gate.unanswered.Add(1)
-		}
 		if k.dismissed != 0 && result.status == k.dismissed {
 			k.gate.dismissed.Add(1)
 		}
