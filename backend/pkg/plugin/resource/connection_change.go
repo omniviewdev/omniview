@@ -506,21 +506,36 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	return connections, nil
 }
 
-// tellDroppedConnections tells, for the caller that holds profilesMu, every window of the connections that a listing dropped: the plugin ends
-// their clients and says nothing of it, so a window would go on reading one. They are told as not found, which no page answers by connecting, and
-// as disconnected when a later listing has them again, which a page on screen answers by connecting once.
+// tellDroppedConnections tells, for the caller that holds profilesMu, every window of the connections that the publication before this one listed
+// and this one does not: the plugin ends their clients and says nothing of it, so a window would go on reading one. They are told as not found,
+// which no page answers by connecting, and as disconnected when a later publication has them again, which a page on screen answers by
+// connecting once. Dropped is what the host held until now and the list lacks, which may never have been published (a start adds what it
+// answers). What the publication before listed counts as well: a reload or a profile removal takes a connection out of what the host holds
+// before it publishes.
 func (c *controller) tellDroppedConnections(pluginID string, listed []types.Connection, dropped []string) {
-	if len(dropped) != 0 && c.droppedConnections == nil {
-		c.droppedConnections = make(map[healthKey]bool)
+	published := c.publishedConnections[pluginID]
+	if published == nil {
+		if c.publishedConnections == nil {
+			c.publishedConnections = make(map[string]map[string]bool)
+		}
+		published = make(map[string]bool, len(listed))
+		c.publishedConnections[pluginID] = published
 	}
 	for _, id := range dropped {
-		c.droppedConnections[healthKey{pluginID, id}] = true
-		c.tellClientEnded(pluginID, id, types.ConnectionStatusNotFound)
+		published[id] = true
 	}
+	now := make(map[string]bool, len(listed))
 	for _, connection := range listed {
-		if key := (healthKey{pluginID, connection.ID}); c.droppedConnections[key] {
-			delete(c.droppedConnections, key)
+		now[connection.ID] = true
+		if there, known := published[connection.ID]; known && !there {
 			c.tellClientEnded(pluginID, connection.ID, types.ConnectionStatusDisconnected)
+		}
+		published[connection.ID] = true
+	}
+	for id, there := range published {
+		if there && !now[id] {
+			published[id] = false
+			c.tellClientEnded(pluginID, id, types.ConnectionStatusNotFound)
 		}
 	}
 }
