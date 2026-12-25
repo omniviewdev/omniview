@@ -368,6 +368,7 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
     said = { kind: 'ready', relationships: ready.relationships, graph: state.phase === 'ready' && state.freshness !== 'paused' ? ready.graph : undefined };
   }
 
-  useRelationshipActivity(said, binding !== undefined && failure === undefined, state, data);
+  const { address } = held.reference;
+  useRelationshipActivity(JSON.stringify([held.plugin, held.connection, address.provider, address.authority, address.type, address.scope.map(({ dimension, value }) => [dimension, value]), address.id]), said, binding !== undefined && failure === undefined, state, data);
   return { state: said, live: state.freshness === 'live' && state.phase === 'ready', refresh, relisting };
 }

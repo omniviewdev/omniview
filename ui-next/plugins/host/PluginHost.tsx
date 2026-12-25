@@ -1,6 +1,7 @@
 import { ErrorBody, LinkProvider, LoadingRegion, PageTileProvider, ViewFrame } from '@omniviewdev/kit';
 import { ResourcePrefetchScope } from '@omniviewdev/runtime';
 import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileContent } from '@omniviewdev/runtime/api';
+import type { ActivityBinding } from '../../shell/ActivityIndicator';
 import { useRecordingActivity } from '../../graph/recordingActivity';
 import { lazy, Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
@@ -74,7 +75,7 @@ import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStor
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
-import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../../shell/panel/operations';
+import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
 import type { ProblemsApi } from './problems/api';
 import { createHostProblems, type HostProblems } from './problems/store';
@@ -389,6 +390,8 @@ type Host = {
   readonly problems: HostProblems;
   readonly problemActionOwners: ProblemActionOwners;
   readonly operations: Operations;
+  /** What the status bar reads of them, and what its rows open. */
+  readonly activity: ActivityBinding;
   readonly toolBadges: ToolBadges;
   readonly feed: ActivityFeed;
   readonly resolve: SourceResolver;
@@ -824,7 +827,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const graphs: Graphs = { window: graph === undefined ? undefined : windowGraphOf(graph, openGraph), page: pageGraphsOf(pageGraph, openGraph, () => graph?.recorded.getSnapshot().weakLinks === true, actions.store), findings: pageFindingsOf(problems) };
   const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, actions, tabs, notices: notices.store, name: (plugin) => contributorName(plugins.getSnapshot(), authority, plugin) }) : undefined;
   // The Problems and Operations tools read the window's producers: its plugins, its connections and the activity service's records. Without a feed there are none of the last (a window of a test, or of a part that reports nothing).
-  const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined }).feed;
+  const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined }).feed;
   const operations = createOperations({ feed, resolve, retry: createOperationRetry(actions), fail: (failure) => {
     cancelFailed(notices.store, failure);
   } });
@@ -915,6 +918,9 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     problems,
     problemActionOwners: createProblemActionOwners(),
     operations,
+    activity: { operations, open: subjectOpener(opening(), 'activity'), clearFailed: (count) => {
+      notices.store.notify({ severity: 'error', title: `Couldn't clear ${String(count)} ${count === 1 ? OPERATIONS_WORDS.one : OPERATIONS_WORDS.many}`, initiator: 'user' });
+    } },
     toolBadges: badgesOf(problems, operations),
     railBadges: railBadgesOf({ connections }),
     feed,
@@ -3104,7 +3110,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         }
 
         return toolId === OPERATIONS_TOOL_ID ? (
-          <PlacementBoundary placement="operations tool" fallback={(retry) => <ErrorBody title="Couldn't show Operations" onRetry={retry} />}>
+          <PlacementBoundary placement="operations tool" fallback={(retry) => <ErrorBody title={`Couldn't show ${OPERATIONS_WORDS.name}`} onRetry={retry} />}>
             <OperationsBody operations={host.operations} open={host.openers.operations} />
           </PlacementBoundary>
         ) : undefined;
@@ -3240,6 +3246,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           notices={host.notices}
           settings={host.settings}
           chrome={chrome}
+          activity={host.activity}
           tabLabels={tabLabels}
         />
         {navigationDialog}

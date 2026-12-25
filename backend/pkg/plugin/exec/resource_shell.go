@@ -475,6 +475,15 @@ func (s *resourceShell) matchesRoot(ref resourcev2.ResourceReference, route reso
 		a.ID == b.ID && slices.Equal(a.Scope, b.Scope) && ref.Incarnation != nil && *ref.Incarnation == *s.reference.Incarnation
 }
 
+// guardSend is the guard on what the window sends a shell. A connection that has gone takes its shell with it, so the send is answered as to any shell that has ended.
+func (s *resourceShell) guardSend(ctx context.Context) error {
+	err := s.guard(ctx)
+	if resourcev2.ErrorCode(err) == "RESET_REQUIRED" {
+		return shellUnavailable()
+	}
+	return err
+}
+
 func (c *controller) writeResourceShell(ctx context.Context, owner shellOwner, id, attachment string, data []byte) error {
 	s := c.shellFor(owner, id, attachment)
 	if s == nil {
@@ -488,7 +497,7 @@ func (c *controller) writeResourceShell(ctx context.Context, owner shellOwner, i
 	if s.lifetime.Err() != nil {
 		return shellUnavailable()
 	}
-	if err := s.guard(ctx); err != nil {
+	if err := s.guardSend(ctx); err != nil {
 		return err
 	}
 	select {
@@ -513,10 +522,16 @@ func (c *controller) resizeResourceShell(ctx context.Context, owner shellOwner, 
 	if pc == nil || s.lifetime.Err() != nil {
 		return shellUnavailable()
 	}
-	if err := s.guard(ctx); err != nil {
+	if err := s.guardSend(ctx); err != nil {
 		return err
 	}
-	return s.provider.ResizeSession(pc, s.process, int32(cols), int32(rows))
+	err := s.provider.ResizeSession(pc, s.process, int32(cols), int32(rows))
+	if sessionGone(err) {
+		// The process ended under the resize: the window is told what any send to an ended shell is told, and the read says how it ended.
+		c.resourceProcessGone(s)
+		return shellUnavailable()
+	}
+	return err
 }
 
 func (c *controller) closeResourceShell(ctx context.Context, owner shellOwner, id, attachment string) error {

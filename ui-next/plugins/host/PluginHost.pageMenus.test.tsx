@@ -1154,7 +1154,7 @@ function performanceRows(observe?: (row: Row) => Row): Row[] {
 }
 
 function progressFixture() {
-  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
   return {
     feed: activity.feed,
     report(current: number) {

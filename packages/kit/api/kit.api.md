@@ -27,6 +27,25 @@ export type AccessChipProps = {
 export type AccessMode = 'read-only' | 'write-only' | 'read-write';
 
 // @public
+export function ActivityTrack(input: ActivityTrackProps): ReactElement;
+
+// @public
+export type ActivityTrackPart = {
+    readonly role: 'good' | 'near' | 'bad' | 'old';
+    readonly count: number;
+    readonly label: string;
+};
+
+// @public (undocumented)
+export type ActivityTrackProps = {
+    readonly label: string;
+    readonly total?: number | undefined;
+    readonly parts: readonly ActivityTrackPart[];
+    readonly valueText?: string | undefined;
+    readonly still?: boolean | undefined;
+} & DataAttributes;
+
+// @public
 export function adjacentChange(times: readonly bigint[], from: TimeInstant, direction: 'previous' | 'next'): TimeInstant | undefined;
 
 // @public

@@ -6,8 +6,8 @@ import { activity, type ActivityHandle } from '../../../shell/activity';
 import type { RelationshipsState } from './read';
 import { OUTSIDE } from './words';
 
-/** Observe the existing bindings. Never acquire graph demand for the sake of the indicator. */
-export function useRelationshipActivity(result: RelationshipsState, bound: boolean, state: DataState, data: GraphNeighbourhood | undefined) {
+/** `object` names what is read, with its connection. Observe the existing bindings. Never acquire graph demand for the sake of the indicator. */
+export function useRelationshipActivity(object: string, result: RelationshipsState, bound: boolean, state: DataState, data: GraphNeighbourhood | undefined) {
   const read = useRef<ActivityHandle | undefined>(undefined);
   const paused = state.freshness === 'paused';
   const stage = !bound ? 'Resolving resource authority' : state.phase === 'ready' ? 'Reading kind names' : 'Reading graph neighbourhood';
@@ -24,10 +24,10 @@ export function useRelationshipActivity(result: RelationshipsState, bound: boole
       read.current?.finish('done', OUTSIDE);
       read.current = undefined;
     } else if (pending) {
-      read.current ??= activity.start('Reading relationships');
+      read.current ??= activity.start('Reading relationships', object);
       read.current.update(stage);
     } else if (failure !== undefined) {
-      const task = read.current ?? activity.start('Reading relationships');
+      const task = read.current ?? activity.start('Reading relationships', object);
       task.finish('failed', [bound ? 'Graph neighbourhood' : 'Authority', failure || 'Unknown error', readKey].filter(Boolean).join(' · '));
       read.current = undefined;
     } else if (read.current && data) {
@@ -37,7 +37,7 @@ export function useRelationshipActivity(result: RelationshipsState, bound: boole
       read.current.finish('done', `${data.nodes.length} nodes · ${data.edges.length} edges · ${coverage}`);
       read.current = undefined;
     }
-  }, [paused, missing, outside, pending, stage, failure, bound, data, state.coverage, readKey]);
+  }, [object, paused, missing, outside, pending, stage, failure, bound, data, state.coverage, readKey]);
 
   useEffect(() => () => {
     read.current?.finish('cancelled');

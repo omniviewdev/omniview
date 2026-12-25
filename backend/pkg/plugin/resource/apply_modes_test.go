@@ -605,7 +605,7 @@ func TestApplyMakesNoDryRunWhereNoQuestionCanBeAsked(t *testing.T) {
 	provider := f.withModes(t, applyModes{dryRun: true})
 	f.ctrl.SetBroker(actions.NewBroker(nil))
 	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
-	require.Equal(t, "UNAVAILABLE", requireAppError(t, err).Code)
+	require.Equal(t, "CONFIRMATION_UNAVAILABLE", requireAppError(t, err).Code)
 	require.Empty(t, provider.dryRuns)
 }
 

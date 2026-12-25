@@ -1,3 +1,5 @@
+import type { ActionRequest, ResourceReference, Value } from '@omniviewdev/runtime/ui/v2';
+import { assertHostActionRequestBudget } from '../../../packages/omniviewdev-runtime/src/action/host';
 import { APPLY_ACTION, type PageApplyAdmission, type PageApplyAsk } from '../loader/pageApplyGate';
 import type { AppliedRecord } from './actions/host';
 import type { PageFacts } from './context';
@@ -18,6 +20,40 @@ function onScreen(facts: PageFacts | undefined, record: AppliedRecord | undefine
 }
 
 /**
+ * `input` with `base`, the object as it was read, beside it, or `input` alone where the request would then be over what one request holds (the object goes twice): an edit that could be sent is still sent, and
+ * the host takes it only if the object is still at the revision it was made of.
+ */
+export function withBase(pluginID: string, request: { readonly route: ActionRequest['route']; readonly action: string; readonly reference: ResourceReference }, input: Extract<Value, { readonly kind: 'map' }>, base: Value): Value {
+  const both: Value = Object.freeze({ kind: 'map', value: Object.freeze({ ...input.value, base }) });
+  try {
+    assertHostActionRequestBudget(pluginID, { lane: 'unary', request: { ...request, input: both } });
+    return both;
+  } catch (error) {
+    if (!(error instanceof RangeError)) {
+      throw error;
+    }
+
+    return input;
+  }
+}
+
+/**
+ * The page's document with, beside it, the object as the window showed it at the revision the document was made of: what tells the host the edit from what the cluster wrote since. It is the window's word
+ * alone: what a page sends under that name is dropped. An edit of a revision that the window does not show goes as it is, and the host then takes it only if the object is still at that revision.
+ */
+function shownWith(pluginID: string, connection: string, input: Value, record: AppliedRecord): Value {
+  if (input.kind !== 'map') {
+    return input;
+  }
+
+  const { base: _claimed, ...own } = input.value;
+  const revision = own.expectedRevision;
+  const base = revision?.kind === 'string' ? record.baseAt(revision.value) : undefined;
+  const without: Value = Object.freeze({ kind: 'map', value: Object.freeze(own) });
+  return base === undefined ? without : withBase(pluginID, { route: { connection }, action: APPLY_ACTION, reference: record.subject.reference }, without, base);
+}
+
+/**
  * The window's admission of a page's apply (`../loader/pageApplyGate.ts`). The window decides it from what it drew and what the page published, never from what the page says: the page on screen is a page of
  * the plugin, read in a connection the window verified, and the page's request names exactly the record that page published as its instance, verified as an invocation of the page's own action is. The request
  * that leaves the window is built here, from the window's own record and the loader's copy of the document. A page in the background, held, or moved on to another record is refused. `current` then follows the
@@ -33,7 +69,7 @@ export function admitPageApply(shown: PageApplyWindow, pluginID: string, ask: Pa
     return undefined;
   }
 
-  const request = Object.freeze({ route: Object.freeze({ connection }), action: APPLY_ACTION, reference: record.subject.reference, input: ask.input });
+  const request = Object.freeze({ route: Object.freeze({ connection }), action: APPLY_ACTION, reference: record.subject.reference, input: shownWith(pluginID, connection, ask.input, record) });
   return Object.freeze({
     request,
     current: () => onScreen(shown.facts(), record, pluginID, connection) && record.current(),

@@ -844,7 +844,7 @@ const type = (editor: HTMLTextAreaElement, from: string, to: string) => {
 
 const sent = (method: 'Preview' | 'Run') => wire.calls.filter((call) => call.method === method).map((call) => ({
   args: call.args.slice(0, -1),
-  request: JSON.parse(call.args.at(-1) as string) as { reference: { incarnation: string }; action?: string; input: { value: { object: Value; expectedRevision: Value; representation: Value } } },
+  request: JSON.parse(call.args.at(-1) as string) as { reference: { incarnation: string }; action?: string; input: { value: { object: Value; expectedRevision: Value; representation: Value; base?: Value } } },
 }));
 
 const preview = (patch: Record<string, unknown> = {}) => () => JSON.stringify({ changes: [{ path: '/label', op: 'replace', before: '"old"', after: '"new"' }], warnings: ['The server has not checked this change.'], blockers: [], ...patch });
@@ -900,6 +900,14 @@ describe('an edit on the schema page of one object', () => {
     expect(sent('Run')).toEqual([]);
   });
 
+  it('says a review of an object that changed in the host\'s words alone', async () => {
+    wire.preview = failure('CONFLICT', { detail: 'The object changed. Review again.' });
+    const { user } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await says('The object changed. Review again. Your draft is kept.');
+  });
+
   it('asks the host once per review, for the object read, at its revision, and draws the changes and warnings', async () => {
     const { user } = await openValve();
     const editor = await typedLabel(user);
@@ -912,6 +920,8 @@ describe('an edit on the schema page of one object', () => {
     expect(asked[0]?.args).toEqual(['acme']);
     expect(asked[0]?.request).toMatchObject({ action: 'omniview/resource.apply.v1', reference: { incarnation: 'alpha-1' } });
     expect(asked[0]?.request.input.value.expectedRevision).toEqual(text('41'));
+    // And the object as it was read: the host tells the edit from what the cluster writes meanwhile.
+    expect(asked[0]?.request.input.value.base).toEqual(VALVE);
     // The form the draft was read in goes with it: the host refuses the object read in another one.
     expect(asked[0]?.request.input.value.representation).toEqual(map({ id: text('raw'), revision: text('1') }));
     // The whole object, with the one place changed and the whole number as it was.
@@ -1180,6 +1190,7 @@ describe('an edit on the schema page of one object', () => {
     expect(sent('Run')[0]?.request.input.value).toEqual({
       object: map({ size: int('9007199254740993'), label: text('new'), phase: text('Shut'), uid: text('u-1') }), expectedRevision: text('42'),
       representation: map({ id: text('raw'), revision: text('1') }),
+      base: map({ size: int('9007199254740993'), label: text('old'), phase: text('Shut'), uid: text('u-1') }),
     });
   });
 

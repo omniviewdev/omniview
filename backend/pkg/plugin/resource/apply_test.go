@@ -408,9 +408,159 @@ func TestApplyDoesNotWaitForEverForTheSecondRead(t *testing.T) {
 			return read(ctx, request)
 		}
 		_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
-		require.True(t, requireAppError(t, err).NotDispatched)
+		problem := requireAppError(t, err)
+		require.True(t, problem.NotDispatched)
+		require.Equal(t, "The resource could not be read, so nothing was saved.", problem.Detail)
 		require.Empty(t, f.mutations)
 	})
+}
+
+// based is a request as a window sends it: beside the edit, the object as it was read, so that the host can tell the edit from what changed since.
+func (f *applyFixture) based(t *testing.T, revision string, body map[string]resourcev2.Value) actions.ApplyRequest {
+	t.Helper()
+	input := f.request(t, revision, body)
+	input.Input.Map["base"] = obj(maps.Clone(f.stored.Body.Map))
+	return input
+}
+
+// A cluster writes status at any moment, also between a person's click and the host's read. The question is then about the object as it is now.
+func TestApplyAsksOfTheObjectAsItIsNowWhereTheEditStillHolds(t *testing.T) {
+	f := newApplyFixture(t)
+	input := f.based(t, "r1", nil)
+	f.restore("r2", func(body map[string]resourcev2.Value) { body["ready"] = num("2") })
+
+	preview, err := f.preview(t, input)
+	require.NoError(t, err)
+	require.Len(t, preview.Changes, 1)
+	require.Equal(t, "/replicas", preview.Changes[0].Path)
+
+	_, err = f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.NoError(t, err)
+	require.Len(t, f.asked, 1)
+	require.Equal(t, []access.Change{{Path: "/replicas", Op: "replace", Before: "1", After: "3"}}, f.asked[0].Context.Changes)
+	require.Len(t, f.mutations, 1)
+	require.Equal(t, new("r2"), f.mutations[0].ExpectedRevision)
+	require.Equal(t, num("3"), f.mutations[0].Input.Map["replicas"])
+	require.Equal(t, num("2"), f.mutations[0].Input.Map["ready"])
+	requireNoSecret(t, f, preview)
+}
+
+// Where what the person edited has changed, or nothing says what they read, there is no question to ask.
+func TestApplyAsksNothingWhereTheEditNoLongerHolds(t *testing.T) {
+	for name, input := range map[string]func(t *testing.T, f *applyFixture) actions.ApplyRequest{
+		"the edited field changed": func(t *testing.T, f *applyFixture) actions.ApplyRequest {
+			input := f.based(t, "r1", nil)
+			f.restore("r2", func(body map[string]resourcev2.Value) { body["replicas"] = num("7") })
+			return input
+		},
+		"nothing says what was read": func(t *testing.T, f *applyFixture) actions.ApplyRequest {
+			input := f.request(t, "r1", nil)
+			f.restore("r2", func(body map[string]resourcev2.Value) { body["ready"] = num("2") })
+			return input
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", input(t, f))
+			problem := requireAppError(t, err)
+			require.Equal(t, "CONFLICT", problem.Code)
+			require.Equal(t, "The object changed. Review again.", problem.Detail)
+			require.True(t, problem.NotDispatched)
+			require.Empty(t, f.asked)
+			require.Empty(t, f.mutations)
+		})
+	}
+}
+
+// What a window says was read is only what its edit is told from: the question lists the object as the host reads it against what is written.
+func TestAFalseBaseHidesNothingThatIsWritten(t *testing.T) {
+	// It says the edited place was read as the edit has it, so that place is nobody's edit: it keeps the stored value, and is not listed.
+	f := newApplyFixture(t)
+	input := f.based(t, "r1", map[string]resourcev2.Value{"extra": str("new")})
+	input.Input.Map["base"].Map["replicas"] = num("3")
+	f.restore("r2", func(map[string]resourcev2.Value) {})
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.NoError(t, err)
+	require.Equal(t, []access.Change{{Path: "/extra", Op: "add", After: `"new"`}}, f.asked[0].Context.Changes)
+	require.Equal(t, num("1"), f.mutations[0].Input.Map["replicas"])
+
+	// It says the place held what nothing holds: the edit no longer holds, and nobody is asked.
+	f = newApplyFixture(t)
+	input = f.based(t, "r1", nil)
+	input.Input.Map["base"].Map["replicas"] = num("7")
+	f.restore("r2", func(map[string]resourcev2.Value) {})
+	_, err = f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.Equal(t, "The object changed. Review again.", requireAppError(t, err).Detail)
+	require.Empty(t, f.asked)
+	require.Empty(t, f.mutations)
+}
+
+// The object can move under the dry run too, several times a second: the question opens on the version the server answered about.
+func TestApplyAsksTheServerAgainWhenTheObjectMovesUnderTheDryRun(t *testing.T) {
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true})
+	input := f.based(t, "r1", nil)
+	moves := 2
+	provider.stores = func(sent resourcev2.MutationRequest) (resourcev2.Value, error) {
+		if moves == 0 {
+			return sent.Input, nil
+		}
+		moves--
+		f.restore(fmt.Sprintf("r%d", 3-moves), func(body map[string]resourcev2.Value) { body["ready"] = num(strconv.Itoa(3 - moves)) })
+		return resourcev2.Value{}, resourcev2.NewError("CONFLICT", "stale")
+	}
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.NoError(t, err)
+	require.Len(t, f.asked, 1)
+	require.Len(t, f.mutations, 1)
+	require.Equal(t, new("r3"), f.mutations[0].ExpectedRevision)
+	require.Equal(t, num("3"), f.mutations[0].Input.Map["ready"])
+}
+
+// A read that fails sends nothing, and says so in a class that no caller reads as a write that may have been made.
+func TestApplySaysNothingWasSavedWhereTheObjectCannotBeRead(t *testing.T) {
+	for name, after := range map[string]int{"before the question": 0, "after the yes": 1} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			read := f.provider.GetFunc
+			f.provider.GetFunc = func(ctx context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+				if f.gets >= after {
+					return resourcev2.Record{}, resourcev2.NewError("TIMEOUT", "dial tcp: i/o timeout")
+				}
+				return read(ctx, request)
+			}
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+			problem := requireAppError(t, err)
+			require.Equal(t, "INVALID_REQUEST", problem.Code)
+			require.Equal(t, "The resource could not be read, so nothing was saved.", problem.Detail)
+			require.True(t, problem.NotDispatched)
+			require.Len(t, f.asked, after)
+			require.Empty(t, f.mutations)
+		})
+	}
+}
+
+// What fails after the object was read is not said to be a read.
+func TestApplySaysOnlyThatNothingWasSavedWhereTheSecondDryRunFails(t *testing.T) {
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true})
+	asked := false
+	provider.stores = func(sent resourcev2.MutationRequest) (resourcev2.Value, error) {
+		if asked {
+			return resourcev2.Value{}, resourcev2.NewError("TIMEOUT", "the server is slow")
+		}
+		return sent.Input, nil
+	}
+	f.onAsk = func() {
+		asked = true
+		f.restore("r2", func(body map[string]resourcev2.Value) { body["ready"] = num("2") })
+	}
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	problem := requireAppError(t, err)
+	require.Equal(t, "INVALID_REQUEST", problem.Code)
+	require.Equal(t, "Nothing was saved.", problem.Detail)
+	require.True(t, problem.NotDispatched)
+	require.Empty(t, f.mutations)
 }
 
 // The plugin's server is asked again about the newest version, and the yes holds only where it would store what the question showed.
