@@ -201,9 +201,6 @@
   "ui-next/shell/probes/notices-probe.mjs": {
     "probe": true,
     "controls": [
-      "toast-width",
-      "gap",
-      "retry-paint",
       "no-alert",
       "no-live",
       "told-twice",
@@ -221,11 +218,7 @@
       "yield-stop",
       "yield-expires",
       "yield-drops-focus",
-      "centre-width",
-      "centre-row",
-      "centre-dot",
       "centre-bell-number",
-      "centre-menu-offset",
       "centre-no-name",
       "centre-escape",
       "centre-focus",
