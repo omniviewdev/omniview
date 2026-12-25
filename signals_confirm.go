@@ -508,12 +508,9 @@ func writeQuestion(out *questionLines, q *hubsignals.ConfigQuestion) {
 		}
 		writeDetail(out, detail)
 	}
-	switch q.Operation {
-	case hubsignals.ConfigSetUp:
-		writeShares(out, q.Shares)
-	case hubsignals.ConfigSendSignIn:
+	writeShares(out, q.Shares)
+	if q.Operation == hubsignals.ConfigSendSignIn {
 		out.addf("A yes holds for %d minutes, for this window and these settings alone.", hubsignals.SignInYes/time.Minute)
-	default:
 	}
 }
 

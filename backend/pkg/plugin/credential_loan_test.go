@@ -63,12 +63,12 @@ func TestALentSignInIsForOneDatasourceSlotAndOriginUntilItEnds(t *testing.T) {
 				"another scheme": "http://metrics.example/api", "another port of the scheme": "https://metrics.example:80/api",
 			} {
 				_, err = f.leased("fresh", builtinSlot, to)
-				assert.Error(t, err, what)
+				require.Error(t, err, what)
 			}
 			_, err = f.leased("fresh", "other", "https://metrics.example/api")
-			assert.Error(t, err, "another slot")
+			require.Error(t, err, "another slot")
 			_, err = f.leased("another", builtinSlot, "https://metrics.example/api")
-			assert.Error(t, err, "another datasource")
+			require.Error(t, err, "another datasource")
 
 			end()
 			end()
@@ -116,7 +116,7 @@ func TestASignInThatIsSetUpIsKeptBoundAndRemovedByItsID(t *testing.T) {
 	requireSecret(t, f.port(), "made", "t-typed")
 
 	signIns.Unbind(t.Context(), builtinID, "made")
-	requireNoSecret(t, f.port(), "made")
+	_ = requireNoSecret(t, f.port(), "made")
 	require.NoError(t, signIns.Discard(t.Context(), id))
 	require.NoError(t, signIns.Discard(t.Context(), id), "one that is not there")
 	require.Error(t, signIns.Bind(t.Context(), builtinID, "made", builtinSlot, id))
@@ -132,7 +132,7 @@ func TestADatasourceThatIsNotFinishedIsNotLeased(t *testing.T) {
 	require.NoError(t, signIns.Bind(t.Context(), builtinID, "made", builtinSlot, id))
 	unfinished := true
 	signIns.Withhold(func(plugin, datasource string) bool { return unfinished && plugin == builtinID && datasource == "made" })
-	requireNoSecret(t, f.port(), "made")
+	_ = requireNoSecret(t, f.port(), "made")
 	unfinished = false
 	requireSecret(t, f.port(), "made", "t-one")
 }

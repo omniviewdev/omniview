@@ -184,9 +184,10 @@ func drafted(call SourceCall) (signals.Datasource, *SignIn, error) {
 		return none, nil, NewError(ClassInvalid)
 	}
 	// The rules of a request of settings hold it: its caps, its texts, and no value that reads as a credential.
-	own, _, err := ownRequest(signals.ConfigureRequest{Connection: call.Connection, Test: &signals.Datasource{
-		ID: "", Name: call.Source.Name, Values: call.Source.Values, CredentialSlot: "", Type: call.Source.Type,
-	}})
+	var asked signals.ConfigureRequest
+	asked.Connection = call.Connection
+	asked.Test = &signals.Datasource{ID: "", Name: call.Source.Name, Values: call.Source.Values, CredentialSlot: "", Type: call.Source.Type}
+	own, _, err := ownRequest(asked)
 	if err != nil {
 		return none, nil, err
 	}
@@ -261,22 +262,33 @@ func typeOf(form *signals.Form, id string) *signals.SourceType {
 	return nil
 }
 
-// signInName is the name of a sign-in that the slot takes.
-func (h *Hub) signInName(ctx context.Context, plugin, slot string, signIn *SignIn) (*QuestionSignIn, error) {
-	switch {
-	case signIn == nil:
-		return nil, nil
-	case signIn.Credential != "":
-		name, err := h.signIns.Saved(ctx, plugin, slot, signIn.Credential)
-		if err != nil {
-			return nil, err
-		}
-		return &QuestionSignIn{Name: name, Typed: false}, nil
+// named is the sign-in of a source as a question names it, once the slot is found to take it, and nil for a source with none.
+func (h *Hub) named(ctx context.Context, plugin, slot string, signIn *SignIn) (*QuestionSignIn, error) {
+	var out *QuestionSignIn
+	if signIn == nil {
+		return out, nil
 	}
-	if err := h.signIns.Typed(plugin, slot, signIn.Type, signIn.Material); err != nil {
+	name, err := h.signInName(ctx, plugin, slot, signIn)
+	if err != nil {
 		return nil, err
 	}
-	return &QuestionSignIn{Name: signIn.Name, Typed: true}, nil
+	return &name, nil
+}
+
+// signInName is the name of a sign-in that the slot takes.
+func (h *Hub) signInName(ctx context.Context, plugin, slot string, signIn *SignIn) (QuestionSignIn, error) {
+	var none QuestionSignIn
+	if signIn.Credential != "" {
+		name, err := h.signIns.Saved(ctx, plugin, slot, signIn.Credential)
+		if err != nil {
+			return none, err
+		}
+		return QuestionSignIn{Name: name, Typed: false}, nil
+	}
+	if err := h.signIns.Typed(plugin, slot, signIn.Type, signIn.Material); err != nil {
+		return none, err
+	}
+	return QuestionSignIn{Name: signIn.Name, Typed: true}, nil
 }
 
 // sourceQuestion is what a person is asked about a source that is not saved: every value, where it sends, and the sign-in.
@@ -360,7 +372,7 @@ func (h *Hub) trySource(ctx context.Context, caller invocation.Principal, call S
 	if err != nil {
 		return none, err
 	}
-	named, err := h.signInName(op.ctx, key.Plugin, source.CredentialSlot, signIn)
+	named, err := h.named(op.ctx, key.Plugin, source.CredentialSlot, signIn)
 	if err != nil {
 		return none, err
 	}
@@ -685,7 +697,7 @@ func (h *Hub) askToSetUp(work *making, call SetUpCall) error {
 	if slices.ContainsFunc(held.List.Datasources, func(d signals.Datasource) bool { return d.ID == source.ID }) {
 		return NewError(ClassFailed)
 	}
-	named, err := h.signInName(target.op.ctx, target.op.key.Plugin, source.CredentialSlot, work.signIn)
+	named, err := h.named(target.op.ctx, target.op.key.Plugin, source.CredentialSlot, work.signIn)
 	if err != nil {
 		return err
 	}

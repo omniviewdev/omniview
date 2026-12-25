@@ -87,7 +87,7 @@ func TestASourceIsTriedAndSetUpThroughTheRealPortAndStore(t *testing.T) {
 	require.Len(t, tried, 1)
 	id := tried[0][:36]
 	assert.Equal(t, id+" t-typed", tried[0])
-	requireNoSecret(t, f.port(), id)
+	_ = requireNoSecret(t, f.port(), id)
 	assert.Zero(t, stored(), "a test keeps nothing")
 
 	made, err := h.SetUpSource(t.Context(), window, hubsignals.SetUpCall{SourceCall: source})

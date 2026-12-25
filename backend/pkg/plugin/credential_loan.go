@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
@@ -84,7 +85,11 @@ func (p *builtinCredentialPort) lentLease(
 	var lease credential.Lease
 	release := func() { lease.Wipe() }
 	if loan.id == "" {
-		lease = credential.Lease{Type: loan.typeID, Material: loans.copyOf(loan)}
+		lease = credential.Lease{
+			Type: loan.typeID, Issuer: credential.IssuerRef{Plugin: p.pluginID, Issuer: storedLeaseIssuer}, Handle: nil, Revision: 0,
+			Expiry: credential.Static(), RenewAfter: time.Time{}, Renewable: false, MaxTTL: 0, Revocation: credential.TTLBound, ParentLeases: nil,
+			Material: loans.copyOf(loan),
+		}
 	} else {
 		source := p.pm.credentialBinds.source
 		if source == nil {
