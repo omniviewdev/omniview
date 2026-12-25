@@ -1210,15 +1210,64 @@ describe('an edit on the schema page of one object', () => {
     await typedLabel(user);
     await later(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Open'), uid: text('u-1') }), '42'));
     await press(user, 'Review');
-    await says('/label changed underneath.');
-    // The place is named, never what either side holds there.
-    expect(screen.getByRole('list', { name: 'Changed underneath' }).textContent).not.toMatch(/theirs|new/);
+    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    // The place, what the person typed and what is there now.
+    await waitFor(() => {
+      expect(both.textContent).toMatch(/\/label.*Mine.*new.*Theirs.*theirs/);
+    }, LONG);
     expect(sent('Preview')).toEqual([]);
     await press(user, 'Keep my value');
     await press(user, 'Review');
     await screen.findByRole('button', { name: 'Continue' }, LONG);
     expect(sent('Preview')[0]?.request.input.value.expectedRevision).toEqual(text('42'));
     expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ size: int('9007199254740993'), label: text('new'), phase: text('Open'), uid: text('u-1') }));
+  });
+
+  const changedUnderneath = async () => {
+    const page = await openValve();
+    await typedLabel(page.user);
+    await page.later(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Open'), uid: text('u-1') }), '42'));
+    await press(page.user, 'Review');
+    return page;
+  };
+
+  it('puts their value into the draft when the person takes it', async () => {
+    const { user } = await changedUnderneath();
+    await press(user, 'Take theirs');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Object as YAML' }).value).toContain('label: theirs');
+    expect(screen.queryByRole('list', { name: 'Changed underneath' })).toBeNull();
+    await press(user, 'Review');
+    await says('The object already has your changes. There is nothing to save.');
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('draws neither side of a place that may be secret', async () => {
+    wire.covered = () => [['label']];
+    await changedUnderneath();
+    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    await waitFor(() => {
+      expect(both.textContent).toMatch(/Mine.*Hidden.*Theirs.*Hidden/);
+    }, LONG);
+    expect(both.textContent).not.toMatch(/new|theirs/);
+  });
+
+  it('says why Review is off at the command: in a word at the foot and whole in its tip', async () => {
+    await changedUnderneath();
+    const review = await screen.findByRole('button', { name: 'Review' }, LONG);
+    await waitFor(() => {
+      expect(review).toHaveAttribute('data-ov-tip', 'Answer what changed underneath first.');
+    }, LONG);
+    expect(within(review.closest<HTMLElement>('[data-ov-part="actions"]')!).getByText('1 conflict')).toBeVisible();
+  });
+
+  it('offers no answer to a conflict of an object that was replaced', async () => {
+    const { later } = await changedUnderneath();
+    await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    await later(valve(VALVE, '50', 'alpha-2'));
+    await says('The object was replaced since you started editing, so this draft cannot be saved.');
+    expect(screen.queryByRole('button', { name: 'Keep my value' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Changed underneath' })).toBeNull();
+    expect(screen.getByText('Object replaced')).toBeVisible();
   });
 
   it('refuses a draft made in a form that the object is no longer read in, before the host is asked', async () => {
@@ -1400,7 +1449,7 @@ describe('an edit on the schema page of one object', () => {
     await typedLabel(user);
     await blip(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Shut'), uid: text('u-1') }), '43'));
     await press(user, 'Review');
-    await says('/label changed underneath.');
+    await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
     expect(within(screen.getByRole('list', { name: 'Changed underneath' })).getAllByRole('listitem')).toHaveLength(1);
     expect(sent('Preview')).toEqual([]);
   });
