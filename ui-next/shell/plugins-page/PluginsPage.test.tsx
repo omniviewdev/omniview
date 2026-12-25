@@ -497,6 +497,32 @@ describe('registry', () => {
     await waitFor(() => expect(detail()).toHaveTextContent('Official listing'));
   });
 
+  it.each([
+    ['opened from a file', { kind: 'local' }, 'Installed from a file, not from this registry.'],
+    ['of no recorded origin', undefined, 'Installed. Where it came from is not recorded.'],
+  ])('does not show a package %s as the installed copy of the listing of its ID', async (_case, archiveProvenance, sentence) => {
+    const registry = registryFixture({
+      catalog: async () => [catalogEntry('berry', { official: true, latest_version: '2.0.0', review_count: 210, average_rating: 4.7 })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0'), publishedRelease('1.0.0')], effectiveChannel: 'stable', more: false }),
+    });
+    const installed = inventoryEntry('berry', { ...(archiveProvenance && { archiveProvenance }), metadata: { version: '1.0.0' } });
+    const { user } = await mount([installed], { entries: [], registry });
+    await screen.findByRole('radio', { name: 'Registry 1' });
+    await user.click(screen.getByRole('tab', { name: 'Reviews' }));
+    expect(screen.getByText('Reviews of the published plugin are in Registry.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: 'Registry 1' }));
+    const row = rowOf('Berry');
+    expect(row).toHaveTextContent(sentence);
+    expect(row).toHaveTextContent('2.0.0');
+    expect(row).not.toHaveTextContent('1.0.0');
+    await waitFor(() => expect(detail().querySelector('[data-pl-part="lane"]')).toHaveTextContent(sentence));
+    expect(detail()).not.toHaveTextContent('Running');
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    expect(await within(screen.getByRole('tabpanel')).findByText('1.0.0')).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel')).not.toHaveTextContent('Installed');
+  });
+
   it('renders the README and six sections, and installs only the confirmed release', async () => {
     const plugin = catalogEntry('berry', { review_count: 210, average_rating: 4.7, download_count: 48200, repository: 'https://example.test/berry' });
     const release = publishedRelease('2.0.0', { capabilities: ['exec'], changelog: '## Changes in this release', artifact_size: 12 * 1024 * 1024, min_ide_version: '0.36.0', published_at: '2026-11-10T12:00:00Z' });
@@ -710,7 +736,7 @@ describe('registry', () => {
   it('keeps the installed package visible to the matching registry listing and confirms its update', async () => {
     const release = publishedRelease('2.0.0');
     const install = vi.fn<RegistryClient['install']>(async () => undefined);
-    const { user } = await mount([inventoryEntry('berry', { phase: 'Running', revision: 'managed-archive' })], {
+    const { user } = await mount([inventoryEntry('berry', { phase: 'Running', revision: 'managed-archive', archiveProvenance: { kind: 'registry', registryID: '' } })], {
       entries: [], registry: registryFixture({
         catalog: async () => [catalogEntry('berry')],
         releases: async () => ({ versions: [release], effectiveChannel: 'stable', more: false }),

@@ -74,7 +74,7 @@ function ReleaseTags({ release, installed, recommended }: { readonly release: Re
   return (
     <span className={styles.releaseTags}>
       <code>{release.version}</code>
-      {release.version === installed?.versionIdentity ? <Chip>Installed</Chip> : null}
+      {release.version === installed?.versionIdentity && installed.archiveProvenance?.kind === 'registry' ? <Chip>Installed</Chip> : null}
       {recommended !== undefined && releaseId(recommended) === releaseId(release) ? <Chip>Recommended</Chip> : null}
       {release.version.split('+', 1)[0]?.includes('-') ? <Chip>Prerelease</Chip> : null}
       {channelOf(release) === 'stable' ? null : <Chip>{channelOf(release)}</Chip>}
