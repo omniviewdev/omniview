@@ -29,6 +29,7 @@ import { arrangeViews } from '../../plugins/host/sidebarViews';
 import { staticTabs, StaticShell, STATIC_RAIL, type StaticPage } from '../testing';
 import type { ToolInput } from '../core/panel';
 import { StreamBody, staticPanel } from '../panel/testing';
+import styles from './fixture.module.css';
 
 /** What a case registers: the frame, and the words of its one tab. */
 type Described = ShellRegistration & { readonly tab: { readonly title: string; readonly icon: IconName }; readonly path: readonly string[] };
@@ -294,8 +295,7 @@ function InspectorFrame() {
       <button
         type="button"
         data-fixture="opener"
-        // The fixture's own button, in the page's colours: a browser's default face is grey on grey in a dark theme.
-        style={{ color: 'inherit', background: 'transparent' }}
+        className={styles.opener}
         onClick={() => {
           setBare(false);
           setOpen(true);
