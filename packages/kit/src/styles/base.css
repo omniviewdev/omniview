@@ -37,6 +37,12 @@
     user-select: text;
   }
 
+  /* A name that is cut lies whole and unseen over the halves that are drawn (`MiddleEllipsis`): where it can be selected at all, a selection takes all of it. */
+  [data-ov-selectable] [data-ov-cut] > [data-ov-whole] {
+    -webkit-user-select: all;
+    user-select: all;
+  }
+
   /*
    * The scroll-region contract (docs/ui-next/status/ux-layout.md). An element that scrolls and is a Tab stop of its own (a
    * view's body, a table's region, the page host) carries `data-ov-scroll-region` with `role="region"` (or `tabpanel`), a label and

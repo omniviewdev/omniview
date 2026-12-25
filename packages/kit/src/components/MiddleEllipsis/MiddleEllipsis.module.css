@@ -52,14 +52,24 @@
     content: attr(data-ov-text);
   }
 
-  /* The name as assistive technology reads it and a selection copies it: whole, once. Out of the flow, 1 px, clipped. */
+  /* A name that fits is its own text, on one line, and the halves are not there. */
+  .root:not([data-ov-cut]) > [aria-hidden] {
+    display: none;
+  }
+
+  /* The name itself: real text, read by assistive technology and copied whole, once. */
   .name {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
+    min-width: 0;
     overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    pointer-events: none;
+    text-overflow: ellipsis;
+    white-space: pre;
+  }
+
+  /* While it is cut, the name lies unseen over its halves: what a press or a drag selects there is all of it. */
+  .root[data-ov-cut] > .name {
+    position: absolute;
+    inset: 0;
+    color: transparent;
+    text-overflow: clip;
   }
 }

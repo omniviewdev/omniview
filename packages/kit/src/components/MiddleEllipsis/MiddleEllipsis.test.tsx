@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { MiddleEllipsis, type MiddleEllipsisProps } from './MiddleEllipsis';
 import * as examples from './MiddleEllipsis.examples';
@@ -230,10 +230,12 @@ describe('the MiddleEllipsis stylesheet', () => {
     });
   });
 
-  it('draws the halves from their attribute and the name as text nobody sees: a halves\' text is generated, the name is real and takes no room', () => {
+  it('draws the halves from their attribute only while the name is cut, and the name itself otherwise: a halves\' text is generated, the name is real and selects whole under them', () => {
     expect(rule('.head::before')).toMatchObject({ content: 'attr(data-ov-text)' });
     expect(rule('.tail::before')).toMatchObject({ content: 'attr(data-ov-text)' });
-    expect(rule('.name')).toMatchObject({ position: 'absolute', 'inline-size': '1px', 'block-size': '1px', overflow: 'hidden', 'clip-path': 'inset(50%)', 'white-space': 'nowrap', 'pointer-events': 'none' });
+    expect(rule('.root:not([data-ov-cut]) > [aria-hidden]')).toEqual({ display: 'none' });
+    expect(rule('.name')['position']).toBeUndefined();
+    expect(rule('.root[data-ov-cut] > .name')).toMatchObject({ position: 'absolute', inset: '0', color: 'transparent' });
   });
 
   it('gives the pointer to the root, not to the halves, so one hover lands on the box that holds the whole name', () => {
@@ -242,7 +244,8 @@ describe('the MiddleEllipsis stylesheet', () => {
   });
 
   it('takes the type of the context it sits in: it declares no font, no colour and no spacing', () => {
-    const declared = new Set(cssRules(css).flatMap((entry) => Object.keys(entry.declarations)));
+    // But for the name that lies unseen over its halves.
+    const declared = new Set(cssRules(css).flatMap((entry) => Object.entries(entry.declarations).filter(([property, value]) => property !== 'color' || value !== 'transparent').map(([property]) => property)));
     for (const property of ['font-family', 'font-size', 'font-weight', 'line-height', 'color', 'padding', 'margin', 'letter-spacing']) {
       expect(declared.has(property), property).toBe(false);
     }
@@ -292,4 +295,38 @@ describe('MiddleEllipsis examples: the a11y matrix', () => {
       expect(container.querySelector('[title], [role], [aria-label]')).toBeNull();
     });
   }
+});
+
+describe('MiddleEllipsis while it is cut', () => {
+  it('is marked when its box is narrower than the name, again for another name, and no longer once it fits', () => {
+    const observed: Element[] = [];
+    let tell: ((entries: Array<{ target: Element }>) => void) | undefined;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: (entries: Array<{ target: Element }>) => void) {
+        tell = callback;
+      }
+
+      observe(element: Element) {
+        observed.push(element);
+      }
+
+      unobserve() {}
+    });
+    const { container, rerender } = render(<MiddleEllipsis>payments-reconciliation-worker</MiddleEllipsis>);
+    const root = container.firstElementChild!;
+    const size = (scroll: number) => {
+      Object.defineProperty(root, 'scrollWidth', { configurable: true, value: scroll });
+      Object.defineProperty(root, 'clientWidth', { configurable: true, value: 100 });
+      tell!([{ target: root }]);
+    };
+
+    size(200);
+    expect(root.hasAttribute('data-ov-cut')).toBe(true);
+    rerender(<MiddleEllipsis>short-but-split</MiddleEllipsis>);
+    expect(observed).toHaveLength(2);
+    size(100);
+    expect(root.hasAttribute('data-ov-cut')).toBe(false);
+    expect(root.textContent).toBe('short-but-split');
+    vi.unstubAllGlobals();
+  });
 });
