@@ -265,8 +265,38 @@ describe('Meter with its value above', () => {
   it('gives the value and the end past the track the tip of the bar', () => {
     render(usage(640));
     const tipOf = (part: string) => meter().querySelector(`[data-ov-part="${part}"]`)?.getAttribute('data-ov-tip');
-    expect(tipOf('value')).toBe('125% of limit (512 MiB)');
-    expect(tipOf('cap')).toBe('125% of limit (512 MiB)');
+    expect(tipOf('value')).toBe('125% of limit (512 MiB), over');
+    expect(tipOf('cap')).toBe('125% of limit (512 MiB), over');
+  });
+
+  it('says over above the scale, also where the share still rounds to a hundred', () => {
+    const { rerender } = render(usage(512));
+    expect(parts(meter())[0]?.getAttribute('data-ov-tip')).toBe('100% of limit (512 MiB)');
+    rerender(usage(513));
+    expect(meter().getAttribute('aria-label')).toContain('100% of limit (512 MiB), over;');
+  });
+
+  it('moves nothing when a value goes away and comes back', () => {
+    for (const references of [bounds, [bounds[0]!]]) {
+      const held = () => [markPlaces(), meter().getAttribute('data-ov-end'), meter().getAttribute('data-ov-cap')];
+      const { rerender, unmount } = render(usage(64, references));
+      const before = held();
+      rerender(usage(undefined, references));
+      expect(held()).toEqual(before);
+      unmount();
+    }
+    expect(usageScale(undefined, bounds, mebibytes).max).toBe(512);
+  });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])('takes %d for no value', (value) => {
+    expect(usageScale(value, bounds, mebibytes)).toEqual(usageScale(undefined, bounds, mebibytes));
+  });
+
+  it('keeps the clock of an old value outside the text that is cut', () => {
+    render(usage(256, bounds, '2 min ago'));
+    const figure = meter().querySelector('[data-ov-part="value"]')!;
+    expect([...figure.children].map((child) => child.getAttribute('data-ov-part') ?? child.tagName.toLowerCase())).toEqual(['figure', 'svg']);
+    expect(declarationsOf(css, '.figure')).toMatchObject({ 'min-inline-size': '0', overflow: 'hidden' });
   });
 
   it('says of a usage that rounds to nothing that it is under one percent', () => {
@@ -292,11 +322,13 @@ describe('Meter with its value above', () => {
 });
 
 const css = await readFile(path.join(import.meta.dirname, 'Meter.module.css'), 'utf8');
+const tokens = await readFile(path.join(import.meta.dirname, '../../generated/tokens.css'), 'utf8');
 
 describe('the Meter stylesheet', () => {
   it('sets a value above its bar in figures of one width, and moves the fill over the short duration, 0 ms under reduced motion', () => {
     expect(declarationsOf(css, '.value')).toMatchObject({ 'font-variant-numeric': 'tabular-nums' });
     expect(declarationsOf(css, '.part')?.transition).toContain('var(--ov-duration-short)');
+    expect(declarationsOf(tokens, ':root[data-ov-motion=\'reduced\']')).toMatchObject({ '--ov-duration-short': '0ms' });
   });
 
   it('draws a usage above zero at least one pixel long, and outlines the empty track where its colour would read as full', () => {
