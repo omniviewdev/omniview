@@ -481,6 +481,10 @@ export function useHeardSignalQuery(options: SignalQueryOptions, heard?: (snapsh
   if (read !== undefined && data !== undefined && held?.data !== data) {
     setHeld({ data, liveMs: 2 * (asked?.intervalMs as number) });
   }
+  // What was asked for has been answered, and is `lastOf`'s to keep: the reading is over. A reader that is hidden and shown again would otherwise make it anew, unasked.
+  if (read !== undefined && (data !== undefined || snapshot.phase === 'error')) {
+    setOnce({ askings, own: once.own, of: undefined });
+  }
   const [aged, setAged] = useState<Results>();
   useEffect(() => {
     if (held === undefined) {

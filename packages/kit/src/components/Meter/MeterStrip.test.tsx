@@ -61,9 +61,12 @@ describe('MeterStrip', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('keeps each line of words one line', () => {
-    for (const selector of ['.label', '.words']) {
-      expect(declarationsOf(css, selector)).toMatchObject({ 'white-space': 'nowrap', overflow: 'hidden', 'text-overflow': 'ellipsis', 'min-block-size': 'var(--ov-lh-16)' });
-    }
+  it('keeps the label one line, and the words too where the item is wide', () => {
+    expect(declarationsOf(css, '.label')).toMatchObject({ 'white-space': 'nowrap', overflow: 'hidden', 'text-overflow': 'ellipsis', 'min-block-size': 'var(--ov-lh-16)' });
+  });
+
+  it('wraps the words of a narrow item, in two lines that it holds whatever it says', () => {
+    expect(declarationsOf(css, '.item')).toMatchObject({ 'container-type': 'inline-size' });
+    expect(declarationsOf(css, '.words', '@container (width < 300px)')).toEqual({ 'white-space': 'normal', 'overflow-wrap': 'anywhere', 'min-block-size': 'calc(2 * var(--ov-lh-16))' });
   });
 });
