@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 29,
+  "revision": 30,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:f896d4e95e0be97ee896e73ba33b11788c4506929158656102aea8f1c33356fa",
+  "digest": "sha256:21bd80c3d9ba89f1fe47b840bddfdd54176ab769c2e0f18c199ee11165992cd4",
   "items": [
     {
       "key": "export:AccessChip",
@@ -13866,6 +13866,10 @@
       "since": 26
     },
     {
+      "key": "member:SchemaFormProps.notes",
+      "since": 30
+    },
+    {
       "key": "member:SchemaFormProps.onSubmit",
       "since": 0
     },
@@ -14464,6 +14468,10 @@
     {
       "key": "member:ShapedGraph.reductions",
       "since": 0
+    },
+    {
+      "key": "member:SheetProps.actions",
+      "since": 30
     },
     {
       "key": "member:SheetProps.children",
