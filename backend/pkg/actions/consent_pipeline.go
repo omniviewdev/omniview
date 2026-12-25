@@ -505,15 +505,21 @@ func actionConfirmation(action *preparedAction, target invocation.Target, revisi
 		return access.Confirmation{}, resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
 	}
 	text := sdkaction.Confirmation{Title: descriptor.Label, Message: descriptor.Description, Label: "Continue"}
+	var title []access.TitlePart
 	if confirmation := descriptor.Confirmation; confirmation != nil {
 		text = *confirmation
-		text.Title = strings.ReplaceAll(text.Title, "{name}", target.Object)
-		text.Message = strings.ReplaceAll(text.Message, "{name}", target.Object)
+		if title, err = questionTitle(descriptor, target.Object, request.Input); err != nil {
+			return access.Confirmation{}, err
+		}
+		text.Message = strings.ReplaceAll(text.Message, namePlaceholder, target.Object)
 	}
 	generation, _ := action.source.Lifetime.Value(providerGenerationKey{}).(string)
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, descriptor.Effect, text, request.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, action.Type.DisplayName, 1)
 	NameTypeTarget(&confirmation, &action.Type, action.TypeNameShared)
+	if title != nil {
+		setTitle(&confirmation, title)
+	}
 	confirmation.ProviderDeclared = true
 	return confirmation, nil
 }

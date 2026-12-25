@@ -1014,6 +1014,45 @@ describe('next consent window', () => {
     expect(factOf(instance.prompt, 'Scope')).toHaveTextContent(/^Unknown$/);
   });
 
+  it('draws each value of the title as an element of its own, and no value pushes out another', async () => {
+    const chart = `oci://registry.example.internal/${'platform/'.repeat(9)}charts/web 1.3.0`;
+    const titleParts = [{ text: 'Install ' }, { text: chart, value: true as const, name: 'chart' }, { text: ' as ' }, { text: 'a” as “b\u202e', value: true as const, name: 'release' }, { text: '?' }];
+    const { prompt } = await show({ title: 'unused', titleParts });
+    const values = [...prompt.getByRole('heading', { level: 1 }).querySelectorAll('code')].map(value => value.textContent);
+    expect(values).toEqual([expect.stringMatching(/^oci:\/\/.+….+\/web 1\.3\.0$/), 'a” as “b⟦U+202E⟧']);
+    expect(values[0]?.length).toBeLessThanOrEqual(36);
+    // One that is cut is whole on a line of its own.
+    expect(factOf(prompt, 'Chart')).toHaveTextContent(chart);
+    expect(prompt.queryByText('Release', { selector: 'dt' })).toBeNull();
+    cleanup();
+
+    const [first, second] = [`oci://${'a'.repeat(66)}/web 1.3`, `team-${'b'.repeat(70)}/prod`];
+    const both = await show({ title: 'unused', titleParts: [{ text: 'Install ' }, { text: first, value: true, name: 'chart' }, { text: ' as ' }, { text: second, value: true, name: 'release' }, { text: '?' }] });
+    const heading = both.prompt.getByRole('heading', { level: 1 }).textContent ?? '';
+    expect(heading).toMatch(/^Install “oci:\/\/a+…a+\/web 1\.3” as “team-b+…b+\/prod”\?$/);
+    expect(heading.length).toBeLessThanOrEqual(100);
+    expect(factOf(both.prompt, 'Chart')).toHaveTextContent(first);
+    expect(factOf(both.prompt, 'Release')).toHaveTextContent(second);
+    cleanup();
+
+    const three = await show({ title: 'unused', message: 'Deletes the old one.', titleParts: ['a', 'b', 'c'].flatMap(letter => [{ text: 'and ' }, { text: letter.repeat(40), value: true as const, name: letter }]) });
+    // The danger is read ahead of the whole values, and a screen reader hears where each value of the title begins and ends.
+    expect(follows(three.prompt.getByText('Deletes the old one.'), factOf(three.prompt, 'A'))).toBe(true);
+    const said = three.prompt.getByRole('heading', { level: 1 }).textContent;
+    expect(said).toMatch(/^and “a+…a+”and “b+…b+”and “c+…c+”$/);
+    cleanup();
+
+    // Where the words of the title are long, every value has its line.
+    const wordy = await show({ title: 'unused', titleParts: [{ text: `${'word '.repeat(30)} ` }, { text: 'web', value: true, name: 'connection' }] });
+    expect(factOf(wordy.prompt, 'Parameter: connection')).toHaveTextContent(/^web$/);
+    cleanup();
+
+    const fetch = privateChannel(Response.json({ request: { ...userRequest, titleParts: [{ text: 'x', value: 'yes' }] }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('names the type of an action on a type as a person reads it, and claims no object that nobody named', async () => {
     const scope = [{ dimension: 'name', match: 'any' }, { dimension: 'namespace', match: 'oneOf', values: ['shop'] }];
     const target = (query: unknown) => ({ ...userRequest.target, ResourceType: 'acme:widgets', Object: '', Scope: { 'query-scope': JSON.stringify(query), authority: 'a' } });

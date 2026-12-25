@@ -104,7 +104,7 @@ func (r *Registry) readDescriptorEvidence(ctx context.Context, source Source, pr
 func (r *Registry) answerDescriptors(
 	ctx context.Context, source Source, provider resourcev2.ActionCatalog, key descriptorEvidenceKey, catalog Catalog,
 ) ([]sdkaction.Descriptor, map[string]actionEvidence, bool, error) {
-	list, reset, err := askActionDescriptors(ctx, provider, key.route, key.typ, catalog)
+	list, reset, err := askActionDescriptors(ctx, provider, key.route, key.typ, catalog, r.log)
 	if err != nil {
 		return nil, nil, reset, err
 	}

@@ -215,18 +215,24 @@ func bulkConfirmation(group invocation.Target, stamp Stamp, digest, displayName 
 	}
 	descriptor := first.ExpectedDescriptor
 	text := sdkaction.Confirmation{Title: descriptor.Label, Message: descriptor.Description, Label: "Continue"}
+	name := first.Reference.Address.ID
+	if len(requests) > 1 {
+		name = fmt.Sprintf("(%d selected)", len(requests))
+	}
 	if descriptor.Confirmation != nil {
 		text = *descriptor.Confirmation
-		name := first.Reference.Address.ID
-		if len(requests) > 1 {
-			name = fmt.Sprintf("(%d selected)", len(requests))
-		}
-		text.Title = strings.ReplaceAll(text.Title, "{name}", name)
-		text.Message = strings.ReplaceAll(text.Message, "{name}", name)
+		text.Message = strings.ReplaceAll(text.Message, namePlaceholder, name)
 	}
 	generation, _ := stamp.Generation.Value(providerGenerationKey{}).(string)
 	confirmation := humanConfirmation(group, generation, digest, string(arguments), stamp.Changes, descriptor.Effect, text, nil)
 	confirmation.Stage = "action-batch"
+	switch {
+	case descriptor.Confirmation == nil:
+	case len(requests) > 1: // The count is the host's words and not a value.
+		confirmation.Title = strings.ReplaceAll(PlainQuestionTitle(text.Title, descriptor.Label), namePlaceholder, name)
+	default:
+		SetPlainTitle(&confirmation, text.Title, descriptor.Label, name)
+	}
 	subject := group
 	subject.Object = first.Reference.Address.ID
 	confirmation.Subject = resourceSubject(subject, displayName, len(requests))
