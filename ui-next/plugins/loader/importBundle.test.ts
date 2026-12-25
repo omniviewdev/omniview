@@ -151,6 +151,8 @@ describe('importBundle', () => {
         return {
           request: Object.freeze({ route: Object.freeze({ connection: 'dev' }), action: APPLY_ACTION, reference: shown, input: ask.input }),
           current: () => onScreen,
+          replaced: () => false,
+          closed: () => undefined,
           subscribe: (listener) => {
             listeners.add(listener);
             return () => listeners.delete(listener);

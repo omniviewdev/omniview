@@ -1007,7 +1007,7 @@ describe('an edit on the schema page of one object', () => {
     const editor = await typedLabel(user);
     await press(user, 'Review');
     await press(user, 'Continue');
-    await says(/The object changed since you read it, so the edit was not made/);
+    await says(/The edit was not made\. Your draft is kept\./);
     await later(valve(map({ size: int('9007199254740993'), label: text('old'), phase: text('Shut'), uid: text('u-1') }), '42'));
     await says('Changed since you read it: /phase');
     expect(editor.value).toContain('label: new');
