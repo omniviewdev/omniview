@@ -980,7 +980,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
        * again for each version, so a press can fall in between: it is held, and taken as soon as the object can be told.
        */
       const admit = (value: Value): boolean => {
-        if (opened.current() === false && dialog?.kind === 'parameters') {
+        if (!opened.current() && dialog?.kind === 'parameters') {
           show({ ...dialog, blocked: remade });
           return false;
         }

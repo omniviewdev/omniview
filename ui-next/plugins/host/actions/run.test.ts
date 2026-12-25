@@ -1065,14 +1065,14 @@ describe('a form belongs to the object, not to one version of it', () => {
     generation.mockReturnValue(1);
     const action = item(taint);
     const { runner } = setup();
-    let notify = () => {};
+    let notify = (): void => undefined;
     // The page of the row is of the connection as it was: a connection made again ends it.
     const run = runner.runAction(action, {
       current: () => generation() === 1,
       follow: () => action,
       watch: (changed) => {
         notify = changed;
-        return () => {};
+        return () => undefined;
       },
     });
     const id = formOf(runner).id;

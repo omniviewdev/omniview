@@ -1,12 +1,13 @@
 import { Activity, useEffect, useReducer, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { HostConnections } from './connections';
+import type HeldView from './Held';
 import type { HeldHeader } from './Held';
 
 // A connection a person disconnected is held by the host: no window starts it until they connect it again. The pages read in it are not run meanwhile, so that none asks for it (a plugin's page may connect a stopped connection by
 // itself), and the host says Disconnected and offers the person's Connect in their place (`Held.tsx`). A page that was on screen is hidden and not thrown away: what was typed in it stays.
 
 // A chunk of its own, fetched with the first page of a connection, so that a disconnect draws its words in the same turn: a lazy component would leave the page empty for a moment.
-let Held: typeof import('./Held').default | undefined;
+let Held: typeof HeldView | undefined;
 
 const NEVER = (): (() => void) => () => undefined;
 
