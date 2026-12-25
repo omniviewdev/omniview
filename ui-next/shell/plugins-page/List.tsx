@@ -1,6 +1,6 @@
 import { Button, CollectionFooter, EmptyBody, ErrorBody, Field, IconButton, Line, LoadingBody, Rating, RovingGroup, SearchField, SegmentedControl, Select, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { memo, useDeferredValue, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
-import { compactCount, facetsOf, filterCount, hasNewerPublication, listEntry, registryInstallation, otherRegistry, ratingOf, SORTS, visibleIds, type CatalogPlugin, type Facet, type Filters, type RegistryRef, type Sort, type Source } from './core/catalog';
+import { compactCount, facetsOf, filterCount, hasNewerPublication, listEntry, registryInstallation, otherRegistry, unverifiedInstallation, ratingOf, SORTS, visibleIds, type CatalogPlugin, type Facet, type Filters, type RegistryRef, type Sort, type Source } from './core/catalog';
 import type { PluginsModel, Tile as TileSpec } from './core/model';
 import type { LocalPluginPick } from './core/types';
 import { useList, useRow } from './hooks';
@@ -50,10 +50,13 @@ function moveInstalledFocus(event: KeyboardEvent<HTMLDivElement>): void {
 }
 
 const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selected, choose, releaseBusy }: { readonly model: PluginsModel; readonly plugin: CatalogPlugin; readonly registry?: RegistryRef | undefined; readonly selected: boolean; readonly choose: (id: string) => void; readonly releaseBusy: boolean }) {
-  const row = registryInstallation(useRow(model, plugin.id), registry);
+  const installed = registryInstallation(useRow(model, plugin.id), registry);
+  const unverified = unverifiedInstallation(installed);
+  // Only a package with the registry's receipt is this listing's installed copy: the row of any other is the listing's own.
+  const row = unverified === undefined ? installed : undefined;
   const update = hasNewerPublication(row, plugin);
   const word = row?.state.word;
-  const status = releaseBusy ? 'Changing release…' : word === undefined || word === '' ? update ? 'Newer release published' : row === undefined ? '' : 'Installed' : word;
+  const status = releaseBusy ? 'Changing release…' : unverified ?? (word === undefined || word === '' ? update ? 'Newer release published' : row === undefined ? '' : 'Installed' : word);
   const localVersion = row?.plugin.version;
   const version = localVersion === undefined || localVersion === '' ? plugin.latest_version : localVersion;
   const name = plugin.name || plugin.id;
@@ -70,7 +73,7 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
         </span>
         {' '}
         <Line gap={6}>
-          {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <span>{status}{' · '}</span>}
+          {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <span>{status}{status === unverified ? ' ' : ' · '}</span>}
           <span className={rowStyles.clip} data-ov-clip="">{[plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
         </Line>
       </span>
