@@ -2,7 +2,7 @@ import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { expect, it, vi } from 'vitest';
 import { createActionStore } from '../store';
 import type { ActionItemV1, ActionTargetV1 } from '../types';
-import { joinRowMenu, projectRowMenu } from './rowMenu';
+import { actionButtons, joinRowMenu, projectRowMenu } from './rowMenu';
 
 const target: ActionTargetV1 = {
   pluginID: 'fixture', route: { connection: 'west' },
@@ -74,4 +74,17 @@ it('offers "Preview <label>" beside an action that declares a dry run and takes 
   expect(select).not.toHaveBeenCalled();
   expect(joinRowMenu([], projectRowMenu(items, select) ?? { regular: [], destructive: [] }).map(candidate => candidate.kind === 'action' ? candidate.label : candidate.kind))
     .toEqual(['Pause', 'Restart', 'Scale']);
+});
+
+test('offers the instance actions of a type as row buttons, each with its item in the row menu', () => {
+  const declared = new Map([
+    { id: 'restart', label: 'Restart', icon: 'refresh', scope: 'instance', effect: 'write' },
+    { id: 'drain', label: 'Drain', icon: 'not-a-glyph', scope: 'instance', effect: 'destructive' },
+    { id: 'import', label: 'Import', icon: '', scope: 'type', effect: 'write' },
+  ].map((one) => [one.id, one]));
+
+  expect(actionButtons(declared as never)).toEqual([
+    { id: 'action:restart', item: 'omniview.menu:row:item:restart', label: 'Restart', icon: 'refresh' },
+    { id: 'action:drain', item: 'omniview.menu:row:item:drain', label: 'Drain', destructive: true },
+  ]);
 });

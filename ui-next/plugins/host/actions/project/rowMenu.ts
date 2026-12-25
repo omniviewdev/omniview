@@ -1,4 +1,6 @@
 import { isIconName, type MenuItem } from '@omniviewdev/kit';
+import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
+import type { OfferedRowButton } from '../../../../page/rowButtons';
 import { needsParameters } from '../parameters';
 import { canPreview, type ActionItemV1 } from '../types';
 
@@ -67,6 +69,13 @@ export function projectRowMenu(
   }
 
   return { regular, destructive };
+}
+
+/** The backend actions a person can add to the rows of a list as buttons: the instance actions the type's catalogue declares, each with the id of its item in the row's menu. */
+export function actionButtons(declared: ReadonlyMap<string, ActionDescriptor>): readonly OfferedRowButton[] {
+  return [...declared.values()].filter(({ scope }) => scope === 'instance').map(({ id, label, icon, effect }) => ({
+    id: `action:${id}`, item: `${PREFIX}:item:${id}`, label, ...(isIconName(icon) ? { icon } : {}), ...(effect === 'destructive' ? { destructive: true as const } : {}),
+  }));
 }
 
 /**
