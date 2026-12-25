@@ -477,6 +477,10 @@ func projectObservedScalars(ctx context.Context, schema *resourcecatalog.Schema,
 		if err := approveObservedSchemaPath(ctx, schema, parts); err != nil {
 			return nil, err
 		}
+		// A mark reaches a member by more rules than the walk of declared fields takes: a pattern, or the additional members of another branch.
+		if schema.Marked(ctx, parts) {
+			return nil, resourcev2.NewError("FORBIDDEN", "Sensitive schema fields cannot be projected.")
+		}
 		leaf := body
 		for _, part := range parts {
 			if leaf.Kind != "map" {
