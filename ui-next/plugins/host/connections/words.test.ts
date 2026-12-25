@@ -15,7 +15,7 @@ const UNAUTHORIZED = {
   type: 'omniview:resource/unauthorized',
   title: 'Authentication required',
   status: 401,
-  detail: 'The provider requires authentication.',
+  detail: 'The connection needs you to sign in.',
   code: 'UNAUTHORIZED',
   recovery: 'none',
 } as const;
@@ -68,6 +68,7 @@ const CLASSES: Array<[name: string, state: FailedState, patch: Partial<AppError>
   ['the type of a failed connection', 'unreachable', { type: 'omniview:connection/failed' }],
   ['the type of a timeout', 'unreachable', { type: 'omniview:resource/timeout' }],
   ['a 502', 'unreachable', { status: 502 }],
+  ['the code PROVIDER_ERROR, which is a server that answered and not one that is silent', 'failed', { code: 'PROVIDER_ERROR', type: 'omniview:resource/provider', status: 502 }],
   ['a 503', 'unreachable', { status: 503 }],
   ['a 504', 'unreachable', { status: 504 }],
   ['a 500', 'failed', {}],
@@ -350,7 +351,7 @@ describe('failureOf', () => {
     ['the text of a Go error that carries it after its operation', (body: Body) => `start connection: ${JSON.stringify(body)}`],
   ])('an envelope as %s', (_name, deliver) => {
     it('is a sign-in, with the host\'s line, for the host\'s UNAUTHORIZED envelope', () => {
-      expect(failureOf(deliver(UNAUTHORIZED))).toEqual({ state: 'unauthorized', reason: 'The provider requires authentication.' });
+      expect(failureOf(deliver(UNAUTHORIZED))).toEqual({ state: 'unauthorized', reason: 'The connection needs you to sign in.' });
     });
 
     it('is a server that does not answer, with the host\'s line, for the host\'s UNAVAILABLE envelope', () => {

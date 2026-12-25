@@ -197,7 +197,8 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
   const selectedKey = JSON.stringify([...new Set(signalIDs)].sort().slice(0, maxSignals));
   const selected = useMemo(() => new Set<string>(JSON.parse(selectedKey) as string[]), [selectedKey]);
   const scope = JSON.stringify([owner, range?.range.durationMs ?? null, range?.range.stepMs ?? null]);
-  const { cadence } = useLiveSignals(options.enabled !== false && !!ownerConnectionID && selected.size > 0);
+  // With no row there is nothing to read: a table that could not be loaded offers no choice of how live its values are.
+  const { cadence } = useLiveSignals(options.enabled !== false && !!ownerConnectionID && selected.size > 0 && resolved.targets.length > 0);
   const off = cadence === 'off';
   const baseMs = paced(intervalMs ?? TABLE_INTERVAL_MS, cadence);
   const under = JSON.stringify([scope, selectedKey, baseMs]);

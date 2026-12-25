@@ -2,7 +2,8 @@
 import { MenuHost, PageHeader } from '@omniviewdev/kit';
 import { useSignalQuery, useTableSignalDemand } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useEffect } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostCategory, HostSnapshot, SettingsChange, SettingsClient } from '../settings/model/types';
 import { createLiveSetting, PageLiveMetrics, WindowLiveMetrics, type LiveSetting } from './LiveMetrics';
 
@@ -49,11 +50,26 @@ function host(initial: string) {
   return { commits, listeners, setting: createLiveSetting(async () => api) };
 }
 
-/** A page's list that reads the CPU of its rows, none of which is in view. */
+const row = {};
+const rows = new WeakMap([[row, {
+  key: 'one', targetId: 'host-target', addressKey: 'one', route: { connection: 'tenant' },
+  record: {
+    reference: { incarnation: 'i', address: { provider: 'inventory', authority: 'a', type: 'machines', id: 'one', scope: [] } },
+    body: { kind: 'map', value: {} }, coverage: { kind: 'complete', paths: [] }, representation: { id: 'json', revision: '1' },
+  },
+}]]) as Parameters<typeof useTableSignalDemand>[0]['recordsByBody'];
+
+/** A page's list that reads the CPU of the row it draws. */
 function Reads() {
-  useTableSignalDemand({ ownerPluginID: 'inventory', ownerConnectionID: 'tenant', resourceKey: 'machines', signalIDs: ['cpu'], recordsByBody: new WeakMap() });
+  const { register } = useTableSignalDemand({ ownerPluginID: 'inventory', ownerConnectionID: 'tenant', resourceKey: 'machines', signalIDs: ['cpu'], recordsByBody: rows });
+  useEffect(() => register(row), [register]);
   return null;
 }
+
+/** Past the quiet the table waits for before it says which rows it draws. */
+const drawn = async () => act(async () => {
+  await vi.advanceTimersByTimeAsync(500);
+});
 
 /** An object's page that reads the CPU of its object. */
 function Machine() {
@@ -76,7 +92,13 @@ const page = (setting: LiveSetting, reads: boolean) => (
   </MenuHost>
 );
 
-afterEach(cleanup);
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('live metrics', () => {
   it('are offered on a page that reads them, and on no other', async () => {
@@ -86,8 +108,10 @@ describe('live metrics', () => {
     expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
 
     view.rerender(page(setting, true));
+    await drawn();
     expect(screen.getByRole('button', { name: 'Live' }).getAttribute('data-ov-tip')).toBe('Live metrics: Normal');
     view.rerender(page(setting, false));
+    await drawn();
     expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
   });
 
@@ -95,6 +119,7 @@ describe('live metrics', () => {
     const { setting, commits } = host('slower');
     render(page(setting, true));
     await flush();
+    await drawn();
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Slower' }));
@@ -149,6 +174,7 @@ describe('live metrics', () => {
     }) as unknown as SettingsClient);
     render(page(setting, true));
     await flush();
+    await drawn();
 
     await act(async () => {
       setting.set('off');
