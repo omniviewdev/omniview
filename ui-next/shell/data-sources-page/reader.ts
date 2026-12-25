@@ -57,6 +57,7 @@ export function createReader(client: DatasourcesClient): Reader {
       listener();
     }
   };
+
   const put = (kept: Kept): void => {
     set({ kept: new Map(snapshot.kept).set(keyOf(kept.keeper.target), kept) });
   };

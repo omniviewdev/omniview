@@ -72,9 +72,11 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
   const go = (next: Step) => {
     store.write(() => ({ step: next, refused: undefined }));
   };
+
   const overview = () => {
     store.set(() => ({ view: { kind: 'overview' } }));
   };
+
   const cancel = () => {
     store.set(() => ({ view: { kind: 'overview' }, draft: undefined }));
   };

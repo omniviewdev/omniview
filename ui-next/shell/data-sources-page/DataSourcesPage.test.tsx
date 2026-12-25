@@ -11,6 +11,7 @@ beforeAll(() => {
   dialog.showModal ??= function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
   };
+
   dialog.close ??= function close(this: HTMLDialogElement) {
     this.removeAttribute('open');
   };
@@ -53,9 +54,11 @@ const click = async (name: string | RegExp, scope: Pick<typeof screen, 'getByRol
   fireEvent.click(scope.getByRole('button', { name }));
   await flush();
 };
+
 const type = (label: string | RegExp, value: string) => {
   fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value } });
 };
+
 const heading = () => screen.getByRole('heading', { level: 2 }).textContent;
 const card = (name: string) => within(screen.getByRole('list', { name: 'Sources' })).getByRole('button', { name });
 const describedBy = (element: HTMLElement) => (element.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent);
@@ -140,7 +143,7 @@ describe('the Data sources page', () => {
     expect(screen.getByRole('alert').textContent).toBe('The change was not confirmed.');
     await click('Back');
     await click('Back');
-    expect((screen.getByRole('textbox', { name: /^Address/ }) as HTMLInputElement).value).toBe('https://metrics.example');
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: /^Address/ }).value).toBe('https://metrics.example');
   });
 
   it('keeps what was typed when the tab is left and shown again', async () => {
@@ -151,7 +154,7 @@ describe('the Data sources page', () => {
     again();
     await flush();
     expect(heading()).toBe('Where is your Metrics server?');
-    expect((screen.getByRole('textbox', { name: /^Address/ }) as HTMLInputElement).value).toBe('https://metrics.example');
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: /^Address/ }).value).toBe('https://metrics.example');
   });
 
   it('says on the sources that a new one is not saved, and goes on with it or drops it', async () => {

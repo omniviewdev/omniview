@@ -26,6 +26,7 @@ function Problem({ page, source }: { readonly page: Page; readonly source: Sourc
   const open = () => {
     page.store.set(() => ({ view: { kind: 'source', key: source.key } }));
   };
+
   const change = <Button disabledReason={page.busy ? 'Working' : undefined} onClick={() => {
     page.bindSignIn(source);
   }}>Change sign-in</Button>;

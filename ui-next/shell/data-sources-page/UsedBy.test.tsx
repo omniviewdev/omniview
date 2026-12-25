@@ -13,6 +13,7 @@ beforeAll(() => {
   dialog.showModal ??= function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
   };
+
   dialog.close ??= function close(this: HTMLDialogElement) {
     this.removeAttribute('open');
   };

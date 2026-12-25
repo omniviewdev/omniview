@@ -58,7 +58,7 @@ const KINDS: ReadonlyMap<string, { readonly icon: string; readonly label: string
 ]);
 
 /** What a source gives, each kind once. A kind of a later version is not said. */
-export const givesOf = (kinds: readonly (string | undefined)[]) => [...new Map(kinds.flatMap((kind) => {
+export const givesOf = (kinds: ReadonlyArray<string | undefined>) => [...new Map(kinds.flatMap((kind) => {
   const known = KINDS.get(kind ?? '');
   return known === undefined ? [] : [[known.label, known] as const];
 })).values()];

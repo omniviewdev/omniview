@@ -59,6 +59,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
         ? current.edit?.key === source.key ? { edit: { ...current.edit, tried: outcome } } : {}
         : { tests: new Map(current.tests).set(source.key, outcome) }));
     };
+
     page.act(async () => {
       keep({ asked, running: true });
       // A saved source is tested by its id, with its sign-in; changed values are tried as they are, with the saved sign-in where the product sends one before a save.
@@ -112,6 +113,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
   const change = () => {
     page.bindSignIn(source);
   };
+
   const missing = page.signInMissing(source);
   const kinds = givesOf(type?.kinds ?? []);
 

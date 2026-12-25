@@ -75,11 +75,9 @@ function DataSourcesView({ deps, store, connections, plugins, tabs }: { readonly
 
   // Read again when a connection starts, stops, appears or goes, and when the person asks for everything again.
   const shape = listed.map((each) => `${each.plugin}\n${each.key}\n${each.state}\n${each.name}`).join('\n');
-  const latest = useRef(listed);
-  latest.current = listed;
   useEffect(() => {
-    void reader.load(latest.current);
-  }, [reader, shape, turn]);
+    void reader.load(source.getSnapshot().connections);
+  }, [reader, source, shape, turn]);
   useEffect(() => reader.follow(), [reader]);
   useEffect(() => {
     if (held.loaded) {
@@ -113,8 +111,9 @@ function DataSourcesView({ deps, store, connections, plugins, tabs }: { readonly
     // A plugin built before products has its own mark: its brand's, else its category's glyph.
     const entry = plugins?.getSnapshot().find((each) => each.id === of.keeper.target.plugin);
     const own = entry?.brand === undefined ? entry?.categoryGlyph : `Si${entry.brand.charAt(0).toUpperCase()}${entry.brand.slice(1)}`;
-    return type?.icon || own || 'cable';
+    return type === undefined || type.icon === '' ? own ?? 'cable' : type.icon;
   };
+
   const boundAt = (of: Source): string => (of.keeper.fixed ? of.datasource.id : of.keeper.target.connection);
   const heldBy = (of: Source) => (of.datasource.credentialSlot === '' ? undefined : boundTo(held.rows, of.keeper.target.plugin, boundAt(of), of.datasource.credentialSlot)?.row);
   const known = (plugin: string): boolean => held.declared(plugin) !== undefined && !held.statusFailed && !held.problems.some((problem) => problem.plugin === plugin);
@@ -215,7 +214,7 @@ function DataSourcesView({ deps, store, connections, plugins, tabs }: { readonly
     const chosen = products.find((each) => each.key === product);
     store.set(({ draft }) => ({
       view: { kind: 'wizard' },
-      draft: chosen !== undefined ? draftOf(page, chosen) : draft ?? { ...draftOf(page, products[0]!), step: 'type' },
+      draft: chosen !== undefined ? draftOf(page, chosen) : draft ?? { ...draftOf(page, products[0]), step: 'type' },
     }));
   };
 

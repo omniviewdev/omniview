@@ -111,7 +111,7 @@
   .heading {
     margin: 0;
     outline: none;
-    font-size: var(--ov-fs-15);
+    font-size: var(--ov-fs-16);
     line-height: var(--ov-lh-20);
   }
 
