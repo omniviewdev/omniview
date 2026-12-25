@@ -6,6 +6,8 @@ import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pag
 import { installPopover, teardown } from '../shell/notices/testing';
 import type { ColumnLayoutBinding } from './columnLayout';
 import { ListPage, type ListPageProps } from './ListPage';
+// The chunk a list loads late is loaded with the file, so that its load is not on a test's clock.
+import './RowButtonsSeat';
 import type { OfferedRowButton } from './rowButtons';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.

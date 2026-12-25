@@ -1058,6 +1058,7 @@ func main() {
 	// A grant's question about a connection goes with the connection.
 	closed := newClosings()
 	resourceController.OnCatalogRetired(closed.closed)
+	resourceController.OnCatalogRetired(activityService.EndRunLogs)
 	signals.retireOnConnectionChanges(resourceController, func(pluginID, connectionID string) func() {
 		closed.closed(pluginID, connectionID)
 		return metricController.BeginConnectionChange(pluginID, connectionID)

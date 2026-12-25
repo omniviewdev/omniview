@@ -10,6 +10,8 @@ import { createLinkHandler } from '../plugins/host/links';
 import type { TabsStore } from '../shell';
 import { StagedPageContext } from '../shell/tabs/settle';
 import { DetailPage } from './DetailPage';
+// The chunks a page loads late are loaded with the file, so that their load is not on a test's clock.
+import './RowNote';
 import { forgetRefusals } from './sectionCells';
 import { SECTION_LIMITS } from './sectionLimits';
 
@@ -361,7 +363,6 @@ describe('a long text', () => {
     // jsdom's own style sheet hides an element with `popover`, open or not, so the card is found by what it is and not by its role.
     const card = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Settled"]')!;
     // The card is its own chunk: wait for it, however long a busy machine takes to load it.
-    await import('./RowNote');
     await vi.waitFor(() => {
       expect(card.querySelector('[data-ov-selectable]')).toHaveTextContent(note);
     });

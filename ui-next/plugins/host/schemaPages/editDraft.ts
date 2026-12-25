@@ -235,6 +235,15 @@ export function editsOf(before: Value, after: Value): readonly Edit[] {
 /** The JSON Pointer of a path. */
 export const pointerOf = (path: ReadonlyArray<string | number>): string => path.map((name) => `/${String(name).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
 
+/** A text with each control or formatting character as its escape, so that nothing in it reorders or hides what is read. A line break is a mark, or stays where `lines` says so. */
+export const printable = (text: string, lines = false): string => text.replaceAll(UNPRINTABLE, (character) => {
+  if (character === '\n' || (lines && character === '\t')) {
+    return lines ? character : '\u21b5';
+  }
+
+  return `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`;
+});
+
 /** A path as a person is shown it: names a plugin wrote, so a control or formatting character is its escape, and a long one is cut. */
 export function shownPath(pointer: string): string {
   const cut = pointer.length > PATH_AT ? `${pointer.slice(0, PATH_AT)}…` : pointer;
@@ -312,6 +321,32 @@ function put(value: Value | undefined, path: FieldPath, next: Value | undefined)
 
   const { [name]: _removed, ...others } = members;
   return { kind: 'map', value: others };
+}
+
+/** `draft` with what `latest` holds at `path` in the place of what the person typed there. */
+export const taken = (draft: Value, latest: Value, path: FieldPath): Value => put(draft, path, at(latest, path));
+
+/** What stands where a value is not drawn. */
+export const HIDDEN_SIDE: Value = { kind: 'string', value: 'Hidden' };
+
+/** Whether `record` holds `value` at `path`. */
+export const holds = (record: Value, path: FieldPath, value: Value | undefined): boolean => same(at(record, path), value);
+
+/** `latest` with what the person typed at every place in conflict. */
+export const withMine = (latest: Value, conflicts: readonly Conflict[]): Value => conflicts.reduce((record, { path, mine }) => put(record, path, mine), latest);
+
+/** What a drawing of a record holds at `path`: what is hidden there, or above it, or nothing for a member that is not there. */
+export function drawnAt(drawing: Value, path: FieldPath): Value | undefined {
+  let value: Value | undefined = drawing;
+  for (const name of path) {
+    if (value === undefined || value === HIDDEN_SIDE) {
+      break;
+    }
+
+    value = member(value, String(name));
+  }
+
+  return value;
 }
 
 /** Whether what held a place in `base` still holds it in `latest`. */

@@ -62,11 +62,12 @@ func redactText(text *string, limit int) bool {
 	return true
 }
 
-// redactRun is a run without the credentials the host can tell, in every text but the log: the log is held in memory only, for the
-// person whose work it is.
+// redactRun is a run without the credentials the host can tell, in every text. Each line of the log is read by itself, so a credential that is
+// told by two lines together, as a private key is, stays.
 func redactRun(run *resourcev2.ActivityRun) *resourcev2.ActivityRun {
 	out := *run
 	out.Phases, out.Groups, out.Items = slices.Clone(run.Phases), slices.Clone(run.Groups), slices.Clone(run.Items)
+	out.Log = slices.Clone(run.Log)
 	changed := false
 	text := func(texts ...*string) {
 		for _, v := range texts {
@@ -97,6 +98,9 @@ func redactRun(run *resourcev2.ActivityRun) *resourcev2.ActivityRun {
 		v := &out.Items[i]
 		text(&v.Title, &v.Reason, &v.Message)
 		ids(&v.ID, &v.Group)
+	}
+	for i := range out.Log {
+		text(&out.Log[i])
 	}
 	if !changed {
 		return run
