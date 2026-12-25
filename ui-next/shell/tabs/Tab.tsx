@@ -1,6 +1,6 @@
 import { Icon, Text, hoverCard, hoverCardAnchor, isIconName, menuTrigger, tip } from '@omniviewdev/kit';
 import { platformOf } from '../core/chords';
-import { splitTitle } from '../core/title';
+import { SESSION_RULE, splitTitle } from '../core/title';
 import type { TabId } from '../core/tabs';
 import { useTabLabels } from '../labels';
 import { SubjectGlyph } from '../SubjectGlyph';
@@ -43,7 +43,10 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
   }
 
   const { identity } = item;
-  const [head, tail] = splitTitle(labels === 'short' ? identity.shortTitle : identity.title);
+  const title = labels === 'short' ? identity.shortTitle : identity.title;
+  // A title that says "{name} · {Kind}" of the tab's resource: the name is cut keeping its end, which tells it from its siblings, and the kind, which the glyph says too, gives way before it.
+  const kind = title !== identity.shortTitle && title.startsWith(`${identity.shortTitle} · `) ? title.slice(identity.shortTitle.length) : '';
+  const [head, tail] = kind === '' ? splitTitle(title) : splitTitle(identity.shortTitle, SESSION_RULE);
   const glyph = isIconName(item.icon) ? item.icon : FALLBACK_GLYPH;
   const closeLabel = `Close ${identity.title}`;
   return (
@@ -121,6 +124,11 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
                   <span>
                     <Text>{tail}</Text>
                   </span>
+                </span>
+              )}
+              {kind === '' ? null : (
+                <span className={styles.kind}>
+                  <Text>{kind}</Text>
                 </span>
               )}
             </span>
