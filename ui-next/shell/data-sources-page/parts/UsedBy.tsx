@@ -1,4 +1,4 @@
-import { Button, Checkbox, ConfirmDialog, Disclosure, Notice, SectionCard, Select, Stack, Text, TextInput } from '@omniviewdev/kit';
+import { Button, Checkbox, ConfirmDialog, Disclosure, Notice, SearchField, SectionCard, Select, Stack, Text, TextInput } from '@omniviewdev/kit';
 import { useState } from 'react';
 import type { HostConnection } from '../../../plugins/host/connections';
 import { keyOf, nameOf } from '../model';
@@ -9,6 +9,8 @@ import styles from './UsedBy.module.css';
 // The connections that can read a source, which of them do, and where each of them reads each signal from. A binding tells the source's plugin of a connection's resources, so the host asks a person before it adds one; removing one takes reach
 // away at once, with the values saved with it, so the page asks. Nothing is shown as bound or chosen until the list says so.
 
+/** From this many connections on, one is found by its name. */
+const SEARCH_FROM = 12;
 const AUTOMATIC = 'automatic';
 /** The signals of a connection are read from different sources, each by its own choice. */
 const EACH = 'each';
@@ -126,14 +128,28 @@ export function UsedBy({ snapshot, provider, datasource, connections, busy, refu
   const [typed, setTyped] = useState<ReadonlyMap<string, string>>(() => new Map());
   const readers = readersOf(snapshot, connections, provider);
   const working = busy ? 'Working' : undefined;
-  const used = readers.filter((about) => bindingOf(snapshot.routes.get(keyOf({ plugin: about.plugin, connection: about.key })), provider, datasource) !== undefined).length;
+  const reads = (about: HostConnection): boolean => bindingOf(snapshot.routes.get(keyOf({ plugin: about.plugin, connection: about.key })), provider, datasource) !== undefined;
+  const bound = readers.filter(reads);
+  const used = bound.length;
+  // Those that use the source come first, as it stood when that was first known: a tick moves no row from under the pointer.
+  const [first, setFirst] = useState<ReadonlySet<HostConnection['key']> | undefined>(undefined);
+  if (first === undefined && readers.length > 0 && readers.every((about) => snapshot.routes.has(keyOf({ plugin: about.plugin, connection: about.key })))) {
+    setFirst(new Set(bound.map((about) => keyOf({ plugin: about.plugin, connection: about.key }))));
+  }
+
+  const [search, setSearch] = useState('');
+  const needle = readers.length < SEARCH_FROM ? '' : search.trim().toLocaleLowerCase();
+  const rank = (about: HostConnection): number => (first?.has(keyOf({ plugin: about.plugin, connection: about.key })) === true ? 0 : 1);
+  const shown = readers.filter((about) => needle === '' || nameOf(about.name).toLocaleLowerCase().includes(needle)).sort((a, b) => rank(a) - rank(b));
 
   return (
     <SectionCard title="Used by" count={used}>
       <Stack gap={8} pad={12}>
         {refused === undefined ? null : <Notice tone="error" live="alert">{refused}</Notice>}
         {readers.length === 0 ? <Text tone="muted">No connection can read it.</Text> : null}
-        {readers.map((about) => {
+        {readers.length < SEARCH_FROM ? null : <SearchField label="Search connections" value={search} count={needle === '' ? undefined : `${String(shown.length)} of ${String(readers.length)}`} onValueChange={setSearch} />}
+        {needle !== '' && shown.length === 0 ? <Text tone="muted">{`No connection matches \u201c${nameOf(search.trim())}\u201d.`}</Text> : null}
+        {shown.map((about) => {
           const target = { plugin: about.plugin, connection: about.key };
           const routes = snapshot.routes.get(keyOf(target));
           const binding = bindingOf(routes, provider, datasource);

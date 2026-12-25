@@ -87,7 +87,7 @@ func (w *routesWindow) calls(ctx context.Context) map[string]func() (any, error)
 		"SetPreference": func() (any, error) {
 			return nil, w.service.SetPreference(ctx, `{`+aboutAlpha+`,"signal":"cpu",`+toBeta+`}`)
 		},
-		"ListPreferences": func() (any, error) { return w.service.ListPreferences(ctx, `{`+aboutAlpha+`}`) },
+		"ListSaved": func() (any, error) { return w.service.ListSaved(ctx) },
 	}
 }
 
@@ -106,7 +106,7 @@ func TestAWindowSavesListsAndRemovesRoutes(t *testing.T) {
 	ctx, _ := w.windows.window(t)
 	calls := w.calls(ctx)
 	assert.JSONEq(t, `{"bindings":[]}`, listed(ctx, t, w, "ListBindings"))
-	assert.JSONEq(t, `{"preferences":[]}`, listed(ctx, t, w, "ListPreferences"))
+	assert.JSONEq(t, `{"bindings":[],"preferences":[]}`, listed(ctx, t, w, "ListSaved"))
 	for _, name := range []string{"AddBinding", "SetPreference"} {
 		_, err := calls[name]()
 		require.NoError(t, err, name)
@@ -115,7 +115,11 @@ func TestAWindowSavesListsAndRemovesRoutes(t *testing.T) {
 	assert.Equal(t, "The beta", w.person.asked[0].Binding.Told.PluginName)
 	assert.Equal(t, "the a", w.person.asked[0].Binding.About.ConnectionName)
 	assert.JSONEq(t, `{"bindings":[{"provider":{"pluginId":"beta","connection":"b"},"datasource":"ds-1","values":[]}]}`, listed(ctx, t, w, "ListBindings"))
-	assert.JSONEq(t, `{"preferences":[{"signal":"cpu","source":{"pluginId":"beta","connection":"b"},"datasource":""}]}`, listed(ctx, t, w, "ListPreferences"))
+
+	// The same in one look, of every connection.
+	assert.JSONEq(t, `{"bindings":[{"about":{"pluginId":"alpha","connection":"a"},"provider":{"pluginId":"beta","connection":"b"},"datasource":"ds-1","values":[]}],`+
+		`"preferences":[{"about":{"pluginId":"alpha","connection":"a"},"signal":"cpu","source":{"pluginId":"beta","connection":"b"},"datasource":""}]}`,
+		listed(ctx, t, w, "ListSaved"))
 
 	again := newRoutesWindow(t, documents)
 	restarted, _ := again.windows.window(t)
@@ -125,7 +129,7 @@ func TestAWindowSavesListsAndRemovesRoutes(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, w.service.SetPreference(ctx, `{`+aboutAlpha+`,"signal":"cpu","source":null}`))
 	assert.JSONEq(t, `{"bindings":[]}`, listed(ctx, t, w, "ListBindings"))
-	assert.JSONEq(t, `{"preferences":[]}`, listed(ctx, t, w, "ListPreferences"))
+	assert.JSONEq(t, `{"bindings":[],"preferences":[]}`, listed(ctx, t, w, "ListSaved"))
 }
 
 func TestAWindowGivesAndListsTheValuesOfABinding(t *testing.T) {
@@ -202,7 +206,7 @@ func TestOnlyANullSourceClearsAPreference(t *testing.T) {
 		code, _ := problem(t, err)
 		assert.Equal(t, "INVALID_REQUEST", code, name)
 	}
-	assert.Contains(t, listed(ctx, t, w, "ListPreferences"), `"cpu"`)
+	assert.Contains(t, listed(ctx, t, w, "ListSaved"), `"cpu"`)
 }
 
 func TestAConnectionWithNoSignalsIsToldSoAndNotAsked(t *testing.T) {
@@ -235,4 +239,41 @@ func TestARouteRequestIsHeldToItsBounds(t *testing.T) {
 	code, _ := problem(t, err)
 	assert.Equal(t, "RESOURCE_LIMIT", code)
 	assert.Empty(t, w.person.asked)
+}
+
+// What a built-in would refuse of a source as typed is answered with no question and nothing sent, for the page to say it at the field.
+func TestAWindowAsksWhatIsRefusedOfASource(t *testing.T) {
+	refusal := signals.TestResult{Issues: []signals.SettingIssue{{Field: "url", Code: signals.IssueInvalid}}}
+	person := &person{yes: true}
+	h, err := hub.New(hub.Config{
+		Providers: hubtest.Providers{}, Policy: hubtest.Policy(nil), Approver: person,
+		Refuses: func(plugin string, source signals.Datasource) *signals.TestResult {
+			if plugin == hubtest.Alpha && source.Name == "plain" {
+				return &refusal
+			}
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(h.Close)
+	windows := newRealm()
+	service, err := desktop.New(desktop.Config{
+		Hub: h, Windows: windows,
+		Admit: func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
+			return ctx, nil
+		},
+		Batch: func(ctx context.Context) (context.Context, func()) { return ctx, func() {} }, Current: func(context.Context) error { return nil },
+		Emit: func(string, string) {}, Retired: windows.onRetire,
+	})
+	require.NoError(t, err)
+	ctx, _ := windows.window(t)
+	asked := func(name string) string {
+		answer, refusal := service.Refusal(ctx, `{`+onConnection+`,"datasource":{"name":"`+name+`","type":"","settings":[]}}`)
+		return answered(t, answer, refusal)
+	}
+	assert.JSONEq(t, `{"ok":false,"issues":[{"field":"url","code":"invalid"}],"checks":[],"sample":null,"choices":null}`, asked("plain"))
+	assert.Equal(t, "null", asked("fine"))
+	assert.Empty(t, person.asked)
+	_, err = service.Refusal(context.Background(), `{`+onConnection+`,"datasource":{"name":"plain","type":"","settings":[]}}`)
+	require.Error(t, err, "no window, no answer")
 }

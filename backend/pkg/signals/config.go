@@ -170,7 +170,28 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if cross != nil {
 		cross.restore(response.Preview)
 	}
+	if request.Delete != nil {
+		h.dropDeleted(key, request.Delete.ID)
+	}
 	return response, nil
+}
+
+// dropDeleted takes out what named the datasource that was deleted, and that alone: no list is asked what else is gone, so that a plugin that lists wrongly loses
+// nothing that a person shared. The delete stands where the store fails.
+func (h *Hub) dropDeleted(provider access.Key, id string) {
+	if h.saved == nil {
+		return
+	}
+	subjects, dropped := h.saved.prune(provider, id)
+	if !dropped {
+		return
+	}
+	// Before the store is written, which may be slow or fail.
+	for _, subject := range subjects {
+		h.Retire(subject.Plugin, subject.Connection)
+	}
+	// A store that cannot be written keeps the change, and writes it at the next one.
+	_ = h.saved.persist()
 }
 
 // namedDatasource is the datasource that a request names, and empty for none.

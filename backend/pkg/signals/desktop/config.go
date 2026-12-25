@@ -255,6 +255,23 @@ func (s *Service) TestDatasource(ctx context.Context, request string) (*TestAnsw
 	return testAnswer(response.Test), nil
 }
 
+// Refusal answers what a built-in refuses of a source as it is typed, and null for nothing. It asks no person and sends nothing.
+func (s *Service) Refusal(ctx context.Context, request string) (*TestAnswer, error) {
+	var in saveRequest
+	caller, err := s.admitted(ctx, request, &in)
+	if err != nil {
+		return nil, err
+	}
+	refused, err := s.config.Hub.Refusal(caller, access.Key{Plugin: in.PluginID, Connection: in.Connection}, *in.Datasource.sdk())
+	if err != nil {
+		return nil, appError(err)
+	}
+	if refused == nil {
+		return nil, nil //nolint:nilnil // Nothing is refused: the page's null.
+	}
+	return testAnswer(refused), nil
+}
+
 // DiscoverLabels reads the values of a label, after a person has allowed it.
 func (s *Service) DiscoverLabels(ctx context.Context, request string) (*DiscoverAnswer, error) {
 	var in discoverRequest

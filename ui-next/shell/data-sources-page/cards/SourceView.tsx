@@ -7,6 +7,7 @@ import { GivesStrip } from '../parts/GivesStrip';
 import { sourceMarkImage } from '../parts/marks';
 import { ProblemPanel } from '../parts/ProblemPanel';
 import { TestOutcome } from '../parts/TestOutcome';
+import { useRefusal } from '../parts/refusal';
 import { TypeField } from '../parts/TypeFields';
 import { UsedBy, type UsedByActions } from '../parts/UsedBy';
 import { changed, differs, unsaved } from '../edits';
@@ -73,8 +74,16 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
   };
 
   const users = page.usersOf(source);
-  const refusal = refusedFields(form, edit?.tried?.result);
-  const wrong = edit === undefined ? undefined : fieldsOf(form, type).filter((field) => field.type === 'url').map((field) => addressProblem(edit.values.get(field.name) ?? '')).find((each) => each !== undefined);
+  const edited = edit === undefined ? undefined : changed(source, edit);
+  const unfit = edit === undefined ? undefined : fieldsOf(form, type).filter((field) => field.type === 'url').map((field) => addressProblem(edit.values.get(field.name) ?? '')).find((each) => each !== undefined);
+  const precheck = useRefusal(client, keeper.target, edited, edited === undefined || unfit !== undefined ? '' : addressOf(form, edited), edit?.precheck, (next) => {
+    const now = store.getSnapshot().edits.get(source.key);
+    if (now !== undefined) {
+      store.edit(source.key, { ...now, precheck: next });
+    }
+  });
+  const refusal = refusedFields(form, edit?.tried?.result ?? precheck);
+  const wrong = unfit ?? refusedFields(form, precheck).values().next().value;
 
   const test = () => {
     const now = edit === undefined ? datasource : changed(source, edit);
@@ -135,7 +144,9 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
         await client.remove(keeper.target, datasource.id);
       } finally {
         const after = await page.reread(keeper.target);
-        if (after?.some((each) => each.key === source.key) === false) {
+        const { view } = store.getSnapshot();
+        // Who went on elsewhere while it ran stays there.
+        if (after?.some((each) => each.key === source.key) === false && (view.kind === 'overview' || view.kind === 'source' && view.key === source.key)) {
           leave(beside);
         }
       }
