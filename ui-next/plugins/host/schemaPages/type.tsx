@@ -136,6 +136,13 @@ export function SchemaState({ title, state }: Parameters<typeof PlaceholderPage>
 }
 
 /**
+ * What a page says of a type that its connection's catalog does not have, as one whose definition was removed. The host has no name for it: its ID is the plugin's own key, which is no title, and is said once beside the finding.
+ */
+export function MissingType({ name }: { readonly name: string }) {
+  return <SchemaState title="Type not found" state={{ kind: 'failed', message: `This connection has no type with the ID \u201c${clipText(name, CELL_LIMITS.text)}\u201d. It may have been removed.` }} />;
+}
+
+/**
  * Holds a visit back until the catalog is not being read: a revisit holds the catalog of the last visit until the new one answers, and what the visit may read and draws is taken from what it answers. A read that fails leaves the one held.
  */
 export function CatalogRead({ reading, title, children }: { readonly reading: boolean; readonly title: string; readonly children: ReactElement }) {
