@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { NoticesStore } from '../../shell';
 import { useHostBarItem, type HostBarSpec } from '../../plugins/host/placements/hostItems';
 import type { Updates } from './store';
-import { UpdatesDialog } from './UpdatesDialog';
 import type { PluginUpdate } from './types';
 import { percentOf } from './words';
+
+// Loaded when it is first opened: it is not part of a window's first frame.
+const UpdatesDialog = lazy(async () => ({ default: (await import('./UpdatesDialog')).UpdatesDialog }));
 
 /** The status bar's item: absent unless there is an app update to tell of, or the plugins are being updated, which goes on with the dialog closed. */
 function useStatusItem(updates: Updates): void {
@@ -74,9 +76,9 @@ export function UpdatesHost({ updates, isMain, notices, onReview }: UpdatesHostP
     };
   }, [updates, isMain, notices]);
   const { open } = useSyncExternalStore(updates.subscribe, updates.getSnapshot);
-  return open ? <UpdatesDialog updates={updates} onReview={(update) => {
+  return open ? <Suspense fallback={null}><UpdatesDialog updates={updates} onReview={(update) => {
     updates.close();
     // One task later the dialog is gone and the focus is back where it was: opened now, the page would be under the modal.
     setTimeout(onReview, 0, update);
-  }} /> : null;
+  }} /></Suspense> : null;
 }
