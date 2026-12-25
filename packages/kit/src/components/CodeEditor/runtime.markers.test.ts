@@ -24,6 +24,8 @@ const vendor = vi.hoisted(() => {
     focus: vi.fn(),
     setSelection: vi.fn(),
     revealRangeInCenterIfOutsideViewport: vi.fn(),
+    getScrollTop: vi.fn(() => 0),
+    getSelections: vi.fn(() => null),
     dispose: vi.fn(),
   };
   return { leases, actions, widget, setModelMarkers: vi.fn() };
@@ -45,7 +47,8 @@ vi.mock('./platform', () => ({
 vi.mock('./presentation', () => ({ createPresentation: vi.fn() }));
 
 function fakeLease(text: string) {
-  const watch: { change?: () => void } = {};
+  // What the model says of a change: whether it is its own Undo or Redo. Typing and a paste are neither.
+  const watch: { change?: (event?: { readonly isUndoing: boolean; readonly isRedoing: boolean }) => void } = {};
   return {
     model: {
       uri: { toString: () => 'inmemory://ov-editor/1.text' },
@@ -58,8 +61,11 @@ function fakeLease(text: string) {
       },
       // The offset of a one-based line and column, as the editor's model says it.
       getOffsetAt: (position: { lineNumber: number; column: number }) => text.split('\n').slice(0, position.lineNumber - 1).reduce((offset, line) => offset + line.length + 1, 0) + position.column - 1,
-      onDidChangeContent: (listener: () => void) => {
-        watch.change = listener;
+      onDidChangeContent: (listener: (event: { readonly isUndoing: boolean; readonly isRedoing: boolean }) => void) => {
+        watch.change = (event = { isUndoing: false, isRedoing: false }) => {
+          listener(event);
+        };
+
         return { dispose: vi.fn() };
       },
     },
@@ -128,7 +134,7 @@ describe('the markers of a caller in the source editor', () => {
     lease.watch.change?.();
     expect(vendor.setModelMarkers).toHaveBeenCalledTimes(1);
     expect(vendor.setModelMarkers).toHaveBeenLastCalledWith(lease.model, 'ov-caller-markers', []);
-    expect(onChange).toHaveBeenCalledWith('MATCH (¤');
+    expect(onChange).toHaveBeenCalledWith('MATCH (¤', { history: false });
 
     // The caller passes the same markers again, as the text of the person is the caller's: they are not drawn on text they no longer describe.
     made.update(props({ markers, onChange, value: 'MATCH (x' }), true);
@@ -146,6 +152,60 @@ describe('the markers of a caller in the source editor', () => {
 
     expect(vendor.setModelMarkers).toHaveBeenCalledWith(lease.model, 'ov-caller-markers', []);
     expect(vendor.setModelMarkers).toHaveBeenLastCalledWith(next.model, 'ov-caller-markers', [expect.objectContaining({ message: 'Unexpected character.' })]);
+  });
+});
+
+describe('what the source editor tells the caller of a change', () => {
+  it('says that typing and a paste are not history, that Undo and Redo are, and nothing of a text that arrived', () => {
+    const onChange = vi.fn();
+    const { lease } = surface(props({ onChange }));
+
+    lease.watch.change?.();
+    lease.watch.change?.();
+    lease.watch.change?.({ isUndoing: true, isRedoing: false });
+    lease.watch.change?.({ isUndoing: false, isRedoing: true });
+    lease.muted = true;
+    lease.watch.change?.();
+
+    expect(onChange.mock.calls).toEqual([false, false, true, true].map((history) => ['MATCH (¤', { history }]));
+  });
+});
+
+describe('a text that changes outside while the person composes, in the source editor', () => {
+  const compose = () => {
+    (vendor.widget.onDidCompositionStart.mock.calls[0] as unknown as [() => void])[0]();
+  };
+
+  const commit = () => {
+    (vendor.widget.onDidCompositionEnd.mock.calls[0] as unknown as [() => void])[0]();
+  };
+
+
+  it('waits for the composition to end before it is applied', () => {
+    const onChange = vi.fn();
+    const { made, lease } = surface(props({ onChange }));
+    lease.sync.mockClear();
+
+    compose();
+    made.update(props({ onChange, value: 'outside' }), true);
+    expect(lease.sync).not.toHaveBeenCalled();
+    commit();
+
+    expect(lease.sync).toHaveBeenCalledWith('outside', true);
+  });
+
+  it('gives way to what the person composes after it arrived, which the caller has been told', () => {
+    const onChange = vi.fn();
+    const { made, lease } = surface(props({ onChange }));
+    lease.sync.mockClear();
+
+    compose();
+    made.update(props({ onChange, value: 'outside' }), true);
+    lease.watch.change?.();
+    commit();
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(lease.sync).not.toHaveBeenCalled();
   });
 });
 
