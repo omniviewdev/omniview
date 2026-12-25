@@ -115,6 +115,8 @@ type GrantRequest struct {
 	Covered bool
 	// MayName are the settings of a data source, by what its form calls them, that may also name an address that is not in SendsTo, as a proxy's does.
 	MayName []access.FactValue
+	// Other are its other settings, a switch or a word that is no address.
+	Other []access.FactValue
 }
 
 // GrantRecipe is what an issuer is asked to make: the label of a credential is its page's to choose, and says nothing of this.
@@ -438,11 +440,17 @@ func (r GrantRequest) targetRows(rows *grantRows) {
 		sends = []access.FactValue{grantValue("No address in its settings", "")}
 	}
 	rows.add("Sends to", sends...)
-	may := make([]access.FactValue, 0, len(r.MayName))
-	for _, setting := range r.MayName {
-		may = append(may, grantValue(grantText(setting.Text, maxGrantRead), grantText(setting.Note, maxGrantParameter)))
+	rows.add("May name an address", grantSettings(r.MayName)...)
+	rows.add("Other settings", grantSettings(r.Other)...)
+}
+
+// grantSettings is settings of a data source as rows' values, escaped and cut.
+func grantSettings(settings []access.FactValue) []access.FactValue {
+	out := make([]access.FactValue, 0, len(settings))
+	for _, setting := range settings {
+		out = append(out, grantValue(grantText(setting.Text, maxGrantRead), grantText(setting.Note, maxGrantParameter)))
 	}
-	rows.add("May name an address", may...)
+	return out
 }
 
 // rows is what a recipe does, as [GrantRecipe.lines] says it.
@@ -543,12 +551,18 @@ func (r GrantRequest) where() []string {
 			lines = append(lines, grantText(address, maxGrantRead))
 		}
 	}
-	if len(r.MayName) != 0 {
-		quoted := make([]string, len(r.MayName))
-		for i, setting := range r.MayName {
+	for _, said := range []struct {
+		lead     string
+		settings []access.FactValue
+	}{{"May also name an address: ", r.MayName}, {"Other settings: ", r.Other}} {
+		if len(said.settings) == 0 {
+			continue
+		}
+		quoted := make([]string, len(said.settings))
+		for i, setting := range said.settings {
 			quoted[i] = grantQuoted(setting.Note, maxGrantParameter)
 		}
-		lines = append(lines, "May also name an address: "+strings.Join(quoted, ", "))
+		lines = append(lines, said.lead+strings.Join(quoted, ", "))
 	}
 	return lines
 }

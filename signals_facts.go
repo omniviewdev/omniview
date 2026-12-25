@@ -69,6 +69,8 @@ type boundSignIn struct {
 	Name, Type string
 	Created    time.Time
 	Unread     bool
+	// OfConnection is a credential bound to the plugin's connection, which no change of a data source removes.
+	OfConnection bool
 }
 
 // errBoundUnknown is a slot whose binding the host cannot name.
@@ -247,7 +249,7 @@ func slotFacts(out *factList, q *hubsignals.ConfigQuestion, bound *boundSignIn) 
 		if len(q.Origins) == 0 {
 			value.Warn = "Pinned to no address"
 		}
-		if q.Replaces != nil && moves(q) {
+		if q.Replaces != nil && !bound.OfConnection && moves(q) {
 			// A plugin may forget a credential that was bound for where a source was until now.
 			value.Warn = "May be removed: sign in again"
 		}
@@ -281,10 +283,7 @@ func changeFacts(out *factList, q *hubsignals.ConfigQuestion) {
 	}
 	words := func(setting hubsignals.QuestionSetting) (string, string) {
 		name, kind := settingName(q, setting.Name)
-		if said, ok := map[string]string{"true": "yes", "false": "no"}[setting.Value]; ok && kind == signals.SettingBoolean {
-			return name, said
-		}
-		return name, setting.Value
+		return name, saidValue(kind, setting.Value)
 	}
 	for _, setting := range q.Settings {
 		name, value := words(setting)
@@ -330,12 +329,29 @@ func settingName(q *hubsignals.ConfigQuestion, name string) (string, signals.Set
 
 // otherAddressFacts names the settings with no address that was read which may still name one, as a proxy's host does.
 func otherAddressFacts(out *factList, q *hubsignals.ConfigQuestion) {
+	var others []hubsignals.QuestionSetting
 	for _, setting := range q.Settings {
 		name, kind := settingName(q, setting.Name)
-		if !setting.URL && len(setting.URLOrigins) == 0 && mayNameAnAddress(kind, setting.Value) {
+		switch {
+		case setting.URL || len(setting.URLOrigins) != 0 || setting.Value == "":
+		case mayNameAnAddress(kind, setting.Value):
 			out.say("May name an address", setting.Value, name)
+		default:
+			others = append(others, setting)
 		}
 	}
+	for _, setting := range others {
+		name, kind := settingName(q, setting.Name)
+		out.say("Other settings", saidValue(kind, setting.Value), name)
+	}
+}
+
+// saidValue is a setting's value as a person reads it: yes or no for a switch.
+func saidValue(kind signals.SettingType, value string) string {
+	if said, ok := map[string]string{"true": "yes", "false": "no"}[value]; ok && kind == signals.SettingBoolean {
+		return said
+	}
+	return value
 }
 
 // readFacts is a preview or a read of label values: whose source answers, and what is asked of it.

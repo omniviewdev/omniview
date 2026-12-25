@@ -349,7 +349,8 @@ func namedAlready(fields []signalsdesktop.SettingField, list []signalsdesktop.Da
 		}
 	}
 	return len(request.SendsTo) != 0 && !slices.ContainsFunc(request.SendsTo, func(origin string) bool { return !slices.Contains(named.SendsTo, origin) }) &&
-		!slices.ContainsFunc(request.MayName, func(setting access.FactValue) bool { return !slices.Contains(named.MayName, setting) })
+		!slices.ContainsFunc(request.MayName, func(setting access.FactValue) bool { return !slices.Contains(named.MayName, setting) }) &&
+		!slices.ContainsFunc(request.Other, func(setting access.FactValue) bool { return !slices.Contains(named.Other, setting) })
 }
 
 // grantDestinations says where the settings send, by their origins as the host writes them (credential.Origin), and names the others that may name an address. An
@@ -371,6 +372,8 @@ func grantDestinations(request *plugin.GrantRequest, fields []signalsdesktop.Set
 			return plugin.ErrCredentialGrantTargetUnread
 		case mayNameAnAddress(kind, setting.Value):
 			request.MayName = append(request.MayName, access.FactValue{Text: setting.Value, Was: "", Note: name, Help: "", Warn: "", Address: false})
+		case setting.Value != "":
+			request.Other = append(request.Other, access.FactValue{Text: saidValue(kind, setting.Value), Was: "", Note: name, Help: "", Warn: "", Address: false})
 		}
 	}
 	return nil
@@ -386,27 +389,44 @@ func originOfSetting(value string) (string, bool) {
 	return claim.Value, err == nil
 }
 
-// boundCredential is what the datasource's slot holds: nothing, a credential by the name that a person gave it with its type and when it was saved, or an error where
-// the host cannot say.
-func boundCredential(service *plugin.CredentialService) func(context.Context, string, string) (*boundSignIn, error) {
-	return func(ctx context.Context, pluginID, datasource string) (*boundSignIn, error) {
-		bindings, err := service.ListCredentialBindings(ctx, pluginID, datasource)
-		switch {
-		case err != nil:
+// boundRecordsReader is what boundCredential reads of the credential service.
+type boundRecordsReader interface {
+	ListCredentialBindings(ctx context.Context, pluginID, connectionID string) ([]plugin.CredentialBindingView, error)
+	ListCredentials(ctx context.Context) ([]plugin.CredentialInfo, error)
+}
+
+// boundCredential is what the question's slot holds: nothing, a credential by the name that a person gave it with its type and when it was saved, or an error where
+// the host cannot say. An installed plugin's slot is bound to its connection; a built-in that the host lends each data source's sign-in to (lends) has it bound to
+// the data source.
+func boundCredential(service boundRecordsReader, lends func(pluginID string) bool) func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
+	return func(ctx context.Context, q *hubsignals.ConfigQuestion) (*boundSignIn, error) {
+		nothing := &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false, OfConnection: false}
+		holder, ofConnection := q.Connection, !lends(q.Plugin)
+		if !ofConnection {
+			// A data source that is not saved yet has none of its own.
+			if holder = q.DatasourceID; holder == "" {
+				return nothing, nil
+			}
+		}
+		bindings, err := service.ListCredentialBindings(ctx, q.Plugin, holder)
+		if err != nil {
 			return nil, err
-		case len(bindings) == 0:
-			return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false}, nil
-		case len(bindings) != 1 || bindings[0].Damaged:
+		}
+		if slices.ContainsFunc(bindings, func(b plugin.CredentialBindingView) bool { return b.Damaged }) {
 			return nil, errBoundUnknown
+		}
+		slot := slices.IndexFunc(bindings, func(b plugin.CredentialBindingView) bool { return b.Slot == q.CredentialSlot })
+		if slot < 0 {
+			return nothing, nil
 		}
 		credentials, err := service.ListCredentials(ctx)
 		if err != nil {
 			return nil, err
 		}
-		at := slices.IndexFunc(credentials, func(c plugin.CredentialInfo) bool { return c.ID == bindings[0].Credential })
+		at := slices.IndexFunc(credentials, func(c plugin.CredentialInfo) bool { return c.ID == bindings[slot].Credential })
 		if at < 0 || credentials[at].Label == "" {
 			return nil, errBoundUnknown
 		}
-		return &boundSignIn{Name: credentials[at].Label, Type: credentials[at].Type, Created: credentials[at].Created, Unread: false}, nil
+		return &boundSignIn{Name: credentials[at].Label, Type: credentials[at].Type, Created: credentials[at].Created, Unread: false, OfConnection: ofConnection}, nil
 	}
 }

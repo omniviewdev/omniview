@@ -56,8 +56,8 @@ func configApproverFor(grants plugin.GrantApprover, window *actions.Broker, aski
 	case autoApprover:
 		return approver
 	case *grantApprover:
-		return &signalsApprover{questionGate: newQuestionGate(window), asking: asking, bound: func(context.Context, string, string) (*boundSignIn, error) {
-			return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false}, nil
+		return &signalsApprover{questionGate: newQuestionGate(window), asking: asking, bound: func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
+			return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false, OfConnection: false}, nil
 		}}
 	}
 	return nil
@@ -71,7 +71,7 @@ type signalsApprover struct {
 	questionGate
 	asking func(open bool)
 	// bound is what the datasource's slot holds, and an error where the host cannot say.
-	bound func(ctx context.Context, plugin, datasource string) (*boundSignIn, error)
+	bound func(ctx context.Context, q *hubsignals.ConfigQuestion) (*boundSignIn, error)
 }
 
 // ApproveConfig answers nil only when a person pressed the button that allows the question as it was shown, in time.
@@ -100,17 +100,17 @@ func (a *signalsApprover) ApproveConfig(ctx context.Context, question hubsignals
 
 // held is what the datasource's slot holds, where the question says it. Where the host cannot, every operation that would send it is refused.
 func (a *signalsApprover) held(ctx context.Context, q *hubsignals.ConfigQuestion) (*boundSignIn, error) {
-	if q.SignIn != nil || q.CredentialSlot == "" || q.DatasourceID == "" {
-		return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false}, nil
+	if q.SignIn != nil || q.CredentialSlot == "" {
+		return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false, OfConnection: false}, nil
 	}
-	held, err := a.bound(ctx, q.Plugin, q.DatasourceID)
+	held, err := a.bound(ctx, q)
 	if err == nil {
 		return held, nil
 	}
 	if q.Operation == hubsignals.ConfigTest || q.Operation == hubsignals.ConfigDiscover || q.Operation == hubsignals.ConfigPreview {
 		return nil, hubsignals.ErrSignInUnread
 	}
-	return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: true}, nil
+	return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: true, OfConnection: false}, nil
 }
 
 // configConfirmation is the question as the consent window shows it: the host's title and lines, and in the details the ids and the settings by their own names.

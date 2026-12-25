@@ -349,7 +349,7 @@ function ParameterList({ label, parameters }: { readonly label: string; readonly
 
 // The glyph of each row of a question of the host's, by its label.
 const FACT_ICONS: Readonly<Record<string, IconName>> = {
-  Target: 'box', Credential: 'key-round', For: 'server', 'Sends to': 'globe', 'Until now': 'history', 'May name an address': 'globe', Address: 'globe', Changes: 'git-compare', Ends: 'unplug', 'Asked by': 'user', Until: 'clock', 'Used by': 'workflow',
+  Target: 'box', Credential: 'key-round', For: 'server', 'Sends to': 'globe', 'Until now': 'history', 'May name an address': 'globe', 'Other settings': 'settings', Address: 'globe', Changes: 'git-compare', Ends: 'unplug', 'Asked by': 'user', Until: 'clock', 'Used by': 'workflow',
   Plugin: 'blocks', Connection: 'server', 'Shared with': 'link', 'Made by': 'package', Told: 'link', 'Its connection': 'server', 'Whose names': 'box', 'Data source': 'box',
   'Queries sent with': 'sliders-horizontal', 'Stays shared': 'link',
 };

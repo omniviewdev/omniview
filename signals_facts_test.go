@@ -68,7 +68,7 @@ func TestATestQuestionIsRows(t *testing.T) {
 	facts, open := questionFacts(&q, &boundSignIn{Name: "prod metrics token", Type: "core.bearer/v1", Created: time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)})
 
 	labels, by := rows(facts)
-	assert.Equal(t, []string{"Target", "Sends to", "Credential", "May name an address", "Plugin"}, labels)
+	assert.Equal(t, []string{"Target", "Sends to", "Credential", "May name an address", "Other settings", "Plugin"}, labels)
 	assert.Equal(t, []access.FactValue{{Text: "Haupt", Note: "Prometheus"}}, by["Target"])
 	assert.Equal(t, []access.FactValue{{Text: "http://127.0.0.1:39090", Address: true, Warn: "Not encrypted"}}, by["Sends to"])
 	assert.Equal(t, []access.FactValue{{Text: "prod metrics token", Note: "Bearer token, saved 2026-03-04", Warn: "Pinned to no address"}}, by["Credential"], "a real name stands with what tells it from the host's words")
@@ -186,7 +186,9 @@ func TestATestOfACredentialThatCannotBeReadIsNotAsked(t *testing.T) {
 	approver, window, _, _ := signalsOver(t)
 	signalsApproval, ok := approver.(*signalsApprover)
 	require.True(t, ok)
-	signalsApproval.bound = func(context.Context, string, string) (*boundSignIn, error) { return nil, errors.New("locked") }
+	signalsApproval.bound = func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
+		return nil, errors.New("locked")
+	}
 	q := testQuestion()
 	require.ErrorIs(t, approver.ApproveConfig(t.Context(), q), hubsignals.ErrSignInUnread)
 	require.Empty(t, window.asked)
@@ -226,4 +228,55 @@ func TestASaveThatMovesASourceSaysItsCredentialMayGo(t *testing.T) {
 	facts, _ = questionFacts(&q, held)
 	_, by = rows(facts)
 	assert.NotEqual(t, "May be removed: sign in again", by["Credential"][0].Warn, "a source that stays where it is keeps it")
+}
+
+// boundRecords is the bindings a plugin has, by connection, and the credentials they name.
+type boundRecords map[string][]plugin.CredentialBindingView
+
+func (r boundRecords) ListCredentialBindings(_ context.Context, _, connection string) ([]plugin.CredentialBindingView, error) {
+	return r[connection], nil
+}
+
+func (boundRecords) ListCredentials(context.Context) ([]plugin.CredentialInfo, error) {
+	return []plugin.CredentialInfo{{ID: "id-1", Label: "prod", Type: "core.bearer/v1"}}, nil
+}
+
+// An installed plugin's slot is bound to its connection, and a built-in that the host lends to has it bound to the data source: "Nothing bound" is said of the one
+// that the credential is sent from.
+func TestTheCredentialOfASlotIsReadWhereItIsBound(t *testing.T) {
+	binding := []plugin.CredentialBindingView{{Slot: "other", Credential: "id-2"}, {Slot: "token", Credential: "id-1"}}
+	q := testQuestion()
+	q.CredentialSlot = "token"
+	for _, row := range []struct {
+		lends  bool
+		holder string
+	}{{false, q.Connection}, {true, q.DatasourceID}} {
+		bound := boundCredential(boundRecords{row.holder: binding}, func(string) bool { return row.lends })
+
+		held, err := bound(t.Context(), &q)
+
+		require.NoError(t, err)
+		assert.Equal(t, "prod", held.Name, row.holder)
+		assert.Equal(t, !row.lends, held.OfConnection, row.holder)
+	}
+
+	held, err := boundCredential(boundRecords{}, func(string) bool { return false })(t.Context(), &q)
+	require.NoError(t, err)
+	assert.Empty(t, held.Name)
+
+	damaged := boundRecords{q.Connection: {{Damaged: true}}}
+	_, err = boundCredential(damaged, func(string) bool { return false })(t.Context(), &q)
+	require.Error(t, err)
+}
+
+// What is no address still stands in the open: a switch that was turned, a proxy of one word, a user at a host.
+func TestEveryOtherSettingStandsInTheOpen(t *testing.T) {
+	q := testQuestion()
+	q.Fields = append(q.Fields, signals.SettingField{Name: "skip", Display: "Skip verify", Type: signals.SettingBoolean}, signals.SettingField{Name: "user", Display: "User", Type: signals.SettingText})
+	q.Settings = []hubsignals.QuestionSetting{q.Settings[0], {Name: "skip", Value: "true"}, {Name: "user", Value: "admin@corp.example"}, {Name: "proxy", Value: "gate"}}
+
+	facts, _ := questionFacts(&q, &boundSignIn{})
+
+	_, by := rows(facts)
+	assert.Equal(t, []access.FactValue{{Text: "yes", Note: "Skip verify"}, {Text: "admin@corp.example", Note: "User"}, {Text: "gate", Note: "Proxy"}}, by["Other settings"])
 }

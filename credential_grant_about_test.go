@@ -94,6 +94,19 @@ func TestADataSourceThatSendsWhereAYesAlreadyNamedIsNotAskedAbout(t *testing.T) 
 	request.Bound = []string{"bound"}
 	require.NoError(t, grantAbout(named, held)(t.Context(), &request))
 	assert.False(t, request.Covered)
+	// Nor behind a setting that is no address at all: a proxy of one word, a switch.
+	for _, row := range []struct {
+		name, value string
+		row         access.FactValue
+	}{{"proxy", "gate", access.FactValue{Text: "gate", Note: "Proxy"}}, {"verify", "false", access.FactValue{Text: "no", Note: "Verify"}}} {
+		other := signalsdesktop.Setting{Name: row.name, Value: row.value}
+		held.settings = []signalsdesktop.Setting{{Name: "url", Value: "https://metrics.example"}, other}
+		request = datasourceRequest("ds-1")
+		request.Bound = []string{"bound"}
+		require.NoError(t, grantAbout(named, held)(t.Context(), &request))
+		assert.Equal(t, []access.FactValue{row.row}, request.Other)
+		assert.False(t, request.Covered, row.value)
+	}
 }
 
 // What is not known is not asked about.

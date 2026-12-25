@@ -1568,7 +1568,7 @@ func main() {
 		})
 	// A question about a data source names the credential that its slot holds.
 	if asked, ok := sourceQuestions.(*signalsApprover); ok {
-		asked.bound = boundCredential(credentialService)
+		asked.bound = boundCredential(credentialService, plugin.NewDatasourceSignIns(pluginManager).Lends)
 	}
 	// What a plugin may borrow follows which plugins run, so the relay lists its tools by the connections the manager answers and is told when a plugin's phase changes: its tool list follows changes and no clock.
 	var borrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
