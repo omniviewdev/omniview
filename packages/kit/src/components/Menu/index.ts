@@ -1,4 +1,4 @@
-export { MenuHost, useMenu } from './MenuHost';
+export { MenuHost, useMenu, useOpenMenu } from './MenuHost';
 export type { MenuHostProps } from './MenuHost';
 export { menuTrigger } from './menuTrigger';
 export { followedMenu, latestMenuItems } from './following';
