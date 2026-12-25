@@ -33,11 +33,11 @@ import {
   ViewFrame,
   type BarChartProps,
 } from '@omniviewdev/kit';
-import { createContext, use, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, Suspense, use, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StagedPageContext } from '../shell/tabs/settle';
 import { FailureTrace } from './FailureTrace';
 import styles from './DetailPage.module.css';
-import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from '@omniviewdev/runtime/ui/pages/v1';
+import type { DetailChartSection, DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from '@omniviewdev/runtime/ui/pages/v1';
 import type { RouteParams } from './detailIdentity';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
@@ -94,6 +94,8 @@ export type DetailPageProps = {
   readonly hostSections?: ReactNode;
   /** Host progress follows the plugin's native operation and the detail's own read feedback. */
   readonly operationFallback?: PageOperation | undefined;
+  /** Host-only: draws in place of a chart that says it needs a source (`DetailChartSection.needsSource`). Absent: such a chart is drawn as given. */
+  readonly gap?: Gap | undefined;
 };
 
 /** The bars of a detail body that is loading: it has no table, so the region draws lines where the content will be, under the header and the tabs, which are already there. */
@@ -136,9 +138,14 @@ function LinkedCharts({ children }: { readonly children: ReactNode }) {
   return <InspectedTimeContext value={value}>{children}</InspectedTimeContext>;
 }
 
+/** The host's way in for a chart that needs a source and has no reading: it is given the section and the card as it is drawn, and draws in the card's place. */
+type Gap = (section: DetailChartSection, drawn: ReactNode) => ReactNode;
+const GapContext = createContext<Gap | undefined>(undefined);
+
 /** A chart or a buckets section, with the switch between its drawing and the same readings as a table. The page owns the switch, so every plugin's chart has it; the choice is the section's own and lasts while the Overview is open. */
 function ChartSection({ section, cut, actions }: { readonly section: Extract<DetailSection, { readonly kind: 'chart' | 'buckets' }>; readonly cut: Cut | undefined; readonly actions: ReactNode }) {
   const [view, setView] = useState<LineChartView>('chart');
+  const gap = use(GapContext);
   const { range, format, max, thresholds, height } = section;
   const shared = { label: section.label ?? section.title, view, range, format, max, thresholds, height };
   const refused = cut?.spent === true
@@ -152,12 +159,16 @@ function ChartSection({ section, cut, actions }: { readonly section: Extract<Det
     );
   }
 
-  return (
+  const drawn = (
     <SectionCard title={section.title} count={section.count} actions={<>{actions}<SegmentedControl label={`${section.title} view`} options={CHART_VIEWS} value={view} onValueChange={setView} /></>} pad data-detail-section={section.id}>
       {section.kind === 'buckets' ? <LinkedBars {...shared} series={section.series} bucketMs={section.bucketMs} /> : <LinkedChart {...shared} series={section.series} min={section.min} />}
       <More cut={cut} />
     </SectionCard>
   );
+  // The card as it is drawn stands while the host's way in is loaded.
+  return gap !== undefined && section.kind === 'chart' && section.needsSource === 'metrics' && !section.series.some(({ points }) => points.some(({ value }) => value !== null))
+    ? <Suspense fallback={drawn}>{gap(section, drawn)}</Suspense>
+    : drawn;
 }
 
 /** The fixed lines of a section the limits cut: what it left out, and no more. */
@@ -409,7 +420,7 @@ export function PageLayer({ name, layer, ...rest }: { readonly name: string; rea
  * the identity line is always present (a progress word while the object is on its way, the kind when the plugin gives no fact), and the Refresh command is the page's. The user's own
  * Refresh is felt in the header's slot, as the list's is.
  */
-export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, onMenuNotice, notFoundAction, relationships, hostSections, operationFallback, layout }: DetailPageProps) {
+export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, onMenuNotice, notFoundAction, relationships, hostSections, operationFallback, layout, gap }: DetailPageProps) {
   const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read()));
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
@@ -495,19 +506,21 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
 
   // The header and the strip are the frame's fixed chrome; the tab's panel is its one scroll region (or, for a tab that owns its scrolling, its whole body).
   return (
-    <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
-      {renderStrip ? renderStrip({
-        ...strip, header, fill, refreshes, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
-        panel: afterMainSections => <Body body={model.body} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
-      }) : (
-        <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
-          <TabPanel id={id} selected={model.selected}><Body body={model.body} hostSections={hostSections} relationships={relationships} arranged={arrangement.sections} notFoundAction={notFoundAction} /></TabPanel>
-        </ViewFrame>
-      )}
-      <span className={styles.live} role="status">
-        {feedback.announcement}
-      </span>
-      {model.layer === undefined ? null : <PageLayer name="detail layer" layer={model.layer} data-detail-layer="" />}
-    </div>
+    <GapContext value={gap}>
+      <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
+        {renderStrip ? renderStrip({
+          ...strip, header, fill, refreshes, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
+          panel: afterMainSections => <Body body={model.body} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
+        }) : (
+          <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
+            <TabPanel id={id} selected={model.selected}><Body body={model.body} hostSections={hostSections} relationships={relationships} arranged={arrangement.sections} notFoundAction={notFoundAction} /></TabPanel>
+          </ViewFrame>
+        )}
+        <span className={styles.live} role="status">
+          {feedback.announcement}
+        </span>
+        {model.layer === undefined ? null : <PageLayer name="detail layer" layer={model.layer} data-detail-layer="" />}
+      </div>
+    </GapContext>
   );
 }

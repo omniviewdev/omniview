@@ -1,0 +1,9 @@
+@layer ov.shell {
+  /* One cell that both stand in: the chart, seen or not, is what the gap's height comes from. */
+  .gap { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .gap > * { grid-area: 1 / 1; min-inline-size: 0; }
+  .unseen { visibility: hidden; }
+  .said { place-self: center; text-align: center; overflow-wrap: anywhere; }
+  .said > * { justify-items: center; }
+  .ways { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--ov-spacing-8); }
+}

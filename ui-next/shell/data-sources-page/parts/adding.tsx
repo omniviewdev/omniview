@@ -80,6 +80,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
 
     // Where nothing was typed for, the first source takes the focus: what was pressed goes with the steps.
     store.set(() => ({ view: { kind: 'overview', from: page.ordered[0]?.key ?? '' }, draft: undefined }));
+    page.way.leave();
   };
 
   const fields = product === undefined ? [] : fieldsOf(product.form, product.type);
@@ -200,7 +201,8 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
               gives={givesOf(each.type?.kinds ?? [])}
               chosen={each.key === draft.product}
               onSelect={() => {
-                store.write((now) => (now.product === each.key ? {} : { ...draftOf(page, each), step: 'type' }));
+                // Who will read it was chosen before the type where a chart asked for the source: that stays.
+                store.write((now) => (now.product === each.key ? {} : { ...draftOf(page, each), step: 'type', share: now.share }));
               }}
             />
           ))}

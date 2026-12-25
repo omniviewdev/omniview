@@ -129,6 +129,7 @@ import { pluginOf } from './extensionDeclarations';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
 import { homePage } from './homePage';
+import { sourceGapOf } from './sourceGap';
 import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type RailBadge, type RailBadges } from './hostPages';
 import { createLinkHandler } from './links';
 import { createResourceLinks, resourceRoute } from './resources';
@@ -1618,6 +1619,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
     }
     : undefined;
   const pluginName = entry.contribution.plugin.name;
+  const gap = useMemo(() => sourceGapOf(entry.id, readIn, connections, tabs, tabId), [entry.id, readIn, connections, tabs, tabId]);
   // Published frames carry labels. The footer reads the tab's description instead, which retains the list crumb's actual route.
   const name = useConnectionName(scope, names, entry.id, connection);
   const face = useMemo(() => describeDetail(pluginName, route, definition, name), [pluginName, route, definition, name]);
@@ -1666,6 +1668,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
         hostSections={found}
         relationships={relationships}
         layout={layout}
+        gap={gap}
       />
     </>
   );
