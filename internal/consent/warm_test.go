@@ -88,7 +88,7 @@ func runFakeChild(rest string) int {
 	}
 	if mode == "raise" {
 		var asked [1]byte
-		if _, err := os.Stdin.Read(asked[:]); err != nil || asked[0] != raise {
+		if n, _ := os.Stdin.Read(asked[:]); n != 1 || asked[0] != raise {
 			return exitFailure
 		}
 	}

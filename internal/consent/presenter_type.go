@@ -15,3 +15,11 @@ type Presenter interface {
 	// Front brings the window of the question that is asked now to the front, and says whether there is one. It answers nothing.
 	Front() bool
 }
+
+// FrontOf is what brings the open question of presenter to the front, and nil in a build that has no window to ask in.
+func FrontOf(presenter Presenter) func() bool {
+	if presenter == nil {
+		return nil
+	}
+	return presenter.Front
+}

@@ -903,10 +903,6 @@ func main() {
 		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), pluginManager.BuiltinTheme)
 	})
 	broker := actions.NewBroker(presenter)
-	var front func() bool
-	if presenter != nil {
-		front = presenter.Front
-	}
 	endings := resourceController.Endings(presenter)
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)
@@ -1673,7 +1669,7 @@ func main() {
 	services := []application.Service{
 		// 1. Controllers — need ctx before plugin loading
 		application.NewService(actionService),
-		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm, Feeds: activityFeeds, Front: front}),
+		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm, Feeds: activityFeeds, Front: consent.FrontOf(presenter)}),
 		// Wails shuts services down in reverse order. The relay and resource
 		// controller settle action observations before graph history closes,
 		// and only the admin service closes it.
