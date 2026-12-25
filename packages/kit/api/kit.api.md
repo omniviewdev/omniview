@@ -4004,6 +4004,25 @@ export type PageLinkTarget = {
 };
 
 // @public
+export type PageLiveChoice = {
+    readonly label: string;
+    readonly value: string;
+    readonly options: ReadonlyArray<{
+        readonly id: string;
+        readonly label: string;
+        readonly face: string;
+    }>;
+    readonly onChange: (id: string) => void;
+    readonly onRefresh?: (() => void) | undefined;
+};
+
+// @public
+export function PageLiveProvider(input: {
+    readonly choice: PageLiveChoice | undefined;
+    readonly children?: ReactNode;
+}): JSX.Element;
+
+// @public
 export type PageOperation = {
     readonly title: string;
     readonly state: PageOperationState;

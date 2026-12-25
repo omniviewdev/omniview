@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 22,
+  "revision": 23,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:99ac213d9d10f9773e29a90ccb3dac0f729d94e2e28c7afeb785e283f67cf05f",
+  "digest": "sha256:68fb85c4b28118b48a2732ceed036222cef898f6ecf6e7f372d3c930c266af5f",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2032,6 +2032,14 @@
     {
       "key": "export:PageLinkTarget",
       "since": 0
+    },
+    {
+      "key": "export:PageLiveChoice",
+      "since": 23
+    },
+    {
+      "key": "export:PageLiveProvider",
+      "since": 23
     },
     {
       "key": "export:PageOperation",
@@ -11736,6 +11744,46 @@
     {
       "key": "member:PageLinkTarget.params",
       "since": 0
+    },
+    {
+      "key": "member:PageLiveChoice.label",
+      "since": 23
+    },
+    {
+      "key": "member:PageLiveChoice.onChange",
+      "since": 23
+    },
+    {
+      "key": "member:PageLiveChoice.onRefresh",
+      "since": 23
+    },
+    {
+      "key": "member:PageLiveChoice.options",
+      "since": 23
+    },
+    {
+      "key": "member:PageLiveChoice.options.face",
+      "since": 23
+    },
+    {
+      "key": "member:PageLiveChoice.options.id",
+      "since": 23
+    },
+    {
+      "key": "member:PageLiveChoice.options.label",
+      "since": 23
+    },
+    {
+      "key": "member:PageLiveChoice.value",
+      "since": 23
+    },
+    {
+      "key": "member:PageLiveProvider.(0).children",
+      "since": 23
+    },
+    {
+      "key": "member:PageLiveProvider.(0).choice",
+      "since": 23
     },
     {
       "key": "member:PageOperation.actions",

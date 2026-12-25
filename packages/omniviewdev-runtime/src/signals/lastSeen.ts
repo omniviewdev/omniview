@@ -27,7 +27,7 @@ interface Owner {
   readonly signal: string;
 }
 
-const seen = new Map<string, Owner & { readonly result: SignalResult; readonly readAt: number; readonly liveMs: number }>();
+const seen = new Map<string, Owner & { readonly result: SignalResult; readonly readAt: number; readonly liveMs: number; readonly asked: boolean }>();
 let listening: Array<() => void> = [];
 /**
  * Each plugin whose values have been held, and what each of its connections said when its list was last heard. Its list is heard from then on, also while nothing is held: what a connection said before is what tells a changed one.
@@ -101,8 +101,8 @@ function listen(): void {
   ];
 }
 
-/** Takes what a read answered of one pair. One that could not be read leaves what was seen; any other answer without a value ends it. */
-export function remember(key: string, owner: Owner, result: SignalResult | undefined, liveMs: number): void {
+/** Takes what a read answered of one pair. One that could not be read leaves what was seen; any other answer without a value ends it. `asked`: a person asked for the read while live values were off. */
+export function remember(key: string, owner: Owner, result: SignalResult | undefined, liveMs: number, asked: boolean): void {
   if (result?.status === 'failed') {
     return;
   }
@@ -110,7 +110,7 @@ export function remember(key: string, owner: Owner, result: SignalResult | undef
   if (result?.status !== 'ok') {
     return;
   }
-  seen.set(key, { ...owner, result, readAt: Date.now(), liveMs });
+  seen.set(key, { ...owner, result, readAt: Date.now(), liveMs, asked });
   if (seen.size > MAX_PAIRS) {
     seen.delete(seen.keys().next().value as string);
   }
@@ -118,7 +118,8 @@ export function remember(key: string, owner: Owner, result: SignalResult | undef
   follow(owner.plugin);
 }
 
-export function recall(key: string): LastSignal | undefined {
+/** What was last read of a pair: old once it is older than it was live for, and at once where nothing is live (`off`), unless a person asked for it then. */
+export function recall(key: string, off: boolean): LastSignal | undefined {
   const entry = seen.get(key);
   if (entry === undefined) {
     return undefined;
@@ -128,5 +129,5 @@ export function recall(key: string): LastSignal | undefined {
     seen.delete(key);
     return undefined;
   }
-  return { result: entry.result, readAt: entry.readAt, old: age > entry.liveMs };
+  return { result: entry.result, readAt: entry.readAt, old: (off && !entry.asked) || age > entry.liveMs };
 }

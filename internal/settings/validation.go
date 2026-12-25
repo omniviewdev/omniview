@@ -127,6 +127,17 @@ func validateUpdateMode(value any) settings.ValidationResult {
 	}
 }
 
+// validateLiveMetrics accepts only the three choices of live metrics.
+func validateLiveMetrics(value any) settings.ValidationResult {
+	switch value {
+	case LiveMetricsNormal, LiveMetricsSlower, LiveMetricsOff:
+		return settings.ValidationResult{Valid: true, Code: "valid_live_metrics", Message: "Live metrics is valid."}
+	}
+	return settings.ValidationResult{
+		Valid: false, Code: "unknown_live_metrics", Message: "Choose Normal, Slower, or Off.",
+	}
+}
+
 // validateCheckInterval accepts a whole number of hours from one to a week.
 func validateCheckInterval(value any) settings.ValidationResult {
 	hours, ok := wholeNumber(value)
