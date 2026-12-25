@@ -91,4 +91,11 @@ describe('the controls of the rows', () => {
     await key('Enter');
     expect(onPress).toHaveBeenCalledExactlyOnceWith(rows[0], 'shell', expect.anything());
   });
+
+  it('are reached over a row that has none: the heading of a part of the list', async () => {
+    const parts: ReadonlyArray<DataTableColumn<Item>> = [{ id: 'name', header: 'Name', fit: 'id', cell: (row) => (row.key === 'heading' ? row.name : <a href={`#${row.name}`}>{row.name}</a>), text: (row) => row.name }];
+    render(<DataTable label="Items" rows={[{ key: 'x', name: 'first' }, { key: 'heading', name: 'Later' }, { key: 'y', name: 'last' }]} getRowKey={getRowKey} columns={parts} />);
+    screen.getByRole('link', { name: 'first' }).focus();
+    expect([await key('ArrowDown'), await key('ArrowUp')]).toEqual(['last', 'first']);
+  });
 });

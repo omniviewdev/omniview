@@ -23,7 +23,14 @@ export function useRowArrows(regionRef: RefObject<HTMLElement | null>): void {
       if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
         // The same place in the next row, counted by cell: rows need not hold the same controls.
         const row = cell!.parentElement!;
-        const there = controlsOf(event.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling);
+        const beside = (from: Element) => (event.key === 'ArrowUp' ? from.previousElementSibling : from.nextElementSibling);
+        let to = beside(row);
+        // A row with no control, a heading of a part, is passed over.
+        while (to !== null && controlsOf(to).length === 0) {
+          to = beside(to);
+        }
+
+        const there = controlsOf(to);
         const same = there.filter((control) => control.closest('td')!.cellIndex === (cell as HTMLTableCellElement).cellIndex);
         next = same[own.filter((control) => control.closest('td') === cell).indexOf(target)] ?? same.at(-1) ?? there[0];
       } else {
