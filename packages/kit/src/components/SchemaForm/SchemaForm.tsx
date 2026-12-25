@@ -1122,6 +1122,7 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
       if (edited.current.has(pointer) || stands !== filled.current.get(pointer) || (pointer === focused && stands !== undefined)) {
         continue;
       }
+
       if (pointer === focused) {
         selecting.current = true;
       }
