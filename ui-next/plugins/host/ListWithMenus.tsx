@@ -5,7 +5,7 @@ import type { ListPageProps } from '../../page';
 import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { copyToClipboard, useMaybeNotices } from '../../shell';
 import { useActionHost } from './actions/context';
-import { ACCESS_CHECKING, sameReference } from './actions/availability';
+import { ACCESS_CHECKING, sameObject } from './actions/availability';
 import { actionButtons, joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { pinActionReadiness } from './actions/readiness';
 import { places, sameAction } from './actions/places';
@@ -137,7 +137,8 @@ const NOTHING_TO_HEAR = () => () => undefined;
 export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, menuScope, host, plugins, context, verifyFilter, entries, view, children }: Props<TRow>) {
   const { entry, route, tabs, tabId, connections } = host;
   const actions = useActionHost();
-  const { record: recordOf, typeTarget } = view;
+  const { record: recordOf, typeTarget, source } = view;
+  const complete = source.state.kind === 'ready' && source.complete && !source.refreshing;
   const readable = rows !== undefined;
   const actionReady = visibleRows !== undefined && recordOf !== undefined && typeTarget !== undefined;
   const scope = useMemo(() => readable ? { menuScope, entry, route, context } : undefined, [readable, menuScope, entry, route, context]);
@@ -151,11 +152,13 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     readonly typeTarget: typeof typeTarget;
     readonly visibleRows: typeof visibleRows;
     readonly rows: typeof rows;
+    /** Whether `rows` is all there is to list. */
+    readonly complete: boolean;
   };
   const [committed] = useState(createMenuBinding<Binding>);
   useLayoutEffect(() => {
-    committed.publish(scope === undefined ? undefined : { scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows });
-  }, [committed, scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows]);
+    committed.publish(scope === undefined ? undefined : { scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows, complete });
+  }, [committed, scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows, complete]);
   useLayoutEffect(() => () => {
     committed.publish(undefined);
   }, [committed]);
@@ -319,7 +322,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       const chosen = follow();
       const item = chosen && store.items(actionTarget(chosen)).find(({ descriptor }) => descriptor.id === id);
       if (item !== undefined) {
-        const stays = () => tabs.getSnapshot().active === tabId && tabs.getSnapshot().activeVisit === place.visit.visit;
+        const stays = () => tabs.getSnapshot().active === tabId && tabs.getSnapshot().tabs[tabId]?.location === place.visit.location;
         triggerAction(runner, item, { current: here, follow: newestOf(chosen!.row, id), watch: watchRun, draft: typed, stays, ...(preview ? { preview } : {}) });
       }
     };
@@ -435,13 +438,27 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     }
 
     const { actions: { store }, connection } = latest.actionScope;
-    const row = latest.visibleRows?.find((candidate) => {
+    if (item.ref.target.pluginID !== entry.id || item.ref.target.route.connection !== connection) {
+      return undefined;
+    }
+
+    const of = (candidate: TRow) => {
       const found = rowEvidence(latest.recordOf, latest.typeTarget, candidate, connection);
-      return found !== undefined && sameReference(found.record.reference, reference) &&
+      return found !== undefined && sameObject(found.record.reference, reference) ? found : undefined;
+    };
+
+    const row = latest.visibleRows?.find((candidate) => {
+      const found = of(candidate);
+      return found !== undefined &&
         store.items({ pluginID: entry.id, route: found.route, reference: found.record.reference, record: found.record }).some((one) => sameAction(one, item));
     });
+    if (row === undefined) {
+      // Only a list that holds all there is can say that an object is not there, and only of one that it would know again.
+      return latest.complete && reference.incarnation !== undefined && latest.rows?.some((candidate) => of(candidate) !== undefined) === false ? 'gone' : undefined;
+    }
+
     // The row's menu is built anew, as when it is opened, and the action is chosen in it.
-    return row === undefined ? undefined : () => {
+    return () => {
       let choose: Choose | undefined;
       appendActions(row, [], (picked) => {
         choose = picked;

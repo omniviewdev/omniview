@@ -973,7 +973,8 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     const opened = pinActionReadiness(item.descriptor.connectionOwner ?? item.ref.target.pluginID, item.ref.target.route);
     const stays = options?.stays;
     const openAgain = (typed: Refused['draft']) => {
-      const open = places.find(item)?.();
+      const take = places.find(item);
+      const open = typeof take === 'function' ? take() : undefined;
       if (open !== undefined && dialog?.kind === 'parameters') {
         afterwards = () => {
           open(typed, options?.preview === true);
@@ -1007,8 +1008,10 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         unwatch = stays && places.watch(() => keptForm(current));
       }
 
-      const blocked = opened.madeAgain() ? remade : changedPage;
-      const again = here ? (places.find(item) === undefined ? null : openAgain) : undefined;
+      const found = here ? places.find(item) : undefined;
+      // An object that is no longer there is said to be gone: there is nothing to open the form on.
+      const blocked = found === 'gone' ? lapses.gone : opened.madeAgain() ? remade : changedPage;
+      const again = !here || found === 'gone' ? undefined : found === undefined ? null : openAgain;
       // Only a change is shown: what draws it asks this again.
       if (dialog.blocked !== blocked || dialog.again !== again) {
         show({ ...dialog, blocked, again });

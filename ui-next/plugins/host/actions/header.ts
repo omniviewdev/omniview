@@ -47,8 +47,12 @@ function createHeaderAuthority() {
       observer?.();
     },
     /** How the action of a lapsed form is opened anew on this page, where the page is on screen and offers it on the same object. */
-    find(item: ActionItemV1): Take | undefined {
+    find(item: ActionItemV1): Take | 'gone' | undefined {
       const now = committed;
+      if (now !== undefined && item.ref.target.reference !== undefined && now.host.gone(item)) {
+        return 'gone';
+      }
+
       const next = now?.target === undefined ? undefined : now.host.store.items(now.target).find((one) => sameAction(one, item));
       return now === undefined || next === undefined ? undefined : () => {
         const still = now.capture();
@@ -77,7 +81,7 @@ function createHeaderAuthority() {
     },
     run(host: ActionHost, item: ActionItemV1, stillHere: () => boolean, draft: Typed | undefined) {
       const newest = followActive(host, item);
-      // A page that is not run for a while, as one of a held connection, has let go of its binding: the person has not left it.
+      // A page that is not run for a while, as one of a held connection or of a tab that is behind, has let go of its binding: the person has not left it.
       const stays = host.stays();
       triggerAction(host.runner, item, {
         current: () => committed?.host === host && stillHere(),
