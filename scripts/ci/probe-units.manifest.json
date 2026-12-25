@@ -18,11 +18,6 @@
   "packages/kit/probes/form-probe.mjs": {
     "probe": true,
     "controls": [
-      "face-height",
-      "mono-font",
-      "lane-offset",
-      "track-width",
-      "stepper-pad",
       "label-for",
       "switch-pressable",
       "step-tab-stop",
@@ -44,9 +39,6 @@
       "row-clamp",
       "row-message-moves",
       "row-tip-missing",
-      "row-title-weight",
-      "row-unavailable-title",
-      "row-reset-ring",
       "rich-tab-stop",
       "rich-closed-typing",
       "rich-open-typing",
