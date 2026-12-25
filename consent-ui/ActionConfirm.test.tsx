@@ -795,6 +795,13 @@ describe('next consent window', () => {
     expect(row('Objects changed')).toHaveTextContent('Unknown: Omniview checks neither which nor how many');
   });
 
+  it('lists what an action uses beside what it was sent, and marks each default apart from its text', async () => {
+    const given = [{ name: 'note', value: 'x default' }, { name: 'grace', value: '30', default: true as const }];
+    const { prompt } = await show({ parameters: given, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
+    const list = within(prompt.getByRole('region', { name: 'Parameters' }));
+    expect(list.getAllByRole('listitem').map(line => line.textContent)).toEqual(['note: x default', 'grace: 30 default']);
+  });
+
   it('keeps a scope of the chosen object apart from the host\'s own labels, and clips a long id rather than cutting it', async () => {
     const id = `ip-${'1'.repeat(200)}`;
     const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', object: { kind: 'Node', id, scope: ['changes=none', 'path=a=b'] }, given: [{ name: 'node', value: id, filled: true as const }] };

@@ -117,7 +117,7 @@ function titleInRoom(parts: Request['titleParts']) {
 
 type Request = ActionConfirmProps['request'];
 type Borrowed = NonNullable<ActionConfirmProps['request']['borrowed']>;
-type Parameters = NonNullable<Borrowed['given']>;
+type Parameters = NonNullable<Request['parameters']>;
 
 const opWord = { add: 'Add', replace: 'Replace', remove: 'Remove' } as const;
 
@@ -331,13 +331,15 @@ function ParameterList({ label, parameters }: { readonly label: string; readonly
   return (
     <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label={label}>
       <ul className={styles.given}>
-        {parameters.map(({ name, value }) => {
+        {parameters.map(({ name, value, default: stated }) => {
           const named = cut(name, NAME_LIMIT);
           const shown = cut(value, VALUE_LIMIT);
           return (
             <li key={name}>
               <code className={styles.path}><bdi>{visibleText(named.text)}</bdi></code>: <bdi>{visibleText(shown.text)}</bdi>
               <Cutoff hidden={named.hidden + shown.hidden} />
+              {/* A part of its own, so that no value passes for the host's mark. */}
+              {stated === true && <>{' '}<Chip size="small" tone="neutral">default</Chip></>}
             </li>
           );
         })}
@@ -348,7 +350,7 @@ function ParameterList({ label, parameters }: { readonly label: string; readonly
 
 // What an action on a borrowed connection was given. Its descriptor names no object, so this is all the host can say of what it is about.
 // What the host filled stands under a heading of its own, apart from the rest: no value given to the action can pass for one of them.
-function Given({ parameters }: { readonly parameters: Parameters }) {
+function Given({ parameters, lent }: { readonly parameters: Parameters; readonly lent: boolean }) {
   const headingId = useId();
   const taken = parameters.filter(parameter => parameter.filled);
   const given = parameters.filter(parameter => !parameter.filled);
@@ -360,7 +362,7 @@ function Given({ parameters }: { readonly parameters: Parameters }) {
         <ParameterList label="Parameters taken from the object" parameters={taken} />
       </>}
       {given.length > 0 && <>
-        <Text as="h3" variant="body">Given to the action</Text>
+        {lent && <Text as="h3" variant="body">Given to the action</Text>}
         <ParameterList label="Parameters given" parameters={given} />
       </>}
     </section>
@@ -429,6 +431,8 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   const isArmed = useArmed();
 
   const { subject, context, pageOf, borrowed } = request;
+  // The host puts them on one of the two.
+  const parameters = request.parameters ?? borrowed?.given;
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;
   const only = batch?.targets.length === 1 ? batch.targets[0] : undefined;
   const dependentCounts = request.dependentCounts ?? only?.evidence?.dependentCounts ?? only?.dependentCounts;
@@ -507,7 +511,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
           {borrowed !== undefined && (borrowed.given ?? []).length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || borrowed?.given !== undefined || context !== undefined || hasReach ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach ? 0 : undefined}>
         {hasReach && <dl id={reachId} className={styles.reach}>
           {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
           {dependentsTogether !== undefined && <Row icon="workflow" label="Dependents"><Known fact={dependentsTogether} /></Row>}
@@ -527,7 +531,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
             <Row key={name} icon="sliders-horizontal" label={<bdi className={styles.line}>{scopeLabel(name, 'Parameter')}</bdi>}><Quote text={text} label={name} /></Row>
           ))}
         </dl>}
-        {borrowed?.given !== undefined && borrowed.given.length > 0 && <Given parameters={borrowed.given} />}
+        {parameters !== undefined && parameters.length > 0 && <Given parameters={parameters} lent={borrowed !== undefined} />}
         {context !== undefined && <Why context={context} />}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>
