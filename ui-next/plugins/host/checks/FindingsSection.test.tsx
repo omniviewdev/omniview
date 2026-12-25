@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoverageRow } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import { CoveredChecks } from '../../../page/coveredChecks';
 import type { OpenSubject } from '../../../shell/panel/subject';
 import { createHostProblems } from '../problems/store';
 import { fakeProblemsService } from '../problems/testing';
@@ -63,7 +64,7 @@ async function settle() {
   await act(async () => Promise.resolve());
 }
 
-async function mount(rows: Row[] = [], prepare: (findings: ReturnType<typeof fakeFindingService>) => void = () => undefined, subject = SUBJECT) {
+async function mount(rows: Row[] = [], prepare: (findings: ReturnType<typeof fakeFindingService>) => void = () => undefined, subject = SUBJECT, covered: ReadonlySet<string> = new Set()) {
   const findings = fakeFindingService();
   findings.ofResources(rows);
   prepare(findings);
@@ -75,7 +76,9 @@ async function mount(rows: Row[] = [], prepare: (findings: ReturnType<typeof fak
   const page = (of: FindingsSubject) => (
     <main data-shell-focus="" tabIndex={-1}>
       <p>the page</p>
-      <FindingsSlot host={problems} subject={of} open={open} showProblems={showProblems} />
+      <CoveredChecks value={covered}>
+        <FindingsSlot host={problems} subject={of} open={open} showProblems={showProblems} />
+      </CoveredChecks>
     </main>
   );
   const view = render(page(subject));
@@ -333,4 +336,18 @@ describe('the findings of the object on a detail page', () => {
 
     expect(violations.map((one) => one.id)).toEqual([]);
   });
+
+  it('leaves out the findings a section of the page already says, and with them the card when nothing else is wrong', async () => {
+    const rows = [row({ labels: { check: 'alpha/replicas' } }), row({ id: 'r-2', key: 'f:f-2', label: 'Widget is old', labels: { check: 'alpha/age' } })];
+    const covered = new Set(['alpha/replicas']);
+    const { view } = await mount(rows, undefined, SUBJECT, covered);
+
+    expect(screen.queryByText('Widget without replicas')).toBeNull();
+    expect(screen.getByText('Widget is old')).not.toBeNull();
+    view.unmount();
+
+    await mount(rows.slice(0, 1), undefined, SUBJECT, covered);
+    expect(screen.queryByRole('heading', { name: /Findings/ })).toBeNull();
+  });
 });
+

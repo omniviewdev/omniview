@@ -3,12 +3,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useContext } from 'react';
 import { LinkProvider, type Cell, type LinkHandler } from '@omniviewdev/kit';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTableColumn, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { DetailFocus } from '../plugins/host/DetailFocus';
 import { createLinkHandler } from '../plugins/host/links';
 import type { TabsStore } from '../shell';
 import { StagedPageContext } from '../shell/tabs/settle';
+import { CoveredChecks } from './coveredChecks';
 import { DetailPage } from './DetailPage';
 // The chunks a page loads late are loaded with the file, so that their load is not on a test's clock.
 import './RowNote';
@@ -1289,5 +1291,52 @@ describe('a section of meters', () => {
     expect(within(section('load')).getByRole('group', { name: 'Load now' })).toBeTruthy();
     expect(within(section('load')).getByRole('img', { name: /^Mass, 250 kg: 50% of rating \(500 kg\)/ })).toBeTruthy();
     expect(document.querySelector('[data-detail-section="none"]')).toBeNull();
+  });
+});
+
+describe('what a page does when a section comes above what is read', () => {
+  const made = (id: string): DetailSection => ({ id, kind: 'kv', title: id, rows: [{ label: 'Site', cell: text('north') }] });
+  const read = [made('a'), made('b'), made('c')];
+
+  /** Lays the sections out as a browser would: 100 px each, under one another, less what is scrolled. */
+  const layOut = () => vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function box(this: Element) {
+    const region = this.closest('[data-ov-part="view-frame-body"]');
+    const place = [...document.querySelectorAll('[data-detail-section]')].indexOf(this);
+    const top = place < 0 || region === null ? 0 : place * 100 - region.scrollTop;
+    const found: DOMRect = { top, bottom: top + (place < 0 ? 600 : 100), left: 0, right: 0, x: 0, y: top, width: 0, height: 0, toJSON: () => undefined };
+    return found;
+  });
+
+  it('keeps what is read where it is once the person scrolled, and leaves a page at its start', () => {
+    layOut();
+    const view = render(page(read));
+    const region = screen.getByRole('region', { name: 'Widget content' });
+    const scrollTo = (top: number) => {
+      region.scrollTop = top;
+      fireEvent.scroll(region);
+    };
+
+    scrollTo(150);
+    view.rerender(page([made('first'), ...read]));
+    expect(region.scrollTop).toBe(250);
+    view.rerender(page(read));
+    expect(region.scrollTop).toBe(150);
+    // The same sections again move nothing, whatever else changed.
+    view.rerender(page([...read]));
+    expect(region.scrollTop).toBe(150);
+
+    scrollTo(0);
+    view.rerender(page([made('first'), ...read]));
+    expect(region.scrollTop).toBe(0);
+  });
+
+  it('tells the host\'s own sections which checks the page has already said', () => {
+    const Probe = () => <p>covered: {[...useContext(CoveredChecks)].join(' ')}</p>;
+    const said = { ...made('problem'), covers: ['alpha/one', 'alpha/two', 7] } as unknown as DetailSection;
+    const view = render(<DetailPage definition={definition} params={{ name: 'lathe-4' }} source={sourceOf([said, made('a')])} hostSections={<Probe />} />);
+
+    expect(screen.getByText(/covered:/).textContent).toBe('covered: alpha/one alpha/two');
+    view.rerender(<DetailPage definition={definition} params={{ name: 'lathe-4' }} source={sourceOf([made('a')])} hostSections={<Probe />} />);
+    expect(screen.getByText(/covered:/).textContent).toBe('covered: ');
   });
 });
