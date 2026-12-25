@@ -218,3 +218,11 @@ describe('the layouts of pages', () => {
     expect(writeDocument(stored, new Map([[pageKey('host/widgets'), null]])).pages).toEqual({ 'host/gadgets': { layout: 'list' } });
   });
 });
+
+describe('the row buttons of a list', () => {
+  it('are stored beside the columns and read back in their order, with or without columns', () => {
+    for (const layout of [{ order: ['name'], rowButtons: ['page:logs', 'action:restart'] }, { rowButtons: ['page:logs'] }]) {
+      expect(layoutOf(listOf(layout))).toEqual(layout);
+    }
+  });
+});
