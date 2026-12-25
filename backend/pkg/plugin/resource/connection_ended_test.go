@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -106,4 +107,42 @@ func toldStatuses(t *testing.T, emitter *recordingEmitter) []string {
 		statuses = append(statuses, payload.ConnectionID+" "+payload.Status)
 	}
 	return statuses
+}
+
+// A reload and a profile removal retire the route before they publish, which takes the connection out of the list the publication is compared
+// with: the windows are told all the same.
+func TestAConnectionThatALoadNoLongerListsIsToldToTheWindows(t *testing.T) {
+	ctrl, emitter := newTestControllerWithEmitter(t)
+	provider := connectionOverlayTestProvider(profileTestConnection("route", "A"))
+	listed := []types.Connection{profileTestConnection("route", "A")}
+	answer := func(context.Context) ([]types.Connection, error) { return slices.Clone(listed), nil }
+	provider.ListConnectionsFunc, provider.NativeConnectionsFunc, provider.LoadConnectionsFunc = answer, answer, answer
+	registerMockPlugin(ctrl, "plugin", provider)
+	load := func() {
+		t.Helper()
+		_, err := ctrl.loadConfiguredConnections(testInvocationContext(), "plugin")
+		require.NoError(t, err)
+	}
+	gone := "route " + string(types.ConnectionStatusNotFound)
+
+	load()
+	listed = nil
+	load()
+	require.Equal(t, []string{gone}, toldStatuses(t, emitter), "dropped")
+	listed = []types.Connection{profileTestConnection("route", "A")}
+	load()
+	require.Equal(t, []string{gone, "route " + string(types.ConnectionStatusDisconnected)}, toldStatuses(t, emitter), "back")
+}
+
+func TestARemovedConnectionProfileIsToldToTheWindows(t *testing.T) {
+	f := newAuthorityLifecycleFixture(t, nil)
+	emitter, ok := f.ctrl.emitter.(*recordingEmitter)
+	require.True(t, ok)
+	added := types.Connection{ID: "added", Name: "added", Data: map[string]any{"endpoint": "B"}}
+	_, err := f.ctrl.SaveConnectionProfile(testInvocationContext(), lifecyclePlugin, added, nil)
+	require.NoError(t, err)
+
+	require.NoError(t, f.ctrl.RemoveConnection(testInvocationContext(), lifecyclePlugin, "added"))
+
+	require.Contains(t, toldStatuses(t, emitter), "added "+string(types.ConnectionStatusNotFound))
 }
