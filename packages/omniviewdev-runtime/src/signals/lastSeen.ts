@@ -83,7 +83,8 @@ export function remember(key: string, owner: Owner, result: SignalResult | undef
   listen();
 }
 
-export function recall(key: string): LastSignal | undefined {
+/** What was last read of a pair: old once it is older than it was live for, and at once where nothing is live (`off`). */
+export function recall(key: string, off: boolean): LastSignal | undefined {
   const entry = seen.get(key);
   if (entry === undefined) {
     return undefined;
@@ -93,5 +94,5 @@ export function recall(key: string): LastSignal | undefined {
     seen.delete(key);
     return undefined;
   }
-  return { result: entry.result, readAt: entry.readAt, old: age > entry.liveMs };
+  return { result: entry.result, readAt: entry.readAt, old: off || age > entry.liveMs };
 }

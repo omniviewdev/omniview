@@ -10,6 +10,7 @@ import { parseAppError } from '../errors/parseAppError';
 import type { AppError } from '../errors/types';
 import { useOwnerPluginId } from '../hooks/boundPlugin';
 import { forget, recall, remember, type LastSignal } from './lastSeen';
+import { paced, useLiveSignals } from './live';
 import { decodeFrame, type SignalField, type SignalFrame, type SignalLabel, type SignalSubject } from './frame';
 import { admitSignals, admitSubject, admitSubjects, own, refusalOf, SignalRequestError, subjectKey, type AdmittedSubject, type SignalSubjectRequest } from './request';
 import { openSession, type EndCause, type NoData, type Session, type SessionState } from './session';
@@ -384,9 +385,9 @@ function openQuery(key: string, publish: (snapshot: QuerySnapshot) => void): Run
 }
 
 /** What was last read of one pair, by a subject as a caller gives it: nothing of one that cannot be asked. */
-export function lastSignal(subject: SignalSubjectRequest, owner: string | undefined, signal: string): LastSignal | undefined {
+export function lastSignal(subject: SignalSubjectRequest, owner: string | undefined, signal: string, off: boolean): LastSignal | undefined {
   try {
-    return recall(pairKey(admitSubject(subject, owner), signal));
+    return recall(pairKey(admitSubject(subject, owner), signal), off);
   } catch {
     return undefined;
   }
@@ -424,7 +425,14 @@ export function useHeardSignalQuery(options: SignalQueryOptions, heard?: (snapsh
     }
   }
 
-  const wanted = asked !== undefined && asked.subjects.length > 0 && asked.signals.length > 0;
+  const readable = asked !== undefined && asked.subjects.length > 0 && asked.signals.length > 0;
+  // A read that repeats follows the person's choice of how live values are: none at all when it is off.
+  const repeats = readable && asked?.intervalMs !== undefined;
+  const cadence = useLiveSignals(repeats);
+  const wanted = readable && !(repeats && cadence === 'off');
+  if (wanted && repeats) {
+    asked = { ...(asked as AskedSignals), intervalMs: paced((asked as AskedSignals).intervalMs as number, cadence) };
+  }
   const key = wanted ? `${keyPrefix}${JSON.stringify(asked)}` : undefined;
   const [snapshot, refresh] = useShared(key, key === undefined ? idle : loading, openQuery, heard);
   const { data } = snapshot;
@@ -436,7 +444,7 @@ export function useHeardSignalQuery(options: SignalQueryOptions, heard?: (snapsh
     }
   }, [data, owner]);
 
-  const lastOf = useCallback((subject: SignalSubjectRequest, signal: string) => lastSignal(subject, owner, signal), [owner]);
+  const lastOf = useCallback((subject: SignalSubjectRequest, signal: string) => lastSignal(subject, owner, signal, cadence === 'off'), [owner, cadence]);
 
   return useMemo(() => ({
     lastOf,

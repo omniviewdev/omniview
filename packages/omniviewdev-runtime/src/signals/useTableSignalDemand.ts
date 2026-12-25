@@ -19,6 +19,7 @@ import {
 } from './demand';
 import { maxSignals, maxSubjects, type SignalSubjectRequest } from './request';
 import type { LastSignal } from './lastSeen';
+import { paced, useLiveSignals } from './live';
 import { lastSignal, useHeardSignalQuery, type QuerySnapshot, type SignalRange, type SignalResult } from './useSignalQuery';
 
 /** How often a table's signals are read again where the caller says nothing: a drawer says 15 seconds. */
@@ -186,7 +187,8 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
   const selectedKey = JSON.stringify([...new Set(signalIDs)].sort().slice(0, maxSignals));
   const selected = useMemo(() => new Set<string>(JSON.parse(selectedKey) as string[]), [selectedKey]);
   const scope = JSON.stringify([owner, range?.range.durationMs ?? null, range?.range.stepMs ?? null]);
-  const baseMs = intervalMs ?? TABLE_INTERVAL_MS;
+  const cadence = useLiveSignals(options.enabled !== false && !!ownerConnectionID && selected.size > 0);
+  const baseMs = paced(intervalMs ?? TABLE_INTERVAL_MS, cadence);
   const under = JSON.stringify([scope, selectedKey, baseMs]);
   // What the watch asks for. It follows the demand once it has answered; a replaced map that admits the same targets keeps the targets it had, so nothing downstream is recomputed.
   const [admitted, setAdmitted] = useState(() => ({ of: resolved, under, intervalMs: baseMs }));
@@ -201,7 +203,7 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
     // A target's reference is the admitted record's own (`targetOf`), which the metric bindings name by another type.
     token: target.token, pluginId: ownerPluginID, route: target.route ?? { connection: ownerConnectionID }, reference: target.reference as ResourceReference,
   })), [targets, ownerPluginID, ownerConnectionID]);
-  const allowed = options.enabled !== false && !!ownerConnectionID && selected.size > 0;
+  const allowed = options.enabled !== false && !!ownerConnectionID && selected.size > 0 && cadence !== 'off';
   const enabled = allowed && !options.error && subjects.length > 0;
   const [kept, setKept] = useState(NOTHING);
   const heard = useCallback((snapshot: QuerySnapshot) => {
@@ -294,8 +296,8 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
   const isLoading = !error && (!!loading || (allowed && targets.length > 0 && holds.values.size === 0 && !answersAny(holding, requested, selected)));
   const lastOf = useCallback((body: object, signalID: string) => {
     const record = recordOf(body);
-    return record && lastSignal({ pluginId: ownerPluginID, route: record.route, reference: record.record.reference as ResourceReference }, ownerPluginID, signalID);
-  }, [recordOf, ownerPluginID]);
+    return record && lastSignal({ pluginId: ownerPluginID, route: record.route, reference: record.record.reference as ResourceReference }, ownerPluginID, signalID, cadence === 'off');
+  }, [recordOf, ownerPluginID, cadence]);
   const { refresh: again } = query;
   const refresh = useCallback(async () => { again(); }, [again]);
   return useMemo(() => ({ metrics, register: demand.register, tokenFor, error, isLoading, isLoadingFor, isFetching, refresh, lastOf }),
