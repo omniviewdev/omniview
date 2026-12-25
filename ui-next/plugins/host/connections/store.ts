@@ -250,7 +250,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
           moves ??= made.createMoves(api.accept, connect, changed, () => host, (next) => {
             host = next;
             publish();
-          }, moved, saved === undefined || api.seenMoves === undefined ? undefined : { saved, write: api.seenMoves.write });
+          }, moved, saved === undefined || api.seenMoves === undefined ? undefined : { saved: saved.seen, made: saved.made, write: api.seenMoves.write });
         } catch {
           listed = listed.map((entry) => (entry.latest ? { ...entry, held: true, state: 'disconnected' } : entry));
         }

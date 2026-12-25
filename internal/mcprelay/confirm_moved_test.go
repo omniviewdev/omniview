@@ -21,6 +21,8 @@ func TestAQuestionAboutAConnectionThatMovedCloses(t *testing.T) {
 
 	relay.ConnectionMoved(tool.PluginID, "south", "South now points at another cluster.")
 	require.NoError(t, shown.ctx.Err(), "another connection's question stays")
+	relay.ConnectionMoved(tool.PluginID, "north", "")
+	require.NoError(t, shown.ctx.Err(), "a move that was undone meanwhile says nothing, and closes nothing")
 	relay.ConnectionMoved(tool.PluginID, "north", "North now points at another cluster.")
 
 	err = receiveRelay(t, resolved)

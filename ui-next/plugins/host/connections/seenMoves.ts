@@ -12,14 +12,10 @@ const readOne = (value: unknown): SeenMove | undefined => {
   return { seen: value.seen, at: 'at' in value && typeof value.at === 'string' ? value.at : undefined };
 };
 
-/** `made` says that another window made this one (its tabs came from there): it has nothing to tell of what that one saw. */
+/** `made` says that another window made this one (its tabs came from there): it has nothing to tell of what that one saw, and keeps what it lists as seen from the start. */
 export function windowSeenMoves({ client, name }: WindowStorageOptions, made: boolean): SeenMoves {
   return {
     read: async () => {
-      if (made) {
-        return undefined;
-      }
-
       try {
         const text = (await client.GetState(await name()))[MOVES_SLOT];
         const parsed: unknown = text === undefined || text === '' ? {} : JSON.parse(text);
@@ -27,10 +23,13 @@ export function windowSeenMoves({ client, name }: WindowStorageOptions, made: bo
           return undefined;
         }
 
-        return Object.fromEntries(Object.entries(parsed).flatMap(([id, value]) => {
-          const one = readOne(value);
-          return one === undefined ? [] : [[id, one]];
-        }));
+        return {
+          made,
+          seen: Object.fromEntries(Object.entries(parsed).flatMap(([id, value]) => {
+            const one = readOne(value);
+            return one === undefined ? [] : [[id, one]];
+          })),
+        };
       } catch (error) {
         console.warn('[moves] what this window had seen of its connections could not be read', error);
         return undefined;

@@ -1680,6 +1680,9 @@ func main() {
 		execController.CloseSessionsOf(pluginID, connectionID)
 		return networkerController.CloseSessionsOf(pluginID, connectionID)
 	})
+	resourceController.SetGivenConnections(func(pluginID, connectionID string) bool {
+		return mcpRelay.HasConnectionGrants(pluginID, connectionID) || metricController.HasDataSources(pluginID, connectionID)
+	})
 	resourceController.OnConnectionAccepted(func(pluginID, connectionID string) error {
 		return errors.Join(mcpRelay.EndConnectionGrants(context.Background(), pluginID, connectionID), metricController.EndConnection(pluginID, connectionID))
 	})

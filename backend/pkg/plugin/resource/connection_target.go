@@ -34,8 +34,8 @@ const (
 	// was answered still learns of it.
 	connectionMovesStoreName  = "connection-moves-v1"
 	maxConnectionTargetsBytes = 1 << 20
-	// everyOtherConnection is the entry of the targets written over a damaged file that stands for each connection with none of its
-	// own: where it was is not known. No connection has an empty id.
+	// everyOtherConnection is the entry of the targets written over a damaged file: where a connection with no entry of its own was is
+	// not known, and one that something was given to waits (holdUnknown). No connection has an empty id.
 	everyOtherConnection = ""
 )
 
@@ -58,6 +58,8 @@ type connectionTargets struct {
 	// system it reached before (OnConnectionAccepted).
 	ends    func(pluginID, connectionID string) error
 	revokes func(pluginID, connectionID string) error
+	// given says that something was given to a connection (SetGivenConnections).
+	given func(pluginID, connectionID string) bool
 	// replaced are the connections whose plugin found another system behind what they say they reach, until a person answers.
 	replaced map[[2]string]bool
 	// ending is, by connection, what is being ended of one that moved: no answer to its move is taken before that is over.
@@ -121,6 +123,7 @@ func targetsOf(connections []types.Connection) map[string]string {
 // that changes a connection's client configuration, what the plugin reads itself (native). A publication may carry what the
 // plugin read earlier, so only a change of it is news. What neither says leaves what was said.
 func (c *controller) noteTargets(pluginID string, native, listed []types.Connection) {
+	defer c.holdUnknown(pluginID)
 	now, read := targetsOf(listed), targetsOf(native)
 	c.targets.mu.Lock()
 	defer c.targets.mu.Unlock()
@@ -134,6 +137,55 @@ func (c *controller) noteTargets(pluginID string, native, listed []types.Connect
 	maps.Copy(known, now)
 	if c.targets.unsaved[pluginID] {
 		c.saveAcceptedLocked(pluginID)
+	}
+}
+
+// SetGivenConnections says which connections something was given to: saved agent access rules or data sources. Set before plugins start.
+func (c *controller) SetGivenConnections(given func(pluginID, connectionID string) bool) {
+	c.targets.mu.Lock()
+	c.targets.given = given
+	c.targets.mu.Unlock()
+}
+
+// givenTo asks whether something was given to a connection; unasked, it may have been. Never with targets locked: the answer is
+// kept by others, with locks of their own.
+func (c *controller) givenTo(pluginID, connectionID string) bool {
+	c.targets.mu.Lock()
+	given := c.targets.given
+	c.targets.mu.Unlock()
+	return given == nil || given(pluginID, connectionID)
+}
+
+// unrecorded are the connections of those named that a damaged file left without a record of where they were.
+func (c *controller) unrecorded(pluginID string, connections map[string]string) []string {
+	c.targets.mu.Lock()
+	defer c.targets.mu.Unlock()
+	var out []string
+	for id, target := range connections {
+		if target == "" {
+			continue
+		}
+		if accepted := c.acceptedLocked(pluginID); accepted[everyOtherConnection] != "" && accepted[id] == "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// holdUnknown has each listed connection that a damaged file left without a record, and that something was given to, wait for a person:
+// where it was is not known, and what was given would go to wherever it leads now. A connection nothing was given to is as a new one.
+func (c *controller) holdUnknown(pluginID string) {
+	c.targets.mu.Lock()
+	listed := maps.Clone(c.targets.listed[pluginID])
+	c.targets.mu.Unlock()
+	for _, id := range c.unrecorded(pluginID, listed) {
+		if c.givenTo(pluginID, id) {
+			c.targets.mu.Lock()
+			if c.acceptedLocked(pluginID)[id] == "" {
+				c.acceptTargetLocked(pluginID, id, unknownTarget)
+			}
+			c.targets.mu.Unlock()
+		}
 	}
 }
 
@@ -374,9 +426,6 @@ func (c *controller) moveLocked(pluginID, connectionID string) (string, bool) {
 		// What says nothing now is compared with nothing, and the store is not read for it.
 		accepted := c.acceptedLocked(pluginID)
 		was := accepted[connectionID]
-		if was == "" {
-			was = accepted[everyOtherConnection]
-		}
 		if was != "" && was != now {
 			mark = now
 			if was == unknownTarget {
@@ -438,10 +487,13 @@ func (c *controller) listedTarget(pluginID, connectionID string) string {
 // keepFirstTarget keeps what a connection reached when it was first started, as what a person has it connected to. Only their
 // answer changes it: a start may be overtaken by a listing that says another target.
 func (c *controller) keepFirstTarget(pluginID, connectionID, reached string) {
+	// Nor where a damaged file left unknown where it was, and something was given to it.
+	if len(c.unrecorded(pluginID, map[string]string{connectionID: reached})) > 0 && c.givenTo(pluginID, connectionID) {
+		return
+	}
 	c.targets.mu.Lock()
 	defer c.targets.mu.Unlock()
-	// Nor where a damaged file left unknown where it was.
-	if accepted := c.acceptedLocked(pluginID); accepted[connectionID] == "" && accepted[everyOtherConnection] == "" {
+	if c.acceptedLocked(pluginID)[connectionID] == "" {
 		c.acceptTargetLocked(pluginID, connectionID, reached)
 	}
 }

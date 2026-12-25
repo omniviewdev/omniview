@@ -36,12 +36,12 @@ const addressOf = (labels: Readonly<Record<string, string>> | undefined): string
   Object.entries(labels ?? {}).find(([name]) => name === 'server' || name.endsWith('.server'))?.[1];
 
 /**
- * That the connection points at another cluster, by its name, where that is known: the host found another system behind the same address, or the address differs. Where what it reaches differs otherwise (a renewed certificate), or could not
- * be compared at all, it may be the same cluster, and no more is said than that.
+ * That the connection points at another cluster, by its name, where that is known: the host found another system behind the same address, or the address differs from the one this window knew. Where what it reaches differs otherwise (a renewed
+ * certificate), where no earlier address is known, or where it could not be compared at all, it may be the same cluster, and no more is said than that.
  */
 const movedSentence = ({ name, notice }: HostConnection): string => {
-  const sameAddress = notice?.from !== undefined && notice.from === notice.to;
-  return notice?.cause === 'replaced' || notice?.cause !== 'unchecked' && !sameAddress ? `${name} now points at another cluster.` : `Could not check whether ${name} is the same cluster.`;
+  const otherAddress = notice?.from !== undefined && notice.to !== undefined && notice.from !== notice.to;
+  return notice?.cause === 'replaced' || notice?.cause !== 'unchecked' && otherAddress ? `${name} now points at another cluster.` : `Could not check whether ${name} is the same cluster.`;
 };
 
 /** `movedSentence`, with its address: the one it had too, where this window knew it. */
@@ -60,6 +60,10 @@ const movedWords = (connection: HostConnection): string => {
 };
 
 const idOf = (plugin: string, key: string): string => JSON.stringify([plugin, key]);
+const partsOf = (id: string): [string, string] => {
+  const parts: unknown = JSON.parse(id);
+  return Array.isArray(parts) ? [String(parts[0]), String(parts[1])] : ['', ''];
+};
 
 /** The connection whose objects the page at `route` shows: none for a page that is read in none. The host's Graph page names another plugin's in its parameters. */
 function shownConnectionOf(entries: readonly PluginEntry[], known: ConnectionsState, route: TabRoute): { readonly plugin: string; readonly key: string } | undefined {
@@ -176,8 +180,8 @@ export type Moves = {
 export function createMoves(
   accept: ConnectionsApi['accept'], connect: ConnectionsStore['connect'], changed: ConnectionsStore['changed'],
   list: () => readonly HostConnection[], lay: (connections: readonly HostConnection[]) => void, made?: (moves: Moves) => void,
-  /** What this window had seen when it was last open (`saved`), and the keeping of what it sees now; none for a window with nothing to tell of earlier moves. */
-  record?: { readonly saved: Readonly<Record<string, SeenMove>>; readonly write: SeenMoves['write'] },
+  /** What this window had seen when it was last open (`saved`; `made`: another window made it, see `SeenRecord`), and the keeping of what it sees now; none where that cannot be read. */
+  record?: { readonly saved: Readonly<Record<string, SeenMove>>; readonly made: boolean; readonly write: SeenMoves['write'] },
 ): Moves {
   // By connection: the move this window's person has seen (none of one that waits), the address it knows as the connection's, and what it still has to tell.
   const moves = new Map<string, { seen: string; at: string | undefined; notice: MoveNotice | undefined }>();
@@ -189,7 +193,11 @@ export function createMoves(
       return;
     }
 
-    const seen = { ...record.saved, ...Object.fromEntries([...moves].map(([id, one]) => [id, { seen: one.seen, at: one.at }])) };
+    // An entry of a connection that is neither listed nor shown by a tab says nothing any more.
+    const seen = {
+      ...Object.fromEntries(Object.entries(record.saved).filter(([id]) => holds(...partsOf(id)))),
+      ...Object.fromEntries([...moves].map(([id, one]) => [id, { seen: one.seen, at: one.at }])),
+    };
     const text = JSON.stringify(seen);
     if (text !== written) {
       written = text;
@@ -212,10 +220,9 @@ export function createMoves(
     if (kept === undefined) {
       const was = record?.saved[id];
       // A window that comes back with pages of a connection whose move another one answered meanwhile never heard of it: it is told, once.
-      const unheard = record !== undefined && latest !== '' && (was?.seen ?? '') !== latest && holds(entry.plugin, entry.key);
-      moves.set(id, kept = { seen: waiting ? '' : unheard ? was?.seen ?? '' : latest, at: was?.at, notice: undefined });
-    } else if (waiting) {
-      kept.seen = '';
+      const unheard = record !== undefined && !record.made && latest !== '' && (was?.seen ?? '') !== latest && holds(entry.plugin, entry.key);
+      // A move that waits has an id nobody has seen: what was seen before stays seen, for when it is undone before anyone answers.
+      moves.set(id, kept = { seen: waiting || unheard ? was?.seen ?? '' : latest, at: was?.at, notice: undefined });
     }
 
     const to = addressOf(entry.labels);
@@ -311,7 +318,17 @@ export function createMoves(
       });
     },
     watch: (store, tabs, plugins, panel) => {
-      holds = (plugin, key) => Object.values(tabs.getSnapshot().tabs).some(({ location: { route } }) => route.kind !== 'extension-view' && route.plugin === plugin && connectionOf(route) === key);
+      // Every page a tab of the window shows or can go back to: those in its history and in closed tabs too.
+      holds = (plugin, key) => {
+        const state = tabs.getSnapshot();
+        const entries = plugins.getSnapshot();
+        const known = store.getSnapshot();
+        return [...Object.values(state.tabs), ...state.closed].some(({ location, history }) => [location.route, ...history.entries].some((route) => {
+          const shown = shownConnectionOf(entries, known, route);
+          // A page of the plugin that names no connection may be read in this one.
+          return shown === undefined ? route.kind !== 'extension-view' && route.plugin === plugin && connectionOf(route) === undefined : shown.plugin === plugin && shown.key === key;
+        }));
+      };
       // The moves this window still has to tell, by connection.
       const owed = new Map<string, { readonly plugin: string; readonly key: string; readonly move: string }>();
       // `anew` as a move is first heard of: what a page of the connection kept in itself goes with it, once.

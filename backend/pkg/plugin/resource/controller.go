@@ -111,6 +111,8 @@ type Controller interface {
 	OnConnectionMoved(end func(pluginID, connectionID string) error)
 	// OnConnectionAccepted revokes what was given for the system a moved connection reached before.
 	OnConnectionAccepted(revoke func(pluginID, connectionID string) error)
+	// SetGivenConnections says which connections something was given to (agent access rules, data sources).
+	SetGivenConnections(given func(pluginID, connectionID string) bool)
 	// MovedWords is what is said of a connection that waits for a person because it reaches another system, or may; nothing of another.
 	MovedWords(pluginID, connectionID string) string
 	Service

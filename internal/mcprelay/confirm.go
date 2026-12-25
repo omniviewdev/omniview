@@ -145,6 +145,10 @@ func (r *Relay) whileNotMoved(ctx context.Context, about reached) (context.Conte
 // ConnectionMoved ends the questions that wait about a connection that now reaches another system: a yes to one could no longer work.
 // why says the move in one sentence.
 func (r *Relay) ConnectionMoved(pluginID, connectionID, why string) {
+	// Nothing to say: the move was undone before this ran.
+	if why == "" {
+		return
+	}
 	r.askingMu.Lock()
 	defer r.askingMu.Unlock()
 	for cancel, about := range r.asking {

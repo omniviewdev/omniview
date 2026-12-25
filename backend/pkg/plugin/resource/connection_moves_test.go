@@ -74,18 +74,21 @@ func TestAMoveSaysWhatTheHostKnowsOfIt(t *testing.T) {
 	require.Empty(t, r.stateOf(t, "route").MoveCause)
 	require.Equal(t, name+" now points at another cluster.", ctrl.MovedWords("plugin", "route"))
 
-	// A file written anew after a damaged one still says nothing of a connection that was not listed then.
-	r.provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) {
-		other := targeted("one")
-		other.ID = "other"
-		return []types.Connection{targeted("two"), other}, nil
+	// A file written anew after a damaged one still says nothing of a connection that was not listed then: one that something was given to
+	// waits, and one that nothing was, a new one as far as anything can say, does not.
+	list := func(context.Context) ([]types.Connection, error) {
+		other, fresh := targeted("one"), targeted("one")
+		other.ID, fresh.ID = "other", "fresh"
+		return []types.Connection{targeted("two"), other, fresh}, nil
 	}
 	restarted, _ := newTestControllerWithEmitter(t)
 	restarted.pluginStoreFn = ctrl.pluginStoreFn
+	restarted.SetGivenConnections(func(_, connection string) bool { return connection == "other" })
 	again := newReaching(t, restarted, "two")
-	again.provider.ListConnectionsFunc = r.provider.ListConnectionsFunc
+	again.provider.ListConnectionsFunc = list
 	_, err = restarted.refreshWatchedConnections(testInvocationContext(), "plugin", again.provider, restarted.plugins["plugin"])
 	require.NoError(t, err)
 	require.True(t, again.stateOf(t, "other").Moved)
 	require.Equal(t, "unchecked", again.stateOf(t, "other").MoveCause)
+	require.False(t, again.stateOf(t, "fresh").Moved)
 }

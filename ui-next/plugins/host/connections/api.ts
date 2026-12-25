@@ -46,9 +46,12 @@ export type ConnectionHistoryApi = {
 /** What a window had told its person of one connection's moves: the move it had seen (none of one still to tell), and the address it last knew as that connection's. */
 export type SeenMove = { readonly seen: string; readonly at?: string | undefined };
 
-/** The record of those, kept with the window. `read` answers nothing where the window has nothing to tell of earlier moves: it was made by another, or its record cannot be read. */
+/** What a window's record holds, and whether another window made this one: what it lists first then counts as seen. */
+export type SeenRecord = { readonly seen: Readonly<Record<string, SeenMove>>; readonly made: boolean };
+
+/** The record of those, kept with the window. `read` answers nothing where the record cannot be read. */
 export type SeenMoves = {
-  readonly read: () => Promise<Readonly<Record<string, SeenMove>> | undefined>;
+  readonly read: () => Promise<SeenRecord | undefined>;
   readonly write: (seen: Readonly<Record<string, SeenMove>>) => void;
 };
 
