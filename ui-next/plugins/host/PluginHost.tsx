@@ -99,7 +99,8 @@ import { currentIn, leafOf, readTarget, type LeafTarget } from '../../../package
 import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageDefinition, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, ShellScopeFace, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry } from '../loader/failure';
 import { provideNoConnectionGate } from '../loader/noConnectionGate';
-import { providePageApplyGate } from '../loader/pageApplyGate';
+import { providePageApplyGate, providePageFront } from '../loader/pageApplyGate';
+import { pageFrontOf, type PageFrontWindow } from './pageFront';
 import { ActionDialogs } from './actions/ActionDialogs';
 import { useBulkActions } from './actions/bulk';
 import { ActionHostContext } from './actions/context';
@@ -2596,6 +2597,23 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       },
     };
     return providePageApplyGate((pluginID, ask) => admitPageApply(onScreen, pluginID, ask));
+  }, [host, tabs, plugins]);
+  // The host's question of a run that the page in front made is the window's to draw, as its own runs' questions are.
+  useLayoutEffect(() => {
+    const shown: PageFrontWindow = {
+      facts: () => host.pageContext.facts(),
+      focused: () => document.visibilityState === 'visible' && document.hasFocus(),
+      subscribe: (listener) => {
+        const stops = [tabs.subscribe(listener), plugins.subscribe(listener)];
+        return () => {
+          for (const stop of stops) {
+            stop();
+          }
+        };
+      },
+      askPage: async (item, question, page) => host.actions.runner.askPage(item, question, page),
+    };
+    return providePageFront((pluginID, request, signal) => pageFrontOf(shown, pluginID, request, signal));
   }, [host, tabs, plugins]);
   // A page calls its plugin with no connection only while it is one that declares it is read in none.
   useLayoutEffect(() => provideNoConnectionGate((pluginID) => {

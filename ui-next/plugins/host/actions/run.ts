@@ -105,6 +105,8 @@ export type ActionRunner = {
   /** Returns the admitted parent; its terminal outcome is reported by the activity feed. */
   readonly runBulk: (items: readonly ActionItemV1[], options?: BulkOptions) => Promise<ActivityRecord>;
   readonly runDelete: (item: ActionItemV1, options: DeleteOptions) => Promise<DeleteBatchResult>;
+  /** Puts the host's question of a run that a page made, and answers the person's word: `false` also where it cannot be put. */
+  readonly askPage: (item: ActionItemV1, question: ActionQuestion, page: { readonly stands: () => boolean; readonly watch: Watch; readonly signal: AbortSignal }) => Promise<boolean>;
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => ActionDialog | null;
   /**
@@ -1396,10 +1398,16 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
     });
   }
 
+  const askPage: ActionRunner['askPage'] = async (item, question, { stands, watch, signal }) =>
+    invoke(() => true, { current: stands, watch, signal }, async ({ approval }) => approval({ about: { items: [item], subject: undefined }, stands }).ask(question))
+      // Another run holds the window, or the page is gone already: nobody was asked, and nothing is approved.
+      .catch(() => false);
+
   return {
     runAction,
     runBulk,
     runDelete,
+    askPage,
     subscribe: listener => {
       if (!disposed) {
         listeners.add(listener);

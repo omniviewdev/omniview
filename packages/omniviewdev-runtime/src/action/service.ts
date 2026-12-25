@@ -1,5 +1,4 @@
-import { Call } from '@wailsio/runtime';
-import { CancellablePromise } from '@wailsio/runtime/cancellable';
+import { Call, CancellablePromise } from '@wailsio/runtime';
 import { projectActivityRecord } from '../activity/proposals';
 import type { ActivityRecord } from '../activity/types';
 import { ErrorTypes } from '../errors/types';

@@ -131,7 +131,7 @@ describe('fixes offered by firing alerts', () => {
     const alpha = ready('alpha', 'Alpha Cloud');
     const panel = mount(entries ?? [alpha], [connection], undefined, undefined, {
       store: catalog,
-      runner: { runAction, runBulk: vi.fn(), runDelete: vi.fn(), busy: () => false, subscribe: () => () => undefined, getSnapshot: () => null, getPending: () => undefined, pending: () => false, dispose: () => undefined },
+      runner: { runAction, runBulk: vi.fn(), runDelete: vi.fn(), askPage: vi.fn(), busy: () => false, subscribe: () => () => undefined, getSnapshot: () => null, getPending: () => undefined, pending: () => false, dispose: () => undefined },
       connectionReady: link.getSnapshot,
       subscribe(listener) {
         const stopLink = link.subscribe(listener);

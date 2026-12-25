@@ -1513,3 +1513,45 @@ describe('what the host asks is asked in the window', () => {
     runner.dispose();
   });
 });
+
+describe('the question of a run that a page made', () => {
+  const question = { id: 'q-1', title: 'Delete item?', label: 'Delete', destructive: true };
+  const asked = item({ id: 'delete', effect: 'destructive' });
+  const at = (signal = new AbortController().signal, stands: () => boolean = () => true) => ({ stands, watch: () => () => undefined, signal });
+
+  it('is put like the window\'s own, and answers the person\'s word', async () => {
+    const { runner } = setup();
+    for (const yes of [true, false]) {
+      const answer = runner.askPage(asked, question, at());
+      await vi.waitFor(() => {
+        expect(runner.getSnapshot()).toMatchObject({ kind: 'question', question, about: { items: [asked] } });
+      });
+      const dialog = runner.getSnapshot();
+      if (dialog?.kind === 'question') {
+        dialog.answer(yes);
+      }
+
+      await expect(answer).resolves.toBe(yes);
+      expect(runner.getSnapshot()).toBeNull();
+      expect(runner.busy()).toBe(false);
+    }
+
+    runner.dispose();
+  });
+
+  it('is a no where the page\'s call ends first, and is not put at all for a page that is gone', async () => {
+    const { runner } = setup();
+    const call = new AbortController();
+    const answer = runner.askPage(asked, question, at(call.signal));
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'question' });
+    });
+    call.abort();
+    await expect(answer).resolves.toBe(false);
+    expect(runner.getSnapshot()).toBeNull();
+
+    await expect(runner.askPage(asked, question, at(undefined, () => false))).resolves.toBe(false);
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+});
