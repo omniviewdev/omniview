@@ -84,6 +84,11 @@ export class Check {
     "result": string;
     "milliseconds": number;
 
+    /**
+     * Reason says why, and is empty where the step and its result say all.
+     */
+    "reason": string;
+
     /** Creates a new Check instance. */
     constructor($$source: Partial<Check> = {}) {
         if (!("step" in $$source)) {
@@ -94,6 +99,9 @@ export class Check {
         }
         if (!("milliseconds" in $$source)) {
             this["milliseconds"] = 0;
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = "";
         }
 
         Object.assign(this, $$source);

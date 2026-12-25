@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -44,14 +46,23 @@ func TestATestWithASignInSendsItToTheAddressOfItsValuesAndFollowsNoRedirect(t *t
 			http.Redirect(w, r, away.URL+r.URL.Path, http.StatusTemporaryRedirect)
 			return
 		}
-		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"scalar","result":[1,"1"]}}`))
+		switch {
+		case r.URL.Path == "/api/datasources":
+			_, _ = w.Write([]byte(`[{"uid":"abc","name":"main","type":"prometheus"}]`))
+		case strings.HasSuffix(r.URL.Path, "/labels"):
+			_, _ = w.Write([]byte(`{"status":"success","data":["job"]}`))
+		case strings.HasSuffix(r.URL.Path, "/query_range"):
+			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
+		default:
+			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"scalar","result":[1,"1"]}}`))
+		}
 	}))
 	t.Cleanup(server.Close)
 	port := &asking{}
 	provider := NewProvider(nil, port)
 	t.Cleanup(func() { require.NoError(t, provider.Close()) })
 	draft := signals.Datasource{ID: "a-fresh-id", Name: "main", CredentialSlot: Slot, Type: "grafana", Values: []signals.SettingValue{
-		{Name: settingURL, Value: server.URL}, {Name: settingKind, Value: kindGrafana}, {Name: settingUID, Value: "abc"},
+		{Name: settingURL, Value: server.URL}, {Name: settingUID, Value: "abc"},
 		{Name: settingInsecure, Value: "true"},
 	}}
 	test := func() *signals.TestResult {
@@ -61,10 +72,20 @@ func TestATestWithASignInSendsItToTheAddressOfItsValuesAndFollowsNoRedirect(t *t
 	}
 
 	require.True(t, test().OK)
-	require.Equal(t, []string{"/api/datasources/proxy/uid/abc/api/v1/query"}, asked)
-	require.Equal(t, []string{"Bearer " + secret}, tokens)
-	require.Equal(t, []string{"a-fresh-id/" + Slot}, port.leases)
-	require.Equal(t, []string{server.URL + "/api/datasources/proxy/uid/abc/api/v1/query"}, port.to)
+	// The query, the two reads of a sample, the labels of a source that has neither, and the list of what the Grafana has:
+	// each with a lease of its own.
+	want := []string{
+		"/api/datasources/proxy/uid/abc/api/v1/query",
+		"/api/datasources/proxy/uid/abc/api/v1/query_range", "/api/datasources/proxy/uid/abc/api/v1/query_range",
+		"/api/datasources/proxy/uid/abc/api/v1/labels", "/api/datasources",
+	}
+	require.Equal(t, want, asked)
+	require.Equal(t, slices.Repeat([]string{"Bearer " + secret}, len(want)), tokens)
+	require.Equal(t, slices.Repeat([]string{"a-fresh-id/" + Slot}, len(want)), port.leases)
+	for i, path := range want {
+		to, _, _ := strings.Cut(port.to[i], "?")
+		require.Equal(t, server.URL+path, to)
+	}
 	require.Zero(t, port.held, "given back")
 
 	redirects = true

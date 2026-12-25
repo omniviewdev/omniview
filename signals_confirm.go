@@ -511,6 +511,7 @@ func writeQuestion(out *questionLines, q *hubsignals.ConfigQuestion) {
 		out.addf("Connection: %s", quoted(q.Connection))
 	}
 	writeDatasource(out, q, own)
+	writeType(out, q)
 	writeSettings(out, q)
 	subjected := false
 	details := q.Details
@@ -641,6 +642,23 @@ func writeDatasource(out *questionLines, q *hubsignals.ConfigQuestion, own bool)
 	default:
 		out.addf("Saved datasource: %s", quoted(q.Datasource))
 		out.addf("Id: %s", quoted(q.DatasourceID))
+	}
+}
+
+// writeType names the product of the datasource, which is no setting, in the plugin's words, and the one that it was of
+// where the Save gives it another.
+func writeType(out *questionLines, q *hubsignals.ConfigQuestion) {
+	if q.Type == nil {
+		return
+	}
+	mark := ""
+	changed := q.Replaces != nil && q.Replaces.TypeChanged
+	if changed {
+		mark = " (changed)"
+	}
+	out.addf("Type%s: %s, id %s", mark, quoted(q.Type.Name), quoted(q.Type.ID))
+	if changed && q.Replaces.Type != nil {
+		out.addf("   was %s, id %s", quoted(q.Replaces.Type.Name), quoted(q.Replaces.Type.ID))
 	}
 }
 
