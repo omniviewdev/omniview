@@ -138,7 +138,8 @@ func (d datasource) checked(unchosen bool) error {
 	switch d.kind() {
 	case kindGrafana:
 		uid := d.value(settingUID)
-		if d.value(settingUsername) != "" || !(unchosen && uid == "" || datasourceUID.MatchString(uid)) {
+		chosen := datasourceUID.MatchString(uid) || unchosen && uid == ""
+		if d.value(settingUsername) != "" || !chosen {
 			return errSettings
 		}
 	case kindPrometheus:
@@ -490,8 +491,8 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 	}
 	result, late := target.try(ctx)
 	// No issue says that a source was not read in time, which a read of it says as this.
-	if in.ByID() && late != nil {
-		return nil, signals.DeadlineExceeded(late)
+	if in.ByID() && late {
+		return nil, signals.DeadlineExceeded(errDeadline)
 	}
 	return result, nil
 }

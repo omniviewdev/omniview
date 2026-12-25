@@ -1,6 +1,7 @@
 package grafana
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -80,7 +81,7 @@ func matrix(values ...string) string {
 }
 
 // serving answers as a healthy product of either kind does, with CPU data.
-func serving(path, query string) reply {
+func serving(path, _ string) reply {
 	switch {
 	case path == "/api/health":
 		return reply{http.StatusOK, health}
@@ -116,7 +117,7 @@ func typed(kind string, more ...string) signals.Datasource {
 	return out
 }
 
-var products = []string{"prometheus", "grafana", "grafana_cloud"}
+func products() []string { return []string{"prometheus", "grafana", "grafana_cloud"} }
 
 // tried tests the datasource through the SDK's server and client, as the host does, against the product.
 func tried(t *testing.T, server *product, datasource signals.Datasource) signals.TestResult {
@@ -160,7 +161,7 @@ func TestEachProductHasOnlyItsOwnFields(t *testing.T) {
 		"grafana":       {settingURL, settingUID, settingInsecure},
 		"grafana_cloud": {settingURL, settingUsername},
 	}, got)
-	for _, kind := range products {
+	for _, kind := range products() {
 		require.NoError(t, served.CheckSave(typed(kind)), kind)
 		require.NoError(t, signalsplugin.CheckPins(served, typed(kind)), kind)
 		require.NoError(t, served.CheckSignInTest(typed(kind)), kind)
@@ -192,7 +193,7 @@ func TestWhatWasSavedBeforeTypesLoadsUnchanged(t *testing.T) {
 	require.Equal(t, []signals.SettingValue{{Name: settingURL, Value: "https://m.test"}, {Name: settingUsername, Value: "u"}}, list[0].Values)
 	after, err := os.ReadFile(r.dir + "/" + stateFile)
 	require.NoError(t, err)
-	require.Equal(t, state, string(after))
+	require.True(t, bytes.Equal([]byte(state), after), "as it was, byte for byte")
 
 	for _, saved := range list {
 		saved.Name += " renamed"
@@ -205,7 +206,7 @@ func TestWhatWasSavedBeforeTypesLoadsUnchanged(t *testing.T) {
 }
 
 func TestARefusedSignInFailsTheSecondStepAndSkipsTheThird(t *testing.T) {
-	for _, kind := range products {
+	for _, kind := range products() {
 		got := tried(t, &product{answers: refusingAll(http.StatusUnauthorized, `{"message":"invalid API key"}`)}, typed(kind))
 		assert.False(t, got.OK, kind)
 		assert.Equal(t, "answered passed, signedIn failed, hasData skipped", results(got.Checks), kind)
@@ -215,7 +216,7 @@ func TestARefusedSignInFailsTheSecondStepAndSkipsTheThird(t *testing.T) {
 }
 
 func TestASignInThatMayNotReadIsAcceptedAndFailsTheThirdStep(t *testing.T) {
-	for _, kind := range products {
+	for _, kind := range products() {
 		got := tried(t, &product{answers: refusingAll(http.StatusForbidden, `{"message":"permission denied"}`)}, typed(kind))
 		assert.False(t, got.OK, kind)
 		assert.Equal(t, "answered passed, signedIn passed, hasData failed", results(got.Checks), kind)
@@ -224,7 +225,7 @@ func TestASignInThatMayNotReadIsAcceptedAndFailsTheThirdStep(t *testing.T) {
 }
 
 func TestAnAddressThatDoesNotAnswerFailsTheFirstStep(t *testing.T) {
-	for _, kind := range products {
+	for _, kind := range products() {
 		got := tried(t, &product{}, typed(kind))
 		assert.False(t, got.OK, kind)
 		assert.Equal(t, "answered failed, signedIn skipped, hasData skipped", results(got.Checks), kind)
@@ -240,7 +241,7 @@ func TestAPageInFrontOfTheServerIsSaidOfTheAddress(t *testing.T) {
 		"a proxy login": refusingAll(http.StatusProxyAuthRequired, login),
 		"no such path":  refusingAll(http.StatusNotFound, login),
 	} {
-		for _, kind := range products {
+		for _, kind := range products() {
 			got := tried(t, &product{answers: answers}, typed(kind))
 			assert.False(t, got.OK, "%s %s", name, kind)
 			assert.Equal(t, "answered passed, signedIn skipped, hasData failed", results(got.Checks), "%s %s", name, kind)
@@ -296,7 +297,7 @@ func TestAGrafanaOffersItsPrometheusSources(t *testing.T) {
 }
 
 func TestATestShowsWhatTheSourceSaysNow(t *testing.T) {
-	for _, kind := range products {
+	for _, kind := range products() {
 		got := tried(t, &product{answers: serving}, typed(kind))
 		require.True(t, got.OK, kind)
 		assert.Equal(t, "answered passed, signedIn passed, hasData passed", results(got.Checks), kind)
@@ -353,7 +354,7 @@ func TestASampleIsAtMostAnHourOfPoints(t *testing.T) {
 
 // With no sign-in no step says one was accepted or refused, and a server that wants one was reached.
 func TestATestWithNoSignInSendsNoneToAProductOfAnyKind(t *testing.T) {
-	for _, kind := range products {
+	for _, kind := range products() {
 		unsigned := typed(kind)
 		unsigned.ID, unsigned.CredentialSlot = "", ""
 		server := &product{answers: refusingAll(http.StatusUnauthorized, `{}`)}

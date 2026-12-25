@@ -19,8 +19,14 @@ import (
 // steps, and by one issue whose field is the address or the UID where the failure is one of them. No step and no issue
 // holds anything that a server answered.
 
-// sampleStep is between two points of a sample, which is the last hour.
-const sampleStep = time.Minute
+const (
+	// sampleStep is between two points of a sample, which is the last hour.
+	sampleStep = time.Minute
+	// The sample has sampleShare of sampleShares of the time that is left of a test.
+	sampleShare, sampleShares = 3, 4
+	// paramQuery is the parameter of the Prometheus API that holds the query.
+	paramQuery = "query"
+)
 
 // trial is what a test found so far.
 type trial struct {
@@ -53,9 +59,9 @@ func (t *trial) fail(field string, code signals.SettingIssueCode) *signals.TestR
 
 // try tests the datasource of the call. The first request says whether the server answers and takes the sign-in: a query
 // that needs no data, or, of a Grafana with no UID yet, the list of its data sources. A Grafana also offers the UIDs of
-// its Prometheus data sources. late is the error of a server that did not answer in time, which the caller may say in
-// its own words.
-func (c call) try(ctx context.Context) (result *signals.TestResult, late error) {
+// its Prometheus data sources. late says that the server did not answer in time, which the caller may say in its own
+// words.
+func (c call) try(ctx context.Context) (*signals.TestResult, bool) {
 	out := newTrial()
 	grafana := c.target.kind() == kindGrafana
 	chosen := !grafana || c.target.value(settingUID) != ""
@@ -71,13 +77,10 @@ func (c call) try(ctx context.Context) (result *signals.TestResult, late error) 
 	switch {
 	case errors.Is(err, errCredential):
 		// The server was not asked: the sign-in that the datasource needs cannot be read.
-		return out.fail("", signals.IssueRequired), nil
-	case errors.Is(err, errDeadline):
-		late = err
-		fallthrough
-	case errors.Is(err, errUnreachable), errors.Is(err, errStopped):
+		return out.fail("", signals.IssueRequired), false
+	case errors.Is(err, errDeadline), errors.Is(err, errUnreachable), errors.Is(err, errStopped):
 		out.mark(signals.CheckAnswered, signals.CheckFailed, took)
-		return out.fail("", signals.IssueUnreachable), late
+		return out.fail("", signals.IssueUnreachable), errors.Is(err, errDeadline)
 	}
 	out.mark(signals.CheckAnswered, signals.CheckPassed, took)
 	switch {
@@ -89,25 +92,25 @@ func (c call) try(ctx context.Context) (result *signals.TestResult, late error) 
 		}
 		if !chosen {
 			// A token that may not list the data sources may still query the one that the person names.
-			return out.fail(settingUID, signals.IssueRequired), nil
+			return out.fail(settingUID, signals.IssueRequired), false
 		}
-		return out.fail("", signals.IssueUnauthorized), nil
+		return out.fail("", signals.IssueUnauthorized), false
 	case errors.Is(err, errDenied):
 		out.mark(signals.CheckSignedIn, signals.CheckFailed, 0)
-		return out.fail("", signals.IssueUnauthorized), nil
+		return out.fail("", signals.IssueUnauthorized), false
 	case errors.Is(err, errNotFound) && grafana && chosen:
-		return c.missing(ctx, out), nil
+		return c.missing(ctx, out), false
 	case errors.Is(err, errNotAPI):
 		out.mark(signals.CheckHasData, signals.CheckFailed, 0)
-		return out.fail(settingURL, signals.IssueFailed), nil
+		return out.fail(settingURL, signals.IssueFailed), false
 	case err != nil:
 		out.mark(signals.CheckHasData, signals.CheckFailed, 0)
-		return out.fail("", signals.IssueFailed), nil
+		return out.fail("", signals.IssueFailed), false
 	}
 	out.mark(signals.CheckSignedIn, signals.CheckPassed, 0)
 	if !chosen {
 		out.result.Choices = offered(sources)
-		return out.fail(settingUID, signals.IssueRequired), nil
+		return out.fail(settingUID, signals.IssueRequired), false
 	}
 	if grafana {
 		// Not being allowed to list them fails no test of the one that is named.
@@ -115,7 +118,7 @@ func (c call) try(ctx context.Context) (result *signals.TestResult, late error) 
 			out.result.Choices = offered(sources)
 		}
 	}
-	return c.read(ctx, out), nil
+	return c.read(ctx, out), false
 }
 
 // missing says why a Grafana does not serve the data source of the UID. One that lists the UID and has no way to it by
@@ -180,7 +183,7 @@ func (c call) probe(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = c.asked(ctx, u, url.Values{"query": {"vector(1)"}})
+	_, err = c.asked(ctx, u, url.Values{paramQuery: {"vector(1)"}})
 	return err
 }
 
@@ -219,7 +222,7 @@ func sampled() [2]struct{ name, unit, query string } {
 func (c call) read(ctx context.Context, out *trial) *signals.TestResult {
 	if deadline, ok := ctx.Deadline(); ok {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Until(deadline)*3/4)
+		ctx, cancel = context.WithTimeout(ctx, time.Until(deadline)*sampleShare/sampleShares)
 		defer cancel()
 	}
 	started := time.Now()
@@ -264,7 +267,7 @@ func (c call) points(ctx context.Context, query string, now time.Time) ([]signal
 	end := now.Unix()
 	start := end - int64((signals.MaxSamplePoints-1)*sampleStep/time.Second)
 	data, err := c.asked(ctx, u, url.Values{
-		"query": {query}, "start": {strconv.FormatInt(start, 10)}, "end": {strconv.FormatInt(end, 10)},
+		paramQuery: {query}, "start": {strconv.FormatInt(start, 10)}, "end": {strconv.FormatInt(end, 10)},
 		"step": {strconv.Itoa(int(sampleStep / time.Second))},
 	})
 	if err != nil {
