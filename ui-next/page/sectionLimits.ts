@@ -69,7 +69,7 @@ const COMMON = ['id', 'title', 'count', 'action', 'priority', 'placement'] as co
  */
 const MEMBERS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   kv: [...COMMON, 'columns', 'labelWidth'],
-  list: COMMON,
+  list: [...COMMON, 'meta'],
   table: [...COMMON, 'getRowKey', 'lines', 'groupStart'],
   tags: [...COMMON, 'items', 'visible'],
   stats: [...COMMON, 'items', 'columns'],

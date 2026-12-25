@@ -55,6 +55,12 @@ describe('the conditions of an object of a type nobody knows in advance', () => 
     expect(section(map({ name: text('Settled'), ok: text('False'), why: text('Stuck') })).rows[0]).toMatchObject({ note: 'Stuck' });
   });
 
+  it('say in the heading how many are not as they should be, and nothing when all are', () => {
+    const settled = (ok: string) => map({ name: text('Settled'), ok: text(ok) });
+    expect(section(settled('False'), settled('Unknown'), settled('True'), map({ name: text('Other'), ok: text('False') })).meta).toBe('2 not OK');
+    expect(section(settled('True'), map({ name: text('Other'), ok: text('False') }))).not.toHaveProperty('meta');
+  });
+
   it('say nothing for what a record does not state', () => {
     expect(section(map({})).rows[0]).toMatchObject({ lead: { label: '\u2014' }, title: { kind: 'none' } });
   });

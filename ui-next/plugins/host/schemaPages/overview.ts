@@ -68,7 +68,8 @@ function conditions(body: Value, presentation: TypePresentation, hint: Condition
       ...(note === '' ? {} : { note }),
     };
   });
-  return { id: 'conditions', kind: 'list', title: 'Conditions', count: rows.length, rows };
+  const bad = rows.filter((row) => row.lead?.kind === 'status' && (row.lead.role === 'attention' || row.lead.role === 'error')).length;
+  return { id: 'conditions', kind: 'list', title: 'Conditions', count: rows.length, ...(bad === 0 ? {} : { meta: `${String(bad)} not OK` }), rows };
 }
 
 /** The sections of cells. A body that is `undefined` was not read, or not whole: the address alone says what the object is. */

@@ -208,6 +208,8 @@ export type DetailListRow = {
 /** Rows of a title over a muted detail line and a trailing value: what happened lately, what uses the object. */
 export type DetailListSection = DetailSectionBase & {
   readonly kind: 'list';
+  /** A short muted fragment after the heading's count ("2 not OK"): what a person must not miss among many rows. At most 128 units. */
+  readonly meta?: string | undefined;
   readonly placement?: DetailPlacement | undefined;
   readonly rows: readonly DetailListRow[];
 };

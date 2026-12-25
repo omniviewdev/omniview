@@ -372,6 +372,12 @@ describe('a long text', () => {
     expect(writeText).toHaveBeenCalledWith(`Settled\nFalse \u00b7 Stuck\n2026-11-17T02:09:00.000Z\n${note}`);
   });
 
+  it('draws the short words of a list heading after its count', () => {
+    const listed: DetailSection = { id: 'conditions', kind: 'list', title: 'Conditions', count: 6, meta: '2 not OK', rows: [{ id: 'one', title: { kind: 'text', text: 'Ready' } }] };
+    render(page([listed]));
+    expect(section('conditions').querySelector('[data-ov-part="meta"]')).toHaveTextContent('2 not OK');
+  });
+
   it('keeps the status and its word when only its tip is over the limit, and clips the tip', () => {
     plugin.broken = false;
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
