@@ -349,6 +349,7 @@ describe('LogView: a follow session with sources that are not read', () => {
       });
       frame();
     };
+
     for (let round = 0; round < 4; round += 1) {
       list('reconnecting');
       expect(note()).toBe('1 of 2 sources is not read');

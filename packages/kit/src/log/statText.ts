@@ -92,22 +92,24 @@ export function wrapCapNote(cap: number | undefined): string | undefined {
   return cap === undefined || cap >= WRAP_MAX_ROWS ? undefined : `Long lines show ${plural(cap, 'row')}: the log is too tall for more`;
 }
 
-/** What is said of the sources a session follows: whether none of them is read, and the sentence the strip's note says (none while all of them are). */
+/** What is said of the sources a session follows: whether none of them is read, and the sentence the strip says (none while all of them are). */
 export type SourcesRead = { readonly none: boolean; readonly sentence: string | undefined };
 
 /**
  * Which of the sources a session follows are read. One that is only available (in the catalog and not selected) or was removed is not followed; one the feed says nothing of the state of is taken to be read.
- * Undefined when the feed follows none. While none is read the sentence is what they are doing, the most hopeful first; else it says how many are not read, which a source that ended is not: its lines are all in.
+ * Undefined when the feed lists no source; when it lists some and follows none of them, none is read, and the sentence says why. While none is read the sentence is what they are doing, the most hopeful first; else it says how many are not read, which a source that ended is not: its lines are all in.
  */
 export function sourcesRead(sources: readonly LogFeedSource[] | undefined): SourcesRead | undefined {
   let followed = 0;
   let ended = 0;
   let unread = 0;
+  let available = false;
   let reconnecting = false;
   let connecting = false;
   let waiting = false;
   for (const { state } of sources ?? []) {
     if (state === 'available' || state === 'removed') {
+      available ||= state === 'available';
       continue;
     }
 
@@ -123,7 +125,7 @@ export function sourcesRead(sources: readonly LogFeedSource[] | undefined): Sour
   }
 
   if (followed === 0) {
-    return undefined;
+    return sources === undefined || sources.length === 0 ? undefined : { none: true, sentence: available ? 'No source is selected' : 'No source is left' };
   }
 
   if (ended + unread < followed) {
