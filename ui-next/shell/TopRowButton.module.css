@@ -5,6 +5,7 @@
   /* stylelint-disable property-disallowed-list */
   .button {
     --wails-draggable: no-drag;
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -32,5 +33,17 @@
   .button:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
+  }
+
+  /* Something that the button opens needs the person: a dot on the glyph's corner. The button's name says how many. */
+  .dot {
+    position: absolute;
+    inset-block-start: 4px;
+    inset-inline-end: 4px;
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 50%;
+    background-color: var(--ov-error-fg);
+    box-shadow: 0 0 0 1px var(--ov-bg-window);
   }
 }

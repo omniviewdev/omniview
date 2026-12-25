@@ -42,7 +42,13 @@ export function createAnnouncer(): Announcer {
 }
 
 /** A command of the host that the top row offers as a button of its own, beside Search: its id as the palette registers it (the chord in its tip is the keymap's for that id), what it is called and its glyph. */
-export type WindowCommand = { readonly id: string; readonly title: string; readonly icon: IconName };
+export type WindowCommand = {
+  readonly id: string;
+  readonly title: string;
+  readonly icon: IconName;
+  /** Follows how many things of what the command opens need the person, for its button to say it; answers what stops it. */
+  readonly needs?: ((tell: (count: number) => void) => () => void) | undefined;
+};
 
 export type PaletteBindings = {
   readonly store: PaletteStore;
