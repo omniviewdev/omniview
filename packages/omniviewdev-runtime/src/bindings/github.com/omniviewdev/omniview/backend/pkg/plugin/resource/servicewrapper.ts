@@ -82,6 +82,14 @@ export function ConnectConnection(pluginID: string, connectionID: string): $Canc
 }
 
 /**
+ * ConnectionAlsoEnds words what else a disconnect of the connection ends, in every window: its terminals and port forwards, empty where
+ * that is nothing. A window's question names them.
+ */
+export function ConnectionAlsoEnds(pluginID: string, connectionID: string): $CancellablePromise<string> {
+    return $Call.ByID(109122624, pluginID, connectionID);
+}
+
+/**
  * DisconnectConnection is a person's Disconnect: a stop, and the hold. With inUseOnly it is as StopConnectionInUse: it disconnects only a
  * connection that operations run on, once the host has asked about them. False: nothing ran, nothing was asked and nothing was done.
  */

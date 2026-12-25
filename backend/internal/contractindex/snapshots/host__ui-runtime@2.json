@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 46,
+  "revision": 48,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:4f7c1ce83f6a9c6a0190b076638852645d044d784d2d727d38061f4d617c4e45",
+  "digest": "sha256:9e6ad12ae259af49aa90bced369fe9424158876d25a058c81aeff858fbcf2678",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -886,6 +886,10 @@
       "since": 31
     },
     {
+      "key": "export:PluginActionRequest",
+      "since": 46
+    },
+    {
       "key": "export:PluginData",
       "since": 0
     },
@@ -1723,7 +1727,7 @@
     },
     {
       "key": "member:ActionDescriptor.formState",
-      "since": 46
+      "since": 48
     },
     {
       "key": "member:ActionDescriptor.group",
@@ -1832,6 +1836,10 @@
     {
       "key": "member:ActionOutcome.message",
       "since": 10
+    },
+    {
+      "key": "member:ActionOutcome.retryAfterSeconds",
+      "since": 47
     },
     {
       "key": "member:ActionOutcome.status",
@@ -1948,6 +1956,10 @@
     {
       "key": "member:AppError.requestId",
       "since": 0
+    },
+    {
+      "key": "member:AppError.retryAfterSeconds",
+      "since": 47
     },
     {
       "key": "member:AppError.status",
@@ -6786,6 +6798,34 @@
       "since": 31
     },
     {
+      "key": "member:PluginActionRequest.action",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.expectedDescriptor",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.input",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.reference",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.route",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.route.connection",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.typeTarget",
+      "since": 46
+    },
+    {
       "key": "member:PluginData.getSnapshot",
       "since": 0
     },
@@ -8183,7 +8223,7 @@
     },
     {
       "key": "member:Schema.properties.default",
-      "since": 46
+      "since": 48
     },
     {
       "key": "member:Schema.properties.description",
@@ -8203,7 +8243,7 @@
     },
     {
       "key": "member:Schema.properties.items.default",
-      "since": 46
+      "since": 48
     },
     {
       "key": "member:Schema.properties.items.description",
@@ -8235,7 +8275,7 @@
     },
     {
       "key": "member:Schema.properties.items.title",
-      "since": 46
+      "since": 48
     },
     {
       "key": "member:Schema.properties.items.type",
@@ -8263,7 +8303,7 @@
     },
     {
       "key": "member:Schema.properties.title",
-      "since": 46
+      "since": 48
     },
     {
       "key": "member:Schema.properties.type",
@@ -8367,7 +8407,7 @@
     },
     {
       "key": "member:SchemaProperty.default",
-      "since": 46
+      "since": 48
     },
     {
       "key": "member:SchemaProperty.description",
@@ -8403,7 +8443,7 @@
     },
     {
       "key": "member:SchemaProperty.title",
-      "since": 46
+      "since": 48
     },
     {
       "key": "member:SchemaProperty.type",

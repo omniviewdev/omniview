@@ -6,7 +6,7 @@ export const UNSEARCHED = '-is:snoozed -is:suppressed';
 
 /** What the tool says before the host has answered. */
 export const NOTHING: ProblemsSnapshot = {
-  rows: [], unsure: [], total: 0, unsureTotal: 0, leftOut: 0, severities: [], categories: [], query: '', answered: '', refusal: undefined, failed: false, loaded: false, badge: undefined,
+  rows: [], unsure: [], total: 0, unsureTotal: 0, leftOut: 0, severities: [], categories: [], query: '', answered: '', refusal: undefined, failed: false, loaded: false, checking: undefined, badge: undefined,
 };
 
 export function sameFixes(a: Fixes | undefined, b: Fixes | undefined): boolean {

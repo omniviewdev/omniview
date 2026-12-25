@@ -27,6 +27,8 @@ type ServiceWrapper struct {
 	// PrepareEnd asks the person about the operations that the end of a connection would cut off, and stops them. An error means that the
 	// connection must stay; the returned function follows the end. The bool says whether operations ran, which is when it asked. Nil asks nothing.
 	PrepareEnd func(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error)
+	// AlsoEnds words what else the end of a connection ends, empty where that is nothing. Nil: nothing is said.
+	AlsoEnds func(pluginID, connectionID string) string
 }
 
 func (s *ServiceWrapper) prepareEnd(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error) {

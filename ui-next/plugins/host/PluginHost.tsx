@@ -76,7 +76,7 @@ import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStor
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
-import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
+import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
 import type { ProblemsApi } from './problems/api';
 import { createHostProblems, type HostProblems } from './problems/store';
@@ -96,6 +96,7 @@ import { liveProblems, openable, readNodes } from '../../../packages/omniviewdev
 import { currentIn, leafOf, readTarget, type LeafTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageDefinition, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, ShellScopeFace, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry } from '../loader/failure';
+import { provideNoConnectionGate } from '../loader/noConnectionGate';
 import { providePageApplyGate } from '../loader/pageApplyGate';
 import { ActionDialogs } from './actions/ActionDialogs';
 import { useBulkActions } from './actions/bulk';
@@ -162,7 +163,7 @@ import { contextResolver, type PageAbout } from './tabContext';
 import { createResourceDeletes, listDeleteActions, listDeleteTarget, listRowWitness, matchesDeleteSelection, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
-import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, resolverOf, subjectOpener, type ProblemActionOwners } from './panelTools';
+import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, questionNotShown, resolverOf, subjectOpener, type ProblemActionOwners } from './panelTools';
 import { openExternal } from './openExternal';
 import { portNamesOf } from './portNames';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
@@ -736,7 +737,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const logs = createLogStreams(store);
   const tabs = withWindows(createTabsStore({ contributions, initial: restored?.tabs }), store, windows);
   frames.follow(tabs);
-  const navigation = createTabNavigation(tabs);
+  const navigation = createTabNavigation(tabs, windows === undefined ? undefined : async unsaved => windows.confirmDiscard(await windows.name(), unsaved));
   // A page forwards a port where the window has a networker to ask, from a user action: the Ports tool is shown once a forward has started, and a plugin that stops has no forwards left (the host says nothing of it, the window's own store does).
   const forwarding: PortForwarding | undefined =
     networker === undefined
@@ -774,7 +775,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   parts.attach(tabs);
   const pageContext = createPageContext({ tabs, plugins, connections: connections?.store, scopes: scopes?.saved.store, parts, frames, panel: store, actions: () => actions });
   const actions = createActionHost({ plugins, tabs, facts: pageContext.facts, connections: connections?.store, contributors: authority ?? undefined });
-  const verbs = connections === undefined || connectionsApi === undefined ? undefined : createConnectionVerbs({ store: connections.store, api: connectionsApi, reach: async (plugin, key) => (await import('./connections/reach')).reachOf(tabs, store, windows)(plugin, key) });
+  const verbs = connections === undefined || connectionsApi === undefined ? undefined : createConnectionVerbs({ store: connections.store, api: connectionsApi, reach: async (plugin, key) => (await import('./connections/reach')).reachOf(tabs, store, windows, connectionsApi.ends)(plugin, key) });
   // A forward's connection is named by what the window knows of its connections, and an address is opened with the window's own way; what a test gives wins.
   const ports = createPorts(store, { openExternal, names: portNamesOf(connections?.store, names), ...portsOptions });
   seedRoutes(tabs, routes);
@@ -828,13 +829,16 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
 
   const resolve = resolverOf(plugins, connections?.store);
   // A window with no problems service (a test, a part that reports nothing) reads no list.
-  const problems = createHostProblems(problemsService, (plugin) => resolve.plugin(plugin).name, (plugin, connection) => resolve.connection(plugin, connection));
+  const problems = createHostProblems(problemsService, (plugin) => resolve.plugin(plugin).name, (plugin, connection) => resolve.connection(plugin, connection),
+    () => connections?.store.getSnapshot().connections.filter((one) => one.state === 'connecting').map((one) => ({ plugin: one.plugin, connection: one.key })) ?? []);
   const graphs: Graphs = { window: graph === undefined ? undefined : windowGraphOf(graph, openGraph), page: pageGraphsOf(pageGraph, openGraph, () => graph?.recorded.getSnapshot().weakLinks === true, actions.store), findings: pageFindingsOf(problems) };
   const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, actions, tabs, notices: notices.store, name: (plugin) => contributorName(plugins.getSnapshot(), authority, plugin) }) : undefined;
   // The Problems and Operations tools read the window's producers: its plugins, its connections and the activity service's records. Without a feed there are none of the last (a window of a test, or of a part that reports nothing).
   const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined }).feed;
   const operations = createOperations({ feed, resolve, retry: createOperationRetry(actions), fail: (failure) => {
     cancelFailed(notices.store, failure);
+  }, unanswerable: (title) => {
+    questionNotShown(notices.store, title);
   } });
   const settings = createSettingsControl({
     load: async () => import('../../shell/settings/surface'),
@@ -2185,7 +2189,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   const title = found === undefined ? entry.name : found.kind === 'detail' ? found.definition.kind : found.kind === 'custom' ? found.title : found.definition.title;
   return (
     <LinkProvider handler={handler}>
-      <HeldPage connections={connections} plugin={entry.id} connection={readsNoConnection(found) ? undefined : panelConnection}>
+      <HeldPage connections={connections} plugin={entry.id} connection={readsNoConnection(found) ? undefined : panelConnection} header={{ frames, route, tabs, tabId, found, contribution }}>
         {/* One page id of the host's serves every type, so its boundary starts again for each. */}
         <PlacementBoundary placement={`${entry.id} page ${page}`} plugin={entry.id} resetKey={isSchemaPage(page) ? `${page}:${textParamsOf(route).type ?? ''}` : page}
           fallback={(retry) => <FailedPluginPage tabs={tabs} tabId={tabId} location={location} title={title} retry={retry} />}>
@@ -2320,6 +2324,9 @@ const PageSharing = lazy(async () => import('./context/PageSharing'));
 
 /** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
 const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
+
+/** The same for the Operations tool. */
+const OperationsTool = lazy(async () => ({ default: (await import('../../shell/panel/operations/OperationsBody')).OperationsBody }));
 
 /**
  * The owner's facts for one mount of its sidebar point, contained: a hook that throws or suspends costs the entries with a condition and nothing else (`NoFacts`), never the window. The boundary is made anew for each generation of the plugin, because another load can call another
@@ -2539,6 +2546,11 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     };
     return providePageApplyGate((pluginID, ask) => admitPageApply(onScreen, pluginID, ask));
   }, [host, tabs, plugins]);
+  // A page calls its plugin with no connection only while it is one that declares it is read in none.
+  useLayoutEffect(() => provideNoConnectionGate((pluginID) => {
+    const facts = host.pageContext.facts();
+    return facts?.route.plugin === pluginID && readsNoConnection(facts.page);
+  }), [host]);
   useLayoutEffect(() => frames.attach(), [frames]);
   useLayoutEffect(() => authority ? watchViewFaces(tabs, authority, [host.connections?.store, nodes, host.pluginScopeNodes]) : undefined, [tabs, authority, host, nodes]);
   // The connections the window knows (HM1): the scope lane's picker, Home and the palette are made from them, and a link that names no connection waits for them (below).
@@ -3124,7 +3136,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
         return toolId === OPERATIONS_TOOL_ID ? (
           <PlacementBoundary placement="operations tool" fallback={(retry) => <ErrorBody title={`Couldn't show ${OPERATIONS_WORDS.name}`} onRetry={retry} />}>
-            <OperationsBody operations={host.operations} open={host.openers.operations} />
+            <Suspense fallback={null}>
+              <OperationsTool operations={host.operations} open={host.openers.operations} />
+            </Suspense>
           </PlacementBoundary>
         ) : undefined;
       },

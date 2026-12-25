@@ -152,6 +152,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('a hold the host says ahead of its list', () => {
+  it('is applied at once, is not undone by a read that began before it, and gives way to one that began after it', async () => {
+    let say: (plugin: string, key: string, held: boolean) => void = () => undefined;
+    const world = build({}, { onHeld: (listener) => {
+      say = listener;
+      return () => undefined;
+    } });
+    const detach = world.store.attach();
+    await loadedWith(world, { acme: [record('north', 'North')] });
+    const before = world.store.refresh();
+
+    say('acme', 'north', true);
+    expect(connection(world, 'acme', 'north')?.held).toBe(true);
+
+    world.reads[world.reads.length - 1].resolve({ acme: [record('north', 'North')] });
+    await before;
+    expect(connection(world, 'acme', 'north')?.held).toBe(true);
+
+    await loadedWith(world, { acme: [record('north', 'North')] });
+    expect(connection(world, 'acme', 'north')?.held).toBeUndefined();
+    detach();
+  });
+});
+
 describe('the list', () => {
   it('is empty, not loaded and not failed before anything was read', () => {
     expect(build().store.getSnapshot()).toEqual({ loaded: false, failed: false, connections: [] });

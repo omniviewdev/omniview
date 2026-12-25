@@ -179,6 +179,7 @@ const windowService: WindowService = {
   place: async (name, x, y) => WindowClient.MoveToPointer(name, x, y),
   viewport: async (name, width, height) => WindowClient.ReportViewport(name, width, height),
   unsaved: async (name, tabs) => WindowClient.SetUnsaved(name, [...tabs]),
+  confirmDiscard: async (name, tabs) => WindowClient.ConfirmDiscard(name, [...tabs]),
   beginDrag: async (drag) => WindowClient.BeginDrag(drag),
   moveDrag: async (session, x, y) => WindowClient.MoveDrag(session, x, y),
   endDrag: async (session, x, y) => WindowClient.EndDrag(session, x, y),
@@ -295,6 +296,7 @@ export function PluginHostScreen() {
       markRead: async (id) => activityClient.setPresentation({ id, read: true }),
       clear: async (id) => activityClient.setPresentation({ id, toastDismissed: true }),
       restore: async (id) => activityClient.setPresentation({ id, toastDismissed: false }),
+      showQuestion: async (id) => activityClient.showQuestion(id),
     }),
   );
 
@@ -350,7 +352,7 @@ export function PluginHostScreen() {
   // The plugins are handed to the store before the screen is painted, in the commit the list arrives in: a tab restored from a session names a plugin that the host has not been told of until then,
   // and would be drawn for a frame as a plugin that is not installed. The plugins the host says have no page of their own are taken from it in the same commit: one that was asked for a page before the host knew so (a route-less
   // contributor linked to its source tree, while its dev server was down) is not one that did not load.
-  const { plugins, withoutPage } = inventory;
+  const { plugins, withoutPage, names } = inventory;
   useLayoutEffect(() => {
     for (const id of withoutPage ?? []) {
       store.retract(id);
@@ -359,7 +361,11 @@ export function PluginHostScreen() {
     for (const plugin of plugins) {
       void store.load(plugin);
     }
-  }, [plugins, withoutPage, store]);
+
+    if (names !== undefined) {
+      store.know(names);
+    }
+  }, [plugins, withoutPage, names, store]);
 
   return (
     <ExtensionAuthorityContext.Provider value={authority}>

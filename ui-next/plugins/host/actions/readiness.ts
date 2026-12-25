@@ -1,11 +1,13 @@
 import type { AccessRoute } from '@omniviewdev/runtime/ui/v2';
-import { captureConnectionReadiness, watchActionConnectionReadiness } from '../../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
+import { captureConnectionReadiness, connectionReadinessStore, watchActionConnectionReadiness } from '../../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 
 const noop = () => undefined;
 
 /** Keep an existing ready generation for an opening or draft without probing a cold route. */
 export function pinActionReadiness(pluginID: string, { connection }: AccessRoute): {
   current(): boolean;
+  /** Whether the pin is over though its connection is still there: it was made again, or is interrupted. */
+  madeAgain(): boolean;
   watch(notify: () => void): () => void;
 } {
   const initial = captureConnectionReadiness(pluginID, connection);
@@ -51,6 +53,7 @@ export function pinActionReadiness(pluginID: string, { connection }: AccessRoute
 
   return {
     current,
+    madeAgain: () => !current() && connectionReadinessStore(pluginID, connection).getSnapshot().phase !== 'not-found',
     watch(notify) {
       if (!current()) {
         notify();

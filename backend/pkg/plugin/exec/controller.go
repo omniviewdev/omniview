@@ -893,6 +893,12 @@ func (c *controller) CountSessions(pluginID, connectionID string) int {
 			count++
 		}
 	}
+	// The shells of resources are processes of the connection too: each lives from when its attachment is published until its lifetime ends.
+	for _, shell := range c.resourceShells {
+		if shell.plugin == pluginID && shell.route.Connection == connectionID && !shell.created.IsZero() && shell.lifetime.Err() == nil {
+			count++
+		}
+	}
 	return count
 }
 

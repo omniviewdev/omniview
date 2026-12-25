@@ -28,6 +28,7 @@ import (
 //	freeze:    take one frame, then nothing more
 //	show:      show it, approve it once a change raised the window
 //	show-then-freeze, crash: show it, then hang, or lose the page
+//	raise:     take one frame, approve it once its window is asked for
 //	hold:      take one frame, then wait for EOF and leave without a proof
 //	die:       leave at once
 //	die-first: the first child ever started leaves at once; the others serve
@@ -82,6 +83,12 @@ func runFakeChild(rest string) int {
 		}
 		var change access.EndChange
 		if readPacket(os.Stdin, maxPromptBytes, &change) != nil || !change.Raise || change.Title != "two" {
+			return exitFailure
+		}
+	}
+	if mode == "raise" {
+		var asked [1]byte
+		if n, _ := os.Stdin.Read(asked[:]); n != 1 || asked[0] != raise {
 			return exitFailure
 		}
 	}
@@ -447,4 +454,17 @@ func TestAnOpenQuestionHearsWhatChanged(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, allowed)
 	require.Empty(t, asked)
+}
+
+func TestTheOpenQuestionComesToTheFront(t *testing.T) {
+	p, _ := fakePresenter(t, "raise", nil)
+	require.False(t, p.Front(), "nothing is asked")
+	answered := make(chan bool, 1)
+	go func() {
+		allowed, err := askFor(t, p, "one")
+		answered <- allowed && err == nil
+	}()
+	require.Eventually(t, p.Front, time.Minute, time.Millisecond)
+	require.True(t, <-answered)
+	require.False(t, p.Front(), "it is answered")
 }

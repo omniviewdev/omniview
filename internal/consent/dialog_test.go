@@ -198,6 +198,33 @@ func TestLossOfParentRevokesConsent(t *testing.T) {
 	})
 }
 
+func TestThePersonCanAskForTheWindowOfAnOpenQuestion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		input, parent := io.Pipe()
+		d := newWarmTestDialog(t.Context())
+		raised := 0
+		d.onRaise = func() { raised++ }
+		go d.receive(input)
+		body, err := encodePayload(testFrame(), maxPromptBytes)
+		require.NoError(t, err)
+		require.NoError(t, writePacket(parent, body))
+		for range 2 {
+			_, err = parent.Write([]byte{raise})
+			require.NoError(t, err)
+		}
+		synctest.Wait()
+		require.Equal(t, 2, raised)
+		require.NoError(t, d.ctx.Err())
+		require.Equal(t, pending, d.decision, "to be seen answers nothing")
+
+		go func() { _ = writePacket(parent, body) }()
+		synctest.Wait()
+		require.Error(t, d.ctx.Err(), "another prompt revokes")
+		require.NoError(t, input.Close())
+		require.Equal(t, 2, raised)
+	})
+}
+
 func TestExtraParentInputRevokesConsent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		input, parent := io.Pipe()

@@ -51,6 +51,9 @@ func ShownAsIs(id string, limit int) bool {
 
 // rewrittenInAnID says whether r is a character that normalising leaves out of a line or writes as another.
 func rewrittenInAnID(r rune) bool {
+	if r >= ' ' && r < del {
+		return false
+	}
 	return droppedRune(r) || unicode.Is(unicode.Cf, r) || r == lineSeparator || r == paragraphSeparator
 }
 

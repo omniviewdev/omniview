@@ -139,7 +139,7 @@ describe('the Data sources page', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'East' }));
     expect(screen.getByText('Metrics server will be told the names of the resources in East, to find their data.')).toBeTruthy();
     await click('Save source');
-    expect(client.setUp.mock.calls[0]?.slice(2)).toEqual([{ credential: 'cr-a' }, [{ about: { plugin: 'beta', connection: 'b-1' }, values: [] }]]);
+    expect(client.setUp.mock.calls[0]?.slice(2, 4)).toEqual([{ credential: 'cr-a' }, [{ about: { plugin: 'beta', connection: 'b-1' }, values: [] }]]);
     expect(describedBy(card('Metrics server'))).toEqual(['metrics.example', 'Test passed', 'East']);
   });
 
@@ -414,15 +414,12 @@ describe('the Data sources page', () => {
     expect(screen.getByRole('region', { name: 'C' })).toBeTruthy();
   });
 
-  it('names every connection that stops reading before it deletes a source in use', async () => {
+  it('asks nothing of its own before a delete: the host asks, and its question names who stops reading', async () => {
     const { client } = world({ saved: [source('ds-1', 'Main')], bindings: { 'beta/b-1': [{ provider: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1', values: [] }] } });
     await open(client, { twin: credentials('ds-1') });
     await click('Main');
     await click('Delete');
-    expect(client.remove).not.toHaveBeenCalled();
-    const dialog = screen.getByRole('dialog', { name: 'Delete Main?' });
-    expect(dialog.textContent).toContain('1 connection stops reading from it at once: East.');
-    await click('Delete source', within(dialog));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(client.remove).toHaveBeenCalledTimes(1);
   });
 

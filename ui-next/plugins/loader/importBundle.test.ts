@@ -4,6 +4,7 @@ import { BundleTimeoutError, DevServerError, IncompatibleBundleError, classify }
 import { clearBundle, devEntryUrl, entryUrl, importBundle, importDevBundle } from './importBundle';
 import { SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { providePageTelemetry } from './pageTelemetry';
+import { provideNoConnectionGate } from './noConnectionGate';
 import { APPLY_ACTION, providePageApplyGate, type PageApplyAsk, type PageApplyGate } from './pageApplyGate';
 
 // The runtime's lane of a page's apply (`runPageApply`, `withdrawPageApply`), as the loader reaches it: what is sent, and nothing else, is observed.
@@ -105,6 +106,41 @@ describe('importBundle', () => {
       await expect(page.act(actionOptions)).resolves.toBe(touched);
       expect(run).toHaveBeenCalledOnce();
       expect(run.mock.lastCall?.[0]).toMatchObject({ pluginID, request: actionOptions.request });
+    } finally {
+      clearBundle(pluginID);
+    }
+  });
+
+  it('lets a call with no connection go only while the window shows a page of this plugin that declares it is read in none', async () => {
+    const { pluginID } = actionOptions;
+    const call = vi.fn<typeof Runtime.callAction>().mockResolvedValue(touched);
+    const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ callAction: call, runAction: run });
+    const request = { route: { connection: '' }, action: 'items.touch.v1', input: { kind: 'null' } } as const;
+    let declares = '';
+    const refused = async (page: ActionPage & RunPage) => {
+      await expect(page.act({ pluginID, request })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      // Nobody was asked, so it is no decline: a person can leave the page while a run of it goes on, whose next call is refused so.
+      await expect(page.run({ pluginID, request })).resolves.toMatchObject({ status: 'error', code: 'FORBIDDEN' });
+    };
+
+    files[entryUrl(pluginID)] = { body: 'System.register(["@omniviewdev/runtime/ui/v2"],function(e){return{setters:[function(m){e("act",m.callAction);e("run",m.runAction)}],execute:function(){}}});' };
+    try {
+      const page = await importBundle(pluginID) as ActionPage & RunPage;
+      await refused(page);
+      const stop = provideNoConnectionGate((asked) => asked === declares);
+      try {
+        await refused(page);
+        declares = 'other';
+        await refused(page);
+        expect([call, run].map((lane) => lane.mock.calls.length)).toEqual([0, 0]);
+        declares = pluginID;
+        await expect(page.act({ pluginID, request })).resolves.toBe(touched);
+        await expect(page.run({ pluginID, request })).resolves.toBe(ran);
+        expect(run.mock.lastCall?.[0].request).toEqual(request);
+      } finally {
+        stop();
+      }
     } finally {
       clearBundle(pluginID);
     }
@@ -273,8 +309,9 @@ describe('importBundle', () => {
       });
       const deep: Record<string, unknown> = { kind: 'map', value: {} };
       (deep.value as Record<string, unknown>).self = deep;
+      // One member more than the copy's bound of 262,144 values (`pageApplyGate.ts`): many times more says nothing further, and takes a loaded machine past the time of a test.
       const wide: Record<string, unknown> = {};
-      for (let index = 0; index < 1_000_000; index++) {
+      for (let index = 0; index <= 262_144; index++) {
         wide[`m${String(index)}`] = { kind: 'null' };
       }
 
@@ -285,7 +322,7 @@ describe('importBundle', () => {
         ['a typed array as a map', { kind: 'map', value: new Uint8Array([1, 2, 3]) }],
         ['an object of a class', { kind: 'map', value: new Members() }],
         ['a cyclic object', deep],
-        ['a million members', { kind: 'map', value: wide }],
+        ['more members than the bound', { kind: 'map', value: wide }],
       ];
       try {
         const page = await load(run);

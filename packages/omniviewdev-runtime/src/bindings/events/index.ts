@@ -19,6 +19,11 @@ export const ActionHostCatalogChanged = "action/host-catalog/changed";
 export const AppearanceChanged = "appearance/changed";
 
 /**
+ * Name of the custom event "connection/held".
+ */
+export const ConnectionHeld = "connection/held";
+
+/**
  * Name of the custom event "connection/status".
  */
 export const ConnectionStatus = "connection/status";

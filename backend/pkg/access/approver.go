@@ -44,6 +44,26 @@ type TitlePart struct {
 	Name  string `json:"name,omitempty"`
 }
 
+// Fact is one row of a question of the host's, drawn under its title as the target of an action is: a label that is the host's own, and values, which may be texts of
+// anyone's. A value is drawn as a value, so that none passes for a row.
+type Fact struct {
+	Label  string      `json:"label"`
+	Values []FactValue `json:"values"`
+}
+
+// FactValue is one value of a [Fact].
+type FactValue struct {
+	Text string `json:"text"`
+	// Was is what Text replaces; the window draws the two with its own arrow between them.
+	Was string `json:"was,omitempty"`
+	// Note stands beside it, muted: a type, an id, the setting it is of. Help only explains, behind a glyph. Warn is a mark that a person must see.
+	Note string `json:"note,omitempty"`
+	Help string `json:"help,omitempty"`
+	Warn string `json:"warn,omitempty"`
+	// Address is an address, which is shown whole.
+	Address bool `json:"address,omitempty"`
+}
+
 // TypeTarget names the resource type of an action on a type, for display. IDDimension is the dimension of its scope that selects objects by their id, if one does.
 type TypeTarget struct {
 	Name string `json:"name"`
@@ -288,6 +308,8 @@ type Confirmation struct {
 	// PageOf is the plugin whose page asked the question, when a page started the run (the run lane: an action or an apply). The host sets it from the lane the call came
 	// on, never from the request; empty for every other question.
 	PageOf string `json:"pageOf,omitempty"`
+	// PageName is what that plugin's manifest calls it, where it calls it anything but its id.
+	PageName string `json:"pageName,omitempty"`
 	// Borrowed is set on a question about an action that runs on a connection of another plugin than the one whose action it is.
 	// The host sets it from the manifests, never from the request.
 	Borrowed *Borrowed `json:"borrowed,omitempty"`
@@ -309,6 +331,11 @@ type Confirmation struct {
 	AlsoEnds string `json:"alsoEnds,omitempty"`
 	// Unsaved says that a yes loses unsaved changes, which the title says: the safe answer is then to keep editing. Such a question may have no operation.
 	Unsaved bool `json:"unsaved,omitempty"`
+	// Discards is the names of the tabs whose changes a yes loses, where the title only counts them.
+	Discards []string `json:"discards,omitempty"`
+	// Facts are the rows of a question of the host's about data sources or a credential, and Detail the whole of it in lines, for the details.
+	Facts  []Fact `json:"facts,omitempty"`
+	Detail string `json:"detail,omitempty"`
 }
 
 // EndedOperation is one running operation of a question about an end. The title is a plugin's text, the state the host's word.

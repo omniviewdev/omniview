@@ -9,7 +9,7 @@ import { useContentHeight } from './contentHeight';
 type Props = Omit<ActionConfirmProps, 'request'> & { readonly request: Extract<ActionConfirmProps['request'], { readonly stage: 'end-operations' }> };
 
 /** The question before an end of the app, a plugin or a connection cuts off running operations, and then the wait for them to stop. */
-export function EndOperations({ request: { title, label = '', operations, stopping, alsoEnds, unsaved }, onDecision, onContentHeight }: Props) {
+export function EndOperations({ request: { title, label = '', operations, stopping, alsoEnds, unsaved, discards }, onDecision, onContentHeight }: Props) {
   const titleId = useId();
   const root = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
@@ -47,6 +47,7 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
           const source = sourceOf(operation);
           return { id: String(index), title: <bdi>{name}</bdi>, detail: <bdi>{source}</bdi>, tip: `${name}, ${source}`, meta: <Status role="progress">{operation.state}</Status> };
         })} />}
+        {discards.length > 0 && <ListRows label="Unsaved changes" rows={discards.map((tab, index) => ({ id: String(index), title: <bdi>{visibleText(tab)}</bdi>, tip: visibleText(tab) }))} />}
         {alsoEnds !== '' && <div className={styles.also}><Text as="p" tone="muted">Also ends: {alsoEnds}</Text></div>}
       </div>
       <footer className={styles.footer}>

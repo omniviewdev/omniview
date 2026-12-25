@@ -45,6 +45,10 @@ export type ConnectionsApi = SignInSource & {
   readonly signIn?: ((plugin: string, key: string) => Promise<SignInResult>) | undefined;
   /** The connections of every plugin that has any, by plugin id. Rejects when the host cannot answer. */
   readonly states: () => Promise<Readonly<Record<string, readonly StateRecord[]>>>;
+  /** Calls `listener` as soon as the host holds a connection for a person's disconnect, or lets it go because the disconnect failed (`connection/held`): before its list says so. Absent: the list says it. */
+  readonly onHeld?: ((listener: (plugin: string, key: string, held: boolean) => void) => () => void) | undefined;
+  /** What else a disconnect of the connection ends in every window, in the host's words (`ConnectionAlsoEnds`), empty where that is nothing. Absent: the host says none. */
+  readonly ends?: ((plugin: string, key: string) => Promise<string>) | undefined;
   /** Starts a connection for a person, ending the hold of their disconnect (`ConnectConnection`). Resolves with the status the host gave, rejects with its error. */
   readonly start: (plugin: string, key: string) => Promise<StartStatus>;
   /** Asks the plugin whether a connection is healthy (`CheckConnection`). Resolves with the status the plugin gave (a connection that is not started says DISCONNECTED), rejects with the host's error. The host's list does not change for it. */
@@ -101,6 +105,11 @@ export const productionApi: ConnectionsApi = {
     Events.On('connection/status', () => {
       listener();
     }),
+  onHeld: (listener) =>
+    Events.On('connection/held', ({ data }) => {
+      listener(data.pluginID, data.connectionID, data.held);
+    }),
+  ends: async (plugin, key) => ResourceClient.ConnectionAlsoEnds(plugin, key),
   onSync: (plugin, listener) =>
     Events.On(`${plugin}/connection/sync`, () => {
       listener();

@@ -196,6 +196,8 @@ function decode(error: unknown, depth: number): AppError | undefined {
     if (kind) result.class = kind;
     if (text(parsed.requestId, 256)) result.requestId = parsed.requestId;
     if (parsed.notDispatched === true) result.notDispatched = true;
+    const { retryAfterSeconds } = parsed;
+    if (typeof retryAfterSeconds === 'number' && Number.isSafeInteger(retryAfterSeconds) && retryAfterSeconds > 0) result.retryAfterSeconds = retryAfterSeconds;
     const providerAccess = decodeProviderAccess(parsed.providerAccess);
     if (providerAccess) result.providerAccess = providerAccess;
     const fields = decodeFields(Object.getOwnPropertyDescriptor(parsed, 'fields')?.value);

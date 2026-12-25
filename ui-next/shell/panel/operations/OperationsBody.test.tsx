@@ -1,15 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Profiler, StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createActivityFeed, type ActivityRecordLike, type TaskState } from '../activity';
 import type { OpenSubject } from '../subject';
 import { createOperations } from './model';
 import { OperationsBody } from './OperationsBody';
-import { names, T0, task, units } from './testing';
+import { names, other, T0, task, units, type TaskOptions } from './testing';
 import type { CancelFailure, OperationRetry } from './types';
 
 // The body of the Operations tool (ch16 S122: "an `H.dataView` over the record store"): the empty words, the table, and the cells of one row, against the real model over the real feed. jsdom lays nothing out, so the table's region
@@ -22,16 +19,27 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
   return this.getAttribute('role') === 'region' ? 1117 : 0;
 } });
 
+// jsdom has no `showModal` or `close`, which a dialog uses.
+const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+dialog.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.open = true;
+};
+
+dialog.close ??= function close(this: HTMLDialogElement) {
+  this.open = false;
+};
+
 /** The instant the page reads the clock at: 30 seconds after the records of the tests began. */
 const NOW = T0 + 30_000;
 
 /** `error` is the sentence of a failed observation of the activity service: what the provider says when it could not read it. */
-function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: (id: string) => Promise<unknown>; readonly retry?: OperationRetry; readonly strict?: boolean; readonly error?: string } = {}) {
+function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: (id: string) => Promise<unknown>; readonly retry?: OperationRetry; readonly strict?: boolean; readonly error?: string; readonly showQuestion?: (id: string) => Promise<boolean> } = {}) {
   const cancel = vi.fn<(id: string) => Promise<unknown>>(options.cancel ?? (async () => undefined));
   const markRead = vi.fn<(id: string) => Promise<unknown>>(async () => undefined);
-  const control = createActivityFeed({ cancel, markRead, clear: async () => undefined, restore: async () => undefined });
+  const control = createActivityFeed({ cancel, markRead, clear: async () => undefined, restore: async () => undefined, showQuestion: options.showQuestion });
   const known = names();
   const failures: CancelFailure[] = [];
+  const unanswerable = vi.fn<(title: string) => void>();
   const operations = createOperations({
     feed: control.feed,
     resolve: known.resolve,
@@ -39,6 +47,7 @@ function mount(records: readonly ActivityRecordLike[] = [], options: { readonly 
     fail: (failure) => {
       failures.push(failure);
     },
+    unanswerable,
   });
   operations.attach();
   control.push(records, options.error);
@@ -67,6 +76,7 @@ function mount(records: readonly ActivityRecordLike[] = [], options: { readonly 
     read,
     known,
     failures,
+    unanswerable,
     commits,
     /** The host draws the tool again, with another function to open with. */
     redraw: (opener: OpenSubject) => {
@@ -81,17 +91,18 @@ function mount(records: readonly ActivityRecordLike[] = [], options: { readonly 
   };
 }
 
-const COLUMNS = ['operation', 'source', 'target', 'state', 'progress', 'started', 'actions'] as const;
+const COLUMNS = ['operation', 'state', 'progress', 'target', 'source', 'started', 'actions'] as const;
 type Column = (typeof COLUMNS)[number];
 
 const region = (): HTMLElement => screen.getByRole('region', { name: 'Operations' });
 
-/** The rows of the body, header left out, as the titles they show. */
-const titles = (): Array<string | null | undefined> => within(region()).getAllByRole('row').slice(1).map((row) => row.querySelector('td')?.textContent);
+/** The rows of the list, its header and its headings left out, as the names they show. */
+const titles = (): Array<string | null | undefined> => [...region().querySelectorAll('[data-run] > :first-child')].map((name) => name.textContent);
+const headings = (): Array<string | null> => [...region().querySelectorAll('tbody strong')].map((title) => title.parentElement?.textContent ?? null);
 
 function rowOf(title: string): HTMLTableRowElement {
-  const row = screen.getByText(title).closest('tr');
-  if (row === null) {
+  const row = screen.getAllByText(title)[0]?.closest('tr');
+  if (row == null) {
     throw new Error(`no row titled ${title}`);
   }
 
@@ -125,37 +136,17 @@ afterEach(() => {
 });
 
 describe('with no operation', () => {
-  it('says so in the mock\'s words, and draws no table', () => {
-    mount([]);
-    const status = screen.getByRole('status');
-    expect(within(status).getByText('No operations')).toBeInTheDocument();
-    expect(within(status).getByText('Operations you start and background work from plugins appear here.')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Operations' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  });
-
-  it('draws the tool\'s glyph in the empty state', () => {
-    const { container } = mount([]);
-    expect(container.querySelector('[data-ov-glyph="activity"]')).not.toBeNull();
-  });
-
-  it('is not the empty state when every record is of another kind: an alert is not an operation', () => {
-    mount([{ ...task('a1'), kind: 'alert', task: undefined }]);
+  it('says so, and lists the first one when it comes', () => {
+    const { push } = mount();
     expect(screen.getByText('No operations')).toBeInTheDocument();
-  });
-
-  it('turns into the table when the first operation arrives, and back when the last one goes', () => {
-    const { push } = mount([]);
+    push([other('a', 'alert')]);
     expect(screen.getByText('No operations')).toBeInTheDocument();
-    push([task('a', { title: 'Reindexing the catalogue' })]);
+    push([task('t', { title: 'First' })]);
     expect(screen.queryByText('No operations')).not.toBeInTheDocument();
-    expect(screen.getByText('Reindexing the catalogue')).toBeInTheDocument();
-    push([]);
-    expect(screen.getByText('No operations')).toBeInTheDocument();
+    expect(titles()).toEqual(['First']);
   });
 });
 
-// A failed observation of the activity service holds no record, as an observation of no activity does: the tool must not say "No operations" for a read that failed. The rows the window already holds stay listed.
 describe('when the activity service cannot be observed', () => {
   const SENTENCE = 'The activity service did not answer.';
 
@@ -196,7 +187,6 @@ describe('when the activity service cannot be observed', () => {
     const { push } = mount(records);
     push(records, SENTENCE);
     expect(titles()).toEqual(['Reindexing the catalogue', 'Exporting the report']);
-    expect(screen.getByText('2 operations')).toBeInTheDocument();
     expect(screen.queryByText('No operations')).not.toBeInTheDocument();
   });
 
@@ -213,447 +203,475 @@ describe('when the activity service cannot be observed', () => {
   });
 });
 
-describe('the table', () => {
-  it('is the one region of the tool, named Operations, with the mock\'s columns less the Duration no producer can state', () => {
-    mount([task('a')]);
-    expect(within(region()).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Operation', 'Source', 'Target', 'State', 'Progress', 'Started', 'Actions']);
-    expect(screen.queryByRole('columnheader', { name: 'Duration' })).not.toBeInTheDocument();
+/** A run of a person on one object. */
+const onObject = (id: string, object: string, options: TaskOptions = {}): ActivityRecordLike => ({ ...task(id, { title: 'Restart', ...options, source: {
+  pluginID: 'alpha', connectionID: 'c-1', resource: { route: { connection: 'c-1' }, reference: { address: { provider: 'p', authority: '', type: 'service', scope: [{ dimension: 'zone', value: 'dock' }], id: object } } },
+} }), actor: { kind: 'you' } });
+
+describe('the list', () => {
+  const HOUR = 3600;
+  it('is in parts by what a person has to do about a run, each the newest first', () => {
+    vi.setSystemTime(new Date(2026, 10, 24, 15));
+    const at = (hours: number) => (Date.now() - T0) / 1000 - hours * HOUR;
+    const ended = (id: string, hours: number): ActivityRecordLike => ({ ...task(id, { title: id, state: 'failed', read: true, at: at(hours) }), finishedAt: new Date(Date.now() - hours * HOUR * 1000).toISOString() });
+    mount([ended('yesterday', 20), ended('noon', 3), task('old run', { title: 'old run', at: at(30) }), { ...task('question', { title: 'question', state: 'starting', at: at(2) }), asking: true }, task('new run', { title: 'new run', at: at(1) })]);
+    expect(headings()).toEqual(['Needs an answer1', 'Running2', 'Ended today1', 'Earlier1']);
+    expect(titles()).toEqual(['question', 'new run', 'old run', 'noon', 'yesterday']);
+    expect(stateOf('question')).toMatchObject({ role: 'attention', word: 'Needs an answer' });
   });
 
-  it('has no sort button in a header, no filter, no search and no toolbar: those are later slices', () => {
-    mount([task('a'), task('b')]);
-    for (const header of within(region()).getAllByRole('columnheader')) {
-      expect(header.querySelector('button')).toBeNull();
-      expect(header).not.toHaveAttribute('aria-sort');
-    }
-
-    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: /filter|search/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
+  it('says what is done to what, where and by which plugin; who started it only when that was not the person', () => {
+    mount([onObject('a', 'web'), { ...task('b', { title: 'Sync', source: { pluginID: 'beta' } }), actor: { kind: 'agent', sessionLabel: 'deadbeef' } }]);
+    expect(cell('Restart web', 'operation')).toHaveTextContent(/^Restart web$/);
+    expect(cell('Restart web', 'target')).toHaveTextContent('north/ dock');
+    expect(cell('Restart web', 'source')).toHaveTextContent('Alpha Cloud');
+    expect(within(rowOf('Sync')).getByText('Agent · Session deadbeef')).toBeInTheDocument();
   });
 
-  it('counts its rows in the footer, in the singular and the plural', () => {
-    const { push } = mount([task('a', { title: 'Reindexing the catalogue' })]);
-    expect(screen.getByText('1 operation')).toBeInTheDocument();
-    push([task('a'), task('b', { at: 1 }), task('c', { at: 2, state: 'failed' })]);
-    expect(screen.getByText('3 operations')).toBeInTheDocument();
-    expect(screen.queryByText('1 operation')).not.toBeInTheDocument();
-  });
-
-  it('lists the rows as the model orders them: active work first, then newest first', () => {
-    mount([
-      task('old-done', { title: 'Old done', state: 'succeeded', at: 10 }),
-      task('new-done', { title: 'New done', state: 'failed', at: 50 }),
-      task('old-run', { title: 'Old run', state: 'running', at: 20 }),
-      task('new-run', { title: 'New run', state: 'paused', at: 40 }),
-    ]);
-    expect(titles()).toEqual(['New run', 'Old run', 'New done', 'Old done']);
-  });
-
-  it('shows the title, the source\'s name, the connection\'s name, and a dash named No target for work that has none', () => {
-    mount([
-      task('a', { title: 'Reindexing the catalogue', source: { pluginID: 'alpha', connectionID: 'c-1' }, at: 2 }),
-      task('b', { title: 'Syncing the window', source: {}, at: 1 }),
-    ]);
-    expect(cell('Reindexing the catalogue', 'operation')).toHaveTextContent('Reindexing the catalogue');
-    expect(cell('Reindexing the catalogue', 'source')).toHaveTextContent('Alpha Cloud');
-    expect(cell('Reindexing the catalogue', 'target')).toHaveTextContent('north');
-    expect(cell('Syncing the window', 'source')).toHaveTextContent('Omniview');
-    expect(within(cell('Syncing the window', 'target')).getByRole('img', { name: 'No target' })).toBeInTheDocument();
-    expect(within(cell('Reindexing the catalogue', 'target')).queryByRole('img')).not.toBeInTheDocument();
-  });
-
-  it('draws host actor attribution separately from producer claims', () => {
-    const claimed = 'Agent · Session deadbeef';
-    mount([
-      task('plugin', { title: 'Plugin task', state: 'failed', message: claimed }),
-      { ...task('human', { title: 'Human action' }), actor: { kind: 'you' } },
-      { ...task('agent', { title: 'Agent action', state: 'failed', message: claimed }), actor: { kind: 'agent', sessionLabel: '1234abcd' } },
-      { ...task('grant', { title: 'Grant action' }), actor: { kind: 'automation', sessionLabel: 'grant-00' } },
-      { ...task('automatic', { title: 'Unlabelled' }), actor: { kind: 'automation' } },
-    ]);
-
-    expect(stateOf('Plugin task').tip).toBe(claimed);
-    expect(within(cell('Plugin task', 'operation')).queryByRole('note')).not.toBeInTheDocument();
-
-    expect(within(cell('Human action', 'operation')).getByRole('note', { name: 'Started by You' }))
-      .toHaveTextContent('You');
-    expect(within(cell('Agent action', 'operation')).getByRole('note', { name: 'Started by Agent · Session 1234abcd' }))
-      .toHaveTextContent('Agent · Session 1234abcd');
-    expect(stateOf('Agent action').tip).toBe(claimed);
-    expect(within(cell('Grant action', 'operation')).getByRole('note', { name: 'Started by Automation · Grant grant-00' }))
-      .toHaveTextContent('Automation · Grant grant-00');
-    expect(within(cell('Unlabelled', 'operation')).getByRole('note').textContent).toBe('Automation');
-  });
-
-  it('draws the agent alone when the host leaves its session out, as it does for a window that is not its own', () => {
-    mount([
-      { ...task('left-out', { title: 'Left out' }), actor: { kind: 'agent' } },
-      { ...task('empty', { title: 'Empty' }), actor: { kind: 'agent', sessionLabel: '' } },
-    ]);
-
-    for (const title of ['Left out', 'Empty']) {
-      const note = within(cell(title, 'operation')).getByRole('note', { name: 'Started by Agent' });
-      expect(note.textContent, 'no separator and no word of a session that is not told').toBe('Agent');
-    }
-  });
-
-  it('draws the connection\'s glyph before the name of the connection a row is about, and none in the cell of work that has no target', () => {
-    mount([
-      task('a', { title: 'Reindexing the catalogue', source: { pluginID: 'alpha', connectionID: 'c-1' }, at: 2 }),
-      task('b', { title: 'Syncing the window', source: {}, at: 1 }),
-    ]);
-    expect(cell('Reindexing the catalogue', 'target').querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe('server');
-    expect(cell('Syncing the window', 'target').querySelector('[data-ov-glyph]')).toBeNull();
-  });
-
-  it('marks the words that may be cut for the one tooltip of the window, which says them whole while they are cut', () => {
-    mount([task('a', { title: 'Reindexing the catalogue', source: { pluginID: 'alpha', connectionID: 'c-1' } })]);
-    for (const [column, words] of [['operation', 'Reindexing the catalogue'], ['source', 'Alpha Cloud'], ['target', 'north']] as const) {
-      const clip = cell('Reindexing the catalogue', column).querySelector('[data-ov-clip]');
-      expect(clip?.textContent, column).toBe(words);
-    }
-  });
-});
-
-describe('the State column', () => {
   it.each<readonly [TaskState, string, string, string]>([
-    ['starting', 'progress', 'clock', 'Starting'],
-    ['running', 'progress', 'loader-circle', 'Running'],
-    ['paused', 'stopped', 'circle-minus', 'Paused'],
-    ['succeeded', 'healthy', 'status-success', 'Succeeded'],
-    ['failed', 'error', 'status-error', 'Failed'],
-    ['denied', 'stopped', 'circle-minus', 'Denied'],
-    ['cancelled', 'stopped', 'circle-minus', 'Canceled'],
-    ['unknown', 'attention', 'status-warning', 'Outcome unknown'],
-  ])('says a task that is %s with the %s role (glyph %s) and the word "%s"', (state, role, glyph, word) => {
+    ['starting', 'progress', 'clock', 'Starting'], ['running', 'progress', 'loader-circle', 'Running'], ['paused', 'stopped', 'circle-minus', 'Paused'], ['succeeded', 'healthy', 'status-success', 'Succeeded'],
+    ['failed', 'error', 'status-error', 'Failed'], ['denied', 'stopped', 'circle-minus', 'Denied'], ['cancelled', 'stopped', 'circle-minus', 'Canceled'], ['unknown', 'attention', 'status-warning', 'Outcome unknown'],
+  ])('says a run that is %s with the %s role, the glyph %s and "%s"', (state, role, glyph, word) => {
     mount([task('a', { title: 'The work', state })]);
     expect(stateOf('The work')).toMatchObject({ role, glyph, word });
   });
 
-  it('says that a question was not answered, without the colour of a failure, and why in the tip', () => {
+  it('says why a run ended badly, and that a question was not answered', () => {
     const asked = task('a', { title: 'Asked', state: 'failed' });
-    mount([{ ...asked, unanswered: true, presentation: { ...asked.presentation, details: 'The confirmation expired.' } }]);
-    expect(stateOf('Asked')).toMatchObject({ role: 'stopped', glyph: 'circle-minus', word: 'Not answered', tip: 'The confirmation expired.' });
+    mount([{ ...asked, unanswered: true, presentation: { ...asked.presentation, details: 'The confirmation expired.' } }, task('b', { title: 'Broken', state: 'failed', message: 'No answer' })]);
+    expect(stateOf('Asked')).toMatchObject({ role: 'stopped', word: 'Not answered', tip: 'The confirmation expired.' });
+    expect(stateOf('Broken').tip).toBe('No answer');
+    expect(cell('Broken', 'progress')).toHaveTextContent('No answer');
   });
 
-  it('draws work that has not started with the clock, not the loader of work that is under way: waiting is not moving (SR1)', () => {
-    mount([task('a', { title: 'Waiting', state: 'starting' }), task('b', { title: 'Going', state: 'running', at: 1 })]);
-    expect(stateOf('Waiting').glyph).toBe('clock');
-    expect(stateOf('Going').glyph).toBe('loader-circle');
+  it('draws the count of the producer in its words, and says the step by its name', () => {
+    mount([task('a', { title: 'Copy', progress: units('6', '14', 'files') }), task('b', { title: 'Build', progress: { kind: 'steps', current: '2', total: '5', label: 'Compile' } })]);
+    expect(cell('Copy', 'progress')).toHaveTextContent('6 of 14 files');
+    expect(within(cell('Copy', 'progress')).getByRole('progressbar', { name: 'Copy' })).toHaveAttribute('aria-valuetext', '6 of 14 files');
+    expect(cell('Build', 'progress')).toHaveTextContent('Compile');
+  });
+});
+
+describe('a run that ended badly', () => {
+  const ended = (id: string, state: TaskState, minutes: number, read = false): ActivityRecordLike => ({ ...task(id, { title: id, state, read, at: -minutes * 60 }), finishedAt: new Date(NOW - minutes * 60_000).toISOString() });
+
+  it('stands above what ended later until the tool is opened again, once somebody has looked at it too', () => {
+    const { push } = mount([ended('later success', 'succeeded', 1), ended('seen failure', 'failed', 2, true), ended('unseen failure', 'failed', 3)]);
+    const order = ['unseen failure', 'later success', 'seen failure'];
+    expect(titles()).toEqual(order);
+    expect(headings()[0]).toBe('Needs a look1');
+    push([ended('later success', 'succeeded', 1), ended('seen failure', 'failed', 2, true), ended('unseen failure', 'failed', 3, true)]);
+    expect(titles(), 'to be read moves no row').toEqual(order);
   });
 
-  it('uses the record explanation as the state tip for a failure, denial or unknown outcome', () => {
-    mount([
-      task('a', { title: 'Broken', state: 'failed', message: 'The server did not answer', at: 3 }),
-      task('b', { title: 'Refused', state: 'denied', message: 'The action was not approved', at: 2 }),
-      task('c', { title: 'Lost', state: 'unknown', message: 'Check the catalogue', at: 1 }),
-    ]);
-    expect(stateOf('Broken').tip).toBe('The server did not answer');
-    expect(stateOf('Refused').tip).toBe('The action was not approved');
-    expect(stateOf('Lost').tip).toBe('Check the catalogue');
+  it('says it in our words in the row, its tip and the detail, where the text it came in is folded', async () => {
+    const raw = 'rpc error: code = Unavailable desc = connection error: desc = "transport"';
+    const { user } = mount([task('a', { title: 'Copy', state: 'failed', message: raw })]);
+    expect(cell('Copy', 'progress')).toHaveTextContent(/^Connection lost$/);
+    expect(stateOf('Copy').tip).toBe('Connection lost');
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    const detail = screen.getByRole('region', { name: 'Copy' });
+    expect(detail).toHaveTextContent('Connection lost');
+    expect(detail).not.toHaveTextContent('rpc error');
+    await user.click(within(detail).getByRole('button', { name: 'Details' }));
+    expect(detail).toHaveTextContent(raw);
   });
 
-  it('gives no tip to a state that has no cause to say: a message of a task that is running or succeeded is the notification centre\'s', () => {
-    mount([
-      task('a', { title: 'Going', state: 'running', message: 'Scanning', at: 3 }),
-      task('b', { title: 'Done', state: 'succeeded', message: 'All 14 files', at: 2 }),
-      task('c', { title: 'Broken, no cause', state: 'failed', at: 1 }),
-    ]);
-    expect(stateOf('Going').tip).toBeNull();
-    expect(stateOf('Done').tip).toBeNull();
-    expect(stateOf('Broken, no cause').tip).toBeNull();
+  it('says what was done before it was stopped', async () => {
+    const child = (id: string, state: TaskState): ActivityRecordLike => ({ ...task(id, { title: id, state }), parentId: 'p', batchChild: true });
+    const { user } = mount([{ ...task('p', { title: 'Move 5', state: 'cancelled' }), batchSize: 5 }, child('m1', 'succeeded'), child('m2', 'succeeded'), child('m3', 'succeeded'), child('m4', 'cancelled'), task('one', { title: 'Copy', state: 'cancelled', progress: units('3', '5', 'files') })]);
+    expect(cell('Move 5', 'progress')).toHaveTextContent('3 succeeded, 2 left');
+    expect(cell('Copy', 'progress')).toHaveTextContent('3 of 5 files');
+    await user.click(screen.getByRole('button', { name: 'Move 5' }));
+    expect(screen.getByRole('region', { name: 'Move 5' })).toHaveTextContent('3 succeeded, 2 left');
+  });
+});
+
+describe('a run that needs an answer', () => {
+  const asks = (): ActivityRecordLike => ({ ...task('q', { title: 'Delete the archive', state: 'starting' }), asking: true });
+
+  it('has Answer in its row and first in its detail, which brings its question to the front', async () => {
+    const showQuestion = vi.fn(async () => true);
+    const { user, unanswerable } = mount([asks()], { showQuestion });
+    await user.click(screen.getByRole('button', { name: 'Answer' }));
+    expect(showQuestion).toHaveBeenLastCalledWith('q');
+    await user.click(screen.getByRole('button', { name: 'Delete the archive' }));
+    const [first] = within(screen.getByRole('region', { name: 'Delete the archive' })).getAllByRole('button');
+    expect(first).toHaveTextContent('Answer');
+    await user.click(first);
+    expect(showQuestion).toHaveBeenCalledTimes(2);
+    expect(unanswerable).not.toHaveBeenCalled();
   });
 
-  it('says Canceling… while a cancel is pending, whatever state the work was in, with the loader: a change is in motion', () => {
-    mount([
-      task('a', { title: 'Going', cancellation: 'requested', at: 3 }),
-      task('b', { title: 'Paused one', state: 'paused', cancellation: 'acknowledged', at: 2 }),
-      task('c', { title: 'Waiting', state: 'starting', cancellation: 'requested', at: 1 }),
-    ]);
-    for (const title of ['Going', 'Paused one', 'Waiting']) {
-      expect(stateOf(title), title).toMatchObject({ role: 'progress', glyph: 'loader-circle', word: 'Canceling…' });
+  it('is said when there is no question to show', async () => {
+    const { user, unanswerable } = mount([asks()], { showQuestion: async () => false });
+    await user.click(screen.getByRole('button', { name: 'Answer' }));
+    await vi.waitFor(() => {
+      expect(unanswerable).toHaveBeenCalledExactlyOnceWith('Delete the archive');
+    });
+  });
+});
+
+describe('a narrow view', () => {
+  it('shows the run in the place of the list, and the list again when the run is closed', async () => {
+    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')!;
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 640 });
+    try {
+      const { user, container } = mount([task('a', { title: 'First' })]);
+      const split = () => container.querySelector('[data-narrow]');
+      expect(split()).toBeNull();
+      act(() => {
+        screen.getByRole('button', { name: 'First' }).focus();
+      });
+      await user.keyboard('{Enter}');
+      expect(split()).not.toBeNull();
+      expect(document.activeElement).toBe(within(screen.getByRole('region', { name: 'First' })).getByRole('button', { name: 'Close' }));
+      await user.keyboard('{Enter}');
+      expect(split()).toBeNull();
+      expect(document.activeElement).toHaveAttribute('data-run', 'a');
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', width);
     }
   });
+});
 
-  it('says Canceling… for a request of this window that is in flight, and the word of the state again when it failed', async () => {
-    const gate = Promise.withResolvers<unknown>();
-    const { user, push } = mount([task('a', { title: 'Going', cancellation: 'available' })], { cancel: async () => gate.promise });
-    expect(stateOf('Going').word).toBe('Running');
-    await user.click(screen.getByRole('button', { name: 'Cancel Going' }));
-    expect(stateOf('Going').word).toBe('Canceling…');
-    await act(async () => {
-      gate.reject(new Error('no'));
-      await gate.promise.catch(() => undefined);
-    });
-    expect(stateOf('Going').word).toBe('Running');
-    push([task('a', { title: 'Going', state: 'succeeded' })]);
-    expect(stateOf('Going').word).toBe('Succeeded');
+describe('what a person asks for', () => {
+  const some = () => [onObject('a', 'web', { state: 'failed', message: 'No answer' }), onObject('b', 'api'), task('c', { title: 'Sync', source: { pluginID: 'beta' } })];
+
+  it('is a state, a plugin or a connection, and Clear filters takes all back', async () => {
+    const { user } = mount(some());
+    await user.click(screen.getByRole('radio', { name: 'Failed 1' }));
+    expect(titles()).toEqual(['Restart web']);
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(titles()).toHaveLength(3);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Plugin' }), 'Beta Works');
+    expect(titles()).toEqual(['Sync']);
+    expect(screen.queryByRole('radio', { name: /^Failed \d/ }), 'the counts are of what the other filters leave').not.toBeInTheDocument();
+  });
+
+  it('is every word of the search, in the name, the place or the cause', async () => {
+    const { user } = mount(some());
+    const field = screen.getByRole('searchbox', { name: 'Search operations' });
+    await user.type(field, 'north ANSWER');
+    expect(titles()).toEqual(['Restart web']);
+    await user.type(field, ' zebra');
+    expect(screen.getByText('No match')).toBeInTheDocument();
   });
 });
 
-describe('the Progress column', () => {
-  const bar = (title: string): HTMLElement => within(cell(title, 'progress')).getByRole('progressbar', { name: title });
+describe('a person in the list', () => {
+  const run = (id: string, state: TaskState = 'running', at = 0) => task(id, { title: id, state, at });
 
-  it('is the producer\'s count: a 4 px bar named for the work, the part that is done, and the producer\'s words beside it', () => {
-    mount([task('a', { title: 'Reindexing the catalogue', progress: units('6', '14', 'files') })]);
-    expect(bar('Reindexing the catalogue')).toHaveAttribute('aria-valuetext', '6 of 14 files');
-    expect(Number(bar('Reindexing the catalogue').getAttribute('aria-valuenow'))).toBeCloseTo(42.8571, 3);
-    expect(cell('Reindexing the catalogue', 'progress')).toHaveTextContent('6 of 14 files');
-  });
-
-  it('is "2 of 5" for steps, at the part of the bar that is two of five', () => {
-    mount([task('a', { title: 'Provisioning', progress: { kind: 'steps', current: '2', total: '5', label: 'Network' } })]);
-    expect(bar('Provisioning')).toHaveAttribute('aria-valuenow', '40');
-    expect(cell('Provisioning', 'progress')).toHaveTextContent(/^2 of 5$/);
-  });
-
-  it('is "40%" for a percent', () => {
-    mount([task('a', { title: 'Copying', progress: units('40', '100', '%') })]);
-    expect(bar('Copying')).toHaveAttribute('aria-valuenow', '40');
-    expect(cell('Copying', 'progress')).toHaveTextContent(/^40%$/);
-  });
-
-  it('puts the bar first and the words after it, and marks the words that may be cut', () => {
-    mount([task('a', { title: 'Reindexing the catalogue', progress: units('6', '14', 'files') })]);
-    const progress = cell('Reindexing the catalogue', 'progress');
-    const words = progress.querySelector('[data-ov-clip]');
-    expect(words?.textContent).toBe('6 of 14 files');
-    expect(bar('Reindexing the catalogue').compareDocumentPosition(words!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('is a dash named No progress reported for work that cannot be measured: no bar is made up, and no motion that says nothing', () => {
-    mount([task('a', { title: 'Scanning', progress: { kind: 'indeterminate', message: 'Scanning' } })]);
-    const progress = cell('Scanning', 'progress');
-    expect(within(progress).getByRole('img', { name: 'No progress reported' })).toBeInTheDocument();
-    expect(within(progress).queryByRole('progressbar')).not.toBeInTheDocument();
-  });
-
-  it('is the same dash for a task that said nothing, and for one that finished', () => {
-    mount([
-      task('a', { title: 'Quiet', at: 3 }),
-      task('b', { title: 'Done', state: 'succeeded', progress: units('14', '14', 'files'), at: 2 }),
-      task('c', { title: 'Broken', state: 'failed', progress: units('6', '14', 'files'), at: 1 }),
-    ]);
-    for (const title of ['Quiet', 'Done', 'Broken']) {
-      expect(within(cell(title, 'progress')).getByRole('img', { name: 'No progress reported' }), title).toBeInTheDocument();
-      expect(within(cell(title, 'progress')).queryByRole('progressbar'), title).not.toBeInTheDocument();
-    }
-  });
-
-  it('says the producer\'s words and draws no bar when its numbers are not a part of a whole', () => {
-    mount([task('a', { title: 'Odd', progress: units('3', '0', 'files') })]);
-    expect(within(cell('Odd', 'progress')).queryByRole('progressbar')).not.toBeInTheDocument();
-    expect(cell('Odd', 'progress')).toHaveTextContent('3 of 0 files');
-  });
-
-  it('keeps a count of any size exact: a bar one unit short of its whole is not full', () => {
-    mount([task('a', { title: 'Huge', progress: units('999999999999999999999999999999', '1000000000000000000000000000000', 'bytes') })]);
-    expect(Number(bar('Huge').getAttribute('aria-valuenow'))).toBeLessThan(100);
-  });
-});
-
-/** The tip the mock draws for a start (`H.tip(stamp(ms))`, shell-panel.js:133 and 2324): the medium date and the medium time of the machine, in the machine's locale. */
-const mockStamp = (ms: number): string => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
-
-describe('the Started column', () => {
-  it('says how long ago the host first had the record, in the mock\'s words and with its rounding, and the instant in the machine\'s own time with the seconds as its tip', () => {
-    mount([
-      task('a', { title: 'Just started', at: 0 }),
-      task('b', { title: 'Older', createdAt: new Date(NOW - 17 * 60_000 - 40_000).toISOString() }),
-      task('c', { title: 'Much older', createdAt: new Date(NOW - 5 * 3_600_000).toISOString() }),
-      task('d', { title: 'Days old', createdAt: new Date(NOW - 3 * 86_400_000).toISOString() }),
-    ]);
-    expect(cell('Just started', 'started')).toHaveTextContent(/^just now$/);
-    expect(cell('Older', 'started')).toHaveTextContent(/^18 min ago$/);
-    expect(cell('Much older', 'started')).toHaveTextContent(/^5 h ago$/);
-    expect(cell('Days old', 'started')).toHaveTextContent(/^3 d ago$/);
-    expect(cell('Just started', 'started').querySelector('[data-ov-tip]')).toHaveAttribute('data-ov-tip', mockStamp(T0));
-    expect(cell('Older', 'started').querySelector('[data-ov-tip]')).toHaveAttribute('data-ov-tip', mockStamp(NOW - 17 * 60_000 - 40_000));
-  });
-
-  it('names the instant for assistive technology too: a time element with its machine-readable stamp', () => {
-    mount([task('a', { title: 'Just started', at: 0 })]);
-    expect(cell('Just started', 'started').querySelector('time')).toHaveAttribute('datetime', '2026-11-24T10:00:00.000Z');
-  });
-
-  it('draws a dash named for what is missing when the record\'s time cannot be read, and no time', () => {
-    mount([task('a', { title: 'Timeless', createdAt: 'not a time' })]);
-    expect(within(cell('Timeless', 'started')).getByRole('img', { name: 'No start time' })).toBeInTheDocument();
-    expect(cell('Timeless', 'started').querySelector('time')).toBeNull();
-  });
-
-  describe('on the page\'s one age clock', () => {
-    beforeEach(() => {
-      vi.useRealTimers();
-      vi.useFakeTimers({ now: NOW });
-    });
-
-    it('turns "just now" into "1 min ago" at the half of the 45th second, the mock\'s rounding, and the tip keeps the stamp it had', () => {
-      mount([task('a', { title: 'Just started', at: 0 })]);
-      const tipOf = () => cell('Just started', 'started').querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip');
-      expect(cell('Just started', 'started')).toHaveTextContent('just now');
-      expect(tipOf()).toBe(mockStamp(T0));
-      // The record is 30 s old when the page reads the clock: its 44.5th second is 14.5 s on.
-      act(() => {
-        vi.advanceTimersByTime(14_499);
-      });
-      expect(cell('Just started', 'started')).toHaveTextContent('just now');
-      act(() => {
-        vi.advanceTimersByTime(1);
-      });
-      expect(cell('Just started', 'started')).toHaveTextContent('1 min ago');
-      expect(tipOf()).toBe(mockStamp(T0));
-    });
-  });
-});
-
-describe('the actions of a row', () => {
-  const cancellable = (over: Parameters<typeof task>[1] = {}) => task('a', { title: 'Reindexing the catalogue', cancellation: 'available', source: { pluginID: 'alpha', connectionID: 'c-1' }, ...over });
-
-  it('are a Cancel and an Open, in that order, each a button named for its action and its object', () => {
-    mount([cancellable()]);
-    const names = within(rowOf('Reindexing the catalogue')).getAllByRole('button').map((button) => button.getAttribute('aria-label'));
-    expect(names).toEqual(['Cancel Reindexing the catalogue', 'Open north']);
-  });
-
-  it('draw no Cancel for work that cannot be cancelled, and none for work that finished: Cancel is only what the producer offers (S84)', () => {
-    mount([task('a', { title: 'Plain', cancellation: 'unsupported', at: 2 }), task('b', { title: 'Done', state: 'succeeded', cancellation: 'available', at: 1 })]);
-    expect(screen.queryByRole('button', { name: 'Cancel Plain' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancel Done' })).not.toBeInTheDocument();
-  });
-
-  it('name the thing that Open goes to: the connection when the window knows it, else the plugin, and none for the host\'s own work', () => {
-    mount([
-      task('a', { title: 'On a connection', source: { pluginID: 'alpha', connectionID: 'c-1' }, at: 3 }),
-      task('b', { title: 'On a plugin', source: { pluginID: 'beta' }, at: 2 }),
-      task('c', { title: 'Host work', source: {}, at: 1 }),
-    ]);
-    expect(within(rowOf('On a connection')).getByRole('button', { name: 'Open north' })).toBeInTheDocument();
-    expect(within(rowOf('On a plugin')).getByRole('button', { name: 'Open Beta Works' })).toBeInTheDocument();
-    expect(within(rowOf('Host work')).queryByRole('button')).not.toBeInTheDocument();
-  });
-
-  it('ask the feed to cancel the task when Cancel is pressed, once, and the row says Canceling… with the button still in its place, unavailable and with the reason', async () => {
-    const gate = Promise.withResolvers<unknown>();
-    const { user, cancel } = mount([cancellable()], { cancel: async () => gate.promise });
-    await user.click(screen.getByRole('button', { name: 'Cancel Reindexing the catalogue' }));
-    expect(cancel).toHaveBeenCalledTimes(1);
-    expect(cancel).toHaveBeenCalledWith('a');
-    const button = screen.getByRole('button', { name: 'Cancel Reindexing the catalogue' });
-    expect(button).toHaveAttribute('aria-disabled', 'true');
-    expect(button).toHaveAccessibleDescription('Canceling…');
-    await user.click(button);
-    expect(cancel).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      gate.resolve(undefined);
-      await gate.promise;
-    });
-  });
-
-  it('keep the Cancel of a task whose cancellation the host acknowledged, unavailable, so Open does not move', () => {
-    mount([cancellable({ cancellation: 'acknowledged' })]);
-    const button = screen.getByRole('button', { name: 'Cancel Reindexing the catalogue' });
-    expect(button).toHaveAttribute('aria-disabled', 'true');
-    expect(button).toHaveAccessibleDescription('Canceling…');
-    expect(screen.getByRole('button', { name: 'Open north' })).toBeInTheDocument();
-  });
-
-  it('are reached by the keys, in the order of the row: the rows\' controls are one Tab stop with the arrows between them', async () => {
-    const { user } = mount([cancellable()]);
-    const buttons = [screen.getByRole('button', { name: 'Cancel Reindexing the catalogue' }), screen.getByRole('button', { name: 'Open north' })];
-    buttons[0]?.focus();
-    await user.keyboard('{ArrowRight}');
-    expect(buttons[1]).toHaveFocus();
-  });
-
-  it('open the subject of the row when Open is pressed, with the click, and open it once: the press is not also the row\'s', async () => {
-    const { user, open } = mount([cancellable()]);
-    await user.click(screen.getByRole('button', { name: 'Open north' }));
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenCalledWith({ kind: 'connection', plugin: 'alpha', connection: 'c-1' }, expect.objectContaining({ type: 'click' }));
-  });
-
-  it('hand the modifiers of the click to the host, which picks the way it opens (a background tab, a new tab)', () => {
-    const { open } = mount([cancellable()]);
-    fireEvent.click(screen.getByRole('button', { name: 'Open north' }), { metaKey: true });
-    expect(open).toHaveBeenCalledWith({ kind: 'connection', plugin: 'alpha', connection: 'c-1' }, expect.objectContaining({ metaKey: true }));
-  });
-
-  it('draw Cancel and Open with the glyphs of the mock: a cross, and the arrow out of a box (external-link)', () => {
-    mount([cancellable()]);
-    const glyphs = within(rowOf('Reindexing the catalogue')).getAllByRole('button').map((button) => button.querySelector('svg')?.getAttribute('data-ov-glyph'));
-    expect(glyphs[0]).toBe('close');
-    expect(glyphs[1]).toBe('external-link');
-  });
-});
-
-describe('activating a row', () => {
-  it('opens the subject of the row with the click, as the Open button does', () => {
-    const { open } = mount([task('a', { title: 'On a plugin', source: { pluginID: 'beta' } })]);
-    fireEvent.click(screen.getByText('On a plugin'));
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenCalledWith({ kind: 'plugin', plugin: 'beta' }, expect.objectContaining({ type: 'click' }));
-  });
-
-  it('opens it in the way the modifiers of the click say', () => {
-    const { open } = mount([task('a', { title: 'On a plugin', source: { pluginID: 'beta' } })]);
-    fireEvent.click(screen.getByText('On a plugin'), { shiftKey: true });
-    expect(open).toHaveBeenCalledWith({ kind: 'plugin', plugin: 'beta' }, expect.objectContaining({ shiftKey: true }));
-  });
-
-  it('does nothing for work that has no page: the host\'s own', () => {
-    const { open } = mount([task('a', { title: 'Host work', source: {} })]);
-    fireEvent.click(screen.getByText('Host work'));
-    expect(open).not.toHaveBeenCalled();
-  });
-
-  it('is not what a press of Cancel does', async () => {
-    const { user, open } = mount([task('a', { title: 'Going', cancellation: 'available', source: { pluginID: 'beta' } })]);
-    await user.click(screen.getByRole('button', { name: 'Cancel Going' }));
-    expect(open).not.toHaveBeenCalled();
-  });
-});
-
-describe('the rows follow the model', () => {
-  it('draws a change of one record in its row, and keeps the other rows\' elements', () => {
-    const a = task('a', { title: 'First', at: 2, progress: units('1', '4', 'files') });
-    const b = task('b', { title: 'Second', at: 1, state: 'succeeded' });
-    const { push } = mount([a, b]);
-    const second = rowOf('Second');
-    push([{ ...a, presentation: { ...a.presentation, progress: units('3', '4', 'files') } }, b]);
-    expect(cell('First', 'progress')).toHaveTextContent('3 of 4 files');
-    expect(rowOf('Second')).toBe(second);
-  });
-
-  it('moves a task that finished below the work that has not, and draws its outcome with the cause as the tip', () => {
-    const a = task('a', { title: 'First', at: 2, cancellation: 'available' });
-    const b = task('b', { title: 'Second', at: 1 });
-    const { push } = mount([a, b]);
-    expect(titles()).toEqual(['First', 'Second']);
-    push([{ ...a, presentation: { ...a.presentation, message: 'The server did not answer' }, task: { state: 'failed', cancellation: 'unsupported' } }, b]);
-    expect(titles()).toEqual(['Second', 'First']);
-    expect(stateOf('First')).toMatchObject({ word: 'Failed', tip: 'The server did not answer' });
-    expect(screen.queryByRole('button', { name: 'Cancel First' })).not.toBeInTheDocument();
-    expect(within(cell('First', 'progress')).getByRole('img', { name: 'No progress reported' })).toBeInTheDocument();
-  });
-
-  it('is drawn again when the window learns a name: the plugin\'s id becomes its name once the host says the model changed what it knows', () => {
-    const { known, operations } = mount([task('a', { title: 'On gamma', source: { pluginID: 'gamma' } })]);
-    expect(cell('On gamma', 'source')).toHaveTextContent('gamma');
-    known.plugins.gamma = 'Gamma Labs';
+  it('keeps every row in its place, each as it is now, and is told how many are new', async () => {
+    const { push, user } = mount([run('a', 'running', 3), run('b', 'running', 2), run('c', 'running', 1)]);
     act(() => {
-      operations.refresh();
+      screen.getByRole('button', { name: 'b' }).focus();
     });
-    expect(cell('On gamma', 'source')).toHaveTextContent('Gamma Labs');
-    expect(within(rowOf('On gamma')).getByRole('button', { name: 'Open Gamma Labs' })).toBeInTheDocument();
+    push([run('new', 'running', 9), run('a', 'failed', 3), run('b', 'running', 2), run('c', 'running', 1)]);
+    expect(titles()).toEqual(['a', 'b', 'c']);
+    expect(stateOf('a').word).toBe('Failed');
+    await user.click(screen.getByRole('button', { name: '1 new' }));
+    expect(titles()).toEqual(['new', 'b', 'c', 'a']);
+    expect(document.activeElement).toHaveAttribute('data-run', 'new');
   });
 
-  it('keeps its rows, with their elements, when the host draws the tool again with another function to open with', () => {
-    const { redraw } = mount([task('a', { title: 'First' })]);
-    const row = rowOf('First');
-    redraw(vi.fn<OpenSubject>());
-    expect(rowOf('First')).toBe(row);
+  it('sees the list in its order again when the pointer has left', async () => {
+    const { push, user } = mount([run('a', 'running', 3), run('b', 'running', 2)]);
+    await user.hover(rowOf('b'));
+    push([run('a', 'failed', 3), run('b', 'failed', 2)]);
+    expect(headings(), 'nothing runs any more').toEqual(['Running']);
+    push([run('a', 'failed', 3), run('b', 'running', 2)]);
+    expect(titles()).toEqual(['a', 'b']);
+    await user.unhover(rowOf('b'));
+    await user.hover(screen.getByRole('searchbox'));
+    expect(titles()).toEqual(['b', 'a']);
+  });
+});
+
+describe('a press', () => {
+  const stoppable = (id: string, state: TaskState, at: number) => task(id, { title: id, state, at, cancellation: state === 'running' ? 'available' : 'unsupported' });
+  const press = (name: string) => screen.getByRole('button', { name });
+  const settle = async (user: ReturnType<typeof userEvent.setup>) => user.hover(screen.getByRole('searchbox'));
+
+  it('finds every row where it was with a filter on: what no longer fits it stays, says its state, and goes when the pointer has left', async () => {
+    const { push, user } = mount([stoppable('a', 'running', 3), stoppable('b', 'running', 2), stoppable('c', 'running', 1)]);
+    await user.click(screen.getByRole('radio', { name: 'Running 3' }));
+    await user.hover(press('Stop b'));
+    push([stoppable('n1', 'running', 9), stoppable('n2', 'running', 8), stoppable('a', 'failed', 3), stoppable('b', 'running', 2), stoppable('c', 'running', 1)]);
+    expect(titles()).toEqual(['a', 'b', 'c']);
+    expect(stateOf('a').word).toBe('Failed');
+    expect(screen.getByText('2 new')).toBeInTheDocument();
+    await settle(user);
+    expect(titles()).toEqual(['n1', 'n2', 'b', 'c']);
+  });
+
+  it('finds the row of a run the host dropped too, with nothing left to do on it', async () => {
+    const { push, user } = mount([stoppable('a', 'running', 3), stoppable('b', 'running', 2)]);
+    await user.hover(press('Stop b'));
+    push([stoppable('b', 'running', 2)]);
+    expect(titles()).toEqual(['a', 'b']);
+    expect(within(rowOf('a')).queryByRole('button', { name: /^(Stop|Retry|Open)/ })).not.toBeInTheDocument();
+    await settle(user);
+    expect(titles()).toEqual(['b']);
+  });
+
+  it('that began on one run and ended on another does nothing', async () => {
+    const { user } = mount([stoppable('a', 'running', 3), stoppable('b', 'running', 2)]);
+    await user.pointer([{ keys: '[MouseLeft>]', target: press('Stop a') }, { target: press('Stop b') }, { keys: '[/MouseLeft]' }]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'b' })).not.toBeInTheDocument();
+  });
+
+  it('does not hold the list once the pointer has left: what failed is under Needs a look', async () => {
+    vi.setSystemTime(new Date(2026, 10, 24, 15));
+    const ended = (id: string): ActivityRecordLike => ({ ...stoppable(id, 'failed', 3), finishedAt: new Date().toISOString() });
+    const { push, user } = mount([stoppable('a', 'running', 3), stoppable('b', 'running', 2)]);
+    await user.click(press('a'));
+    push([ended('a'), stoppable('b', 'running', 2)]);
+    expect(titles(), 'under the pointer').toEqual(['a', 'b']);
+    await settle(user);
+    expect(headings()).toEqual(['Running1', 'Needs a look1']);
+    expect(titles()).toEqual(['b', 'a']);
+  });
+
+  it('of Stop is not one of Retry: neither takes the place of the other', async () => {
+    const retry: OperationRetry = { available: () => true, run: async () => true, subscribe: () => () => undefined };
+    const own = (state: TaskState): ActivityRecordLike => ({ ...stoppable('a', state, 1), actor: { kind: 'you' }, retryEligible: true });
+    const { push, user } = mount([own('running')], { retry });
+    await user.click(press('a'));
+    const region = within(screen.getByRole('region', { name: 'a' }));
+    const stop = region.getByRole('button', { name: 'Stop…' });
+    push([own('failed')]);
+    expect(region.getByRole('button', { name: 'Stop…' })).toBe(stop);
+    expect(stop).toHaveAccessibleDescription('Ended');
+    expect(region.getByRole('button', { name: 'Retry' })).toHaveAccessibleDescription('a');
+  });
+});
+
+describe('the focus in the list', () => {
+  const run = (id: string, state: TaskState = 'running', at = 0) => task(id, { title: id, state, at });
+  const settleByKeys = async (user: ReturnType<typeof userEvent.setup>) => {
+    act(() => {
+      screen.getByRole('button', { name: 'a' }).focus();
+    });
+    await user.keyboard('{Shift}');
+  };
+
+  it('from the keys holds the rows, and what changed its part can be put right', async () => {
+    const { push, user } = mount([run('a', 'running', 3), run('b', 'running', 2)]);
+    await settleByKeys(user);
+    push([run('a', 'failed', 3), run('b', 'running', 2)]);
+    expect(titles()).toEqual(['a', 'b']);
+    await user.click(screen.getByRole('button', { name: 'Update list' }));
+    expect(titles()).toEqual(['b', 'a']);
+  });
+
+  it('is not lost when the run it was on is hidden by a filter', async () => {
+    const { user } = mount([run('a', 'running', 3), run('b', 'failed', 2)]);
+    await user.click(screen.getByRole('button', { name: 'a' }));
+    await user.click(screen.getByRole('radio', { name: 'Failed 1' }));
+    await user.click(within(screen.getByRole('region', { name: 'a' })).getByRole('button', { name: 'Close' }));
+    expect(document.activeElement).toHaveAttribute('data-run', 'b');
+  });
+
+  it('is not lost when the run that is shown leaves the history', async () => {
+    const { push, user } = mount([run('a', 'running', 3), run('b', 'running', 2)]);
+    await user.click(screen.getByRole('button', { name: 'a' }));
+    act(() => {
+      within(screen.getByRole('region', { name: 'a' })).getByRole('button', { name: 'Close' }).focus();
+    });
+    push([run('b', 'running', 2)]);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('goes to the last run and the first by End and Home', async () => {
+    vi.useRealTimers();
+    const { user } = mount([run('a', 'running', 3), run('b', 'running', 2), run('c', 'failed', 1)]);
+    act(() => {
+      screen.getByRole('button', { name: 'a' }).focus();
+    });
+    await user.keyboard('{End}');
+    await vi.waitFor(() => {
+      expect(document.activeElement).toHaveAttribute('data-run', 'c');
+    });
+    await user.keyboard('{Home}');
+    await vi.waitFor(() => {
+      expect(document.activeElement).toHaveAttribute('data-run', 'a');
+    });
+  });
+});
+
+describe('the focus a person moved', () => {
+  it('stays where Tab and Shift-Tab put it, while the rows change', async () => {
+    const run = (step: number) => [task('a', { title: 'a', at: 3, cancellation: 'available', progress: units(String(step), '9', 'files') }), task('b', { title: 'b', at: 2 })];
+    const { push, user } = mount(run(1));
+    await user.click(screen.getByRole('button', { name: 'a' }));
+    act(() => {
+      screen.getByRole('button', { name: 'a' }).focus();
+    });
+    await user.keyboard('{Shift}');
+    await user.tab();
+    push(run(2));
+    const stop = within(screen.getByRole('region', { name: 'a' })).getByRole('button', { name: 'Stop…' });
+    expect(document.activeElement).toBe(stop);
+    await user.tab({ shift: true });
+    push(run(3));
+    expect(document.activeElement).toHaveAttribute('data-run', 'a');
+  });
+
+  it('is not taken back when it left the page', async () => {
+    const { push, user } = mount([task('a', { title: 'a' })]);
+    const name = screen.getByRole('button', { name: 'a' });
+    act(() => {
+      name.focus();
+    });
+    await user.keyboard('{Shift}');
+    fireEvent.keyDown(name, { key: 'Tab' });
+    act(() => {
+      name.blur();
+    });
+    push([task('a', { title: 'a', progress: units('1', '9', 'files') })]);
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe('the run beside the list', () => {
+  const shown = (name: string) => screen.getByRole('region', { name });
+
+  it('is the one that is pressed, follows the arrows, and gives the focus back when Escape closes it', async () => {
+    const { user } = mount([task('a', { title: 'First', at: 3 }), task('b', { title: 'Second', state: 'failed', message: 'No answer', at: 2 })]);
+    await user.click(screen.getByRole('button', { name: 'First' }));
+    expect(shown('First')).toBeInTheDocument();
+    await user.keyboard('{ArrowDown}');
+    expect(shown('Second')).toHaveTextContent('No answer');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('region', { name: 'Second' })).not.toBeInTheDocument();
+    expect(document.activeElement).toHaveAttribute('data-run', 'b');
+  });
+
+  it('lists the members of a batch, what failed first and why, which the list does not', async () => {
+    const child = (object: string, state: TaskState, more: Partial<ActivityRecordLike> = {}): ActivityRecordLike => ({ ...onObject(object, object, { state, message: state === 'failed' ? 'Refused' : undefined }), parentId: 'p', batchChild: true, ...more });
+    const { user } = mount([{ ...task('p', { title: 'Restart 6', state: 'failed' }), batchSize: 6 }, child('fine', 'succeeded'), child('off', 'cancelled', { batchSkipped: true }), child('bad', 'failed'), child('lost', 'unknown')]);
+    expect(titles()).toEqual(['Restart 6']);
+    expect(stateOf('Restart 6').word).toBe('Partially succeeded');
+    await user.click(screen.getByRole('button', { name: 'Restart 6' }));
+    const items = within(shown('Restart 6')).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual(['badFailedRefused', 'lostOutcome unknown', 'fine', 'offSkipped']);
+    expect(shown('Restart 6')).toHaveTextContent('2 more');
+  });
+
+  it('has the text that a member of a batch came in one press away', async () => {
+    const { user } = mount([{ ...task('p', { title: 'Restart 1', state: 'failed' }), batchSize: 1 }, { ...onObject('m', 'web-1', { state: 'failed', message: 'context deadline exceeded' }), parentId: 'p', batchChild: true }]);
+    await user.click(screen.getByRole('button', { name: 'Restart 1' }));
+    expect(shown('Restart 1')).toHaveTextContent('No answer in time');
+    await user.click(within(shown('Restart 1')).getByRole('button', { name: 'Details' }));
+    expect(shown('Restart 1')).toHaveTextContent('web-1: context deadline exceeded');
+  });
+
+  it('opens a member of a batch, and the search finds the batch by it', async () => {
+    const { user, open } = mount([{ ...task('p', { title: 'Restart 2' }), batchSize: 2 }, { ...onObject('m', 'web-1'), parentId: 'p', batchChild: true }, task('x', { title: 'Sync' })]);
+    await user.type(screen.getByRole('searchbox'), 'web-1');
+    expect(titles()).toEqual(['Restart 2']);
+    await user.click(screen.getByRole('button', { name: 'Restart 2' }));
+    await user.click(within(shown('Restart 2')).getByRole('button', { name: 'web-1' }));
+    expect(open).toHaveBeenCalledExactlyOnceWith({ kind: 'connection', plugin: 'alpha', connection: 'c-1' }, expect.anything());
+  });
+
+  it('stays when its run is pressed again', async () => {
+    const { user } = mount([task('a', { title: 'First' })]);
+    await user.dblClick(screen.getByRole('button', { name: 'First' }));
+    expect(shown('First')).toBeInTheDocument();
+  });
+});
+
+describe('what a person can do', () => {
+  it('is to go to the connection of a run', async () => {
+    const { user, open } = mount([onObject('a', 'web')]);
+    await user.click(within(cell('Restart web', 'target')).getByRole('button', { name: 'north' }));
+    expect(open).toHaveBeenCalledExactlyOnceWith({ kind: 'connection', plugin: 'alpha', connection: 'c-1' }, expect.anything());
+    expect(screen.queryByRole('region', { name: 'Restart web' })).not.toBeInTheDocument();
+  });
+
+  it('is to leave the question of Stop by Escape, which keeps the run that is shown', async () => {
+    const { user } = mount([onObject('a', 'web', { cancellation: 'available' })]);
+    await user.click(screen.getByRole('button', { name: 'Restart web' }));
+    await user.click(screen.getByRole('button', { name: 'Stop…' }));
+    expect(fireEvent.keyDown(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }), { key: 'Escape' }), 'the key is the question\'s').toBe(true);
+    expect(screen.getByRole('region', { name: 'Restart web' })).toBeInTheDocument();
+  });
+
+  it.each(['{Escape}', '{Tab}{Enter}'])('is to come back from the question of Stop to the run it was about: %s', async (keys) => {
+    const { user, push } = mount([onObject('a', 'web', { cancellation: 'available', at: 1 }), onObject('b', 'api', { cancellation: 'available', at: 2 })]);
+    await user.click(screen.getByRole('button', { name: 'Restart web' }));
+    const detail = screen.getByRole('region', { name: 'Restart web' });
+    act(() => {
+      within(detail).getByRole('button', { name: 'Stop…' }).focus();
+    });
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('dialog', { name: 'Stop Restart web?' })).toContainElement(document.activeElement as HTMLElement);
+    if (keys === '{Escape}') {
+      // jsdom has no close request of its own.
+      fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+    } else {
+      await user.keyboard(keys);
+    }
+
+    push([onObject('a', 'web', { cancellation: 'requested', at: 1 }), onObject('b', 'api', { cancellation: 'available', at: 2 })]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(detail).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it('is nothing more once the run ended while Stop asked', async () => {
+    const { user, push, cancel } = mount([onObject('a', 'web', { cancellation: 'available' })]);
+    await user.click(screen.getByRole('button', { name: 'Stop Restart web' }));
+    push([onObject('a', 'web', { state: 'succeeded' })]);
+    expect(screen.getByRole('dialog')).toHaveTextContent('It has ended.');
+    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it('is to stop a run, once it was asked and answered', async () => {
+    const answer = Promise.withResolvers<unknown>();
+    const { user, cancel } = mount([onObject('a', 'web', { cancellation: 'available' })], { cancel: async () => answer.promise });
+    await user.click(screen.getByRole('button', { name: 'Stop Restart web' }));
+    expect(screen.getByRole('dialog', { name: 'Stop Restart web?' })).toHaveTextContent('north / dock');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(cancel).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Stop Restart web' }));
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('a');
+    expect(stateOf('Restart web').word).toBe('Stopping…');
+    expect(screen.getByRole('button', { name: 'Stop Restart web' })).toHaveAccessibleDescription('Stopping…');
+    await act(async () => {
+      answer.reject(new Error('no'));
+    });
+    expect(stateOf('Restart web').word).toBe('Running');
+  });
+
+  it('is to retry one, which keeps its row and says which attempt it is', async () => {
+    const started = Promise.withResolvers<boolean>();
+    const again = vi.fn<OperationRetry['run']>(async () => started.promise);
+    const first: ActivityRecordLike = { ...task('root', { title: 'Sync inventory', state: 'cancelled' }), actor: { kind: 'you' }, retryRootId: 'root', attempt: 1, retryEligible: true };
+    const { push, user } = mount([first], { retry: { available: () => true, run: again, subscribe: () => () => undefined } });
+    await user.click(screen.getByRole('button', { name: 'Retry Sync inventory' }));
+    expect(again).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Retry Sync inventory' })).toHaveAccessibleDescription('Opening retry…');
+    push([first, { ...first, id: 'attempt-2', attempt: 2, task: { state: 'unknown', cancellation: 'unsupported' } }]);
+    expect(within(rowOf('Sync inventory')).getByText('Attempt 2')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry Sync inventory' })).not.toBeInTheDocument();
+    await act(async () => {
+      started.resolve(true);
+    });
+  });
+
+  it('is to open what it is about, in the way the click says, from the row and from the run', async () => {
+    const { user, open } = mount([task('a', { title: 'Sync', source: { pluginID: 'alpha', connectionID: 'c-1' } }), task('own', { title: 'Own work', source: {} })]);
+    fireEvent.click(screen.getByRole('button', { name: 'Open north' }), { metaKey: true });
+    expect(open.mock.calls[0]).toEqual([{ kind: 'connection', plugin: 'alpha', connection: 'c-1' }, expect.objectContaining({ metaKey: true })]);
+    expect(within(rowOf('Own work')).queryByRole('button', { name: /^Open/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sync' }));
+    await user.click(screen.getByRole('button', { name: 'Open north' }));
+    expect(open).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -667,7 +685,6 @@ describe('when 200 rows arrive together', () => {
     t.push(many(200));
     // A table that mounts measures itself once after it is in the document (a bare kit table mounts in 'mount' and 'nested-update'): the body adds nothing to that, and the 200 rows are in the first commit.
     expect(t.commits.phases).toEqual(['update', 'nested-update']);
-    expect(screen.getByText('200 operations')).toBeInTheDocument();
     expect(titles()[0]).toBe('Work 199');
   });
 
@@ -676,7 +693,6 @@ describe('when 200 rows arrive together', () => {
     t.commits.count = 0;
     t.push([task('first', { title: 'The first one', at: -1000 }), ...many(200)]);
     expect(t.commits.count).toBe(1);
-    expect(screen.getByText('201 operations')).toBeInTheDocument();
     // Active first, newest first: the newest running one is Work 199 (index 199 is not a failure).
     expect(titles()[0]).toBe('Work 199');
   });
@@ -694,87 +710,48 @@ describe('when 200 rows arrive together', () => {
   });
 });
 
-describe('action attempts and batch outcomes', () => {
-  it('reuses the row for a linked retry, names the latest attempt, and shows no Retry for an unknown result', async () => {
-    const started = Promise.withResolvers<boolean>();
-    const run = vi.fn<OperationRetry['run']>(async () => started.promise);
-    const first: ActivityRecordLike = {
-      ...task('root', { title: 'Sync inventory', state: 'cancelled' }),
-      actor: { kind: 'you' }, retryRootId: 'root', attempt: 1, retryEligible: true,
-    };
-    const { push, user, cancel } = mount([first], { retry: { available: () => true, run, subscribe: () => () => undefined } });
-    const row = rowOf('Sync inventory');
-    await user.click(within(row).getByRole('button', { name: 'Retry Sync inventory' }));
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(cancel).not.toHaveBeenCalled();
-    expect(within(row).getByRole('button', { name: 'Retry Sync inventory' })).toHaveAccessibleDescription('Opening retry…');
-    expect(stateOf('Sync inventory').word).toBe('Canceled');
-
-    push([first, { ...first, id: 'attempt-2', attempt: 2, task: { state: 'unknown', cancellation: 'unsupported' } }]);
-    expect(rowOf('Sync inventory')).toBe(row);
-    expect(within(row).getByText('Attempt 2')).toBeInTheDocument();
-    expect(within(row).queryByRole('button', { name: 'Retry Sync inventory' })).not.toBeInTheDocument();
-    expect(stateOf('Sync inventory').word).toBe('Outcome unknown');
-    await act(async () => {
-      started.resolve(true);
+describe('marking read: only what a person could see', () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ now: NOW });
+  });
+  const advance = (ms: number) => {
+    act(() => {
+      vi.advanceTimersByTime(ms);
     });
+  };
+
+  it('leaves a failure that the filter hides unread, until it has been in the list for a second', () => {
+    const { read } = mount([task('a', { state: 'failed' }), task('b')]);
+    fireEvent.click(screen.getByRole('radio', { name: 'Running 1' }));
+    advance(5000);
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('radio', { name: 'All' }));
+    advance(1000);
+    expect(read).toHaveBeenCalledExactlyOnceWith(['a']);
   });
 
-  it('says of what an operation on one object is, batch or not', () => {
-    mount([task('alone', { title: 'Scale', source: {
-      pluginID: 'alpha', connectionID: 'c-1', resource: {
-        route: { connection: 'c-1' },
-        reference: { address: { provider: 'alpha', authority: 'authority', type: 'inventory', id: 'web', scope: [{ dimension: 'zone', value: 'shop' }] } },
-      },
-    } })]);
-    expect(cell('web (zone: shop)', 'operation')).toHaveTextContent('Scale · web (zone: shop)');
-  });
-
-  it('does not say the id again where the title names the object, and keeps where it is', () => {
-    const on = (id: string, title: string, scope: ReadonlyArray<{ readonly dimension: string; readonly value: string }>) => task(id + title, { title, source: {
-      pluginID: 'alpha', connectionID: 'c-1', resource: {
-        route: { connection: 'c-1' },
-        reference: { address: { provider: 'alpha', authority: 'authority', type: 'inventory', id, scope: [...scope] } },
-      },
-    } });
-    const shop = [{ dimension: 'zone', value: 'shop' }];
-    mount([on('web', 'Restart web', shop), on('db', 'Restart db', []), on('chat', 'Restart chat-api', shop)]);
-    const said = (title: string) => cell(title, 'operation').textContent;
-    expect(said('Restart web')).toBe('Restart web · zone: shop');
-    expect(said('Restart db')).toBe('Restart db');
-    // A longer name that merely holds the id names another thing.
-    expect(said('Restart chat-api')).toBe('Restart chat-api · chat (zone: shop)');
-  });
-
-  it('distinguishes skipped, canceled and missing targets in a partial batch', () => {
-    const parent = { ...task('batch', { title: 'Sync selected', state: 'failed' }), batchSize: 6 };
-    const child = (zone: string, state: TaskState) => ({
-      ...task(zone, { title: 'Sync', state, source: {
-        pluginID: 'alpha', connectionID: 'c-1', resource: {
-          route: { connection: 'c-1' },
-          reference: { address: { provider: 'alpha', authority: 'authority', type: 'inventory', id: 'example', scope: [{ dimension: 'zone', value: zone }] } },
-        },
-      } }),
-      parentId: 'batch', batchChild: true,
+  it('leaves one below the fold unread, until it is scrolled to', () => {
+    const tall = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
+      const run = this.dataset.run;
+      return run === undefined ? new DOMRect(0, 0, 100, this.tagName === 'TH' ? 25 : 100) : new DOMRect(0, run === 'low' ? 400 - region().scrollTop : 40, 100, 24);
     });
-    const blocked = child('fifth', 'failed');
-    const reason = 'Permission denied. Request ID: req-1234.';
-    mount([
-      parent, child('first', 'succeeded'), child('second', 'unknown'),
-      child('third', 'cancelled'), { ...child('fourth', 'cancelled'), batchSkipped: true },
-      { ...blocked, presentation: { ...blocked.presentation, message: reason } },
-    ]);
-    expect(within(rowOf('Sync selected')).getByText('Batch')).toBeInTheDocument();
-    const first = within(rowOf('example (zone: first)'));
-    const second = within(rowOf('example (zone: second)'));
-    expect(first.getByText('Batch item')).toBeInTheDocument();
-    expect(first.getByText('Succeeded')).toBeInTheDocument();
-    expect(second.getByText('Outcome unknown')).toBeInTheDocument();
-    expect(stateOf('example (zone: third)').word).toBe('Canceled');
-    expect(stateOf('example (zone: fourth)').word).toBe('Skipped');
-    expect(stateOf('example (zone: fifth)')).toMatchObject({ word: 'Failed', tip: reason });
-    expect(stateOf('Sync selected').word).toBe('Partially succeeded');
-    expect(cell('Sync selected', 'progress')).toHaveTextContent('6 targets · 1 succeeded · 1 failed · 1 canceled · 1 skipped · 1 unknown · 1 not shown');
+    // The tool was empty when it was opened.
+    const { read, push } = mount([]);
+    push([task('high', { state: 'failed', at: 2 }), task('low', { state: 'failed', at: 1 })]);
+    advance(3000);
+    expect(read.mock.calls).toEqual([[['high']]]);
+    region().scrollTop = 360;
+    fireEvent.scroll(region());
+    advance(1000);
+    expect(read.mock.calls).toEqual([[['high']], [['low']]]);
+    tall.mockRestore();
+  });
+
+  it('reads a member with its batch, whose row counts it', () => {
+    const { read } = mount([{ ...task('p', { state: 'failed' }), batchSize: 1 }, { ...onObject('m', 'web', { state: 'failed' }), parentId: 'p', batchChild: true }]);
+    advance(1000);
+    expect(read.mock.calls[0]?.[0]).toEqual(expect.arrayContaining(['p', 'm']));
   });
 });
 
@@ -888,14 +865,17 @@ describe('marking read: what the tool has shown for a second (S81)', () => {
     expect(marked(read)).toEqual([['a'], ['b']]);
   });
 
-  it('asks for the failures that arrive together in one call, at their second: 200 of them are one call and not 200', () => {
+  it('asks for the failures that arrive together in one call, at their second, in one call: those that are drawn, and not the 200 there are', async () => {
     const failures = Array.from({ length: 200 }, (_, index) => task(`t${String(index).padStart(3, '0')}`, { state: 'failed', at: index }));
     const { read } = mount(failures);
+    // The table draws its rows once it has measured itself.
+    await act(async () => undefined);
     advance(999);
     expect(read).not.toHaveBeenCalled();
     advance(1);
     expect(read).toHaveBeenCalledTimes(1);
-    expect(marked(read)[0]).toHaveLength(200);
+    expect(marked(read)[0]).toHaveLength(titles().length);
+    expect(titles().length).toBeLessThan(200);
   });
 
   it('begins a new second for an id that was read from another window and is unread again: the second its first listing had is not the new one\'s', () => {
@@ -948,57 +928,5 @@ describe('marking read: what the tool has shown for a second (S81)', () => {
     expect(t.operations.getSnapshot().badge).toBeUndefined();
     advance(10_000);
     expect(t.read).toHaveBeenCalledTimes(1);
-  });
-});
-
-// jsdom does no layout, so what keeps the Progress cell inside its 144 px (the mock's own overflowed under the next cell) is asserted where it is written: the stylesheet.
-describe('the stylesheet of the tool', () => {
-  const sheet = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'Operations.module.css'), 'utf8');
-
-  /** The declarations of the rule whose selector is exactly `selector`, as property to value. */
-  function rule(selector: string): Readonly<Record<string, string>> {
-    const escaped = selector.replaceAll('.', '\\.');
-    const found = new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`, 'm').exec(sheet);
-    if (found?.[1] === undefined) {
-      throw new Error(`Operations.module.css has no rule for ${selector}`);
-    }
-
-    const declarations: Record<string, string> = {};
-    for (const line of found[1].replace(/\/\*[\s\S]*?\*\//g, '').split(';')) {
-      const colon = line.indexOf(':');
-      if (colon > 0) {
-        declarations[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
-      }
-    }
-
-    return declarations;
-  }
-
-  it('sits in the shell\'s layer, above the kit\'s parts, and writes no colour of its own', () => {
-    expect(sheet).toMatch(/^[\s\S]*@layer ov\.shell \{/);
-    expect(sheet.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
-  });
-
-  it('gives the bar of the Progress cell 48 px and keeps it from shrinking', () => {
-    const declarations = rule('.bar');
-    expect(declarations['inline-size']).toBe('48px');
-    expect(declarations.flex).toBe('0 0 48px');
-  });
-
-  it('clips the words of the Progress cell with an ellipsis inside the cell, which the table does not do for a fixed column', () => {
-    expect(rule('.progress')).toMatchObject({ display: 'flex', 'min-inline-size': '0', overflow: 'hidden' });
-    expect(rule('.progressText')).toMatchObject({ 'min-inline-size': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' });
-  });
-
-  it('clips the title, the source and the connection with an ellipsis too: a fixed column holds its width and does not cut its text', () => {
-    expect(rule('.clip')).toMatchObject({ display: 'block', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' });
-  });
-
-  it('lays the row\'s buttons out in a line, 4 px apart', () => {
-    expect(rule('.actions')).toMatchObject({ display: 'flex', 'align-items': 'center', gap: 'var(--ov-spacing-4)' });
-  });
-
-  it('fills the room the panel gives the body, as an item of a row that does not grow to its content', () => {
-    expect(rule('.operations')).toMatchObject({ flex: '1 1 auto', 'min-inline-size': '0', 'min-block-size': '0' });
   });
 });

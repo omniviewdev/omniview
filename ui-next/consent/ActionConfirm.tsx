@@ -1,9 +1,10 @@
 import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CONSENT_ALLOW, CONSENT_TITLE, ConsentDetails, cut, dependentsFact, dependentsRollup, linkedFact, linkedRollup, Titled, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, Titled, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
+import type { Fact as HostFact } from '../../consent-ui/ConsentPage';
 import { useArmed } from './armed';
 import { EndOperations } from './EndOperations';
 import { useContentHeight } from './contentHeight';
@@ -338,32 +339,52 @@ function nameOf({ name, label, alike }: Called) {
   return { title: visibleText(title.text), exact: visibleText(exact.text), hidden: title.hidden + exact.hidden };
 }
 
-// One group of the parameters. A title is the plugin's, and may read as "name: value": the value stands in a column of its own. A line feed in a value
-// is drawn as its escape, so that no value passes for a second parameter.
-function ParameterList({ label, parameters }: { readonly label: string; readonly parameters: readonly Called[] }) {
+// One group of the parameters, each a row as the facts above are: the name in the label's track and the value in its own, so that a title that reads as "name: value" is not taken for one. A title is the
+// plugin's: one that reads as a label of the host's says that it is a parameter's. A line feed in a value is drawn as its escape, so that no value passes for a second parameter.
+function ParameterRows({ label, parameters }: { readonly label: string; readonly parameters: readonly Called[] }) {
   return (
-    <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label={label}>
-      <dl className={styles.given}>
+    <section aria-label={label}>
+      <dl className={styles.rows}>
         {parameters.map(parameter => {
           const { title, exact, hidden } = nameOf(parameter);
           const shown = cut(parameter.value, VALUE_LIMIT);
           return (
-            <div key={parameter.name}>
-              <dt>
-                <bdi>{title}</bdi>
+            <Row key={parameter.name} icon="sliders-horizontal" label={(
+              <span className={styles.name}>
+                <bdi>{HOST_LABELS.has(title.trim().replace(/\s+/g, ' ').toLowerCase()) ? `Parameter: ${title}` : title}</bdi>
                 {exact !== '' && <>{' '}<code className={styles.path}><bdi>{exact}</bdi></code></>}
-              </dt>
-              <dd>
-                <span className={styles.path}><bdi>{visibleText(shown.text)}</bdi></span>
-                <Cutoff hidden={hidden + shown.hidden} />
-                {/* A part of its own, so that no value passes for the host's mark. */}
-                {parameter.default === true && <>{' '}<Chip size="small" tone="neutral">default</Chip></>}
-              </dd>
-            </div>
+              </span>
+            )}>
+              <span className={styles.value}><bdi>{visibleText(shown.text)}</bdi></span>
+              <Cutoff hidden={hidden + shown.hidden} />
+              {/* A part of its own, so that no value passes for the host's mark. */}
+              {parameter.default === true && <>{' '}<span><Chip size="small" tone="neutral">default</Chip></span></>}
+            </Row>
           );
         })}
       </dl>
-    </blockquote>
+    </section>
+  );
+}
+
+// The glyph of each row of a question of the host's, by its label.
+const FACT_ICONS: Readonly<Record<string, IconName>> = {
+  Target: 'box', Credential: 'key-round', For: 'server', 'Sends to': 'globe', 'Until now': 'history', 'May name an address': 'globe', 'Other settings': 'settings', Address: 'globe', Changes: 'git-compare', Ends: 'unplug', 'Asked by': 'user', Until: 'clock', 'Used by': 'workflow',
+  Plugin: 'blocks', Connection: 'server', 'Shared with': 'link', 'Made by': 'package', Told: 'link', 'Its connection': 'server', 'Whose names': 'box', 'Data source': 'box',
+  'Queries sent with': 'sliders-horizontal', 'Stays shared': 'link',
+};
+
+/** One value of a row: an address is whole, and wraps after the dots of its host; a note, a warning and what only explains stand beside it. */
+function FactLine({ label, value: { text, was, note = '', help = '', warn = '', address } }: { readonly label: string; readonly value: HostFact['values'][number] }) {
+  return (
+    <span className={styles.fact}>
+      {/* The arrow is the host's, and each side an element of its own: no value writes a change that is not one. */}
+      {was !== undefined && <><bdi>{visibleText(was)}</bdi><Icon name="arrow-right" /><span className={styles.said}>is now</span></>}
+      {address === true ? <span className={styles.path}><bdi>{breakableAfterDots(visibleText(text))}</bdi></span> : <Text variant={label === 'Target' || label === 'Credential' ? 'title' : 'body'}><bdi>{visibleText(text)}</bdi></Text>}
+      {note !== '' && <Text variant="caption" tone="muted"><bdi>{visibleText(note)}</bdi></Text>}
+      {warn !== '' && <Chip size="small" tone="warning">{warn}</Chip>}
+      {help !== '' && <Badge icon="circle-help" label={`About ${label}`} detail={help} />}
+    </span>
   );
 }
 
@@ -388,26 +409,30 @@ function Given({ parameters, lent }: { readonly parameters: Parameters; readonly
       <div id={headingId}><Text as="h2" variant="title">Parameters</Text></div>
       {taken.length > 0 && <>
         <Text as="h3" variant="body">Taken by Omniview from the object</Text>
-        <ParameterList label="Parameters taken from the object" parameters={taken} />
+        <ParameterRows label="Parameters taken from the object" parameters={taken} />
       </>}
       {given.length > 0 && <>
         {lent && <Text as="h3" variant="body">Given to the action</Text>}
-        <ParameterList label="Parameters given" parameters={given} />
+        <ParameterRows label="Parameters given" parameters={given} />
       </>}
       {/* Nothing states what these will be: they are named, so that a short list is not read as all there is. Each name is a chip of its own. */}
-      {unset.length > 0 && <Text as="p">
-        Not set:
-        {unset.map(parameter => {
-          const { title, exact, hidden } = nameOf(parameter);
-          return (
-            <Fragment key={parameter.name}>
-              {' '}
-              <Chip size="small" tone="neutral">{exact === '' ? title : `${title} ${exact}`}</Chip>
-              <Cutoff hidden={hidden} />
-            </Fragment>
-          );
-        })}
-      </Text>}
+      {unset.length > 0 && <dl className={styles.rows}>
+        <Row icon="sliders-horizontal" label="Not set">
+          {/* A box of their own, which wraps: a row holds a number and its names to one line, and no name here gives way. */}
+          <span className={styles.chips}>
+            {unset.map(parameter => {
+              const { title, exact, hidden } = nameOf(parameter);
+              return (
+                <Fragment key={parameter.name}>
+                  {' '}
+                  <Chip size="small" tone="neutral">{exact === '' ? title : `${title} ${exact}`}</Chip>
+                  <Cutoff hidden={hidden} />
+                </Fragment>
+              );
+            })}
+          </span>
+        </Row>
+      </dl>}
     </section>
   );
 }
@@ -430,7 +455,7 @@ function Said({ text }: { readonly text: string }) {
   const why = at < 0 ? '' : visibleText(text.slice(at + EXPLAINS.length));
   return lines.map((line, index) => (
     <Text key={index} as="p">
-      <bdi>{visibleText(line)}</bdi>
+      <bdi>{isolatedText(line, false, breakableAfterDots)}</bdi>
       {why !== '' && index === lines.length - 1 && <>{' '}<Badge icon="circle-help" label="About this request" detail={why} /></>}
     </Text>
   ));
@@ -473,7 +498,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
 
   const isArmed = useArmed();
 
-  const { subject, context, pageOf, borrowed } = request;
+  const { subject, context, pageOf, pageName = '', borrowed, facts = [] } = request;
   // The host puts them on one of the two.
   const parameters = request.parameters ?? borrowed?.given;
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;
@@ -497,9 +522,10 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   const target = subject?.name ?? (isBound ? request.target.Object || typeName : '');
   // An agent's object is called by its type too: by its id, as the question binds no name for it.
   const targetKind = subject?.kind ?? (!isBound ? '' : request.typeTarget !== undefined ? 'Type' : request.target.Object === '' ? '' : request.target.ResourceType);
-  // An id that stands under a name: of a type that shares its name, and of a plugin that a file brings, which may call itself anything.
-  const hostID = request.typeTarget?.id ?? (request.stage === 'plugin-install' ? request.target.Object : '');
   const connection = subject?.meta ?? (isBound ? request.connectionName || request.target.Connection : '');
+  // An id that stands under a name: of a type that shares its name, and of a plugin, which may call itself anything.
+  const pluginID = subject?.kind === 'Plugin' && connection === '' && subject.name !== request.target.Provider ? request.target.Provider : '';
+  const hostID = request.typeTarget?.id ?? (request.stage === 'plugin-install' ? request.target.Object : pluginID);
   const connectionID = request.showConnectionID === true ? request.target.Connection : '';
   const scope = subject?.scopeUnknown === true ? undefined : subject?.scope !== undefined ? joined([subject.scope])
     : borrowed?.object !== undefined ? joined([scopeOfObject(borrowed.object)])
@@ -517,8 +543,13 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   return (
     <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId} aria-describedby={[factsId, hasReach && reachId, message !== '' && messageId, titled.whole.length > 0 && wholeId].filter(Boolean).join(' ')}>
       <header ref={header} className={styles.header} role="group" aria-label="Question" data-ov-scroll-region="">
-        <div id={titleId} className={styles.title} data-parts={titled.parts === undefined ? undefined : ''}>
-          <Text as="h1" variant="heading"><Titled title={title} parts={titled.parts} unseen={styles.said} /></Text>
+        {/* A title about settings says where they send, at its end: it is never cut. */}
+        <div id={titleId} className={styles.title} data-parts={titled.parts === undefined ? undefined : ''} data-whole={request.stage === 'settings' && !request.providerDeclared ? '' : undefined}>
+          <Text as="h1" variant="heading">
+            {titled.parts === undefined && !request.providerDeclared && request.title.trim() !== ''
+              ? <bdi>{isolatedText(request.title.trim())}</bdi>
+              : <Titled title={title} parts={titled.parts} unseen={styles.said} />}
+          </Text>
         </div>
         <dl id={factsId} className={styles.rows}>
           {borrowed !== undefined ? <>
@@ -545,12 +576,17 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
           )}
           <ScopeRows parts={scope} />
           {borrowed !== undefined && <Row icon="blocks" label="Owned by"><Plugin name={borrowed.owner} id={borrowed.ownerID} /></Row>}
-          <Row icon="user" label="Asked by">
+          {facts.map(({ label, values }) => (
+            <Row key={label} icon={FACT_ICONS[label] ?? 'info'} label={label}>
+              {values.map((value, at) => <FactLine key={at} label={label} value={value} />)}
+            </Row>
+          ))}
+          {!facts.some(fact => fact.label === 'Asked by') && <Row icon="user" label="Asked by">
             {isAgent ? <Chip tone="warning">External agent</Chip> : pageOf === undefined ? 'IDE window' : <>
               <Chip tone="warning">Plugin page</Chip>
-              <Named text={pageOf} />
+              <Plugin name={pageName} id={pageOf} />
             </>}
-          </Row>
+          </Row>}
           {(parameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
@@ -562,7 +598,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
           {linkedTogether !== undefined && <Row icon="link" label="Linked"><Known fact={linkedTogether} /></Row>}
         </dl>}
         {/* It follows the facts, so that no message, whoever writes it, ever pushes one of them out of view. */}
-        {message !== '' && <div id={messageId} className={styles.message}>
+        {message !== '' && <div id={messageId} className={styles.message} data-lines={request.providerDeclared ? undefined : ''}>
           {request.providerDeclared ? <PluginMessage text={message} isOpen={isMore} onToggle={() => {
             setMore(!isMore);
           }} />

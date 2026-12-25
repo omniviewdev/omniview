@@ -51,7 +51,7 @@ Nothing was removed. `CustomPageV1.definition` is new and optional: the `kind`, 
 | no entry of the sidebar is current | the list's entry is |
 | a connection chosen on the tab keeps the page and drops its parameters | the list opens in that connection |
 
-`list.page` names a list page, or a custom page of scope `connection` that has no `definition`. Such a page cannot be `home` or a sidebar entry, because it needs an object. Keep `title` and `icon`: a host from before this change ignores `definition` and uses them. The page does not claim its resource type, and the host draws no typed sections, contributed tabs or Relationships in it: use a detail page for those.
+A page of scope `plugin` can have a `definition` too, on a host that has this rule; an older one refuses the plugin. Its tab and path name no connection, and its `list.page` is a custom page of scope `plugin` that has no `definition`. For a page of scope `connection`, `list.page` names a list page, or a custom page of scope `connection` that has no `definition`. Such a page cannot be `home` or a sidebar entry, because it needs an object. Keep `title` and `icon`: a host from before this change ignores `definition` and uses them. The page does not claim its resource type, and the host draws no typed sections, contributed tabs or Relationships in it: use a detail page for those.
 
 ## A detail page names the type it shows (BREAKING)
 

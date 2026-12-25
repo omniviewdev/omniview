@@ -87,6 +87,7 @@ export type { SourceContinuity, SourceCoverage, SourceMode, SourceSessionState }
 export type {
   AccessRoute,
   ActionRequest,
+  PluginActionRequest,
   Count,
   Coverage,
   Dimension,

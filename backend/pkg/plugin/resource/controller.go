@@ -51,7 +51,9 @@ const PluginName = "resource"
 // Event constants for resource controller events.
 const (
 	EventConnectionStatus = "connection/status"
-	EventSourceState      = "source/STATE"
+	// EventConnectionHeld says that a person's disconnect holds a connection, or that the disconnect failed (connection_held.go).
+	EventConnectionHeld = "connection/held"
+	EventSourceState    = "source/STATE"
 	// EventScopeValuesChanged says that the values of a scope dimension of a connection changed, so a window that shows them reads again (ScopeValuesChangedPayload).
 	EventScopeValuesChanged = "resource/scope-values/changed"
 	// EventEstateInventoryChanged says that the index of names a window searches changed: a listing of its estate landed, or the entries of a connection went. It carries nothing, and a
@@ -79,6 +81,7 @@ type ConnectionStatusPayload struct {
 
 func init() {
 	application.RegisterEvent[ConnectionStatusPayload](EventConnectionStatus)
+	application.RegisterEvent[ConnectionHeldPayload](EventConnectionHeld)
 	application.RegisterEvent[HostSourceStateEvent](EventSourceState)
 	application.RegisterEvent[ScopeValuesChangedPayload](EventScopeValuesChanged)
 	application.RegisterEvent[application.Void](EventEstateInventoryChanged)
@@ -108,6 +111,8 @@ type Controller interface {
 	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
 	// SetBroker installs the consent broker during native composition.
 	SetBroker(*actions.Broker)
+	// SetPluginNames installs what a question about a plugin itself calls it.
+	SetPluginNames(func(pluginID string) string)
 	// Endings asks, in the window, about the runs that the end of the host, a plugin or a connection would cut off.
 	Endings(actions.EndWindow) *actions.Endings
 	// SetChangeListConsent says whether the consent window of this build draws an apply's change list; without it every apply is refused.

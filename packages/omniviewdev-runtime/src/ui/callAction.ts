@@ -5,7 +5,7 @@ import { runAction } from '../action/service';
 import { watchActionConnectionReadiness, withActionConnectionReady } from '../connection/connectionReadiness';
 import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes, type AppError } from '../errors/types';
-import type { AccessRoute, ActionRequest, Value } from '../resource/v2/domain';
+import type { AccessRoute, ActionRequest, PluginActionRequest, Value } from '../resource/v2/domain';
 import { encodeResourceActionRequestJSON, ResourceActionTargetError } from '../resource/v2/requestJSON';
 
 export interface CallActionOptions {
@@ -13,9 +13,9 @@ export interface CallActionOptions {
   pluginID: string;
   /**
    * What the host's unary action takes: the connection (`route`), the action's id, its input as a `Value` (`jsonToValue` makes one), and the instance (`reference`, which carries the incarnation the plugin
-   * checks) or the type (`typeTarget`) it runs on. `expectedDescriptor` is optional, as it is for the host.
+   * checks) or the type (`typeTarget`) it runs on. `expectedDescriptor` is optional, as it is for the host. An action of the plugin itself names an empty connection and neither target.
    */
-  request: ActionRequest;
+  request: ActionRequest | PluginActionRequest;
   /** Stops the call: it rejects with the signal's reason at once, cancels the host call when one is in flight, and delivers nothing that arrives afterwards. */
   signal?: AbortSignal;
 }
@@ -86,7 +86,9 @@ function beforeSending(cause: unknown, ready: boolean): AppError {
  * file: Wails writes the arguments and the result of every binding call to its own log at the debug level, and the host never sets that level (`TestWailsApplicationsKeepPrivateDataOutOfLogs`, root package, fails when it
  * does; `credential_service_types.go` gives the reason). Re-check that line of Wails (`messageprocessor_call.go`, "Binding call complete") whenever Wails is upgraded.
  *
- * The connection must be ready. A fresh, event-tracked connected snapshot can avoid a readiness check. The call never starts the connection, sends on a changed connection, or delivers an answer that arrives after it changed. The frontend knows only the
+ * An action of the plugin itself (`PluginActionRequest`) says an empty connection and names no resource and no type. Only a page that declares `scope: 'plugin'` may send one: the window refuses it from any other page with FORBIDDEN. Nothing needs to be connected for it, and the plugin's handler has no client of any connection.
+ *
+ * Otherwise the connection must be ready. A fresh, event-tracked connected snapshot can avoid a readiness check. The call never starts the connection, sends on a changed connection, or delivers an answer that arrives after it changed. The frontend knows only the
  * changes it has heard of; the host fences the rest (the plugin's generation and the source epoch, and a success on a cancelled context is an error).
  *
  * The answer is a `Value`; `valueToJSON` reads it as JSON. A rejection is an `Error` that holds the host's public problem and nothing else (`parseAppError(error)` returns it): not the request, not the answer, not the text of a
@@ -99,7 +101,7 @@ function beforeSending(cause: unknown, ready: boolean): AppError {
  * asked or recorded, with FORBIDDEN and a sentence that says to use `runAction` (an action with no effect, or one this host does not know, is never admitted to the catalog: it answers
  * INVALID_REQUEST). That is a breaking change for a page that ran a write through this call. A read that declares a confirmation still asks the person first, as it did. The host holds the
  * questions that pages' calls put to the person to a share of its queue (at most half of it for one window), and a confirmation that the person declined is answered again as declined,
- * without a question, for a short time.
+ * without a question, for a short time: the problem (`parseAppError`) then has `retryAfterSeconds`, and a page says `Paused`.
  */
 export function callAction(input: CallActionOptions): Promise<Value> {
   return callOnce(input, 'read', true).then(valueOf);
@@ -183,8 +185,10 @@ async function callOnce({ pluginID, request, signal, current, authorize, chosen 
   signal?.throwIfAborted();
   // The connection that is checked is the connection that is asked: a caller that changes its object while the check runs changes neither.
   const { connection } = request.route;
-  if (resourceOnly && (typeof connection !== 'string' || connection === '')) throw rejection(forbidden);
   const sent: HostActionRequest = { ...request, route: { connection } };
+  // A page's request on a resource or a type that lost its connection is not one of the plugin itself, and neither is an apply.
+  const isOfPlugin = connection === '' && page === undefined && sent.reference === undefined && sent.typeTarget === undefined;
+  if (resourceOnly && !isOfPlugin && (typeof connection !== 'string' || connection === '')) throw rejection({ ...forbidden, notDispatched: true });
   let running: CancellablePromise<ActionAnswer> | undefined;
   let answered = false;
   const currentTarget = resourceOnly ? page?.current : current;
@@ -201,8 +205,8 @@ async function callOnce({ pluginID, request, signal, current, authorize, chosen 
   const dispatch = async (): Promise<ActionAnswer> => {
     ready = true;
     signal?.throwIfAborted();
-    // Untyped callers of the curated entry cannot send a non-resource target.
-    running = AnsweredAction(pluginID, sent, resourceOnly, beforeSend, lane, chosen);
+    // Untyped callers of the curated entry cannot send an action of a connection.
+    running = AnsweredAction(pluginID, sent, resourceOnly && !isOfPlugin, beforeSend, lane, chosen);
     sending = true;
     const answer = await running;
     answered = true;

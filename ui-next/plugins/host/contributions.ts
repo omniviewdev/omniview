@@ -143,6 +143,8 @@ export function askedPage(pages: Readonly<Record<string, PageV1>>, plugin: strin
 export type PluginSource = {
   readonly getSnapshot: () => readonly PluginEntry[];
   readonly subscribe: (listener: () => void) => () => void;
+  /** What an installed plugin is called, whether or not it is on. */
+  readonly nameOf?: ((id: string) => string | undefined) | undefined;
 };
 
 /** What the window knows of a plugin's connections (`ContributionsDeps.choice`). */
@@ -261,7 +263,8 @@ export function describeOverview(pluginName: string, route: Route, definition: O
  */
 export function describeCustom(pluginName: string, route: Route, page: CustomPageV1, connectionName?: string): Description {
   if (page.definition !== undefined) {
-    return describeDetail(pluginName, route, page.definition, connectionName);
+    const { connection: _unread, ...params } = route.params;
+    return describeDetail(pluginName, page.scope === 'plugin' ? { ...route, params } : route, page.definition, connectionName);
   }
 
   const connection = page.scope === 'plugin' ? undefined : connectionOf(route);

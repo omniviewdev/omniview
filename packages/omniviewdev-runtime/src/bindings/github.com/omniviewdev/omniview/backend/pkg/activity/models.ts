@@ -78,6 +78,11 @@ export class Record {
     "unanswered"?: boolean;
     "run"?: RunSummary | null;
 
+    /**
+     * Asking says that the run waits for the answer to its question. It is held in memory only.
+     */
+    "asking"?: boolean;
+
     /** Creates a new Record instance. */
     constructor($$source: Partial<Record> = {}) {
         if (!("id" in $$source)) {

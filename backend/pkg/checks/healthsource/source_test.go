@@ -211,7 +211,9 @@ func newRig(t *testing.T) *rig {
 	t.Cleanup(r.registry.Close)
 	section, err := problemsdesktop.New(problemsdesktop.Config{
 		Registry: r.registry, Windows: window{invocation.NewScope(invocation.KindWindow)}, Host: r.host,
-		Emit: func(string, string) {},
+		Checks:       func() ([]problemsdesktop.Read, bool) { return nil, false },
+		FollowChecks: func(func()) func() { return func() {} },
+		Emit:         func(string, string) {},
 	})
 	require.NoError(t, err)
 	r.section = section

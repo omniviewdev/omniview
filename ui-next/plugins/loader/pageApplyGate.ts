@@ -1,6 +1,6 @@
 import type { PageApplyHooks } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
 import type { ActionOutcome } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
-import type { ActionRequest, ResourceReference, Value } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
+import type { ActionRequest, PluginActionRequest, ResourceReference, Value } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 
 /** The host's apply (`actions.ApplyActionID` in Go): the one action of the host a page may run, and only on the record the window shows it with. */
 export const APPLY_ACTION = 'omniview/resource.apply.v1';
@@ -47,7 +47,7 @@ export type PageApplyGate = (pluginID: string, ask: PageApplyAsk) => PageApplyAd
  * yet approved (`withdraw`, which answers whether the host withdrew it).
  */
 export type PageRunTransport = {
-  readonly run: (request: ActionRequest, signal: AbortSignal) => Promise<ActionOutcome>;
+  readonly run: (request: ActionRequest | PluginActionRequest, signal: AbortSignal) => Promise<ActionOutcome>;
   readonly apply: (request: ActionRequest, signal: AbortSignal, hooks: PageApplyHooks) => Promise<ActionOutcome>;
   readonly withdraw: (request: ActionRequest) => Promise<boolean>;
 };
@@ -239,7 +239,7 @@ const withdrawnByWindow: ActionOutcome = Object.freeze({ status: 'denied', withd
 const objectChanged: ActionOutcome = Object.freeze({ status: 'error', code: 'CONFLICT', message: 'The object changed. Review again.' });
 
 /** The request read once: a frozen snapshot of the run, or the admitted apply. `undefined` for anything that is not plain data or past a bound: the call is denied, and nothing of the page's is said. */
-function admitRequest(pluginID: string, request: unknown): { readonly run: ActionRequest } | { readonly apply: PageApplyAdmission } | undefined {
+function admitRequest(pluginID: string, request: unknown): { readonly run: ActionRequest | PluginActionRequest } | { readonly apply: PageApplyAdmission } | undefined {
   try {
     const snapshot = snapshotOf(request, 16, RUN_MEMBERS);
     if (snapshot.action !== APPLY_ACTION) {

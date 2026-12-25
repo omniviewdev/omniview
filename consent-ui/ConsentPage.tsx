@@ -37,6 +37,18 @@ type JsonObject = Readonly<Record<string, unknown>>;
 /** One parameter as the question says it. `default` marks a value nothing was sent for, which the action's schema states. */
 export type Given = { readonly name: string; readonly value: string; readonly filled?: true; readonly default?: true; readonly label?: string; /** Nothing was sent and no default is stated: there is no value. */ readonly unset?: true };
 
+/** One row of a question of the host's: the label is the host's own word, and each value may be anyone's text. */
+export type Fact = { readonly label: string; readonly values: ReadonlyArray<{ readonly text: string; readonly was?: string; readonly note?: string; readonly help?: string; readonly warn?: string; readonly address?: true }> };
+
+function isFactValue(value: unknown): boolean {
+  return isJsonObject(value) && hasOnly(value, ['text', 'was', 'note', 'help', 'warn', 'address']) && isText(value.text) && isOptionalText(value.was) && isOptionalText(value.note) && isOptionalText(value.help) && isOptionalText(value.warn)
+    && (value.address === undefined || value.address === true);
+}
+
+function isFact(value: unknown): boolean {
+  return isJsonObject(value) && hasOnly(value, ['label', 'values']) && isText(value.label) && value.label !== '' && Array.isArray(value.values) && value.values.length > 0 && value.values.every(isFactValue);
+}
+
 /** What the host says the question is about, for display. Only `target` carries authority. */
 export type Subject = Readonly<Record<typeof subjectFields[number], string>> & {
   /** Where the target is, where the question's target does not say it. */
@@ -110,6 +122,11 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly showConnectionID?: true;
   /** The plugin whose page asked (a page's apply): the host sets it from the lane the call came on. Only a window's question has one. */
   readonly pageOf?: string;
+  /** What that plugin's manifest calls it, beside its id. */
+  readonly pageName?: string;
+  /** The rows of a question of the host's about data sources or a credential, and the whole of it in lines, for the details. */
+  readonly facts?: readonly Fact[];
+  readonly detail?: string;
   /** The action runs on a connection of another plugin than its own: the host names the two, each by its manifest's name, which may be empty, and apart from it by its id. Only a window's question has one. */
   readonly borrowed?: Readonly<Record<typeof borrowedFields[number], string>> & {
     /** The object the host filled parameters from, as it holds it on the lent connection. */
@@ -130,7 +147,7 @@ type Confirmation = BaseConfirmation & (
   | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' | 'plugin-install' }
   | { readonly stage: NativeStage; readonly details: NativeDetails }
   /** What an end of the app, a plugin or a connection would cut off. `stopping`: they were asked to stop, and the window shows the wait. */
-  | { readonly stage: 'end-operations'; readonly operations: readonly EndedOperation[]; readonly stopping: boolean; /** What else ends, in the host's words. */ readonly alsoEnds: string; /** A yes loses unsaved changes, which the title says. */ readonly unsaved: boolean }
+  | { readonly stage: 'end-operations'; readonly operations: readonly EndedOperation[]; readonly stopping: boolean; /** What else ends, in the host's words. */ readonly alsoEnds: string; /** A yes loses unsaved changes, which the title says. */ readonly unsaved: boolean; /** The tabs whose changes are lost, where the title counts them. */ readonly discards: readonly string[] }
 );
 
 /** The title is a plugin's text, the state the host's word; `plugin` and `where` name the plugin that runs it, from the host's records, and the connection. */
@@ -320,7 +337,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     return undefined;
   }
 
-  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly operations?: unknown; readonly stopping?: unknown; readonly alsoEnds?: unknown; readonly unsaved?: unknown };
+  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly operations?: unknown; readonly stopping?: unknown; readonly alsoEnds?: unknown; readonly unsaved?: unknown; readonly discards?: unknown };
   const { stage } = data;
   if ((data.kind !== 'window' && data.kind !== 'agent')
     || typeof data.providerDeclared !== 'boolean'
@@ -347,6 +364,10 @@ function decodePrompt(value: unknown): Prompt | undefined {
     || (data.typeTarget !== undefined && !isTypeTarget(data.typeTarget))
     // A page asks only through a window, and its plugin is named.
     || (data.pageOf !== undefined && (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window'))
+    || (data.pageName !== undefined && (typeof data.pageName !== 'string' || data.pageOf === undefined))
+    // The rows and the lines are of the host's own questions alone.
+    || (data.facts !== undefined && (data.providerDeclared || !Array.isArray(data.facts) || !data.facts.every(isFact)))
+    || (data.detail !== undefined && (data.providerDeclared || typeof data.detail !== 'string'))
     // So is a borrowed connection: a window's question, with both plugins named.
     || (data.borrowed !== undefined && (!isBorrowed(data.borrowed) || data.kind !== 'window' || data.subject === undefined))
     || (data.parameters !== undefined && !(Array.isArray(data.parameters) && data.parameters.every(isGiven)))
@@ -362,11 +383,11 @@ function decodePrompt(value: unknown): Prompt | undefined {
   }
 
   if (stage === 'end-operations') {
-    const { stopping, alsoEnds = '', unsaved, operations = [] } = data;
+    const { stopping, alsoEnds = '', unsaved, operations = [], discards = [] } = data;
     // A question about unsaved changes may have no operation: every other has one.
     return request.kind === 'window' && areEndedOperations(operations) && (operations.length > 0 || unsaved === true) && (stopping === undefined || stopping === true)
-      && (unsaved === undefined || unsaved === true) && isText(alsoEnds)
-      ? { challenge, request: { ...request, stage, operations, stopping: stopping === true, alsoEnds, unsaved: unsaved === true } } : undefined;
+      && (unsaved === undefined || unsaved === true) && isText(alsoEnds) && Array.isArray(discards) && discards.every(isText)
+      ? { challenge, request: { ...request, stage, operations, stopping: stopping === true, alsoEnds, unsaved: unsaved === true, discards } } : undefined;
   }
 
   if ((stage !== 'action-batch' && stage !== 'resource-delete' && stage !== 'command')

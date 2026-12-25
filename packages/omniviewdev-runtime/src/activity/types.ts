@@ -144,6 +144,8 @@ export type ActivityRecord = {
   /** The run never began: nobody answered its question in time. */
   readonly unanswered?: boolean;
   readonly run?: ActivityRunSummary;
+  /** The run waits for the answer to its question. */
+  readonly asking?: boolean;
   data?: Value;
   task?: {
     state: TaskState;

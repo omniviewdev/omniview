@@ -8,7 +8,7 @@ import { HOST_PLUGIN } from '../hostPages';
 import type { WindowService } from '../windows';
 
 /** What a disconnect would reach, as far as the window knows it: the tabs open on the connection, and the sessions of the bottom panel that are live and belong to it. */
-export type Reach = { readonly tabs: number; readonly sessions: number };
+export type Reach = { readonly tabs: number; readonly sessions: number; /** What else ends with the connection, in the host's words ("2 terminals, 1 port forward"). */ readonly also?: string | undefined };
 
 /**
  * Whether the page a route names is read in the connection `key` of `plugin`. A plugin's page names the connection in its parameters. The Graph page is the host's, so its route's plugin is the host and the plugin whose connection it reads is a parameter of
@@ -39,23 +39,27 @@ function savedTabs(text: string | undefined, plugin: string, key: string): numbe
 /**
  * What a connection's disconnect reaches, counted from what the window already holds and no more (KL4): the tabs whose route names the connection (a plugin's page, and the Graph page of the connection), and the sessions of the bottom panel that are starting or running and whose
  * resource (their route) is in it. A session that ended is not reached, and nothing is asked of the plugin for it, so the count is exact only for what a route can say: a session that names no resource is not counted. A disconnect holds in every window, so the tabs of the
- * other windows count too, from the sessions they saved; their panel's sessions are not counted. A host that cannot say leaves this window's count. A chunk of its own: it is loaded when a question is made.
+ * other windows count too, from the sessions they saved; the terminals and port forwards of every window as `ends` words them. A host that cannot say leaves this window's count. A chunk of its own: it is loaded when a question is made.
  */
-export function reachOf(tabs: TabsStore, panel: PanelStore, windows?: Pick<WindowService, 'name' | 'states'>): (plugin: string, key: string) => Reach | Promise<Reach> {
+export function reachOf(tabs: TabsStore, panel: PanelStore, windows?: Pick<WindowService, 'name' | 'states'>, ends?: (plugin: string, key: string) => Promise<string>): (plugin: string, key: string) => Reach | Promise<Reach> {
   return (plugin, key): Reach | Promise<Reach> => {
-    const own: Reach = {
-      tabs: Object.values(tabs.getSnapshot().tabs).filter(({ location }) => readsIn(location.route, plugin, key)).length,
-      sessions: Object.values(panel.getSnapshot().sessions).filter(
-        (session) => session.plugin === plugin && (session.state === 'starting' || session.state === 'running') && session.route !== undefined && connectionOf(session.route) === key,
-      ).length,
-    };
-    if (windows?.states === undefined) {
+    const running = Object.values(panel.getSnapshot().sessions).filter(
+      (session) => session.plugin === plugin && (session.state === 'starting' || session.state === 'running') && session.route !== undefined && connectionOf(session.route) === key,
+    );
+    const own: Reach = { tabs: Object.values(tabs.getSnapshot().tabs).filter(({ location }) => readsIn(location.route, plugin, key)).length, sessions: running.length };
+    if (windows?.states === undefined && ends === undefined) {
       return own;
     }
 
-    return Promise.all([windows.name(), windows.states()]).then(
-      ([name, saved]) => ({ ...own, tabs: Object.entries(saved).reduce((count, [other, slots]) => (other === name ? count : count + savedTabs(slots?.[SESSION_SLOT], plugin, key)), own.tabs) }),
-      () => own,
+    const elsewhere = windows?.states === undefined ? Promise.resolve(0) : Promise.all([windows.name(), windows.states()]).then(
+      ([name, saved]) => Object.entries(saved).reduce((count, [other, slots]) => (other === name ? count : count + savedTabs(slots?.[SESSION_SLOT], plugin, key)), 0),
+      () => 0,
     );
+    // The host counts the terminals of every window: where it says them, this window's are not counted a second time.
+    const also = ends === undefined ? Promise.resolve(undefined) : ends(plugin, key).catch(() => undefined);
+    return Promise.all([elsewhere, also]).then(([more, words]) => ({
+      tabs: own.tabs + more,
+      ...(words === undefined || words === '' ? { sessions: own.sessions } : { sessions: running.filter((session) => session.tool !== 'terminal').length, also: words }),
+    }));
   };
 }

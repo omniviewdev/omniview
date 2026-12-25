@@ -171,6 +171,38 @@
     max-inline-size: 100%;
   }
 
+  /* Each value of a row of the host's has a line of its own, with what is said of it beside it. */
+  .row > dd > .fact {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ov-spacing-2) var(--ov-spacing-8);
+  }
+
+  .fact > * {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  /* A parameter's name and value are whole, with their spaces: what an action runs with is what a person approves. */
+  .name,
+  .value {
+    min-inline-size: 0;
+    white-space: pre-wrap;
+  }
+
+  .value {
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4);
+  }
+
   /* A long name gives way after two lines, and a label or a type after one. */
   /* A mark for assistive technology that draws nothing. */
   .said {
@@ -189,8 +221,14 @@
     white-space: pre-wrap;
   }
 
+  /* A line of the host's that wraps is indented, so that no name that wraps starts a line that reads as one of the host's. */
+  .message[data-lines] > p {
+    padding-inline-start: var(--ov-spacing-12);
+    text-indent: calc(-1 * var(--ov-spacing-12));
+  }
+
   /* A title with values is never clipped: what it says of the last one is as much a part of the question as the first. */
-  .title:not([data-parts]) > *,
+  .title:not([data-parts], [data-whole]) > *,
   .clip {
     display: -webkit-box;
     overflow: hidden;
@@ -300,34 +338,6 @@
     border-inline-start: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-inline);
-  }
-
-  /* One parameter to a row, its name and its value in columns of their own, its spaces kept. A name is never more than its column, so that each row reads across. */
-  .given {
-    display: grid;
-    grid-template-columns: fit-content(45%) minmax(0, 1fr);
-    column-gap: var(--ov-spacing-8);
-    margin: 0;
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
-  }
-
-  .given > div {
-    display: contents;
-  }
-
-  /* What an action runs with is what a person approves: it is never held to a few lines behind a scroll of its own, as a check's text is. The window grows with it, and then the page scrolls. */
-  .quote:has(> .given) {
-    max-block-size: none;
-  }
-
-  .given dt {
-    color: var(--ov-fg-muted);
-  }
-
-  .given dd {
-    min-inline-size: 0;
-    margin: 0;
   }
 
   .quote + * {

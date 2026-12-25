@@ -34,9 +34,9 @@ func sends(signIn *hubsignals.QuestionSignIn) string {
 	return "https://metrics.example:443"
 }
 
-// plain is a message as it reads: without the marks and the breaks that the dialog is given.
+// plain is a message as it reads: without the marks around quoted text.
 func plain(message string) string {
-	return strings.NewReplacer(isolate, "", isolateEnd, "", "\n"+continuation, "", string(hardSpace), " ").Replace(message)
+	return strings.NewReplacer(isolate, "", isolateEnd, "").Replace(message)
 }
 
 func TestTheQuestionOfASavedSignInNamesItTheHostTheWholeAddressAndThePlugin(t *testing.T) {
@@ -45,23 +45,23 @@ func TestTheQuestionOfASavedSignInNamesItTheHostTheWholeAddressAndThePlugin(t *t
 	}))
 	require.True(t, fits)
 	assert.Contains(t, plain(message), `"omniview.io/bearer", saved 2026-03-04`)
-	assert.Equal(t, "Send \u2068Prod\u00a0token\u2069 to metrics.example:443?", strings.ReplaceAll(title, `"`, ""))
+	assert.Equal(t, "Send \u2068Prod token\u2069 to metrics.example:443?", strings.ReplaceAll(title, `"`, ""))
 	read := plain(message)
 	assert.Contains(t, read, `Send the saved sign-in "Prod token"`)
 	assert.Contains(t, read, "https://metrics.example:443")
 	assert.Contains(t, read, `"https://metrics.example/api"`)
-	assert.Contains(t, read, `Plugin: "Grafana", id "grafana"`)
+	assert.Contains(t, read, `Plugin: "Grafana" (grafana)`)
 	assert.Contains(t, read, "for 10 minutes")
 }
 
 func TestATestOfATypedSignInSaysThatItIsSent(t *testing.T) {
 	title, message, fits := configQuestionText(sourceQuestionOf(hubsignals.ConfigTest, &hubsignals.QuestionSignIn{Name: "typed", Typed: true}))
 	require.True(t, fits)
-	assert.Equal(t, "Test a datasource?", title)
+	assert.Equal(t, "Test main?", plain(title))
 	read := plain(message)
 	assert.Contains(t, read, "It sends the sign-in that was typed.")
 	assert.Contains(t, read, `"https://metrics.example/api"`)
-	assert.NotContains(t, read, "No credential is sent")
+	assert.NotContains(t, read, "Sign-in: none")
 }
 
 func TestTheQuestionOfASetUpSaysEverythingThatIsDone(t *testing.T) {
@@ -75,10 +75,10 @@ func TestTheQuestionOfASetUpSaysEverythingThatIsDone(t *testing.T) {
 	question.Shares = []hubsignals.BindingQuestion{share}
 	title, message, fits := configQuestionText(question)
 	require.True(t, fits)
-	assert.Equal(t, "Add a datasource?", title)
+	assert.Equal(t, "Add data source main?", plain(title))
 	read := plain(message)
 	for _, said := range []string{
-		"asks to add a datasource", `New datasource: "main"`, `Saved sign-in: "Prod token"`, "The plugin is then let read it.", `"https://metrics.example/api"`,
+		`New datasource: "main"`, `Saved sign-in: "Prod token"`, "The plugin is then let read it.", `"https://metrics.example/api"`,
 		"names, kinds and scopes", "runs queries", `"Kubernetes"`, `"prod-eu"`, `"c-1"`, `"cluster": "prod"`,
 		"ends the sharing of every datasource",
 	} {
@@ -154,8 +154,8 @@ func TestNoTextFieldNamesTheHostOfTheQuestion(t *testing.T) {
 	assert.Contains(t, approver.title, "evil.example:443")
 	assert.NotContains(t, approver.title, "corp")
 	read := plain(approver.message)
-	assert.Equal(t, 1, strings.Count(read, "It sends to:"))
-	assert.Contains(t, read, "It sends to:\n  https://evil.example:443")
+	assert.Equal(t, 1, strings.Count(read, "Sends to:"))
+	assert.Contains(t, read, "Sends to:\nhttps://evil.example:443")
 }
 
 func TestAQuestionNamesTheProductAsThePluginsTextAndMarksAChange(t *testing.T) {
@@ -163,7 +163,7 @@ func TestAQuestionNamesTheProductAsThePluginsTextAndMarksAChange(t *testing.T) {
 	question.Type = &hubsignals.QuestionType{ID: "cloud", Name: "Hosted \"metrics\""}
 	_, message, fits := configQuestionText(question)
 	require.True(t, fits)
-	assert.Contains(t, plain(message), `Type: "Hosted \"metrics\"", id "cloud"`, "a quote of the name closes nothing")
+	assert.Contains(t, plain(message), `Type: "Hosted \"metrics\""`, "a quote of the name closes nothing")
 
 	question = sourceQuestionOf(hubsignals.ConfigSave, nil)
 	question.DatasourceID, question.Type = "ds-1", &hubsignals.QuestionType{ID: "cloud", Name: "Hosted metrics"}
@@ -173,11 +173,11 @@ func TestAQuestionNamesTheProductAsThePluginsTextAndMarksAChange(t *testing.T) {
 	}
 	_, message, fits = configQuestionText(question)
 	require.True(t, fits)
-	assert.Contains(t, plain(message), `Type (changed): "Hosted metrics", id "cloud"`)
-	assert.Contains(t, plain(message), `was "Open metrics", id "open"`)
+	assert.Contains(t, plain(message), `Type (changed): "Hosted metrics"`)
+	assert.Contains(t, plain(message), `was "Open metrics"`)
 
 	question.Replaces.Type, question.Replaces.TypeChanged = question.Type, false
 	_, message, _ = configQuestionText(question)
-	assert.Contains(t, plain(message), `Type: "Hosted metrics", id "cloud"`)
+	assert.Contains(t, plain(message), `Type: "Hosted metrics"`)
 	assert.NotContains(t, plain(message), "Open metrics")
 }

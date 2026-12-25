@@ -95,7 +95,7 @@ func pipe(file *os.File) bool {
 }
 
 // receive reads the one frame the parent sends and arms the dialog with it,
-// then holds the pipe, on which only the changes of a followed prompt may come. EOF or any unexpected data is revocation, never another
+// then holds the pipe, on which only the changes of a followed prompt may come, and for another one the wish to see its window. EOF or any unexpected data is revocation, never another
 // prompt or decision; so is EOF, or a frame that cannot be shown, before the
 // prompt. Either way the dialog ends without a proof.
 func (d *dialog) receive(parent io.Reader) {
@@ -112,8 +112,15 @@ func (d *dialog) receive(parent io.Reader) {
 		}
 		d.follow(change)
 	}
-	var unexpected [1]byte
-	_, _ = parent.Read(unexpected[:])
+	var more [1]byte
+	for {
+		if n, _ := parent.Read(more[:]); n != 1 || more[0] != raise {
+			return
+		}
+		if d.onRaise != nil {
+			d.onRaise()
+		}
+	}
 }
 
 func consentFiles(assets embed.FS) (fs.FS, error) {

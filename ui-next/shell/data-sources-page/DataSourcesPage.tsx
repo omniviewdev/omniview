@@ -1,4 +1,4 @@
-import { Button, EmptyState, ErrorBody, LayoutSwitch, LoadingBody, PageHeader, Stack, Text, ViewFrame } from '@omniviewdev/kit';
+import { Button, EmptyState, ErrorBody, LayoutSwitch, LoadingBody, PageHeader, Stack, StatusMark, Text, ViewFrame } from '@omniviewdev/kit';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { DATA_SOURCES_LAYOUTS } from '../../plugins/host/layout/pageLayouts';
@@ -131,6 +131,10 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     return onAsk(heed);
   }, [store, way]);
 
+  // The host says when a question is up. It is this page's only while the page waits for a call: another window's change asks too.
+  const [asking, setAsking] = useState(false);
+  useEffect(() => client.onQuestion(setAsking), [client]);
+  const waiting = asking && busy;
   // A host or a plugin that does not answer keeps the page loading for good: after a time the page says so, and can ask again.
   const [late, setLate] = useState<number | undefined>(undefined);
   const loading = snapshot.phase === 'loading';
@@ -243,6 +247,7 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     usersOf,
     way,
     busy,
+    asking: waiting,
     act,
     stop,
     refused,
@@ -385,12 +390,18 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
   const busyWith = adding || view.kind !== 'native' && state.edits.has(editing);
   return (
     <ViewFrame label="Data sources" fill header={(
-      <PageHeader title="Data sources" tile={{ icon: 'cable' }} layout={<LayoutSwitch page="Data sources" layouts={LAYOUT_OPTIONS} value={layout ?? ''} onValueChange={choose} />} commands={busyWith ? undefined : {
-        primary: addable ? { id: 'add', label: 'Add source', icon: 'plus', disabledReason: products.length === 0 ? 'No installed plugin takes one.' : undefined, onSelect: () => {
-          add();
-        } } : undefined,
-        utility: { id: 'refresh', label: 'Refresh', onSelect: page.reload },
-      }} />
+      <div className={styles.headerArea} data-page-top="">
+        <PageHeader title="Data sources" tile={{ icon: 'cable' }} layout={<LayoutSwitch page="Data sources" layouts={LAYOUT_OPTIONS} value={layout ?? ''} onValueChange={choose} />} commands={busyWith ? undefined : {
+          primary: addable ? { id: 'add', label: 'Add source', icon: 'plus', disabledReason: products.length === 0 ? 'No installed plugin takes one.' : undefined, onSelect: () => {
+            add();
+          } } : undefined,
+          utility: { id: 'refresh', label: 'Refresh', onSelect: page.reload },
+        }} />
+        {/* It lies over the header, so that nothing moves when it comes and goes; its region stays, so that it is read out. */}
+        <div role="status" className={styles.waiting}>
+          {waiting ? <><StatusMark role="progress" /><Text variant="caption">Waiting for approval…</Text></> : null}
+        </div>
+      </div>
     )}>
       {body}
       {sheet}

@@ -1170,6 +1170,8 @@ describe('admit: the custom page and the landing (a minor addition to version 1)
   it('admits a custom page of one object whose list is a custom page or a list page, and keeps the object in the host\'s copy', () => {
     expect(problemsOf(withObject(object()))).toEqual([]);
     expect(problemsOf(withObject(object({ list: { page: 'widgets', label: 'Widgets' } })))).toEqual([]);
+    const everywhere = customPage({ scope: 'plugin' });
+    expect(problemsOf(contribution({ pages: { widgets: page(), orders: everywhere, order: { ...everywhere, definition: object() } } }))).toEqual([]);
     const admission = admit(exportsOf(withObject(object())));
     expect(admission.ok && admission.contribution.pages.order).toMatchObject({ definition: object() });
   });
@@ -1177,7 +1179,9 @@ describe('admit: the custom page and the landing (a minor addition to version 1)
   it.each([
     ['an object without the parameter that names it', withObject(object({ identity: {} })), 'pages.order.definition.identity needs a name'],
     ['an object without a kind', withObject(object({ kind: '' })), 'pages.order.definition.kind is not a non-empty string'],
-    ['an object of a page read in no connection', withObject(object(), { scope: 'plugin' }), 'pages.order.definition names the object of a page of scope "connection"'],
+    ['an object that is no object', withObject('order'), 'pages.order.definition is not an object'],
+    ['an object read in no connection whose list is read in one', withObject(object(), { scope: 'plugin' }), 'pages.order.definition.list.page "orders" is not a list page of this contribution'],
+    ['an object read in no connection whose list is a list page', withObject(object({ list: { page: 'widgets', label: 'Widgets' } }), { scope: 'plugin' }), 'pages.order.definition.list.page "widgets" is not a list page of this contribution'],
     ['a list that is no page', withObject(object({ list: { page: 'nothing', label: 'x' } })), 'pages.order.definition.list.page "nothing" is not a list page of this contribution'],
     ['a list that is the page of an object itself', withObject(object({ list: { page: 'order', label: 'x' } })), 'pages.order.definition.list.page "order" is not a list page of this contribution'],
   ])('refuses %s', (_name, value, expected) => {

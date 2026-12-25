@@ -19,13 +19,14 @@ export type RunActionOptions = CallActionOptions;
  * - `denied`: the action did not run because it was not approved. The person declined the confirmation, or let it expire, or the host's rules refused the request before it was sent (an action that is not
  *   of the page's own plugin, an action of the host other than the apply, an apply of a record the page on screen does not show, a target that is not a resource, a permission the host refused), or the
  *   window withdrew an apply because the page on screen changed while it waited. That last one has `withdrawn`: nobody declined anything, and a page says so. The others it cannot tell apart, and is not meant
- *   to. A decline is remembered for a short time: the same call is `denied` again without asking the person again.
+ *   to. A decline is remembered for a short time: the same request is `denied` again without asking the person, and so is every request of the action after three of them were declined, or of the plugin after six.
+ *   Such an answer has `code: 'PAUSED'` and `retryAfterSeconds`: show `Paused` with the time that is left, since the press looks dead otherwise.
  */
 export type ActionOutcome =
   | { readonly status: 'ok'; readonly value: Value; readonly activityId?: string }
   | { readonly status: 'error'; readonly code: string; readonly message: string; readonly fields?: Readonly<Record<string, string>> }
   | { readonly status: 'cancelled' }
-  | { readonly status: 'denied'; readonly withdrawn?: true };
+  | { readonly status: 'denied'; readonly withdrawn?: true; readonly code?: 'PAUSED'; readonly retryAfterSeconds?: number };
 
 /**
  * The outcome that a rejection of the run lane means. The host decides the classes: the person's decline or silence is `DECLINED`, and a refusal of permission before dispatch is `FORBIDDEN`
@@ -40,7 +41,8 @@ function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutco
   }
 
   if (code === 'DECLINED' || (problem.notDispatched === true && (code === 'FORBIDDEN' || code === 'UNAUTHORIZED'))) {
-    return { status: 'denied' };
+    const { retryAfterSeconds } = problem;
+    return { status: 'denied', ...(code === 'DECLINED' && retryAfterSeconds !== undefined ? { code: 'PAUSED', retryAfterSeconds } : undefined) };
   }
 
   // The outcome holds the class, the host's public sentence of the problem and the plugin's field map and nothing else: not the request, not the answer, not the text of a transport failure.
@@ -58,7 +60,7 @@ export async function runPageApply(input: RunActionOptions, hooks: PageApplyHook
 }
 
 /**
- * Asks the host to run one of the page's own plugin's catalog actions on a resource or a resource type, and answers what came of it (`ActionOutcome`). It never rejects for a failure of the call.
+ * Asks the host to run one of the page's own plugin's catalog actions, on a resource, on a resource type or of the plugin itself, and answers what came of it (`ActionOutcome`). It never rejects for a failure of the call.
  *
  * The page requests and the person approves. The host treats the call as a run that the window started from a row menu: it admits and validates the target and applies its policy. When the action is
  * destructive, or its descriptor declares a confirmation, the person is asked in the native window; an action that needs neither runs without a question, as it does from a row menu. A write is
@@ -68,7 +70,7 @@ export async function runPageApply(input: RunActionOptions, hooks: PageApplyHook
  * screen changes before the send, nothing is sent and the page reads `denied`; after it, the window asks the host to withdraw the question, and the page reads `denied` only when the host withdrew it, and the
  * apply's own outcome when the person had said yes. The person is always asked, with the list of changes. The stable build refuses the apply.
  *
- * It takes an instance or a type target. A finite action answers when it ended, a streaming one that changes something when its plugin accepted it; a streaming read is an `error` of class `UNSUPPORTED`. A page that is given another plugin's id answers `denied`. The host holds each window to a small number of runs that wait for their answer, and
+ * It takes an instance or a type target, or none with an empty connection for an action of the plugin itself (`PluginActionRequest`): the question then names the plugin and no connection. A finite action answers when it ended, a streaming one that changes something when its plugin accepted it; a streaming read is an `error` of class `UNSUPPORTED`. A page that is given another plugin's id answers `denied`. The host holds each window to a small number of runs that wait for their answer, and
  * answers a run past it, or one that finds the person's confirmation line full, with an `error` of class `RESOURCE_LIMIT`.
  *
  * The page shares its window's JavaScript realm, so this is a narrowed call that the host sanctions, not a security boundary: code in the page can call the host's bindings without it. What the host decides for

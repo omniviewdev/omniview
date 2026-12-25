@@ -30,6 +30,9 @@ type AppError struct {
 	Location  *Location `json:"location,omitempty"`
 	// NotDispatched is a host attestation, never copied from provider errors.
 	NotDispatched bool `json:"notDispatched,omitempty"`
+	// RetryAfterSeconds is how long the host answers the same call without asking the person, after they refused it or the like of it. It is
+	// set where nobody was asked, and is zero for a refusal of the person.
+	RetryAfterSeconds int `json:"retryAfterSeconds,omitempty"`
 	// ProviderAccess is set when a plugin said that the person's own credential does not allow the action. It is the
 	// structured home of the plugin's sentence: FORBIDDEN shows the class's words in Detail, whatever a plugin says.
 	ProviderAccess *ProviderAccessDenial `json:"providerAccess,omitempty"`

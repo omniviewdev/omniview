@@ -436,6 +436,11 @@ export class UnsavedTab {
     "id": string;
     "title": string;
 
+    /**
+     * Plugin is the plugin whose page holds the changes: the end of its process drops them.
+     */
+    "plugin"?: string;
+
     /** Creates a new UnsavedTab instance. */
     constructor($$source: Partial<UnsavedTab> = {}) {
         if (!("id" in $$source)) {

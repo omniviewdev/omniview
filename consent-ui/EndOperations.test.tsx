@@ -59,6 +59,13 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
     expect(screen.getByRole('button', { name: /Discard/ })).toBeVisible();
   });
 
+  it('lists the tabs whose changes would be lost, each on a line of its own', async () => {
+    ask(Confirm, { ...question, title: 'Quit, stop 2 running operations and discard the changes in 2 tabs?', unsaved: true, discards: ['web', 'ap\u202ei'] });
+    expect(await screen.findByRole('heading', { name: 'Quit, stop 2 running operations and discard the changes in 2 tabs?' })).toBeVisible();
+    expect(screen.getByText('web')).toBeVisible();
+    expect(screen.getByText('ap⟦U+202E⟧i')).toBeVisible();
+  });
+
   it('keeps asking about the unsaved changes once the operations ended', async () => {
     changes.push({ title: 'Quit and discard the changes in web?', operations: [] });
     ask(Confirm, { ...question, title: 'Quit, stop 2 running operations and discard the changes in web?', unsaved: true });
@@ -135,7 +142,11 @@ it('keeps everything running on Escape, and does nothing on it while the operati
   expect(answers).toEqual([]);
   cleanup();
   ask(NextConfirm, question);
-  await screen.findByRole('button', { name: 'Keep running' });
+  // The page listens for Escape from an effect, which may not have run when the button is found: the focus comes from the same effects.
+  const keep = await screen.findByRole('button', { name: 'Keep running' });
+  await waitFor(() => {
+    expect(keep).toHaveFocus();
+  });
   fireEvent.keyDown(window, { key: 'Escape' });
   await screen.findByText('Decision sent.');
   expect(answers).toEqual([false]);

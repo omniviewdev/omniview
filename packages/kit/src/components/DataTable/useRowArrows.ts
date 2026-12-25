@@ -23,7 +23,14 @@ export function useRowArrows(regionRef: RefObject<HTMLElement | null>): void {
       if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
         // The same place in the next row, counted by cell: rows need not hold the same controls.
         const row = cell!.parentElement!;
-        const there = controlsOf(event.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling);
+        const beside = (from: Element) => (event.key === 'ArrowUp' ? from.previousElementSibling : from.nextElementSibling);
+        let to = beside(row);
+        // A row with no control, a heading of a part, is passed over.
+        while (to !== null && controlsOf(to).length === 0) {
+          to = beside(to);
+        }
+
+        const there = controlsOf(to);
         const same = there.filter((control) => control.closest('td')!.cellIndex === (cell as HTMLTableCellElement).cellIndex);
         next = same[own.filter((control) => control.closest('td') === cell).indexOf(target)] ?? same.at(-1) ?? there[0];
       } else {
@@ -35,7 +42,12 @@ export function useRowArrows(regionRef: RefObject<HTMLElement | null>): void {
         next = own[to];
       }
 
-      // The key is the table's even at an end, and no menu that opens on an arrow hears it: that opens with Enter or Space.
+      // A key that moves nothing is left to what stands around the table (Up at the first row may go to a search field). It is kept where it would open a menu: in a row an arrow moves, and a menu opens with Enter or Space.
+      const still = next === undefined || next === target;
+      if (still && !((event.key === 'ArrowUp' || event.key === 'ArrowDown') && target.hasAttribute('aria-haspopup'))) {
+        return;
+      }
+
       event.preventDefault();
       event.stopPropagation();
       next?.focus();

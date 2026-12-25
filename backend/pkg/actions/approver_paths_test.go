@@ -435,9 +435,10 @@ func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
 					Provider: wailsTestDeletePlugin, Connection: "conn-1", ResourceType: "objects", Object: "opaque", Action: DeleteActionID,
 					Scope: map[string]string{"resource-scope": "[]", invocationAuthority: "bound"},
 				},
-				CatalogRevision: 1, Stage: "resource-delete", Title: "Delete resource",
-				Subject: &access.Subject{Name: "opaque", Kind: "objects", Meta: "conn-1"},
-				Message: "This cannot be undone.", Label: "Delete",
+				CatalogRevision: 1, Stage: "resource-delete", Title: "Delete objects opaque?",
+				TitleParts: []access.TitlePart{{Text: "Delete objects ", Value: false, Name: ""}, {Text: "opaque", Value: true, Name: ""}, {Text: "?", Value: false, Name: ""}},
+				Subject:    &access.Subject{Name: "opaque", Kind: "objects", Meta: "conn-1"},
+				Message:    "This cannot be undone.", Label: "Delete",
 				Effect: string(sdkaction.EffectDestructive), ProviderDeclared: false, DescriptorDigest: "descriptor", Generation: "generation",
 				Incarnation: "uid",
 			}
@@ -506,8 +507,9 @@ func openRawDeleteRig(t *testing.T, person *scriptedApprover) approverRig {
 			return access.Confirmation{
 				ShowConnectionID: true, // The host of the fixture has no list of names.
 				PluginID:         target.Provider, ConnectionID: target.Connection, ArgumentsJSON: string(arguments), Kind: string(invocation.KindWindow),
-				SessionID: windows.owner(window), Target: target, CatalogRevision: 1, Stage: "exact", Title: "Delete resource",
-				Message: "This cannot be undone.", Label: "Delete", Effect: string(sdkaction.EffectDestructive),
+				SessionID: windows.owner(window), Target: target, CatalogRevision: 1, Stage: "exact", Title: "Delete Object object?",
+				TitleParts: []access.TitlePart{{Text: "Delete Object ", Value: false, Name: ""}, {Text: "object", Value: true, Name: ""}, {Text: "?", Value: false, Name: ""}},
+				Message:    "This cannot be undone.", Label: "Delete", Effect: string(sdkaction.EffectDestructive),
 				DescriptorDigest: "digest", Generation: "generation", Incarnation: "delete-uid",
 				Subject: &access.Subject{Name: "object", Kind: "Object", Meta: target.Connection},
 				// A hub with no graph says so: a person who deletes is asked with the word that nothing was counted.

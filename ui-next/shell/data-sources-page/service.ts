@@ -49,12 +49,15 @@ export const datasourcesClient: DatasourcesClient = {
   },
   test: async (target, datasource, signal) => await givenUp(SignalService.TestDatasource(request(target, { datasource })), signal) ?? NO_ANSWER,
   trySource: async (target, datasource, signIn, signal) => await givenUp(SignalService.TrySource(request(target, { datasource, signIn })), signal) ?? NO_ANSWER,
-  setUp: async (target, datasource, signIn, share) => {
-    const made = await SignalService.SetUpSource(request(target, { datasource, signIn, share: share.map((each) => ({ about: named(each.about), values: each.values })) }));
+  setUp: async (target, datasource, signIn, share, signal) => {
+    const made = await givenUp(SignalService.SetUpSource(request(target, { datasource, signIn, share: share.map((each) => ({ about: named(each.about), values: each.values })) })), signal);
     return made?.datasource ?? datasource;
   },
   health: async () => (await SignalService.SourceHealth())?.sources ?? [],
   onHealth: (listener) => Events.On('signals/health', () => {
     listener();
+  }),
+  onQuestion: (listener) => Events.On('signals/asking', (event) => {
+    listener(event.data === 'true');
   }),
 };

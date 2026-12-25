@@ -36,6 +36,8 @@ export interface AppError {
   requestId?: string;
   /** Host evidence that the mutation never reached the provider. */
   notDispatched?: true;
+  /** For how long the host answers the same call without asking the person, in seconds (code DECLINED): they refused it, or three like it, a moment ago. Absent when the person was asked and said no. */
+  retryAfterSeconds?: number;
   recovery?: 'correctRequest' | 'refreshContract' | 'restartQuery' | 'reconnect' | 'none';
   location?: { start: number; end: number; unit: 'utf8-byte' };
   /** The shells a terminal tried before it refused, in the order tried (code SHELL_UNAVAILABLE): one path to a line, no sentence to read. */

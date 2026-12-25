@@ -106,6 +106,7 @@ function world(name = 'main', panel = createPanelStore(), events = bus(), listed
     place: vi.fn<WindowService['place']>(async () => undefined),
     viewport: vi.fn<WindowService['viewport']>(async () => undefined),
     unsaved: vi.fn<WindowService['unsaved']>(async () => undefined),
+    confirmDiscard: vi.fn<WindowService['confirmDiscard']>(async () => false),
     list: vi.fn<WindowService['list']>(async () => listed),
     ...events,
     beginDrag: drag.beginDrag,
@@ -194,7 +195,7 @@ describe('how: window in a native window', () => {
 
     h.store.setUnsaved(settings, true);
     await settled();
-    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [{ id: settings, title: h.store.getSnapshot().tabs[settings].face.title }]);
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [{ id: settings, title: h.store.getSnapshot().tabs[settings].face.title, plugin: h.store.getSnapshot().tabs[settings].location.route.plugin }]);
     expect(service.unsaved).toHaveBeenCalledTimes(2);
 
     h.store.setUnsaved(settings, false);

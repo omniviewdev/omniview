@@ -51,11 +51,12 @@ export type World = {
   catalogue?: (about: Target) => Promise<readonly CatalogSignal[]>;
   refusal?: (datasource: Datasource) => TestResult | null;
   tried?: (datasource: Datasource, signIn: SignIn | null) => Promise<TestResult>;
-  setUp?: (datasource: Datasource) => Promise<void>;
+  setUp?: (datasource: Datasource, signal?: AbortSignal) => Promise<void>;
   save?: (datasource: Datasource) => Promise<void>;
 };
 
 const listening = new Set<() => void>();
+const questioned = new Set<(open: boolean) => void>();
 
 export function world(over: World = {}) {
   let saved = [...(over.saved ?? [])];
@@ -91,8 +92,8 @@ export function world(over: World = {}) {
     }),
     test: vi.fn(async (_target: Target, _datasource: Datasource) => PASSED),
     trySource: vi.fn(async (_target: Target, datasource: Datasource, signIn: SignIn | null, _signal?: AbortSignal) => (over.tried === undefined ? PASSED : over.tried(datasource, signIn))),
-    setUp: vi.fn(async (_target: Target, datasource: Datasource, _signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target }>) => {
-      await over.setUp?.(datasource);
+    setUp: vi.fn(async (_target: Target, datasource: Datasource, _signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target }>, signal?: AbortSignal) => {
+      await over.setUp?.(datasource, signal);
       const made = { ...datasource, id: 'ds-new' };
       saved = [...saved, made];
       for (const each of share) {
@@ -116,6 +117,12 @@ export function world(over: World = {}) {
     setPreference: vi.fn(async () => undefined),
     signals: async (about: Target) => (over.catalogue === undefined ? over.signals ?? [] : over.catalogue(about)),
     health: async () => health,
+    onQuestion: (listener: (open: boolean) => void) => {
+      questioned.add(listener);
+      return () => {
+        questioned.delete(listener);
+      };
+    },
     onHealth: (listener: () => void) => {
       listening.add(listener);
       return () => {
@@ -126,6 +133,12 @@ export function world(over: World = {}) {
   return {
     client,
     calls,
+    /** The host put a question to the person, or took it down. */
+    asks: (open: boolean) => {
+      for (const listener of questioned) {
+        listener(open);
+      }
+    },
     /** The host heard something new of a source. */
     hear: (next: Health[]) => {
       health = next;

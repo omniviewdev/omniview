@@ -142,7 +142,7 @@ describe('the Columns command of the Problems tool', () => {
   it('stays where the tool has no problem to list: the empty state is beside it, and the table is not drawn', () => {
     mount([], { document: stored(HIDING) });
     expect(trigger()).toBeInTheDocument();
-    expect(screen.getByText('No problems')).toBeInTheDocument();
+    expect(screen.getByText('No problems found')).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
   });
 
@@ -154,11 +154,19 @@ describe('the Columns command of the Problems tool', () => {
     expect(document.querySelector('[data-ov-resize]')).toBeNull();
   });
 
+  it('lists the column of connections by its name while no row names one', () => {
+    mount(conditions(1), { document: stored([...HIDING, { id: 'connection' }]) });
+    fireEvent.click(trigger());
+    expect(box('Connection').checked).toBe(true);
+    expect(headers()).not.toContain('Connection');
+    expect(within(dialog()).queryByText('connection')).toBeNull();
+  });
+
   it('lists the columns the table draws, the Condition as required and the row\'s commands not at all, and one a person hid unchecked', () => {
     mount(conditions(1), { document: stored(HIDING) });
     fireEvent.click(trigger());
 
-    expect(within(dialog()).getAllByRole('checkbox').map((one) => [one.closest('label')?.textContent, (one as HTMLInputElement).checked])).toEqual([['Source', false], ['Target', true]]);
+    expect(within(dialog()).getAllByRole('checkbox').map((one) => [one.closest('label')?.textContent, (one as HTMLInputElement).checked])).toEqual([['Source', false], ['Connection', true], ['Target', true]]);
     expect(within(dialog()).getByText('Required')).toBeInTheDocument();
     expect(within(dialog()).queryByText('Actions')).toBeNull();
   });
@@ -262,7 +270,7 @@ describe('what a choice costs the Problems tool', () => {
     expect(backend.host().value).toEqual({
       version: 1,
       lists: {
-        [SCOPE]: { columns: [{ id: 'condition' }, { id: 'source' }, { id: 'target', hidden: true }] },
+        [SCOPE]: { columns: [{ id: 'condition' }, { id: 'source' }, { id: 'connection' }, { id: 'target', hidden: true }] },
         [OTHER]: { columns: [{ id: 'operation' }, { id: 'progress', hidden: true }] },
       },
     });

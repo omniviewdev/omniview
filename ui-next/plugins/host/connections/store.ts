@@ -314,6 +314,14 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     };
 
     const stopStatus = api.onStatus(onEvent);
+    // Drawn at once, not after the next read: the pages of a held connection are hidden before anything they read ends.
+    const stopHeld = api.onHeld?.((plugin, key, held) => {
+      // No read begun before the word is taken: it would undo it.
+      newest = started;
+      host = host.map((entry): HostConnection => (entry.plugin === plugin && entry.key === key ? { ...entry, held: held || undefined } : entry));
+      publish();
+      onEvent();
+    });
     sync(true);
     const stopPlugins = options.onPlugins?.(() => {
       sync();
@@ -323,6 +331,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       stop: () => {
         isLive = false;
         stopStatus();
+        stopHeld?.();
         stopPlugins?.();
         for (const stop of followed.values()) {
           stop();

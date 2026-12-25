@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 	"testing"
 
@@ -94,4 +95,30 @@ func TestDisconnectInUseHoldsOnlyWhatItStopped(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, stopped)
 	require.True(t, listedState(t, ctrl, "p1-native").Held)
+}
+
+// Windows hear of the hold before the stop begins, so that they hide the connection's pages before anything they read ends.
+func TestTheHoldIsSaidBeforeAnythingOfTheConnectionStops(t *testing.T) {
+	ctrl, wrapper, _ := disconnectFixture(t)
+	emitter := newRecordingEmitter()
+	ctrl.emitter = emitter
+	ctx := context.Background()
+	_, err := wrapper.StartConnection(ctx, "p1", "p1-native")
+	require.NoError(t, err)
+
+	_, err = wrapper.DisconnectConnection(ctx, "p1", "p1-native", false)
+	require.NoError(t, err)
+
+	var said []string
+	for _, event := range emitter.Events() {
+		switch payload := event.Data[0].(type) {
+		case ConnectionHeldPayload:
+			said = append(said, fmt.Sprintf("held %t %s", payload.Held, payload.ConnectionID))
+		case ConnectionStatusPayload:
+			if payload.Status == "DISCONNECTED" {
+				said = append(said, "disconnected "+payload.ConnectionID)
+			}
+		}
+	}
+	require.Equal(t, []string{"held true p1-native", "disconnected p1-native"}, said)
 }
