@@ -1,6 +1,6 @@
 import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { CONSENT_ALLOW, CONSENT_TITLE, ConsentDetails, cut, dependentsFact, dependentsRollup, linkedFact, linkedRollup, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_TITLE, ConsentDetails, cut, dependentsFact, dependentsRollup, linkedFact, linkedRollup, Titled, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
@@ -14,6 +14,10 @@ const EXPLAINS = '\n\n';
 // How many types or scopes a fact names beside its number, and how many parts of a scope have a row. The details name them all.
 const NAMED_LIMIT = 2;
 const SCOPE_LIMIT = 3;
+// The columns that a title of about three lines holds, those that its values share, and the least that one gets.
+const TITLE_ROOM = 100;
+const TITLE_VALUES_ROOM = 72;
+const TITLE_VALUE_LEAST = 16;
 // A long id keeps both of its ends, where one differs from the next: two lines of the code face hold as much.
 const ID_ENDS = { head: 28, tail: 40 } as const;
 // A name over this many characters may not fit two lines. Its start then gives way on the first, and its end, these many characters, stands below it and is never cut.
@@ -72,6 +76,45 @@ function Quote({ text, label }: { readonly text: string; readonly label: string 
   return <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label={label}><bdi>{visibleText(text)}</bdi></blockquote>;
 }
 
+// A glyph of East Asia or an emoji is as wide as two others.
+const columns = (glyph = '') => (glyph >= '\u1100' ? 2 : 1);
+const widthOf = (glyphs: readonly string[]) => glyphs.reduce((sum, glyph) => sum + columns(glyph), 0);
+
+/** Text of at most `room` columns, with its two ends: a path or a version differs at its end. */
+function inRoom(text: string, room: number): string {
+  const glyphs = Array.from(text);
+  if (widthOf(glyphs) <= room) {
+    return text;
+  }
+
+  // The whole is wider than the room, so each end stops before it meets the other.
+  let head = 0;
+  for (let width = columns(glyphs[0]); width <= room / 3; width += columns(glyphs[head])) {
+    head += 1;
+  }
+
+  let tail = glyphs.length;
+  for (let width = columns(glyphs[tail - 1]); width <= room - room / 3 - 1; width += columns(glyphs[tail - 1])) {
+    tail -= 1;
+  }
+
+  return `${glyphs.slice(0, head).join('')}…${glyphs.slice(tail).join('')}`;
+}
+
+/**
+ * A title of about three lines: its values share the room evenly. It is never clipped, so one that needs more has them. `whole` is each parameter that needs a line of its own:
+ * one that was cut, or every one where the words alone are too long.
+ */
+function titleInRoom(parts: Request['titleParts']) {
+  const values = parts?.filter(part => part.value) ?? [];
+  const room = Math.max(TITLE_VALUE_LEAST, Math.floor(TITLE_VALUES_ROOM / Math.max(1, values.length)));
+  const drawn = parts?.map(part => part.value ? { ...part, text: inRoom(visibleText(part.text), room) } : { ...part, text: visibleText(part.text) });
+  const isTight = widthOf(Array.from(drawn?.map(part => part.text).join('') ?? '')) > TITLE_ROOM;
+  const whole = new Map(values.filter(({ text, name }) => name !== undefined && (isTight || inRoom(visibleText(text), room) !== visibleText(text))).map(part => [part.name, part]));
+  return { parts: drawn, whole: [...whole.values()] };
+}
+
+type Request = ActionConfirmProps['request'];
 type Borrowed = NonNullable<ActionConfirmProps['request']['borrowed']>;
 type Parameters = NonNullable<Borrowed['given']>;
 
@@ -214,10 +257,10 @@ function Dependents({ counts }: { readonly counts: DependentCounts }) {
 }
 
 /** The label of a part of a scope: the contract's own, unless it reads as one of the host's or has a letter that could be drawn as one. */
-function scopeLabel(dimension: string): string {
+function scopeLabel(dimension: string, kind = 'Scope'): string {
   const label = visibleText(dimension);
   // Spaces are collapsed where the label is drawn, so they are collapsed where it is compared.
-  return HOST_LABELS.has(label.trim().replace(/\s+/g, ' ').toLowerCase()) || !/^[ -~]*$/.test(label) ? `Scope: ${label}` : label.charAt(0).toUpperCase() + label.slice(1);
+  return HOST_LABELS.has(label.trim().replace(/\s+/g, ' ').toLowerCase()) || !/^[ -~]*$/.test(label) ? `${kind}: ${label}` : label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 function ScopeValues({ values }: Pick<ScopePart, 'values'>) {
@@ -353,6 +396,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const messageId = useId();
   const factsId = useId();
   const reachId = useId();
+  const wholeId = useId();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   // A long message of a plugin is whole or cut.
@@ -428,6 +472,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   // What the action reaches beyond its target is in the scroller: the header and the footer never push each other out of the window.
   const hasReach = dependentCounts !== undefined || dependentsTogether !== undefined || linkedEvidence !== undefined || linkedTogether !== undefined;
   const action = visibleText(request.target.Action);
+  const titled = titleInRoom(request.titleParts);
   const title = visibleText(request.title.trim()) || (action === '' ? CONSENT_TITLE : `Run ${action}?`);
   const confirmLabel = visibleText((request.label ?? '').trim()) || CONSENT_ALLOW;
   const isDestructive = request.effect === 'destructive';
@@ -457,10 +502,10 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const isTyped = phrase === undefined || typed.normalize('NFC').trim() === phrase.normalize('NFC');
 
   return (
-    <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId} aria-describedby={[factsId, hasReach && reachId, message !== '' && messageId].filter(Boolean).join(' ')}>
+    <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId} aria-describedby={[factsId, hasReach && reachId, message !== '' && messageId, titled.whole.length > 0 && wholeId].filter(Boolean).join(' ')}>
       <header ref={header} className={styles.header} role="group" aria-label="Question" data-ov-scroll-region="">
-        <div id={titleId} className={styles.title}>
-          <Text as="h1" variant="heading"><bdi>{title}</bdi></Text>
+        <div id={titleId} className={styles.title} data-parts={titled.parts === undefined ? undefined : ''}>
+          <Text as="h1" variant="heading"><Titled title={title} parts={titled.parts} unseen={styles.said} /></Text>
         </div>
         <dl id={factsId} className={styles.rows}>
           {borrowed !== undefined ? <>
@@ -496,7 +541,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           {borrowed !== undefined && (borrowed.given ?? []).length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || borrowed?.given !== undefined || context !== undefined || hasReach ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || borrowed?.given !== undefined || context !== undefined || hasReach ? 0 : undefined}>
         {hasReach && <dl id={reachId} className={styles.reach}>
           {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
           {dependentsTogether !== undefined && <Row icon="workflow" label="Dependents"><Known fact={dependentsTogether} /></Row>}
@@ -511,6 +556,11 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
             // What changed since a deletion was asked names what a plugin named: no line of it is the host's to give away.
             : request.stage === 'resource-delete' ? <Text as="p"><bdi>{visibleText(message)}</bdi></Text> : <Said text={message} />}
         </div>}
+        {titled.whole.length > 0 && <dl id={wholeId} className={styles.reach}>
+          {titled.whole.map(({ text, name = '' }) => (
+            <Row key={name} icon="sliders-horizontal" label={<bdi className={styles.line}>{scopeLabel(name, 'Parameter')}</bdi>}><Quote text={text} label={name} /></Row>
+          ))}
+        </dl>}
         {borrowed?.given !== undefined && borrowed.given.length > 0 && <Given parameters={borrowed.given} />}
         {context !== undefined && <Why context={context} />}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>

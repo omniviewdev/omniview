@@ -1,0 +1,97 @@
+/**
+ * What this window last read of each current value, so that a table or a page which comes to an object again has something to show before its own read answers. It holds the results that the reads made, never copies, under the subject with its
+ * incarnation: an object made again never finds the one before. It is bounded in pairs and in age. It drops what it holds of a connection that is no longer connected or whose read loses access, of a plugin that stops, and all of it when events
+ * may have been lost.
+ */
+
+import { Events } from '@wailsio/runtime';
+import { onEventsReconnect } from '../eventsReconnect';
+import type { SignalResult } from './useSignalQuery';
+
+const MAX_PAIRS = 4096;
+const MAX_AGE_MS = 600_000;
+
+export interface LastSignal {
+  readonly result: SignalResult;
+  /** When it was read, in milliseconds since the Unix epoch. */
+  readonly readAt: number;
+  /** It is older than two intervals of the read that made it: it may no longer be true, and is never shown as if it were. */
+  readonly old: boolean;
+}
+
+/** Whose a value is. */
+interface Owner {
+  readonly plugin: string;
+  readonly connection: string;
+  readonly signal: string;
+}
+
+const seen = new Map<string, Owner & { readonly result: SignalResult; readonly readAt: number; readonly liveMs: number }>();
+let listening: Array<() => void> = [];
+
+export function forget(gone: (owner: Owner) => boolean): void {
+  for (const [key, entry] of seen) {
+    if (gone(entry)) {
+      seen.delete(key);
+    }
+  }
+  if (seen.size === 0) {
+    listening.forEach((stop) => {
+      stop();
+    });
+    listening = [];
+  }
+}
+
+function listen(): void {
+  if (listening.length > 0) {
+    return;
+  }
+  listening = [
+    Events.On('connection/status', ({ data }) => {
+      if (data.status !== 'CONNECTED') {
+        forget(({ plugin, connection }) => plugin === data.pluginID && connection === data.connectionID);
+      }
+    }),
+    Events.On('plugin/state_change', ({ data }) => {
+      if (data.to !== 'Running') {
+        forget(({ plugin }) => plugin === data.pluginID);
+      }
+    }),
+    Events.On('plugin/crash', ({ data }) => {
+      forget(({ plugin }) => plugin === data.pluginID);
+    }),
+    onEventsReconnect(() => {
+      forget(() => true);
+    }),
+  ];
+}
+
+/** Takes what a read answered of one pair. One that could not be read leaves what was seen; any other answer without a value ends it. */
+export function remember(key: string, owner: Owner, result: SignalResult | undefined, liveMs: number): void {
+  if (result?.status === 'failed') {
+    return;
+  }
+  seen.delete(key);
+  if (result?.status !== 'ok') {
+    return;
+  }
+  seen.set(key, { ...owner, result, readAt: Date.now(), liveMs });
+  if (seen.size > MAX_PAIRS) {
+    seen.delete(seen.keys().next().value as string);
+  }
+  listen();
+}
+
+export function recall(key: string): LastSignal | undefined {
+  const entry = seen.get(key);
+  if (entry === undefined) {
+    return undefined;
+  }
+  const age = Date.now() - entry.readAt;
+  if (age > MAX_AGE_MS) {
+    seen.delete(key);
+    return undefined;
+  }
+  return { result: entry.result, readAt: entry.readAt, old: age > entry.liveMs };
+}

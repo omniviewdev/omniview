@@ -2144,6 +2144,14 @@ export function joinVersions<Version extends ReadVersion>(held: readonly Version
 // @public
 export function jsonToValue(input: unknown): Value;
 
+// @public (undocumented)
+interface LastSignal {
+    readonly old: boolean;
+    readonly readAt: number;
+    // (undocumented)
+    readonly result: SignalResult;
+}
+
 declare namespace link$0 {
     export {
         ConnectionKey
@@ -3498,6 +3506,8 @@ export interface SignalLogRequest {
 // @public (undocumented)
 export interface SignalQuery {
     readonly error: AppError | undefined;
+    // Warning: (ae-forgotten-export) The symbol "LastSignal" needs to be exported by the entry point v2.d.ts
+    readonly lastOf: (subject: SignalSubjectRequest, signal: string) => LastSignal | undefined;
     readonly phase: 'idle' | 'loading' | 'ready' | 'error';
     readonly refresh: () => void;
     readonly resultOf: (subject: SignalSubjectRequest, signal: string) => SignalResult | undefined;
@@ -3675,6 +3685,7 @@ export interface TableSignalDemand {
     readonly isFetching: boolean;
     readonly isLoading: boolean;
     readonly isLoadingFor: (body: object, signalID: string) => boolean;
+    readonly lastOf: (body: object, signalID: string) => LastSignal | undefined;
     readonly metrics: ReadonlyMap<string, ReadonlyMap<string, SignalResult>>;
     // (undocumented)
     readonly refresh: () => Promise<void>;

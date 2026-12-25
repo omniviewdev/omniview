@@ -279,12 +279,14 @@ export type DetailListRow = {
     readonly meta?: Cell | undefined;
     readonly to?: LinkTarget | undefined;
     readonly tip?: string | undefined;
+    readonly note?: string | undefined;
     readonly removed?: boolean | undefined;
 };
 
 // @public
 export type DetailListSection = DetailSectionBase & {
     readonly kind: 'list';
+    readonly meta?: string | undefined;
     readonly placement?: DetailPlacement | undefined;
     readonly rows: readonly DetailListRow[];
 };

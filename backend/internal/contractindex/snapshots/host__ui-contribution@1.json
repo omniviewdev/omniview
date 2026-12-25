@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 10,
+  "revision": 12,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:61392f66daa1f48e3be0289789e53621eb77a47afa58377d929747279cef964c",
+  "digest": "sha256:5836ce546a1e9fc5cba18708ab2c9b2dbcba079f5d8a731907f4643121a7cfc5",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -1805,6 +1805,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailListRow.note",
+      "since": 11
+    },
+    {
       "key": "member:DetailListRow.removed",
       "since": 0
     },
@@ -1835,6 +1839,10 @@
     {
       "key": "member:DetailListSection.kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailListSection.meta",
+      "since": 12
     },
     {
       "key": "member:DetailListSection.placement",
@@ -2023,6 +2031,10 @@
     {
       "key": "member:DetailSection.max",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection.meta",
+      "since": 12
     },
     {
       "key": "member:DetailSection.min",
@@ -2363,6 +2375,10 @@
     {
       "key": "member:DetailSection[kind=list].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=list].meta",
+      "since": 12
     },
     {
       "key": "member:DetailSection[kind=list].placement",
