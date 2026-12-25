@@ -73,7 +73,7 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 		return actions.NativeDeletePlan{}, err
 	}
 	return actions.NativeDeletePlan{
-		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName, Revision: stamp.Changes, Evidence: review.Evidence,
+		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName, DeletesContents: descriptor.DeletesContents, Revision: stamp.Changes, Evidence: review.Evidence,
 		TypeName: func(typ string) string {
 			for _, declared := range catalog.Types {
 				if declared.Type == typ && declared.DisplayName != "" {

@@ -40,6 +40,8 @@ type wailsDeleteFixture struct {
 	recheck       func(context.Context) error
 	// now is what a recheck finds of the one target that the question did not show; nil is nothing.
 	now *DeleteEvidence
+	// holds says that the type deleted is a container.
+	holds bool
 	// shows is what the question shows of each target; nil is nothing.
 	shows          *DeleteEvidence
 	beforeDispatch func(context.Context) error
@@ -74,7 +76,7 @@ func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
 			return hub.RunNativeDeleteBatch(ctx, plugin, input, func(ctx context.Context, requests []resourcev2.MutationRequest) (NativeDeletePlan, error) {
 				lifetime, release := context.WithCancel(t.Context())
 				return NativeDeletePlan{
-					Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
+					Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1, DeletesContents: f.holds,
 					Evidence: f.evidence(len(requests)), Release: release,
 					Recheck: func(ctx context.Context) (DeleteRecheck, error) {
 						f.rechecks.Add(1)

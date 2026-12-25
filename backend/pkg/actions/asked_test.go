@@ -310,6 +310,20 @@ func TestARailAsksOnce(t *testing.T) {
 	require.Equal(t, 1, rig.apart)
 }
 
+// Deleting a container takes what people put in it: its name is typed. The plugin says which types those are.
+func TestDeletingAContainerTakesItsName(t *testing.T) {
+	const reference = `{"address":{"provider":"native","authority":"bound","type":"objects","scope":[],"id":"opaque"},"incarnation":"uid"}`
+	for holds, typed := range map[bool]string{false: "", true: "opaque"} {
+		f := newWailsDeleteFixture(t)
+		f.holds = holds
+		encoded := `{"route":{"connection":"conn-1"},"targets":[{"reference":` + reference + `}],"token":"` + wailsTestDeleteToken() + `"}`
+		asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
+		require.NoError(t, err)
+		require.NotNil(t, asked.Question)
+		require.Equal(t, typed, asked.Question.TypedName)
+	}
+}
+
 // The small dialog says one line, what depends on it only where the host knows, and takes a typed word past twenty things.
 func TestWindowQuestion(t *testing.T) {
 	confirmation := access.Confirmation{Title: "Delete things?", Message: "This is final.\nMore.", Label: "Delete", Effect: string(sdkaction.EffectDestructive)}

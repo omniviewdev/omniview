@@ -108,6 +108,16 @@ export function RunApproved(pluginID: string, lane: string, encoded: string, que
     });
 }
 
+/**
+ * RunAsking is [Service.Run] from a window that draws a [Question]: where the person's yes is needed it may be answered with one, and then nothing has run. A caller of Run is never answered with a question: it
+ * is asked in a window of the host's, so a window that draws none is never left with a change that silently did not happen.
+ */
+export function RunAsking(pluginID: string, lane: string, encoded: string): $CancellablePromise<$models.RunResult> {
+    return $Call.ByID(2629645401, pluginID, lane, encoded).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
 // Private type creation functions
 const $$createType0 = $models.ActionSnapshot.createFrom;
 const $$createType1 = $models.RunResult.createFrom;

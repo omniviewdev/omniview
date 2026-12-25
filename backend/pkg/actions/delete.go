@@ -9,6 +9,7 @@ import (
 	"hash/maphash"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -192,8 +193,10 @@ type NativeDeletePlan struct {
 	Generation  string
 	Digest      string
 	DisplayName string
-	Revision    uint64
-	Evidence    []*DeleteEvidence
+	// DeletesContents says that the type is a container of separate things, which deleting one deletes with it ([resourcev2.ResourceType]): the person types a name before such a delete.
+	DeletesContents bool
+	Revision        uint64
+	Evidence        []*DeleteEvidence
 	// TypeName is the name a person knows a resource type of the provider by; a type it has none for keeps its own text.
 	TypeName func(string) string
 	Recheck  func(context.Context) (DeleteRecheck, error)
@@ -372,7 +375,14 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 			if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
 				slot.shown = plan.Evidence
 			}
-			return result, putToWindow(ctx, &confirmation, len(requests), plan.TypeName)
+			err = putToWindow(ctx, &confirmation, len(requests), plan.TypeName)
+			if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok && plan.DeletesContents {
+				slot.question.TypedName = strconv.Itoa(len(requests))
+				if len(requests) == 1 {
+					slot.question.TypedName = confirmation.Subject.Name
+				}
+			}
+			return result, err
 		}
 		h.burst(ctx)
 	}

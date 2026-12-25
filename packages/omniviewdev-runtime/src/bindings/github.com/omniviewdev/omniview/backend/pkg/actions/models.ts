@@ -7,6 +7,9 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as access$0 from "../access/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as apperror$0 from "../apperror/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -255,6 +258,11 @@ export class Question {
      */
     "dependents"?: string;
 
+    /**
+     * Given is what the action is given that the title does not say: quiet rows, for values the person did not enter.
+     */
+    "given"?: access$0.Given[];
+
     /** Creates a new Question instance. */
     constructor($$source: Partial<Question> = {}) {
         if (!("id" in $$source)) {
@@ -274,7 +282,11 @@ export class Question {
      * Creates a new Question instance from a string or object.
      */
     static createFrom($$source: any = {}): Question {
+        const $$createField7_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("given" in $$parsedSource) {
+            $$parsedSource["given"] = $$createField7_0($$parsedSource["given"]);
+        }
         return new Question($$parsedSource as Partial<Question>);
     }
 }
@@ -308,9 +320,9 @@ export class RunResult {
      * Creates a new RunResult instance from a string or object.
      */
     static createFrom($$source: any = {}): RunResult {
-        const $$createField2_0 = $$createType11;
-        const $$createField3_0 = $$createType13;
-        const $$createField5_0 = $$createType15;
+        const $$createField2_0 = $$createType13;
+        const $$createField3_0 = $$createType15;
+        const $$createField5_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
@@ -337,8 +349,10 @@ const $$createType7 = $Create.Nullable($$createType6);
 const $$createType8 = activity$0.Record.createFrom;
 const $$createType9 = DeleteBatchOutcome.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = $Create.Nullable($$createType8);
-const $$createType12 = DeleteBatchResult.createFrom;
-const $$createType13 = $Create.Nullable($$createType12);
-const $$createType14 = Question.createFrom;
+const $$createType11 = access$0.Given.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = $Create.Nullable($$createType8);
+const $$createType14 = DeleteBatchResult.createFrom;
 const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = Question.createFrom;
+const $$createType17 = $Create.Nullable($$createType16);
