@@ -29,9 +29,13 @@ function ask(fields: Record<string, unknown>) {
 }
 
 const prompt = async () => within(await screen.findByRole('alertdialog'));
+/** The one line of the front that says what is linked. */
+const front = async () => (await prompt()).getAllByText('Linked', { selector: 'dt' })[0].nextElementSibling as HTMLElement;
+/** The same in the details, whole. */
 const linked = async (value: unknown) => {
   ask({ linkedEvidence: value });
-  return within((await prompt()).getByRole('region', { name: 'Linked resources' }));
+  await userEvent.setup().click((await prompt()).getByRole('button', { name: 'Details' }));
+  return within((await prompt()).getByText('Linked resources', { selector: 'dt' }).nextElementSibling as HTMLElement);
 };
 
 const rowsOf = (list: HTMLElement) => within(list).getAllByRole('listitem');
@@ -39,11 +43,11 @@ const rowsOf = (list: HTMLElement) => within(list).getAllByRole('listitem');
 const values = (row: HTMLElement) => Object.fromEntries(within(row).getAllByRole('term').map((term) => [term.textContent, term.nextElementSibling?.textContent]));
 
 describe('a question that names linked resources', () => {
-  it('shows each with its words and its labelled values, ahead of the details', async () => {
+  it('counts and names them on one line, and shows each with its words and its labelled values in the details', async () => {
     const section = await linked(evidence);
 
-    expect(section.getByRole('heading', { level: 2, name: 'Linked resources' })).toBeVisible();
-    expect(section.getByText('1 resource is linked to this.')).toBeVisible();
+    expect(await front()).toHaveTextContent(/^1$/);
+    expect(section.getByText('1 linked')).toBeVisible();
     const row = section.getByRole('listitem');
     expect(row).toHaveTextContent('data-claim points to this');
     expect(values(row)).toEqual({ Type: 'gadgets', Plugin: 'other', Connection: 'West cluster', Relationship: 'mounts' });
@@ -77,46 +81,41 @@ describe('a question that names linked resources', () => {
   it('counts at least what was listed when not every one was read, and marks it', async () => {
     const section = await linked({ items: [item], omitted: 199, partial: true });
 
-    expect(section.getByText('At least 200 resources are linked to this.')).toBeVisible();
+    expect(await front()).toHaveTextContent(/^At least 200$/);
+    expect(section.getByText('At least 200 linked')).toBeVisible();
     expect(section.getByText('+199 more not shown')).toBeVisible();
-    expect(section.getByText('Partly read')).toBeVisible();
   });
 
   it('says that nothing was read rather than that nothing is linked, and marks what was not checked', async () => {
-    expect((await linked({ partial: true })).getByText('Not every linked resource was read, so nothing can be said about what links to this.')).toBeVisible();
+    expect((await linked({ partial: true })).getByText('Unknown: not everything was read')).toBeVisible();
+    expect(await front()).toHaveTextContent(/^Unknown$/);
     cleanup();
 
     const section = await linked({ reason: 'notChecked' });
-    expect(section.getByText('The graph could not check what links to this, so nothing can be said about it.')).toBeVisible();
-    expect(section.getByText('Not checked')).toBeVisible();
+    expect(await front()).toHaveTextContent(/^Unknown$/);
+    expect(section.getByText('Unknown: not checked')).toBeVisible();
     expect(section.queryByRole('list')).toBeNull();
   });
 
-  it('draws a name with hidden characters as data, and cuts a long one as the header does', async () => {
+  it('draws a name with hidden characters as data, and a long one whole in the details', async () => {
     const section = await linked({ items: [{ ...item, name: 'claim\u202Egnp\u0007', connection: 'east\u200B' }, { ...item, name: 'n'.repeat(150) }] });
     const [first, second] = rowsOf(section.getByRole('list'));
 
     expect(first).toHaveTextContent('claim⟦U+202E⟧gnp⟦U+0007⟧');
     expect(first).toHaveTextContent('east⟦U+200B⟧');
-    expect(second).toHaveTextContent('…50 more characters');
-    expect(second).not.toHaveTextContent('n'.repeat(101));
+    expect(second).toHaveTextContent('n'.repeat(150));
   });
 
-  it('shows the links in the details too, and reaches the list and the details by keyboard', async () => {
-    const section = await linked(evidence);
-    const shown = await prompt();
+  it('reaches what is linked by keyboard, with the details closed', async () => {
+    ask({ linkedEvidence: evidence });
 
-    expect(section.getByRole('region', { name: 'Linked resource list' })).toHaveAttribute('tabindex', '0');
-    expect(shown.getByRole('region', { name: 'Question details' })).toHaveAttribute('tabindex', '0');
-    await userEvent.setup().click(shown.getByRole('button', { name: 'Details' }));
-    expect(shown.getAllByRole('list', { name: 'Linked resource list' })[0]).toHaveTextContent('data-claim');
+    expect((await prompt()).getByRole('region', { name: 'Question details' })).toHaveAttribute('tabindex', '0');
   });
 
   it('draws a question without the member as before', async () => {
     ask({});
     const shown = await prompt();
 
-    expect(shown.queryByRole('region', { name: 'Linked resources' })).toBeNull();
     expect(shown.queryByText(/linked/i)).toBeNull();
   });
 });
@@ -206,32 +205,31 @@ describe('a batch that names linked resources', () => {
 
     expect(targets[0]).toHaveTextContent('Linked resources');
     expect(targets[0]).toHaveTextContent('first-claim');
-    expect(targets[1]).toHaveTextContent('The graph could not check what links to this');
+    expect(targets[1]).toHaveTextContent('Unknown: not checked');
     expect(targets[1]).not.toHaveTextContent('first-claim');
   });
 
   it.each([
-    { name: 'links and one not checked', members: [named('a'), named('b'), notChecked], line: '2 of 3 targets have linked resources; 1 not checked.' },
-    { name: 'links and none unread', members: [named('a'), undefined], line: '1 of 2 targets have linked resources.' },
-    { name: 'none found and one not checked', members: [undefined, notChecked], line: 'No target is confirmed to have linked resources; 1 not checked.' },
-    { name: 'nothing checked', members: [notChecked, notChecked], line: 'No target could be checked for linked resources.' },
-    { name: 'a part read', members: [{ partial: true }, undefined], line: 'No target is confirmed to have linked resources; 1 not checked.' },
+    { name: 'links and one not checked', members: [named('a'), named('b'), notChecked], line: 'At least 2 of 3 targets · 1 incomplete' },
+    { name: 'links and none unread', members: [named('a'), undefined], line: '1 of 2 targets' },
+    { name: 'none found and one not checked', members: [undefined, notChecked], line: 'Unknown on 1 of 2 targets' },
+    { name: 'nothing checked', members: [notChecked, notChecked], line: 'Unknown' },
+    { name: 'a part read', members: [{ partial: true }, undefined], line: 'Unknown on 1 of 2 targets' },
   ])('says on the front of $name', async ({ members, line }) => {
     ask(batchOf('action-batch', members.map((linkedEvidence, at) => ({ ...target(String(at)), linkedEvidence }))));
-    const section = within((await prompt()).getByRole('region', { name: 'Linked resources' }));
 
-    expect(section.getByText(line)).toBeVisible();
+    expect((await front()).textContent).toBe(line);
   });
 
   it('says nothing on the front where no target carries the member', async () => {
     ask(batchOf('action-batch', [target('a'), target('b')]));
 
-    expect((await prompt()).queryByRole('region', { name: 'Linked resources' })).toBeNull();
+    expect((await prompt()).queryByText('Linked')).toBeNull();
   });
 
   it('shows the links of its one target ahead of the details', async () => {
     ask(batchOf('action-batch', [{ ...target('a'), linkedEvidence: named('only-claim') }]));
 
-    expect(within((await prompt()).getByRole('region', { name: 'Linked resources' })).getByRole('listitem')).toHaveTextContent('only-claim');
+    expect(await front()).toHaveTextContent(/^1$/);
   });
 });

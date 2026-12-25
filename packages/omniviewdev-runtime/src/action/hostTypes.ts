@@ -1,6 +1,6 @@
 import type { ActivityRecord, StartResourceActionRequest } from '../activity/types';
 import type { AppError } from '../errors/types';
-import type { AccessRoute, ActionRequest, ResourceReference } from '../resource/v2/domain';
+import type { AccessRoute, ActionRequest, ResourceReference, Value } from '../resource/v2/domain';
 
 /** With no resource target, a nonempty route selects connection scope and an empty one selects plugin scope. */
 export type HostActionRequest = ActionRequest | (
@@ -70,3 +70,6 @@ export interface ConfirmExtensionCommandRequest {
   };
   readonly input: Readonly<Record<string, string | number | readonly string[]>>;
 }
+
+/** What the host answers for one action: its value, and the id of its record when the run goes on after the answer (a page's run of a streaming action). */
+export type ActionAnswer = { readonly value: Value; readonly activityId?: string };

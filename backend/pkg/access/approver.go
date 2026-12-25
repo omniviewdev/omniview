@@ -30,6 +30,22 @@ type Subject struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	Meta string `json:"meta"`
+	// Scope is where the target is, where the confirmation's target does not say it, by the dimensions of its type. ScopeUnknown says it
+	// has one that the host could not carry.
+	Scope        []SubjectScope `json:"scope,omitempty"`
+	ScopeUnknown bool           `json:"scopeUnknown,omitempty"`
+}
+
+// TypeTarget names the resource type of an action on a type, for display. IDDimension is the dimension of its scope that selects objects by their id, if one does.
+type TypeTarget struct {
+	Name        string `json:"name"`
+	IDDimension string `json:"idDimension,omitempty"`
+}
+
+// SubjectScope is one part of a target's scope. The dimension is the label that the plugin's contract gives it.
+type SubjectScope struct {
+	Dimension string `json:"dimension"`
+	Value     string `json:"value"`
 }
 
 // EvidenceRow is one observation behind a finding, not an action argument.
@@ -226,6 +242,10 @@ type Confirmation struct {
 	PluginName     string `json:"pluginName"`
 	ConnectionID   string `json:"connectionID"`
 	ConnectionName string `json:"connectionName"`
+	// TypeTarget is set where the target is a type and no object of it.
+	TypeTarget *TypeTarget `json:"typeTarget,omitempty"`
+	// ShowConnectionID says that the name of the connection does not say which one it is: the window draws its id beside it.
+	ShowConnectionID bool `json:"showConnectionID,omitempty"`
 	// ArgumentsJSON stays text so JavaScript cannot round numbers before display.
 	ArgumentsJSON    string            `json:"argumentsJSON"`
 	RequestedAt      time.Time         `json:"requestedAt"`

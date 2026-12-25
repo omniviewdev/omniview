@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -1395,6 +1396,11 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 	if len(frames) != 0 {
 		frameContext = frames[0]
 	}
+	// A session of an object keeps its one row below.
+	var named []string
+	if s.object == nil && frameContext.descriptor != nil {
+		named = namedIDs(s.target.Scope, frameContext.descriptor)
+	}
 	// The receipt is independent of provider versions, names and UIDs. An unchanged sibling
 	// retains its receipt. A replacement at the same address and UID cannot replay its predecessor.
 	var receipt string
@@ -1461,7 +1467,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			if err = s.validateFrameObservation(frameContext, o); err != nil {
 				return true, err
 			}
-			if s.object != nil && o.Record.Reference.Address.ID != s.object.grant.Object {
+			if id := o.Record.Reference.Address.ID; s.object != nil && id != s.object.grant.Object || named != nil && !slices.Contains(named, id) {
 				continue
 			}
 			member, key, err := makeSourceMember(o, costs[i])
@@ -1543,7 +1549,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			var key string
 			var next *sourceMember
 			if change.Observation != nil {
-				if s.object != nil && change.Observation.Record.Reference.Address.ID != s.object.grant.Object {
+				if id := change.Observation.Record.Reference.Address.ID; s.object != nil && id != s.object.grant.Object || named != nil && !slices.Contains(named, id) {
 					continue
 				}
 				member, k, err := makeSourceMember(*change.Observation, costs[i])

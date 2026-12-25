@@ -8,6 +8,7 @@ import { runAction, type ActionOutcome } from './runAction';
 import * as entry from './v2';
 
 const transport = vi.hoisted(() => ({
+  events: new Map<string, (event: unknown) => void>(),
   call: vi.fn<(method: string, plugin: string, lane: string, payload: string) => unknown>(),
   check: vi.fn(),
   link: 'unknown' as EventsLink,
@@ -16,7 +17,7 @@ vi.mock('@wailsio/runtime', () => ({
   Call: { ByName: transport.call },
   System: { IsDesktop: () => true },
   Create: { Any: (value: unknown) => value, Array: (fn: unknown) => fn, Nullable: (fn: unknown) => fn, Map: (_key: unknown, fn: unknown) => fn },
-  Events: { Emit: vi.fn(), On: () => () => undefined },
+  Events: { Emit: vi.fn(), On: (name: string, listener: (event: unknown) => void) => { transport.events.set(name, listener); return () => undefined; } },
 }));
 vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({
   CheckConnection: transport.check,
@@ -78,6 +79,33 @@ describe('runAction', () => {
     expect(transport.call).toHaveBeenCalledExactlyOnceWith(run, pluginID, 'run', expect.any(String));
     // Exactly what the page asked: nothing the call adds travels in the request, and no member of it says anything was approved.
     expect(JSON.parse(transport.call.mock.calls[0]?.[3] ?? '')).toEqual(request);
+  });
+
+  it('answers a run that goes on with the id of its record, and an abort after that stops nothing', async () => {
+    transport.call.mockResolvedValueOnce({ value: { kind: 'null' }, activityId: 'activity-1' });
+    const stop = new AbortController();
+
+    const outcome = await runAction({ pluginID, request, signal: stop.signal });
+    stop.abort();
+
+    expect(outcome).toEqual({ status: 'ok', value: { kind: 'null' }, activityId: 'activity-1' });
+    expect(transport.call).toHaveBeenCalledOnce();
+  });
+
+  it('tells a run that goes on with its id though the connection changed while it was asked, so that nobody starts it again', async () => {
+    const reply = Promise.withResolvers<unknown>();
+    const sent = Promise.withResolvers<void>();
+    transport.call.mockImplementation(() => {
+      sent.resolve();
+      return reply.promise;
+    });
+    const change = () => transport.events.get('connection/status')?.({ data: { pluginID, connectionID: 'east/β', status: 'DISCONNECTED' } });
+
+    const pending = runAction({ pluginID, request });
+    await sent.promise;
+    change();
+    reply.resolve({ value: { kind: 'null' }, activityId: 'activity-1' });
+    expect(await pending).toEqual({ status: 'ok', value: { kind: 'null' }, activityId: 'activity-1' });
   });
 
   describe('denied', () => {

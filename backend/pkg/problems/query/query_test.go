@@ -189,18 +189,20 @@ func TestThePageAndItsBounds(t *testing.T) {
 	}
 }
 
-func TestFacetsCountTheWholeMatch(t *testing.T) {
+// A chip counts what its click lists: the matches that were evaluated, on every page. What could not be evaluated is counted apart, in Unsure.
+func TestFacetsCountTheEvaluatedMatches(t *testing.T) {
 	r := fixture(t)
 	q, err := Parse("severity:>=info", now, time.UTC)
 	require.NoError(t, err)
 	answer, err := Search(r.Snapshot(), all(), q, "", 1)
 	require.NoError(t, err)
 	assert.Equal(t, 4, answer.Total)
-	assert.Equal(t, []Count{{"fatal", 1}, {"error", 1}, {"warning", 1}, {"info", 1}}, answer.Facets.Severity)
-	assert.Equal(t, []Count{{"Availability", 1}, {"capacity", 1}, {"coverage", 1}}, answer.Facets.Category)
-	assert.Equal(t, []Count{{"c1", 3}}, answer.Facets.Connection)
-	assert.Len(t, answer.Facets.Class, 3)
-	assert.Equal(t, []Count{{"scope.zone:a", 1}, {"scope.zone:b", 1}}, answer.Facets.Scope)
+	assert.Equal(t, 2, answer.Unsure)
+	assert.Equal(t, []Count{{"fatal", 1}, {"error", 1}}, answer.Facets.Severity)
+	assert.Equal(t, []Count{{"Availability", 1}}, answer.Facets.Category)
+	assert.Equal(t, []Count{{"c1", 1}}, answer.Facets.Connection)
+	assert.Equal(t, []Count{{"fixture.widget.crash", 1}}, answer.Facets.Class)
+	assert.Equal(t, []Count{{"scope.zone:a", 1}}, answer.Facets.Scope)
 	// The alert is a fatal that is suppressed: only the open, confirmed error counts.
 	assert.Equal(t, 1, answer.Badge)
 	// And the open, confirmed warning, whatever the query asks for: the stale one of the fixture does not count.

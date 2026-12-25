@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
-	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -78,8 +77,8 @@ const (
 	// applyNotShown is what a host whose consent window cannot draw a change list answers an apply with.
 	applyNotShown = "This confirmation window cannot show what an apply changes."
 	// applyReplaces and applyPatches are what the question says of the write it asks about.
-	applyReplaces = "This replaces the resource with the edited copy."
-	applyPatches  = "This changes only the listed fields of the resource."
+	applyReplaces = "Replaces the whole resource."
+	applyPatches  = "Changes only the listed fields."
 )
 
 // ApplyHubEntry is the host's apply as the catalog lists it: a write of one edited object, fenced by the revision it was read at. The window runs it
@@ -451,43 +450,10 @@ func (h *Hub) beginApplyRecording(pending *pendingConsent, plan ApplyPlan, reque
 }
 
 const (
-	// applyScopeHidden stands for a scope that cannot be shown as it is: none of it is echoed.
-	applyScopeHidden = "scope not shown"
-	// applyScopeRunes bounds the scope shown beside the object, all of it; a longer one is hidden.
-	applyScopeRunes = 120
 	// applyPageQuestion is the title of a page's apply, and applyPageRecord what its activity operation says of where it came from.
 	applyPageQuestion = "A page of %s asks to apply changes"
 	applyPageRecord   = "Started by a page of the plugin."
 )
-
-// applySubject is the object of an apply as the question shows it: its name and kind, and beside them its connection and its scope, so that two objects of
-// one name in two scopes never read alike. A scope is shown only whole and as it is; otherwise it is said to be hidden.
-func applySubject(target invocation.Target, displayName string, address resourcev2.ResourceAddress) *access.Subject {
-	subject := resourceSubject(target, displayName, 1)
-	if len(address.Scope) == 0 {
-		return subject
-	}
-	subject.Meta += " · " + applyScopeText(address.Scope)
-	return subject
-}
-
-func applyScopeText(scope []resourcev2.ScopeEntry) string {
-	var text strings.Builder
-	runes := 0
-	for i, entry := range scope {
-		for _, part := range [...]string{entry.Dimension, entry.Value} {
-			runes += utf8.RuneCountInString(part)
-			if shown, ok := apperror.PublicText(part, applyScopeRunes); !ok || shown != part || runes > applyScopeRunes {
-				return applyScopeHidden
-			}
-		}
-		if i > 0 {
-			text.WriteString(", ")
-		}
-		text.WriteString(entry.Dimension + ": " + entry.Value)
-	}
-	return text.String()
-}
 
 // applyPageOf is the plugin whose page started this apply, or empty for the window's own.
 func applyPageOf(ctx context.Context, target invocation.Target) string {
@@ -526,7 +492,7 @@ func (h *Hub) askApply(pending *pendingConsent, place *seat, plan ApplyPlan, wri
 		text.Title = fmt.Sprintf(applyPageQuestion, page)
 	}
 	confirmation := humanConfirmation(target, plan.Generation, plan.Digest, string(argumentsJSON), plan.Revision, sdkaction.EffectWrite, text, sent.Reference.Incarnation)
-	confirmation.Subject = applySubject(target, plan.DisplayName, sent.Reference.Address)
+	confirmation.Subject = resourceSubject(target, plan.DisplayName, 1)
 	confirmation.PageOf = page
 	reason := access.RunContext{
 		CheckID: "", CheckTitle: "", Message: "", Evidence: nil, Verification: "",

@@ -65,6 +65,8 @@ import { faceOf } from './connections/words';
 import { connectionOf, objectOf, routeKey, type PluginSource } from './contributions';
 import { focusPageSearch, hasPageSearch } from '../../shell/tabs/pageFocus';
 import { allHostPages, HOME_PAGE_ID, openHostPage } from './hostPages';
+import { layoutOn, PAGES_WITH_LAYOUTS } from './layout/pageLayouts';
+import type { PageLayoutStore } from '../../page/columnLayout';
 import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, type SlotSwitch } from './slotSwitch';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
@@ -128,6 +130,8 @@ export type HostPaletteDeps = {
   /** The window's bottom panel. Absent: there is no panel to toggle. */
   readonly panel: PanelStore | undefined;
   readonly platform: 'mac' | 'other';
+  /** The layouts chosen for pages (`layout/pageLayouts.ts`): a command for each layout that is not on. Absent: the window has nothing to keep a choice in, and offers none. */
+  readonly pageLayouts?: PageLayoutStore | undefined;
   /** Closes the window, where the app has one of its own. */
   readonly onCloseWindow: (() => void) | undefined;
   /** Opens Settings (the shell's control: `shell/settings/host.ts`). Absent: the window has none, and the command is not offered. */
@@ -529,7 +533,7 @@ type Stacked = { readonly owner: string; readonly sidebar: ShellSidebar };
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, openReport, updates, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined, stacked: Stacked | undefined): HostCommand[] {
+function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, openReport, updates, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings, pageLayouts }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined, stacked: Stacked | undefined): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const keymap: Keymap = bindings?.getSnapshot().keymap ?? defaultKeymap(platform, native);
@@ -852,6 +856,19 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
         return opened.status === 'refused' ? { ok: false, reason: opened.message } : true;
       },
     });
+  }
+
+  // A page with several layouts has one command for each that is not on, while the choice can be kept. It takes effect when the page is drawn, open now or not.
+  for (const page of PAGES_WITH_LAYOUTS) {
+    const kept = pageLayouts?.snapshot(page.page);
+    for (const layout of kept?.writable === true ? page.layouts : []) {
+      if (layout.id !== layoutOn(page, kept?.layout)) {
+        commands.push({ id: `host.layout.${page.page}.${layout.id}`, title: `${page.title}: show as ${layout.label}`, context: 'Layout', icon: layout.icon, run: () => {
+          pageLayouts?.write(page.page, layout.id);
+          return true;
+        } });
+      }
+    }
   }
 
   // What each command says of its chord is the keymap's: the default's and what a person chose. A command with none says none.

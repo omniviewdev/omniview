@@ -28,6 +28,7 @@ type prompt struct {
 	Request   access.Confirmation `json:"request"`
 	Challenge string              `json:"challenge"`
 	Deadline  time.Time           `json:"deadline"`
+	Theme     Theme               `json:"theme"`
 }
 
 // promptFrame is the one frame a child receives. Anchor is the host window the

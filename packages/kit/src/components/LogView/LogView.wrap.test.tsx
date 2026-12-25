@@ -785,6 +785,27 @@ describe('a view with wrap whose log is too tall for its long lines to show 50 r
     expect(note(view).textContent).toBe(WORDS);
   });
 
+  it('gives way to why the log is still when no source is read, keeps to the host\'s note where there is one, and is back with a source', () => {
+    const feed = new SyntheticFeed({ rate: 0, clock: CLOCK, sources: [{ id: 'a', state: 'streaming' }] });
+    const { view, ui } = mount({ texts: tall, wrap: true, feed });
+    const strip = () => within(view.container).getByRole('group', { name: 'Session status' });
+    const why = () => strip().querySelector('[data-ov-part="log-unread"]')?.textContent ?? '';
+    expect(note(view).textContent).toBe(WORDS);
+    run(() => {
+      feed.setSources([{ id: 'a', label: 'a', state: 'removed' }]);
+    });
+    expect(why()).toBe('No source is left');
+    expect(note(view).textContent).toBe('');
+    view.rerender(ui(true, 'The sources were not changed.'));
+    expect(note(view).textContent).toBe('The sources were not changed.');
+    expect(why()).toBe('');
+    view.rerender(ui(true, ''));
+    run(() => {
+      feed.setSources([{ id: 'a', label: 'a', state: 'streaming' }]);
+    });
+    expect(note(view).textContent).toBe(WORDS);
+  });
+
   it('says nothing of a list that does not wrap, which has no rows to cut', () => {
     const { view } = mount({ texts: tall, wrap: false });
     expect(note(view).textContent).toBe('');

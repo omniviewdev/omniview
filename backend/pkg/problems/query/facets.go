@@ -16,7 +16,7 @@ type Count struct {
 	Count int
 }
 
-// Facets count the whole match by what a person narrows by.
+// Facets count the evaluated matches by what a person narrows by: what a narrowed search lists.
 type Facets struct {
 	Severity, Category, Connection, Class, Scope []Count
 }
@@ -100,11 +100,12 @@ func Search(snapshot problems.Snapshot, access Access, q Query, cursor string, l
 			continue
 		}
 		out.Total++
-		seen.add(record)
 		group, page := placeEvaluated, &evaluated
 		if record.Stale || record.Unknown {
 			out.Unsure++
 			group, page = placeUnsure, &unsure
+		} else {
+			seen.add(record)
 		}
 		if !isAfter(group, record.Order, after) {
 			continue
@@ -147,7 +148,7 @@ func isAfter(group byte, order string, place []byte) bool {
 	}
 }
 
-// facets counts the matching records by what a person narrows by.
+// facets counts records by what a person narrows by.
 type facets struct{ severities, categories, connections, classes, scopes tally }
 
 func (f *facets) add(record *problems.Record) {

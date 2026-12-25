@@ -596,7 +596,7 @@ func TestApplyQuestionSaysThePluginCannotPreview(t *testing.T) {
 	f.withModes(t, applyModes{patch: true})
 	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
 	require.NoError(t, err)
-	require.Equal(t, "This changes only the listed fields of the resource. "+cannotPreview, f.asked[0].Message)
+	require.Equal(t, "Changes only the listed fields. "+cannotPreview, f.asked[0].Message)
 }
 
 // No dry run is made for a question that could not be asked.
@@ -773,7 +773,7 @@ func TestApplySendsAPatchOfExactlyWhatTheQuestionShows(t *testing.T) {
 		{Path: "/ports", Op: "replace", Before: `[80,81]`, After: `[80,82]`},
 		{Path: "/replicas", Op: "replace", Before: "1", After: "3"},
 	}, f.asked[0].Context.Changes)
-	require.Equal(t, "This changes only the listed fields of the resource. "+cannotPreview, f.asked[0].Message)
+	require.Equal(t, "Changes only the listed fields. "+cannotPreview, f.asked[0].Message)
 	require.Contains(t, f.asked[0].ArgumentsJSON, `"patch":{"sha256":"`)
 	require.NotContains(t, f.asked[0].ArgumentsJSON, `"object"`)
 	requireNoSecret(t, f)
@@ -836,7 +836,7 @@ func TestApplyThatNoPatchCanCarryReplacesTheObjectAndSaysSo(t *testing.T) {
 	require.Empty(t, provider.patches)
 	require.Len(t, f.mutations, 1)
 	require.Nil(t, f.mutations[0].Patch)
-	require.Equal(t, "This replaces the resource with the edited copy. "+cannotPreview, f.asked[0].Message)
+	require.Equal(t, "Replaces the whole resource. "+cannotPreview, f.asked[0].Message)
 }
 
 // A conflict names fields in the host's words: only places the host sent are named, from the host's own paths, the rest are counted, and nothing of the

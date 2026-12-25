@@ -231,6 +231,11 @@ func (c pageLaneController) Action(ctx context.Context, pluginID string, request
 	return c.action(ctx, pluginID, request)
 }
 
+func (c pageLaneController) RunPageAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (resourcev2.Value, string, error) {
+	value, err := c.action(ctx, pluginID, request)
+	return value, "", err
+}
+
 func pageLaneRequestJSON(t *testing.T, mutate func(*resourcev2.ActionRequest)) string {
 	t.Helper()
 	request := pipelineGuardRequest(newRegistryFixture(t, 1, 1))

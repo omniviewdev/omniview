@@ -30,6 +30,9 @@ type Problem = { readonly message: string; readonly since?: Value };
 
 const EDITING: Step = { kind: 'edit' };
 
+// Outside the component: the React Compiler leaves a component with an `import()` in it uncompiled.
+const loadRefused = async () => import('./refused');
+
 export type EditSheetProps = {
   readonly plugin: string;
   readonly connection: string;
@@ -112,15 +115,31 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const [chosen, setChosen] = useState<'form' | 'yaml'>();
   const [step, setStep] = useState<Step>(EDITING);
   const [problem, setProblem] = useState<Problem>();
+  // Loaded once a review of the form is refused as not valid: from then on what the draft breaks of the schema's limits is said at its fields.
+  const [refused, setRefused] = useState<Awaited<ReturnType<typeof loadRefused>>>();
+  const marks = useMemo(
+    () => (refused === undefined || formBase === undefined ? undefined : refused.brokenLimits(captured?.document, jsonToValue(formBase), jsonToValue(formDraft))),
+    [refused, captured, formBase, formDraft],
+  );
   const [reviewed, setReviewed] = useState<readonly Edit[]>();
   const [kept, setKept] = useState<Kept>(() => new Map());
   const [asking, setAsking] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const refusal = useRef<HTMLDivElement>(null);
-  // What refuses a press is said at the head of a long form whose commands are at its foot: the person is taken to it, by sight and by focus.
+  /** What had the focus at the press that is being answered. */
+  const asked = useRef<Element | null>(null);
+  // What refuses a press is said at the head of a long form whose commands are at its foot: the person is taken to the field it is about, or else to
+  // what says it, by sight and by focus. One who went on to another field while the answer was on its way keeps it.
+  const answered = useRef<Problem>(undefined);
   useEffect(() => {
-    refusal.current?.focus();
-  }, [problem]);
+    const now = document.activeElement;
+    // The marks of the first refusal come after what says it: only from there is the person taken on to them.
+    const late = answered.current === problem;
+    answered.current = problem;
+    if (problem !== undefined && (late ? now === refusal.current : now === asked.current || now?.matches('input, textarea, select, [contenteditable="true"]') !== true)) {
+      (refused?.markedControl(body.current) ?? refusal.current)?.focus();
+    }
+  }, [problem, refused]);
 
   // The call in flight ends with the draft: Cancel, another page, or a tab put away.
   const flight = useRef<AbortController>(undefined);
@@ -226,6 +245,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       return;
     }
 
+    asked.current = document.activeElement;
     setProblem(undefined);
     const drafted = editsOfDraft(submitted);
     const edits = typeof drafted === 'string' ? drafted : keeping(latest, drafted);
@@ -257,6 +277,8 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       if (signal.aborted) {
         stopped();
       } else {
+        // A draft under review says nothing at its hidden fields.
+        setRefused(undefined);
         setStep({ kind: 'review', preview, edits });
       }
     } catch (error) {
@@ -273,6 +295,16 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
         refresh();
       } else {
         setProblem({ message: `The change could not be reviewed: ${detail}` });
+        // A refusal of the form's object names no limit: the window reads them. The refusal is said without waiting for that.
+        if (code === 'INVALID_REQUEST' && submitted !== undefined) {
+          void loadRefused().then((read) => {
+            if (!signal.aborted) {
+              setRefused(read);
+            }
+          }).catch(() => undefined);
+        } else {
+          setRefused(undefined);
+        }
       }
     }
   };
@@ -326,6 +358,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       return;
     }
 
+    asked.current = document.activeElement;
     setProblem(undefined);
     setStep({ kind: 'applying', preview, edits });
     const signal = begin();
@@ -516,6 +549,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
                     label="Object"
                     fields={form.fields}
                     value={formDraft}
+                    errors={marks}
                     onValueChange={(next) => {
                       setFormDraft(next);
                       changed();
