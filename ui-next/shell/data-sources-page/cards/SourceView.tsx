@@ -64,6 +64,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
   const leave = () => {
     store.set(() => ({ view: { kind: 'overview', from: source.key }, edit: undefined }));
   };
+
   const back = () => {
     if (edit !== undefined && differs(datasource, changed(source, edit))) {
       setAsking('leave');
@@ -71,6 +72,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
       leave();
     }
   };
+
   const users = page.usersOf(source);
   const unusable = edit === undefined ? undefined : addressProblem(form, type, edit.values);
 
@@ -183,32 +185,32 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
         )}
         {edit === undefined ? null : (
           <div ref={editor}>
-          <SectionCard title="Edit" pad>
-            <Stack gap={12}>
-              <Field label="Name" required>
-                <TextInput label="Name" value={edit.name} onValueChange={(value) => {
-                  store.set(() => ({ edit: { ...edit, name: value, tried: undefined } }));
-                }} />
-              </Field>
-              {shownFields(form, type, edit.values).map((field) => (
-                <TypeField key={field.name} field={field} value={edit.values.get(field.name) ?? ''} error={field.type === 'url' ? unusable : undefined} onChange={(value) => {
-                  store.set(() => ({ edit: { ...edit, values: new Map(edit.values).set(field.name, value), tried: undefined } }));
-                }} />
-              ))}
-              {slot === '' || type?.signInRequired === true ? null : (
-                <Checkbox label="Send a sign-in" checked={edit.slot !== ''} onCheckedChange={(on) => {
-                  store.set(() => ({ edit: { ...edit, slot: on ? slot : '', tried: undefined } }));
-                }} />
-              )}
-              {settingOf(datasource, 'url') === (edit.values.get('url') ?? '') ? null : <Text as="p" variant="caption" tone="muted">A new address forgets the sign-in. Change it again after saving.</Text>}
-              <div className={styles.foot}>
-                <Button onClick={() => {
-                  store.set(() => ({ edit: undefined }));
-                }}>Cancel</Button>
-                <Button variant="primary" disabledReason={working ?? (edit.name.trim() === '' ? 'Give it a name.' : unusable)} onClick={save}>Save</Button>
-              </div>
-            </Stack>
-          </SectionCard>
+            <SectionCard title="Edit" pad>
+              <Stack gap={12}>
+                <Field label="Name" required>
+                  <TextInput label="Name" value={edit.name} onValueChange={(value) => {
+                    store.set(() => ({ edit: { ...edit, name: value, tried: undefined } }));
+                  }} />
+                </Field>
+                {shownFields(form, type, edit.values).map((field) => (
+                  <TypeField key={field.name} field={field} value={edit.values.get(field.name) ?? ''} error={field.type === 'url' ? unusable : undefined} onChange={(value) => {
+                    store.set(() => ({ edit: { ...edit, values: new Map(edit.values).set(field.name, value), tried: undefined } }));
+                  }} />
+                ))}
+                {slot === '' || type?.signInRequired === true ? null : (
+                  <Checkbox label="Send a sign-in" checked={edit.slot !== ''} onCheckedChange={(on) => {
+                    store.set(() => ({ edit: { ...edit, slot: on ? slot : '', tried: undefined } }));
+                  }} />
+                )}
+                {settingOf(datasource, 'url') === (edit.values.get('url') ?? '') ? null : <Text as="p" variant="caption" tone="muted">A new address forgets the sign-in. Change it again after saving.</Text>}
+                <div className={styles.foot}>
+                  <Button onClick={() => {
+                    store.set(() => ({ edit: undefined }));
+                  }}>Cancel</Button>
+                  <Button variant="primary" disabledReason={working ?? (edit.name.trim() === '' ? 'Give it a name.' : unusable)} onClick={save}>Save</Button>
+                </div>
+              </Stack>
+            </SectionCard>
           </div>
         )}
         <div className={styles.columns}>

@@ -41,7 +41,7 @@ function credentials(...boundTo: string[]): Twin {
 
 const EAST = connection('beta', 'b-1', 'East');
 
-async function open(client: DataSourcesPageDeps['client'], { twin = credentials(), listed = [EAST], limit }: { twin?: Twin; listed?: ReturnType<typeof connection>[]; limit?: DataSourcesPageDeps['limit'] } = {}) {
+async function open(client: DataSourcesPageDeps['client'], { twin = credentials(), listed = [EAST], limit }: { twin?: Twin; listed?: Array<ReturnType<typeof connection>>; limit?: DataSourcesPageDeps['limit'] } = {}) {
   const page = createDataSourcesPage({ client, credentials: twin.client, limit: limit ?? (() => () => undefined) });
   const connections = fakeConnections(listed);
   const window = tabStrip();
@@ -492,6 +492,7 @@ describe('the Data sources page', () => {
       fireEvent.change(screen.getByLabelText(/token/i, { selector: 'input' }), { target: { value: 'typed-secret' } });
       await flush();
     };
+
     const sent = async () => {
       await click('Test');
       return client.trySource.mock.calls.length;

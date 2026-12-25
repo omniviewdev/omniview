@@ -178,137 +178,137 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
   return (
     <div className={styles.wizard}>
       <div className={styles.scroll}>
-      <div className={styles.top}>
-        <Button variant="ghost" icon="arrow-left" onClick={overview}>Sources</Button>
-        <WizardSteps label="Steps" steps={STEPS} current={step} onSelect={draft.saving || page.busy ? undefined : (id) => {
-          go(id as Step);
-        }} />
-      </div>
-      <div className={styles.columns}>
-        <div className={styles.step}>
-          <Stack gap={12}>
-            <h2 ref={heading} tabIndex={-1} className={styles.heading}>
-              {step === 'type' ? 'What do you want to connect?' : step === 'address' ? `Where is your ${name}?` : step === 'test' ? (offers ? 'Choose what to read' : failed ? `${name} did not pass the test` : draft.tried?.result?.ok === true ? `${name} works` : `Testing ${name}`) : 'Which connections use it?'}
-            </h2>
-            {step === 'type' ? (
-              <RovingGroup label="Type of source" gap={8} wrap align="stretch">
-                {page.products.map((each) => (
-                  <ChoiceCard
-                    key={each.key}
-                    title={productName(each)}
-                    note={each.type === undefined ? undefined : nameOf(each.keeper.provider.name)}
-                    description={each.type === undefined ? undefined : nameOf(each.type.description)}
-                    icon={page.iconOf(each)}
-                    gives={givesOf(each.type?.kinds ?? [])}
-                    chosen={each.key === draft.product}
-                    onSelect={() => {
-                      store.write((now) => (now.product === each.key ? {} : { ...draftOf(page, each), step: 'type' }));
-                    }}
-                  />
-                ))}
-              </RovingGroup>
-            ) : null}
-            {step === 'address' && product !== undefined ? (
-              <Stack gap={12}>
-                <Text as="p" tone="muted">Omniview reads from it. It never writes to it.</Text>
-                <Stack gap={12}>
-                  <Text as="h3" variant="title">Where it is</Text>
-                  {fields.filter((field) => field.type === 'url').map((field) => (
-                    <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} error={unreachable} onChange={(value) => {
-                      store.write((now) => ({ values: new Map(now.values).set(field.name, value), tried: undefined }));
-                    }} />
-                  ))}
-                  <Field label="Name" required help="How you find it in Omniview.">
-                    <TextInput label="Name" value={draft.name} onValueChange={(value) => {
-                      store.write(() => ({ name: value, tried: undefined }));
-                    }} />
-                  </Field>
-                  {fields.filter((field) => field.type !== 'url').map((field) => (
-                    <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} onChange={(value) => {
-                      store.write((now) => ({ values: new Map(now.values).set(field.name, value), tried: undefined }));
-                    }} />
-                  ))}
-                </Stack>
-                {slotOf(product.form, product.type) === '' ? null : (
-                  <Stack gap={12}>
-                    <Text as="h3" variant="title">Sign-in</Text>
-                    {product.type?.triesSignIn === true ? (
-                      <SignInFields
-                        snapshot={page.credentials}
-                        product={product}
-                        choice={draft.signIn}
-                        material={draft.material}
-                        onChoice={(signIn) => {
-                          store.write(() => ({ signIn, material: new Map(), tried: undefined }));
-                        }}
-                        onMaterial={(field, value) => {
-                          store.write((now) => ({ material: new Map(now.material).set(field, value), tried: undefined }));
-                        }}
-                      />
-                    ) : <Text as="p" tone="muted">The sign-in is tested after saving.</Text>}
-                  </Stack>
-                )}
-                {later === '' ? null : <Text as="p" variant="caption" tone="muted">{`${later} is needed to save. The test may offer a list to choose from.`}</Text>}
-                {address === '' ? null : (
-                  <Text as="p" variant="caption" tone="muted">
-                    {`Test contacts ${nameOf(hostOf(address))}${sent !== undefined ? ` and sends \u201c${sent}\u201d` : signInNeeded === undefined ? ' and sends no sign-in' : ''}. Omniview may ask you first.`}
-                  </Text>
-                )}
-              </Stack>
-            ) : null}
-            {step === 'test' && product !== undefined ? (
-              draft.tried === undefined ? <Text as="p" tone="muted">Nothing was tested since the last change.</Text> : <TestOutcome form={product.form} tried={draft.tried} onChoose={(field, value) => {
-                test([field, value]);
-              }} />
-            ) : null}
-            {step === 'use' && product !== undefined ? (
-              <Stack gap={8}>
-                {readers.length === 0 ? <Text as="p" tone="muted">No connection can read it yet.</Text> : null}
-                {readers.map((about) => {
-                  const key = keyOf({ plugin: about.plugin, connection: about.key });
-                  return (
-                    <Checkbox key={key} label={nameOf(about.name)} checked={draft.share.has(key)} onCheckedChange={(on) => {
-                      store.write((now) => {
-                        const share = new Set(now.share);
-                        if (on) {
-                          share.add(key);
-                        } else {
-                          share.delete(key);
-                        }
-
-                        return { share };
-                      });
-                    }} />
-                  );
-                })}
-                {shared.length === 0 ? null : <Text as="p" variant="caption" tone="muted">{`${nameOf(draft.name)} will be told the names of the resources in ${shared.map((about) => nameOf(about.name)).join(', ')}, to find their data.`}</Text>}
-              </Stack>
-            ) : null}
-            {draft.refused === undefined ? null : <Notice tone="error" live="alert">{draft.refused}</Notice>}
-          </Stack>
+        <div className={styles.top}>
+          <Button variant="ghost" icon="arrow-left" onClick={overview}>Sources</Button>
+          <WizardSteps label="Steps" steps={STEPS} current={step} onSelect={draft.saving || page.busy ? undefined : (id) => {
+            go(id as Step);
+          }} />
         </div>
-        {product === undefined || step === 'type' ? null : (
-          <aside className={styles.aside} aria-label="So far">
-            <div className={styles.asideHead}>
-              <SourceMark icon={page.iconOf(product)} />
-              <span>
-                <strong><bdi>{nameOf(draft.name)}</bdi></strong>
-                {product.type === undefined ? null : <Text as="p" variant="caption" tone="muted">{nameOf(product.type.description)}</Text>}
-              </span>
-            </div>
-            <KeyValue
-              labelWidth={96}
-              rows={[
-                { label: 'Gives', value: <GivesStrip gives={givesOf(product.type?.kinds ?? [])} /> },
-                { label: 'Address', value: nameOf(hostOf(address)), mono: true },
-                { label: 'Sign-in', value: product.type?.triesSignIn === true ? signInWords(page, product, draft) : 'After saving' },
-                { label: 'Test', value: draft.tried?.result === undefined ? undefined : draft.tried.result.ok ? 'Passed' : 'Failed' },
-                { label: 'Used by', value: shared.map((about) => nameOf(about.name)).join(', ') },
-              ]}
-            />
-          </aside>
-        )}
-      </div>
+        <div className={styles.columns}>
+          <div className={styles.step}>
+            <Stack gap={12}>
+              <h2 ref={heading} tabIndex={-1} className={styles.heading}>
+                {step === 'type' ? 'What do you want to connect?' : step === 'address' ? `Where is your ${name}?` : step === 'test' ? (offers ? 'Choose what to read' : failed ? `${name} did not pass the test` : draft.tried?.result?.ok === true ? `${name} works` : `Testing ${name}`) : 'Which connections use it?'}
+              </h2>
+              {step === 'type' ? (
+                <RovingGroup label="Type of source" gap={8} wrap align="stretch">
+                  {page.products.map((each) => (
+                    <ChoiceCard
+                      key={each.key}
+                      title={productName(each)}
+                      note={each.type === undefined ? undefined : nameOf(each.keeper.provider.name)}
+                      description={each.type === undefined ? undefined : nameOf(each.type.description)}
+                      icon={page.iconOf(each)}
+                      gives={givesOf(each.type?.kinds ?? [])}
+                      chosen={each.key === draft.product}
+                      onSelect={() => {
+                        store.write((now) => (now.product === each.key ? {} : { ...draftOf(page, each), step: 'type' }));
+                      }}
+                    />
+                  ))}
+                </RovingGroup>
+              ) : null}
+              {step === 'address' && product !== undefined ? (
+                <Stack gap={12}>
+                  <Text as="p" tone="muted">Omniview reads from it. It never writes to it.</Text>
+                  <Stack gap={12}>
+                    <Text as="h3" variant="title">Where it is</Text>
+                    {fields.filter((field) => field.type === 'url').map((field) => (
+                      <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} error={unreachable} onChange={(value) => {
+                        store.write((now) => ({ values: new Map(now.values).set(field.name, value), tried: undefined }));
+                      }} />
+                    ))}
+                    <Field label="Name" required help="How you find it in Omniview.">
+                      <TextInput label="Name" value={draft.name} onValueChange={(value) => {
+                        store.write(() => ({ name: value, tried: undefined }));
+                      }} />
+                    </Field>
+                    {fields.filter((field) => field.type !== 'url').map((field) => (
+                      <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} onChange={(value) => {
+                        store.write((now) => ({ values: new Map(now.values).set(field.name, value), tried: undefined }));
+                      }} />
+                    ))}
+                  </Stack>
+                  {slotOf(product.form, product.type) === '' ? null : (
+                    <Stack gap={12}>
+                      <Text as="h3" variant="title">Sign-in</Text>
+                      {product.type?.triesSignIn === true ? (
+                        <SignInFields
+                          snapshot={page.credentials}
+                          product={product}
+                          choice={draft.signIn}
+                          material={draft.material}
+                          onChoice={(signIn) => {
+                            store.write(() => ({ signIn, material: new Map(), tried: undefined }));
+                          }}
+                          onMaterial={(field, value) => {
+                            store.write((now) => ({ material: new Map(now.material).set(field, value), tried: undefined }));
+                          }}
+                        />
+                      ) : <Text as="p" tone="muted">The sign-in is tested after saving.</Text>}
+                    </Stack>
+                  )}
+                  {later === '' ? null : <Text as="p" variant="caption" tone="muted">{`${later} is needed to save. The test may offer a list to choose from.`}</Text>}
+                  {address === '' ? null : (
+                    <Text as="p" variant="caption" tone="muted">
+                      {`Test contacts ${nameOf(hostOf(address))}${sent !== undefined ? ` and sends \u201c${sent}\u201d` : signInNeeded === undefined ? ' and sends no sign-in' : ''}. Omniview may ask you first.`}
+                    </Text>
+                  )}
+                </Stack>
+              ) : null}
+              {step === 'test' && product !== undefined ? (
+                draft.tried === undefined ? <Text as="p" tone="muted">Nothing was tested since the last change.</Text> : <TestOutcome form={product.form} tried={draft.tried} onChoose={(field, value) => {
+                  test([field, value]);
+                }} />
+              ) : null}
+              {step === 'use' && product !== undefined ? (
+                <Stack gap={8}>
+                  {readers.length === 0 ? <Text as="p" tone="muted">No connection can read it yet.</Text> : null}
+                  {readers.map((about) => {
+                    const key = keyOf({ plugin: about.plugin, connection: about.key });
+                    return (
+                      <Checkbox key={key} label={nameOf(about.name)} checked={draft.share.has(key)} onCheckedChange={(on) => {
+                        store.write((now) => {
+                          const share = new Set(now.share);
+                          if (on) {
+                            share.add(key);
+                          } else {
+                            share.delete(key);
+                          }
+
+                          return { share };
+                        });
+                      }} />
+                    );
+                  })}
+                  {shared.length === 0 ? null : <Text as="p" variant="caption" tone="muted">{`${nameOf(draft.name)} will be told the names of the resources in ${shared.map((about) => nameOf(about.name)).join(', ')}, to find their data.`}</Text>}
+                </Stack>
+              ) : null}
+              {draft.refused === undefined ? null : <Notice tone="error" live="alert">{draft.refused}</Notice>}
+            </Stack>
+          </div>
+          {product === undefined || step === 'type' ? null : (
+            <aside className={styles.aside} aria-label="So far">
+              <div className={styles.asideHead}>
+                <SourceMark icon={page.iconOf(product)} />
+                <span>
+                  <strong><bdi>{nameOf(draft.name)}</bdi></strong>
+                  {product.type === undefined ? null : <Text as="p" variant="caption" tone="muted">{nameOf(product.type.description)}</Text>}
+                </span>
+              </div>
+              <KeyValue
+                labelWidth={96}
+                rows={[
+                  { label: 'Gives', value: <GivesStrip gives={givesOf(product.type?.kinds ?? [])} /> },
+                  { label: 'Address', value: nameOf(hostOf(address)), mono: true },
+                  { label: 'Sign-in', value: product.type?.triesSignIn === true ? signInWords(page, product, draft) : 'After saving' },
+                  { label: 'Test', value: draft.tried?.result === undefined ? undefined : draft.tried.result.ok ? 'Passed' : 'Failed' },
+                  { label: 'Used by', value: shared.map((about) => nameOf(about.name)).join(', ') },
+                ]}
+              />
+            </aside>
+          )}
+        </div>
       </div>
       <div className={styles.wizardFoot}>
         <Button onClick={cancel} disabledReason={draft.saving ? 'Working' : undefined}>Cancel</Button>

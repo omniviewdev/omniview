@@ -124,7 +124,7 @@ export function world(over: World = {}) {
 
 /** The window's tabs, as far as the page reads them: whether one of them holds it. */
 export function tabStrip() {
-  let state = { order: ['t'], tabs: { t: { location: { route: { plugin: 'host', contribution: 'data-sources' } } } } as Record<string, unknown> };
+  let state: { order: string[]; tabs: Record<string, unknown> } = { order: ['t'], tabs: { t: { location: { route: { plugin: 'host', contribution: 'data-sources' } } } } };
   const listeners = new Set<() => void>();
   return {
     tabs: {

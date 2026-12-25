@@ -183,8 +183,10 @@ const STEPS = [
 /** What a test was made of: the address it went to, the sign-in's name, and how long the call took here. */
 export type Asked = { readonly host: string; readonly signIn: string; readonly milliseconds: number };
 
+type StepWords = { readonly id: string; readonly name: string; readonly passed: string; readonly failed: string; readonly state: string; readonly detail: string | undefined };
+
 /** The steps of a test as `TestSteps` draws them: while it runs one is under way; a plugin built before steps has one of its own. */
-export function stepsOf(result: TestResult | undefined, asked: Asked) {
+export function stepsOf(result: TestResult | undefined, asked: Asked): readonly StepWords[] {
   if (result === undefined) {
     return STEPS.map((step, index) => ({ ...step, state: index === 0 ? 'running' : 'skipped', detail: undefined }));
   }
@@ -194,7 +196,7 @@ export function stepsOf(result: TestResult | undefined, asked: Asked) {
     return [{ id: 'test', name: 'Test', passed: 'The test passed', failed: 'The test failed', state: result.ok ? 'passed' : 'failed', detail: `${String(asked.milliseconds)} ms` }];
   }
 
-  return STEPS.flatMap((step) => {
+  return STEPS.flatMap((step): StepWords[] => {
     const check = checks.find((each) => each.step === step.id);
     if (check === undefined) {
       return [];
