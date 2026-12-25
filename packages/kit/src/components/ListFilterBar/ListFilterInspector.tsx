@@ -308,7 +308,7 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
             ))}
           </div>
         ) : row.kind === 'group' ? (
-          <h3 key={`group:${row.key}`} className={styles.group}>
+          <h2 key={`group:${row.key}`} className={styles.group}>
             <span>{row.title}{row.count === undefined ? '' : ` · ${row.count}`}</span>
             {row.customize === true ? (
               <button
@@ -322,7 +322,7 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
                 {customizing ? 'Done' : 'Customize'}
               </button>
             ) : null}
-          </h3>
+          </h2>
         ) : (
           <FilterSection
             key={`field:${row.field.id}`}
