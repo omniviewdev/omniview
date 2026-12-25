@@ -12,7 +12,7 @@ import type { Filling } from './filled';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import { ACCESS_CHECKING, ACCESS_NOT_CHECKED, ACCESS_UNKNOWN, pluginSays, sameReference } from './availability';
 import type { ActionHost } from './host';
-import type { ActionStore } from './store';
+import { recordRevisionOf, type ActionStore } from './store';
 import { canPreview, isHostActionID, type ActionItemV1 } from './types';
 
 type Watch = (changed: () => void) => () => void;
@@ -264,6 +264,9 @@ function requestFor(item: ActionItemV1, input: Value): HostActionRequest {
   return base;
 }
 
+/** What changes when the object of `item` does. */
+const versionOf = (item: ActionItemV1): string | undefined => recordRevisionOf(item) ?? item.expectedSourceRevision;
+
 /**
  * The read that fills the form of `item`: one the same object is offered, finite, and with nothing to ask or to enter. A list without it gives a form that says
  * nothing of what stands.
@@ -283,7 +286,7 @@ function formStateOf(store: ActionStore, item: ActionItemV1): FormStateSource | 
 
   const { pluginID } = read.ref.target;
   return {
-    version: item.expectedSourceRevision,
+    version: versionOf(item),
     read: async (signal) => callHostAction({ pluginID, request: requestFor(read, emptyParameters(read.descriptor)), signal }),
   };
 }
@@ -931,8 +934,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
           if (told) {
             dialog.submit(held);
           }
-        } else if (dialog.blocked !== lapse?.message || (needsRevision && dialog.item.expectedSourceRevision !== latest.expectedSourceRevision)) {
-          const state = dialog.state && { ...dialog.state, version: latest.expectedSourceRevision };
+        } else if (dialog.blocked !== lapse?.message || (needsRevision && dialog.item.expectedSourceRevision !== latest.expectedSourceRevision) ||
+            (dialog.state !== undefined && dialog.state.version !== versionOf(latest))) {
+          const state = dialog.state && { ...dialog.state, version: versionOf(latest) };
           show({ ...dialog, item: latest, blocked: lapse?.message, state });
         }
       } else if (sentToHost && lapse?.why !== undefined) {
