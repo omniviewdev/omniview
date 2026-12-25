@@ -4,7 +4,6 @@ import { connectionNameOf, type ConnectionNames } from '../connectionName';
 import type { ActionDialogProps } from './ActionDialog';
 import { loadDialogPart } from './dialogPart';
 import type { ActionRunner } from './run';
-import styles from './ActionDialogs.module.css';
 
 /**
  * A dialog that did not load: what it would have asked or said, on what and on which connection, are still said, and it can be closed, which ends the run that waits for it. Every name is isolated (`bdi`), as none of the
@@ -30,7 +29,7 @@ function Unshown({ dialog, names }: ActionDialogProps) {
         <>
           <Text>{said}</Text>
           <Notice tone={dialog.kind === 'result' ? 'info' : 'error'} live="alert">{dialog.message}</Notice>
-          {dialog.kind === 'result' && dialog.text !== undefined ? <pre className={styles.result}>{dialog.text}</pre> : null}
+          {dialog.kind === 'result' && dialog.text !== undefined ? <Text>{dialog.text}</Text> : null}
         </>
       )}
     </Sheet>
