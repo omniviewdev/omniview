@@ -40,15 +40,19 @@ const kindString = "string"
 
 // Sensitive lists the places of a record that schema marks sensitive: writeOnly, x-sensitive, or a password, binary or
 // byte format. The listing has the shape and the bounds of WriteOnly, and says Everything on the same grounds. It also
-// says Everything when the walk may miss a mark: the document marks something, and either a mark or a reference of a
-// schema stands where no node does (beside a reference whose siblings the dialect ignores, under a keyword the host does
-// not model), or the schema reaches a discriminator that may name a subtype the walk does not take.
+// says Everything when the walk may miss a mark (missesMarks).
 func (s *Schema) Sensitive(ctx context.Context) WriteOnly {
-	d := s.Document
-	if d.marksSensitive && (d.unplacedMark || s.reachesOpenDiscriminator()) {
+	if s.missesMarks() {
 		return WriteOnly{Everything: true, Paths: nil}
 	}
-	return s.places(ctx, d.marksSensitive, (*Node).sensitive, map[walkedAt]bool{})
+	return s.places(ctx, s.Document.marksSensitive, (*Node).sensitive, map[walkedAt]bool{})
+}
+
+// missesMarks says that a walk of the schema's nodes may miss a mark: the document marks something, and either a mark or a reference of a schema stands where no node does (beside a reference whose siblings the dialect ignores,
+// under a keyword the host does not model), or the schema reaches a discriminator that may name a subtype the walk does not take.
+func (s *Schema) missesMarks() bool {
+	d := s.Document
+	return d.marksSensitive && (d.unplacedMark || s.reachesOpenDiscriminator())
 }
 
 // reachesOpenDiscriminator says that the schema reaches a node whose discriminator may name a subtype that is none of
