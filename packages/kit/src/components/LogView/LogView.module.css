@@ -59,6 +59,8 @@
     display: flex;
     flex: 0 1 280px;
     min-width: 200px;
+    /* WebKit sizes the group around the field by what the input would take with its count and hint lanes, wider than the basis: the group then keeps 80 px it draws nothing in. */
+    max-width: 280px;
   }
 
   /* ---- the level quick filter: a segmented radio group (the mock's `.seg`) ---- */
