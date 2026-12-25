@@ -68,6 +68,12 @@ export class AppError {
     "notDispatched"?: boolean;
 
     /**
+     * RetryAfterSeconds is how long the host answers the same call without asking the person, after they refused it or the like of it. It is
+     * set where nobody was asked, and is zero for a refusal of the person.
+     */
+    "retryAfterSeconds"?: number;
+
+    /**
      * ProviderAccess is set when a plugin said that the person's own credential does not allow the action. It is the
      * structured home of the plugin's sentence: FORBIDDEN shows the class's words in Detail, whatever a plugin says.
      */
@@ -105,8 +111,8 @@ export class AppError {
         const $$createField5_0 = $$createType0;
         const $$createField6_0 = $$createType2;
         const $$createField11_0 = $$createType4;
-        const $$createField13_0 = $$createType6;
-        const $$createField14_0 = $$createType7;
+        const $$createField14_0 = $$createType6;
+        const $$createField15_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("suggestions" in $$parsedSource) {
             $$parsedSource["suggestions"] = $$createField5_0($$parsedSource["suggestions"]);
@@ -118,10 +124,10 @@ export class AppError {
             $$parsedSource["location"] = $$createField11_0($$parsedSource["location"]);
         }
         if ("providerAccess" in $$parsedSource) {
-            $$parsedSource["providerAccess"] = $$createField13_0($$parsedSource["providerAccess"]);
+            $$parsedSource["providerAccess"] = $$createField14_0($$parsedSource["providerAccess"]);
         }
         if ("fields" in $$parsedSource) {
-            $$parsedSource["fields"] = $$createField14_0($$parsedSource["fields"]);
+            $$parsedSource["fields"] = $$createField15_0($$parsedSource["fields"]);
         }
         return new AppError($$parsedSource as Partial<AppError>);
     }

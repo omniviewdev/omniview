@@ -261,7 +261,8 @@ export function describeOverview(pluginName: string, route: Route, definition: O
  */
 export function describeCustom(pluginName: string, route: Route, page: CustomPageV1, connectionName?: string): Description {
   if (page.definition !== undefined) {
-    return describeDetail(pluginName, route, page.definition, connectionName);
+    const { connection: _unread, ...params } = route.params;
+    return describeDetail(pluginName, page.scope === 'plugin' ? { ...route, params } : route, page.definition, connectionName);
   }
 
   const connection = page.scope === 'plugin' ? undefined : connectionOf(route);

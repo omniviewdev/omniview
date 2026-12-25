@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 45,
+  "revision": 47,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:bfcccd6cdcf8dcef0cc381db6890ab129c323dd451ffeec2a30d1d18bbe8f04a",
+  "digest": "sha256:97f9b9499e8c998f329d85b4b35a7bb07d00aab7f5580c3197ba2a9faf39242e",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -884,6 +884,10 @@
     {
       "key": "export:PlainValue",
       "since": 31
+    },
+    {
+      "key": "export:PluginActionRequest",
+      "since": 46
     },
     {
       "key": "export:PluginData",
@@ -1830,6 +1834,10 @@
       "since": 10
     },
     {
+      "key": "member:ActionOutcome.retryAfterSeconds",
+      "since": 47
+    },
+    {
       "key": "member:ActionOutcome.status",
       "since": 10
     },
@@ -1944,6 +1952,10 @@
     {
       "key": "member:AppError.requestId",
       "since": 0
+    },
+    {
+      "key": "member:AppError.retryAfterSeconds",
+      "since": 47
     },
     {
       "key": "member:AppError.status",
@@ -6780,6 +6792,34 @@
     {
       "key": "member:PlainBody.bodyKinds",
       "since": 31
+    },
+    {
+      "key": "member:PluginActionRequest.action",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.expectedDescriptor",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.input",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.reference",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.route",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.route.connection",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.typeTarget",
+      "since": 46
     },
     {
       "key": "member:PluginData.getSnapshot",

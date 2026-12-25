@@ -1645,6 +1645,14 @@ async function showWire(wire: Record<string, unknown>) {
 const follows = (first: Element, second: Element) => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
 describe('the next window for a question that names its subject', () => {
+  it('names the plugin and no connection where the action is of the plugin itself, with its id, as it may call itself anything', async () => {
+    const target = { Provider: 'acme', Connection: '', ResourceType: '', Object: '', Action: 'sources.remove', Scope: null };
+    const { prompt } = await showWire({ ...removal, subject: { name: 'Acme Tools', kind: 'Plugin', meta: '' }, target, connectionName: '', pageOf: 'acme' });
+
+    expect(factOf(prompt, 'Target')).toHaveTextContent(/^Acme ToolsPluginacme$/);
+    expect(prompt.queryByText('Connection')).toBeNull();
+  });
+
   it('names what is acted on and the connection in the header, ahead of the commands', async () => {
     const { prompt } = await showWire(removal);
     const subject = factOf(prompt, 'Target');

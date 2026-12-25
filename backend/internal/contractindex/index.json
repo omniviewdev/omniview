@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 45,
+      "revision": 47,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:bfcccd6cdcf8dcef0cc381db6890ab129c323dd451ffeec2a30d1d18bbe8f04a",
+      "digest": "sha256:97f9b9499e8c998f329d85b4b35a7bb07d00aab7f5580c3197ba2a9faf39242e",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -891,6 +891,10 @@
         {
           "key": "export:PlainValue",
           "since": 31
+        },
+        {
+          "key": "export:PluginActionRequest",
+          "since": 46
         },
         {
           "key": "export:PluginData",
