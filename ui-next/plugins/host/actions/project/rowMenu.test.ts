@@ -81,6 +81,10 @@ test('offers the instance actions of a type as row buttons, each with its item i
     { id: 'restart', label: 'Restart', icon: 'refresh', scope: 'instance', effect: 'write' },
     { id: 'drain', label: 'Drain', icon: 'not-a-glyph', scope: 'instance', effect: 'destructive' },
     { id: 'import', label: 'Import', icon: '', scope: 'type', effect: 'write' },
+    // What no menu shows is not offered either: hidden, presented by the plugin's own view, or a read that is asked about.
+    { id: 'probe', label: 'Probe', icon: '', scope: 'instance', effect: 'read', hidden: true },
+    { id: 'panel', label: 'Panel', icon: '', scope: 'instance', effect: 'open-ui' },
+    { id: 'reveal', label: 'Reveal', icon: '', scope: 'instance', effect: 'read', confirmation: { title: 'Reveal?', label: 'Reveal' } },
   ].map((one) => [one.id, one]));
 
   expect(actionButtons(declared as never)).toEqual([
