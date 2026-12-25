@@ -399,7 +399,7 @@ it('draws what a plugin wrote as visible escapes, never as the characters', () =
 
 it('says an action takes nothing to enter when no field of its schema is one a person can fill', () => {
   const { onSubmit } = mount({ type: 'object', additionalProperties: false });
-  expect(screen.getByText('This action has no parameters.')).toBeVisible();
+  expect(screen.queryByText('This action has no parameters.')).toBeNull();
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {} });
 });

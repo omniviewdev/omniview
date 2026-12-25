@@ -83,7 +83,7 @@ it('shows the changes of the exact inputs, then runs those inputs through the co
   expect(within(result).getByText('/spec/replicas')).toBeVisible();
   expect(within(result).getByText('1')).toBeVisible();
   expect(within(result).getByText('3')).toBeVisible();
-  expect(result).toHaveTextContent('Preview from Fixture Tools: the plugin was asked for a dry run. Omniview cannot verify that nothing changed.');
+  expect(result).toHaveTextContent('Omniview cannot verify that Fixture Tools changed nothing.');
   expect(result).toHaveTextContent('Previewed just now');
   expect(within(result).getByText('Two instances restart.').closest('q')).not.toBeNull();
   expect(native.previewAction).toHaveBeenCalledOnce();

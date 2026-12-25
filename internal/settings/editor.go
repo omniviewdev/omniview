@@ -23,7 +23,7 @@ var Editor = settings.Category{
 			Type:        settings.Text,
 			Label:       "Color scheme",
 			Default:     themeApplication,
-			Description: "The color scheme of the code editor.",
+			Description: "",
 			Options: []settings.SettingOption{
 				{Value: themeApplication, Label: "Application", Description: ""},
 				{Value: "brilliance-black", Label: "Brilliance Black", Description: ""},
@@ -63,21 +63,21 @@ var Editor = settings.Category{
 			Type:        settings.Toggle,
 			Label:       "Format on paste",
 			Default:     false,
-			Description: "Format pasted code as it goes in.",
+			Description: "",
 		},
 		"formatOnType": {
 			ID:          "formatOnType",
 			Type:        settings.Toggle,
 			Label:       "Format on type",
 			Default:     false,
-			Description: "Format a line as you type it.",
+			Description: "",
 		},
 		"lineHeight": {
 			ID:          "lineHeight",
 			Type:        settings.Integer,
 			Label:       "Line height",
 			Default:     1,
-			Description: "The height of a line of code.",
+			Description: "",
 		},
 		"lineNumbers": {
 			ID:   "lineNumbers",
@@ -90,7 +90,7 @@ var Editor = settings.Category{
 			},
 			Label:       "Line numbers",
 			Default:     "on",
-			Description: "How line numbers are drawn in the gutter.",
+			Description: "",
 		},
 		"lineNumbersMinChars": {
 			ID:          "lineNumbersMinChars",
@@ -133,7 +133,7 @@ var Editor = settings.Category{
 				{Value: "right", Label: "Right", Description: ""},
 				{Value: "left", Label: "Left", Description: ""},
 			},
-			Description: "Which side of the editor holds the minimap.",
+			Description: "",
 		},
 		"minimapSize": {
 			ID:      "minimapSize",

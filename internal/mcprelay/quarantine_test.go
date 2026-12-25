@@ -456,5 +456,7 @@ func TestTheOverrideQuestionSaysTheToolAndWhatChanges(t *testing.T) {
 	require.Error(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(true), Confirm: new(false)}))
 
 	open, _, _ := strings.Cut(person.questions()[0].Message, "\n\n")
-	require.Equal(t, "alpha_ping: asks → does not ask.\nalpha_ping: disabled → enabled.", open)
+	// And where: a choice for every connection says which ones it does not reach.
+	require.Equal(t, "alpha_ping on every connection that has no setting of its own: asks → does not ask.\n"+
+		"alpha_ping on every connection that has no setting of its own: disabled → enabled.", open)
 }

@@ -767,7 +767,12 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 			"confirmation after":  overrideSetting(override.Confirm, "ask", "do not ask"),
 		}
 		// What the override takes from the person's say is a line each, with the tool's name.
-		tool := apperror.CleanDisplayText(mcpName)
+		// And where: a choice for every connection does not reach one that has its own.
+		where := " on every connection that has no setting of its own"
+		if !scope.global() {
+			where = " on " + apperror.CleanDisplayText(label)
+		}
+		tool := apperror.CleanDisplayText(mcpName) + where
 		var takes []string
 		if overrideWidens(old.Confirm, override.Confirm, false) {
 			takes = append(takes, tool+": "+overrideSetting(old.Confirm, "asks", "does not ask")+" → "+overrideSetting(override.Confirm, "asks", "does not ask")+".")
