@@ -146,7 +146,10 @@ afterEach(async () => {
   vi.useRealTimers();
   host.log.length = 0;
   host.watches.length = 0;
-  host.topics.clear();
+  // A plugin's list of connections is heard for as long as the window lives, once: that one stays.
+  for (const topic of [...host.topics.keys()].filter((name) => !name.endsWith('/connection/sync'))) {
+    host.topics.delete(topic);
+  }
 });
 
 describe('useTableSignalDemand', () => {
