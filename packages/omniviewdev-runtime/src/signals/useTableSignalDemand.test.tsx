@@ -202,19 +202,78 @@ describe('useTableSignalDemand', () => {
     expect(cell(result.current, second)).toBe(0.75);
   });
 
-  it('forgets a row that has left, so it loads again when it returns', async () => {
-    const { result } = table();
+  /** `first` and `second` in view and answered, then `first` scrolled away and the watch of what is left answered. */
+  const leftBehind = async (options?: UseTableSignalDemandOptions) => {
+    const { result, rerender } = table(options);
     const release = await mount(result, first);
     await answer(0.5);
     await mount(result, second);
     await answer(0.5);
     release();
     await pass(250);
-    await answer(0.5);
+    await answer(0.75);
+    return { result, rerender };
+  };
+
+  it('shows a row that comes back its last value at once, before the demand holds it again and while the watch has no answer', async () => {
+    const { result } = await leftBehind();
+
+    expect(cell(result.current, first)).toBe(0.5);
     await mount(result, first);
+    expect(cell(result.current, first)).toBe(0.5);
+    await answer(0.9);
+    expect(cell(result.current, first)).toBe(0.9);
+  });
+
+  it('loads a row again that has been away for longer than the interval', async () => {
+    const { result } = await leftBehind();
+    await pass(30_001);
 
     expect(cell(result.current, first)).toBe('loading');
-    expect(cell(result.current, second)).toBe(0.5);
+    await mount(result, first);
+    expect(cell(result.current, first)).toBe('loading');
+  });
+
+  it('never shows the value of a row that left to the resource made again in its place', async () => {
+    const { result, rerender } = await leftBehind();
+    const again = { name: 'a again' };
+    rerender({ ...base, recordsByBody: members([second, member('two')], [again, member('one', 'incarnation-2')]) });
+
+    expect(cell(result.current, again)).toBe('loading');
+    await mount(result, again);
+    expect(cell(result.current, again)).toBe('loading');
+  });
+
+  it.each(['denied', 'reconfigured'])('drops the values of rows that left when the watch of the others ends %s', async (cause) => {
+    const { result } = await leftBehind();
+    await emit(asked().session, { type: 'event', event: { kind: 'ended', cause } });
+
+    expect(result.current.metrics.size).toBe(0);
+  });
+
+  it('keeps nothing once no cell is left, since no watch would hear that access ended', async () => {
+    const { result } = table();
+    const release = await mount(result, first);
+    await answer(0.5);
+    release();
+    await pass(250);
+
+    expect(result.current.metrics.size).toBe(0);
+  });
+
+  it('keeps the values of the 512 rows that left last', async () => {
+    const bodies = Array.from({ length: 600 }, (_, at) => ({ at }));
+    const { result } = table({ ...base, recordsByBody: members(...bodies.map((body, at): [object, HostRecord] => [body, member(`m${String(at)}`)])) });
+    for (let at = 0; at < 600; at += 200) {
+      const release = await mount(result, ...bodies.slice(at, at + 200));
+      await answer(0.5);
+      release();
+    }
+    await mount(result, bodies[0]!);
+
+    expect(result.current.metrics.size).toBeLessThanOrEqual(512);
+    expect(cell(result.current, bodies[599]!)).toBe(0.5);
+    expect(cell(result.current, bodies[1]!)).toBe('loading');
   });
 
   it('loads a newly shown signal while the others stay, and opens nothing for no column', async () => {
@@ -399,7 +458,7 @@ describe('useTableSignalDemand', () => {
     expect(cell(result.current, first)).toBe(0.5);
   });
 
-  it('never brings back the value of a cell that a demand did not hold: a hidden column, a row that left, another connection', async () => {
+  it('never brings back the value of a hidden column or of another connection', async () => {
     const { result, rerender } = table({ ...base, signalIDs: ['cpu', 'memory'] });
     await mount(result, first);
     await answer(0.5);
