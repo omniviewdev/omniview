@@ -1006,7 +1006,8 @@ describe('SchemaForm with what is true now', () => {
       ]}
       seen={seen} unsetLabel="Default"
     />);
-    expect(spin('Retries').placeholder).toBe('Default (3)');
+    expect(spin('Retries').placeholder).toBe('3');
+    expect(described(spin('Retries')).trim()).toBe('default');
     expect(input('Mode').placeholder).toBe('Default (fast)');
     const force = screen.getByRole('switch', { name: 'Force' });
     expect(force.getAttribute('aria-checked')).toBe('true');

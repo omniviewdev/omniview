@@ -487,12 +487,15 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
   const { minimum, maximum } = boundsNow(node, live);
   const slides = minimum !== undefined && maximum !== undefined && maximum - minimum <= SLIDER_SPAN;
   const number = slides && /^-?\d+$/.test(text) ? Number(text) : undefined;
-  const field = (
+  // In a form whose unset value has a word, an empty number shows the default itself with the word beside it: a number is too narrow for both.
+  const marked = useContext(UnsetLabel);
+  const stated = marked === undefined ? undefined : node.placeholder;
+  const input = (
     <NumberInput
       value={text}
       min={minimum}
       max={maximum}
-      placeholder={placeholder}
+      placeholder={stated !== undefined && value === undefined ? stated : placeholder}
       start={live?.start ?? node.placeholder}
       invalid={message !== undefined}
       onValueChange={(next) => {
@@ -501,6 +504,7 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
       onEnter={actions.submit}
     />
   );
+  const field = stated === undefined ? input : <Stands word={marked!.toLowerCase()} shown={value === undefined}>{input}</Stands>;
   return (
     <Slot node={node} label={label} message={message} status={statusAt(live, value)}>
       {/* The field keeps its place whether or not a slider stands under it: bounds that come or go never mount it again. */}
