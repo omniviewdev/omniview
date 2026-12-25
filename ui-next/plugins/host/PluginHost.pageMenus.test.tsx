@@ -539,7 +539,14 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
 
   const states = async () => {
     reads += 1;
-    return { owner: [listed, ...also].map((id) => ({ connection: { id, name: id }, readiness: connected && !held ? 'CONNECTED' : 'DISCONNECTED', held })) };
+    return { owner: [listed, ...also].map((id) => ({ connection: { id, name: id }, readiness: connected && !held ? 'CONNECTED' : 'DISCONNECTED', held, ...move })) };
+  };
+
+  // The host's word that a connection came to reach another system: waiting for a person, or answered by one in another window.
+  let move: { readonly moveID?: string; readonly moved?: boolean } = {};
+  const moveConnection = async (waiting: boolean) => {
+    move = { moveID: 'move-1', moved: waiting };
+    await relisted(listed);
   };
 
   // A person disconnected the connection, in another window, or connected it again.
@@ -591,7 +598,7 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
     baseline.windowCommits += 1;
   }}>{root}</Profiler>);
   await (kind === 'list' ? screen.findByRole('button', { name: 'alpha' }) : screen.findByRole('button', { name: kind === 'item' ? 'Attach' : 'Card a' }));
-  return { authority, set, relist, relisted, hold, restart, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
+  return { authority, set, relist, relisted, hold, moveConnection, restart, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
 }
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
@@ -1199,6 +1206,20 @@ it.each(['list', 'item'] as const)('says that the object of a lapsed form of a %
   });
   expect(within(form).queryByRole('button', { name: 'Open again' })).toBeNull();
   expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+});
+
+// Another cluster may hold objects under the same names and identities, as a copy of one does: what was typed was for the system the form was opened on.
+it.each([['list', false], ['item', false], ['list', true], ['item', true]] as const)('ends a lapsed form of a %s page whose connection came to reach another system (waiting for a person: %s)', async (kind, waiting) => {
+  const { moveConnection } = await lapsedForm(kind);
+
+  await moveConnection(waiting);
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: /^Report item/ })).toBeNull();
+  });
+  expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull();
+  expect(screen.queryByRole('dialog', { name: / failed$/ })).toBeNull();
+  expect(nativeActions.callHostAction).not.toHaveBeenCalled();
 });
 
 // A plugin whose process ends is loaded anew: its pages are new ones, and the form has to find the object on the one that is on screen then.

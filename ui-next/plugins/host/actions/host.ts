@@ -261,7 +261,20 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       accessActions(pluginID, route.connection, { ...(reference === undefined ? undefined : { reference }), ...(typeTarget === undefined ? undefined : { typeTarget }), actions }, signal));
     // The window forwards catalog changes and also withdraws visits without
     // dropping their plugin and connection catalogs.
-    return { store, runner: createActionRunner({ ...store, subscribe }) };
+    return { store, runner: createActionRunner({ ...store, subscribe }, movesOf) };
+  }
+
+  /** The host marks a connection that moved with the id of its last move: another id than the one a form found, or a move that waits for a person, is another system. */
+  function movesOf(pluginID: string, connection: string) {
+    const listed = () => connections?.getSnapshot().connections.find((one) => one.plugin === pluginID && one.key === connection);
+    const found = listed()?.latest;
+    return {
+      moved: () => {
+        const now = listed();
+        return now !== undefined && (now.moved !== undefined || now.latest !== found);
+      },
+      watch: (notify: () => void) => connections?.subscribe(notify) ?? (() => undefined),
+    };
   }
 
   let runtime = services();

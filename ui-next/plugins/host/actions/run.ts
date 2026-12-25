@@ -663,7 +663,10 @@ type Intent = {
 };
 
 /** One runner per window. The store supplies catalog-issued items with body-free targets. */
-export function createActionRunner(store: ActionStore): ActionRunner {
+/** A connection as a form found it: whether it has since come to reach another system, and a way to hear that it may have. */
+export type Moves = (pluginID: string, connection: string) => { readonly moved: () => boolean; readonly watch: (notify: () => void) => () => void };
+
+export function createActionRunner(store: ActionStore, moves?: Moves): ActionRunner {
   let dialog: ActionDialog | null = null;
   let resultCurrent: (() => boolean) | undefined;
   let releaseResult: (() => void) | undefined;
@@ -971,6 +974,13 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     const available = () => hasEvidence && item.disabledReason === undefined && (follow !== undefined || store.current(item));
     // The connection as the action found it (of another plugin than the action's own, where it borrows one).
     const opened = pinActionReadiness(item.descriptor.connectionOwner ?? item.ref.target.pluginID, item.ref.target.route);
+    // A connection that comes to reach another system takes its open form with it: what was typed was meant for the other one.
+    const move = moves?.(item.descriptor.connectionOwner ?? item.ref.target.pluginID, item.ref.target.route.connection);
+    const unwatchMove = move?.watch(() => {
+      if (move.moved() && dialog?.kind === 'parameters') {
+        dialog.dismiss();
+      }
+    });
     const stays = options?.stays;
     const openAgain = (typed: Refused['draft']) => {
       const take = places.find(item);
@@ -1192,6 +1202,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,
       release: () => {
         unwatch?.();
+        unwatchMove?.();
         options?.release?.();
       },
     });
