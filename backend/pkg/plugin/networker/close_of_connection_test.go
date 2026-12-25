@@ -2,6 +2,7 @@ package networker
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -86,4 +87,18 @@ func TestAForwardWhoseConnectionMovedDuringItsLookupIsNotKept(t *testing.T) {
 
 	require.ErrorContains(t, err, "points at another cluster")
 	require.Zero(t, c.CountSessions("p", "c"))
+}
+
+type refusingClose struct{ closingProvider }
+
+func (p *refusingClose) ClosePortForwardSession(*sdktypes.PluginContext, string) (*networker.PortForwardSession, error) {
+	return nil, errors.New("still open")
+}
+
+func TestAForwardThatDidNotCloseIsSaidAndKept(t *testing.T) {
+	c := &controller{logger: logging.NewNop(), resourceClient: listed{}, clients: map[string]Provider{"p": &refusingClose{}}, sessionIndex: map[string]sessionIndex{
+		"one": {pluginID: "p", connectionID: "c"},
+	}}
+	require.ErrorContains(t, c.CloseSessionsOf("p", "c"), "still open")
+	require.Equal(t, 1, c.CountSessions("p", "c"))
 }

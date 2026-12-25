@@ -44,7 +44,7 @@ type connectionTargets struct {
 	moves map[[2]string]connectionMove
 	// ends ends what the host itself runs on a connection that moved (OnConnectionMoved), and revokes what was given for the
 	// system it reached before (OnConnectionAccepted).
-	ends    func(pluginID, connectionID string)
+	ends    func(pluginID, connectionID string) error
 	revokes func(pluginID, connectionID string) error
 	// replaced are the connections whose plugin found another system behind what they say they reach, until a person answers.
 	replaced map[[2]string]bool
@@ -64,7 +64,7 @@ type connectionEnding struct {
 
 // OnConnectionMoved has what the host itself runs on a connection, which no plugin can know to end, ended when the connection reaches another
 // system: port forwards and exec sessions. It is called at every listing while the connection waits for a person, from a goroutine of its own.
-func (c *controller) OnConnectionMoved(end func(pluginID, connectionID string)) {
+func (c *controller) OnConnectionMoved(end func(pluginID, connectionID string) error) {
 	c.targets.mu.Lock()
 	c.targets.ends = end
 	c.targets.mu.Unlock()
@@ -257,11 +257,41 @@ func (c *controller) answerMove(ctx context.Context, pluginID, connectionID, mov
 		}
 	}
 	// What the move ends is ended before a start is admitted: a late end would take the new connection's work with it.
+	if err := c.awaitEnding(ctx, key); err != nil {
+		return err
+	}
+	// Once more, for what did not end then: the person was told that it is stopped.
+	ends := c.targets.ends
+	c.targets.mu.Unlock()
+	var left error
+	if ends != nil {
+		left = ends(pluginID, connectionID)
+	}
+	if err := c.awaitEnding(ctx, key); err != nil {
+		return err
+	}
+	defer c.targets.mu.Unlock()
+	if id, _ = c.moveLocked(pluginID, connectionID); id != moveID {
+		return changed
+	}
+	delete(c.targets.replaced, key)
+	c.acceptTargetLocked(pluginID, connectionID, c.targets.listed[pluginID][connectionID])
+	// Answered: the id stays, for the windows that have not dismissed it, and the next move is a new one, also one to the same target.
+	c.targets.moves[key] = connectionMove{target: "", id: id}
+	if left != nil {
+		// The answer is taken: a forward that cannot be closed holds nobody, and it is listed with the others.
+		return resourcev2.NewError("CONNECTION_ERROR", "A port forward could not be stopped. Stop it in Ports.")
+	}
+	return nil
+}
+
+// awaitEnding returns with the targets locked once no end of the connection runs, and unlocked with what ended the wait otherwise.
+func (c *controller) awaitEnding(ctx context.Context, key [2]string) error {
 	for {
 		c.targets.mu.Lock()
 		ending := c.targets.ending[key]
 		if ending == nil {
-			break
+			return nil
 		}
 		c.targets.mu.Unlock()
 		select {
@@ -270,13 +300,6 @@ func (c *controller) answerMove(ctx context.Context, pluginID, connectionID, mov
 			return ctx.Err()
 		}
 	}
-	defer c.targets.mu.Unlock()
-	if id, _ = c.moveLocked(pluginID, connectionID); id != moveID {
-		return changed
-	}
-	delete(c.targets.replaced, key)
-	c.acceptTargetLocked(pluginID, connectionID, c.targets.listed[pluginID][connectionID])
-	return nil
 }
 
 // noteReplaced takes what a check of a started connection answered. RESET_REQUIRED says that what the connection reaches was replaced behind
@@ -329,8 +352,9 @@ func (c *controller) moveLocked(pluginID, connectionID string) (string, bool) {
 	move := c.targets.moves[key]
 	if mark == "" {
 		if move.target != "" {
-			// The next move is a new one, also one to the same target.
-			c.targets.moves[key] = connectionMove{target: "", id: move.id}
+			// It is back where it was accepted and nobody answered: there is nothing left to tell of the move.
+			delete(c.targets.moves, key)
+			return "", false
 		}
 		return move.id, false
 	}
@@ -438,7 +462,8 @@ func (c *controller) endMovedConnection(pluginID, connectionID string) {
 			c.targets.mu.Unlock()
 		}()
 		if ends != nil {
-			ends(pluginID, connectionID)
+			// What does not end here is logged by what ends it, and tried again at the answer.
+			_ = ends(pluginID, connectionID)
 		}
 		if !c.connectionStarted(pluginID, connectionID) {
 			return

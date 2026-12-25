@@ -105,6 +105,15 @@ func until(done func() bool) {
 }
 
 // move is the id of the move that the notice of the connection names.
+// untilKept waits until the host has kept what the started connection reaches: what is said before that is what it is first taken to reach.
+func (r *reaching) untilKept() {
+	until(func() bool {
+		r.ctrl.targets.mu.Lock()
+		defer r.ctrl.targets.mu.Unlock()
+		return r.ctrl.acceptedLocked("plugin")["route"] != ""
+	})
+}
+
 func (r *reaching) move(t *testing.T) string {
 	t.Helper()
 	var states map[string][]ConnectionState
@@ -142,7 +151,7 @@ func TestAConnectionThatReachesAnotherSystemEndsAndWaitsForAPerson(t *testing.T)
 	ctrl, _ := newTestControllerWithEmitter(t)
 	r := newReaching(t, ctrl, "one")
 	r.says(t, "one", "one")
-	until(func() bool { return r.starts.Load() == 1 }) // It connects on discovery.
+	r.untilKept() // It connects on discovery.
 	require.False(t, r.moved(t))
 
 	r.says(t, "two", "two")
@@ -211,7 +220,7 @@ func TestASavedConnectionFollowsWhatThePluginReadsItself(t *testing.T) {
 	// The plugin is one that the host asks for its own list on every change (a claim of former ids is of those).
 	ctrl.plugins["plugin"].features = resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureConnectionFormerIDs, resourcev2.FeatureConnectionOverlay}}
 	r.says(t, "one", "")
-	until(func() bool { return r.starts.Load() == 1 })
+	r.untilKept()
 
 	r.says(t, "two", "")
 	until(func() bool { return r.stops.Load() == 1 })
@@ -225,7 +234,7 @@ func TestNoAnswerAndNoEventCarriesATarget(t *testing.T) {
 	const target = "sha256:where-it-reaches"
 	r := newReaching(t, ctrl, target)
 	r.says(t, target, target)
-	until(func() bool { return r.starts.Load() == 1 })
+	r.untilKept()
 	ctx := testInvocationContext()
 
 	answers := map[string]func() (any, error){
@@ -265,9 +274,12 @@ func TestWhatTheHostRunsOnAMovedConnectionIsEnded(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	r := newReaching(t, ctrl, "one")
 	ended := make(chan string, 4)
-	ctrl.OnConnectionMoved(func(_, connection string) { ended <- connection })
+	ctrl.OnConnectionMoved(func(_, connection string) error {
+		ended <- connection
+		return nil
+	})
 	r.says(t, "one", "one")
-	until(func() bool { return r.starts.Load() == 1 })
+	r.untilKept()
 	r.says(t, "one", "one")
 	require.Empty(t, ended, "a list read again ends nothing")
 
@@ -287,7 +299,7 @@ func TestAnAnswerRevokesWhatWasGivenAndKeepsTheMoveID(t *testing.T) {
 	})
 	r := newReaching(t, ctrl, "one")
 	r.says(t, "one", "one")
-	until(func() bool { return r.starts.Load() == 1 })
+	r.untilKept()
 	r.says(t, "two", "two")
 	named := r.move(t)
 
@@ -331,7 +343,7 @@ func TestAConnectionReplacedBehindItsAddressWaitsForAPerson(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	r := newReaching(t, ctrl, "one")
 	r.says(t, "one", "one")
-	until(func() bool { return ctrl.connectionStarted("plugin", "route") })
+	r.untilKept()
 	var replaced atomic.Bool
 	replaced.Store(true)
 	r.provider.CheckConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
@@ -359,9 +371,12 @@ func TestAnAnswerWaitsForWhatTheMoveEnds(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	r := newReaching(t, ctrl, "one")
 	r.says(t, "one", "one")
-	until(func() bool { return r.starts.Load() == 1 })
+	r.untilKept()
 	release := make(chan struct{})
-	ctrl.OnConnectionMoved(func(string, string) { <-release })
+	ctrl.OnConnectionMoved(func(string, string) error {
+		<-release
+		return nil
+	})
 	ctx, giveUp := context.WithCancel(aPersons(t))
 	ctrl.OnConnectionAccepted(func(string, string) error {
 		giveUp()
@@ -382,7 +397,7 @@ func TestAnswersToOneMoveAreTakenOneAfterTheOther(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	r := newReaching(t, ctrl, "one")
 	r.says(t, "one", "one")
-	until(func() bool { return r.starts.Load() == 1 })
+	r.untilKept()
 	r.says(t, "two", "two")
 	named := r.move(t)
 	var revokes atomic.Int32
@@ -409,7 +424,7 @@ func TestAnAnswerOfAnOlderMoveIsRefusedAlsoWhenNothingWaits(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	r := newReaching(t, ctrl, "one")
 	r.says(t, "one", "one")
-	until(func() bool { return r.starts.Load() == 1 })
+	r.untilKept()
 	r.says(t, "two", "two")
 	ctrl.OnConnectionAccepted(func(string, string) error {
 		ctrl.noteTargets("plugin", nil, []types.Connection{targeted("three")})
@@ -461,7 +476,7 @@ func TestAReplacedConnectionStillWaitsAfterARestart(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	r := newReaching(t, ctrl, "one")
 	r.says(t, "one", "one")
-	until(func() bool { return ctrl.connectionStarted("plugin", "route") })
+	r.untilKept()
 	r.provider.CheckConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
 		return types.ConnectionStatus{}, resourcev2.NewError("RESET_REQUIRED", "backing identity changed")
 	}
@@ -495,4 +510,43 @@ func TestARestartOfThePluginKeepsARecordThatWasNotWritten(t *testing.T) {
 	written, err := root.ReadFile(connectionTargetsStoreName)
 	require.NoError(t, err)
 	require.Contains(t, string(written), "route")
+}
+
+// Back where the person had it before anyone answered, there is nothing left to tell: the move has no id for a window to show.
+func TestAMoveBackBeforeAnAnswerLeavesNothingToTell(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	r := newReaching(t, ctrl, "one")
+	r.says(t, "one", "one")
+	r.untilKept()
+	r.says(t, "two", "two")
+	require.NotEmpty(t, r.move(t))
+
+	r.says(t, "one", "one")
+
+	require.False(t, r.moved(t))
+	states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+	require.NoError(t, err)
+	require.Empty(t, states["plugin"][0].MoveID)
+}
+
+// What did not end when the move was found is tried once more at the answer, and what still does not is said: the move is taken either way,
+// so that nobody is held by a forward that cannot be closed.
+func TestAnAnswerTriesAgainWhatDidNotEndAndSaysWhatStays(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	var ends atomic.Int32
+	ctrl.OnConnectionMoved(func(string, string) error {
+		ends.Add(1)
+		return errors.New("forward still open")
+	})
+	r := newReaching(t, ctrl, "one")
+	r.says(t, "one", "one")
+	r.untilKept()
+	r.says(t, "two", "two")
+	named := r.move(t)
+
+	err := ctrl.AcceptConnectionTarget(aPersons(t), "plugin", "route", named)
+
+	require.ErrorContains(t, err, "A port forward could not be stopped. Stop it in Ports.")
+	require.EqualValues(t, 2, ends.Load())
+	require.False(t, r.moved(t))
 }

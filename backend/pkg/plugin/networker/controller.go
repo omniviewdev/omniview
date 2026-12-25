@@ -2,6 +2,7 @@ package networker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -89,8 +90,8 @@ type Controller interface {
 	// ClosePortForwardSession closes a port forward session
 	ClosePortForwardSession(sessionID string) (*networker.PortForwardSession, error)
 
-	// CloseSessionsOf closes every port forward of a connection.
-	CloseSessionsOf(pluginID, connectionID string)
+	// CloseSessionsOf closes every port forward of a connection, and says when one did not close.
+	CloseSessionsOf(pluginID, connectionID string) error
 }
 
 // make it easy for us to lookup sessions by ID, without having to know
@@ -695,8 +696,8 @@ func (c *controller) closesOf(pluginID, connectionID string) uint64 {
 }
 
 // CloseSessionsOf ends every port forward of a connection. A forward keeps the address it was started with, so those of a connection that now
-// reaches another system would go on at the old one. A close that fails is logged by the close and keeps its session.
-func (c *controller) CloseSessionsOf(pluginID, connectionID string) {
+// reaches another system would go on at the old one. A close that fails is logged by the close, keeps its session and is returned.
+func (c *controller) CloseSessionsOf(pluginID, connectionID string) error {
 	c.mu.Lock()
 	if c.closes == nil {
 		c.closes = map[sessionIndex]uint64{}
@@ -709,7 +710,19 @@ func (c *controller) CloseSessionsOf(pluginID, connectionID string) {
 		}
 	}
 	c.mu.Unlock()
+	var failed error
 	for _, id := range ids {
-		_, _ = c.ClosePortForwardSession(id)
+		// One that another close took meanwhile is closed, whatever this one says of it.
+		if _, err := c.ClosePortForwardSession(id); err != nil && c.holds(id) {
+			failed = errors.Join(failed, err)
+		}
 	}
+	return failed
+}
+
+func (c *controller) holds(sessionID string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	_, held := c.sessionIndex[sessionID]
+	return held
 }

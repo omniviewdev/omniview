@@ -1451,9 +1451,9 @@ func main() {
 	}, activeWorkLister(execController, logsController, networkerController, activityService, endings))
 	endings.AlsoEnds = endsWithConnection(execController, networkerController)
 	execController.SetMovedConnections(resourceController.TargetMoved)
-	resourceController.OnConnectionMoved(func(pluginID, connectionID string) {
-		networkerController.CloseSessionsOf(pluginID, connectionID)
+	resourceController.OnConnectionMoved(func(pluginID, connectionID string) error {
 		execController.CloseSessionsOf(pluginID, connectionID)
+		return networkerController.CloseSessionsOf(pluginID, connectionID)
 	})
 	endings.PluginName = func(id string) string {
 		name, _ := pluginName(id) // Without a name the question says the id.

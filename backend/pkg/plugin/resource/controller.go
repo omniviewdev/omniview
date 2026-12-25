@@ -108,7 +108,7 @@ type Controller interface {
 	plugintypes.LifecycleController
 	Run(context.Context)
 	// OnConnectionMoved ends what the host itself runs on a connection that reaches another system now.
-	OnConnectionMoved(end func(pluginID, connectionID string))
+	OnConnectionMoved(end func(pluginID, connectionID string) error)
 	// OnConnectionAccepted revokes what was given for the system a moved connection reached before.
 	OnConnectionAccepted(revoke func(pluginID, connectionID string) error)
 	// TargetMoved says that a connection reaches another system than the one a person last had it connected to.
