@@ -473,6 +473,7 @@ export class Connection {
     "last_refresh": string;
     "lifecycle": ConnectionLifecycle;
     "name": string;
+    "target"?: string;
     "uid": string;
 }
 
