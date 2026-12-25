@@ -517,6 +517,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
           confirmLabel={requested.verb}
           tone={requested.verb === 'Downgrade' ? 'danger' : undefined}
           details={<>
+            {requested.release.compatibility_reason === '' ? null : <Text>{requested.release.compatibility_reason}</Text>}
             <Text tone="muted">{`Registry package: ${requested.listing}`}</Text>
             {requested.registry === undefined ? null : <Text tone="muted">{`Registry: ${requested.registry.name} · ${requested.registry.url}`}</Text>}
             <Text tone="muted">{`${requested.from === undefined ? '' : `Current version: ${requested.from} · `}Release channel: ${channelOf(requested.release)}`}</Text>

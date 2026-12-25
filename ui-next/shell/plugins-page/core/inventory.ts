@@ -54,7 +54,7 @@ function readsOf(entry: InventoryEntry, nameOf: (id: string) => string): string 
     }
 
     const refused = entry.refusedRequirements?.find(({ plugin }) => plugin === connection.plugin);
-    return readsSentence(nameOf(connection.plugin), types, refused?.code);
+    return readsSentence(nameOf(connection.plugin), types, connection.operations?.includes('update') === true, refused?.code);
   }).filter((sentence) => sentence !== '').join(' ');
 }
 

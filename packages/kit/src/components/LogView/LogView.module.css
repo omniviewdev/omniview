@@ -59,6 +59,8 @@
     display: flex;
     flex: 0 1 280px;
     min-width: 200px;
+    /* WebKit sizes the group around the field by what the input would take with its count and hint lanes, wider than the basis: the group then keeps 80 px it draws nothing in. */
+    max-width: 280px;
   }
 
   /* ---- the level quick filter: a segmented radio group (the mock's `.seg`) ---- */
@@ -160,7 +162,10 @@
     isolation: isolate;
     min-width: 0;
     min-height: 0;
-    overflow: auto;
+    /* The lane of the horizontal scrollbar is always there: the mounted rows say how wide the content is, so a long line would otherwise take 8 px from the rows as it enters the window and give them back
+       as it leaves, and a followed log would move with it. A list that wraps has none (below). */
+    overflow-x: scroll;
+    overflow-y: auto;
     overscroll-behavior: contain;
   }
 

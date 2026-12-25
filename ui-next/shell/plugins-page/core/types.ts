@@ -56,7 +56,7 @@ export type InventoryEntry = {
     readonly website: string;
     readonly tags: readonly string[];
     /** The connections of other plugins the manifest requires (`requires.connections`): each names its owner plugin. Go sends a missing list as null. */
-    readonly requires?: { readonly connections?: ReadonlyArray<{ readonly plugin: string; readonly resource_types?: readonly string[] | null | undefined }> | null } | null | undefined;
+    readonly requires?: { readonly connections?: ReadonlyArray<{ readonly plugin: string; readonly operations?: readonly string[] | null | undefined; readonly resource_types?: readonly string[] | null | undefined }> | null } | null | undefined;
     /** What the manifest lends of its connections (`exports.connections`). */
     readonly exports?: { readonly connections?: { readonly operations?: readonly string[] | null | undefined; readonly resource_types?: readonly string[] | null | undefined } | null | undefined } | null | undefined;
     /** The capability kinds the plugin DECLARES (`resource`, `exec`, `log`...): what surfaces it offers, not what it may access. The top-level `capabilities` of the entry is what a live process detected, and is empty for a plugin that is not running. */

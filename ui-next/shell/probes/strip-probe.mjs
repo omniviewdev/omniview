@@ -569,8 +569,7 @@ async function counts(browser, engine, viewportName, viewport, originDev) {
     return (await commits()) - before;
   })();
   report.counts[`${engine} ${viewportName}`] = { 'switch to another tab': switchCost, 'and to a third': again, 'the tab already on screen': same, 'a roving arrow key': key };
-  // Two commits since keyboard entry is shared across pages (#1413), where it was three [INFERENCE: the count is observed, the cause is not traced]. Observed in both engines at both viewports; a third would be a page
-  // rendering for a tab it does not belong to.
+  // Two commits, since #1413 (three before it, and the same in both engines at both viewports). [INFERENCE] the switch itself and the deferred render of the Activity boundary; more would be a page rendering for a tab it does not belong to.
   if (switchCost !== 2) fail(where, `a tab switch is ${switchCost} commits, wanted 2`);
   if (again !== 2) fail(where, `a second tab switch is ${again} commits, wanted 2`);
   if (same !== 0) fail(where, `a click on the tab on screen is ${same} commits, wanted 0`);
