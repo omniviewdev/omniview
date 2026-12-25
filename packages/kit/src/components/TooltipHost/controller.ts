@@ -326,7 +326,10 @@ export function attachTooltips(host: HTMLElement): () => void {
       body.replaceChildren(said.text.slice(0, said.text.length - said.shortcut.length), key);
     }
 
-    host.showPopover();
+    if (host.isConnected) {
+      host.showPopover();
+    }
+
     open = true;
     shown = owner;
     shownText = said.text;
