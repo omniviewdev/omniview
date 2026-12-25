@@ -22,6 +22,8 @@ export type PickerInput = {
   readonly onOpen: () => void;
   /** An option was chosen: its key. */
   readonly onChoose: (key: string) => void;
+  /** The connection the face says is to be disconnected. Absent: nothing here can. */
+  readonly onDisconnect?: ((key: string) => void) | undefined;
 };
 
 const TITLE = 'Connections';
@@ -57,7 +59,7 @@ export function reasonOf(connection: HostConnection): string | undefined {
  * The picker of the connection face, or `undefined` when the plugin has no connection the window knows (the face is then text, as it always was). The CURRENT option is the one the route names; when the route names none (the
  * plugin chose its first itself) it is the one connection whose name is the face's text, and when two share it, none is: nothing is marked rather than the wrong one.
  */
-export function pickerOf({ plugin, connections, named, text, icon, onOpen, onChoose }: PickerInput): Extract<ShellScopePicker, { readonly many?: undefined }> | undefined {
+export function pickerOf({ plugin, connections, named, text, icon, onOpen, onChoose, onDisconnect }: PickerInput): Extract<ShellScopePicker, { readonly many?: undefined }> | undefined {
   const mine = connections.filter((connection) => connection.plugin === plugin);
   if (mine.length === 0) {
     return undefined;
@@ -74,5 +76,10 @@ export function pickerOf({ plugin, connections, named, text, icon, onOpen, onCho
   const byName = text === undefined ? [] : mine.filter((connection) => connection.name === text);
   // The route's own key when it names one; only a route that names none is read by the name its face says (and only when one connection has it).
   const current = named !== undefined ? (mine.some((connection) => connection.key === named) ? named : undefined) : byName.length === 1 ? byName[0]?.key : undefined;
-  return { title: TITLE, placeholder: 'Search connections', empty: 'None to choose from', icon, options, current, onOpen, onChoose, asked };
+  const here = mine.find((connection) => connection.key === current);
+  const action = onDisconnect === undefined || here?.state !== 'connected' || here.busy !== undefined ? undefined
+    : { label: 'Disconnect', icon: 'unplug' as const, onSelect: () => {
+      onDisconnect(here.key);
+    } };
+  return { title: TITLE, placeholder: 'Search connections', empty: 'None to choose from', icon, options, current, onOpen, onChoose, asked, action };
 }

@@ -173,6 +173,7 @@ const windowName = async (): Promise<string> => resolveWindowName({ name: async 
 const windowService: WindowService = {
   name: windowName,
   states: async () => WindowClient.ListStates(),
+  save: async (name, slot, text) => WindowClient.SaveState(name, slot, text),
   open: async (session, at) => WindowClient.Open({ kind: windowModels.Kind.KindWorkspace, initialState: { session, [SUPPLIED_SLOT]: 'true' }, anchorWindow: at?.window ?? '', clientX: at?.x ?? 0, clientY: at?.y ?? 0, hasPosition: at !== undefined, width: 0, height: 0 }),
   close: async (name) => WindowClient.Close(name),
   focus: async (name) => WindowClient.Focus(name),

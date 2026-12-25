@@ -190,8 +190,8 @@ export type Keymap = {
   /** Every binding the window holds, for a list of them. */
   readonly bindings: () => readonly Binding[];
   /**
-   * The chords that are the application's in a code editor too: those of its own commands that run wherever the focus is (`global`, `tabs`, `palette`) with Control, Alt or Command held. Without one a press is text or the editor's own.
-   * An accepted action runs from no editor and takes nothing from it.
+   * The chords that are the application's in a code editor too: those of its own commands that run wherever the focus is (`global`, `tabs`, `palette`) and that neither type nor edit there (`leavesEditors`). An accepted action runs
+   * from no editor and takes nothing from it.
    */
   readonly editorChords: () => readonly string[];
   /** Whether this press is one of `editorChords`. */
@@ -214,8 +214,19 @@ export function overlaps(a: Context, b: Context, chord: string): boolean {
 const PLATFORMS: readonly Platform[] = ['mac', 'other'];
 /** The contexts whose commands run wherever the focus is. */
 const EVERYWHERE: readonly Context[] = ['global', 'tabs', 'palette'];
-/** A chord that is pressed with a modifier which types nothing. */
-const HELD = /(?:^|\+)(?:Mod|Control|Alt|Meta)\+/;
+/**
+ * Whether a chord bound to the application is the application's in a code editor too. It is one that types nothing and edits nothing there: Command (Control where that is the platform's), Control with Alt, or a chord the host
+ * reserves with a modifier. A Mac's Control alone is the text's editing keys (Control D deletes), and Alt alone types characters (Alt L is `@` on a German keyboard): those stay the editor's.
+ */
+function leavesEditors(chord: string, platform: Platform): boolean {
+  const parts = new Set(chord.split('+').slice(0, -1));
+  if (parts.has('Mod') || parts.has('Meta') || (parts.has('Control') && (parts.has('Alt') || platform !== 'mac'))) {
+    return true;
+  }
+
+  return parts.has('Control') && isHostChord(chord);
+}
+
 const EMPTY: readonly Entry[] = Object.freeze([]);
 
 function entriesOf(input: KeymapInput): { readonly entries: readonly Entry[]; readonly defaults: ReadonlyMap<string, readonly Entry[]> } {
@@ -289,7 +300,7 @@ export function createKeymap(input: KeymapInput): Keymap {
     }
 
     add(entry.match === 'character' ? character : physical, resolved, entry);
-    if (EVERYWHERE.includes(entry.context) && HELD.test(entry.chord) && !actions.has(entry.command)) {
+    if (EVERYWHERE.includes(entry.context) && leavesEditors(entry.chord, platform) && !actions.has(entry.command)) {
       inEditors.add(entry);
     }
   }

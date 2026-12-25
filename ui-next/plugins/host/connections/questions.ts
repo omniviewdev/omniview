@@ -19,6 +19,8 @@ export type Question = {
   readonly tone: ButtonTone;
   readonly subject: ConfirmSubject;
   readonly message: string;
+  /** How many of the tabs it reaches hold unsaved changes: drawn as a mark under the message. */
+  readonly unsaved?: number | undefined;
   readonly confirmLabel: string;
   readonly option?: QuestionOption | undefined;
 };

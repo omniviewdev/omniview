@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
+import type * as Engine from 'monaco-editor/esm/vs/editor/editor.api.js';
 import { followEditorAppChords, setEditorAppChords } from './appChords';
 
 const engine = vi.hoisted(() => ({ added: [] as Array<{ rules: unknown; dispose: () => void }> }));
 vi.mock('monaco-editor/esm/vs/editor/editor.api.js', async (original) => {
-  const actual = await original<typeof import('monaco-editor/esm/vs/editor/editor.api.js')>();
+  const actual = await original<typeof Engine>();
   return {
     ...actual,
     editor: { addKeybindingRules: (rules: unknown) => {
