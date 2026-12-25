@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -315,6 +317,38 @@ func (c *controller) SaveMetricBinding(ctx context.Context, b sdk.MetricBinding)
 		return nil, err
 	}
 	return &b, nil
+}
+
+// EndConnection removes the bindings and view choices of a connection, and every choice of it as a data source.
+func (c *controller) EndConnection(plugin, connection string) error {
+	finish := c.beginMetricConfigurationChange()
+	defer finish()
+	s := c.state()
+	s.Lock()
+	defer s.Unlock()
+	if err := s.load(); err != nil {
+		return err
+	}
+	of := func(source *sdk.MetricSourceRef) bool {
+		return source != nil && source.PluginID == plugin && source.ConnectionID == connection
+	}
+	next := copyJSON(s.data)
+	next.Bindings = slices.DeleteFunc(next.Bindings, func(b sdk.MetricBinding) bool {
+		return b.ResourcePluginID == plugin && b.ResourceConnectionID == connection || of(&b.Source)
+	})
+	for i := range next.Bindings {
+		next.Bindings[i].Overrides = slices.DeleteFunc(next.Bindings[i].Overrides, func(o sdk.MetricDefinitionOverride) bool { return of(o.Source) })
+	}
+	next.ViewSources = slices.DeleteFunc(next.ViewSources, func(v sdk.MetricViewSourceSelection) bool {
+		return v.OwnerPluginID == plugin && v.OwnerConnectionID == connection || of(v.Source)
+	})
+	if of(next.Defaults.Source) {
+		next.Defaults = sdk.MetricSourceDefaults{Source: nil, Revision: uuid.NewString()}
+	}
+	if reflect.DeepEqual(next, s.data) {
+		return nil
+	}
+	return s.save(next)
 }
 func (c *controller) DeleteMetricBinding(plugin, connection, id string) error {
 	finish := c.beginMetricConfigurationChange(finiteConfigurationKey{kind: "binding", plugin: plugin, connection: connection})

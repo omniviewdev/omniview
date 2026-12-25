@@ -75,6 +75,7 @@ function fakeHost() {
       readiness[key] = 'DISCONNECTED';
       return Promise.resolve(undefined);
     }),
+    accept: async () => undefined,
     remove: vi.fn(async () => Promise.resolve()),
     rename: vi.fn(async () => Promise.resolve()),
     load: vi.fn(async () => Promise.resolve([])),

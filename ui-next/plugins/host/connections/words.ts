@@ -50,9 +50,9 @@ const REASON_LIMIT = 200;
  */
 const NOT_A_LINE = /[\r\n\u2028\u2029]|\bgoroutine\b|\bat\s+\S+\s+\(.*:\d+:\d+\)/;
 
-/** The word and the role a state is drawn with. */
-export function faceOf(state: ConnectionState): StateFace {
-  return FACES[state];
+/** The word and the role a connection is drawn with: of its state, unless something is laid over it (`HostConnection.face`). */
+export function faceOf({ state, face }: Pick<HostConnection, 'state' | 'face'>): StateFace {
+  return face ?? FACES[state];
 }
 
 /**

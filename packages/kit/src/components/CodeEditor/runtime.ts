@@ -167,7 +167,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
     const current = lease;
     if (current && value !== current.text()) {
       keepingPlace(widget, current.model, () => {
-        current.sync(value, !input?.readOnly);
+        current.sync(value, input?.readOnly !== true && input?.undoRestarts !== true);
       });
     }
   }
@@ -421,7 +421,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
       if (next.value !== previous?.value || next.uri !== previous?.uri) {
         waiting = undefined;
         if (fresh) {
-          lease.sync(next.value, !next.readOnly);
+          lease.sync(next.value, next.readOnly !== true && next.undoRestarts !== true);
         } else if (composing) {
           waiting = next.value;
         } else {
@@ -539,6 +539,8 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
   let hasChanges = false;
   let disposed = false;
   let composing = false;
+  /** A comparison that is opened anew is scrolled to its first change, once it is computed. */
+  let reveal = false;
 
   function toggleLayout() {
     if (disposed || !active || input?.layout !== undefined) {
@@ -600,6 +602,13 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
     if (next !== hasChanges) {
       hasChanges = next;
       publish();
+    }
+
+    if (reveal && widget.getLineChanges()) {
+      reveal = false;
+      if (next) {
+        widget.revealFirstDiff();
+      }
     }
   });
 
@@ -707,6 +716,10 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
 
       if (restored) {
         widget.restoreViewState(restored.view);
+      }
+
+      if (modelChanged) {
+        reveal = !restored;
       }
     },
     dispose() {

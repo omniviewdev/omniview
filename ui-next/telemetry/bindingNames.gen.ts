@@ -84,6 +84,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   712656304: 'DevServerManager.GetDevServerLogs',
   728494644: '_resource_observedresourcesearch.SearchObservedResources',
   728919203: 'WindowClient.SaveState',
+  736503448: '_resource_servicewrapper.AcceptConnectionTarget',
   747399851: 'PluginManager.DeleteKeptPluginFiles',
   754804869: '_resource_graphhistoryadminservice.CompactionCost',
   768156091: '_plugin_registryservice.ListRegistries',

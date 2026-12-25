@@ -134,6 +134,9 @@ func (s *ServiceWrapper) Mutate(ctx context.Context, pluginID string, encoded st
 	}
 	return s.Ctrl.Mutate(s.MutationWindows.Context(ctx), pluginID, request)
 }
+func (s *ServiceWrapper) AcceptConnectionTarget(ctx context.Context, pluginID, connectionID, moveID string) error {
+	return s.Ctrl.AcceptConnectionTarget(s.realmContext(ctx), pluginID, connectionID, moveID)
+}
 func (s *ServiceWrapper) StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
 	return s.Ctrl.StartConnection(s.realmContext(ctx), pluginID, connectionID)
 }

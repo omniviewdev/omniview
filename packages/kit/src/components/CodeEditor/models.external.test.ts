@@ -148,17 +148,20 @@ describe('a text that changed outside', () => {
     expect(model.getValue()).toBe('a: 1\nb: 2\n');
   });
 
-  it('never gives a read-only document a history, and drops one that no longer fits', () => {
+  it('begins the history again at a text that is not undoable, and keeps what is tracked where it is', () => {
     const { lease, model } = open('a: 1\nb: 2\n');
     lease.sync('a: 2\nb: 2\n', false);
     lease.sync('a: 3\nb: 2\n', false);
     expect(model.canUndo()).toBe(false);
     model.pushEditOperations(null, [{ range: { startLineNumber: 2, startColumn: 5, endLineNumber: 2, endColumn: 5 }, text: '0' }], () => null);
-    lease.sync('b: 9\n', false);
+    const selected = tracked(model, 2);
+    lease.sync('z: 0\na: 3\nb: 20\n', false);
     expect(model.canUndo()).toBe(false);
-    const selected = tracked(model, 1);
-    lease.sync('a: 1\nb: 9\n', false);
-    expect(selected()).toEqual({ line: 2, text: 'b: 9' });
+    expect(selected()).toEqual({ line: 3, text: 'b: 20' });
+    model.pushEditOperations(null, [{ range: { startLineNumber: 1, startColumn: 5, endLineNumber: 1, endColumn: 5 }, text: '1' }], () => null);
+    model.undo();
+    expect(model.getValue()).toBe('z: 0\na: 3\nb: 20\n');
+    expect(model.canUndo()).toBe(false);
   });
 
   it('leaves the indentation the editor has just made for the person', () => {

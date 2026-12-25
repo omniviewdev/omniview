@@ -408,6 +408,7 @@ func (c *controller) healthProbe(key healthKey, token uint64) {
 	var status types.ConnectionStatus
 	if err == nil {
 		status, err = provider.CheckConnection(ctx, key.connection)
+		c.noteReplaced(key.plugin, key.connection, err)
 	}
 	end(&err)
 	finding := healthFindingOf(status, err)

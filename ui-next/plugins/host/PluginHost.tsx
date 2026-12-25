@@ -114,7 +114,7 @@ import { createOperationRetry } from './actions/project/operations';
 import { watchHostCatalogFailure } from './actions/hostFailureNotice';
 import { useOwnerOutlets } from './DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
-import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
+import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionsStore, type ConnectionVerbs, type HostConnections } from './connections';
 import { connectionSettingsOf } from './connectionSettings';
 import { connectionsHostsOf } from './connectionsHost';
 import { createPageContext, PageContextSourceContext, readInOf, type PageContextSource, type PageFacts } from './context';
@@ -772,6 +772,11 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
 
   tabs.subscribe(showPage);
   connections?.store.subscribe(showPage);
+  // A connection that points elsewhere has the tabs taken off its objects (`moves.ts`).
+  connections?.store.onMoves((moves) => {
+    moves.watch(connections.store, tabs, plugins);
+  });
+
   showPage();
   // What the page on screen is, worked out once for the window (`context.ts`), before the action host, which reads its facts: the record reads the action host's evidence through a getter, since the host is made after the facts it reads.
   // The per-tab store follows the tabs from the moment it is made, and for as long as the window lives, like the tab model it follows: a restored page writes in its first layout effect, which runs before any effect of this component, so a store that an
@@ -2104,11 +2109,18 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   </>;
 }
 
+/** While this window has to tell that the page's connection points at another cluster, `moves.tsx` draws that in its place: the page would read, and act on, the objects of the same names there. */
+function useMovedPage(store: ConnectionsStore | undefined, entries: readonly PluginEntry[], route: TabRoute): ReactElement | undefined {
+  'use no memo'; // One read: the compiler's cache is more of the entry bundle than it saves.
+  return useSyncExternalStore(store?.subscribe ?? ABSENT.subscribe, () => store?.moves()?.page(entries, store.getSnapshot(), route));
+}
+
 /**
  * Gives the header of a tab's page the glyph of its tab, where the page names none: a list, a page the plugin draws itself, a state the host draws for it, a page of the host's own.
  * `face` is given for the page the tab is at: a page the tab left and holds while the next one loads is given none, and keeps the one it had.
  */
-function RouteTile({ entries, plugin, face, children }: { readonly entries: readonly PluginEntry[]; readonly plugin: string; readonly face: Face | undefined; readonly children: ReactNode }) {
+function RouteTile({ store, route, entries, plugin, face, children }: { readonly store: ConnectionsStore | undefined; readonly route: TabRoute; readonly entries: readonly PluginEntry[]; readonly plugin: string; readonly face: Face | undefined; readonly children: ReactNode }) {
+  const moved = useMovedPage(store, entries, route);
   const [had, setHad] = useState(face);
   if (face !== undefined && had !== face) {
     setHad(face);
@@ -2116,7 +2128,7 @@ function RouteTile({ entries, plugin, face, children }: { readonly entries: read
 
   return (
     <PageTileProvider tile={pageTile(entries, plugin, face ?? had)}>
-      <PageLiveMetrics>{children}</PageLiveMetrics>
+      <PageLiveMetrics>{moved ?? children}</PageLiveMetrics>
     </PageTileProvider>
   );
 }
@@ -3248,7 +3260,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           tabs={userTabs}
           pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
           renderPage={(tab: PageTab) => (
-            <RouteTile entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>
+            <RouteTile store={host.connections?.store} route={tab.location.route} entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>
               {tab.location.route.kind === 'extension-view'
                 ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
                   inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null

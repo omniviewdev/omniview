@@ -197,6 +197,14 @@ describe('going to a connection from anywhere', () => {
     expect(w.open).not.toHaveBeenCalled();
   });
 
+  it('opens the page of a connection that now points elsewhere without it, where a person is told', async () => {
+    const w = world(undefined, { status: 'failed', state: 'failed', reason: 'This connection now points at another cluster.', moved: true });
+
+    await expect(w.actions.go('acme', 'south', { how: 'smart' })).resolves.toEqual({ ok: true });
+
+    expect(w.open).toHaveBeenCalledWith({ route: route('items', 'south') }, { how: 'smart' });
+  });
+
   it('from the palette switches the tab on screen when it is the plugin\'s, and opens a tab when it is another plugin\'s', async () => {
     const mine = world(route('jobs', 'north'));
     await mine.actions.goOrSwitch('acme', 'south');
@@ -225,6 +233,26 @@ describe('going to a connection in a window of its own', () => {
     await expect(w.actions.go('acme', 'north', { how: 'window', source: 'home' })).resolves.toEqual({ ok: true });
     expect(w.connect).toHaveBeenCalledExactlyOnceWith('acme', 'north');
     expect(w.open).toHaveBeenCalledExactlyOnceWith({ route: { plugin: 'acme', contribution: 'items', params: { connection: 'north' } } }, { how: 'window', source: 'home' });
+  });
+});
+
+describe('a connection that now points elsewhere, chosen over a draft', () => {
+  it('is gone to once the person said to discard it, where its page tells them', async () => {
+    const open = vi.fn().mockReturnValueOnce({ status: 'confirm' }).mockReturnValue({ status: 'done', id: 't2', focused: true });
+    const actions = createConnectionActions({
+      tabs: { getSnapshot: () => ({ active: null, tabs: {} }), open } as unknown as TabsStore,
+      plugins: { getSnapshot: () => [entry], subscribe: () => () => undefined },
+      connections: {
+        connect: vi.fn(async () => ({ status: 'failed', state: 'failed', reason: 'moved', moved: true })),
+        getSnapshot: () => ({ loaded: true, failed: false, connections: [{ plugin: 'acme', key: 'south', state: 'disconnected', moved: 'move-1' }] }),
+      } as unknown as ConnectionsStore,
+      askDiscard: (_result, confirm) => {
+        confirm();
+      },
+    });
+
+    await expect(actions.go('acme', 'south', { how: 'smart', source: 'palette' })).resolves.toEqual({ ok: true });
+    expect(open).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ confirmed: true }));
   });
 });
 

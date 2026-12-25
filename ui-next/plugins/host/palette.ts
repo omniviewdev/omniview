@@ -920,7 +920,7 @@ function connectionsOf({ plugins, connections }: HostPaletteDeps, scope: Palette
         kind: 'command',
         noun: 'Connection',
         title: connection.name,
-        context: placesOf([entry.label, faceOf(connection.state).word]),
+        context: placesOf([entry.label, faceOf(connection).word]),
         icon: 'server',
         subject: { visual: connectionVisualKey(connection.plugin, connection.key), fallback: 'server' },
         tone: 'neutral',

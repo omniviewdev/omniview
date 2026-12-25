@@ -391,6 +391,88 @@ async function exerciseLane(browser, url, verify) {
   verify(`without an identity the caller's commands stand at the end (${Math.round(unnamed.before)} px, ${Math.round(unnamed.after)} px)`, unnamed.before > 100 && unnamed.after <= 9);
 }
 
+// A folded region that grows, by a save or by another writer, moves nothing the person sees: the line of the caret stays at its height.
+async function exerciseGrowth(browser, url, verify) {
+  for (const [where, turns, marked] of [['before the region', 0, /labels:/], ['after the region', 0, /image:/], ['with the region out of view above', 1, /SETTING_20$/]]) {
+    const page = await browser.newPage({ viewport: viewports['1280x800'], deviceScaleFactor: 1 });
+    page.on('pageerror', (error) => verify(error.message, false));
+    await page.goto(`${new URL(fixture, url).href}?stored`);
+    const editor = page.locator(editorSelector);
+    await editor.locator('.inline-folded').waitFor({ state: 'attached' });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await frames(page, 4);
+    const line = editor.locator('.view-line').filter({ hasText: marked }).first();
+    const box = await editor.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    // Down to the marked line, or a few lines from the top so that the view is not held by the document's first line.
+    for (let turn = 0; turn < 80 && (turns ? !await line.count() : turn < 1); turn++) {
+      await page.mouse.wheel(0, turns ? 120 : 40);
+      await frames(page, 6);
+    }
+    await frames(page, 30);
+    await line.click();
+    await frames(page, 4);
+    const height = async () => Math.round((await line.boundingBox()).y);
+    const rest = await height();
+    const moved = [];
+    for (let writer = 1; writer <= 4; writer++) {
+      const entry = `    - manager: writer-${writer}\n      operation: Apply\n      apiVersion: v1\n      fieldsType: FieldsV1\n      fieldsV1:\n        f:data: {}\n      subresource: status\n      time: "${writer}"\n`;
+      await page.evaluate(([added]) => window.editorStored.save(window.editorStored.value.replace('\nspec:\n', `\n${added}spec:\n`)), [entry]);
+      // At once, and after the language has read the text again.
+      for (const wait of [2, 40]) {
+        await frames(page, wait);
+        moved.push(await height() - rest);
+      }
+    }
+    verify(`${where}, the caret's line stays at its height as the region grows (moved ${[...new Set(moved)].join(', ')} px)`, moved.every((by) => by === 0));
+    await page.context().close();
+  }
+}
+
+// What a caller that saves relies on: the stored text is where undo begins, its folded region stays folded as it grows, and a comparison opens at its change.
+async function exerciseStored(browser, url, verify) {
+  const open = async (query) => {
+    const page = await browser.newPage({ viewport: viewports['1280x800'], deviceScaleFactor: 1 });
+    page.on('pageerror', (error) => verify(error.message, false));
+    await page.goto(`${new URL(fixture, url).href}?${query}`);
+    await page.locator('.monaco-editor .view-line').first().waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await frames(page, 4);
+    return page;
+  };
+  const page = await open('stored');
+  const editor = page.locator(editorSelector);
+  const value = () => page.evaluate(() => window.editorStored.value);
+  const save = async (text) => {
+    await page.evaluate((next) => window.editorStored.save(next), text);
+    await frames(page, 3);
+  };
+  const folded = () => editor.locator('.inline-folded').count();
+  const seen = () => editor.innerText();
+  await editor.locator('.inline-folded').waitFor({ state: 'attached' });
+  // A newer stored text: two lines above the region, and another writer's entry at the end of it.
+  const next = (await value()).replace('  managedFields:\n', '  generation: 2\n  revision: 2\n  managedFields:\n').replace('\nspec:\n', '\n    - manager: other\n      operation: Apply\nspec:\n');
+  await save(next);
+  verify('the region is folded as soon as it has grown', await folded() === 1 && !(await seen()).includes('other'));
+  await frames(page, 40);
+  verify('the region stays folded once the language has read it again', await folded() === 1 && !(await seen()).includes('other'));
+  await editor.locator('.view-line').filter({ hasText: /image:/ }).first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('Z');
+  for (let press = 0; press < 6; press++) await page.keyboard.press('ControlOrMeta+z');
+  await frames(page, 3);
+  verify('undo goes no further back than the stored text', await value() === next);
+  for (let press = 0; press < 6; press++) await page.keyboard.press('ControlOrMeta+Shift+z');
+  await frames(page, 3);
+  verify('redo brings back what was typed', (await value()).includes('example.test/api:1Z'));
+  await page.context().close();
+
+  const compared = await open('diff');
+  await compared.locator('.monaco-diff-editor .editor.modified .view-line').filter({ hasText: /changed/ }).first().waitFor({ state: 'visible', timeout: 5000 })
+    .then(() => verify('a comparison opens at its first change', true), () => verify('a comparison opens at its first change', false));
+  await compared.context().close();
+}
+
 const rounded = (n) => Math.round(n * 10) / 10;
 const span = (points) => [Math.min(...points), Math.max(...points)].map(rounded);
 
@@ -609,6 +691,14 @@ try {
           if (!pass) failures.push(`${key}: ${message}`);
         });
         console.log(key, JSON.stringify(report[key]));
+        await exerciseGrowth(browser, url, (message, pass) => {
+          console.log(`${engine}/growth ${pass ? 'ok' : 'FAILED'}: ${message}`);
+          if (!pass) failures.push(`${engine}/growth: ${message}`);
+        });
+        await exerciseStored(browser, url, (message, pass) => {
+          console.log(`${engine}/stored ${pass ? 'ok' : 'FAILED'}: ${message}`);
+          if (!pass) failures.push(`${engine}/stored: ${message}`);
+        });
         await exerciseLane(browser, url, (message, pass) => {
           console.log(`${engine}/lane ${pass ? 'ok' : 'FAILED'}: ${message}`);
           if (!pass) failures.push(`${engine}/lane: ${message}`);

@@ -20,6 +20,13 @@ type ConnectionState struct {
 	// and the MCP relay say the person's name and never this one.
 	SourceName string `json:"sourceName,omitempty"`
 
+	// Moved says that the connection now reaches another system than the one a person last had it connected to
+	// (connection_target.go): it is not started until a person has seen that.
+	Moved bool `json:"moved,omitempty"`
+	// MoveID names the last move of the connection since the application started, at random: a person's answer to the notice says it
+	// (AcceptConnectionTarget), and it stays after the answer, so that a window that did not give it sees that the connection moved.
+	MoveID string `json:"moveID,omitempty"`
+
 	// Registered native-client state, not network health. UNKNOWN is not stopped.
 	// A connection whose last start failed reads FAILED here, whatever else the provider reports
 	// for it, unless the provider reports it CONNECTED.
