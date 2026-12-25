@@ -1405,6 +1405,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       capture: deletion?.capture,
       rowItems: deletion?.rowItems,
       rowItemsRevision: deletion?.rowItemsRevision,
+      rowButtons: deletion?.rowButtons,
       subscribe: deletion?.subscribe,
     };
   }, [commands, bulk, deletion, noting, selectionScope, proven]);
