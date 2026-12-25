@@ -989,3 +989,16 @@ func TestTheBindOfASetUpDoesNotEndIt(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, d.bindings(t), 1)
 }
+
+// A plugin process is given no lease per datasource: its slot is bound to its connection, so a source names the slot with no sign-in.
+func TestASlotOfAPluginProcessNeedsNoSignIn(t *testing.T) {
+	d := newDrafting(t)
+	d.signIns.lends = false
+	_, err := d.try(t, draft(), nil)
+	require.NoError(t, err)
+	require.Empty(t, d.tests()[0].CredentialSlot, "a test with no sign-in names no slot")
+	made, err := d.hub.SetUpSource(t.Context(), d.caller, hub.SetUpCall{SourceCall: sourceCall(draft(), nil), Share: nil})
+	require.NoError(t, err)
+	require.Equal(t, "token", made.CredentialSlot)
+	require.Empty(t, d.signIns.bound)
+}

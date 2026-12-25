@@ -257,9 +257,11 @@ func (h *Hub) formStands(target configTarget, checked *signals.Form) error {
 	return nil
 }
 
-// typedAs refuses a datasource with no type of a form that has types, and one whose sign-in and slot do not come together.
-func typedAs(form *signals.Form, source *signals.Datasource, signIn *SignIn) error {
-	if (len(form.Types) != 0 && source.Type == "") || (source.CredentialSlot != "") != (signIn != nil) {
+// typedAs refuses a datasource with no type of a form that has types, a sign-in with no slot to go to, and a slot with no sign-in of a provider that is
+// given a lease per datasource. A slot of another provider is bound to its connection, not by the host here.
+func typedAs(form *signals.Form, source *signals.Datasource, signIn *SignIn, lends bool) error {
+	slot := source.CredentialSlot != ""
+	if (len(form.Types) != 0 && source.Type == "") || (signIn != nil && !slot) || (signIn == nil && slot && lends) {
 		return NewError(ClassInvalid)
 	}
 	return nil
@@ -404,13 +406,15 @@ func (h *Hub) draftedTest(target configTarget, source *signals.Datasource, signI
 	if err != nil {
 		return nil, "", err
 	}
-	if err = typedAs(form, source, signIn); err != nil {
+	if err = typedAs(form, source, signIn, h.lends(target.op.key.Plugin)); err != nil {
 		return nil, "", err
 	}
 	if signIn == nil {
 		if form.CheckTest(*source) != nil {
 			return nil, "", NewError(ClassInvalid)
 		}
+		// A test with no sign-in names no slot: nothing is sent through one.
+		source.CredentialSlot = ""
 		return form, "", nil
 	}
 	if !h.lends(target.op.key.Plugin) {
@@ -689,7 +693,7 @@ func (h *Hub) askToSetUp(work *making, call SetUpCall) error {
 	if err != nil {
 		return err
 	}
-	if err = typedAs(form, source, work.signIn); err != nil {
+	if err = typedAs(form, source, work.signIn, h.lends(target.op.key.Plugin)); err != nil {
 		return err
 	}
 	if work.signIn != nil && !h.lends(target.op.key.Plugin) {
