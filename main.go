@@ -902,7 +902,11 @@ func main() {
 	presenter := consent.NewPresenter(app, func() consent.Theme {
 		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), pluginManager.BuiltinTheme)
 	})
-	broker := actions.NewBroker(presenter)
+	// A page's question names its plugin as the plugin manager knows it; without a name it says the id.
+	broker := actions.NewBroker(presenter, actions.WithPluginNames(func(id string) string {
+		meta, _ := pluginManager.GetPluginMeta(id)
+		return meta.Name
+	}))
 	endings := resourceController.Endings(presenter)
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)

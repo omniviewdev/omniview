@@ -230,28 +230,45 @@ func middle(text string, head, tail int) string {
 }
 
 func questionTitle(q *hubsignals.ConfigQuestion) string {
+	name := q.Datasource
 	switch q.Operation {
 	case hubsignals.ConfigSave:
 		if q.Replaces != nil {
-			return "Replace a datasource?"
+			return titleOf("Replace datasource", q.Replaces.Name, "Replace a datasource?")
 		}
-		return "Save a new datasource?"
+		return titleOf("Save datasource", name, "Save a new datasource?")
 	case hubsignals.ConfigDelete:
-		return "Delete a datasource?"
+		return titleOf("Delete datasource", name, "Delete a datasource?")
 	case hubsignals.ConfigTest:
-		return "Test a datasource?"
+		return titleOf("Test datasource", name, "Test a datasource?")
 	case hubsignals.ConfigDiscover:
-		return "Read label values?"
+		return titleOf("Read label values from", name, "Read label values?")
 	case hubsignals.ConfigPreview:
-		return "Run a query preview?"
+		recipe := ""
+		if len(q.Details) != 0 && q.Details[0].Kind == hubsignals.DetailRecipe {
+			recipe = q.Details[0].Value.Text
+		}
+		return titleOf("Run query preview", recipe, "Run a query preview?")
 	case hubsignals.ConfigBind:
-		return "Share resource names with a plugin?"
+		told := ""
+		if q.Binding != nil {
+			told = q.Binding.Told.PluginName
+		}
+		return titleOf("Share resource names with", told, "Share resource names with a plugin?")
 	case hubsignals.ConfigSendSignIn:
 		return "Send " + shortened(q.SignIn.Name) + " to " + sentTo(q) + "?"
 	case hubsignals.ConfigSetUp:
-		return "Add a datasource?"
+		return titleOf("Add datasource", name, "Add a datasource?")
 	}
 	return "Change datasource settings?"
+}
+
+// titleOf is a title in the one form of the window's: the action and the object first, or without the object where it has no name.
+func titleOf(action, object, unnamed string) string {
+	if object == "" {
+		return unnamed
+	}
+	return action + " " + shortened(object) + "?"
 }
 
 // sentTo is the host and port that the sign-in goes to, which the message says with their scheme. A long one is cut in its middle, never at its end.

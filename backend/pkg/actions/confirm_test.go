@@ -241,3 +241,19 @@ func TestBrokerConsentSpanReportsOnlyOutcome(t *testing.T) {
 	require.Empty(t, spans[0].Events())
 	require.Empty(t, spans[0].Status().Description)
 }
+
+// Who asks is said by the plugin's display name, which the person knows it by: its id stays in the details.
+func TestAPagesQuestionNamesThePluginAsAPersonKnowsIt(t *testing.T) {
+	var asked []string
+	broker := NewBroker(brokerTestApprover(func(_ context.Context, req access.Confirmation) (bool, error) {
+		asked = append(asked, req.PageOf)
+		return true, nil
+	}), WithPluginNames(func(id string) string { return map[string]string{"k8s": "Kubernetes"}[id] }))
+
+	for _, page := range []string{"k8s", "unnamed", ""} {
+		approved, _ := broker.Ask(t.Context(), access.Confirmation{Kind: "window", PageOf: page})
+		require.True(t, approved)
+	}
+
+	require.Equal(t, []string{"Kubernetes", "unnamed", ""}, asked)
+}

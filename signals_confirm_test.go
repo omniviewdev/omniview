@@ -80,7 +80,7 @@ func text(t *testing.T, q hubsignals.ConfigQuestion) string {
 func TestTheQuestionNamesWhatIsAsked(t *testing.T) {
 	got := text(t, saveQuestion())
 	for _, line := range []string{
-		"Save a new datasource?", `Plugin: "atlas"`, `Connection: "c1"`, `New datasource: "main"`,
+		`Save datasource "main"?`, `Plugin: "atlas"`, `Connection: "c1"`, `New datasource: "main"`,
 		`• "url": "https://metrics.example/api"`, "Sends to:\nhttps://metrics.example:443", `• "tenant": "blue"`,
 		`Credential slot: "token"`, "The plugin says it sends it only to:\nhttps://metrics.example",
 	} {
@@ -90,7 +90,7 @@ func TestTheQuestionNamesWhatIsAsked(t *testing.T) {
 
 	got = text(t, replaceQuestion())
 	for _, line := range []string{
-		"Replace a datasource?", `Datasource: "renamed"`, `It replaces "main". The name changes.`,
+		`Replace datasource "main"?`, `Datasource: "renamed"`, `It replaces "main". The name changes.`,
 		`• "url" (changed): "https://metrics.example/api"`, `• was "https://old.example/api"`, "Sent until now to:\nhttps://old.example:443",
 		`• Removed, "gone": "was here"`, `Credential slot: "token" (was "old-token")`,
 	} {
@@ -99,7 +99,7 @@ func TestTheQuestionNamesWhatIsAsked(t *testing.T) {
 
 	got = text(t, previewQuestion())
 	for _, line := range []string{
-		"Run a query preview?", `Recipe: "cpu"`, `Evaluator: "atlas"`, `Expression: "sum(rate(x[5m]))" (cut: 4000 bytes in all)`, `Parameter "window": "5m"`,
+		`Run query preview "cpu"?`, `Recipe: "cpu"`, `Evaluator: "atlas"`, `Expression: "sum(rate(x[5m]))" (cut: 4000 bytes in all)`, `Parameter "window": "5m"`,
 		"Subject:", `  "plugin": "atlas"`, `  "authority": "a-1"`, `  "type": "box"`, `  "id": "one"`, "Window: ", "newest first",
 	} {
 		assert.Contains(t, got, line)
@@ -132,7 +132,7 @@ func TestTheQuestionNamesWhatIsAsked(t *testing.T) {
 	removal := saveQuestion()
 	removal.Operation = hubsignals.ConfigDelete
 	got = text(t, removal)
-	assert.Contains(t, got, "Delete a datasource?")
+	assert.Contains(t, got, `Delete datasource "main"?`)
 	assert.Contains(t, got, "6f1c2b9e-0000-4000-8000-000000000001")
 	assert.NotContains(t, got, "stop reading")
 

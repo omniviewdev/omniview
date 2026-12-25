@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"sync"
@@ -48,6 +49,8 @@ type Broker struct {
 	pageShare chan struct{}
 	// pageWindows counts the places of the share that each window holds.
 	pageWindows pageWindows
+	// pluginName is what a plugin's manifest calls it, or empty: see [WithPluginNames].
+	pluginName func(pluginID string) string
 }
 
 // pageWindows counts, for each window, the places of the pages' share that its pages' questions hold. The zero value is ready.
@@ -85,10 +88,15 @@ func WithAutomation(approver access.Approver) BrokerOption {
 	}
 }
 
+// WithPluginNames has a page's question name its plugin as a person knows it, and not by its id. Without a name that can be shown the id stands.
+func WithPluginNames(name func(pluginID string) string) BrokerOption {
+	return func(b *Broker) { b.pluginName = name }
+}
+
 // NewBroker creates a broker that puts every question but an automation's to person, the consent window on the desktop. A nil approver, which is
 // what a build with no native surface has, fails closed.
 func NewBroker(person access.Approver, options ...BrokerOption) *Broker {
-	broker := &Broker{person: newLane(person), automation: nil, tracer: resourceTracer(), pageShare: make(chan struct{}, confirmationPageLimit), pageWindows: pageWindows{mu: sync.Mutex{}, held: nil}}
+	broker := &Broker{person: newLane(person), automation: nil, tracer: resourceTracer(), pageShare: make(chan struct{}, confirmationPageLimit), pageWindows: pageWindows{mu: sync.Mutex{}, held: nil}, pluginName: nil}
 	for _, option := range options {
 		option(broker)
 	}
@@ -196,6 +204,9 @@ func (b *Broker) askIn(ctx context.Context, place *seat, req access.Confirmation
 	}
 	line, hold := place.line, place.hold
 	req.RequestedAt = time.Now()
+	if req.PageOf != "" && b.pluginName != nil {
+		req.PageOf = cmp.Or(consentText(unquoted(b.pluginName(req.PageOf)), pluginNameRunes), req.PageOf)
+	}
 	ctx, span := b.tracer.Start(ctx, "resource.action.confirm_wait")
 	defer span.End()
 	originalScope := req.Target.Scope
