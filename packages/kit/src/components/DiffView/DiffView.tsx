@@ -127,7 +127,7 @@ function Unchanged({ unchanged, show, onToggle }: { readonly unchanged: DiffUnch
           {chip}
         </span>
       ) : (
-        <button type="button" className={styles.same} aria-label={name} aria-expanded={show} aria-controls={listed ? listId : undefined} data-ov-part="same" {...dataAttributes(tip(unchangedText(unchanged)))} onClick={onToggle}>
+        <button type="button" tabIndex={0} className={styles.same} aria-label={name} aria-expanded={show} aria-controls={listed ? listId : undefined} data-ov-part="same" {...dataAttributes(tip(unchangedText(unchanged)))} onClick={onToggle}>
           {chip}
         </button>
       )}

@@ -277,6 +277,7 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
                   {...menuTrigger(menu, source.id, 'context')}
                   {...dataAttributes(tip(said === undefined ? name : `${name}\n${said}`))}
                   type="button"
+                  tabIndex={0}
                   className={styles.chip}
                   data-ov-hue={tags.get(source.id)?.hue}
                   data-ov-state={source.state}
