@@ -75,6 +75,8 @@ type frontendSession struct {
 type FrontendService struct {
 	Service *Service
 	Realm   invocation.ContextScope
+	// Feeds are the ones that the emit of Service delivers to. Without them the emit hears each change by itself.
+	Feeds *WindowFeeds
 
 	mu       sync.Mutex
 	sessions map[string]frontendSession
@@ -92,6 +94,8 @@ func (f *FrontendService) ServiceShutdown() error {
 	if f.stop != nil {
 		f.stop()
 	}
+	// The retirement that follows publishes, and the windows are going away.
+	f.Feeds.closeAll()
 	return f.Service.Shutdown()
 }
 
@@ -121,6 +125,7 @@ func (f *FrontendService) expireProducerSessions(at time.Time) {
 			continue
 		}
 		f.Service.DropSubscriptions(session.viewOwner)
+		f.Feeds.close(id)
 		delete(f.sessions, id)
 	}
 }
@@ -198,8 +203,8 @@ func (f *FrontendService) Heartbeat(ctx context.Context, id string) error {
 		return err
 	}
 	windows, principal := f.authenticatedWindow(ctx)
-	if current := currentObserverWindow(ctx, windows, principal); current != nil {
-		f.Service.rebindView(session.viewOwner, id, principal, current)
+	if current := currentObserverWindow(ctx, windows, principal); current != nil && f.Service.rebindView(session.viewOwner, id, principal, current) {
+		f.Feeds.flush(changeTopic(id)) // As in rebindViews.
 	}
 	return nil
 }
@@ -223,8 +228,10 @@ func (f *FrontendService) rebindViews(caller invocation.WindowIdentity, principa
 	defer f.mu.Unlock()
 	at := time.Now()
 	for id, session := range f.sessions {
-		if session.caller == caller && at.Sub(session.lastHeartbeat) <= frontendProducerLease {
-			f.Service.rebindView(session.viewOwner, id, principal, current)
+		if session.caller == caller && at.Sub(session.lastHeartbeat) <= frontendProducerLease &&
+			f.Service.rebindView(session.viewOwner, id, principal, current) {
+			// Views made for the former principal must not join a change that is newer than the snapshot that follows.
+			f.Feeds.flush(changeTopic(id))
 		}
 	}
 }
@@ -269,8 +276,17 @@ func (f *FrontendService) Attach(ctx context.Context, id string) (Snapshot, erro
 	if err != nil {
 		return Snapshot{}, err
 	}
+	window, err := f.caller(ctx)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	f.Feeds.bind(id, window)
 	windows, principal := f.authenticatedWindow(ctx)
-	return f.Service.attachFor(session.viewOwner, id, principal, currentObserverWindow(ctx, windows, principal))
+	snapshot, err := f.Service.attachFor(session.viewOwner, id, principal, currentObserverWindow(ctx, windows, principal))
+	if err != nil {
+		f.Feeds.close(id)
+	}
+	return snapshot, err
 }
 
 // Unsubscribe removes a view, never cancels work or immediately retires producers.
@@ -279,7 +295,11 @@ func (f *FrontendService) Unsubscribe(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return f.Service.Unsubscribe(session.viewOwner, id)
+	if err = f.Service.Unsubscribe(session.viewOwner, id); err != nil {
+		return err
+	}
+	f.Feeds.close(id)
+	return nil
 }
 
 func validateFrontendSource(spec sdk.Spec) error {

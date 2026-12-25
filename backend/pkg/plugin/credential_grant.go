@@ -234,7 +234,7 @@ func (s *CredentialService) grantRequest(
 	case !found:
 		return GrantRequest{}, ErrCredentialNotFound
 	case info.Kind == "":
-		return GrantRequest{}, &CredentialsUnavailableError{Reason: StoredReasonRecordUnreadable}
+		return GrantRequest{}, &CredentialsUnavailableError{Reason: StoredReasonRecordUnreadable, Advice: ""}
 	}
 	meta, err := s.manager.GetPluginMeta(pluginID)
 	if err != nil {

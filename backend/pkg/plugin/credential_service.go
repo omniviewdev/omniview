@@ -119,7 +119,7 @@ func (s *CredentialService) GetCredentialStoreStatus(ctx context.Context) Creden
 	status, ok := s.refreshStatus(ctx)
 	if !ok {
 		// The caller gave up before the host could tell: what it is given is of no use to it, and says nothing of the store.
-		return CredentialStoreStatus{Usable: false, Reason: StoredReasonUnavailable, Recovery: StoreRecoveryRetry, Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}
+		return CredentialStoreStatus{Usable: false, Reason: StoredReasonUnavailable, Recovery: StoreRecoveryRetry, Advice: "", Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}
 	}
 	return status
 }
@@ -278,7 +278,7 @@ func (s *CredentialService) DeleteCredential(ctx context.Context, credentialID s
 // offered it must be told what it erases.
 func (s *CredentialService) ResetCredentialStore(ctx context.Context, erase CredentialStoreErasure) (CredentialStoreStatus, error) {
 	if erase != CredentialStoreEraseEverything {
-		return CredentialStoreStatus{Usable: false, Reason: "", Recovery: "", Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}, frontendError(ErrCredentialResetNotConfirmed)
+		return CredentialStoreStatus{Usable: false, Reason: "", Recovery: "", Advice: "", Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}, frontendError(ErrCredentialResetNotConfirmed)
 	}
 	reset, err := s.manager.ResetCredentialStore(ctx)
 	if reset.Began {
@@ -288,7 +288,7 @@ func (s *CredentialService) ResetCredentialStore(ctx context.Context, erase Cred
 	status, ok := s.refreshStatus(ctx)
 	if !ok {
 		// The caller gave up before the host could tell: what it is given says nothing of the store, as the status does for it.
-		status = CredentialStoreStatus{Usable: false, Reason: StoredReasonUnavailable, Recovery: StoreRecoveryRetry, Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}
+		status = CredentialStoreStatus{Usable: false, Reason: StoredReasonUnavailable, Recovery: StoreRecoveryRetry, Advice: "", Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}
 	}
 	// What the reset could not revoke is told in its answer alone: the journal that recorded it is gone.
 	status.Unrevoked, status.Unrevocable = reset.Unrevoked, reset.Unrevocable
@@ -459,7 +459,7 @@ func (s *CredentialService) stored() (*StoredCredentials, error) {
 	if stored := s.manager.StoredCredentials(); stored != nil {
 		return stored, nil
 	}
-	return nil, frontendError(&CredentialsUnavailableError{Reason: StoredReasonUnavailable})
+	return nil, frontendError(&CredentialsUnavailableError{Reason: StoredReasonUnavailable, Advice: ""})
 }
 
 // failure is the error that the frontend is given for a failure of the API, in the words of the host's keychain: a build that has none
@@ -492,7 +492,7 @@ func (s *CredentialService) credentialChanged(change CredentialChangedPayload) {
 func (s *CredentialService) refreshStatus(ctx context.Context) (CredentialStoreStatus, bool) {
 	stored := s.manager.StoredCredentials()
 	if stored == nil {
-		return CredentialStoreStatus{Usable: false, Reason: StoredReasonUnavailable, Recovery: StoreRecoveryUser, Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}, true
+		return CredentialStoreStatus{Usable: false, Reason: StoredReasonUnavailable, Recovery: StoreRecoveryUser, Advice: "", Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}, true
 	}
 	status, read, ok := stored.records.status(ctx)
 	if !ok {

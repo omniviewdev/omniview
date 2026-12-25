@@ -11,7 +11,7 @@ export type Face = { readonly role: Role; readonly word: string };
 // ---------------------------------------------------------------------------------------------------------------------------
 // What the service answers (`credentialservice.ts`, `models.ts`), as far as the page reads it. Structural, so the generated classes satisfy them as they are and a test builds them as objects.
 
-export type WireStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: string };
+export type WireStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: string; readonly advice?: string | undefined };
 /** The answer of a reset: the status afterwards, and what the host could not revoke before it erased the store, which no other status says. */
 export type WireReset = WireStatus & {
   readonly unrevoked?: number | undefined;
@@ -272,7 +272,7 @@ export type CredentialsClient = {
 
 /** `none` while the store is usable; `unknown` for a word of a newer host. */
 export type Recovery = 'none' | 'retry' | 'user' | 'unknown';
-export type StoreStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: Recovery };
+export type StoreStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: Recovery; readonly advice?: string | undefined };
 /** What a reset could not revoke before it erased the journal that recorded it: how many leases of the issuers that revoke, and the latest instant that one of them can be valid (`undefined` where none is known). The answer of the reset alone says it, and says apart from it the leases that could never be revoked. */
 export type ResetLoss = {
   readonly count: number;
