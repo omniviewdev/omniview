@@ -132,5 +132,5 @@ it('says a key as it is written where two keys would read alike', () => {
 });
 
 it('keeps a version in a word whole', () => {
-  expect(labelled('K8sVersion', 'v1beta1Field', 'targetS3Bucket', 'sha256Sum')).toEqual(['K8s version', 'V1beta1 field', 'Target S3 bucket', 'Sha256 sum']);
+  expect(labelled('W3cVersion', 'v1beta1Field', 'targetS3Bucket', 'sha256Sum')).toEqual(['W3c version', 'V1beta1 field', 'Target S3 bucket', 'Sha256 sum']);
 });
