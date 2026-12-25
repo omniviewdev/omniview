@@ -631,7 +631,7 @@ describe('a named backend action', () => {
       actions.store.invalidate('owner', '');
     });
     const result = actions.runner.getSnapshot();
-    expect(result).toMatchObject({ kind: 'result', text: '{"state":"Ready"}' });
+    expect(result).toMatchObject({ kind: 'result', facts: [['state', 'Ready']] });
     if (result?.kind !== 'result') {
       throw new Error('Missing read result');
     }

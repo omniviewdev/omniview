@@ -49,7 +49,7 @@ it('renders caller output as inert text and removes it when dismissed', async ()
   native.callHostAction.mockResolvedValue({ kind: 'map', value: { sample: { kind: 'string', value: payload } } });
   await act(async () => runner.runAction(action));
   const dialog = screen.getByRole('dialog', { name: 'Preview' });
-  expect(within(dialog).getByText(`{"sample":"${payload}"}`)).toBeVisible();
+  expect(within(dialog).getByText(payload)).toBeVisible();
   expect(dialog.querySelector('img')).toBeNull();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -97,6 +97,17 @@ it('shows fixed failure text without an inline retry or provider detail', async 
   });
 });
 
+it('draws a result of plain values as named facts, and an absent one as absent', async () => {
+  const { runner, action } = setup();
+  native.callHostAction.mockResolvedValue({ kind: 'map', value: { currentReplicas: { kind: 'int64', value: '3' }, note: { kind: 'null' } } });
+  await act(async () => runner.runAction(action));
+  const dialog = screen.getByRole('dialog', { name: 'Preview' });
+  expect(within(dialog).getByText('Current replicas')).toBeVisible();
+  expect(within(dialog).getByText('3')).toBeVisible();
+  expect(within(dialog).getByLabelText('No note')).toBeInTheDocument();
+  expect(dialog.querySelector('pre')).toBeNull();
+});
+
 it('says which action failed and on what', async () => {
   const { runner, action } = setup();
   const reference = { address: { provider: 'fixture', authority: 'a', type: 'gadgets', scope: [], id: 'pump' }, incarnation: '1' };
@@ -122,4 +133,23 @@ it.each(['result', 'failure'] as const)('reads where the action ran as part of t
     await runner.runAction({ ...action, ref: { ...action.ref, target: { pluginID: 'fixture', route: { connection: 'c-1' } } } }).catch(() => undefined);
   });
   expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/North lab/);
+});
+
+it('keeps the lines of a text in a result, says an empty one is empty, and keys that read alike as they are', async () => {
+  const { runner, action } = setup();
+  native.callHostAction.mockResolvedValue({ kind: 'map', value: { note: { kind: 'string', value: 'one\ntwo' }, blank: { kind: 'string', value: '' }, a_b: { kind: 'bool', value: true }, aB: { kind: 'bool', value: false } } });
+  await act(async () => runner.runAction(action));
+  const dialog = screen.getByRole('dialog', { name: 'Preview' });
+  expect(within(dialog).getByText((_, element) => element?.textContent === 'one\ntwo' && element.children.length === 0)).toBeVisible();
+  expect(within(dialog).getByText('Empty')).toBeVisible();
+  expect(within(dialog).queryByLabelText('No blank')).toBeNull();
+  expect(within(dialog).getByText('a_b')).toBeVisible();
+  expect(within(dialog).getByText('aB')).toBeVisible();
+});
+
+it('draws a tab in a result as the space it stands for', async () => {
+  const { runner, action } = setup();
+  native.callHostAction.mockResolvedValue({ kind: 'map', value: { row: { kind: 'string', value: 'a\tb' } } });
+  await act(async () => runner.runAction(action));
+  expect(within(screen.getByRole('dialog', { name: 'Preview' })).getByText('a b')).toBeVisible();
 });

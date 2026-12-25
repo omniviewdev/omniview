@@ -2456,7 +2456,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:921e149f9b4f35ac5a4a96479158cdc8f6b7b1e69b3cc0a2b309469433d4fe41",
+      "digest": "sha256:99ac213d9d10f9773e29a90ccb3dac0f729d94e2e28c7afeb785e283f67cf05f",
       "items": [
         {
           "key": "export:AccessChip",
