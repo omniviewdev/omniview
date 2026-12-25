@@ -3,8 +3,12 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -87,6 +91,54 @@ func TestAMutationOutlivesTheCallThatAskedForIt(t *testing.T) {
 			_, err = service.Mutate(call, "p1", string(encoded))
 
 			require.NoError(t, err)
+		})
+	}
+}
+
+// Closing the window lets the delete that was sent finish, through the plugin's own call, and sends no further one.
+func TestADeleteSentBeforeItsWindowClosedReachesTheServer(t *testing.T) {
+	for _, ids := range [][]string{{"one"}, {"one", "two", "three"}} {
+		t.Run(strconv.Itoa(len(ids)), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, _ := newTestControllerWithEmitter(t)
+				newTestActionRecorder(t, ctrl)
+				provider := finiteTestProvider("native")
+				provider.GetFunc = func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+					return batchDeleteRecord(request), nil
+				}
+				var create func(application.Window)
+				realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(add func(application.Window)) { create = add }))
+				window := &estatePerfWindow{id: 1}
+				create(window)
+				var sent []string
+				provider.MutateFunc = func(ctx context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+					sent = append(sent, request.Reference.Address.ID)
+					window.closing(nil)
+					synctest.Wait() // What the close would cut is cut by now.
+					if err := ctx.Err(); err != nil {
+						return resourcev2.Record{}, err
+					}
+					return batchDeleteRecord(resourcev2.GetRequest{Route: request.Route, Reference: request.Reference, Representation: "native"}), nil
+				}
+				registerMockPlugin(ctrl, "p1", provider)
+				input := nativeDeleteBatchRequest(t, ctrl, ids...)
+				ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+				service := actions.NewService(ctrl, invocation.NewAuthenticatedWindows(realm), nil, actions.NewHostCatalog())
+				encoded, err := json.Marshal(map[string]any{
+					"route": input.Route, "targets": input.Targets, "token": strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString(),
+				})
+				require.NoError(t, err)
+
+				result, err := service.Run(invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID()),
+					"p1", "delete", string(encoded))
+
+				require.NoError(t, err)
+				require.Equal(t, []string{"one"}, sent)
+				require.Equal(t, "accepted", result.Delete.Outcomes[0].Status)
+				for _, rest := range result.Delete.Outcomes[1:] {
+					require.Equal(t, "skipped", rest.Status)
+				}
+			})
 		})
 	}
 }
