@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -8,6 +9,7 @@ import { fakeEngineLoader, fakeTerminalFeed, type FakeEngineLoader } from '../..
 import { createSettingsSession } from '../../shell/settings/model/session';
 import { fakeHost } from '../../shell/settings/model/testing';
 import type * as settingsRuntime from '../../shell/settings/runtime';
+import { TextSizeFailures } from '../../textSizeFailures';
 import { acme, startedOn } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -82,7 +84,7 @@ function mount(windows?: WindowService, options: Pick<PluginHostProps, 'openSett
   const loader: FakeEngineLoader = fakeEngineLoader();
   const terminals: TerminalsOptions = { load: loader.load, target: () => ({ plugin: PANEL_HOST, id: 'fake', title: 'Terminal', open: () => fakeTerminalFeed() }) };
   const panel = createPanelStore();
-  const view = render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={panel} terminals={terminals} windows={windows} {...options} />);
+  const view = render(<QueryClientProvider client={new QueryClient()}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={panel} terminals={terminals} windows={windows} {...options} /></QueryClientProvider>);
   return { ...view, loader, panel };
 }
 
@@ -135,6 +137,38 @@ describe('the menu\'s commands in a native window', () => {
 
     world.emit('host.search');
     expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  it('tells the person that the text size could not be saved', async () => {
+    const world = service();
+    const host = (failures: number) => (
+      <TextSizeFailures value={failures}>
+        <PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} windows={world.windows} />
+      </TextSizeFailures>
+    );
+    const view = render(host(0));
+    expect(screen.queryByText('Couldn’t save the text size')).toBeNull();
+    view.rerender(host(1));
+    expect(await screen.findByText('Couldn’t save the text size')).toBeInTheDocument();
+  });
+
+  it('leaves the zoom items to the window\'s appearance reader, and says nothing of its own about them', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const world = service();
+    mount(world.windows);
+    const region = told();
+
+    world.emit('host.view.zoomIn');
+    world.emit('host.view.zoomOut');
+    world.emit('host.view.zoomReset');
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        queueMicrotask(resolve);
+      });
+    });
+    region.stop();
+
+    expect(region.said).toEqual([]);
   });
 
   it('is ignored by a window that does not have the focus', () => {

@@ -7,7 +7,6 @@ export const PAGE = Object.freeze({
   /** The id of the page in a route: `{ plugin: 'host', contribution: 'dev-plugins' }`. */
   id: 'dev-plugins',
   title: 'Dev plugins',
-  subtitle: 'Plugins linked for development: their dev servers and builds.',
   /** The tab's glyph: the mock's hammer, which the kit has no glyph for; its wrench is the nearest. */
   icon: 'wrench',
   /** The name of the page's scroll region. */

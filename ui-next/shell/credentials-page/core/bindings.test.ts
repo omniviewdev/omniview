@@ -20,6 +20,10 @@ describe('outcomeOf: what became of the connection, in a title and one short lin
   it('says each answer the host gives, for a bind and for a clear', () => {
     expect(outcomeOf('bind', 'next-start', false, undefined)).toEqual({ severity: 'success', title: 'Bound', line: 'The connection uses it from its next start.' });
     expect(outcomeOf('clear', 'next-start', false, undefined)).toEqual({ severity: 'success', title: 'Cleared', line: 'The connection has none from its next start.' });
+    // A built-in has no process to start again: its connection uses the change at once.
+    expect(outcomeOf('bind', 'next-start', false, undefined, undefined, true)).toEqual({ severity: 'success', title: 'Bound', line: 'The connection uses it from now on.' });
+    expect(outcomeOf('clear', 'next-start', false, undefined, undefined, true)).toEqual({ severity: 'success', title: 'Cleared', line: 'The connection has none from now on.' });
+    expect(outcomeOf('bind', 'next-start', false, undefined, { from: 'old', to: 'new' }, true)).toEqual({ severity: 'success', title: 'Replaced', line: 'new replaces old from now on.' });
     expect(outcomeOf('bind', 'restarted', false, undefined)).toEqual({ severity: 'success', title: 'Restarted', line: 'The connection restarted on this credential.' });
     expect(outcomeOf('clear', 'restarted', false, undefined)).toEqual({ severity: 'success', title: 'Restarted', line: 'The connection restarted with none.' });
     expect(outcomeOf('bind', 'unchanged', false, undefined)).toEqual({ severity: 'info', title: 'Nothing changed', line: 'It was bound this way already.' });

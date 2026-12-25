@@ -481,8 +481,11 @@ type closeSink struct {
 }
 
 func (s *closeSink) windowFocused(string)               {}
+func (s *closeSink) windowLoaded(string)                {}
 func (s *closeSink) windowBoundsChanged(string, Bounds) {}
 func (s *closeSink) windowClosed(string)                {}
+func (s *closeSink) windowPutAway(string, bool)         {}
+func (s *closeSink) applicationPutAway(bool)            {}
 func (s *closeSink) shutdownStarted() bool              { return s.shutdown.Load() }
 func (s *closeSink) windowVisibilityChanged(name string, visible bool) {
 	if !visible {

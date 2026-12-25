@@ -33,6 +33,8 @@
  *  6. ListCredentialIssuers, ListCredentialCandidates, CreateIssuedCredential and ResetIssuedCredential keep the credentials that a
  *     plugin issues (credential_service_issued.go), which ListCredentials lists beside the ones that were entered, and which are bound
  *     to a slot and deleted as those are. The credentials that an issuer reads for one are put to a person as a bind is.
+ *  7. SuggestCredentials says ways to fill the slots of a connection that nothing is bound to (credential_suggest.go). It
+ *     changes nothing: a person accepts one with the calls of 4 and 6.
  * 
  * Events (credential_service_events.go) say when to read again.
  * 
@@ -267,7 +269,8 @@ export function RenameCredential(credentialID: string, label: string): $Cancella
  * credential without its material, at its new revision. The plugin that declares its type must be running, because what it declares is what
  * the material is checked against (CREDENTIAL_TYPE_INVALID otherwise). It keeps its type, and the material is checked against it as a new
  * credential's is. Every connection of every plugin that a target rejected it for is served it again. A connection that runs on it reads the
- * replacement without a restart. A credential that a plugin issues holds no material, and is not found here.
+ * replacement without a restart, and the signal reads and live
+ * signal sessions of everything bound to it end, to be made again (OnBoundSecretChange). A credential that a plugin issues holds no material, and is not found here.
  */
 export function ReplaceCredentialMaterial(credentialID: string, material: $models.CredentialMaterial): $CancellablePromise<$models.CredentialInfo> {
     return $Call.ByID(646846066, credentialID, material).then(($result: any) => {
@@ -283,7 +286,7 @@ export function ReplaceCredentialMaterial(credentialID: string, material: $model
  * answer of the keychain, and a keychain that is locked or fails is no obstacle to it. erase must be CredentialStoreEraseEverything,
  * which names what is erased: anything else is refused with CREDENTIAL_RESET_NOT_CONFIRMED, and nothing is erased.
  * 
- * Nothing is stopped. A connection that runs on a stored credential keeps what its plugin holds and the set that was attached to it;
+ * No connection is stopped, and every signal read and live signal session ends (OnBoundSecretChange). A connection that runs on a stored credential keeps what its plugin holds and the set that was attached to it;
  * once the reset has finished, its plugin's next lease of the credential finds it not configured, and the next start of the connection
  * finds nothing bound to it: bind credentials that are entered again. A reset that failed may have left the store file, and a store that
  * can be read again can still supply what it holds until the reset is made again. The credential and binding lists of the windows are
@@ -356,6 +359,18 @@ export function SignInConnection(pluginID: string, connectionID: string): $Cance
     return $Call.ByID(1772524564, pluginID, connectionID);
 }
 
+/**
+ * SuggestCredentials answers, for each slot of the connection that nothing is bound to and something fits, up to four ways
+ * to fill it, with why each is suggested, and how many more there are. It has none for a connection or a plugin that the
+ * host does not know, for a connection whose bindings cannot be read, and while the credential store cannot be used. It
+ * changes nothing and tells no one.
+ */
+export function SuggestCredentials(pluginID: string, connectionID: string): $CancellablePromise<$models.CredentialSlotSuggestions[]> {
+    return $Call.ByID(3044908222, pluginID, connectionID).then(($result: any) => {
+        return $$createType20($result);
+    });
+}
+
 // Private type creation functions
 const $$createType0 = $models.CredentialBindingResult.createFrom;
 const $$createType1 = $models.CredentialInfo.createFrom;
@@ -376,3 +391,5 @@ const $$createType15 = $models.CredentialUse.createFrom;
 const $$createType16 = $Create.Array($$createType15);
 const $$createType17 = $Create.Array($$createType1);
 const $$createType18 = $models.IssuedCredentialReset.createFrom;
+const $$createType19 = $models.CredentialSlotSuggestions.createFrom;
+const $$createType20 = $Create.Array($$createType19);

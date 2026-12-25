@@ -32,6 +32,18 @@
     gap: var(--ov-spacing-8);
   }
 
+  .setup {
+    margin: 0;
+    padding: var(--ov-spacing-8);
+    overflow: auto;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   .id {
     overflow-wrap: anywhere;
     unicode-bidi: isolate;

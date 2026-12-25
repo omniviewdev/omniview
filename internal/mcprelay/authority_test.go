@@ -20,7 +20,7 @@ func authorityFixture(t *testing.T) (*Authority, Config, ToolInfo, context.Conte
 	t.Helper()
 	a := NewAuthority()
 	cfg := DefaultConfig("shared-secret")
-	cfg.Enabled = true
+	cfg.Enabled, cfg.Context.Seen = true, true // as a person's switch-on leaves it
 	cfg.Global.Preset = actions.PresetAll
 	tool := ToolInfo{MCPName: "plugin_custom", PluginID: "plugin", Name: "custom", Scope: ScopePlugin, Status: StatusOK}
 	a.UpdatePolicy(cfg)

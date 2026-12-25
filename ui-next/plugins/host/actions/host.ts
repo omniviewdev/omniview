@@ -1,5 +1,5 @@
 import { Events } from '@omniviewdev/runtime/runtime';
-import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, exactBody, type ResourceRecord, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
 import { accessActions, Features, GetActions, GetHostActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
@@ -11,6 +11,7 @@ import type { ExtensionActionProvider, ExtensionAuthority } from '../extensionAu
 import { sameLoad, type PluginEntry } from '../pluginStore';
 import { instanceSubjectOf, typeSubjectOf } from './evidence';
 import { createActionRunner, type ActionRunner } from './run';
+import { sameReference } from './availability';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_CATALOG_CHANGED, type ActionItemV1, type ActionTargetV1 } from './types';
 
@@ -44,14 +45,26 @@ export type ActionHost = {
    * filter or detail witness still holds the record), with `current()`, which repeats that check for the same publication and record. The one record a page's apply may name (`../pageApply.ts`).
    */
   applyRecord(): AppliedRecord | undefined;
+  /** A pin of the page on screen as it is now: true while the same tab, visit, plugin load and connection are on screen. It says nothing of the object. */
+  pin(): () => boolean;
+  /** A page says an object it showed is not there (`true`: the object the page is of), or takes that back (`undefined`), under the slot that says it. */
+  markGone(slot: Record<string, unknown>, tabId: TabId, what: ResourceReference | true | undefined): void;
+  /** Whether the page of the tab on screen says the item's object is not there. */
+  gone(item: ActionItemV1): boolean;
 };
 
-/** The record of `ActionHost.applyRecord`: the tab and visit it is for, the record as a bounded, deeply frozen resource subject, and the check that it is still the one on screen. */
+/**
+ * The record of `ActionHost.applyRecord`: the tab and visit it is for, the record as a bounded, deeply frozen resource subject, and what has become of it. `current` follows the object: it holds while the page
+ * stands where it stood (the tab, visit, plugin load and connection, covered or not) and shows no other object, whatever version of this one it reads. `replaced` says that another object of the same name
+ * stands there. `baseAt` is the whole body of the record as it was published, where that was read at `revision`.
+ */
 export type AppliedRecord = {
   readonly tabId: TabId;
   readonly visit: number;
   readonly subject: Extract<SubjectV1, { readonly kind: 'resource' }>;
   readonly current: () => boolean;
+  readonly replaced: () => boolean;
+  readonly baseAt: (revision: string) => Value | undefined;
 };
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
@@ -134,6 +147,8 @@ type Publication = {
   readonly instanceSubject: SubjectV1 | undefined;
   readonly evidence: ActionPageEvidence;
   readonly wasCurrent: boolean;
+  /** The last answer of `evidence.current` while the document showed. */
+  stood: boolean;
 };
 
 type Projection = {
@@ -196,6 +211,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   });
   const pluginLeases = new Map<string, Lease>();
   const contributorLeases = new Map<string, ContributorLease>();
+  /** What each contributor runs on the connection of the page on screen by a grant: it is told of that connection and no other. */
+  const borrowedLeases = new Map<ContributorLease, { readonly on: Lease; readonly release: () => void }>();
   const connectionLeases = new Map<string, Lease>();
   const pageLeases = new Map<string, () => void>();
   const blocked = new Set<string>();
@@ -210,11 +227,15 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   let dirty = false;
   let foreground: Foreground | undefined;
   let publication: Publication | undefined;
+  // What the page on screen published, kept while the document is hidden: macOS also hides the document of a window that is only covered, where the page is still what is open. It is evidence for the record and admits nothing: every way to act asks for a visible page.
+  let covered: { readonly location: Location; readonly value: ActionEvidence } | undefined;
   let projectedEvidence: { readonly foreground: Foreground; readonly type: ActionTargetV1 | undefined; readonly instance: ActionTargetV1 | undefined; readonly value: ActionEvidence | undefined } | undefined;
   let typeEvidence = 0;
   let instanceEvidence = 0;
   let bindingRevision = 0;
   const bindings = new Map<PageScope, { readonly projection: Projection; readonly header: PageActionBinding }>();
+  // The objects that pages say are not there, by the slot that says it.
+  const absent = new Map<Record<string, unknown>, { readonly tabId: TabId; readonly what: ResourceReference | true }>();
   let projected: Array<Projection | undefined> = [];
   let items: readonly ActionItemV1[] | undefined = EMPTY;
 
@@ -297,7 +318,12 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   }
 
   function readForeground() {
-    if (!attached || eventsDown || document.hidden) {
+    return document.hidden ? undefined : readPlace();
+  }
+
+  /** The place on screen, whether the window is covered or not: macOS also hides the document of a window that is only covered. */
+  function readPlace() {
+    if (!attached || eventsDown) {
       return undefined;
     }
 
@@ -326,11 +352,84 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       return;
     }
 
+    // The page is not asked whether it is current: a page says it is not while the document is hidden.
+    if (document.hidden && foreground !== undefined && publication?.foreground === foreground && publication.stood) {
+      const value = valueOf(publication, foreground);
+      covered = value === undefined ? covered : { location: foreground.location, value };
+    }
+
     foreground = next;
     projected = [];
     items = EMPTY;
     releasePage();
+    syncBorrowed();
     changed();
+  }
+
+  function syncBorrowed() {
+    const on = foreground?.connection;
+    for (const [contributor, lease] of borrowedLeases) {
+      if (lease.on !== on || contributorLeases.get(contributor.provider.pluginID) !== contributor) {
+        borrowedLeases.delete(contributor);
+        lease.release();
+      }
+    }
+
+    // A plugin with no resource provider has no connection to lend.
+    if (on === undefined || on.owner.resourceProvider === false) {
+      return;
+    }
+
+    for (const contributor of contributorLeases.values()) {
+      const { pluginID } = contributor.provider;
+      if (pluginID !== on.owner.id && !borrowedLeases.has(contributor)) {
+        borrowedLeases.set(contributor, { on, release: runtime.store.retain({ pluginID, route: on.target.route, owner: on.owner.id }) });
+      }
+    }
+  }
+
+  /** What a publication says of its page, the same frozen object while it says the same. It does not ask whether the page is current. */
+  function valueOf(page: Publication, live: Foreground): ActionEvidence | undefined {
+    const held = projectedEvidence;
+    if (held?.foreground === live && held.type === page.type && held.instance === page.instance) {
+      return held.value;
+    }
+
+    const type = typeSubjectOf(page.type);
+    const instance = page.instanceSubject;
+    const value: ActionEvidence | undefined = type === undefined && instance === undefined ? undefined : Object.freeze({
+      tabId: live.tabId,
+      visit: live.visit,
+      ...(type === undefined ? {} : { type }),
+      ...(instance === undefined ? {} : { instance }),
+    });
+    projectedEvidence = { foreground: live, type: page.type, instance: page.instance, value };
+    return value;
+  }
+
+  /** What the page on screen says now: its publication, while the document shows and the page says it is current. */
+  function liveEvidence(): ActionEvidence | undefined {
+    const page = publication;
+    if (page === undefined || foreground === undefined || page.foreground !== foreground || readForeground() !== foreground || (page.type === undefined && page.instance === undefined)) {
+      return undefined;
+    }
+
+    page.stood = page.evidence.current();
+    return page.stood ? valueOf(page, foreground) : undefined;
+  }
+
+  /** What was kept of the covered page, while that page is still the one on screen. */
+  function coveredEvidence(): ActionEvidence | undefined {
+    if (covered === undefined || !attached || eventsDown) {
+      return undefined;
+    }
+
+    const active = facts()?.active;
+    if (active?.tabId !== covered.value.tabId || active.visit !== covered.value.visit || active.location !== covered.location) {
+      covered = undefined;
+    }
+
+    return covered?.value;
   }
 
   function livePage(place: ActionPagePlace): Foreground | undefined {
@@ -425,6 +524,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     contributorLeases.delete(pluginID);
     lease.stop();
     lease.release?.();
+    syncBorrowed();
     if (attached) {
       runtime.store.invalidate(pluginID, '');
     }
@@ -476,6 +576,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         release();
       }
     }
+
+    syncBorrowed();
   }
 
   function syncPageLeases(type: ActionTargetV1 | undefined, instance: ActionTargetV1 | undefined) {
@@ -564,6 +666,11 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     }
   }
 
+  function pin() {
+    const pinned = foreground;
+    return () => pinned !== undefined && readForeground() === pinned;
+  }
+
   function binding(slot: Record<string, unknown>, scope: PageScope): PageActionBinding | undefined {
     if (publication?.slot !== slot || foreground === undefined || readForeground() !== foreground) {
       return undefined;
@@ -585,8 +692,14 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     const header: PageActionBinding = {
       target: projection.target,
       revision: String(++bindingRevision),
-      capture: () => binding(slot, scope) !== header ? undefined : () =>
-        binding(slot, scope) === header && verifyPage(publication, reference) && binding(slot, scope) === header,
+      // The press is verified against the version it was made on. What runs from it then holds to the place, and follows the object by itself.
+      capture: () => {
+        if (binding(slot, scope) !== header || !verifyPage(publication, reference) || binding(slot, scope) !== header) {
+          return undefined;
+        }
+
+        return pin();
+      },
     };
     bindings.set(scope, { projection, header });
     return header;
@@ -624,27 +737,32 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         sameCatalogOwner(plugins.getSnapshot().find(entry => entry.id === pluginID), lease.owner);
     },
     visit: livePage,
+    pin,
+    markGone(slot, tabId, what) {
+      if (what === undefined) {
+        absent.delete(slot);
+        return;
+      }
+
+      absent.set(slot, { tabId, what });
+      changed();
+    },
+    gone(item) {
+      const reference = item.ref.target.reference;
+      if (reference === undefined || foreground === undefined) {
+        return false;
+      }
+
+      for (const { tabId, what } of absent.values()) {
+        if (tabId === foreground.tabId && (what === true || sameReference(what, reference))) {
+          return true;
+        }
+      }
+
+      return false;
+    },
     evidence() {
-      const page = publication;
-      if (page === undefined || foreground === undefined || page.foreground !== foreground || readForeground() !== foreground || (page.type === undefined && page.instance === undefined) || !page.evidence.current()) {
-        return undefined;
-      }
-
-      const held = projectedEvidence;
-      if (held?.foreground === foreground && held.type === page.type && held.instance === page.instance) {
-        return held.value;
-      }
-
-      const type = typeSubjectOf(page.type);
-      const instance = page.instanceSubject;
-      const value: ActionEvidence | undefined = type === undefined && instance === undefined ? undefined : Object.freeze({
-        tabId: foreground.tabId,
-        visit: foreground.visit,
-        ...(type === undefined ? {} : { type }),
-        ...(instance === undefined ? {} : { instance }),
-      });
-      projectedEvidence = { foreground, type: page.type, instance: page.instance, value };
-      return value;
+      return liveEvidence() ?? coveredEvidence();
     },
     applyRecord() {
       const page = publication;
@@ -654,10 +772,32 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         return undefined;
       }
 
-      // The record is the one admitted at publication, and it is the one verified again until the run is answered: a later publication of the same record holds it.
+      // The record is the one admitted and verified at publication. What the object holds from then on is the host's to judge, at the person's answer: a later version of it,
+      // a page that is reading it again and a covered window take nothing away.
+      const stands = (): boolean => {
+        const now = readPlace();
+        return now?.tabId === live.tabId && now.visit === live.visit && now.location === live.location && now.plugin === live.plugin && now.connection === live.connection;
+      };
+
+      /** The object that the page publishes now, where that is another than the admitted one. */
+      const other = (): ResourceReference | undefined => {
+        const shown = publication?.instanceSubject;
+        return stands() && shown?.kind === 'resource' && !sameReference(shown.reference, subject.reference) ? shown.reference : undefined;
+      };
+
+      const { instance } = page;
       return Object.freeze({
         tabId: live.tabId, visit: live.visit, subject,
-        current: () => publication?.instanceSubject === subject && publication.foreground === live && verifyPage(publication, subject.reference),
+        baseAt: (revision: string) => {
+          // A page that publishes the object of an action publishes the record it shows of it with it (`pages.ts`).
+          const record = (instance as { readonly record?: ResourceRecord } | undefined)?.record;
+          return record?.sourceRevision === revision && record.coverage.kind === 'complete' ? exactBody(record) : undefined;
+        },
+        current: () => stands() && other() === undefined,
+        replaced: () => {
+          const shown = other();
+          return shown !== undefined && addressKey(shown.address) === addressKey(subject.reference.address);
+        },
       });
     },
     binding,
@@ -668,6 +808,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       }
 
       update(() => {
+        // The page says again what it is: what was kept of it is over.
+        covered = undefined;
         const previous = publication?.slot === slot ? publication : undefined;
         if (!previous) {
           releasePage();
@@ -681,7 +823,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         const instance = previous?.evidence.instanceRevision === evidence.instanceRevision && sameTarget(previous?.instance, nextInstance) ? previous?.instance : nextInstance;
         // The instance is admitted once, here: what the host later shows, runs or applies on is this copy, whatever the page does to its object afterwards.
         const instanceSubject = instance === previous?.instance ? previous?.instanceSubject : instanceSubjectOf(instance);
-        publication = { slot, foreground: visit, type, instance, instanceSubject, evidence, wasCurrent };
+        publication = { slot, foreground: visit, type, instance, instanceSubject, evidence, wasCurrent, stood: wasCurrent };
         const changedReadiness = wasCurrent !== previous?.wasCurrent;
         const changedType = changedReadiness || type !== previous?.type;
         const changedInstance = changedReadiness || instance !== previous?.instance || evidence.instanceRevision !== previous?.evidence.instanceRevision;

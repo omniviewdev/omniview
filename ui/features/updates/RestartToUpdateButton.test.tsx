@@ -13,7 +13,7 @@ import type { UpdateStatus } from './types';
 
 const status: UpdateStatus = {
   state: 'ready', version: '1.0.0', availableVersion: '2.0.0', error: '', channel: 'stable', switchTarget: '',
-  canceled: false, releaseUrl: '', lastCheckedAt: '', unsupportedReason: '',
+  canceled: false, releaseUrl: '', lastCheckedAt: '', unsupportedReason: '', installProblem: '',
 };
 
 describe('RestartToUpdateButton', () => {

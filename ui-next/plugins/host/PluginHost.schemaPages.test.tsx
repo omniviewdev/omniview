@@ -13,12 +13,23 @@ import { neighbourhood, node } from '../../graph/testing';
 import { installPopover } from '../../shell/notices/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
-import { acme, answering, widgetPage, WIDGETS } from '../testing';
+import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
+import type { TabsStore } from '../../shell/core/tabs';
+import { PluginManager } from '@omniviewdev/runtime/api';
+import type { ExtensionEdge, ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
+import { runDeleteBatch } from '../../../packages/omniviewdev-runtime/src/action/hostClient';
+import { CancellablePromise } from '@wailsio/runtime';
+import { hostCatalogWithDelete } from './actions/hostCatalogTesting';
+import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
+import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ServesGate } from './ServesGate';
+import { fakeFindingService } from './checks/testing';
 import type { ConnectionsApi } from './connections/api';
 import type { GraphSource } from './graphHost';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
+import { fakeProblemsService } from './problems/testing';
 import { createSourceDouble, link } from './relationships/testing';
 import { NO_ROUTE, type HostRoute, type PageLink } from './route';
 
@@ -38,8 +49,21 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
 vi.mock('@omniviewdev/kit', async (importOriginal) => ({
   ...(await importOriginal<typeof Kit>()),
   CodeEditor: (props: Kit.CodeEditorProps) => (
-    <textarea aria-label={props.accessibleLabel} value={props.value} readOnly={props.readOnly} data-writes={String(props.onChange !== undefined)} data-language={props.language as string} data-schema={JSON.stringify(props.schema ?? null)} onChange={(event) => props.onChange?.(event.target.value)} />
+    <textarea aria-label={props.accessibleLabel} value={props.value} readOnly={props.readOnly} data-writes={String(props.onChange !== undefined)} data-language={props.language as string} data-schema={JSON.stringify(props.schema ?? null)} onChange={(event) => props.onChange?.(event.target.value, { history: false })} />
   ),
+}));
+
+vi.mock(import('../../../packages/omniviewdev-runtime/src/action/hostClient'), async (original) => ({
+  ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(), checkDeleteOrigin: vi.fn().mockResolvedValue(''),
+}));
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
+  ...await original<Record<string, unknown>>(), GetHostActions: async () => hostCatalogWithDelete(), GetActions: async () => wire.actions,
+}));
+
+const contribution = vi.hoisted(() => vi.fn());
+vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/plugin-graph-client', async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  Contribution: contribution,
 }));
 
 type WireCall = { readonly method: string; readonly args: readonly unknown[] };
@@ -57,7 +81,9 @@ const wire = await vi.hoisted(async () => {
   // What the host says of the connection, and what it answers when it is asked to start it.
   // `after` is run when the catalog has answered.
   const started = { checked: 'CONNECTED', start: (): { status: string; error: string } => ({ status: 'CONNECTED', error: '' }), after: undefined as (() => void) | undefined };
-  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, views: 0, unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], ...started };
+  // What the host holds of a resource, by address key (`ShownResource`).
+  const shown = new Map<string, unknown>();
+  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, views: 0, unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
 });
 
 const afterwards = <T,>(given: T): T => {
@@ -86,9 +112,10 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
       };
     }
 
-    case 'Open': return { viewId: `view-${String(++wire.views)}`, mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: {} };
+    case 'Open': return { viewId: `view-${String(++wire.views)}`, mode: 'snapshotAndUpdates', pullCursor: 'cursor', targetId: 't', target: { route: { connection: 'north' } } };
     case 'Preview': return wire.preview();
     case 'Run': return wire.run();
+    case 'ShownResource': return { labels: (args[5] as unknown[]).map(() => 'yes'), resource: wire.shown.get(args[2] as string) ?? null };
     default: return {};
   }
 };
@@ -211,13 +238,24 @@ const at = (type: string, page = 'omniview.schema'): PageLink => ({ plugin: 'acm
 /** The route of the host's page of the object `id` of `type`, in the bay `east`. */
 const objectAt = (type: string, id = 'alpha', params: Readonly<Record<string, string>> = { 'scope.bay': '=east' }): PageLink => ({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type, id, ...params } });
 
-function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), graph?: PluginHostProps['graph']) {
+function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), graph?: PluginHostProps['graph'], problemsService?: PluginHostProps['problemsService'], authority?: ExtensionAuthority, session?: PluginHostProps['session']) {
   // The window mounts one host of menus, which the menu of a tree's row is drawn in.
+  const connections: ConnectionsApi = {
+    ...unusedVerbs,
+    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North lab' }, readiness: 'CONNECTED' }] }),
+    start: async () => ({ status: 'CONNECTED' }),
+    onStatus: () => () => undefined,
+    onSync: () => () => undefined,
+  };
+  const host = (
+    <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} {...(graph === undefined ? {} : { graph })} {...(problemsService === undefined ? {} : { problemsService })}
+      {...(authority === undefined ? {} : { connections })} {...(session === undefined ? {} : { session })}
+      terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
+  );
   const view = render(
     <MenuHost>
       <QueryClientProvider client={client}>
-        <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} {...(graph === undefined ? {} : { graph })}
-          terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
+        {authority === undefined ? host : <><ServesGate authority={authority} /><ExtensionAuthorityContext.Provider value={authority}>{host}</ExtensionAuthorityContext.Provider></>}
       </QueryClientProvider>
     </MenuHost>,
   );
@@ -265,8 +303,10 @@ async function rows(records: ReadonlyArray<{ readonly displayName: string }>) {
 
 /** The list's table, by its scroll region, which the page names with its title. */
 const table = async (title: string) => screen.findByRole('region', { name: title }, LONG);
-const headers = (within_: HTMLElement) => within(within_).getAllByRole('columnheader').map((header) => header.textContent?.trim()).filter(Boolean);
-const cellsOf = (region: HTMLElement, name: string) => within(within(region).getByRole('row', { name: new RegExp(name) })).getAllByRole('cell').map((cell) => cell.textContent);
+// Both without the column of the rows' menu buttons, which every list has.
+const ofData = (cell: HTMLElement) => cell.getAttribute('data-ov-kind') !== 'menu';
+const headers = (within_: HTMLElement) => within(within_).getAllByRole('columnheader').filter(ofData).map((header) => header.textContent?.trim()).filter(Boolean);
+const cellsOf = (region: HTMLElement, name: string) => within(within(region).getByRole('row', { name: new RegExp(name) })).getAllByRole('cell').filter(ofData).map((cell) => cell.textContent);
 
 const width = window.innerWidth;
 beforeAll(() => {
@@ -282,6 +322,8 @@ beforeEach(() => {
   wire.checked = 'CONNECTED';
   wire.start = () => ({ status: 'CONNECTED', error: '' });
   held = entries;
+  wire.shown.clear();
+  wire.actions = [];
   hub.use = undefined;
   window.innerWidth = 1440;
 });
@@ -438,8 +480,16 @@ describe('the schema list of a type no page claims', () => {
   });
 });
 
-/** Tells the view of a point read its one record. */
+/** Tells the view of a point read its one record, and waits until the object's identity is drawn. */
 async function object(told: unknown) {
+  await tellObject(told);
+  await waitFor(() => {
+    expect(document.querySelector('[data-detail-section="identity"]')).not.toBeNull();
+  }, LONG);
+}
+
+/** Tells the view of a point read its one record. */
+async function tellObject(told: unknown) {
   await waitFor(() => {
     expect(wire.calls.some((call) => call.method === 'Sync')).toBe(true);
   }, LONG);
@@ -449,9 +499,6 @@ async function object(told: unknown) {
     { viewId, viewGeneration: 'one', sequence: '1', kind: 'snapshot', records: [told] },
     { viewId, viewGeneration: 'one', sequence: '2', kind: 'snapshotEnd', status: { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } }, state },
   ] });
-  await waitFor(() => {
-    expect(document.querySelector('[data-detail-section="identity"]')).not.toBeNull();
-  }, LONG);
 }
 
 /** A record as a point read tells it: the whole object, unless `coverage` says the source read part of it. */
@@ -525,10 +572,10 @@ describe('the schema page of one object', () => {
     expect(pair('Status')).toHaveTextContent('Spinning');
     expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'running');
     const conditions = within(section('conditions'));
-    expect(conditions.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Type', 'Status', 'Reason', 'Message', 'Time']);
-    expect(conditions.getByText('Primed')).toBeInTheDocument();
+    expect(conditions.getByRole('list', { name: 'Conditions' })).toBeInTheDocument();
+    expect(conditions.getByRole('button', { name: /Ready/ })).toHaveTextContent('True \u00b7 Primed');
     // A value of the record is text: no link is made of what it holds.
-    expect(conditions.getByText('<a href="https://elsewhere.example">all good</a>')).toBeInTheDocument();
+    expect(conditions.getByRole('button', { name: /Ready/ })).toHaveAttribute('data-ov-tip', '<a href="https://elsewhere.example">all good</a>');
     expect(within(section('field:config')).getByText('9007199254740993n')).toBeInTheDocument();
     expect(document.querySelector('a[href*="elsewhere.example"]')).toBeNull();
 
@@ -538,6 +585,23 @@ describe('the schema page of one object', () => {
       subject: { route: { connection: 'north' }, reference: { address: { provider: 'acme', authority: 'a1', type: 'pumps', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } } },
     })]);
     expect(reads()).toEqual([]);
+  });
+
+  it('lists the findings of the object it read, after its values', async () => {
+    const reference = { address: { provider: 'acme', authority: 'a1', type: 'pumps', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } };
+    const findings = fakeFindingService();
+    findings.ofResources([{
+      id: 'r-1', source: 'checks', key: 'f:f-1', severity: 'error', label: 'Pump runs dry', title: 'pump alpha runs dry.', sourceName: 'acme', targetName: 'alpha',
+      subject: { kind: 'resource', plugin: 'acme', connection: 'north', reference }, firstSeen: '', lastSeen: '', count: 1, state: 'open',
+    }]);
+    show(objectAt('pumps'), undefined, undefined, fakeProblemsService(findings).api);
+    await object(whole('pumps', 'alpha', PUMP));
+
+    await waitFor(() => {
+      expect(section('host/findings').textContent).toContain('Pump runs dry');
+    }, LONG);
+    // After what identifies the object and its conditions, before the field by field trees.
+    expect(sections()).toEqual(['identity', 'conditions', 'host/findings', 'field:config', 'field:note']);
   });
 
   it('shows a status word the type gives no role with the info role, cuts a long one, and draws a dash for a wrong shape', async () => {
@@ -604,6 +668,21 @@ describe('the schema page of one object', () => {
       await promise;
     });
     expect(graph.asked).toEqual([]);
+  });
+
+  it('lists the findings of an object whose values it shows none of, by the address the route names', async () => {
+    const reference = { address: { provider: 'acme', authority: 'a1', type: 'vaults', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } };
+    const findings = fakeFindingService();
+    findings.ofResources([{
+      id: 'r-1', source: 'checks', key: 'f:f-1', severity: 'error', label: 'Vault is open', title: 'vault alpha is open.', sourceName: 'acme', targetName: 'alpha',
+      subject: { kind: 'resource', plugin: 'acme', connection: 'north', reference }, firstSeen: '', lastSeen: '', count: 1, state: 'open',
+    }]);
+    show(objectAt('vaults'), undefined, undefined, fakeProblemsService(findings).api);
+
+    await waitFor(() => {
+      expect(section('host/findings').textContent).toContain('Vault is open');
+    }, LONG);
+    expect(opens()).toEqual([]);
   });
 
   it('draws no value of an object that its source read only partly', async () => {
@@ -765,7 +844,7 @@ const type = (editor: HTMLTextAreaElement, from: string, to: string) => {
 
 const sent = (method: 'Preview' | 'Run') => wire.calls.filter((call) => call.method === method).map((call) => ({
   args: call.args.slice(0, -1),
-  request: JSON.parse(call.args.at(-1) as string) as { reference: { incarnation: string }; action?: string; input: { value: { object: Value; expectedRevision: Value; representation: Value } } },
+  request: JSON.parse(call.args.at(-1) as string) as { reference: { incarnation: string }; action?: string; input: { value: { object: Value; expectedRevision: Value; representation: Value; base?: Value } } },
 }));
 
 const preview = (patch: Record<string, unknown> = {}) => () => JSON.stringify({ changes: [{ path: '/label', op: 'replace', before: '"old"', after: '"new"' }], warnings: ['The server has not checked this change.'], blockers: [], ...patch });
@@ -821,6 +900,14 @@ describe('an edit on the schema page of one object', () => {
     expect(sent('Run')).toEqual([]);
   });
 
+  it('says a review of an object that changed in the host\'s words alone', async () => {
+    wire.preview = failure('CONFLICT', { detail: 'The object changed. Review again.' });
+    const { user } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await says('The object changed. Review again. Your draft is kept.');
+  });
+
   it('asks the host once per review, for the object read, at its revision, and draws the changes and warnings', async () => {
     const { user } = await openValve();
     const editor = await typedLabel(user);
@@ -833,6 +920,8 @@ describe('an edit on the schema page of one object', () => {
     expect(asked[0]?.args).toEqual(['acme']);
     expect(asked[0]?.request).toMatchObject({ action: 'omniview/resource.apply.v1', reference: { incarnation: 'alpha-1' } });
     expect(asked[0]?.request.input.value.expectedRevision).toEqual(text('41'));
+    // And the object as it was read: the host tells the edit from what the cluster writes meanwhile.
+    expect(asked[0]?.request.input.value.base).toEqual(VALVE);
     // The form the draft was read in goes with it: the host refuses the object read in another one.
     expect(asked[0]?.request.input.value.representation).toEqual(map({ id: text('raw'), revision: text('1') }));
     // The whole object, with the one place changed and the whole number as it was.
@@ -893,6 +982,171 @@ describe('an edit on the schema page of one object', () => {
     expect(screen.queryByText(/as the plugin stores it/)).toBeNull();
   });
 
+  it.each(['Review', 'Continue'])('brings what refused %s to the person, whose press was at the foot of the form', async (refused) => {
+    wire[refused === 'Review' ? 'preview' : 'run'] = failure('UNSUPPORTED', { notDispatched: true });
+    const { user } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    if (refused === 'Continue') {
+      await press(user, 'Continue');
+    }
+
+    await waitFor(() => expect(document.activeElement).toHaveTextContent('The host\'s sentence.'));
+  });
+
+  const limited = (ref: string) => ({ $ref: `#/definitions/${ref}` });
+  const LIMITS = {
+    definitions: {
+      n1: { type: 'object', properties: { size: limited('n2'), label: limited('n3'), ports: limited('n4'), tags: limited('n6'), depth: limited('n7') } },
+      n2: { type: 'integer', maximum: 10 }, n3: { type: 'string', maxLength: 12 },
+      n4: { type: 'array', items: limited('n5') }, n5: { type: 'object', properties: { number: { type: 'integer', maximum: 65535 } } },
+      n6: { type: 'array', maxItems: 2, items: { type: 'string' } }, n7: { type: 'integer', minimum: 1 },
+    },
+  };
+  const LIMITED = map({ size: int('5'), label: text('old'), ports: list([map({ number: int('80') }), map({ number: int('81') })]), tags: list([text('a'), text('b')]), depth: int('2') });
+  const openForm = async () => {
+    const opened = await openValve(LIMITED);
+    await press(opened.user, 'Edit');
+    await answerSchema(LIMITS);
+    await screen.findByRole('form', { name: 'Object' }, LONG);
+    return opened;
+  };
+
+  const fieldNamed = (name: string) => screen.getByRole(name === 'label' ? 'textbox' : 'spinbutton', { name });
+  const numbers = () => screen.getAllByRole('spinbutton', { name: 'number' });
+  const retype = async (user: ReturnType<typeof userEvent.setup>, field: HTMLElement, value: string) => {
+    await user.clear(field);
+    await user.type(field, value);
+  };
+
+  const refusedBy = () => failure('INVALID_REQUEST');
+
+  it('goes to the first field a refusal is about, and says each limit at its field, until the field is within it', async () => {
+    wire.preview = refusedBy();
+    const { user } = await openForm();
+    await retype(user, fieldNamed('size'), '11');
+    await retype(user, fieldNamed('label'), 'thirteen char');
+    await retype(user, numbers()[1], '70000');
+    await user.click(screen.getByRole('button', { name: 'Add tags' }));
+    await user.type(screen.getByRole('textbox', { name: 'Item 3' }), 'c');
+    await retype(user, fieldNamed('depth'), '0');
+    await press(user, 'Review');
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(fieldNamed('size'));
+    }, LONG);
+    expect(fieldNamed('size')).toHaveAccessibleDescription(expect.stringContaining('At most 10.'));
+    expect(fieldNamed('label')).toHaveAccessibleDescription(expect.stringContaining('At most 12 characters.'));
+    expect(numbers()[1]).toHaveAccessibleDescription(expect.stringContaining('At most 65535.'));
+    expect(numbers()[0]).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByRole('group', { name: 'tags' })).toHaveTextContent('At most 2 rows.');
+    expect(fieldNamed('depth')).toHaveAccessibleDescription(expect.stringContaining('At least 1.'));
+
+    await retype(user, fieldNamed('size'), '9');
+    expect(fieldNamed('size')).not.toHaveAttribute('aria-invalid');
+    expect(fieldNamed('label')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('goes to a list that is too long, at a row of it', async () => {
+    wire.preview = refusedBy();
+    const { user } = await openForm();
+    await user.click(screen.getByRole('button', { name: 'Add tags' }));
+    await user.type(screen.getByRole('textbox', { name: 'Item 3' }), 'c');
+    await press(user, 'Review');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Item 1' }));
+    }, LONG);
+  });
+
+  it('keeps to the notice where no limit of the schema is broken', async () => {
+    wire.preview = refusedBy();
+    const { user } = await openForm();
+    await retype(user, fieldNamed('label'), 'new');
+    await press(user, 'Review');
+    await waitFor(() => {
+      expect(document.activeElement).toHaveTextContent('The host\'s sentence.');
+    }, LONG);
+    expect(screen.getByRole('form', { name: 'Object' }).querySelector('[aria-invalid="true"]')).toBeNull();
+  });
+
+  it('marks the field of a late refusal and leaves the person in the field they went to', async () => {
+    const answered = Promise.withResolvers<unknown>();
+    wire.preview = async () => answered.promise;
+    const { user } = await openForm();
+    await retype(user, fieldNamed('size'), '11');
+    await press(user, 'Review');
+    await user.click(fieldNamed('depth'));
+    await act(async () => {
+      answered.reject(Object.assign(new Error('refused'), { type: 'urn:omniview:test', title: 'No', status: 422, code: 'INVALID_REQUEST', detail: 'The host\'s sentence.' }));
+      await answered.promise.catch(() => undefined);
+    });
+    await says(/The host's sentence\./);
+    expect(fieldNamed('size')).toHaveAttribute('aria-invalid', 'true');
+    expect(document.activeElement).toBe(fieldNamed('depth'));
+  });
+
+  describe('while the file of the limits is not there', () => {
+    const FILE = './schemaPages/refused';
+    afterEach(() => {
+      vi.doUnmock(FILE);
+    });
+    const slow = () => {
+      const file = Promise.withResolvers<undefined>();
+      vi.doMock(FILE, async (original) => {
+        await file.promise;
+        return original();
+      });
+      return async () => {
+        await act(async () => {
+          file.resolve(undefined);
+          await vi.dynamicImportSettled();
+        });
+      };
+    };
+
+    const refusedReview = async () => {
+      wire.preview = refusedBy();
+      const opened = await openForm();
+      await retype(opened.user, fieldNamed('size'), '11');
+      await press(opened.user, 'Review');
+      await says(/The host's sentence\./);
+      await waitFor(() => {
+        expect(document.activeElement).toHaveTextContent('The host\'s sentence.');
+      }, LONG);
+      return opened;
+    };
+
+    it('says the refusal at once, and takes the person to the field when the file comes', async () => {
+      const arrive = slow();
+      await refusedReview();
+      expect(fieldNamed('size')).not.toHaveAttribute('aria-invalid');
+      await arrive();
+      expect(fieldNamed('size')).toHaveAttribute('aria-invalid', 'true');
+      expect(document.activeElement).toBe(fieldNamed('size'));
+    });
+
+    it('marks the field when the file comes and leaves the person who went on', async () => {
+      const arrive = slow();
+      const { user } = await refusedReview();
+      await user.click(fieldNamed('depth'));
+      await arrive();
+      expect(fieldNamed('size')).toHaveAttribute('aria-invalid', 'true');
+      expect(document.activeElement).toBe(fieldNamed('depth'));
+    });
+
+    it('says the refusal and can be asked again where the file cannot be loaded', async () => {
+      vi.doMock(FILE, () => {
+        throw new Error('no file');
+      });
+      const { user } = await refusedReview();
+      await press(user, 'Review');
+      await waitFor(() => {
+        expect(sent('Preview')).toHaveLength(2);
+      }, LONG);
+      expect(fieldNamed('size')).not.toHaveAttribute('aria-invalid');
+    });
+  });
+
   it.each([
     ['declined', failure('DECLINED', { notDispatched: true }), 'Not approved. Nothing was changed. Your draft is kept.'],
     ['refused before it was sent', failure('UNSUPPORTED', { notDispatched: true }), 'Nothing was changed. The host\'s sentence.'],
@@ -916,7 +1170,7 @@ describe('an edit on the schema page of one object', () => {
     const editor = await typedLabel(user);
     await press(user, 'Review');
     await press(user, 'Continue');
-    await says(/The object changed since you read it, so the edit was not made/);
+    await says(/The edit was not made\. Your draft is kept\./);
     await later(valve(map({ size: int('9007199254740993'), label: text('old'), phase: text('Shut'), uid: text('u-1') }), '42'));
     await says('Changed since you read it: /phase');
     expect(editor.value).toContain('label: new');
@@ -936,6 +1190,7 @@ describe('an edit on the schema page of one object', () => {
     expect(sent('Run')[0]?.request.input.value).toEqual({
       object: map({ size: int('9007199254740993'), label: text('new'), phase: text('Shut'), uid: text('u-1') }), expectedRevision: text('42'),
       representation: map({ id: text('raw'), revision: text('1') }),
+      base: map({ size: int('9007199254740993'), label: text('old'), phase: text('Shut'), uid: text('u-1') }),
     });
   });
 
@@ -1882,5 +2137,243 @@ describe('write-only values on the host pages of one object', () => {
     await openSafe(EDITABLE);
     await says('This object holds a write-only value and its plugin takes only the whole object, so it cannot be edited here.');
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+});
+
+// The host's points on its own page of an object, and the actions its list has there: plugins that own no type are offered a tab and menu items on it.
+
+const extensionViews = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
+  ex('face',function Face(p){return jsx('p',{children:'Face '+JSON.stringify(p.input)});});
+}};});`;
+const extensionFeatures = `System.register([],function(ex){return {execute:function(){
+  ex('tell',function(p){return {text:'About '+p.id};});
+  ex('card',function(p){return {label:'Held',value:p.id};});
+}};});`;
+
+const OFFERS: readonly ExtensionOffer[] = [
+  { id: 'face', label: 'Cog face', kind: 'view', protocol: 'host/resource-tab@1', requests: ['connection', 'id', 'name', 'plugin', 'scope', 'type', 'version'] },
+  { id: 'tell', label: 'Describe cog', kind: 'menu', protocol: 'host/resource-item@1', requests: ['id'], action: { kind: 'info' } },
+  { id: 'open', label: 'Show cog face', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'openView', point: 'host/resource-tab', offer: 'face' } },
+  { id: 'card', label: 'Cog card', kind: 'section', protocol: 'host/resource-section@1', requests: ['id'] },
+];
+const ACME = [{ provider: 'acme', type: '*' }];
+const BINDINGS: readonly ExtensionEdge[] = [
+  { target: 'host/resource-tab', offer: 'face', when: [{ type: ACME }] },
+  { target: 'host/resource-item', offer: 'tell', when: [{ type: ACME }] },
+  { target: 'host/resource-item', offer: 'open' },
+  { target: 'host/resource-section', offer: 'card', when: [{ type: ACME }] },
+];
+
+async function offered(...others: readonly ExtensionSource[]): Promise<ExtensionAuthority> {
+  const authority = new ExtensionAuthority();
+  const cogs: ExtensionSource = { id: 'cogs', generation: 'cogs-life', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: 'cogs', points: [], offers: OFFERS, bindings: BINDINGS }) };
+  const owner: ExtensionSource = { id: 'acme', generation: 'acme-life', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'acme', points: [], offers: [], bindings: [] }) };
+  await authority.replaceSources([cogs, owner, ...others]);
+  return authority;
+}
+
+const deletable = (): void => {
+  wire.types = TYPES.map((type) => ({ ...type, capabilities: [...type.capabilities, { operation: 'delete', scope: [] }] }));
+};
+
+/** What the host holds of the object `id`, as `ShownResource` answers it. */
+const holds = (type: string, id = 'alpha'): void => {
+  wire.shown.set(`address-${id}`, { reference: { address: { provider: 'acme', authority: 'a1', type, scope: [{ dimension: 'bay', value: 'east' }], id }, incarnation: `${id}-1` }, name: id, scope: ['bay=east'], version: 'raw' });
+};
+
+const revisioned = (told: ReturnType<typeof whole>) => ({ ...told, record: { ...told.record, sourceRevision: '7' } });
+const pageTabs = () => screen.getAllByRole('tab').filter((tab) => tab.closest('[data-page-slot]') !== null).map((tab) => tab.textContent);
+const headerMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+  await waitFor(() => {
+    expect(document.querySelector('[data-extension-slot~="host/resource-item"]')).not.toBeNull();
+  }, LONG);
+  await user.click(await screen.findByRole('button', { name: /^More actions for/ }, LONG));
+  return within(await screen.findByRole('menu', undefined, LONG));
+};
+
+const items = (menu: Awaited<ReturnType<typeof headerMenu>>) => menu.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label') ?? item.textContent);
+
+describe('the host\'s points and actions on its page of an object', { timeout: 30_000 }, () => {
+  beforeAll(async () => {
+    await Promise.all([import('./resourcePlaces'), import('./LinkedFollower'), import('./openLinked'), import('./ServesFollowers')]);
+  });
+  beforeEach(() => {
+    held = entries.map((entry) => ({ ...entry, generation: 'acme-life' }));
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    vi.mocked(runDeleteBatch).mockReset().mockImplementation((_plugin, request) => CancellablePromise.resolve({
+      record: undefined as never, outcomes: request.targets.map((target) => ({ target, status: 'accepted' as const, reference: target.reference })),
+    }));
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation((_id: string, _generation: string, role: string) =>
+      CancellablePromise.resolve(role === 'features' ? extensionFeatures : extensionViews));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('has the tab, the header item and the row item of a plugin that owns no type, on a type no page claims', async () => {
+    holds('valves');
+    const { user } = show(objectAt('valves'), undefined, undefined, undefined, await offered());
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await waitFor(() => {
+      expect(pageTabs()).toEqual(['Overview', 'Raw', 'Cog face']);
+    }, LONG);
+    await waitFor(() => {
+      expect(document.querySelector('[data-detail-part="overview"]')!.textContent).toContain('Cog card');
+      expect(screen.getByRole('group', { name: 'Cog card, cogs' })).toHaveTextContent('Heldalpha');
+    }, LONG);
+    const menu = await headerMenu(user);
+    expect(items(menu)).toEqual(expect.arrayContaining(['Describe cog', 'Show cog face']));
+    await user.click(menu.getByRole('menuitem', { name: 'Show cog face' }));
+    expect(await screen.findByText(/^Face /, undefined, LONG)).toHaveTextContent('"id":"alpha"');
+  });
+
+  it('gives a row of its list the items, and opens the row\'s own page with the tab chosen', async () => {
+    holds('valves');
+    const { user } = show(at('valves'), undefined, undefined, undefined, await offered());
+    await rows([record('valves', 'alpha', PUMP)]);
+    const region = await table('Valve');
+    const row = within(region).getByRole('row', { name: /alpha/ });
+    await waitFor(() => {
+      expect(document.querySelector('[data-extension-slot~="host/resource-item"]')).not.toBeNull();
+    }, LONG);
+    fireEvent.focusIn(within(row).getByRole('link', { name: 'alpha' }));
+    await waitFor(() => {
+      expect(wire.calls.some((call) => call.method === 'ShownResource')).toBe(true);
+    }, LONG);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.contextMenu(row, { button: 2, clientX: 40, clientY: 60 });
+    await user.click(await screen.findByRole('menuitem', { name: 'Show cog face' }, LONG));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1, name: 'alpha' })).toBeVisible();
+    }, LONG);
+    await waitFor(() => {
+      expect(opens().some(({ binding }) => binding.source === 'object')).toBe(true);
+    }, LONG);
+    // The chosen tab is selected once the page has its record and the host has said what it holds of it.
+    await waitFor(() => {
+      expect(wire.calls.filter((call) => call.method === 'Sync')).toHaveLength(2);
+    }, LONG);
+    await tellObject(revisioned(whole('valves', 'alpha', PUMP)));
+    expect(await screen.findByText(/^Face /, undefined, LONG)).toHaveTextContent('"id":"alpha"');
+    expect(screen.getByRole('tab', { name: 'Cog face', selected: true })).toBeVisible();
+  });
+
+  it('deletes the object that is shown as the list deletes its row', async () => {
+    deletable();
+    const { user } = show(objectAt('valves'), undefined, undefined, undefined, await offered());
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }, LONG));
+    await waitFor(() => {
+      expect(runDeleteBatch).toHaveBeenCalledTimes(1);
+    }, LONG);
+    const [plugin, request] = vi.mocked(runDeleteBatch).mock.calls[0];
+    expect(plugin).toBe('acme');
+    expect(request).toMatchObject({ route: { connection: 'north' }, targets: [{ reference: { incarnation: 'alpha-1', address: { id: 'alpha', type: 'valves' } } }] });
+  });
+
+  it('draws no card before the values of the object are drawn, so that they push none', async () => {
+    // The host cannot yet say which values are write-only: it reads the schema first.
+    wire.writeOnly = { valves: null };
+    holds('valves');
+    show(objectAt('valves'), undefined, undefined, undefined, await offered());
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await waitFor(() => {
+      expect(pageTabs()).toContain('Cog face');
+    }, LONG);
+    expect(screen.queryByRole('heading', { name: 'Cog card' })).toBeNull();
+
+    wire.writeOnly = {};
+    await changed('valves');
+    expect(await screen.findByRole('heading', { name: 'Cog card' }, LONG)).toBeVisible();
+    expect(sections().length).toBeGreaterThan(1);
+  });
+
+  it('gives a card that reads links what the host read of the types that the page\'s plugin lends it', async () => {
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    contribution.mockReset().mockImplementation((_contributor, _subject, { asks }: { readonly asks: ReadonlyArray<{ readonly id: string; readonly kinds: readonly string[] }> }) =>
+      CancellablePromise.resolve({ asks: asks.map(({ id, kinds }) => ({ id, linked: 'no', nodes: [], truncated: false, notLent: kinds })) }));
+    holds('valves');
+    const nuts: ExtensionSource = { id: 'nuts', generation: 'nuts-life', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: 'nuts', points: [],
+      offers: [{ id: 'claim', label: 'Claim', kind: 'section', protocol: 'host/resource-section@1', requests: [], linked: { of: 'acme', kinds: ['widgets'] } }],
+      bindings: [{ target: 'host/resource-section', offer: 'claim' }] }) };
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation((id: string) => CancellablePromise.resolve(id === 'nuts'
+      ? 'System.register([],function(ex){return {execute:function(){ex(\'claim\',function(p,linked){return {label:\'Not shared\',value:String(linked.notLent)};});}};});' : extensionFeatures));
+    show(objectAt('valves'), undefined, related().sources, undefined, await offered(nuts));
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Claim, nuts' })).toHaveTextContent('Not sharedwidgets');
+    }, LONG);
+    expect(contribution).toHaveBeenCalledWith('nuts', { pluginID: 'acme', route: { connection: 'north' }, reference: expect.objectContaining({ incarnation: 'alpha-1' }) as unknown }, expect.objectContaining({ asks: [expect.objectContaining({ kinds: ['widgets'], of: 'acme' }) as unknown] }) as unknown);
+  });
+
+  it('offers the actions of the plugin for one object, as the list does for its row', async () => {
+    wire.actions = [{ id: 'spin', label: 'Spin up', description: 'Spins it up.', icon: 'play', scope: 'instance', streaming: false, effect: 'write' }];
+    const { user } = show(objectAt('valves'), undefined, undefined, undefined, await offered());
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await user.click(await screen.findByRole('button', { name: /^More actions for/ }, LONG));
+    expect(await screen.findByRole('menuitem', { name: 'Spin up' }, LONG)).toBeVisible();
+  });
+
+  it('offers no Delete and no menu of an object that is gone, and its tab is about no object', async () => {
+    deletable();
+    holds('valves');
+    let tabs: TabsStore | undefined;
+    const session = startedOn(entries)!;
+    show(objectAt('valves'), undefined, undefined, undefined, await offered(), { ...session, attach: (parts) => {
+      tabs = parts.tabs as TabsStore;
+      return session.attach(parts);
+    } });
+    const about = () => tabs!.getSnapshot().tabs[tabs!.getSnapshot().active!]?.face.context?.resourceKey;
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await waitFor(() => {
+      expect(about()).toBe('address-alpha');
+    }, LONG);
+    expect(await screen.findByRole('button', { name: 'Delete' }, LONG)).toBeVisible();
+    await screen.findByRole('button', { name: /^More actions for/ }, LONG);
+    const state = { phase: 'not-found', freshness: 'live', coverage: 'complete', asOf: '2026-12-21T01:00:00Z', source: { owner: 'sessions', key: 'k' } };
+    await tell('viewdata/batch', { events: [{ viewId: `view-${String(wire.views)}`, viewGeneration: 'one', sequence: '3', kind: 'status', status: { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '0' } }, state }] });
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+      expect(about()).toBeUndefined();
+    }, LONG);
+    expect(screen.queryByRole('button', { name: /^More actions for/ })).toBeNull();
+  });
+
+  it.each([
+    ['cannot be read by its ID', 'cogs'],
+    ['is marked sensitive', 'vaults'],
+  ])('reads the identity of an object of a type that %s where the type has Delete, and no part of its body', async (_case, type) => {
+    deletable();
+    show(objectAt(type), undefined, undefined, undefined, await offered());
+    // A source that sent a body to a reader that takes none would still have none of it drawn.
+    await object(revisioned(whole(type, 'alpha', map({ note: text('hand-written') }))));
+    expect(await screen.findByRole('button', { name: 'Delete' }, LONG)).toBeVisible();
+    expect(opens()).toEqual([expect.objectContaining({ projection: { noBody: true } })]);
+    expect(document.body.textContent).not.toContain('hand-written');
+    expect(sections()).toEqual(['identity']);
+  });
+
+  it('reads the identity alone of a sensitive object, and gives it the points and Delete with no value', async () => {
+    deletable();
+    holds('tanks');
+    const { user } = show(objectAt('tanks'), undefined, undefined, undefined, await offered());
+    await object(revisioned(whole('tanks', 'alpha', map({}), 'partial')));
+    await waitFor(() => {
+      expect(pageTabs()).toEqual(['Overview', 'Cog face']);
+    }, LONG);
+    expect(opens()).toEqual([expect.objectContaining({ projection: { noBody: true } })]);
+    expect(opens()[0].binding).not.toHaveProperty('require');
+    expect(screen.getByText('This type is marked sensitive, so its values are not shown.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeVisible();
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Cog card, cogs' })).toHaveTextContent('Heldalpha');
+    }, LONG);
+    await user.click(screen.getByRole('tab', { name: 'Cog face' }));
+    expect(await screen.findByText(/^Face /, undefined, LONG)).toHaveTextContent('"id":"alpha"');
   });
 });

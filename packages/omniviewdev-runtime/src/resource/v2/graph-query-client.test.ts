@@ -86,7 +86,7 @@ const resourceKeys = keysOf<GraphResource>('pluginID', 'route', 'reference', 'ad
 const populationKeys = keysOf<GraphPopulation>('type', 'scope');
 const coverageKeys = keysOf<GraphCoverage>('partial', 'unobserved', 'unobservedTotal', 'historyStart', 'beforeHistoryStart', 'skipped');
 // A neighbourhood can also report unread types and the coverage of its links.
-const coverageOptional = keysOf<GraphCoverage>('unread', 'indexing', 'indexingTotal', 'keysLeft', 'dangling', 'left');
+const coverageOptional = keysOf<GraphCoverage>('unread', 'indexing', 'indexingTotal', 'keysLeft', 'dangling', 'left', 'historyOff');
 
 function readsAsCoverage(coverage: unknown): void {
   readsAs(coverage, coverageKeys, coverageOptional);
@@ -240,7 +240,7 @@ describe('what a window is sent', () => {
         expect(change).toHaveProperty('depth');
       }
       for (const run of listOf(changes.runs)) {
-        readsAs(run, [...keysOf<GraphChangeRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'paramsHash', 'started', 'finished', 'outcome', 'incomplete', 'links', 'at')]);
+        readsAs(run, [...keysOf<GraphChangeRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'started', 'finished', 'outcome', 'incomplete', 'links', 'at')]);
         for (const link of listOf(memberOf(run, 'links'))) {
           readsAs(link, keysOf<GraphWatchRunLink>('resource', 'role', 'disposition'));
         }
@@ -296,7 +296,7 @@ describe('what a window is sent', () => {
     expect(diff.next, 'a diff has no page after it').toBe('');
     expect(listOf(diff.runs), 'a diff carries the runs recorded between its two instants').not.toEqual([]);
     for (const run of listOf(diff.runs)) {
-      readsAs(run, [...keysOf<GraphChangeRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'paramsHash', 'started', 'finished', 'outcome', 'incomplete', 'links', 'at')]);
+      readsAs(run, [...keysOf<GraphChangeRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'started', 'finished', 'outcome', 'incomplete', 'links', 'at')]);
     }
     for (const change of listOf(diff.nodes)) {
       readsAs(change, keysOf<GraphNodeChange>('kind', 'at', 'atGap', 'resource'), keysOf<GraphNodeChange>('depth'));
@@ -383,12 +383,12 @@ describe('what a window is sent', () => {
     const runs = golden('actionRuns.json');
     readsAs(runs, keysOf<GraphActionRunsResult>('runs', 'next', 'skipped'), keysOf<GraphActionRunsResult>('trimmed'));
     for (const run of runs.runs as unknown[]) {
-      readsAs(run, keysOf<GraphActionRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'started', 'finished', 'outcome', 'role', 'disposition', 'incomplete'), keysOf<GraphActionRun>('origin'), ['paramsHash']);
+      readsAs(run, keysOf<GraphActionRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'started', 'finished', 'outcome', 'role', 'disposition', 'incomplete'), keysOf<GraphActionRun>('origin'));
     }
     const populationRuns = golden('actionRunsPopulations.json');
     readsAs(populationRuns, keysOf<GraphActionRunsResult>('runs', 'next', 'skipped'), keysOf<GraphActionRunsResult>('trimmed', 'settled', 'truncation'));
     for (const run of listOf(populationRuns.runs)) {
-      readsAs(run, keysOf<GraphActionRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'started', 'finished', 'outcome', 'role', 'disposition', 'incomplete', 'links'), keysOf<GraphActionRun>('origin'), ['paramsHash']);
+      readsAs(run, keysOf<GraphActionRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'started', 'finished', 'outcome', 'role', 'disposition', 'incomplete', 'links'), keysOf<GraphActionRun>('origin'));
       expect(memberOf(run, 'role'), 'the role of a run of populations is told by each of its links').toBe('');
     }
   });
@@ -409,7 +409,7 @@ describe('what a window is sent', () => {
       readsAs(change, keysOf<GraphWatchKeyChange>('kind', 'at', 'atGap', 'resource', 'keyKind', 'relationship'));
     }
     for (const run of listOf(delta.runs)) {
-      readsAs(run, keysOf<GraphWatchRunChange>('runID', 'actionID', 'actorKind', 'sessionLabel', 'paramsHash', 'started', 'finished', 'outcome', 'incomplete', 'links'));
+      readsAs(run, keysOf<GraphWatchRunChange>('runID', 'actionID', 'actorKind', 'sessionLabel', 'started', 'finished', 'outcome', 'incomplete', 'links'));
     }
     const links = listOf(delta.runs).flatMap((run) => (typeof run === 'object' && run !== null && 'links' in run ? listOf(run.links) : []));
     expect(links).not.toEqual([]);

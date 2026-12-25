@@ -8,6 +8,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -29,6 +30,8 @@ type routeHints struct {
 	catalog    resourcev2.Catalog            // zero before the first read and once the route retires
 	verdicts   map[string]hintVerdict
 	holders    map[string]application.Window // the windows served, by their owner
+	served     string                        // the revision of the catalog they were first served, or last told of
+	awaited    bool                          // a lent read did not find the catalog held, and is told once it is
 	vetting    map[string]*hintFlight        // the schema reads under way beside list opens, by type
 	ctx        context.Context               //nolint:containedctx // It ends the reads made for this catalog.
 	end        context.CancelFunc
@@ -85,7 +88,7 @@ func typeIndex(catalog *resourcev2.Catalog, typ string) int {
 
 // observeHintCatalog makes an admitted catalog the route's, unless a later read or a retirement is already. The
 // verdicts that were made of something else go.
-func (c *controller) observeHintCatalog(pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, catalog resourcev2.Catalog, order uint64) {
+func (c *controller) observeHintCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, catalog resourcev2.Catalog, order uint64) {
 	if order == 0 || admission.generation == nil {
 		return
 	}
@@ -100,16 +103,41 @@ func (c *controller) observeHintCatalog(pluginID string, route resourcev2.Access
 		return
 	}
 	gone := record.dropUnmatched(connection, &catalog)
-	if record.catalog.Revision != catalog.Revision || record.catalog.Provider != catalog.Provider {
+	revised := record.catalog.Revision != catalog.Revision
+	if revised || record.catalog.Provider != catalog.Provider {
 		record.end()
 		record.ctx, record.end = context.WithCancel(context.Background())
 		record.vetting = nil
 	}
 	record.dropChangedFlights(&catalog)
+	moved := record.connection != connection || record.catalog.Revision != catalog.Revision || record.catalog.Provider != catalog.Provider
 	record.order, record.catalog, record.connection, record.retired = order, catalog, connection, false
 	windows := record.windows()
 	c.presentationMu.Unlock()
 	emitWithdrawn(windows, at, gone)
+	if moved {
+		c.heldChanged()
+		c.tellAwaited(pluginID, route.Connection)
+	}
+	// The ingest plans again from a catalog of another revision, also where no session reads it. Its own read is what it
+	// plans from: it would otherwise wake itself without end where a plugin answers another revision each time.
+	if revised && ctx.Value(planningReadKey{}) == nil {
+		c.graphIngest.Load().catalogKept(pluginID, route.Connection)
+	}
+}
+
+// observeReadCatalog makes a valid catalog that an operation asked the plugin for the route's, as routeCatalog does, also
+// when the operation is then refused: what the host says it holds of a type (HeldType) is then not of a catalog that the
+// plugin no longer answers. A catalog whose added kinds do not stand under the plugin's name is not held, as routeCatalog
+// holds none, and neither is one of a connection that has stopped or changed since it was asked for: no retirement would
+// drop it.
+func (c *controller) observeReadCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, catalog resourcev2.Catalog, read uint64) {
+	c.pluginsMu.RLock()
+	_, err := c.catalogStateLocked(ctx, pluginID, admission, nil)
+	c.pluginsMu.RUnlock()
+	if err == nil && graphextract.AdmitKeys(pluginID, catalog) == nil {
+		c.observeHintCatalog(ctx, pluginID, route, admission, catalog, read)
+	}
 }
 
 // dropUnmatched drops the verdicts that were made of something else than the catalog says, and names the types that
@@ -503,7 +531,7 @@ func (c *controller) forgetPresentations(pluginID, connection string) {
 		if record != nil {
 			record.end()
 			record.order, record.retired, record.catalog = c.hintOrder.Add(1), true, resourcev2.Catalog{} //nolint:exhaustruct // Nothing of the catalog is kept.
-			record.verdicts, record.holders, record.vetting = nil, nil, nil
+			record.verdicts, record.holders, record.vetting, record.served = nil, nil, nil, ""
 			if c.catalogReads == 0 {
 				delete(c.hintRoutes, at)
 			}

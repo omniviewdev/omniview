@@ -76,6 +76,7 @@ func New(config Config) (*Service, error) {
 	}
 	service := &Service{config: config, observe: config.Hub.Observe, mu: sync.Mutex{}, sessions: make(map[string]*session), closed: false, work: sync.WaitGroup{}}
 	config.Retired(service.retire)
+	config.Hub.OnHealthChanged(func() { config.Emit(healthTopic, "{}") })
 	return service, nil
 }
 

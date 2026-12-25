@@ -40,6 +40,9 @@ const (
 	routesDocument = "routes"
 	// erasedDocument names the plugins and connections whose erasure is owed: they were removed while the routes could not be read or written.
 	erasedDocument = "erased"
+	// setupsDocument names the set-ups that are not finished. It is its own document so that a build from before set-ups reads the routes while one
+	// is pending: it takes a document only as it would write it itself.
+	setupsDocument = "setups"
 	savedVersion   = 1
 )
 
@@ -86,11 +89,16 @@ type Saved struct {
 	// bubble sees. owedClear is its holder's: the erasures that are owed on the store have been made, and are to be taken off it.
 	writing   chan struct{}
 	owedClear bool
+	// setupsOwed, the writer's too, says that memory holds fewer set-ups than the store, which is to be written before the routes: a binding that a
+	// person takes away from a finished set-up must not leave the set-up looking unfinished. setupsDamaged says that they could not be read, so that
+	// none is made and the document is left as it is.
+	setupsOwed, setupsDamaged bool
 	// pending, the writer's too, are erasures that the store has not been told of: neither the routes nor the owed erasures could be written.
 	pending []erasure
 	// mu guards what is below, and is never held across the store.
 	mu      sync.RWMutex
 	set     routeSet
+	setups  []setup
 	damaged bool
 	// version counts the changes of set, and durable is the one that the store holds.
 	version, durable uint64
@@ -120,6 +128,24 @@ func (e erasure) names(key access.Key) bool {
 type routeSet struct {
 	bindings    []Binding
 	preferences []Preference
+}
+
+// setup is a set-up of a datasource that is not finished: what is to be undone. It is written before anything of it is made. One that shares is
+// finished once the routes hold a binding of its datasource, and one that shares nothing once it is taken off.
+type setup struct {
+	// provider is the connection that the datasource is made on.
+	provider   access.Key
+	datasource string
+	// credential is the typed sign-in that the set-up keeps, and empty for none.
+	credential string
+}
+
+// maxSetups is the most set-ups that are not finished at once.
+const maxSetups = 64
+
+func (s setup) valid() bool {
+	return savedKey(s.provider) && savedID(s.datasource, signals.MaxDatasourceIDBytes) &&
+		(s.credential == "" || savedID(s.credential, signals.MaxIDBytes))
 }
 
 func (s routeSet) clone() routeSet {
@@ -170,6 +196,17 @@ type routesJSON struct {
 	Preferences []documentPreference `json:"preferences"`
 }
 
+type setupsJSON struct {
+	Version int             `json:"version"`
+	Setups  []documentSetup `json:"setups"`
+}
+
+type documentSetup struct {
+	At         documentKey `json:"at"`
+	Datasource string      `json:"datasource"`
+	Credential string      `json:"credential,omitempty"`
+}
+
 type erasedJSON struct {
 	Version int       `json:"version"`
 	Erased  []erasure `json:"erased"`
@@ -180,6 +217,7 @@ type erasedJSON struct {
 func NewSaved(store SavedStore) (*Saved, error) {
 	s := &Saved{
 		store: store, writing: make(chan struct{}, 1), owedClear: false, pending: nil, mu: sync.RWMutex{}, set: routeSet{bindings: nil, preferences: nil}, damaged: false,
+		setups: nil, setupsOwed: false, setupsDamaged: false,
 		version: 0, durable: 0, erasures: 0, erasedAt: map[erasure]uint64{}, removedAt: map[pairOfConnections]uint64{}, adding: map[pairOfConnections]int{},
 	}
 	set, err := s.loadRoutes()
@@ -192,13 +230,15 @@ func NewSaved(store SavedStore) (*Saved, error) {
 		return s, err
 	}
 	s.set = set
-	if len(owed) == 0 {
-		return s, nil
+	// Against the routes as they were saved: an erasure that is owed takes bindings away, which unfinishes nothing.
+	s.setups, s.setupsOwed, err = s.loadSetups(set)
+	s.setupsDamaged = err != nil
+	if len(owed) != 0 {
+		// What is owed is made before anything serves; while it cannot be saved, nothing else is.
+		s.set, _ = set.without(owed)
+		s.version, s.owedClear = 1, true
 	}
-	// What is owed is made before anything serves; while it cannot be saved, nothing else is.
-	s.set, _ = set.without(owed)
-	s.version, s.owedClear = 1, true
-	return s, s.flush()
+	return s, errors.Join(err, s.flush())
 }
 
 // decodeExact reads a document that is exactly what the host writes: anything else, a member that it does not know or knows twice among it, is damage.
@@ -264,6 +304,41 @@ func (s *Saved) loadErased() ([]erasure, error) {
 		return nil, errSavedUnreadable
 	}
 	return in.Erased, nil
+}
+
+// loadSetups reads the set-ups that are not finished, and says whether some that it read were. One whose datasource the routes already hold a binding
+// of was finished: the host stopped before it was taken off.
+func (s *Saved) loadSetups(routes routeSet) ([]setup, bool, error) {
+	document, err := s.load(setupsDocument)
+	if err != nil || document == nil {
+		return nil, false, err
+	}
+	var in setupsJSON
+	if err = decodeExact(document, &in); err != nil {
+		return nil, false, err
+	}
+	if in.Version != savedVersion || len(in.Setups) > maxSetups {
+		return nil, false, errSavedUnreadable
+	}
+	var out []setup
+	for _, entry := range in.Setups {
+		owed := setup{provider: access.Key(entry.At), datasource: entry.Datasource, credential: entry.Credential}
+		if !owed.valid() {
+			return nil, false, errSavedUnreadable
+		}
+		if !slices.ContainsFunc(routes.bindings, func(b Binding) bool { return b.Provider == owed.provider && b.Datasource == owed.datasource }) {
+			out = append(out, owed)
+		}
+	}
+	return out, len(out) != len(in.Setups), nil
+}
+
+func (s *Saved) saveSetups(setups []setup) error {
+	out := setupsJSON{Version: savedVersion, Setups: nil}
+	for _, owed := range setups {
+		out.Setups = append(out.Setups, documentSetup{At: documentKey(owed.provider), Datasource: owed.datasource, Credential: owed.credential})
+	}
+	return s.write1(setupsDocument, out)
 }
 
 func (s *Saved) saveErased(erased []erasure) error {
@@ -428,6 +503,17 @@ func (s *Saved) Snapshot() Preferences {
 	return preferenceSnapshot(s.set.preferences)
 }
 
+var _ ChosenSources = preferenceSnapshot(nil)
+
+// Chosen is the source that the person named for the signal, and whether they named one.
+func (p preferenceSnapshot) Chosen(subject access.Key, signal string) (access.Key, bool) {
+	at := slices.IndexFunc(p, Preference{Subject: subject, Signal: signal, Source: access.Key{Plugin: "", Connection: ""}, Datasource: ""}.sameSignal)
+	if at < 0 {
+		return access.Key{Plugin: "", Connection: ""}, false
+	}
+	return p[at].Source, true
+}
+
 // Prefer answers the candidate that the person's preference names, and none when there is no preference or its source is not among them.
 func (s *Saved) Prefer(subject access.Key, signal string, candidates []signals.Source) int {
 	return s.Snapshot().Prefer(subject, signal, candidates)
@@ -487,6 +573,12 @@ func (s *Saved) flush() error {
 	s.mu.RUnlock()
 	if damaged {
 		return s.owe()
+	}
+	if s.setupsOwed {
+		if err := s.saveSetups(s.setups); err != nil {
+			return err
+		}
+		s.setupsOwed = false
 	}
 	if version != durable {
 		if err := s.save(set); err != nil {
@@ -614,6 +706,121 @@ func (s routeSet) holds(binding Binding) (bool, error) {
 	return false, nil
 }
 
+// unfinishedSetups are the set-ups that are to be undone: none while the routes cannot be read, which would say of one that it was finished.
+func (s *Saved) unfinishedSetups() []setup {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.damaged {
+		return nil
+	}
+	return slices.Clone(s.setups)
+}
+
+func (s *Saved) setupsOf(provider access.Key) []setup {
+	return slices.DeleteFunc(s.unfinishedSetups(), func(owed setup) bool { return owed.provider != provider })
+}
+
+func (s *Saved) unfinished(plugin, datasource string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return datasource != "" && slices.ContainsFunc(s.setups, func(owed setup) bool {
+		return owed.provider.Plugin == plugin && owed.datasource == datasource
+	})
+}
+
+func (s *Saved) anyUnfinished() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.setups) != 0
+}
+
+// begin writes down what a set-up is about to make, and only then holds it.
+func (s *Saved) begin(fence uint64, owed setup) error {
+	defer s.lockWriting()()
+	if err := s.flush(); err != nil {
+		return err
+	}
+	s.mu.RLock()
+	held, damaged, erased := s.setups, s.damaged || s.setupsDamaged, s.erasedSinceLocked(fence, owed.provider)
+	s.mu.RUnlock()
+	switch {
+	case damaged:
+		return NewError(ClassFailed)
+	case erased:
+		return NewError(ClassUnavailable)
+	case !owed.valid() || len(held) >= maxSetups:
+		return NewError(ClassTooLarge)
+	}
+	next := append(slices.Clone(held), owed)
+	if err := s.saveSetups(next); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.setups = next
+	return nil
+}
+
+// finish saves what a set-up shares and then takes it off what is owed. With sharing, the write of the routes finishes it, and a failure to take
+// it off after that is made up for later; with none, taking it off is what finishes it.
+func (s *Saved) finish(fence uint64, owed setup, bindings []Binding) error {
+	defer s.lockWriting()()
+	keys := []access.Key{owed.provider}
+	for _, binding := range bindings {
+		keys = append(keys, binding.Subject)
+	}
+	err := s.commit(fence, keys, nil, func(set routeSet) (routeSet, bool, error) {
+		next := set.clone()
+		for _, binding := range bindings {
+			if _, err := next.holds(binding); err != nil {
+				return set, false, err
+			}
+			next.put(binding)
+		}
+		return next, len(bindings) != 0, nil
+	})
+	if err != nil {
+		return err
+	}
+	s.mu.RLock()
+	left := slices.DeleteFunc(slices.Clone(s.setups), func(other setup) bool { return other == owed })
+	s.mu.RUnlock()
+	err = s.saveSetups(left)
+	if err != nil && len(bindings) == 0 {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.setups, s.setupsOwed = left, err != nil
+	return nil
+}
+
+// drop takes a set-up of which nothing is left off what is owed.
+func (s *Saved) drop(owed setup) error {
+	defer s.lockWriting()()
+	s.mu.Lock()
+	if at := slices.Index(s.setups, owed); at >= 0 {
+		s.setups = slices.Delete(slices.Clone(s.setups), at, at+1)
+		s.setupsOwed = true
+	}
+	s.mu.Unlock()
+	return s.flush()
+}
+
+// put places a binding in the set: in the place of the one of its datasource, and for a binding of one datasource without that of every one.
+func (s *routeSet) put(binding Binding) {
+	if binding.Datasource != "" {
+		s.bindings = slices.DeleteFunc(s.bindings, func(other Binding) bool {
+			return other.Datasource == "" && other.Subject == binding.Subject && other.Provider == binding.Provider
+		})
+	}
+	if at := slices.IndexFunc(s.bindings, binding.sameRoute); at >= 0 {
+		s.bindings[at] = binding
+	} else {
+		s.bindings = append(s.bindings, binding)
+	}
+}
+
 // add saves a binding and then has it serve. still is asked with the write held, so that a retirement that the question's answer did not see is seen.
 func (s *Saved) add(fence uint64, binding Binding, still func() error) error {
 	defer s.lockWriting()()
@@ -628,16 +835,7 @@ func (s *Saved) add(fence uint64, binding Binding, still func() error) error {
 			return set, false, err
 		}
 		next := set.clone()
-		if binding.Datasource != "" {
-			next.bindings = slices.DeleteFunc(next.bindings, func(other Binding) bool {
-				return other.Datasource == "" && other.Subject == binding.Subject && other.Provider == binding.Provider
-			})
-		}
-		if at := slices.IndexFunc(next.bindings, binding.sameRoute); at >= 0 {
-			next.bindings[at] = binding
-		} else {
-			next.bindings = append(next.bindings, binding)
-		}
+		next.put(binding)
 		return next, true, nil
 	})
 }
@@ -822,6 +1020,7 @@ func (h *Hub) bindingQuestion(op *configOp, caller invocation.Principal, call Bi
 	question := ConfigQuestion{
 		Operation: ConfigBind, Plugin: binding.Provider.Plugin, Connection: binding.Provider.Connection, DatasourceID: binding.Datasource, Datasource: "",
 		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil, Binding: nil, Subject: nil, Receiver: nil,
+		PluginName: "", SignIn: nil, SendsTo: "", Shares: nil,
 	}
 	target := configTarget{op: op, caller: caller, current: call.Current, provider: nil, settings: nil}
 	named := func(key access.Key) (NamedConnection, error) {
@@ -862,6 +1061,9 @@ func (h *Hub) bindingQuestion(op *configOp, caller invocation.Principal, call Bi
 	}
 	if !ok {
 		return target, question, NewError(ClassUnsupported)
+	}
+	if h.unfinished(binding.Provider.Plugin, binding.Datasource) {
+		return target, question, NewError(ClassNotFound)
 	}
 	held, _, err := h.listed(target, binding.Datasource)
 	question.Datasource = held.Name
@@ -949,7 +1151,7 @@ func (h *Hub) ListPreferences(caller invocation.Principal, subject access.Key) (
 // EraseSaved removes every saved record that names the plugin, on either side, for a plugin that is uninstalled: a new plugin under the same id inherits nothing. A
 // question about it that stands ends first. An error says that the erasure is not saved, and is to be tried again.
 func (h *Hub) EraseSaved(plugin string) error {
-	return h.forget(erasure{Plugin: plugin, Connection: ""})()
+	return errors.Join(h.forget(erasure{Plugin: plugin, Connection: ""})(), h.eraseSetups(plugin))
 }
 
 // ForgetConnection takes every record that names a removed connection out of memory and ends what read through them: nothing of them is delivered once it returns. It
@@ -985,9 +1187,9 @@ func (h *Hub) forget(erased erasure) func() error {
 	if h.saved != nil {
 		lost = h.saved.erase(erased)
 	}
-	ended := []func(){h.retireUntold(erased.Plugin, erased.Connection, nil)}
+	ended := []func(){h.retireUntold(erased.Plugin, erased.Connection, nil, "")}
 	for _, subject := range lost {
-		ended = append(ended, h.retireUntold(subject.Plugin, subject.Connection, nil))
+		ended = append(ended, h.retireUntold(subject.Plugin, subject.Connection, nil, ""))
 	}
 	// The sinks are told before the store is written, which may be slow.
 	return func() error {

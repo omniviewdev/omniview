@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ import (
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	"github.com/omniviewdev/omniview/internal/version"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	regclient "github.com/omniviewdev/registry"
 )
 
@@ -136,6 +138,16 @@ func NewPrivateClient(baseURL, key string, readToken func(context.Context) (stri
 	return c
 }
 
+// ReadTokenAhead reads the token of a private registry under ctx alone, before a request is made. A keyring may ask a person
+// for it, and the time that a request is given must not be running while they answer. A client with no token reads nothing.
+func (c *Client) ReadTokenAhead(ctx context.Context) error {
+	if c.readToken == nil {
+		return nil
+	}
+	_, err := c.readToken(ctx)
+	return err
+}
+
 // WithHostReleaseChannel records the host release channel for plugin selection.
 func (c *Client) WithHostReleaseChannel(channel string) *Client {
 	c.mu.Lock()
@@ -236,6 +248,9 @@ func newRegistryClient(baseURL string, verificationKey ed25519.PublicKey, owner 
 			if len(via) >= maxRedirects {
 				return errors.New("stopped after 10 redirects")
 			}
+			if req.Method != http.MethodGet && req.Method != http.MethodHead && !mayResendBody(via[0].URL, req.URL) {
+				return errBodyRedirect
+			}
 			// A previous CDN URL can carry a signature in its query.
 			req.Header.Del("Referer")
 			req.Header.Del("Authorization")
@@ -244,6 +259,17 @@ func newRegistryClient(baseURL string, verificationKey ed25519.PublicKey, owner 
 	}
 	inner := regclient.NewClient(regclient.WithBaseURL(baseURL), regclient.WithVerificationKey(verificationKey), regclient.WithHTTPClient(httpClient))
 	return inner, httpClient
+}
+
+var errBodyRedirect = errors.New("redirect would send the request body to another host")
+
+// A 307 or 308 keeps the method and sends the body again, which only the host it
+// was written for may receive. Moving that host from HTTP to HTTPS is allowed.
+func mayResendBody(from, to *url.URL) bool {
+	if from.Scheme == to.Scheme && from.Host == to.Host {
+		return true
+	}
+	return from.Scheme == "http" && to.Scheme == "https" && from.Hostname() == to.Hostname()
 }
 
 // compatibilityTransport only decorates direct registry API requests. Redirects
@@ -613,8 +639,13 @@ func (c *Client) GetPluginVersionsPage(ctx context.Context, pluginID, channel st
 
 func projectVersion(v regclient.PluginVersion, source, platform string, discovered, nightly bool) VersionInfo {
 	reason := ""
+	compatible := true
 	if !nightly {
 		reason = compatibilityReason(v.MinIDEVersion, v.MaxIDEVersion)
+		compatible = reason == ""
+		if reason == "" {
+			reason = compatibilityDoubt(v)
+		}
 	}
 	var platformAvailable *bool
 	artifact, available := v.Artifacts[platform]
@@ -637,10 +668,35 @@ func projectVersion(v regclient.PluginVersion, source, platform string, discover
 	return VersionInfo{
 		Version: v.Version, Channel: v.Channel, Description: v.Description, Changelog: v.Changelog,
 		MinIDEVersion: v.MinIDEVersion, MaxIDEVersion: v.MaxIDEVersion, Capabilities: declarations,
-		CreatedAt: v.CreatedAt.Format("2006-01-02T15:04:05Z"), PublishedAt: published, Compatible: reason == "",
+		CreatedAt: v.CreatedAt.Format("2006-01-02T15:04:05Z"), PublishedAt: published, Compatible: compatible,
 		CompatibilityReason: reason, DiscoverySupported: discovered, ArtifactSize: artifact.Size,
 		PlatformAvailable: platformAvailable, ArtifactChecksum: checksum, RegistrySource: source,
 	}
+}
+
+// resourceWireHost is the first Omniview that speaks today's resource wire.
+const resourceWireHost = "v0.37.0"
+
+// runsProcess reports a capability that is more than pages and declarations. A name the SDK no longer has, such as
+// Flux's "tools", was served by a process.
+func runsProcess(name string) bool {
+	return name != string(capability.UI) && !capability.Capability(name).IsData()
+}
+
+// compatibilityDoubt says what is not known of a release whose declared bounds admit this host. It refuses nothing:
+// the registry records no wire version, so only the start of the plugin can. A stable release with a process, published with a
+// minimum before resourceWireHost was likely built for the older wire; unrecorded capabilities are those of an old
+// release. Other channels publish builds of work in progress with older minimums.
+func compatibilityDoubt(v regclient.PluginVersion) string {
+	switch {
+	case v.MinIDEVersion == "" && v.MaxIDEVersion == "":
+		return "No minimum Omniview declared."
+	case (v.Channel == "" || v.Channel == "stable") &&
+		(v.Capabilities == nil || slices.ContainsFunc(v.Capabilities, runsProcess)) &&
+		v.MinIDEVersion != "" && semver.Compare("v"+v.MinIDEVersion, resourceWireHost) < 0:
+		return "Built for an older Omniview. It may not run here."
+	}
+	return ""
 }
 
 // IsArtifactChecksum accepts the canonical SHA-256 string used by signed registry downloads.
@@ -655,6 +711,29 @@ func IsArtifactChecksum(checksum string) bool {
 		}
 	}
 	return true
+}
+
+// CheckUpdates asks in one request which installed plugins have a release this
+// host can install. It returns the source that answered, like the other reads.
+//
+//nolint:nonamedreturns // Deferred telemetry records the returned error.
+func (c *Client) CheckUpdates(
+	ctx context.Context, plugins []regclient.InstalledPlugin,
+) (updates []regclient.PluginUpdate, source string, err error) {
+	ctx, span := startSpan(ctx, "registry.CheckUpdates", attribute.Int("count", len(plugins)))
+	defer func() { endSpan(span, err) }()
+	inner, source, _ := c.registrySnapshot()
+	updates, err = inner.CheckUpdates(ctx, regclient.CurrentPlatform(), plugins)
+	if errors.Is(err, errBodyRedirect) {
+		// The per-plugin reads can follow this redirect, so ask that way.
+		err = fmt.Errorf("%w: %w", regclient.ErrUpdateCheckUnsupported, errBodyRedirect)
+	}
+	return updates, source, err
+}
+
+// Compatible reports whether this host can run a release with these IDE bounds.
+func (c *Client) Compatible(minimum, maximum string) bool {
+	return c.HostReleaseChannel() == "nightly" || compatibilityReason(minimum, maximum) == ""
 }
 
 // ListChannels returns the active release channels for a plugin.

@@ -269,6 +269,24 @@ export function ScopeValues(pluginID: string, route: resourcev2$0.AccessRoute, d
     });
 }
 
+/**
+ * ShownRelease ends the ask of that number of a page about a resource; a later ask of it stands.
+ */
+export function ShownRelease(pluginID: string, connectionID: string, key: string, page: string, $number: number): $CancellablePromise<void> {
+    return $Call.ByID(2621556111, pluginID, connectionID, key, page, $number);
+}
+
+/**
+ * ShownResource answers about a resource a window shows: its own reading of it, and of each test whether the resource has
+ * the label: yes, no, or not known. The window is told when an answer changes (EventShownChanged), until it releases the
+ * resource or goes.
+ */
+export function ShownResource(pluginID: string, connectionID: string, key: string, page: string, $number: number, tests: $models.LabelTest[]): $CancellablePromise<$models.ShownAnswers> {
+    return $Call.ByID(2129455006, pluginID, connectionID, key, page, $number, tests).then(($result: any) => {
+        return $$createType35($result);
+    });
+}
+
 export function StartConnection(pluginID: string, connectionID: string): $CancellablePromise<types$0.ConnectionStatus> {
     return $Call.ByID(3276991559, pluginID, connectionID).then(($result: any) => {
         return $$createType1($result);
@@ -321,3 +339,4 @@ const $$createType31 = $models.EditorSchemaResult.createFrom;
 const $$createType32 = $models.ResolvedReference.createFrom;
 const $$createType33 = $models.ResolvedTarget.createFrom;
 const $$createType34 = $models.TargetEditorSchemaResult.createFrom;
+const $$createType35 = $models.ShownAnswers.createFrom;

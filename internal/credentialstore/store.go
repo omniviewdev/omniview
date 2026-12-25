@@ -51,6 +51,8 @@ type Store struct {
 
 	mu    sync.RWMutex
 	state State
+	// advice is what the custody said is missing, when its failure made the state, or "" (see lockError).
+	advice string
 	// image is the authenticated file, ciphertext only, while the state is Ready.
 	image *fileImage
 	// lockFile is the lock file while the directory's lock is held, and nil otherwise:
@@ -96,7 +98,7 @@ func open(
 	}
 	store := &Store{
 		root: root, custody: custody, clock: clock, fault: fault, flushFn: nil, writeThrough: renameWritesThrough, maxFile: maxFileBytes,
-		mu: sync.RWMutex{}, state: Empty, image: nil, lockFile: nil, lockSingle: false, unflushed: false, owed: false,
+		mu: sync.RWMutex{}, state: Empty, advice: "", image: nil, lockFile: nil, lockSingle: false, unflushed: false, owed: false,
 		unfinished: nil,
 	}
 	for _, option := range options {
@@ -116,6 +118,14 @@ func open(
 		return nil, err
 	}
 	return store, nil
+}
+
+// Advice is what the custody said is missing, when its failure locked the store
+// (keycustody.Advice), or "".
+func (s *Store) Advice() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return keycustody.Advice(s.lockError())
 }
 
 // State returns the state this Store last saw: the one Open left it in, as its own
@@ -315,13 +325,26 @@ func stateOfCustodyError(err error) State {
 }
 
 // custodyFailure is the error of an operation whose custody failed: the context's
-// error if the context is done, else the error of the lock the failure amounts to.
+// error if the context is done, else the error of the lock the failure amounts to,
+// with what the custody said is missing.
 func custodyFailure(ctx context.Context, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
-	return stateOfCustodyError(err).lockError()
+	return withAdvice(stateOfCustodyError(err).lockError(), keycustody.Advice(err))
 }
+
+// withAdvice gives the error of a locked state what the custody said is missing.
+func withAdvice(err error, advice string) error {
+	var locked *lockedError
+	if errors.As(err, &locked) {
+		locked.advice = advice
+	}
+	return err
+}
+
+// lockError is the error of the state of the store, or nil when the state is not a locked one.
+func (s *Store) lockError() error { return withAdvice(s.state.lockError(), s.advice) }
 
 // withKeys opens the custody key of the file image, runs fn with the keys derived
 // from it, and destroys everything on the way out.
@@ -344,7 +367,7 @@ func (s *Store) withKeys(ctx context.Context, image *fileImage, fn func(*keySet)
 // usable returns the image of a store that has records to read: nil for an empty
 // one, an error for a locked one.
 func (s *Store) usable() (*fileImage, error) {
-	if err := s.state.lockError(); err != nil {
+	if err := s.lockError(); err != nil {
 		return nil, err
 	}
 	return s.image, nil
@@ -483,7 +506,7 @@ func (s *Store) Put(ctx context.Context, record Record) error {
 		record.Updated = s.clock().UTC()
 		return s.putFirst(ctx, &record)
 	}
-	if err = s.state.lockError(); err != nil {
+	if err = s.lockError(); err != nil {
 		return err
 	}
 	record.Updated = s.clock().UTC()
@@ -560,7 +583,7 @@ func (s *Store) remove(ctx context.Context, drop func(*fileImage) bool) error {
 	if s.state == Empty {
 		return nil
 	}
-	if err = s.state.lockError(); err != nil {
+	if err = s.lockError(); err != nil {
 		return err
 	}
 	next := s.image.next()
@@ -755,7 +778,8 @@ func (s *Store) putFirst(ctx context.Context, record *Record) error {
 // that an earlier first write recorded and did not finish with, or a new one, recorded before
 // it is made. A recorded key that exists is used as it is, whoever made it, and is not this
 // call's to delete. One that the custody does not have is made again under the same id. One
-// that is damaged is left where it is, and the write goes on under a new id. A custody that
+// that is damaged, or that may be behind a lock that the write does not open
+// (keycustody.ErrNotSeen), is left where it is, and the write goes on under a new id. A custody that
 // is not there is refused before anything is recorded.
 //
 // The record is in a file that anyone who can write the state root can write, and so can name
@@ -774,8 +798,8 @@ func (s *Store) firstKey(ctx context.Context) (keycustody.KeyID, keycustody.Key,
 			return id, key, false, nil
 		case errors.Is(err, keycustody.ErrNoKey):
 			return s.createKey(ctx, id)
-		case errors.Is(err, keycustody.ErrDamaged):
-			// No file refers to it; it stays where it is.
+		case errors.Is(err, keycustody.ErrDamaged), errors.Is(err, keycustody.ErrNotSeen):
+			// No file refers to it; it stays where it is, if it is there at all.
 		default:
 			return "", keycustody.Key{}, false, custodyFailure(ctx, err)
 		}

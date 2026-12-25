@@ -316,7 +316,7 @@ func TestContextPolicyDefaults(t *testing.T) {
 	require.Empty(t, cfg.agentContentOff())
 
 	_, service, _ := keysRelay(t)
-	view := service.GetConfig()
+	view := service.configView()
 	require.Equal(t, SharingPage, view.ContextSharing)
 	require.False(t, view.ContextSearchText)
 	require.Empty(t, view.AgentContentOff)
@@ -326,7 +326,8 @@ func TestContextPolicyDefaults(t *testing.T) {
 }
 
 // TestContextPolicyADocumentFromBeforeTheKeysTakesTheirDefaults loads a saved document with neither key, as an older relay saved it. The
-// defaults are the ones of a new document, and the next save carries the keys in the plain shape that the document holds them in.
+// defaults are the ones of a new document, but a server that was on shares nothing until the person has answered
+// (context_seen_test.go), and the next save carries the keys in the plain shape that the document holds them in.
 func TestContextPolicyADocumentFromBeforeTheKeysTakesTheirDefaults(t *testing.T) {
 	const older = `{"enabled":true,"port":9590,"token":"older-token","blockConnectionsByDefault":false,` +
 		`"global":{"preset":"read-only","toolOverrides":{}},"pluginEnabled":{"off-plugin":false},"userPresets":{},"connections":{}}`
@@ -341,15 +342,16 @@ func TestContextPolicyADocumentFromBeforeTheKeysTakesTheirDefaults(t *testing.T)
 	require.False(t, cfg.contentOn("off-plugin"), "a plugin that was switched off before the keys still shows nothing")
 
 	service, ctx := testSettingsService(t, relay)
-	view := service.GetConfig()
-	require.Equal(t, SharingPage, view.ContextSharing)
+	view := service.configView()
+	require.Equal(t, SharingOff, view.ContextSharing)
+	require.True(t, view.ContextSharingUnanswered)
 	require.False(t, view.ContextSearchText)
 	require.Empty(t, view.AgentContentOff)
 
 	apply(ctx, t, service, sharingLevel(SharingOff), contentSwitch(fixturePlugin, false))
 	var saved map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(store.data, &saved))
-	require.JSONEq(t, `{"sharing":"off","searchText":false}`, string(saved["context"]))
+	require.JSONEq(t, `{"sharing":"off","searchText":false,"seen":true}`, string(saved["context"]))
 	require.JSONEq(t, `{"fixture-plugin":false}`, string(saved["agentContent"]))
 	require.JSONEq(t, `{"off-plugin":false}`, string(saved["pluginEnabled"]), "what was saved before the keys is kept")
 }
@@ -475,9 +477,9 @@ type countingStore struct {
 	saves atomic.Int32
 }
 
-func (s *countingStore) SaveMCPRelayConfig(cfg any) error {
+func (s *countingStore) SaveMCPRelayConfig(cfg, earlier any) error {
 	s.saves.Add(1)
-	return s.memoryStore.SaveMCPRelayConfig(cfg)
+	return s.memoryStore.SaveMCPRelayConfig(cfg, earlier)
 }
 
 // keysRelayWith is keysRelayOver with the store that the relay keeps its document in.
@@ -691,18 +693,18 @@ func TestContextPolicyConfigViewReportsTheKeys(t *testing.T) {
 	_, service, ctx := keysRelay(t)
 	apply(ctx, t, service, contentSwitch("zeta-plugin", false), contentSwitch("alpha-plugin", false), contentSwitch("mid-plugin", false),
 		pluginSwitch("mid-plugin", false), sharingLevel(SharingSelection), searchTextSwitch(true))
-	view := service.GetConfig()
+	view := service.configView()
 	require.Equal(t, SharingSelection, view.ContextSharing)
 	require.True(t, view.ContextSearchText)
 	require.Equal(t, []string{"alpha-plugin", "mid-plugin", "zeta-plugin"}, view.AgentContentOff, "sorted, and the key as stored whatever the plugin's own switch says")
 
 	apply(ctx, t, service, pluginSwitch("mid-plugin", true), contentSwitch("mid-plugin", true), contentSwitch("never-switched", true), sharingLevel(SharingOff))
-	view = service.GetConfig()
+	view = service.configView()
 	require.Equal(t, SharingOff, view.ContextSharing)
 	require.Equal(t, []string{"alpha-plugin", "zeta-plugin"}, view.AgentContentOff)
 	require.Error(t, service.SetAgentContent(ctx, "", false), "a switch of no plugin is refused")
 	require.Error(t, service.SetContextSharing(ctx, "everything"), "a level that is not one is refused")
-	require.Equal(t, SharingOff, service.GetConfig().ContextSharing)
+	require.Equal(t, SharingOff, service.configView().ContextSharing)
 }
 
 func TestContextPolicyABoundReadHoldsTheKeysItWasAdmittedUnder(t *testing.T) {
@@ -713,7 +715,7 @@ func TestContextPolicyABoundReadHoldsTheKeysItWasAdmittedUnder(t *testing.T) {
 	require.False(t, call.SearchText())
 	require.True(t, call.PluginContent("plugin"))
 
-	cfg.Context = ContextPolicy{Sharing: SharingSelection, SearchText: true}
+	cfg.Context.Sharing, cfg.Context.SearchText = SharingSelection, true
 	cfg.setAgentContent("plugin", false)
 	a.UpdatePolicy(cfg)
 	require.Equal(t, SharingPage, call.Sharing(), "a read answers as it was admitted; the update cancels it instead")

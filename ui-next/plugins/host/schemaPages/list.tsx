@@ -9,7 +9,8 @@ import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/con
 import { clipText } from '../../../page/sectionClip';
 import { fitsUtf8 } from '../../../shell/core/tabs/json';
 import { cellAt, hasStatus, readWhole, statusCell } from './cells';
-import { listedByHost } from './claims';
+import { claimsDetail, listedByHost } from './claims';
+import { schemaObjectTarget } from './routes';
 import { CatalogRead, SchemaState, useSchemaType } from './type';
 
 // The host's list of a type that no page of its plugin claims. It is a list page like a plugin's, made from the plugin's catalog, and drawn by the host's own list machinery, so search, sort, selection, the row menu of the host's catalog and the
@@ -250,6 +251,8 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
       lines: 1,
       getRowKey: (row) => row.key,
       rowLabel: nameOf,
+      // Where the row's own page is, for an item of its menu that opens a tab there: the host's page of the object, or none for a type whose objects a page of the plugin shows.
+      ...(claimsDetail(contribution.pages, typeVisualKey(target.provider, type.type)) ? {} : { rowDetail: (row: HostRecord) => schemaObjectTarget(row.record.reference.address) }),
       searchText: (row) => [
         nameOf(row),
         ...type.identityDimensions.map(({ name }) => scopeOf(row, name)),
@@ -257,7 +260,7 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
         ...hinted.map(({ read }) => wordsOf(read(row))),
       ].filter((word) => word !== undefined).join(' ').toLowerCase(),
     };
-  }, [visit, title, roles, plugin, connection, type, target]);
+  }, [visit, title, roles, plugin, contribution, connection, type, target]);
 
   const page = useMemo<ListPageV1<HostRecord>>(() => {
     const spec: ListSpec = {

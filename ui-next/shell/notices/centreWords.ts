@@ -21,11 +21,11 @@ export function tipAge(date: Date, now: number): { readonly text: string; readon
   return { text: ageTip(date, now), changesAt: time + (Math.max(0, Math.floor((now - time) / MINUTE)) + 1) * MINUTE };
 }
 
-/** What the list shows when it has no row: a glyph, what is not there, one sentence of what appears and when, and the one button that leads out. */
+/** What the list shows when it has no row: a glyph, what is not there, what a person can do about it, and the one button that leads out. */
 export type Empty = {
   readonly icon: IconName;
   readonly title: string;
-  readonly hint: string;
+  readonly hint?: string;
   readonly action: 'clear-filters' | undefined;
 };
 
@@ -33,8 +33,8 @@ export type Empty = {
 const UNDO_SECONDS = Math.round(TIMING.undo / 1000);
 
 /**
- * The empty state (the mock's `emptyHtml`, QA-SF-30: the title says what is not there, one sentence says what appears here and when). `total` is the whole history and `matched` what the source filter leaves of it:
- * a history with records and a list with none is the filter's doing, whatever else is true; an empty history says what was cleared while Undo is offered, else where notifications come from.
+ * The empty state (the mock's `emptyHtml`, less its sentence on what appears here). `total` is the whole history and `matched` what the source filter leaves of it:
+ * a history with records and a list with none is the filter's doing, whatever else is true; an empty history says what was cleared while Undo is offered, else that there is none.
  */
 export function emptyOf({ total, matched, undo }: { readonly total: number; readonly matched: number; readonly undo: { readonly count: number } | undefined }): Empty | undefined {
   if (matched > 0) {
@@ -46,10 +46,10 @@ export function emptyOf({ total, matched, undo }: { readonly total: number; read
   }
 
   if (undo !== undefined) {
-    return { icon: 'trash', title: `Cleared ${plural(undo.count, 'notification')}`, hint: `Undo brings them back for ${String(UNDO_SECONDS)} seconds.`, action: undefined };
+    return { icon: 'trash', title: `Cleared ${plural(undo.count, 'notification')}`, hint: `Undo within ${String(UNDO_SECONDS)} seconds to bring ${undo.count === 1 ? 'it' : 'them'} back.`, action: undefined };
   }
 
-  return { icon: 'bell-off', title: 'No notifications', hint: 'Messages from plugins and operations you start appear here.', action: undefined };
+  return { icon: 'bell-off', title: 'No notifications', action: undefined };
 }
 
 export type MutedNote = { readonly text: string; readonly button: 'Unmute' | 'Unmute all' };

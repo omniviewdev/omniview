@@ -10,6 +10,8 @@ import { buildManifest, parseBuildOverrides, signEnvelope } from './envelope.mjs
 // local lifecycle tests point both at a local service with UPDATE_SERVICE_CDN_URL.
 const CDN = process.env.UPDATE_SERVICE_CDN_URL?.replace(/\/$/, '') || 'https://updates.omniview.dev';
 const MAX_SIZE = 1024 * 1024 * 1024;
+const GITHUB_API = process.env.GITHUB_API_URL || 'https://api.github.com';
+const MAX_SUBJECT = 200;
 const API_TIMEOUT_MS = 30 * 1000;
 const UPLOAD_TIMEOUT_MS = 15 * 60 * 1000;
 
@@ -75,6 +77,35 @@ export async function upload(target, size, bodyFactory, timeoutMs = UPLOAD_TIMEO
   }
 }
 
+// The newest commits in the release, for the app to show what is new. A changelog
+// must never block a release, so every failure publishes an empty list.
+export async function recentChanges(gitSha, token, signal = AbortSignal.timeout(API_TIMEOUT_MS)) {
+  try {
+    const response = await fetch(`${GITHUB_API}/repos/omniviewdev/omniview/commits?sha=${gitSha}&per_page=100`, {
+      signal,
+      headers: { Accept: 'application/vnd.github+json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`GitHub returned HTTP ${response.status}`);
+    }
+    // The API orders by date, so merged branch commits interleave with older mainline ones.
+    // The app cuts the list at its own commit: publish only the first-parent chain.
+    const commits = new Map((await response.json()).map((item) => [item.sha, item]));
+    const chain = [];
+    for (let item = commits.get(gitSha); item; item = commits.get(item.parents[0]?.sha)) chain.push(item);
+    return chain.flatMap(({ sha, commit }) => {
+      const line = commit.message.split(/[\r\n]/, 1)[0].replace(/\p{Cc}/gu, '').trim();
+      // Cut by code point so a surrogate pair is never split.
+      const subject = Array.from(line).slice(0, MAX_SUBJECT).join('').trimEnd();
+      return subject && /^[0-9a-f]{40}$/.test(sha) ? [{ sha, subject }] : [];
+    });
+  } catch (error) {
+    console.warn(`Publishing without a changelog: ${error.message}`);
+    return [];
+  }
+}
+
 // The publishing job checks out the same revision as the builds, without installing dependencies.
 export async function releaseComposition(channel, version, rawOverrides) {
   const overrides = parseBuildOverrides(rawOverrides, channel);
@@ -116,7 +147,8 @@ async function main() {
     describeFile(dir, channel, version, 'windows', 'amd64', 'installer', 'windows_amd64_setup.exe'),
   ]);
   const composition = await releaseComposition(channel, version, process.env.BUILD_OVERRIDES);
-  const manifest = buildManifest({ channel, version, gitSha, composition, issuedAt: new Date().toISOString(), releaseUrl: channel === 'stable' ? `https://github.com/omniviewdev/omniview/releases/tag/v${version}` : '', artifacts });
+  const changes = await recentChanges(gitSha, process.env.GITHUB_TOKEN);
+  const manifest = buildManifest({ channel, version, gitSha, composition, changes, issuedAt: new Date().toISOString(), releaseUrl: channel === 'stable' ? `https://github.com/omniviewdev/omniview/releases/tag/v${version}` : '', artifacts });
   const envelope = signEnvelope(manifest, keys);
   if (envelope.length > 1024 * 1024) throw new Error('envelope exceeds 1 MiB');
   const release = await api(`${service}/v1/publish/releases`, token, 'POST', { channel, version, gitSha, ciRunUrl: args['--run-url'], artifacts: artifacts.map(({ url, ...artifact }) => artifact) });

@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -37,6 +38,9 @@ import (
 // make real callback RPCs; they never synthesize reporter results or host state.
 const activityBrokerChildEnv = "OMNIVIEW_ACTIVITY_BROKER_TEST_CHILD"
 
+// activityBrokerChildIDEnv names the plugin the child says it is, where it is not the default.
+const activityBrokerChildIDEnv = "OMNIVIEW_ACTIVITY_BROKER_TEST_CHILD_ID"
+
 var activityBrokerHandshake = sdk.HandshakeConfig("activity-broker-test") //nolint:gochecknoglobals // The handshake every broker child and its host share, read-only.
 
 type activityBrokerControl interface {
@@ -57,7 +61,8 @@ func (p *activityBrokerPlugin) GRPCServer(broker *goplugin.GRPCBroker, server *g
 		// A genuine old lifecycle service has no ActivityBinding registration.
 		lifecyclepb.RegisterPluginLifecycleServer(server, &lc.Server{})
 	} else {
-		if err := (&lc.Plugin{Impl: &lc.Server{PluginID: "untrusted-child-metadata", Activities: p.binding, HostConnections: p.hostBinding}}).GRPCServer(broker, server); err != nil {
+		id := cmp.Or(os.Getenv(activityBrokerChildIDEnv), "untrusted-child-metadata")
+		if err := (&lc.Plugin{Impl: &lc.Server{PluginID: id, Activities: p.binding, HostConnections: p.hostBinding}}).GRPCServer(broker, server); err != nil {
 			return err
 		}
 	}
@@ -174,6 +179,9 @@ func TestActivityBrokerChildProcess(t *testing.T) {
 				if metadata, ok := response.(*lifecyclepb.GetInfoResponse); ok && err == nil && mode == "host-wire1" {
 					metadata.HostConnectionsVersion = 1
 				}
+				if metadata, ok := response.(*lifecyclepb.GetInfoResponse); ok && err == nil && mode == "host-wire-newer" {
+					metadata.HostConnectionsVersion = contract.HostConnectionsWire + 1
+				}
 				if _, binding := request.(*activitypb.BindRequest); binding && err == nil && bindsThenReports {
 					record, reportErr := implementation.binding.BeginTask(ctx, sdkactivity.BeginTaskRequest{
 						Spec: sdkactivity.Spec{Presentation: v2.ActivityPresentation{Title: "Accepted before negotiation failed"}},
@@ -205,7 +213,7 @@ type activityBrokerChild struct {
 	control *grpc.ClientConn
 }
 
-func startActivityBrokerChild(t *testing.T, mode string) activityBrokerChild {
+func startActivityBrokerChild(t *testing.T, mode string, env ...string) activityBrokerChild {
 	t.Helper()
 	binary, err := os.Executable()
 	require.NoError(t, err)
@@ -230,6 +238,7 @@ func startActivityBrokerChild(t *testing.T, mode string) activityBrokerChild {
 		activityBrokerHandshake.MagicCookieKey + "=" + activityBrokerHandshake.MagicCookieValue,
 		"PLUGIN_PROTOCOL_VERSIONS=1",
 	}
+	command.Env = append(command.Env, env...)
 	client := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig: activityBrokerHandshake, SkipHostEnv: true, Cmd: command,
 		Plugins:          goplugin.PluginSet{"lifecycle": &lc.Plugin{}},

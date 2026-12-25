@@ -44,6 +44,10 @@
       "types": "./dist/types/src/tree/index.d.ts",
       "import": "./dist/tree.js"
     },
+    "./splitter": {
+      "types": "./dist/types/src/splitter/index.d.ts",
+      "import": "./dist/splitter.js"
+    },
     "./styles.css": "./dist/styles.css"
   },
   "types": "./dist/types/src/index.d.ts",
@@ -68,6 +72,10 @@
         "types": "./dist/types/src/tree/index.d.ts",
         "import": "./dist/tree.js"
       },
+      "./splitter": {
+        "types": "./dist/types/src/splitter/index.d.ts",
+        "import": "./dist/splitter.js"
+      },
       "./styles.css": "./dist/styles.css"
     }
   },
@@ -82,8 +90,8 @@
     "typecheck": "node scripts/build-declarations.ts --check",
     "lint:css": "stylelint --config stylelint.config.mjs \"src/**/*.css\" \"../../ui-next/**/*.css\"",
     "test": "node node_modules/vitest/vitest.mjs run --configLoader runner",
-    "api:check": "api-extractor run && api-extractor run --config api-extractor.examples.json && api-extractor run --config api-extractor.theme.json && api-extractor run --config api-extractor.tree.json",
-    "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.examples.json && api-extractor run --local --config api-extractor.theme.json && api-extractor run --local --config api-extractor.tree.json",
+    "api:check": "api-extractor run && api-extractor run --config api-extractor.examples.json && api-extractor run --config api-extractor.theme.json && api-extractor run --config api-extractor.tree.json && api-extractor run --config api-extractor.splitter.json",
+    "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.examples.json && api-extractor run --local --config api-extractor.theme.json && api-extractor run --local --config api-extractor.tree.json && api-extractor run --local --config api-extractor.splitter.json",
     "refresh": "pnpm run build && pnpm run api:update",
     "verify": "pnpm run generate:check && pnpm run typecheck && pnpm run lint:css && pnpm run test && pnpm run build && pnpm run api:check"
   },

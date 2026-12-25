@@ -23,16 +23,20 @@ type entity struct {
 	key       string
 	visualKey string
 	provider  string
+	authority string
 	typ       string
 	scope     []resourcev2.ScopeEntry
 	uid       string
+	version   string
 	name      string
 	labels    map[string]string
 	hasLabels bool
 	facts     *FactSet
-	holders   []*Holder
-	deleted   bool
-	flags     uint8
+	// checks is what the findings on the entity say, from [Engine.SetCheckFacts].
+	checks  checkSummary
+	holders []*Holder
+	deleted bool
+	flags   uint8
 
 	parentKey string
 	parentUID string
@@ -100,6 +104,8 @@ func (v *view) Lookup(name string) (Value, bool) {
 			return absent()
 		}
 		return dictValue(v.labels), true
+	case worstFact, countFact:
+		return v.entity.checks.lookup(name)
 	}
 	for _, entry := range v.entity.scope {
 		if entry.Dimension == name {

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Cards } from './Cards';
+import type { ActivityBinding } from './ActivityIndicator';
 import type { ChromeBindings } from './chrome/types';
 import { platformOf } from './core/chords';
 import type { ModifierEvent, TabId, TabsStore } from './core/tabs';
@@ -46,17 +47,17 @@ export type ShellProps = {
   /** What the island shows while no tab is on screen: the plugins are loading, or none is installed. */
   readonly empty: ReactNode;
   /**
-   * An entry of the sidebar's tree was chosen (a click, Enter or Space on an entry, not a group): its id, and the click when it was one. The registration stays plain data and the shell
+   * An entry of the sidebar's tree was chosen (a click, Enter or Space on an entry, not a group): its id, the click when it was one, and the pane its tree is in when that is not the main one: the id of an entry is unique in its own tree. The registration stays plain data and the shell
    * does not navigate: the host opens a tab through the model, and the page it shows registers with that entry as `current`, and only then is it selected.
    */
-  readonly onChoose?: ((id: string, event: ModifierEvent | undefined) => void) | undefined;
+  readonly onChoose?: ((id: string, event: ModifierEvent | undefined, pane?: string) => void) | undefined;
   /**
    * The groups of the sidebar's tree that are open on screen, and the rail entry whose tree it is (the owner): told when the tree mounts, each time the user opens or closes a group, and as none when the tree goes away.
    * The host tells the plugin's sidebar hook, which asks for the counts of the entries that are on screen. Absent: nobody listens.
    */
-  readonly onSidebarOpen?: ((owner: string | undefined, open: readonly string[]) => void) | undefined;
+  readonly onSidebarOpen?: ((owner: string | undefined, open: readonly string[], pane?: string) => void) | undefined;
   /**
-   * An entry of the sidebar's tree may be chosen soon: the pointer rests on it or the focus is on it (`on`), or it no longer does (`off`), with its id and which of the two it was (the host waits longer for a focus). Told before the choice so that the host can get the page ready; the shell keeps no
+   * An entry of the sidebar's tree may be chosen soon: the pointer rests on it or the focus is on it (`on`), or it no longer does (`off`), with its id, which of the two it was (the host waits longer for a focus) and the pane of its tree when that is not the main one. Told before the choice so that the host can get the page ready; the shell keeps no
    * timer for it, and the host does the timing. The tree says `off` for what is still on when it goes away, for neither a leave nor a blur comes. Absent: nobody listens.
    */
   readonly onSidebarIntent?: TreeIntent | undefined;
@@ -105,6 +106,8 @@ export type ShellProps = {
    * nothing to give: the bars are as they were, with no item, no gap and no menu of their own.
    */
   readonly chrome?: ChromeBindings | undefined;
+  /** The operations of the host's activity service, for the status bar. Absent: it shows this window's own work alone. */
+  readonly activity?: ActivityBinding | undefined;
   /**
    * How much of a tab's name its tab draws, for the strip of pages and the strip of sessions: the window's setting (Settings, Appearance, Tab labels), which the host reads and the shell never does. `full`, the default, is the title; `short` the
    * name of the resource the tab is about; `icon` the glyph alone. The accessible name and the card of a tab say the whole name in every case.
@@ -132,7 +135,7 @@ function PageIsland({ registration, tabs, renderPage, pageKey, empty, prefix, pa
  * The window header owns navigation, tabs, scope and window actions. The plugin frame holds the rail, sidebar and page island; the page host fills the island in either layout.
  * F6 and Escape move between named regions. A loading plugin reserves its navigation, never a scope slot. See README.md for the frame contract.
  */
-export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSidebarIntent, onSelectRail, onSelectRailFooter, onMoveRail, onHideRail, onNewTab, onCloseWindow, panel, palette, notices, settings, chrome, tabLabels = DEFAULT_TAB_LABELS }: ShellProps) {
+export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSidebarIntent, onSelectRail, onSelectRailFooter, onMoveRail, onHideRail, onNewTab, onCloseWindow, panel, palette, notices, settings, chrome, activity, tabLabels = DEFAULT_TAB_LABELS }: ShellProps) {
   const { plugin, rail, sidebar, scope, pending = false, held = false, inspector } = registration;
   const ids = useId();
   const prefix = `${ids}-tab`;
@@ -146,6 +149,21 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
     void fonts?.load('400 1em "Int UI Mono"').catch(() => {
       // The code font stack supplies the fallback. Never block the page on it.
     });
+  }, []);
+  // A window the system has taken the focus from calms its selection (the kit's tree and nav list read the mark). `hasFocus` answers,
+  // so that the focus going into a frame of this window is not a loss.
+  useEffect(() => {
+    const sync = () => {
+      root.current?.toggleAttribute('data-window-inactive', !document.hasFocus());
+    };
+
+    sync();
+    window.addEventListener('blur', sync);
+    window.addEventListener('focus', sync);
+    return () => {
+      window.removeEventListener('blur', sync);
+      window.removeEventListener('focus', sync);
+    };
   }, []);
   // What the window remembers of its sidebars' trees, for as long as it lives: the sidebar itself goes away while its plugin is not running, and its groups are what the user left open (S3).
   const [treeMemory] = useState(createTreeMemory);
@@ -169,7 +187,7 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
           <InspectorSlot tabs={tabs} pageKey={pageKey} inspector={inspector} room={room} />
         </div>
         {panel === undefined ? null : <Panel platform={platform} />}
-        <StatusBar platform={platform} chrome={chrome?.statusBar} />
+        <StatusBar platform={platform} chrome={chrome?.statusBar} activity={activity} />
         {notices === undefined ? null : <Toasts />}
         {/* Settings before the palette: both listen on the window in the capture phase, and Settings' listener must be the first, so that a palette chord pressed over the open sheet is taken before the palette sees it. */}
         {settings === undefined ? null : <Settings />}

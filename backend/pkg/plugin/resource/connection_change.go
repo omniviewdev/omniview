@@ -405,8 +405,11 @@ func (c *controller) publishListedConnections(ctx context.Context, pluginID stri
 	if err := c.publishProfileConnections(ctx, pluginID, generation, native, listed); err != nil {
 		return err
 	}
+	generation.listed.Store(true)
 	c.connsMu.Lock()
 	delete(c.lostConnections, pluginID)
+	// The list says what the plugin owns now: what it listed when it last stopped says nothing more.
+	delete(c.stoppedOwners, pluginID)
 	c.connsMu.Unlock()
 	return nil
 }

@@ -68,7 +68,7 @@ const (
 	// asReply is the view that answers the call of one caller: a snapshot, the end of an attachment, the record that a presentation control or a stop returns. It goes to the
 	// caller that asked and to no other, so that it may show what only that caller's own window may see.
 	asReply audience = iota
-	// asEvent is the view of a change that a subscription is sent. The application's emit delivers it to every window and every socket that listens, whichever subscription it was
+	// asEvent is the view of a change that a subscription is sent. A server host delivers it to every page and every socket that listens, whichever subscription it was
 	// built for, so that it shows nothing that only a window of the host may see: a window of the host reads that in a snapshot.
 	asEvent
 )

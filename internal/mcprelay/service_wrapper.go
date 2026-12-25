@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -19,6 +19,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
@@ -35,10 +36,11 @@ const (
 
 // ServiceWrapper exposes the relay to the frontend through Wails bindings.
 type ServiceWrapper struct {
-	Relay   *Relay
-	Windows invocation.AuthenticatedWindows
-	stop    sync.Once
-	stopErr error
+	Relay    *Relay
+	Windows  invocation.AuthenticatedWindows
+	stopping atomic.Bool
+	// stopped is the result of the shutdown of the relay once it has ended.
+	stopped atomic.Pointer[error]
 }
 
 func (s *ServiceWrapper) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -64,6 +66,14 @@ func (wailsNotifier) Emit(name string, payload any) {
 	}
 }
 
+func (wailsNotifier) ClearCopied(text string) {
+	if app := application.Get(); app != nil {
+		if held, ok := app.Clipboard.Text(); ok && held == text {
+			app.Clipboard.SetText("")
+		}
+	}
+}
+
 func (wailsNotifier) CopyText(text string) bool {
 	app := application.Get()
 	if app == nil {
@@ -80,9 +90,19 @@ func (wailsNotifier) NativeWindowCall(ctx context.Context) bool {
 }
 
 func (s *ServiceWrapper) ServiceShutdown() error {
-	// A desktop quit can drain the relay before Wails makes its own pass.
-	s.stop.Do(func() { s.stopErr = s.Relay.ServiceShutdown() })
-	return s.stopErr
+	// A desktop quit drains the relay off the main thread before Wails makes its own pass.
+	if s.stopping.CompareAndSwap(false, true) {
+		err := s.Relay.ServiceShutdown()
+		s.stopped.Store(&err)
+		return err
+	}
+	if err := s.stopped.Load(); err != nil {
+		return *err
+	}
+	// A logout or a restart makes that pass while the drain still runs, on the main thread, which the drain needs for the
+	// clipboard: this pass takes the copied credential off itself and does not wait.
+	s.Relay.clearCopied()
+	return nil
 }
 
 // ConfigView is the server part of the settings page. It carries no
@@ -99,8 +119,19 @@ type ConfigView struct {
 	// ContextSharing and ContextSearchText are the two global keys of what an agent may be shown of what the person has open.
 	ContextSharing    ContextSharing `json:"contextSharing"`
 	ContextSearchText bool           `json:"contextSearchText"`
+	// ContextSharingUnanswered says that the server was on before the person was shown what sharing shows, and that nothing is
+	// shared until they choose a level.
+	ContextSharingUnanswered bool `json:"contextSharingUnanswered"`
 	// ResponseBytes is the size of one reply to an agent, in bytes of text: the person's setting.
 	ResponseBytes int `json:"responseBytes"`
+	// SavedToolChoices is how many choices for single tools are saved, on the global policy and on connections.
+	SavedToolChoices int `json:"savedToolChoices"`
+	// WiderConnections are the connections with a preset of their own that gives more than read-only, and LooserToolChoices the
+	// saved choices for single tools that give more. Both are what a reset removes.
+	WiderConnections  int `json:"widerConnections"`
+	LooserToolChoices int `json:"looserToolChoices"`
+	// ResetChangesPreset says that a reset would give the global policy another preset.
+	ResetChangesPreset bool `json:"resetChangesPreset"`
 	// AgentContentOff are the plugins whose content switch for agents is off, sorted. It is the key as stored: a plugin whose own
 	// switch is off shows no content to agents whatever it says.
 	AgentContentOff []string `json:"agentContentOff"`
@@ -180,6 +211,9 @@ type ConnectionPolicyView struct {
 	// ServerOff and PluginOff say that no agent reaches any connection now: the server is off, or the plugin for agents.
 	ServerOff bool `json:"serverOff"`
 	PluginOff bool `json:"pluginOff"`
+	// TakenFromEarlier says that this start took over a change that a person made in v0.36.0, which turned the server off or
+	// restricted something.
+	TakenFromEarlier bool `json:"takenFromEarlier"`
 	// InheritedBlockedBy are those of InheritedFrom whose rules keep agents out, and InheritedUnmatched those that match no
 	// listed connection.
 	InheritedBlockedBy []string `json:"inheritedBlockedBy"`
@@ -192,14 +226,30 @@ type ConnectionPolicyView struct {
 	Gone bool `json:"gone"`
 }
 
-func (s *ServiceWrapper) GetStatus() Status {
+// GetStatus says whether the server listens, to the person's own window.
+func (s *ServiceWrapper) GetStatus(ctx context.Context) (Status, error) {
+	if err := s.admitRead(ctx); err != nil {
+		return Status{}, err
+	}
+	return s.statusView(), nil
+}
+
+func (s *ServiceWrapper) statusView() Status {
 	r := s.Relay
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.statusLocked()
 }
 
-func (s *ServiceWrapper) GetConfig() ConfigView {
+// GetConfig is the settings of the server, to the person's own window.
+func (s *ServiceWrapper) GetConfig(ctx context.Context) (ConfigView, error) {
+	if err := s.admitRead(ctx); err != nil {
+		return ConfigView{}, err
+	}
+	return s.configView(), nil
+}
+
+func (s *ServiceWrapper) configView() ConfigView {
 	r := s.Relay
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -208,6 +258,9 @@ func (s *ServiceWrapper) GetConfig() ConfigView {
 		presets = append(presets, name)
 	}
 	sort.Strings(presets)
+	// What a reset would remove, from the reset itself run on a copy.
+	copied := r.cfg.clone()
+	reset := copied.resetToReadOnly(r.readTools())
 	return ConfigView{
 		Enabled:                   r.cfg.Enabled,
 		GraphReads:                r.cfg.GraphReads,
@@ -216,9 +269,14 @@ func (s *ServiceWrapper) GetConfig() ConfigView {
 		BlockConnectionsByDefault: r.cfg.BlockConnectionsByDefault,
 		GlobalPreset:              r.cfg.Global.Preset,
 		UserPresets:               presets,
-		ContextSharing:            r.cfg.Context.Sharing,
+		ContextSharing:            r.cfg.sharing(),
+		ContextSharingUnanswered:  r.cfg.unanswered(),
 		ContextSearchText:         r.cfg.Context.SearchText,
 		ResponseBytes:             r.cfg.Response.Bytes,
+		SavedToolChoices:          r.cfg.toolChoices(),
+		WiderConnections:          reset.Wider,
+		LooserToolChoices:         reset.Choices,
+		ResetChangesPreset:        copied.Global.Preset != r.cfg.Global.Preset,
 		AgentContentOff:           r.cfg.agentContentOff(),
 		Quarantined:               r.cfg.quarantinedViews(),
 		RefusedIDsUnknown:         r.cfg.refusedUnknown,
@@ -260,7 +318,46 @@ func (s *ServiceWrapper) CopyClientSetup(ctx context.Context, kind string) error
 	if !r.notifier.CopyText(text) {
 		return errors.New("could not write to the system clipboard")
 	}
+	r.holdCopied(text)
 	return nil
+}
+
+// clipboardHold is how long a copied credential stays on the clipboard.
+const clipboardHold = time.Minute
+
+// holdCopied takes text off the clipboard after a while, or when the relay shuts down, if it is still there. A later copy
+// replaces the clipboard and the wait.
+func (r *Relay) holdCopied(text string) {
+	// The removal is claimed, not waited for: it needs the main thread, which is where the application quits.
+	var claimed atomic.Bool
+	remove := func() {
+		if claimed.CompareAndSwap(false, true) {
+			r.notifier.ClearCopied(text)
+		}
+	}
+	r.mu.Lock()
+	r.copied = text
+	if r.stopped {
+		r.mu.Unlock()
+		remove()
+		return
+	}
+	defer r.mu.Unlock()
+	if r.stopCopied != nil {
+		r.stopCopied()
+	}
+	r.stopCopied, r.removeCopied = r.after(clipboardHold, remove), remove
+}
+
+// clearCopied takes the last copied credential off the clipboard now, also where its removal is under way: for the main
+// thread, which that removal waits for.
+func (r *Relay) clearCopied() {
+	r.mu.Lock()
+	text := r.copied
+	r.mu.Unlock()
+	if text != "" {
+		r.notifier.ClearCopied(text)
+	}
 }
 
 func (s *ServiceWrapper) admitCredentialCopy(ctx context.Context, kind string) (string, string, error) {
@@ -282,8 +379,9 @@ func (s *ServiceWrapper) admitCredentialCopy(ctx context.Context, kind string) (
 		return "", "", errSettingsNotLoaded
 	}
 	endpoint := r.endpointLocked()
-	request := settingsConfirmation("copy-credential", "Copy MCP relay credential",
-		"The clipboard will contain a credential. Anyone with it can use this relay as allowed by its policy.",
+	request := settingsConfirmation("copy-credential", "Copy agent server credential",
+		"Anyone with the copied credential can use the agent server as its policy allows."+explains+
+			"The clipboard will contain it. It is taken off the clipboard after a minute, if it is still there.",
 		"Copy credential", globalPolicyScope(), map[string]string{"endpoint": endpoint, "format": format})
 	request.Stage = "credential"
 	if err := s.approveSettingsLocked(ctx, request); err != nil {
@@ -320,50 +418,139 @@ func clientSetupJSON(endpoint, token string) (string, error) {
 }
 
 func (s *ServiceWrapper) SetEnabled(ctx context.Context, enabled bool) error {
-	err := s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+	if err := s.admitPerson(ctx, "enable", ""); err != nil {
+		return err
+	}
+	err := s.updateSettings(revoking(ctx, !enabled), func(before, next *Config) (access.Confirmation, error) {
+		if before.Enabled == enabled {
+			return settingsWithoutConfirmation(errSettingsUnchanged)
+		}
 		next.Enabled = enabled
-		if !enabled || before.Enabled {
+		if !enabled {
 			return settingsWithoutConfirmation(nil)
 		}
+		// The question says what sharing shows.
+		next.Context.Seen = true
 		defaultAccess := actions.AccessAllowed
 		if next.BlockConnectionsByDefault {
 			defaultAccess = actions.AccessBlocked
 		}
-		return settingsConfirmation("enable", "Enable MCP relay",
-			"Clients with the relay credential can use the tools and connections permitted by your policy. "+next.Context.sentence(),
-			"Enable relay", globalPolicyScope(), map[string]string{
+		return settingsConfirmation("enable", "Enable agent server",
+			"Clients with the agent server credential can use the tools and connections permitted by your policy.\n"+next.Context.sentence(),
+			"Enable server", globalPolicyScope(), map[string]string{
 				"port": strconv.Itoa(next.Port), "global preset": next.Global.Preset,
 				"connection default": defaultAccess,
 				"context sharing":    string(next.Context.Sharing), "search text": onOff(next.Context.SearchText),
 			}), nil
 	})
-	if err != nil {
+	switch {
+	case errors.Is(err, errSettingsUnchanged):
+		s.listenAgain()
+		return nil
+	case err != nil && !errors.Is(err, errNotSaved):
 		return err
 	}
 	s.Relay.restartListener()
-	return nil
+	return err
 }
 
-func (s *ServiceWrapper) SetPort(port int) error {
-	err := s.updateSettings(context.Background(), func(_ *Config, next *Config) (access.Confirmation, error) {
+// listenAgain tries the port again where the server is on and does not listen.
+func (s *ServiceWrapper) listenAgain() {
+	if status := s.statusView(); status.Enabled && !status.Running {
+		s.Relay.restartListener()
+	}
+}
+
+// SetPort moves the server to another port, once the person agrees: a client that still calls the old one sends its token
+// to whatever listens there. The same port changes nothing, but tries the port again where the server could not take it.
+func (s *ServiceWrapper) SetPort(ctx context.Context, port int) error {
+	if err := s.admitPerson(ctx, "port", ""); err != nil {
+		return err
+	}
+	err := s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+		if before.Port == port {
+			return settingsWithoutConfirmation(errSettingsUnchanged)
+		}
 		next.Port = port
-		return settingsWithoutConfirmation(nil)
+		return settingsConfirmation("port", "Change the agent server port",
+			"Every client is cut off.\nClients that still use the old port send their token there, to whatever program listens on it."+explains+
+				"Every client must be set up with the new port. Rotate the token afterwards if that matters.",
+			"Change port", globalPolicyScope(), map[string]string{
+				settingsBeforeKey: strconv.Itoa(before.Port), settingsAfterKey: strconv.Itoa(port),
+			}), nil
 	})
-	if err != nil {
+	switch {
+	case errors.Is(err, errSettingsUnchanged):
+		s.listenAgain()
+		return nil
+	case err != nil:
 		return err
 	}
 	s.Relay.restartListener()
 	return nil
 }
 
-func (s *ServiceWrapper) RotateToken() error {
+// readTools are the listed tools that the preset read-only gives. Only the host's own tools are among them.
+func (r *Relay) readTools() []ToolInfo {
+	var reads []ToolInfo
+	for _, tool := range r.catalog {
+		if tool.agentPolicy().TrustedReadOnly() {
+			reads = append(reads, tool)
+		}
+	}
+	return reads
+}
+
+// ResetAgentTools leaves agents nothing that they may change (resetToReadOnly). Where the global preset was none it opens the
+// read tools, so the person is asked.
+func (s *ServiceWrapper) ResetAgentTools(ctx context.Context) error {
+	if err := s.admitPerson(ctx, "reset-tools", ""); err != nil {
+		return err
+	}
+	err := s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+		change := next.resetToReadOnly(s.Relay.readTools())
+		if change.Choices == 0 && change.Connections == 0 && before.Global.Preset == next.Global.Preset && !before.GraphReads {
+			return settingsWithoutConfirmation(errSettingsUnchanged)
+		}
+		// What opens and what is lost is a line each, in the open.
+		var message string
+		if before.Global.Preset == actions.PresetNone && next.Global.Preset == actions.PresetReadOnly {
+			message = "Your preset was None, so the read tools open.\n"
+		}
+		message += "Wider presets and tool choices are removed."
+		if change.Own {
+			message += "\nA preset of your own becomes None with its read tools on."
+		}
+		if before.GraphReads {
+			message += "\nGraph reads are turned off."
+		}
+		message += explains + "Agents can change nothing afterwards. Blocks, tools you turned off and confirmations stay."
+		return settingsConfirmation("reset-tools", "Reset agent tools to read-only", message,
+			"Reset tools", globalPolicyScope(), map[string]string{
+				"connections that change": strconv.Itoa(change.Connections), "tool choices removed": strconv.Itoa(change.Choices),
+				settingsBeforeKey: before.Global.Preset, settingsAfterKey: next.Global.Preset,
+			}), nil
+	})
+	if errors.Is(err, errSettingsUnchanged) {
+		return nil
+	}
+	return err
+}
+
+// RotateToken replaces the server's token, once the person agrees: every client must be set up again.
+func (s *ServiceWrapper) RotateToken(ctx context.Context) error {
+	if err := s.admitPerson(ctx, "rotate-token", ""); err != nil {
+		return err
+	}
 	token, err := devsession.GenerateToken()
 	if err != nil {
 		return fmt.Errorf("generate token: %w", err)
 	}
-	err = s.updateSettings(context.Background(), func(_ *Config, next *Config) (access.Confirmation, error) {
+	err = s.updateSettings(ctx, func(_ *Config, next *Config) (access.Confirmation, error) {
 		next.Token = string(token)
-		return settingsWithoutConfirmation(nil)
+		return settingsConfirmation("rotate-token", "Rotate the agent server token",
+			"Every client is cut off and must be set up again with the new token.",
+			"Rotate token", globalPolicyScope(), map[string]string{}), nil
 	})
 	if err != nil {
 		return err
@@ -374,7 +561,7 @@ func (s *ServiceWrapper) RotateToken() error {
 
 // SetGraphReads controls graph access independently of the relay's general read tools.
 func (s *ServiceWrapper) SetGraphReads(ctx context.Context, enabled bool) error {
-	return s.updateKey(ctx, keyChange{
+	return s.updateKey(revoking(ctx, !enabled), keyChange{
 		operation: "graph-reads", plugin: "",
 		value: func(c *Config) string { return onOff(c.GraphReads) },
 		edit: func(before, next *Config) (access.Confirmation, error) {
@@ -383,7 +570,7 @@ func (s *ServiceWrapper) SetGraphReads(ctx context.Context, enabled bool) error 
 				return settingsWithoutConfirmation(nil)
 			}
 			return settingsConfirmation("graph-reads", "Allow graph reads by agents",
-				"Clients with the relay credential may use the enabled graph tools.",
+				"Clients with the agent server credential may use the enabled graph tools.",
 				"Allow graph reads", globalPolicyScope(), map[string]string{
 					settingsScopeKey: "Graph reads", settingsBeforeKey: switchOff, settingsAfterKey: switchOn,
 				}), nil
@@ -392,64 +579,85 @@ func (s *ServiceWrapper) SetGraphReads(ctx context.Context, enabled bool) error 
 }
 
 func (s *ServiceWrapper) SetBlockConnectionsByDefault(ctx context.Context, block bool) error {
-	err := s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+	if err := s.admitPerson(ctx, "connection-default", ""); err != nil {
+		return err
+	}
+	err := s.updateSettings(revoking(ctx, block), func(before, next *Config) (access.Confirmation, error) {
+		if before.BlockConnectionsByDefault == block {
+			return settingsWithoutConfirmation(errSettingsUnchanged)
+		}
 		next.BlockConnectionsByDefault = block
-		if block || !before.BlockConnectionsByDefault {
+		if block {
 			return settingsWithoutConfirmation(nil)
 		}
 		return settingsConfirmation("connection-default", "Allow connections by default",
-			"Clients may use current and future connections that inherit the default. Explicitly blocked connections stay blocked.",
+			"Clients may use current and future connections that inherit the default."+explains+"Explicitly blocked connections stay blocked.",
 			"Allow by default", globalPolicyScope(), map[string]string{
 				settingsScopeKey: "All connections that inherit access", settingsBeforeKey: actions.AccessBlocked, settingsAfterKey: actions.AccessAllowed,
 			}), nil
 	})
-	if err == nil {
+	if errors.Is(err, errSettingsUnchanged) {
+		return nil
+	}
+	if err == nil || errors.Is(err, errNotSaved) {
 		s.Relay.builder.Request() // what a plugin that borrows a connection lists depends on the access of the connections
 	}
 	return err
 }
 
 func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, pluginID string, enabled bool) error {
+	if err := s.admitPerson(ctx, "plugin", pluginID); err != nil {
+		return err
+	}
 	if pluginID == "" {
 		return errors.New("pluginID is required")
 	}
-	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+	err := s.updateSettings(revoking(ctx, !enabled), func(before, next *Config) (access.Confirmation, error) {
+		if before.PluginOn(pluginID) == enabled {
+			return settingsWithoutConfirmation(errSettingsUnchanged)
+		}
 		if !enabled {
 			next.PluginEnabled[pluginID] = false
 			return settingsWithoutConfirmation(nil)
 		}
 		delete(next.PluginEnabled, pluginID)
-		if before.PluginOn(pluginID) {
-			return settingsWithoutConfirmation(nil)
-		}
 		// One approval lets the plugin's tools through, and its agent content too if that switch is on: the question says which.
 		content := before.agentContentOn(pluginID)
 		title, label := "Enable plugin tools for MCP", "Enable plugin tools"
-		message := "Clients may use this plugin's tools as allowed by your relay policy. Its agent content stays off."
+		message := "Clients may use this plugin's tools as allowed by your policy." + explains + "Its agent content stays off."
 		if content {
 			title, label = "Enable plugin tools and agent content for MCP", "Enable tools and content"
-			message = "Clients may use this plugin's tools and agent content as allowed by your relay policy."
+			message = "Clients may use this plugin's tools and agent content as allowed by your policy."
 		}
 		return settingsConfirmation("plugin", title, message, label, Scope{PluginID: pluginID, ConnectionID: ""},
 			map[string]string{"agent content": onOff(content)}), nil
 	})
+	if errors.Is(err, errSettingsUnchanged) {
+		return nil
+	}
+	return err
 }
 
 // SetContextSharing sets how much of what the person has open an agent may be shown. Raising the level asks in the native window;
-// lowering it applies at once.
+// lowering it applies at once, also when it cannot be saved.
 func (s *ServiceWrapper) SetContextSharing(ctx context.Context, level ContextSharing) error {
-	return s.updateKey(ctx, keyChange{
+	return s.updateKey(revoking(ctx, true), keyChange{
 		operation: "context-sharing", plugin: "",
-		value: func(c *Config) string { return string(c.Context.Sharing) },
+		value: func(c *Config) string {
+			if c.unanswered() {
+				return "unanswered" // so that keeping it off is a change, which is saved
+			}
+			return string(c.Context.Sharing)
+		},
 		edit: func(before, next *Config) (access.Confirmation, error) {
-			next.Context.Sharing = level
-			if !sharingWidens(before.Context.Sharing, level) {
+			next.Context.Sharing, next.Context.Seen = level, true
+			if !sharingWidens(before.sharing(), level) {
 				return settingsWithoutConfirmation(nil)
 			}
 			return settingsConfirmation("context-sharing", "Share more of what is open with agents",
-				"Clients with the relay credential may be shown more of what you have open in Omniview.",
+				"Clients with the agent server credential may be shown more of what you have open in Omniview.\n"+next.Context.sentence(),
 				"Share more", globalPolicyScope(), map[string]string{
-					settingsScopeKey: "Context sharing level", settingsBeforeKey: string(before.Context.Sharing), settingsAfterKey: string(level),
+					settingsScopeKey: "Context sharing level", settingsBeforeKey: string(before.sharing()), settingsAfterKey: string(level),
 				}), nil
 		},
 	})
@@ -468,8 +676,8 @@ func (s *ServiceWrapper) SetResponseBytes(ctx context.Context, bytes int) error 
 				return settingsWithoutConfirmation(nil)
 			}
 			return settingsConfirmation("response-bytes", "Send agents larger replies",
-				"Replies to AI tools go from "+sizeText(before.Response.Bytes)+" to "+sizeText(bytes)+". "+
-					"Clients with the relay credential may be sent larger replies of what they are already allowed to read.",
+				"Replies to AI tools go from "+sizeText(before.Response.Bytes)+" to "+sizeText(bytes)+"."+explains+
+					"Clients with the agent server credential may be sent larger replies of what they are already allowed to read.",
 				"Allow larger replies", globalPolicyScope(), map[string]string{
 					settingsScopeKey: "Reply size in bytes", settingsBeforeKey: strconv.Itoa(before.Response.Bytes), settingsAfterKey: strconv.Itoa(bytes),
 				}), nil
@@ -489,7 +697,7 @@ func (s *ServiceWrapper) SetContextSearchText(ctx context.Context, include bool)
 				return settingsWithoutConfirmation(nil)
 			}
 			return settingsConfirmation("context-search-text", "Include search text in what agents are shown",
-				"Clients with the relay credential may be shown the text you type into search fields, as part of what they are shown of what you have open.",
+				"Clients with the agent server credential may be shown the text you type into search fields, as part of what they are shown of what you have open.",
 				"Include search text", globalPolicyScope(), map[string]string{
 					settingsScopeKey: "Include search text", settingsBeforeKey: switchOff, settingsAfterKey: switchOn,
 				}), nil
@@ -512,9 +720,9 @@ func (s *ServiceWrapper) SetAgentContent(ctx context.Context, pluginID string, e
 			if !contentWidens(before, next, pluginID) {
 				return settingsWithoutConfirmation(nil)
 			}
-			message := "Clients may be shown what this plugin offers agents, as allowed by your relay policy."
+			message := "Clients may be shown what this plugin offers agents, as allowed by your policy."
 			if !before.PluginOn(pluginID) {
-				message += " Nothing is shown while the plugin is switched off."
+				message += explains + "Nothing is shown while the plugin is switched off."
 			}
 			return settingsConfirmation("agent-content", "Show plugin content to agents", message,
 				"Show plugin content", Scope{PluginID: pluginID, ConnectionID: ""}, map[string]string{
@@ -558,8 +766,17 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 			"confirmation before": overrideSetting(old.Confirm, "ask", "do not ask"),
 			"confirmation after":  overrideSetting(override.Confirm, "ask", "do not ask"),
 		}
-		return settingsConfirmation("tool-override", "Change MCP tool permissions",
-			"This override can grant access or reduce confirmation. Mandatory confirmations still apply.",
+		// What the override takes from the person's say is a line each, with the tool's name.
+		tool := apperror.CleanDisplayText(mcpName)
+		var takes []string
+		if overrideWidens(old.Confirm, override.Confirm, false) {
+			takes = append(takes, tool+": "+overrideSetting(old.Confirm, "asks", "does not ask")+" → "+overrideSetting(override.Confirm, "asks", "does not ask")+".")
+		}
+		if overrideWidens(old.Enabled, override.Enabled, true) {
+			takes = append(takes, tool+": "+overrideSetting(old.Enabled, "enabled", "disabled")+" → "+overrideSetting(override.Enabled, "enabled", "disabled")+".")
+		}
+		return settingsConfirmation("tool-override", "Change agent tool permissions",
+			strings.Join(takes, "\n")+explains+"Mandatory confirmations still apply.",
 			"Allow override", scope, details), nil
 	})
 }
@@ -571,7 +788,7 @@ func (s *ServiceWrapper) ClearQuarantine(ctx context.Context) error {
 	return s.updateSettings(ctx, func(before *Config, next *Config) (access.Confirmation, error) {
 		next.Quarantine = nil
 		return settingsConfirmation("clear-quarantine", "Remove saved tool choices that are not applied",
-			"These saved tool choices belong to a plugin id that is no longer allowed. Removing them cannot be undone.",
+			"Removing them cannot be undone."+explains+"These saved tool choices belong to a plugin id that is no longer allowed.",
 			"Remove", Scope{PluginID: "", ConnectionID: ""}, map[string]string{"saved tool choices": strconv.Itoa(len(before.Quarantine))}), nil
 	})
 }
@@ -598,7 +815,7 @@ func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name stri
 		if preset, ok := next.UserPresets[name]; ok {
 			details["enabled tools"] = strings.Join(preset.Tools, ", ")
 		}
-		return settingsConfirmation("apply-preset", "Change MCP tool preset",
+		return settingsConfirmation("apply-preset", "Change agent tool preset",
 			"This preset can allow more tools now or through later global changes. Applying it clears enabled and disabled overrides in this scope.",
 			"Apply preset", scope, details), nil
 	})
@@ -617,8 +834,8 @@ func (s *ServiceWrapper) LiftInheritedNone(ctx context.Context, pluginID, connec
 			return settingsWithoutConfirmation(liftErr)
 		}
 		return settingsConfirmation("connection-none-lift", "Use the default preset again",
-			"Lifts the preset None that this connection has from an earlier id. Agents may then use the tools of the default preset on it, "+
-				"less what the earlier rule and your tool choices turn off, now and as the default changes.",
+			"Agents may then use the tools of the default preset on this connection, also when it changes."+explains+
+				"Lifts the preset None that it has from an earlier id. What the earlier rule and your tool choices turn off stays off.",
 			"Use the default", scope, map[string]string{
 				settingsScopeKey: label, settingsBeforeKey: currentPreset(before, scope), settingsAfterKey: currentPreset(next, scope),
 			}), nil
@@ -628,6 +845,9 @@ func (s *ServiceWrapper) LiftInheritedNone(ctx context.Context, pluginID, connec
 // SaveUserPreset stores the tools that are enabled in the global scope right
 // now under name and applies it.
 func (s *ServiceWrapper) SaveUserPreset(ctx context.Context, name string) error {
+	if err := s.admitPerson(ctx, "save-preset", ""); err != nil {
+		return err
+	}
 	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		enabled := make([]string, 0, len(s.Relay.catalog))
 		owners := map[string]string{}
@@ -650,13 +870,16 @@ func (s *ServiceWrapper) SaveUserPreset(ctx context.Context, name string) error 
 		if connections := presetConnections(before, name); len(connections) > 0 {
 			details["connections already using this preset"] = strings.Join(connections, ", ")
 		}
-		return settingsConfirmation("save-preset", "Save and apply MCP tool preset",
+		return settingsConfirmation("save-preset", "Save and apply agent tool preset",
 			"The listed tools can be enabled globally and on any connection already using this saved preset.",
 			"Save and apply", globalPolicyScope(), details), nil
 	})
 }
 
 func (s *ServiceWrapper) DeleteUserPreset(ctx context.Context, name string) error {
+	if err := s.admitPerson(ctx, "delete-preset", ""); err != nil {
+		return err
+	}
 	return s.updateSettings(ctx, func(_ *Config, next *Config) (access.Confirmation, error) {
 		return settingsWithoutConfirmation(next.DeleteUserPreset(name))
 	})
@@ -685,6 +908,17 @@ func (s *ServiceWrapper) admitConnectionEdit(ctx context.Context, operation stri
 	}
 	return context.WithValue(ctx, settingsRecheckKey{}, recheck), label, nil
 }
+
+// admitPerson admits a call from the person's own native window, and no other.
+func (s *ServiceWrapper) admitPerson(ctx context.Context, operation, plugin string) error {
+	var target invocation.Target
+	target.Provider, target.Action = plugin, settingsConfirmationPrefix+operation
+	_, err := s.admitSettings(ctx, target.Action, target)
+	return err
+}
+
+// admitRead admits a read of the relay's settings.
+func (s *ServiceWrapper) admitRead(ctx context.Context) error { return s.admitPerson(ctx, "read", "") }
 
 // personWindow says that the call comes from the person's own window, which alone is told of former ids: a page of a plugin
 // is not.
@@ -755,7 +989,7 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 	if err != nil {
 		return err
 	}
-	err = s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+	err = s.updateSettings(revoking(ctx, level == actions.AccessBlocked), func(before, next *Config) (access.Confirmation, error) {
 		if setErr := next.SetConnectionAccess(scope, level); setErr != nil {
 			return settingsWithoutConfirmation(setErr)
 		}
@@ -773,17 +1007,25 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 		details := map[string]string{
 			settingsBeforeKey: describeAccess(before, scope), settingsAfterKey: describeAccess(next, scope), settingsScopeKey: label,
 		}
-		return settingsConfirmation("connection-access", "Allow MCP connection access",
-			"Clients may use tools permitted by your relay policy on this connection.",
+		return settingsConfirmation("connection-access", "Allow agent connection access",
+			"Clients may use tools permitted by your policy on this connection.",
 			"Allow access", scope, details), nil
 	})
-	if err == nil {
+	if err == nil || errors.Is(err, errNotSaved) {
 		s.Relay.builder.Request()
 	}
 	return err
 }
 
-func (s *ServiceWrapper) ListPresets() []PresetView {
+// ListPresets is the presets, to the person's own window.
+func (s *ServiceWrapper) ListPresets(ctx context.Context) ([]PresetView, error) {
+	if err := s.admitRead(ctx); err != nil {
+		return nil, err
+	}
+	return s.presetViews(), nil
+}
+
+func (s *ServiceWrapper) presetViews() []PresetView {
 	r := s.Relay
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -816,7 +1058,14 @@ func (s *ServiceWrapper) ListPresets() []PresetView {
 
 // ListTools returns the catalog with the effective state in scope. A
 // connection scope lists only that plugin's connection-scoped tools.
-func (s *ServiceWrapper) ListTools(scope Scope) ([]ToolView, error) {
+func (s *ServiceWrapper) ListTools(ctx context.Context, scope Scope) ([]ToolView, error) {
+	if err := s.admitRead(ctx); err != nil {
+		return nil, err
+	}
+	return s.toolViews(scope)
+}
+
+func (s *ServiceWrapper) toolViews(scope Scope) ([]ToolView, error) { //nolint:gocognit,gocyclo,cyclop,funlen // the listing as it was, without the admission of its caller
 	if err := scope.validate(); err != nil {
 		return nil, err
 	}

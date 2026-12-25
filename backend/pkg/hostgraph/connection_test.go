@@ -629,3 +629,32 @@ func TestConnectionWriterCountsTheConfiguredKeysTheSourceRefusedForTheConnection
 
 	assert.Equal(t, hostgraph.Marks{OverCap: 0, Withheld: 1, Invalid: 0, KeysRefused: 2}, r.host.Marks(), "a connection that the source no longer lists is no part of the count")
 }
+
+// A node holds as many keys as a resource: those that the connection holds come first, so that what it refers to never takes
+// their place. A value that is listed to refer to and names no relationship is no key that the connection holds.
+func TestConnectionWriterKeepsTheHeldKeysBeforeTheReferencesAtTheBound(t *testing.T) {
+	r := newConnectionRig(t)
+	key := func(value, relationship string) graphhistory.Key {
+		return graphhistory.Key{Kind: "acme.serial", Value: value, Relationship: relationship}
+	}
+	var held []graphhistory.Key
+	for i := range graphhistory.MaxKeys - 1 {
+		held = append(held, key(fmt.Sprintf("held-%02d", i), ""))
+	}
+	first, second := key("first", "authenticates_with"), key("second", "authenticates_with")
+	unnamed := key("unnamed", "")
+	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Total: 0, Removed: false, Connections: []hostgraph.Connection{
+		{ID: "east", Name: "East", Keys: held, References: []graphhistory.Key{unnamed, first, second}},
+	}})
+	r.installed.set("acme")
+	r.start(t)
+	r.waitEvents(t, 1)
+	r.settle()
+
+	for _, kept := range []graphhistory.Key{held[0], held[len(held)-1], first} {
+		assert.Len(t, r.read(t, graphhistory.FindQuery{Key: kept}), 1, kept.Value)
+	}
+	for _, left := range []graphhistory.Key{second, unnamed} {
+		assert.Empty(t, r.read(t, graphhistory.FindQuery{Key: left}), left.Value)
+	}
+}

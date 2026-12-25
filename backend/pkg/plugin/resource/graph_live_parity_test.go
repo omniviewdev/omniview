@@ -525,7 +525,7 @@ func TestGraphLiveKubernetesOwners(t *testing.T) {
 				return false, nil
 			})))
 			_, err := rig.ctrl.RunDeleteBatch(scope.Context(t.Context()), "p1", actions.DeleteBatchRequest{
-				Route: route, Token: nativeDeleteBatchToken(), Targets: []actions.DeleteBatchTarget{{Reference: refs[test.id], ExpectedRevision: new("revision-" + test.id)}},
+				Route: route, Token: nativeDeleteBatchToken(), Targets: []actions.DeleteBatchTarget{{Reference: refs[test.id]}},
 			})
 			require.Equal(t, "DECLINED", requireAppError(t, err).Code)
 			var shown struct {
@@ -676,8 +676,8 @@ func TestDeleteReviewSecretProjection(t *testing.T) {
 			})))
 			_, err := rig.ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", actions.DeleteBatchRequest{
 				Route: pods.Route, Token: nativeDeleteBatchToken(), Targets: []actions.DeleteBatchTarget{
-					{Reference: owner.Record.Reference, ExpectedRevision: new("revision-private-owner")},
-					{Reference: leaf.Record.Reference, ExpectedRevision: new("revision-private-leaf")},
+					{Reference: owner.Record.Reference},
+					{Reference: leaf.Record.Reference},
 				},
 			})
 			require.Equal(t, "DECLINED", requireAppError(t, err).Code)
@@ -779,7 +779,7 @@ func deploymentBatch(web resourcev2.ResourceReference, laterScope bool) actions.
 		if laterScope && i == len(targets)-1 {
 			ref.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "later"}}
 		}
-		targets[i] = actions.DeleteBatchTarget{Reference: ref, ExpectedRevision: new("revision-" + ref.Address.ID)}
+		targets[i] = actions.DeleteBatchTarget{Reference: ref}
 	}
 	return actions.DeleteBatchRequest{Route: resourcev2.AccessRoute{Connection: reachFull}, Token: nativeDeleteBatchToken(), Targets: targets}
 }

@@ -35,7 +35,7 @@ import * as $models from "./models.js";
 /**
  * ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first, or those that touched resources of the populations of a connection, oldest first:
  * see [graphquery.Hub.ActionRuns]. A window of the host that the transport authenticated is shown the
- * session label and the parameter hash of each run, and every other caller that is admitted the same runs without them.
+ * session label of each run, and every other caller that is admitted the same runs without it.
  */
 export function ActionRuns(request: graphquery$0.ActionRunsRequest): $CancellablePromise<graphquery$0.ActionRunsResult> {
     return $Call.ByID(1523213748, request).then(($result: any) => {

@@ -13,6 +13,11 @@ const failure = { title: 'Timed out', detail: 'The cluster did not complete the 
 
 /** Where each control of the page is, by its text. */
 const controls = new Map<string, Rect>();
+/** Home's box, which follows the window, and how tall the stack is. */
+let home = HOME;
+let height = 0;
+/** How tall the stack is when it is drawn narrower than home, where its words wrap: by the width it is drawn at. */
+const wrapped = new Map<string, number>();
 /** The controls that nothing answers at: covered or clipped. */
 const covered = new Set<string>();
 
@@ -22,20 +27,25 @@ const hostOf = (): HTMLElement | null => document.querySelector<HTMLElement>('[d
 beforeEach(() => {
   controls.clear();
   covered.clear();
+  home = HOME;
+  wrapped.clear();
+  height = HOME.bottom - HOME.top;
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
   Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(this: Element) {
     if (this.matches('[data-notices-part="layer"]')) {
-      return rectOf({ ...HOME, top: HOME.bottom });
+      return rectOf({ ...home, top: home.bottom });
     }
 
     if (this.matches('[data-notices-part="host"]')) {
-      return rectOf(HOME);
+      const host = this as HTMLElement;
+      const width = host.dataset.place === 'moved' ? host.style.getPropertyValue('--_w') : '';
+      return rectOf({ ...home, left: width === '' ? home.left : home.right - Number.parseInt(width, 10), top: home.bottom - (wrapped.get(width) ?? height) });
     }
 
     if (this.closest('[data-notices-part="layer"]') !== null) {
       // The stack's own controls are all over home: none of them may count.
-      return rectOf(HOME);
+      return rectOf(home);
     }
 
     return rectOf(controls.get(this.textContent) ?? { left: 0, top: 0, right: 0, bottom: 0 });
@@ -43,7 +53,7 @@ beforeEach(() => {
   document.elementsFromPoint = (x: number, y: number): Element[] =>
     [...document.querySelectorAll('button')].filter((button) => {
       // The stack's own buttons answer all over home, so that a control that counted them would be moved by them.
-      const box = button.closest('[data-notices-part="layer"]') === null ? controls.get(button.textContent) : HOME;
+      const box = button.closest('[data-notices-part="layer"]') === null ? controls.get(button.textContent) : home;
       return box !== undefined && !covered.has(button.textContent) && x >= box.left && x < box.right && y >= box.top && y < box.bottom;
     });
 });
@@ -51,6 +61,7 @@ beforeEach(() => {
 afterEach(() => {
   teardown();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   Reflect.deleteProperty(document, 'elementsFromPoint');
 });
 
@@ -113,11 +124,52 @@ describe('the stack in the way of a control', () => {
     await m.flush();
     const host = hostOf();
     expect(host).toHaveAttribute('data-place', 'moved');
-    expect(host?.style.getPropertyValue('--_x')).toBe('1008px');
-    expect(host?.style.getPropertyValue('--_y')).toBe('686px');
+    expect(host?.style.getPropertyValue('--_right')).toBe('12px');
+    expect(host?.style.getPropertyValue('--_bottom')).toBe('128px');
     expect(host?.style.getPropertyValue('--_w')).toBe('420px');
     expect(host).toHaveAttribute('data-shell-region', 'toasts');
     expect(host).not.toHaveAttribute('inert');
+  });
+
+  it('keeps its distances from the right and bottom edges while the window is resized, and is inside the window once it has settled', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+    controls.set('Run', { left: 1100, top: 780, right: 1300, bottom: 808 });
+    const m = mount({ around: <button type="button">Run</button> });
+    act(() => {
+      m.f.store.notify({ title: 'Snapshot created', severity: 'success' });
+    });
+    await m.flush();
+    const distances = (): string[] => ['--_right', '--_bottom'].map((name) => hostOf()?.style.getPropertyValue(name) ?? '');
+    expect(distances()).toEqual(['12px', '128px']);
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+    home = { left: 848, top: 670, right: 1268, bottom: 756 };
+    controls.set('Run', { left: 940, top: 680, right: 1140, bottom: 708 });
+    fireEvent(window, new Event('resize'));
+    expect(distances()).toEqual(['12px', '128px']);
+    settle();
+    expect(hostOf()).toHaveAttribute('data-place', 'moved');
+    expect(distances()).toEqual(['12px', '128px']);
+  });
+
+  it('keeps its bottom when it loses a toast', async () => {
+    height = 180;
+    controls.set('Run', { left: 1100, top: 780, right: 1300, bottom: 808 });
+    const m = mount({ around: <button type="button">Run</button> });
+    act(() => {
+      m.f.store.notify({ title: 'One', severity: 'success' });
+    });
+    const second = await act(() => m.f.store.notify({ title: 'Two', severity: 'success' }));
+    await m.flush();
+    expect(hostOf()?.style.getPropertyValue('--_bottom')).toBe('128px');
+    height = 86;
+    act(() => {
+      m.f.store.dismiss(second.record?.id ?? '');
+    });
+    await m.flush();
+    expect(toastsOf()).toHaveLength(1);
+    expect(hostOf()).toHaveAttribute('data-place', 'moved');
+    expect(hostOf()?.style.getPropertyValue('--_bottom')).toBe('128px');
   });
 
   it('counts an aria-disabled control as one: it stays focusable and says why it is off', async () => {
@@ -215,6 +267,88 @@ describe('the stack with no room', () => {
     fireEvent(window, new Event('resize'));
     await m.flush();
     expect(m.announcer.polite.getSnapshot().serial).toBe(told);
+  });
+
+  // jsdom has no ResizeObserver: this one reports, when the test says, every observed element whose box is not the one it last reported, the first time included, as the engine's does.
+  it('stays yielded when the spot the estimate picked turns out too small: neither its own size nor what it tells is a reason to decide again', async () => {
+    const observed = new Map<Element, { seen: string; readonly changed: () => void }>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        readonly #changed: () => void;
+        readonly #mine: Element[] = [];
+        constructor(changed: () => void) {
+          this.#changed = changed;
+        }
+
+        observe(element: Element): void {
+          this.#mine.push(element);
+          observed.set(element, { seen: '', changed: this.#changed });
+        }
+
+        disconnect(): void {
+          for (const element of this.#mine) {
+            observed.delete(element);
+          }
+        }
+      },
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+    const round = async (): Promise<void> => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      act(() => {
+        for (const [element, entry] of observed) {
+          const box = element.getBoundingClientRect();
+          const size = `${String(box.width)}x${String(box.height)}`;
+          if (size !== entry.seen) {
+            entry.seen = size;
+            entry.changed();
+          }
+        }
+      });
+      settle();
+    };
+
+    // A 960 x 600 window: the one column that is free is 320 px wide and 110 px tall, above home's bottom. The estimate says the stack is 102 px tall there; drawn, it is 134.
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 960 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 });
+    home = { left: 528, top: 470, right: 948, bottom: 556 };
+    wrapped.set('320px', 134);
+    controls.set('Left', { left: 0, top: 0, right: 300, bottom: 560 });
+    controls.set('Right', { left: 640, top: 0, right: 960, bottom: 560 });
+    controls.set('Above', { left: 300, top: 0, right: 640, bottom: 438 });
+    const m = mount({
+      around: (
+        <>
+          <button type="button">Left</button>
+          <button type="button">Right</button>
+          <button type="button">Above</button>
+        </>
+      ),
+    });
+    const told = m.announcer.polite.getSnapshot().serial;
+    act(() => {
+      m.f.store.notify({ title: 'Snapshot created', severity: 'success' });
+    });
+    await m.flush();
+    expect(hostOf()?.style.getPropertyValue('--_w')).toBe('320px');
+    const places: Array<string | undefined> = [];
+    for (let count = 0; count < 5; count += 1) {
+      await round();
+      places.push(hostOf()?.dataset.place);
+    }
+
+    expect(places).toEqual(['yield', 'yield', 'yield', 'yield', 'yield']);
+    expect(m.announcer.polite.getSnapshot().serial).toBe(told + 1);
+    controls.clear();
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 });
+    home = HOME;
+    fireEvent(window, new Event('resize'));
+    await round();
+    expect(hostOf()).not.toHaveAttribute('data-place');
   });
 
   it('tells an error the user caused assertively, in the words of its toast: no toast and no live region would have said it', async () => {

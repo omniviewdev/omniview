@@ -1,5 +1,5 @@
 import type { PluginEntry } from '../../../plugins/host/pluginStore';
-import { failureWords, unloadedFailure, type GoneCause, type LoadFailure } from '../../../plugins/loader/failure';
+import { failureWords, releaseName, unloadedFailure, type GoneCause, type LoadFailure } from '../../../plugins/loader/failure';
 import { SENTENCES } from './words';
 import type { Cause, Installed, State, StateKind, Tone } from './types';
 
@@ -64,14 +64,17 @@ const done = (facts: Facts, name: string): State => ({
 function goneState(failure: LoadFailure, name: string): State {
   const cause = failure.cause ?? 'crashed';
   const words = failureWords(failure);
+  const needed = failure.incompatibility?.minOmniview;
   return {
     kind: cause === 'reloaded' ? 'starting' : cause === 'incompatible' ? 'incompatible' : 'failed',
     word: words.caption,
     tone: words.faulted ? 'error' : 'neutral',
     busy: !words.faulted,
     cause,
-    title: GONE_TITLES[cause](name),
+    title: needed === undefined || failure.incompatibility?.waitsFor !== undefined ? GONE_TITLES[cause](name) : `${name} needs Omniview ${releaseName(needed)} or newer`,
     sentence: failure.message,
+    waitsFor: failure.incompatibility?.waitsFor,
+    needsOmniview: needed === undefined ? undefined : true,
     faulted: words.faulted,
   };
 }
@@ -94,6 +97,22 @@ function refusedState(installed: Installed, rule: string): State {
     cause: 'id-refused',
     title: `${installed.name} cannot run on this version of Omniview`,
     sentence: `This plugin's id ${JSON.stringify(shown)} is not valid for this version of Omniview: ${rule.endsWith('.') ? rule : `${rule}.`}`,
+    faulted: true,
+  };
+}
+
+/** The state of a plugin the host holds back on an installation that was cut off and that it could not end: a person ends it (`HeldActions`). */
+function interruptedState(name: string, process: Installed['interruptedProcess']): State {
+  return {
+    kind: 'failed',
+    word: 'Held back',
+    tone: 'error',
+    busy: false,
+    cause: 'interrupted',
+    title: `${name} is held back`,
+    sentence: process === undefined
+      ? 'Its installation was cut off and Omniview could not finish it.'
+      : `Its installation was cut off. ${process.pid === 0 ? 'A process of it' : `Process ${String(process.pid)} (${process.path})`} from before may still be running, so nothing was moved. Quit that process or restart the computer; Omniview finishes this when it starts after that.`,
     faulted: true,
   };
 }
@@ -138,6 +157,11 @@ export function stateOf({ installed, entry, removing }: StateInput): State {
   const { name } = installed;
   if (removing) {
     return done(FACTS.removing, name);
+  }
+
+  // Before the person's choice: one that is turned off is still held, and still has to be ended.
+  if (installed.interrupted !== undefined) {
+    return interruptedState(name, installed.interruptedProcess);
   }
 
   if (!installed.enabled && installed.phase !== 'Uninstalling') {

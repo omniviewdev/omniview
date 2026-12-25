@@ -596,7 +596,8 @@ func (pm *pluginManager) oweFailedInstall(ctx context.Context, pluginID string, 
 // leaves the records as they are: the installation may have committed, which the marker alone does not say, and what is not
 // known is not erased. What cannot be settled here is logged, and stays for the person who recovers the installation.
 func (pm *pluginManager) settleInterruptedInstall(recovery *archiveRecovery) {
-	if !recovery.firstInstall() || recovery.committed {
+	// A marker of another copy of the home, or a plugin whose process may still run, gives nothing the authority to erase.
+	if !recovery.firstInstall() || recovery.committed || recovery.foreign || pm.processMayRun(recovery.ID) != nil {
 		return
 	}
 	states, err := pm.readPluginStateJSON()
@@ -608,11 +609,16 @@ func (pm *pluginManager) settleInterruptedInstall(recovery *archiveRecovery) {
 			return
 		}
 	}
+	if err = pm.eraseInterruptedInstall(recovery); err != nil {
+		pm.installLogger().Warnw(pm.installBaseContext(), failedInstallNotSettled, "pluginID", recovery.ID, "errorClass", telemetryutil.ErrorClass(err))
+	}
+}
+
+// eraseInterruptedInstall is eraseFailedInstall as a start makes it, within its budget for erasing.
+func (pm *pluginManager) eraseInterruptedInstall(recovery *archiveRecovery) error {
 	ctx, cancel := context.WithTimeout(pm.installBaseContext(), pm.startupUninstallBudget())
 	defer cancel()
-	if err = pm.eraseFailedInstall(ctx, recovery.ID); err != nil {
-		pm.installLogger().Warnw(ctx, failedInstallNotSettled, "pluginID", recovery.ID, "errorClass", telemetryutil.ErrorClass(err))
-	}
+	return pm.eraseFailedInstall(ctx, recovery.ID)
 }
 
 // settleOwed erases what every owner on the list owes, and removes the records of bindings that are owed a removal, at the start of
@@ -635,7 +641,7 @@ func (c *CredentialRecords) settleOwed(ctx context.Context) error {
 	if removalsErr != nil {
 		c.logRemovalsNotSettled(ctx, removalsErr)
 	}
-	if len(owners) == 0 && len(removals) == 0 {
+	if len(owners) == 0 && len(removals) == 0 || c.startUnanswered {
 		return nil
 	}
 	store, err := c.storeFor(ctx)
@@ -666,6 +672,9 @@ func (c *CredentialRecords) settleOwed(ctx context.Context) error {
 // host not knowing for the run. It never prompts, and it waits for nothing that a person holds that its own context does not end. A record
 // that cannot be authenticated is listed as damaged, and its owner is one that holds a record.
 func (c *CredentialRecords) learnBindingOwners(ctx context.Context) {
+	if c.startUnanswered {
+		return
+	}
 	ctx = keycustody.WithoutPrompts(ctx)
 	if err := c.mu.enter(ctx); err != nil {
 		return
@@ -689,6 +698,11 @@ func (c *CredentialRecords) learnBindingOwners(ctx context.Context) {
 	}
 	c.holdsKnown = true
 }
+
+// StoreDidNotAnswerAtStart tells the records, before the manager's Initialize, that the store did not answer within the budget
+// of the start. The start's own reads of it are then not made: what is owed stays owed, and the owners of bindings stay unknown,
+// as with a store that cannot be read. Every later use asks the store as it always does.
+func (c *CredentialRecords) StoreDidNotAnswerAtStart() { c.startUnanswered = true }
 
 // settleOwner erases what the owner owes, if it is on the list.
 func (c *CredentialRecords) settleOwner(ctx context.Context, owner string) error {
@@ -1146,6 +1160,7 @@ func (o *OwnerRecords) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	err = o.deleteIn(ctx, store, id)
+	o.records.noteWrite(id, err)
 	if o.kind == credentialstore.KindCredential && o.records.deleted != nil && (err == nil || errors.Is(err, credentialstore.ErrCommitIncomplete)) {
 		o.records.deleted(id)
 	}
@@ -1166,9 +1181,7 @@ func (o *OwnerRecords) deleteIn(ctx context.Context, store recordStore, id strin
 	if !owned {
 		return credentialstore.ErrNotFound
 	}
-	err = store.Delete(ctx, id)
-	o.records.noteWrite(id, err)
-	return err
+	return store.Delete(ctx, id)
 }
 
 // deleteDamaged removes the record under the id, which failed authentication, if the store lists it as damaged among the view's.
@@ -1180,7 +1193,5 @@ func (o *OwnerRecords) deleteDamaged(ctx context.Context, store recordStore, id 
 	if !damaged {
 		return credentialstore.ErrNotFound
 	}
-	err = store.Delete(ctx, id)
-	o.records.noteWrite(id, err)
-	return err
+	return store.Delete(ctx, id)
 }

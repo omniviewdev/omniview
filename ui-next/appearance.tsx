@@ -4,12 +4,13 @@ import {
 } from '@omniviewdev/kit';
 import { SettingsService, type AppearanceSnapshot } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ThemeSelection } from '../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/settings/models';
 import { DEFAULT_TAB_LABELS, tabLabelsOf, type TabLabels } from './shell/labels';
 import { LivePreviewContext, type LivePreview, type PreviewChannel, type PreviewMessage } from './livePreview';
 import { HOST_SCOPE } from './shell/settings/model/types';
 import { RegistryThemePreviewContext, useRegistryThemeSession } from './registryThemePreview';
+import { TextSizeFailures } from './textSizeFailures';
 import type { FirstPaint } from './themeBootstrap';
 import { useThemeCatalog, type ThemeCatalogSource } from './themeCatalog';
 import { readAppearanceMedia, themeSelection, type AppearanceMedia, type ThemeChoice } from './themeSelection';
@@ -20,12 +21,15 @@ export type AppearanceSource = {
   readonly read: () => Promise<AppearanceSnapshot>;
   readonly changed: (listener: (revision: number) => void) => () => void;
   readonly reconnect: (listener: () => void) => () => void;
-  readonly commitTheme?: (id: string, slot: ThemeSlot) => Promise<boolean>;
+  readonly commit?: (value: string, key: ThemeSlot | 'textSize') => Promise<boolean>;
+  /** The host commands the native menu sends: every window hears each one. */
+  readonly commands?: (listener: (command: unknown) => void) => () => void;
   /** How a preview reaches the app's other windows. Absent: it paints this window alone. */
   readonly previews?: PreviewChannel;
 };
 
 const PREVIEW_EVENT = 'appearance/preview';
+const TextZoom = lazy(async () => import('./TextZoom'));
 
 export type ThemePreview = {
   readonly catalog: Pick<ThemeCatalog, 'getDefinition' | 'getSnapshot' | 'subscribe'>;
@@ -45,10 +49,13 @@ const host: AppearanceSource = {
     listener(event.data);
   }),
   reconnect: (listener) => onEventsReconnect(listener),
-  commitTheme: async (id, slot) => {
-    const result = await SettingsService.Commit(HOST_SCOPE, { [`appearance.${slot}`]: id });
+  commit: async (value, key) => {
+    const result = await SettingsService.Commit(HOST_SCOPE, { [`appearance.${key}`]: value });
     return result.applied && !result.uncertain;
   },
+  commands: (listener) => Events.On('menu/command', ({ data }) => {
+    listener(data);
+  }),
   // The runtime's events reach every window of the app. Nothing is stored: a lost message is cosmetic, and focusing a window drops what it holds for another.
   previews: {
     send: (message) => {
@@ -180,7 +187,8 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
   });
   const catalog = useThemeCatalog(themeSource, view.selection, boot?.catalog);
   const applied = useRef(view);
-  const acceptTheme = useRef<AppearanceSource['commitTheme']>(undefined);
+  /** Reads again after a save and answers whether the host now holds the value. */
+  const accept = useRef<(key: ThemeSlot | 'textSize', value: string) => Promise<boolean>>(undefined);
   const engine = useRef<Omit<LivePreview, 'supports'>>(undefined);
   const livePreview = useMemo<LivePreview>(() => ({
     supports: (setting) => liveSurface(setting) !== undefined,
@@ -204,17 +212,17 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     commit: async (id) => {
       const theme = catalog.getSnapshot().find((theme) => theme.id === id);
       const selection = applied.current.selection;
-      if (!theme || !selection || !source.commitTheme) {
+      if (!theme || !selection || !source.commit) {
         return false;
       }
 
       const slot = selection.scheme === '' ? 'theme' : theme.scheme === 'dark' ? 'themeDark' : 'themeLight';
       try {
-        if (!await source.commitTheme(id, slot)) {
+        if (!await source.commit(id, slot)) {
           return false;
         }
 
-        const accepted = await acceptTheme.current?.(id, slot) ?? false;
+        const accepted = await accept.current?.(slot, id) ?? false;
         if (accepted) {
           closeRegistryPreview();
         }
@@ -228,6 +236,24 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
   useLayoutEffect(() => {
     boot?.handoff();
   }, [boot]);
+
+  const [unsaved, setUnsaved] = useState(0);
+  // What the zoom (`TextZoom`) asks of the window's reader.
+  const paintedTextSize = useCallback(() => (applied.current.selection ? applied.current.textSize : undefined), []);
+  const saveTextSize = useCallback(async (size: TextSize) => {
+    if (!source.commit) {
+      return false;
+    }
+
+    // A save that fails for any reason leaves the size as it was, and the person is told (`TextSizeFailures`).
+    const held = await source.commit(size, 'textSize').catch(() => false);
+    if (held) {
+      await accept.current?.('textSize', size);
+    }
+
+    setUnsaved((count) => (held ? 0 : count + 1));
+    return held;
+  }, [source]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -249,13 +275,14 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     // The latest message heard, by window and setting.
     const heard = new Map<string, number>();
     let frame = 0;
-    let accepted: { readonly id: string; readonly slot: ThemeSlot; readonly resolve: (ok: boolean) => void } | undefined;
+    type Waiting = { readonly key: ThemeSlot | 'textSize'; readonly value: string; readonly resolve: (ok: boolean) => void };
+    let accepting: Waiting[] = [];
 
     const settle = (next?: AppearanceSnapshot) => {
-      const waiting = accepted;
-      accepted = undefined;
-      if (waiting) {
-        waiting.resolve(next?.preferences[waiting.slot] === waiting.id);
+      const waiting = accepting;
+      accepting = [];
+      for (const { key, value, resolve } of waiting) {
+        resolve(next?.preferences[key] === value);
       }
     };
 
@@ -490,9 +517,8 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     };
 
     // The application targets ES2023; only its test project has Promise.withResolvers.
-    acceptTheme.current = async (id, slot) => new Promise((resolve) => {
-      settle();
-      accepted = { id, slot, resolve };
+    accept.current = async (key, value) => new Promise((resolve) => {
+      accepting.push({ key, value, resolve });
       refresh();
     });
 
@@ -542,7 +568,7 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       offPreviews?.();
       cancelAnimationFrame(frame);
       held.clear();
-      acceptTheme.current = undefined;
+      accept.current = undefined;
       settle();
       offChange();
       offReconnect();
@@ -577,7 +603,12 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
         <TabLabelsSetting.Provider value={view.tabLabels}>
           <PreviewContext.Provider value={controller}>
             <LivePreviewContext.Provider value={livePreview}>
-              <RegistryThemePreviewContext.Provider value={registryPreview}>{children}</RegistryThemePreviewContext.Provider>
+              <RegistryThemePreviewContext.Provider value={registryPreview}>
+                <TextSizeFailures value={unsaved}>{children}</TextSizeFailures>
+                <Suspense fallback={null}>
+                  <TextZoom commands={source.commands} size={paintedTextSize} save={saveTextSize} />
+                </Suspense>
+              </RegistryThemePreviewContext.Provider>
             </LivePreviewContext.Provider>
           </PreviewContext.Provider>
         </TabLabelsSetting.Provider>

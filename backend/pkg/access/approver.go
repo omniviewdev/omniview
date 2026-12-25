@@ -30,6 +30,32 @@ type Subject struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	Meta string `json:"meta"`
+	// Scope is where the target is, where the confirmation's target does not say it, by the dimensions of its type. ScopeUnknown says it
+	// has one that the host could not carry.
+	Scope        []SubjectScope `json:"scope,omitempty"`
+	ScopeUnknown bool           `json:"scopeUnknown,omitempty"`
+}
+
+// TitlePart is a part of the title of a question: words, or a value, which is data and is drawn as an element of its own. Name is the
+// parameter of the action that the value is of, empty for the target.
+type TitlePart struct {
+	Text  string `json:"text"`
+	Value bool   `json:"value,omitempty"`
+	Name  string `json:"name,omitempty"`
+}
+
+// TypeTarget names the resource type of an action on a type, for display. IDDimension is the dimension of its scope that selects objects by their id, if one does.
+type TypeTarget struct {
+	Name string `json:"name"`
+	// ID is the type's id, set where another type of the connection is shown under the same name.
+	ID          string `json:"id,omitempty"`
+	IDDimension string `json:"idDimension,omitempty"`
+}
+
+// SubjectScope is one part of a target's scope. The dimension is the label that the plugin's contract gives it.
+type SubjectScope struct {
+	Dimension string `json:"dimension"`
+	Value     string `json:"value"`
 }
 
 // EvidenceRow is one observation behind a finding, not an action argument.
@@ -115,6 +141,8 @@ type DependentCounts struct {
 	Partial bool `json:"partial,omitempty"`
 	// Reason is [DependentsNotCounted] when the graph gave no count.
 	Reason string `json:"reason,omitempty"`
+	// EveryType is not part of a question. Where ByType leaves types out, it holds all of them, for the host to compare two counts by.
+	EveryType []DependentCount `json:"-"`
 }
 
 // NotCounted is the answer of a graph that gave no count.
@@ -166,6 +194,8 @@ type LinkedEvidence struct {
 	Partial bool `json:"partial,omitempty"`
 	// Reason is [LinksNotCheckedReason] when nothing was read, and then there is no other member.
 	Reason string `json:"reason,omitempty"`
+	// Every is not part of a question. It holds a fingerprint of each linked resource, the ones Items leaves out included, for the host to compare two readings by.
+	Every []uint64 `json:"-"`
 }
 
 // LinkedResource is one resource that a key links to the target. Every string but the direction is a plugin's: it is drawn as data and never as the host's words.
@@ -215,6 +245,9 @@ func (e LinkedEvidence) Consistent() bool {
 // Confirmation describes one host-admitted request awaiting an approver's answer. It is what the consent window shows a person, field for
 // field: its JSON is the prompt the window decodes, so a member is not renamed, retyped or dropped without the window. A question of kind
 // automation is the one that the window is never shown: it is put to the approver of the grant that asks, and the window refuses a kind it does not know.
+//
+// Message is a plugin's words where ProviderDeclared, and the host's otherwise. In the host's, each line ahead of the first empty line is a consequence that the window keeps in the open; what
+// follows that line explains, and the window puts it behind a help glyph.
 type Confirmation struct {
 	ID             string `json:"id"`
 	MCPName        string `json:"mcpName"`
@@ -222,6 +255,12 @@ type Confirmation struct {
 	PluginName     string `json:"pluginName"`
 	ConnectionID   string `json:"connectionID"`
 	ConnectionName string `json:"connectionName"`
+	// TitleParts is the title in its parts, where it has a value. Title is the same as one text, with long values cut.
+	TitleParts []TitlePart `json:"titleParts,omitempty"`
+	// TypeTarget is set where the target is a type and no object of it.
+	TypeTarget *TypeTarget `json:"typeTarget,omitempty"`
+	// ShowConnectionID says that the name of the connection does not say which one it is: the window draws its id beside it.
+	ShowConnectionID bool `json:"showConnectionID,omitempty"`
 	// ArgumentsJSON stays text so JavaScript cannot round numbers before display.
 	ArgumentsJSON    string            `json:"argumentsJSON"`
 	RequestedAt      time.Time         `json:"requestedAt"`
@@ -232,7 +271,7 @@ type Confirmation struct {
 	Target           invocation.Target `json:"target"`
 	PolicyRevision   uint64            `json:"policyRevision"`
 	CatalogRevision  uint64            `json:"catalogRevision"`
-	Stage            string            `json:"stage"` // group, exact, settings, credential, command, action-batch or resource-delete
+	Stage            string            `json:"stage"` // group, exact, settings, credential, plugin-install, command, action-batch or resource-delete
 	Title            string            `json:"title"`
 	Message          string            `json:"message"`
 	Label            string            `json:"label"`
@@ -246,15 +285,50 @@ type Confirmation struct {
 	GrantID string   `json:"grantID,omitempty"`
 	Subject *Subject `json:"subject,omitempty"`
 	Origin  *Origin  `json:"origin,omitempty"`
-	// PageOf is the plugin whose page asked the question, when a page started the run (a page's apply). The host sets it from the lane the call came
+	// PageOf is the plugin whose page asked the question, when a page started the run (the run lane: an action or an apply). The host sets it from the lane the call came
 	// on, never from the request; empty for every other question.
-	PageOf  string      `json:"pageOf,omitempty"`
-	Context *RunContext `json:"context,omitempty"`
+	PageOf string `json:"pageOf,omitempty"`
+	// Borrowed is set on a question about an action that runs on a connection of another plugin than the one whose action it is.
+	// The host sets it from the manifests, never from the request.
+	Borrowed *Borrowed   `json:"borrowed,omitempty"`
+	Context  *RunContext `json:"context,omitempty"`
 	// DependentCounts is what the graph counted of what depends on the one target of a destructive action that a window started. The host sets it and no other caller does: a question of an agent, an automation
 	// or a write has none, so that the JSON of those is what it always was. A batch carries its counts for each target with the target, and not here.
 	DependentCounts *DependentCounts `json:"dependentCounts,omitempty"`
 	// LinkedEvidence is the resources that keys link to that one target, set on the same questions as DependentCounts and no others. A batch carries it for each target with the target.
 	LinkedEvidence *LinkedEvidence `json:"linkedEvidence,omitempty"`
+}
+
+// Borrowed names the two plugins of a question about an action on a borrowed connection.
+type Borrowed struct {
+	// Asks is the plugin whose action runs, and Owner the plugin whose connection it runs on: each the name its manifest
+	// gives it, which is the plugin's own text and may be empty, and apart from it the id, which no other plugin can claim.
+	Asks    string `json:"asks"`
+	AsksID  string `json:"asksID"`
+	Owner   string `json:"owner"`
+	OwnerID string `json:"ownerID"`
+	// Object is the object that the host filled parameters from, nil where it filled none.
+	Object *BorrowedObject `json:"object,omitempty"`
+	// Given is everything the action was given, a parameter for each, in the order of their names. Its descriptor names no
+	// object, so this and Object are all that the host can say of what the run is about.
+	Given []Given `json:"given,omitempty"`
+}
+
+// BorrowedObject is the object of a borrowed run as the host holds it on the lent connection.
+type BorrowedObject struct {
+	// Kind is what the owner calls the object's type.
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	// Scope is "<dimension>=<value>" for each dimension of the object's scope.
+	Scope []string `json:"scope,omitempty"`
+}
+
+// Given is one parameter of a borrowed run as its question says it.
+type Given struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+	// Filled says that the host took the value from [Borrowed.Object].
+	Filled bool `json:"filled,omitempty"`
 }
 
 // Approver puts one [Confirmation] to whoever may say yes to it, and reports whether they did. On the desktop it is the consent window,

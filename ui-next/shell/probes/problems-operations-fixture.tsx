@@ -9,6 +9,7 @@
 //   ?read=hold       what the host's `markRead` does: `hold` (default) records the call and leaves the record as it was, so a dot stays; `apply` is the host's: the record comes back read
 //   ?columns=1       the window keeps the person's choices of columns, as the real one does (`PluginHostScreen`): the layout store over the host's document client, the host's settings service kept in memory, started with the window.
 //                    Each tool then draws its column of tools with the Columns command (default 0: the bodies as a window with no store draws them, which is what the other sections read)
+//   ?bar=1           the status bar reads the Operations model, as the real window's does (default 0: the other sections count what a TOOL costs, and the bar draws each change of its own)
 //   ?control=...     the probe's perturbations, each the fault one of its assertions is there to see (the others are made in the loaded page, by the probe, as stylesheets and one-off scripts):
 //                      per-record      what arrives, arrives one record at a time with a task between two (`arrive`): a producer that hands its records over as they come and not as one list
 //                      all-rows        the Operations snapshot is made of new row objects after the first change: a body that gives every row a new object on every change (a tick renders every row in view)
@@ -36,7 +37,9 @@ import { badgesOf } from '../../plugins/host/panelTools';
 import type { ToolInput } from '../core/panel';
 import { createActivityFeed, HOST_SOURCE, type ActivityProgress, type ActivityRecordLike, type SourceResolver, type TaskState } from '../panel/activity';
 import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../panel/operations';
-import { createProblems, ProblemsBody, PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Condition, type Problems } from '../panel/problems';
+import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Condition, type Problems } from '../panel/problems';
+import { ProblemsBody } from '../panel/problems/ProblemsBody';
+import { createProblems } from '../panel/problems/testing';
 import type { OpenSubject, Subject } from '../panel/subject';
 import { staticPanel } from '../panel/testing';
 import { STATIC_RAIL, StaticShell } from '../testing';
@@ -49,6 +52,7 @@ const TOOL = params.get('tool') ?? PROBLEMS_TOOL_ID;
 const PANEL_OPEN = params.get('open') !== '0';
 const APPLY_READ = params.get('read') === 'apply';
 const KEEPS_COLUMNS = params.get('columns') === '1';
+const HAS_BAR = params.get('bar') === '1';
 
 /** The window's layout store, as `PluginHostScreen` makes it: over the host's document client, the host's settings service kept in memory, started with the window. */
 function hostLayouts(): ColumnLayouts | undefined {
@@ -194,6 +198,13 @@ const opened: Opened[] = [];
 const cancelled: string[] = [];
 const read: string[] = [];
 
+const cleared: string[] = [];
+
+/** The host's answer to Clear and its undo: the record comes back through the feed. */
+function dismiss(id: string, toastDismissed: boolean): void {
+  control.push(control.feed.getSnapshot().map((record) => (record.id === id ? { ...record, visibility: { ...record.visibility, toastDismissed } } : record)));
+}
+
 const control = createActivityFeed({
   cancel: async (id) => {
     cancelled.push(id);
@@ -204,6 +215,13 @@ const control = createActivityFeed({
       // The host's answer: the record comes back read, through the feed.
       control.push(control.feed.getSnapshot().map((record) => (record.id === id ? { ...record, visibility: { read: true } } : record)));
     }
+  },
+  clear: async (id) => {
+    cleared.push(id);
+    dismiss(id, true);
+  },
+  restore: async (id) => {
+    dismiss(id, false);
   },
 });
 
@@ -318,7 +336,7 @@ const panel = staticPanel({
   badges: badgesOf(problems, operations),
   renderTool: (tool) => {
     if (tool === PROBLEMS_TOOL_ID) {
-      return profiled('problems', <ProblemsBody problems={problems} open={open} />);
+      return profiled('problems', <ProblemsBody details={() => null} problems={problems} open={open} />);
     }
 
     if (tool === OPERATIONS_TOOL_ID) {
@@ -451,7 +469,7 @@ const api = {
       const all = conditions(count, { prefix: 'bulk' });
       const say = (list: readonly Condition[]): void => {
         bulk = [...list];
-        problems.set('bulk', bulk);
+        problemsModel.say('bulk', bulk);
       };
 
       if (CONTROL === 'per-record') {
@@ -479,7 +497,7 @@ const api = {
   /** A few rows that are on screen before anything arrives, so that the table is drawn already. */
   seed: (kind: Kind, count: number): void => {
     if (kind === 'problems') {
-      problems.set('seed', conditions(count, { prefix: 'seed' }));
+      problemsModel.say('seed', conditions(count, { prefix: 'seed' }));
       return;
     }
 
@@ -492,7 +510,7 @@ const api = {
   /** The words of one condition of the bulk list: the producer says all of them again, as new objects, and this one's label is another. */
   change: (key: string, label: string): void => {
     bulk = conditions(bulk.length, { prefix: 'bulk' }).map((condition) => (condition.key === key ? { ...condition, label } : condition));
-    problems.set('bulk', bulk);
+    problemsModel.say('bulk', bulk);
   },
   /** A failure that nobody has read, which the Operations tab draws a dot for. */
   fail: (id: string): void => {
@@ -500,13 +518,13 @@ const api = {
   },
   /** Long words in every cell that draws words, and one task of every state, with the conditions and tasks of the layout scenes. */
   layout: (): void => {
-    problems.set('layout', layoutConditions());
+    problemsModel.say('layout', layoutConditions());
     control.push([...control.feed.getSnapshot(), ...layoutRecords()]);
   },
   clear: (): void => {
     bulk = [];
     for (const producer of ['bulk', 'seed', 'layout']) {
-      problems.set(producer, []);
+      problemsModel.say(producer, []);
     }
 
     control.push([]);
@@ -517,6 +535,17 @@ const api = {
       ? problems.getSnapshot().rows.map((row) => ({ key: row.key, name: row.label, subject: row.subject }))
       : operations.getSnapshot().rows.map((row) => ({ key: row.id, name: row.title, subject: row.subject })),
   subscribers: (): Record<keyof typeof tallies, Tally> => ({ problems: { ...tallies.problems }, operations: { ...tallies.operations }, feed: { ...tallies.feed } }),
+  /** Tasks as the bar's scenes tell them, newest last: `[id, state]`. */
+  tell: (tasks: ReadonlyArray<readonly [id: string, state: TaskState]>): void => {
+    control.push(tasks.map(([id, state], index) => ({ ...task(id, { title: `Work ${id}`, state, plugin: 'alpha', connection: 'c-1', message: state === 'failed' ? 'No answer' : undefined, index: tasks.length - index }), actor: { kind: 'you' as const } })));
+  },
+  /** Five classes at once, in numbers of up to three digits. */
+  classes: (): void => {
+    const of = (prefix: string, count: number, state: TaskState): ActivityRecordLike[] => Array.from({ length: count }, (_, index) => ({ ...task(`${prefix}${String(index)}`, { state, plugin: 'alpha', index }), actor: { kind: 'you' as const } }));
+    const batch = (id: string): ActivityRecordLike[] => [{ ...of(id, 1, 'running')[0], id, batchSize: 2 }, { ...of(`${id}-m`, 1, 'failed')[0], parentId: id, batchChild: true }];
+    control.push([...of('f', 12, 'failed'), ...of('u', 3, 'unknown'), ...batch('p1'), ...batch('p2'), ...of('r', 228, 'running'), ...of('o', 24, 'running').map((record) => ({ ...record, actor: undefined }))]);
+  },
+  cleared,
   opened,
   cancelled,
   read,
@@ -535,7 +564,7 @@ const api = {
             commits.push({ phase, actualDuration });
           }}
         >
-          {kind === 'problems' ? <ProblemsBody problems={problems} open={open} /> : <OperationsBody operations={operations} open={open} />}
+          {kind === 'problems' ? <ProblemsBody details={() => null} problems={problems} open={open} /> : <OperationsBody operations={operations} open={open} />}
         </Profiler>
       </ThemeProvider>,
     );
@@ -567,7 +596,7 @@ root.render(
           commits.push({ phase, actualDuration });
         }}
       >
-        <StaticShell registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }} panel={panel} />
+        <StaticShell registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }} panel={panel} activity={HAS_BAR ? { operations: operationsModel, open, clearFailed: () => undefined } : undefined} />
       </Profiler>
     </ColumnLayoutsContext.Provider>
     <TooltipHost />

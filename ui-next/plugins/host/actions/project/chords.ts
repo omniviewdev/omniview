@@ -5,7 +5,7 @@ import { isReservedChord, resolveChord, type Platform } from '../../../../shell/
 import { actionCommand, isActionCommand, sameAction, type ActionIdentity } from '../../../../shell/core/keymap/document';
 import { isRouted, type Context } from '../../../../shell/core/keymap/keymap';
 import type { ActionHost } from '../host';
-import { triggerAction } from '../run';
+import { followActive, triggerAction } from '../run';
 import type { ActionItemV1 } from '../types';
 
 /**
@@ -97,7 +97,7 @@ const runsHere = (command: string): boolean => isActionCommand(command) || !isRo
  * The `actions` route: what the window's keymap binds that no route of its own runs. An action the person accepted a chord for runs against the foreground target at the time of the press, not a captured
  * catalog frame; a host command the person gave a chord to (one without a route of its own) runs as the palette runs it.
  */
-export function useActionChords(host: Pick<ActionHost, 'active' | 'current' | 'runner'> | undefined, run?: (command: string) => void): void {
+export function useActionChords(host: Pick<ActionHost, 'active' | 'current' | 'gone' | 'pin' | 'runner'> | undefined, run?: (command: string) => void): void {
   const bindings = keymapBindingsOf(window);
   useChordRoute('actions', (event, { keymap }) => {
     const hit = keymap.find(event, ACTION_CONTEXTS, runsHere);
@@ -122,9 +122,10 @@ export function useActionChords(host: Pick<ActionHost, 'active' | 'current' | 'r
     }
 
     event.preventDefault();
+    const here = host.pin();
     triggerAction(host.runner, item, {
-      current: () => bindings.getSnapshot().actions.some(one => one.revision === binding.revision && one.chord === binding.chord && sameAction(one, binding)) &&
-        host.current(item) && actionFor(host.active(), binding) === item,
+      current: () => here() && bindings.getSnapshot().actions.some(one => one.revision === binding.revision && one.chord === binding.chord && sameAction(one, binding)),
+      follow: followActive(host, item),
       watch: bindings.subscribe,
     });
   }, { enabled: host !== undefined || run !== undefined });

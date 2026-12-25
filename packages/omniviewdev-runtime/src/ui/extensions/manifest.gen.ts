@@ -8,12 +8,12 @@ export const MEMBERS = {
   point: ['id', 'label', 'kind', 'protocol', 'fields', 'schema', 'optional', 'placement', 'contract'],
   offer: ['id', 'label', 'kind', 'protocol', 'fields', 'schema', 'optional', 'requests', 'action', 'linked', 'order'],
   binding: ['offer', 'target', 'when'],
-  comparison: ['linked', 'field', 'equals', 'includes', 'type', 'label', 'serves'],
+  comparison: ['linked', 'of', 'field', 'equals', 'includes', 'type', 'label', 'serves'],
   selector: ['provider', 'type'],
   contract: ['package', 'version', 'export'],
-  linked: ['kinds', 'relationships', 'includeWeak'],
+  linked: ['of', 'kinds', 'relationships', 'includeWeak'],
   schema: ['label', 'value'],
-  action: ['kind', 'point', 'offer', 'id', 'confirm'],
+  action: ['kind', 'point', 'offer', 'id', 'confirm', 'fill'],
   confirm: ['title', 'body', 'verb', 'destructive'],
   manifest: ['schemaVersion', 'id', 'points', 'offers', 'bindings'],
 } as const;
@@ -23,12 +23,12 @@ export const BOUNDS = {
   point: { id: 128, label: 256, kind: 32, protocol: 267, fields: 64, fieldsItem: 32, fieldsName: 128, optional: 64, optionalItem: 128, placement: 32 },
   offer: { id: 128, label: 256, kind: 32, protocol: 267, fields: 64, fieldsItem: 32, fieldsName: 128, optional: 64, optionalItem: 128, requests: 64, requestsItem: 128 },
   binding: { offer: 128, target: 257, when: 4 },
-  comparison: { linked: 256, field: 128, equals: 256, includes: 256, type: 16, label: 317, serves: 16 },
+  comparison: { linked: 256, of: 128, field: 128, equals: 256, includes: 256, type: 16, label: 317, serves: 16 },
   selector: { provider: 64, type: 256 },
   contract: { package: 214, version: 128, export: 128 },
-  linked: { kinds: 16, kindsItem: 256, relationships: 16, relationshipsItem: 128 },
+  linked: { of: 128, kinds: 16, kindsItem: 256, relationships: 16, relationshipsItem: 128 },
   schema: { label: 32, value: 32 },
-  action: { kind: 32, point: 257, offer: 128 },
+  action: { kind: 32, point: 257, offer: 128, fill: 8, fillItem: 134, fillName: 128 },
   confirm: { title: 120, body: 1024, verb: 32 },
   manifest: { id: 128, points: 1024, offers: 1024, bindings: 1024 },
 } as const;
@@ -69,6 +69,7 @@ export type RawBinding = {
 
 export type RawComparison = {
   readonly linked?: string;
+  readonly of?: string;
   readonly field?: string;
   readonly equals?: string | number;
   readonly includes?: string;
@@ -89,6 +90,7 @@ export type RawContract = {
 };
 
 export type RawLinked = {
+  readonly of?: string;
   readonly kinds?: ReadonlyArray<string>;
   readonly relationships?: ReadonlyArray<string>;
   readonly includeWeak?: boolean;
@@ -105,6 +107,7 @@ export type RawAction = {
   readonly offer?: string;
   readonly id?: string;
   readonly confirm?: RawConfirm;
+  readonly fill?: Readonly<Record<string, string>>;
 };
 
 export type RawConfirm = {

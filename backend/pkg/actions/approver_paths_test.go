@@ -215,6 +215,11 @@ func outcomeOf(err error) string {
 func openActionRig(t *testing.T, person *scriptedApprover) approverRig {
 	fixture := newRegistryFixture(t, 1, 1)
 	requireActionConsent(fixture, false, sdkaction.EffectWrite)
+	named := &fixture.catalog.Resource.Types[0]
+	named.DisplayName = "Widget"
+	anyObject := resourcev2.ScopeConstraint{Dimension: "name", Match: resourcev2.ScopeAny, Values: nil}
+	named.Capabilities[0].Scope = append(named.Capabilities[0].Scope, anyObject)
+	named.QueryDimensions = append(named.QueryDimensions, resourcev2.Dimension{Name: "name", AllowEmpty: false, SelectsID: true})
 	windows := newTestWindows(t)
 	provider := &pipelineGuardProvider{registryTestProvider: &fixture.p}
 	source := fixture.source(windows.caller(1))
@@ -224,6 +229,7 @@ func openActionRig(t *testing.T, person *scriptedApprover) approverRig {
 	activity := usePipelineGuardRecorder(t, hub)
 	hub.SetBroker(rigBroker(person))
 	request := pipelineGuardRequest(fixture)
+	request.TypeTarget.Scope = append(request.TypeTarget.Scope, anyObject)
 	digest, err := sdkaction.DescriptorDigest(fixture.list[0])
 	require.NoError(t, err)
 	arguments, err := json.Marshal(struct {
@@ -252,11 +258,13 @@ func openActionRig(t *testing.T, person *scriptedApprover) approverRig {
 		},
 		question: func(window uint) access.Confirmation {
 			return access.Confirmation{
-				PluginID: pipelineGuardPlugin, ConnectionID: request.Route.Connection, ArgumentsJSON: string(arguments),
+				ShowConnectionID: true, // The host of the fixture has no list of names.
+				PluginID:         pipelineGuardPlugin, ConnectionID: request.Route.Connection, ArgumentsJSON: string(arguments),
 				Kind: string(invocation.KindWindow), SessionID: windows.owner(window), Target: TargetOfRequest(pipelineGuardPlugin, request).Invocation(request.Action),
 				CatalogRevision: fixture.catalog.Stamp.Changes, Stage: "exact",
-				Subject: &access.Subject{Name: request.TypeTarget.Type, Kind: fixture.catalog.Resource.Types[0].DisplayName, Meta: request.Route.Connection},
-				Title:   "Confirm action", Message: "Check the selected scope.", Label: "Continue", Effect: string(sdkaction.EffectWrite),
+				Subject:    &access.Subject{Name: "Widget", Kind: "Type", Meta: request.Route.Connection},
+				TypeTarget: &access.TypeTarget{Name: "Widget", IDDimension: "name"},
+				Title:      "Confirm action", Message: "Check the selected scope.", Label: "Continue", Effect: string(sdkaction.EffectWrite),
 				ProviderDeclared: true, DescriptorDigest: digest,
 			}
 		},
@@ -318,14 +326,15 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 		},
 		question: func(window uint) access.Confirmation {
 			return access.Confirmation{
-				PluginID: pipelineGuardPlugin, ConnectionID: first.Route.Connection, ArgumentsJSON: string(arguments),
+				ShowConnectionID: true, // The host of the fixture has no list of names.
+				PluginID:         pipelineGuardPlugin, ConnectionID: first.Route.Connection, ArgumentsJSON: string(arguments),
 				Kind: string(invocation.KindWindow), SessionID: windows.owner(window),
 				Target: invocation.Target{
 					Provider: pipelineGuardPlugin, Connection: first.Route.Connection, ResourceType: first.Reference.Address.Type,
 					Object: "", Action: first.Action, Scope: nil,
 				},
 				CatalogRevision: f.catalog.catalog.Stamp.Changes, Stage: "action-batch",
-				Subject: &access.Subject{Name: "2 resources of " + f.catalog.catalog.Resource.Types[0].DisplayName, Kind: f.catalog.catalog.Resource.Types[0].DisplayName, Meta: first.Route.Connection},
+				Subject: &access.Subject{Name: "2 resources", Kind: f.catalog.catalog.Resource.Types[0].DisplayName, Meta: first.Route.Connection},
 				Title:   "Restart (2 selected)?", Message: "This restarts (2 selected).", Label: "Restart", Effect: string(sdkaction.EffectWrite),
 				ProviderDeclared: true, DescriptorDigest: digest, Generation: "test-generation",
 			}
@@ -339,7 +348,7 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 // laneRequestJSON is the request of the window's deletion lane for one exact resource.
 func laneRequestJSON(token string) string {
 	const reference = `{"address":{"provider":"native","authority":"bound","type":"objects","scope":[],"id":"opaque"},"incarnation":"uid"}`
-	return `{"route":{"connection":"conn-1"},"targets":[{"reference":` + reference + `,"expectedRevision":"v1"}],"token":"` + token + `"}`
+	return `{"route":{"connection":"conn-1"},"targets":[{"reference":` + reference + `}],"token":"` + token + `"}`
 }
 
 func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
@@ -358,8 +367,7 @@ func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
 		Incarnation: new("uid"),
 	}
 	type target struct {
-		Reference        resourcev2.ResourceReference `json:"reference"`
-		ExpectedRevision *string                      `json:"expectedRevision,omitempty"`
+		Reference resourcev2.ResourceReference `json:"reference"`
 	}
 	arguments, err := json.Marshal(struct {
 		Route   resourcev2.AccessRoute `json:"route"`
@@ -367,7 +375,7 @@ func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
 		Targets []target               `json:"targets"`
 	}{
 		Route: resourcev2.AccessRoute{Connection: "conn-1"}, Input: resourcev2.Value{Kind: "null"},
-		Targets: []target{{Reference: reference, ExpectedRevision: new("v1")}},
+		Targets: []target{{Reference: reference}},
 	})
 	require.NoError(t, err)
 	// The hub's own entry for a caller that is not one of the lane's windows: the lane admits only a window before it reaches it.
@@ -421,14 +429,15 @@ func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
 		},
 		question: func(uint) access.Confirmation {
 			return access.Confirmation{
-				PluginID: wailsTestDeletePlugin, ConnectionID: "conn-1", ArgumentsJSON: string(arguments), Kind: string(invocation.KindWindow),
+				ShowConnectionID: true, // The host of the fixture has no list of names.
+				PluginID:         wailsTestDeletePlugin, ConnectionID: "conn-1", ArgumentsJSON: string(arguments), Kind: string(invocation.KindWindow),
 				Target: invocation.Target{
 					Provider: wailsTestDeletePlugin, Connection: "conn-1", ResourceType: "objects", Object: "opaque", Action: DeleteActionID,
 					Scope: map[string]string{"resource-scope": "[]", invocationAuthority: "bound"},
 				},
 				CatalogRevision: 1, Stage: "resource-delete", Title: "Delete resource",
 				Subject: &access.Subject{Name: "opaque", Kind: "objects", Meta: "conn-1"},
-				Message: "Deleting this resource cannot be undone. Acceptance does not mean removal is complete.", Label: "Delete",
+				Message: "This cannot be undone.", Label: "Delete",
 				Effect: string(sdkaction.EffectDestructive), ProviderDeclared: false, DescriptorDigest: "descriptor", Generation: "generation",
 				Incarnation: "uid",
 			}
@@ -495,9 +504,10 @@ func openRawDeleteRig(t *testing.T, person *scriptedApprover) approverRig {
 		},
 		question: func(window uint) access.Confirmation {
 			return access.Confirmation{
-				PluginID: target.Provider, ConnectionID: target.Connection, ArgumentsJSON: string(arguments), Kind: string(invocation.KindWindow),
+				ShowConnectionID: true, // The host of the fixture has no list of names.
+				PluginID:         target.Provider, ConnectionID: target.Connection, ArgumentsJSON: string(arguments), Kind: string(invocation.KindWindow),
 				SessionID: windows.owner(window), Target: target, CatalogRevision: 1, Stage: "exact", Title: "Delete resource",
-				Message: "This deletes the selected resource.", Label: "Delete", Effect: string(sdkaction.EffectDestructive),
+				Message: "This cannot be undone.", Label: "Delete", Effect: string(sdkaction.EffectDestructive),
 				DescriptorDigest: "digest", Generation: "generation", Incarnation: "delete-uid",
 				Subject: &access.Subject{Name: "object", Kind: "Object", Meta: target.Connection},
 				// A hub with no graph says so: a person who deletes is asked with the word that nothing was counted.
@@ -566,7 +576,8 @@ func openCommandRig(t *testing.T, person *scriptedApprover) approverRig {
 		},
 		question: func(window uint) access.Confirmation {
 			return access.Confirmation{
-				PluginID: "peer", PluginName: contract.ContributorName, ConnectionID: request.Target.Connection,
+				ShowConnectionID: true, // The host of the fixture has no list of names.
+				PluginID:         "peer", PluginName: contract.ContributorName, ConnectionID: request.Target.Connection,
 				ArgumentsJSON: string(arguments), Kind: string(invocation.KindWindow), SessionID: windows.owner(window),
 				Target: invocation.Target{
 					Provider: "peer", Connection: request.Target.Connection, ResourceType: "", Object: "", Action: request.Offer, Scope: nil,

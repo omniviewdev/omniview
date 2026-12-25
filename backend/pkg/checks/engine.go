@@ -579,6 +579,24 @@ func (f *feed) Reset(typ string) {
 	f.e.store.Relist(f.c.conn.ID, typ)
 }
 
+// Partial implements InputSink.
+func (f *feed) Partial(typ string, subjects []Subject) {
+	if !f.enter(typ, true) {
+		return
+	}
+	defer f.leave()
+	runs := f.c.runsFor(typ)
+	if len(runs) == 0 {
+		return
+	}
+	p := f.e.newPass(f.c, f.c.typeState(typ, true), classEvent, modeEvents)
+	p.beginPart(subjects, runs)
+	if err := p.run(f.e.ctx, subjects); err != nil {
+		return
+	}
+	p.completePart()
+}
+
 // Schema implements InputSink.
 func (f *feed) Schema(typ string) {
 	// A schema says nothing of what the observation lists: it takes nothing over.
@@ -604,6 +622,15 @@ func (f *feed) Schema(typ string) {
 func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 	ts := p.ts
 	ts.mu.Lock()
+	first := p.number()
+	p.removeAbsent(subjects)
+	ts.mu.Unlock()
+	p.start(first, subjects, runs)
+}
+
+// number numbers a list of the type and finds what it confirms. It says the type was never listed. ts.mu is held.
+func (p *pass) number() bool {
+	ts := p.ts
 	ts.gen++
 	p.gen = ts.gen
 	first := !ts.listed
@@ -611,8 +638,13 @@ func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 	if ts.relisting {
 		p.restale = p.relistStale()
 	}
-	p.removeAbsent(subjects)
-	ts.mu.Unlock()
+	return first
+}
+
+// start is what a pass over a list does before it judges the first object.
+func (p *pass) start(first bool, subjects []Subject, runs []*checkRun) {
+	ts := p.ts
+	p.covered = runs
 	if first {
 		for _, run := range runs {
 			p.e.store.BeginPass(p.c.conn.ID, ts.typ, run.fc.ID)
@@ -621,6 +653,57 @@ func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 	p.prepare(runs)
 	p.budgeted = true
 	p.allow = PassBudget * uint64(len(subjects))
+}
+
+// beginPart starts a pass over a part of a list. What the part does not name is marked unconfirmed and forgotten by the
+// table, and resolves nothing.
+func (p *pass) beginPart(subjects []Subject, runs []*checkRun) {
+	ts := p.ts
+	named := make(map[digest]struct{}, len(subjects))
+	for i := range subjects {
+		named[p.e.seeds.key(subjects[i].Key)] = struct{}{}
+	}
+	ts.mu.Lock()
+	// What an earlier list left unconfirmed is found before this one marks more, so that what it names of that is judged.
+	first := p.number()
+	p.e.store.Unlisted(p.c.conn.ID, ts.typ, func(key string) bool {
+		_, listed := named[p.e.seeds.key(key)]
+		return listed
+	})
+	for d := range ts.table {
+		if _, listed := named[d]; !listed {
+			delete(ts.table, d)
+		}
+	}
+	ts.mu.Unlock()
+	p.start(first, subjects, runs)
+}
+
+// completePart ends the pass of a part of a list that was judged: what it named is confirmed or resolved, and nothing
+// more of the type waits for a list. What it did not name has no entry in the table, so a later list judges it as new.
+func (p *pass) completePart() {
+	ts := p.ts
+	ts.mu.Lock()
+	ts.relisting = false
+	ts.mu.Unlock()
+	p.e.store.Settle(p.c.conn.ID, ts.typ)
+	p.done()
+	p.finish()
+}
+
+// done records that a pass over all the objects of the type has ended, of the checks that it covered from its start.
+func (p *pass) done() {
+	ids := make([]string, 0, len(p.covered))
+	// A run that stopped may have been switched on again, and the row is then its successor's: no run is replaced while
+	// the lock is held.
+	p.c.turns.RLock()
+	defer p.c.turns.RUnlock()
+	for _, run := range p.covered {
+		if !run.retired.Load() {
+			ids = append(ids, run.fc.ID)
+		}
+	}
+	p.e.store.PassDone(p.c.conn.ID, p.ts.typ, ids...)
 }
 
 // prepare says which of the checks of a pass the facts of the type refuse, before the pass judges an object, so that a
@@ -683,7 +766,7 @@ func (p *pass) complete() {
 	if settle {
 		p.e.store.Settle(p.c.conn.ID, ts.typ)
 	}
-	p.e.store.PassDone(p.c.conn.ID)
+	p.done()
 	p.finish()
 }
 
@@ -1277,7 +1360,7 @@ func (e *Engine) takePending(c *connState, ts *typeState) ([]*checkRun, map[*che
 // their counts over.
 func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun, join map[*checkRun]bool) {
 	p := e.newPass(c, ts, classBackground, modeScan)
-	p.scan, p.join = runs, join
+	p.scan, p.join, p.covered = runs, join, runs
 	ts.mu.Lock()
 	p.budgeted = true
 	p.allow = PassBudget * uint64(len(ts.table))
@@ -1290,11 +1373,16 @@ func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun, join map[*c
 		}
 	})
 	p.prepare(runs)
-	err := e.ports.Inputs.Subjects(e.ctx, c.conn, ts.typ, func(batch []Subject) bool { return p.run(e.ctx, batch) == nil })
+	visit := func(batch []Subject) bool { return p.run(e.ctx, batch) == nil }
+	err := e.ports.Inputs.Subjects(e.ctx, c.conn, ts.typ, visit)
+	// A scan judges what the engine holds and resolves nothing by absence, so it reads what is held of a part.
+	if parts, ok := e.ports.Inputs.(PartInputs); ok && errors.Is(err, ErrPartial) {
+		err = parts.PartSubjects(e.ctx, c.conn, ts.typ, visit)
+	}
 	if err != nil || e.ctx.Err() != nil || c.closing.Load() {
 		return
 	}
-	e.store.PassDone(c.conn.ID)
+	p.done()
 	p.finish()
 }
 

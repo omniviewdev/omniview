@@ -22,7 +22,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
-// LocalPluginPreview is the host's inspection of a new package or live project.
+// LocalPluginPreview is the host's inspection of a new development folder.
 // Its token is a one-use reference to the selection, not a filesystem path.
 type LocalPluginPreview struct {
 	Token       string `json:"token"`
@@ -31,7 +31,6 @@ type LocalPluginPreview struct {
 	Version     string `json:"version"`
 	Description string `json:"description"`
 	Path        string `json:"path"`
-	Dev         bool   `json:"dev"`
 }
 
 type localPluginSelection struct {
@@ -41,24 +40,32 @@ type localPluginSelection struct {
 	folder  os.FileInfo
 	digest  string
 	expires time.Time
+	// rosetta says that the package's program is built for Intel Macs and this one is not.
+	rosetta bool
 }
 
-func (pm *pluginManager) PickNewLocalPlugin(dev bool) (*LocalPluginPreview, error) {
+// PickNewLocalPlugin picks a development folder to link. A package file is installed by InstallFromPathPrompt.
+func (pm *pluginManager) PickNewLocalPlugin() (*LocalPluginPreview, error) {
 	path, err := application.Get().Dialog.OpenFile().
-		CanChooseDirectories(dev).CanChooseFiles(!dev).PromptForSingleSelection()
+		CanChooseDirectories(true).CanChooseFiles(false).PromptForSingleSelection()
 	if err != nil {
 		return nil, err
 	}
 	if path == "" {
 		return nil, apperror.Cancelled()
 	}
-	return pm.previewLocalPlugin(path, dev)
+	return pm.previewLocalPlugin(path)
 }
 
-func (pm *pluginManager) previewLocalPlugin(path string, dev bool) (*LocalPluginPreview, error) {
-	selection, err := pm.inspectLocalPlugin(path, dev)
+func (pm *pluginManager) previewLocalPlugin(path string) (*LocalPluginPreview, error) {
+	selection, err := pm.inspectLocalPlugin(path, true)
 	if errors.Is(err, errInvalidPluginManifest) {
 		return nil, incompatibleManifestError(err)
+	}
+	// A refusal the host has worded, such as for the release the plugin needs, says what it is.
+	var refused *apperror.AppError
+	if errors.As(err, &refused) {
+		return nil, refused
 	}
 	if err != nil {
 		return nil, apperror.Wrap(err, apperror.TypeValidation, http.StatusUnprocessableEntity, "Could not read the selected plugin")
@@ -69,7 +76,7 @@ func (pm *pluginManager) previewLocalPlugin(path string, dev bool) (*LocalPlugin
 	pm.rememberLocalSelection(selection)
 	return &LocalPluginPreview{
 		Token: selection.token, ID: selection.meta.ID, Name: selection.meta.Name,
-		Version: selection.meta.Version, Description: selection.meta.Description, Path: selection.path, Dev: dev,
+		Version: selection.meta.Version, Description: selection.meta.Description, Path: selection.path,
 	}, nil
 }
 
@@ -114,7 +121,9 @@ func (pm *pluginManager) inspectLocalPlugin(path string, dev bool) (*localPlugin
 		selection.folder = stat
 		selection.meta, _, err = pm.readDevInstallManifest(canonical)
 	case !dev && stat.Mode().IsRegular():
-		selection.meta, selection.digest, err = inspectLocalArchive(canonical)
+		var archive localArchive
+		archive, err = readLocalArchive(canonical)
+		selection.meta, selection.digest, selection.rosetta = archive.meta, archive.digest, archive.rosetta
 	default:
 		return nil, errors.New("select a development directory or a regular package archive")
 	}
@@ -128,26 +137,57 @@ func (pm *pluginManager) inspectLocalPlugin(path string, dev bool) (*localPlugin
 	return selection, nil
 }
 
+// localArchive is what inspection read of a package file.
+type localArchive struct {
+	meta    *config.PluginMeta
+	digest  string
+	rosetta bool
+}
+
 func inspectLocalArchive(path string) (*config.PluginMeta, string, error) {
+	archive, err := readLocalArchive(path)
+	return archive.meta, archive.digest, err
+}
+
+func readLocalArchive(path string) (localArchive, error) {
+	var none localArchive
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, "", err
+		return none, err
 	}
 	defer file.Close()
 	bounded := &io.LimitedReader{R: file, N: MaxPluginSize + 1}
 	digest := sha256.New()
 	stream := io.TeeReader(bounded, digest)
-	metadata, err := inspectTarball(stream, plugintypes.BinaryName(), runtime.GOOS != goosWindows)
+	// The programs under both names a package has them: a package for Windows holds no program under this system's name.
+	programs := map[string][]byte{}
+	metadata, err := inspectTarball(stream, plugintypes.BinaryName(), runtime.GOOS != goosWindows, programs)
+	// A package for another system misses this system's program, or has it not executable: the system is what is wrong.
+	rosetta := false
+	if err == nil || errors.Is(err, errMissingBinary) {
+		head, ok := programs["bin/"+plugintypes.BinaryName()]
+		for _, other := range []string{"bin/plugin", "bin/plugin.exe"} {
+			if !ok {
+				head, ok = programs[other]
+			}
+		}
+		if ok && (metadata == nil || metadata.HasBackendCapabilities()) {
+			var platformErr error
+			if rosetta, platformErr = checkBinaryPlatform(head, runtime.GOOS, runtime.GOARCH); platformErr != nil {
+				return none, platformErr
+			}
+		}
+	}
 	if err != nil {
-		return nil, "", err
+		return none, err
 	}
 	if _, copyErr := io.Copy(io.Discard, stream); copyErr != nil {
-		return nil, "", copyErr
+		return none, copyErr
 	}
 	if bounded.N == 0 {
-		return nil, "", errors.New("plugin archive is too large")
+		return none, errors.New("plugin archive is too large")
 	}
-	return metadata, hex.EncodeToString(digest.Sum(nil)), nil
+	return localArchive{meta: metadata, digest: hex.EncodeToString(digest.Sum(nil)), rosetta: rosetta}, nil
 }
 
 func (selection *localPluginSelection) matches(path string, metadata *config.PluginMeta) bool {
@@ -197,24 +237,6 @@ func (pm *pluginManager) InstallNewLocalPlugin(token string) error {
 	gate := pm.installOpsLock(id)
 	gate.Lock()
 	defer gate.Unlock()
-	if selection.folder != nil {
-		_, err := pm.installDevPluginFromPath(selection.path, selection)
-		return err
-	}
-	return pm.installNewLocalArchive(selection)
-}
-
-func (pm *pluginManager) installNewLocalArchive(selection *localPluginSelection) (err error) {
-	id := selection.meta.ID
-	ctx, span := pm.beginInstall("path", id, selection.meta.Version)
-	defer func() { span.finish(err) }()
-	var verification archiveVerification
-	verification.digest = selection.digest
-	_, err = pm.installPluginArchive(ctx, selection.path, id, "", "", verification, func(current *plugintypes.PluginRecord, metadata *config.PluginMeta) error {
-		if !reflect.DeepEqual(selection.meta, metadata) {
-			return localSelectionChanged()
-		}
-		return pm.checkNewLocalPlugin(id, current)
-	})
+	_, err := pm.installDevPluginFromPath(selection.path, selection)
 	return err
 }

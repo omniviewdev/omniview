@@ -1,0 +1,40 @@
+@layer ov.shell {
+  .root {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4) var(--ov-spacing-12);
+    min-width: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .item {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .item > svg {
+    flex-shrink: 0;
+  }
+
+  .word {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    unicode-bidi: plaintext;
+    white-space: nowrap;
+  }
+
+  .unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

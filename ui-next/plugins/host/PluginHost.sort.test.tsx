@@ -160,7 +160,9 @@ function mount(initial: readonly PluginEntry[], specs: readonly TabSpec[], activ
 
 const slot = (id: string) => document.querySelector(`[data-page-slot][data-tab-id="${id}"]`);
 const header = (name: string) => screen.getByRole('columnheader', { name });
-const marks = () => screen.getAllByRole('columnheader').map((cell) => cell.getAttribute('aria-sort'));
+// Without the column of the rows' menu buttons, which every list has.
+const columns = () => screen.getAllByRole('columnheader').filter((cell) => cell.getAttribute('data-ov-kind') !== 'menu');
+const marks = () => columns().map((cell) => cell.getAttribute('aria-sort'));
 const rowNames = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0]?.textContent);
 const tabNamed = (index: number) => screen.getAllByRole('tab', { name: /./ }).filter((tab) => tab.closest('[aria-label="Open tabs"]') !== null)[index];
 
@@ -195,8 +197,8 @@ describe('a plugin\'s list through the host: the sort it opens in', () => {
   it('draws a list of an older plugin, which declares no key and no default, as it always was: no sort button, no aria-sort, the source\'s order', () => {
     mount([{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }], [{ id: 't1', page: 'widgets' }]);
 
-    expect(within(screen.getByRole('table')).queryAllByRole('button')).toEqual([]);
-    expect(screen.getAllByRole('columnheader').map((cell) => cell.getAttribute('aria-sort'))).toEqual([null]);
+    expect(columns().flatMap((header) => within(header).queryAllByRole('button'))).toEqual([]);
+    expect(marks()).toEqual([null]);
     expect(rowNames()).toEqual(['alpha', 'beta']);
   });
 });
@@ -369,5 +371,22 @@ describe('a plugin\'s list through the host: what the person chose comes back wi
     await user.click(tabNamed(1));
     expect(chip(/^All/)).toHaveAttribute('aria-pressed', 'true');
     expect(rowNames()).toEqual(['alpha', 'beta', 'gamma']);
+  });
+});
+
+describe('a plugin\'s list through the host: what its hook may open', () => {
+  it('draws the layer the hook answers, and gives the hook the settings of the connections', () => {
+    const seen: ContextV1[] = [];
+    const page: ListPageV1<Row> = {
+      ...sortable('Widgets'),
+      usePage: (context) => {
+        seen.push(context);
+        return { ...answer('Widgets')(context), layer: <div role="dialog" aria-label="Asked of a row" /> };
+      },
+    };
+    mount([{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { widgets: page } }) }], [{ id: 't1', page: 'widgets' }]);
+
+    expect(screen.getByRole('dialog', { name: 'Asked of a row' })).toBeInTheDocument();
+    expect(seen.at(-1)?.settings?.connection).toBeDefined();
   });
 });

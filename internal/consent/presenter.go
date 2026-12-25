@@ -51,6 +51,8 @@ type presenter struct {
 	argument string
 	// frame is the host window to center over; nil, or false, centers on the screen.
 	frame func() (application.Rect, bool)
+	// theme is the theme of the app now; nil keeps the page's own.
+	theme func() Theme
 	// life ends with the host. Every child's context derives from it.
 	life   context.Context
 	end    context.CancelFunc
@@ -64,8 +66,9 @@ type presenter struct {
 // NewPresenter confirms in a private native process and keeps the next one
 // warm. The first starts as the application does; each prompt starts its
 // replacement; the host's shutdown ends them all.
-func NewPresenter(app *application.App) access.Approver {
+func NewPresenter(app *application.App, theme func() Theme) access.Approver {
 	p := newPresenter(childArgument, hostFrame(app))
+	p.theme = theme
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		p.replenish()
 	})
@@ -76,7 +79,7 @@ func NewPresenter(app *application.App) access.Approver {
 func newPresenter(argument string, frame func() (application.Rect, bool)) *presenter {
 	life, end := context.WithCancel(context.Background())
 	return &presenter{
-		argument: argument, frame: frame, life: life, end: end, reaped: sync.WaitGroup{},
+		argument: argument, frame: frame, theme: nil, life: life, end: end, reaped: sync.WaitGroup{},
 		mu: sync.Mutex{}, warm: nil, failures: 0,
 	}
 }
@@ -112,10 +115,14 @@ func (p *presenter) Approve(ctx context.Context, req access.Confirmation) (bool,
 	if !ok || req.ID == "" {
 		return false, errUnavailable
 	}
+	theme := Theme{Fixed: "", Dark: "", Light: ""}
+	if p.theme != nil {
+		theme = p.theme()
+	}
 	// A new challenge for each attempt: a warm child that was gone before it
 	// took the prompt is replaced by a cold one, which gets a prompt of its own.
 	for useWarm := true; ; useWarm = false {
-		request := prompt{Request: req, Challenge: rand.Text(), Deadline: deadline}
+		request := prompt{Request: req, Challenge: rand.Text(), Deadline: deadline, Theme: theme}
 		body, err := encodePayload(promptFrame{prompt: request, Anchor: p.anchor()}, maxPromptBytes)
 		if err != nil {
 			return false, err

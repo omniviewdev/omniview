@@ -1,10 +1,18 @@
+import { useMemo, useState } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { DataColor } from '../../theme/dataColor';
 import type { ChipTone } from '../Chip';
+import type { DataTableSort } from '../DataTable';
 import { Legend, type LegendItem } from '../Legend';
+import { Notice } from '../Notice';
 import { MONTHS } from '../TimeAxis/format';
-import { civilMillis, civilOf, resolveZone, type TimeZoneMode } from '../TimeAxis/zone';
+import { civilOf, resolveZone, type TimeZoneMode } from '../TimeAxis/zone';
 import { tip } from '../TooltipHost';
+import { alignBuckets, barsOf, bucketWords, stacksOf } from './bars';
+import { annotationLayers, Cursor, readingAt, tallestReading, type ChartAnnotations, type ChartInspection, type ChartStop } from './inspection';
+import { BY_TIME, ReadingsTable, type ReadingRow } from './ReadingsTable';
+import { dateTicks, timeTicks } from './timeTicks';
+import { timeWords } from './timeWords';
 import styles from './LineChart.module.css';
 
 export type LineChartPoint = {
@@ -38,12 +46,16 @@ export type LineChartThreshold = {
   readonly tone?: ChipTone | undefined;
 };
 
+/** The lines drawn (`chart`) or the same readings as a table (`table`), which is the text alternative. */
+export type LineChartView = 'chart' | 'table';
+
 /** The heights of the plot in the closed scale, in px. */
 export type LineChartHeight = 120 | 160 | 200;
 
 export type LineChartProps = {
   /** What the chart shows over which span ("Egress, last 24 hours"): the start of its accessible name. */
   readonly label: string;
+  /** The plot is prepared again when this, `range`, `format` or `thresholds` is another value: keep them between renders, and pass new data as a new array. */
   readonly series: readonly LineChartSeries[];
   /** The span of the time axis in epoch milliseconds, which a window asks for even where it has no sample. Default: the first instant to the last. */
   readonly range?: { readonly startMs: number; readonly endMs: number } | undefined;
@@ -61,6 +73,15 @@ export type LineChartProps = {
   readonly legend?: boolean | undefined;
   /** The zone of the time labels. Default: `local`. */
   readonly zone?: TimeZoneMode | undefined;
+  /**
+   * `chart` (default) draws the lines. `table` lists every instant of the window with the value of each series, in the words of `format`, sortable by each column. The caller keeps the choice and offers the switch
+   * (a `SegmentedControl` in the card's actions). The table scrolls in the height of the plot, keeps thresholds and events as words, and draws no time cursor; `inspection` is the caller's, so it is there again with the chart.
+   */
+  readonly view?: LineChartView | undefined;
+  /** Time points or intervals on this plot, with independently selectable labels. */
+  readonly annotations?: ChartAnnotations | undefined;
+  /** A controlled time cursor in place of the sampled hover tips. Give several charts the same `timeMs` and `onChange` to link them. */
+  readonly inspection?: ChartInspection | undefined;
 } & DataAttributes;
 
 const NUMBER = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -68,11 +89,7 @@ const plain = (value: number) => NUMBER.format(value);
 const NO_THRESHOLDS: readonly LineChartThreshold[] = [];
 
 const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-/** The steps of the time axis: the first that gives six ticks or fewer over the span is taken. */
-const TIME_STEPS = [MINUTE, 2 * MINUTE, 5 * MINUTE, 10 * MINUTE, 15 * MINUTE, 30 * MINUTE, HOUR, 2 * HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY];
-const MAX_TIME_TICKS = 6;
+const DAY = 1440 * MINUTE;
 /** The value axis has three or four ticks, so a small chart is never crowded and never bare. */
 const MAX_VALUE_TICKS = 4;
 /** A tip column per instant, up to this many over the width; beyond it, the instants nearest each column's middle. */
@@ -118,24 +135,6 @@ function tickTexts(ticks: readonly number[], format: (value: number) => string):
   }
 
   return texts.map((text, index) => (index === texts.length - 1 ? text : (parts[index]?.[1] ?? text)));
-}
-
-/** The zone's wall clock against UTC at an instant, in milliseconds. */
-const offsetAt = (millis: number, timeZone: string) => civilMillis(civilOf(millis, timeZone)) - Math.floor(millis / 1000) * 1000;
-
-/** The time ticks: on round wall-clock instants of the zone, labelled with the time of day, or with the date at a midnight and for steps of a day or more. */
-function timeTicks(start: number, end: number, timeZone: string): Array<{ readonly at: number; readonly text: string }> {
-  const span = end - start;
-  const step = TIME_STEPS.find((candidate) => span / candidate <= MAX_TIME_TICKS - 1) ?? Math.ceil(span / (MAX_TIME_TICKS - 1) / (7 * DAY)) * 7 * DAY;
-  const offset = offsetAt(start, timeZone);
-  const ticks: Array<{ readonly at: number; readonly text: string }> = [];
-  for (let instant = Math.ceil((start + offset) / step) * step - offset; instant <= end; instant += step) {
-    const civil = civilOf(instant, timeZone);
-    const date = step >= DAY || (civil.hour === 0 && civil.minute === 0);
-    ticks.push({ at: (instant - start) / span, text: date ? `${MONTHS[civil.month - 1] ?? ''} ${String(civil.day)}` : `${two(civil.hour)}:${two(civil.minute)}` });
-  }
-
-  return ticks;
 }
 
 /** A label at an end of the axis is set inside the plot's width rather than centred on its tick. */
@@ -196,15 +195,14 @@ function traceOf(series: LineChartSeries, xOf: (time: number) => number, yOf: (v
   return { line, area };
 }
 
-type Column = { readonly left: number; readonly width: number; readonly guide: number; readonly text: string };
-
-/** A tip column for each instant any series has (or for the instants nearest the middles of `MAX_COLUMNS` columns): its time and each series' value at it. */
-function columnsOf(series: readonly LineChartSeries[], start: number, end: number, format: (value: number) => string, timeZone: string): Column[] {
+/** The instants of the window any series has, in order, and each series' value by instant. */
+function readingsOf(series: readonly LineChartSeries[], start: number, end: number, bucketMs?: number) {
   const instants = new Set<number>();
   const values = series.map((one) => {
     const readings = new Map<number, number | null>();
     for (const { timeMs, value } of one.points) {
-      if (timeMs >= start && timeMs <= end) {
+      // A bucket is in the window with any part of it.
+      if (bucketMs === undefined ? timeMs >= start && timeMs <= end : timeMs + bucketMs > start && timeMs < end) {
         instants.add(timeMs);
         readings.set(timeMs, value);
       }
@@ -213,14 +211,55 @@ function columnsOf(series: readonly LineChartSeries[], start: number, end: numbe
     return readings;
   });
   const all = [...instants].sort((a, b) => a - b);
-  const times = all.length <= MAX_COLUMNS ? all : [...new Set(Array.from({ length: MAX_COLUMNS }, (_, index) => all[Math.round((index * (all.length - 1)) / (MAX_COLUMNS - 1))] ?? 0))];
-  const at = (time: number) => (time - start) / (end - start);
+  return { all: bucketMs === undefined ? all : alignBuckets(all, values, bucketMs), values };
+}
+
+const wordsOf = (instants: readonly number[], timeZone: string, bucketMs: number | undefined) => (bucketMs === undefined ? timeWords(instants, timeZone) : bucketWords(instants, bucketMs, timeZone));
+
+/** The reading at every instant of the window, on one line: its time in the words of the table, and each series that has a sample there. */
+function stopsOf(series: readonly LineChartSeries[], start: number, end: number, format: (value: number) => string, zone: TimeZoneMode, bucketMs: number | undefined): ChartStop[] {
+  const { all, values } = readingsOf(series, start, end, bucketMs);
+  const words = wordsOf(all, resolveZone(zone, undefined), bucketMs);
+  const textAt = (timeMs: number) => {
+    let text = words.text(timeMs);
+    for (const [which, one] of series.entries()) {
+      const value = values[which]?.get(timeMs);
+      if (value !== undefined) {
+        text += ` · ${one.label} ${finite(value) ? format(value) : 'no data'}`;
+      }
+    }
+
+    return text;
+  };
+
+  // Worded when it is read: a chart shows one of its thousands of readings at a time.
+  return all.map((timeMs) => ({ timeMs, get text() {
+    return textAt(timeMs); 
+  } }));
+}
+
+/** Up to `count` of a list, its ends included and evenly apart. */
+function sampleOf<T>(list: readonly T[], count: number): readonly T[] {
+  return list.length <= count ? list : Array.from({ length: count }, (_, index) => list[Math.round((index * (list.length - 1)) / (count - 1))]!);
+}
+
+type Column = { readonly left: number; readonly width: number; readonly guide: number; readonly text: string };
+
+/** A tip column for each instant any series has (or for the instants nearest the middles of `MAX_COLUMNS` columns): its time and each series' value at it. */
+function columnsOf(series: readonly LineChartSeries[], start: number, end: number, format: (value: number) => string, timeZone: string, bucketMs: number | undefined): Column[] {
+  const { all, values } = readingsOf(series, start, end, bucketMs);
+  const times = sampleOf(all, MAX_COLUMNS);
+  // The tip of a bucket stands on its middle, so the tips of two buckets meet where the buckets do.
+  const middle = (bucketMs ?? 0) / 2;
+  const at = (time: number) => (time + middle - start) / (end - start);
+  const inside = (place: number) => Math.min(1, Math.max(0, place));
+  const nameOf = bucketMs === undefined ? (time: number) => momentText(time, timeZone) : bucketWords(all, bucketMs, timeZone).text;
   return times.map((time, index) => {
     const previous = times[index - 1];
     const next = times[index + 1];
-    const left = previous === undefined ? 0 : (at(previous) + at(time)) / 2;
-    const right = next === undefined ? 1 : (at(time) + at(next)) / 2;
-    let text = momentText(time, timeZone);
+    const left = previous === undefined ? 0 : inside((at(previous) + at(time)) / 2);
+    const right = next === undefined ? 1 : inside((at(time) + at(next)) / 2);
+    let text = nameOf(time);
     for (const [which, one] of series.entries()) {
       const value = values[which]?.get(time);
       if (value !== undefined) {
@@ -228,7 +267,7 @@ function columnsOf(series: readonly LineChartSeries[], start: number, end: numbe
       }
     }
 
-    return { left: share(left), width: share(right - left), guide: right > left ? share((at(time) - left) / (right - left)) : 0, text };
+    return { left: share(left), width: share(right - left), guide: right > left ? share(inside((at(time) - left) / (right - left))) : 0, text };
   });
 }
 
@@ -251,12 +290,147 @@ function summaryOf(one: LineChartSeries, format: (value: number) => string): str
 /**
  * Values over time (the mock's `H.line`): a line for each series on a time axis, runs broken at the gaps, an optional area, dashed threshold lines with their words, a value axis of
  * three or four round ticks (from zero unless given), time ticks on round instants of the zone, and a key. It is one image named by `label` and each series' latest, lowest and highest
- * value; a tip over each instant says its time and every series' value there. Points are the runtime's prepared metric points as they are; a `null` is a gap, never a zero. With no
- * value at all the plot says so. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * value by default. Controlled inspection replaces the hover tips with a time cursor and a reading above the plot. A `null` is a gap, never a zero. With no
+ * value at all the plot says so. `view="table"` lists the same readings as a table. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
  * @icon activity
  */
-export function LineChart({ label, series, range, format = plain, min, max, thresholds = NO_THRESHOLDS, height = 160, legend, zone = 'local', ...rest }: LineChartProps) {
+export function LineChart(props: LineChartProps) {
+  return <TimeChart chart={props} />;
+}
+
+type TimeChartProps = {
+  readonly chart: LineChartProps;
+  /** The samples are amounts of buckets this long, drawn as stacked bars (`BarChart`). */
+  readonly bucketMs?: number | undefined;
+};
+
+/** The one time-series drawing of the kit: lines, or bars. Not public: `LineChart` and `BarChart` are. */
+export function TimeChart({ chart, bucketMs }: TimeChartProps) {
+  // Kept here, so that a look at the chart does not lose it.
+  const [sort, setSort] = useState(BY_TIME);
+  return chart.view === 'table' ? <Readings chart={chart} bucketMs={bucketMs} sort={sort} onSortChange={setSort} /> : <Drawing chart={chart} bucketMs={bucketMs} />;
+}
+
+/** A line of the chart beside its plot, its gap included: the time axis, and the reading. The table has the height of all of them. */
+const LINE_HEIGHT = 20;
+/** The words of a threshold: under the line when the plot has no room for them over it. */
+const LABEL_HEIGHT = 16;
+/** One line of the key under the plot, its gap included. */
+const KEY_HEIGHT = 24;
+
+/** The key is drawn by default for more than one series, and for the words of a threshold. */
+const drawsKey = ({ legend, series, thresholds = NO_THRESHOLDS }: Pick<LineChartProps, 'legend' | 'series' | 'thresholds'>) => legend ?? (series.length > 1 || thresholds.length > 0);
+
+function Readings({ chart, bucketMs, sort, onSortChange }: TimeChartProps & { readonly sort: DataTableSort; readonly onSortChange: (sort: DataTableSort) => void }) {
+  const { label, series, range, format = plain, thresholds = NO_THRESHOLDS, height = 160, zone = 'local', annotations, inspection } = chart;
+  const { start, end } = useMemo(() => windowOf(range, ...spanOf(series, bucketMs)), [range, series, bucketMs]);
+  const rows = useMemo(() => {
+    const { all, values } = readingsOf(series, start, end, bucketMs);
+    return all.map((timeMs): ReadingRow => ({ timeMs, values: values.map((known) => known.get(timeMs)) }));
+  }, [series, start, end, bucketMs]);
+  const timeZone = resolveZone(zone, undefined);
+  const words = useMemo(() => wordsOf(rows.map((row) => row.timeMs), timeZone, bucketMs), [rows, timeZone, bucketMs]);
+  // A new answer brings a new `series`: the columns stay while its names do.
+  const heads = JSON.stringify(series.map(({ id, label: name }) => ({ id, label: name })));
+  const names = useMemo(() => JSON.parse(heads) as ReadonlyArray<{ readonly id: string; readonly label: string }>, [heads]);
+  const marks = annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) });
+  const context: LegendItem[] = [
+    ...thresholds.map((threshold): LegendItem => ({ label: threshold.label, tone: threshold.tone ?? 'warning', mark: 'dashed' })),
+    ...(marks?.visible ?? []).map((event): LegendItem => ({ label: event.label, tone: event.tone, mark: event.endMs === undefined ? 'dashed' : 'ring' })),
+  ];
+  // The columns name the series, so a key of series alone is not drawn here: the table takes its line, and what is below stays where it is.
+  const keyHeight = drawsKey(chart) && context.length === 0 ? KEY_HEIGHT : 0;
+
+  return (
+    <div {...dataAttributes(chart)} className={styles.root} data-ov-part="line-chart">
+      {rows.length > 0
+        ? (
+          <ReadingsTable label={label} rows={rows} names={names} format={format} timeHeader={words.daily ? 'Date' : 'Time'} timeText={words.text}
+            maxHeight={height + (inspection ? 2 : 1) * LINE_HEIGHT + keyHeight} sort={sort} onSortChange={onSortChange} />
+        )
+        : (
+          <div className={styles.chart} role="img" aria-label={`${label}: no data`}>
+            <div className={styles.plot} data-ov-height={height}>
+              <span className={styles.empty} data-ov-part="empty">No data</span>
+            </div>
+          </div>
+        )}
+      {marks && !marks.visible ? marks.key : null}
+      {context.length > 0 ? <Legend label={`${label}: limits and events`} items={context} /> : null}
+    </div>
+  );
+}
+
+function Drawing({ chart, bucketMs }: TimeChartProps) {
+  const { label, series, range, format, min, max, thresholds, height = 160, legend, zone, annotations, inspection } = chart;
+  const inspected = inspection !== undefined;
+  const summary = inspection?.summary;
+  const plot = useMemo(() => preparePlot({ label, series, range, format, min, max, thresholds, height, legend, zone }, bucketMs, inspected, summary),
+    [label, series, range, format, min, max, thresholds, height, legend, zone, bucketMs, inspected, summary]);
+  const { start, end } = plot;
+  const marks = useMemo(() => annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) }), [label, annotations, start, end]);
+  const given = inspection?.stops;
+  const stops = useMemo(() => (inspected ? given ?? stopsOf(series, start, end, format ?? plain, zone ?? 'local', bucketMs) : undefined), [inspected, given, series, start, end, format, zone, bucketMs]);
+  // Given readings are each checked. Of the chart's own a sample is enough to know the room they need.
+  const tallest = useMemo(() => (stops === undefined ? '' : tallestReading(given ?? sampleOf(stops, MAX_COLUMNS), start - (bucketMs ?? 0), end)), [stops, given, start, end, bucketMs]);
+  const read = inspection && stops && tallest ? { ...inspection, stops } : undefined;
+  const reading = read && readingAt(read, bucketMs);
+
+  return (
+    <div {...dataAttributes(chart)} className={styles.root} data-ov-part="line-chart">
+      <div className={styles.chart} role={inspection ? undefined : 'img'} aria-label={inspection ? undefined : plot.name} data-ov-part="chart" data-ov-inspection={inspection ? true : undefined}>
+        {/* Above the plot, so that no reading hides a peak, a gap or a threshold. The tallest one keeps the room, so the plot stands still. The slider says the same words. */}
+        {inspected && tallest !== null && (
+          <div className={styles.reading} aria-hidden="true" data-ov-part="reading">
+            <span className={styles.room} data-ov-room="">{tallest || '\u00a0'}</span>
+            {reading?.exact ? <span>{reading.text}</span> : null}
+          </div>
+        )}
+        {plot.values}
+        <div className={styles.plot} data-ov-part="plot" data-ov-height={height}>
+          {plot.drawing}
+          {read && reading && <Cursor label={label} plot={plot} bucketMs={bucketMs} inspection={read} reading={reading} />}
+          {/* Over the guide: an event keeps its colour at the inspected time. */}
+          {marks?.overlay}
+        </div>
+        {plot.times}
+      </div>
+      {tallest !== null ? null : <Notice tone="warning" title="Readings are not shown: one is empty, out of order or outside the time range." />}
+      {marks?.key}
+      {plot.legend}
+    </div>
+  );
+}
+
+/** The first and the last instant of the samples, or the end of the last bucket; `Infinity` and `-Infinity` without one. */
+function spanOf(series: readonly LineChartSeries[], bucketMs = 0): [first: number, last: number] {
+  let first = Infinity;
+  let last = -Infinity;
+  for (const one of series) {
+    for (const { timeMs } of one.points) {
+      if (Number.isFinite(timeMs)) {
+        first = Math.min(first, timeMs);
+        last = Math.max(last, timeMs);
+      }
+    }
+  }
+
+  return [first, last + bucketMs];
+}
+
+/** The window on the time axis. An explicit one is kept as it is, however short; one that is not a forward window of finite instants, and the span of the samples, are at least a minute. */
+function windowOf(range: LineChartProps['range'], first: number, last: number): { readonly start: number; readonly end: number } {
+  const rangeStart = range !== undefined && Number.isFinite(range.startMs) ? range.startMs : undefined;
+  const rangeEnd = range !== undefined && Number.isFinite(range.endMs) ? range.endMs : undefined;
+  const start = rangeStart ?? (first <= last ? first : 0);
+  return { start, end: rangeEnd !== undefined && rangeEnd > start ? rangeEnd : Math.max(rangeEnd ?? (first <= last ? last : 0), start + MINUTE) };
+}
+
+const projectTime = (start: number, end: number) => (time: number) => ((time - start) / (end - start)) * SCALE;
+
+// Keep the series scan, ticks, traces and legend independent of both controlled selections.
+function preparePlot({ label, series, range, format = plain, min, max, thresholds = NO_THRESHOLDS, height = 160, legend, zone = 'local' }: LineChartProps, bucketMs: number | undefined, inspected: boolean, summary: string | undefined) {
   const timeZone = resolveZone(zone, undefined);
   let first = Infinity;
   let last = -Infinity;
@@ -277,6 +451,14 @@ export function LineChart({ label, series, range, format = plain, min, max, thre
   }
 
   const hasData = lowest <= highest;
+  const { start, end } = windowOf(range, first, last + (bucketMs ?? 0));
+  const readings = bucketMs === undefined ? undefined : readingsOf(series, start, end, bucketMs);
+  if (readings) {
+    const { tallest, whole } = stacksOf(readings);
+    // Two at least for whole numbers: half of a restart is no tick.
+    highest = whole ? Math.max(2, tallest) : tallest;
+  }
+
   const marks = thresholds.map((threshold) => threshold.value).filter((value) => Number.isFinite(value));
   // A bound that is not a finite number is no bound: the axis is found from the values, and never from NaN or an infinity, which no round step reaches.
   const bottom = min !== undefined && Number.isFinite(min) ? min : undefined;
@@ -285,79 +467,90 @@ export function LineChart({ label, series, range, format = plain, min, max, thre
   const highEnd = top ?? Math.max(hasData ? highest : low, ...marks);
   const high = highEnd > low ? highEnd : low + (low === 0 ? 1 : Math.abs(low));
   const axis = Number.isFinite(high - low) ? valueAxis(low, high, bottom !== undefined, top !== undefined) : valueAxis(0, 1, false, false);
-  // An explicit window is kept as it is, however short; one that is not a forward window of finite instants, and the span of the samples, are at least a minute.
-  const rangeStart = range !== undefined && Number.isFinite(range.startMs) ? range.startMs : undefined;
-  const rangeEnd = range !== undefined && Number.isFinite(range.endMs) ? range.endMs : undefined;
-  const start = rangeStart ?? (first <= last ? first : 0);
-  const end = rangeEnd !== undefined && rangeEnd > start ? rangeEnd : Math.max(rangeEnd ?? (first <= last ? last : 0), start + MINUTE);
-  const xOf = (time: number) => ((time - start) / (end - start)) * SCALE;
+  const xOf = projectTime(start, end);
   const yOf = (value: number) => ((axis.top - value) / (axis.top - axis.bottom)) * SCALE;
   const at = (value: number) => share((value - axis.bottom) / (axis.top - axis.bottom));
+  const bars = readings && bucketMs !== undefined ? barsOf(series, readings, bucketMs, { start, end, xOf, yOf }) : undefined;
   const base = round(yOf(Math.min(Math.max(0, axis.bottom), axis.top)));
   const valueTexts = tickTexts(axis.ticks, format);
   const widest = valueTexts.reduce((longest, text) => (text.length > longest.length ? text : longest), '');
-  const name = `${label}: ${[...(hasData ? series.map((one) => summaryOf(one, format)) : ['no data']), ...thresholds.map((threshold) => threshold.label)].join('; ')}`;
-  const showLegend = legend ?? (series.length > 1 || thresholds.length > 0);
+  const descriptions = summary === undefined ? (hasData ? series.map((one) => summaryOf(one, format)) : ['no data']) : [summary];
+  const name = `${label}: ${[...descriptions, ...thresholds.map((threshold) => threshold.label)].join('; ')}`;
+  const showLegend = drawsKey({ legend, series, thresholds });
   const keyItems: LegendItem[] = [
-    ...series.map((one): LegendItem => ({ label: one.label, tone: one.tone, mark: one.dashed === true ? 'dashed' : 'line' })),
+    ...series.map((one): LegendItem => ({ label: one.label, tone: one.tone, mark: bars ? 'square' : one.dashed === true ? 'dashed' : 'line' })),
     ...thresholds.map((threshold): LegendItem => ({ label: threshold.label, tone: threshold.tone ?? 'warning', mark: 'dashed' })),
   ];
 
-  return (
-    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="line-chart">
-      <div className={styles.chart} role="img" aria-label={name} data-ov-part="chart">
-        <div className={styles.values} data-ov-part="value-axis">
-          <span className={styles.sizer}>{widest}</span>
+  return {
+    name, start, end, xOf, scale: SCALE,
+    values: (
+      <div className={styles.values} data-ov-part="value-axis" aria-hidden="true">
+        <span className={styles.sizer}>{widest}</span>
+        {axis.ticks.map((tick, index) => (
+          <span key={tick} className={styles.valueTick} style={{ '--_at': at(tick) }} data-ov-part="value-tick">
+            {valueTexts[index]}
+          </span>
+        ))}
+      </div>
+    ),
+    drawing: (
+      <>
+        <svg className={styles.drawing} viewBox={`0 0 ${String(SCALE)} ${String(SCALE)}`} preserveAspectRatio="none"
+          aria-hidden={inspected ? undefined : true} role={inspected ? 'img' : undefined} aria-label={inspected ? name : undefined}>
           {axis.ticks.map((tick, index) => (
-            <span key={tick} className={styles.valueTick} style={{ '--_at': at(tick) }} data-ov-part="value-tick">
-              {valueTexts[index]}
-            </span>
+            <line key={tick} className={index === 0 ? styles.baseline : styles.grid} x1={0} x2={SCALE} y1={round(yOf(tick))} y2={round(yOf(tick))} vectorEffect="non-scaling-stroke" data-ov-part={index === 0 ? 'baseline' : 'grid-line'} />
           ))}
-        </div>
-        <div className={styles.plot} data-ov-part="plot" data-ov-height={height}>
-          <svg className={styles.drawing} viewBox={`0 0 ${String(SCALE)} ${String(SCALE)}`} preserveAspectRatio="none" aria-hidden="true">
-            {axis.ticks.map((tick, index) => (
-              <line key={tick} className={index === 0 ? styles.baseline : styles.grid} x1={0} x2={SCALE} y1={round(yOf(tick))} y2={round(yOf(tick))} vectorEffect="non-scaling-stroke" data-ov-part={index === 0 ? 'baseline' : 'grid-line'} />
-            ))}
-            {series.map((one) => {
-              const trace = traceOf(one, xOf, yOf, base);
-              return (
-                <g key={one.id} className={styles.series} data-ov-part="series" data-ov-tone={one.tone}>
-                  {trace.area !== '' ? <path className={styles.area} d={trace.area} data-ov-part="area" /> : null}
-                  <path className={styles.line} d={trace.line} vectorEffect="non-scaling-stroke" data-ov-part="line" data-ov-dashed={one.dashed === true ? true : undefined} />
-                </g>
-              );
-            })}
-            {thresholds.map((threshold) => (
-              <g key={threshold.label} className={styles.series} data-ov-tone={threshold.tone ?? 'warning'}>
-                <line className={styles.threshold} x1={0} x2={SCALE} y1={round(yOf(threshold.value))} y2={round(yOf(threshold.value))} vectorEffect="non-scaling-stroke" data-ov-part="threshold" />
+          {bars && bars.gap !== '' ? <path className={styles.gap} d={bars.gap} vectorEffect="non-scaling-stroke" data-ov-part="gap" /> : null}
+          {series.map((one, index) => {
+            if (bars) {
+              const d = bars.paths[index];
+              return d ? <path key={index} className={`${styles.series} ${styles.bar}`} d={d} data-ov-part="bar" data-ov-tone={one.tone} /> : null;
+            }
+
+            const trace = traceOf(one, xOf, yOf, base);
+            return (
+              <g key={index} className={styles.series} data-ov-part="series" data-ov-tone={one.tone}>
+                {trace.area !== '' ? <path className={styles.area} d={trace.area} data-ov-part="area" /> : null}
+                <path className={styles.line} d={trace.line} vectorEffect="non-scaling-stroke" data-ov-part="line" data-ov-dashed={one.dashed === true ? true : undefined} />
               </g>
-            ))}
-          </svg>
-          {thresholds.map((threshold) => (
-            <span key={threshold.label} className={styles.thresholdLabel} style={{ '--_at': at(threshold.value) }} data-ov-part="threshold-label">
-              {threshold.label}
-            </span>
+            );
+          })}
+          {bars && bars.zero !== '' ? <path className={styles.zero} d={bars.zero} vectorEffect="non-scaling-stroke" data-ov-part="zero" /> : null}
+          {thresholds.map((threshold, index) => (
+            <g key={index} className={styles.series} data-ov-tone={threshold.tone ?? 'warning'}>
+              <line className={styles.threshold} x1={0} x2={SCALE} y1={round(yOf(threshold.value))} y2={round(yOf(threshold.value))} vectorEffect="non-scaling-stroke" data-ov-part="threshold" />
+            </g>
           ))}
-          {hasData
-            ? columnsOf(series, start, end, format, timeZone).map((column, index) => (
+        </svg>
+        {thresholds.map((threshold, index) => (
+          <span key={index} className={styles.thresholdLabel} style={{ '--_at': at(threshold.value) }} data-ov-part="threshold-label"
+            data-ov-under={(1 - at(threshold.value)) * height < LABEL_HEIGHT ? true : undefined}>
+            {threshold.label}
+          </span>
+        ))}
+        {hasData
+          ? inspected
+            ? null
+            : columnsOf(series, start, end, format, timeZone, bucketMs).map((column, index) => (
               <span key={index} {...dataAttributes(tip(column.text))} className={styles.column} style={{ '--_left': column.left, '--_width': column.width, '--_guide': column.guide }} data-ov-part="column" />
             ))
-            : (
-              <span className={styles.empty} data-ov-part="empty">
-                No data
-              </span>
-            )}
-        </div>
-        <div className={styles.times} data-ov-part="time-axis">
-          {timeTicks(start, end, timeZone).map((tick) => (
-            <span key={tick.at} className={styles.timeTick} style={{ '--_at': share(tick.at) }} data-ov-edge={edgeOf(tick.at)} data-ov-part="time-tick">
-              {tick.text}
+          : (
+            <span className={styles.empty} data-ov-part="empty">
+              No data
             </span>
-          ))}
-        </div>
+          )}
+      </>
+    ),
+    times: (
+      <div className={styles.times} data-ov-part="time-axis" aria-hidden="true">
+        {(bucketMs !== undefined && bucketMs >= DAY && readings?.all.length ? dateTicks(readings.all, bucketMs, start, end, timeZone) : timeTicks(start, end, timeZone)).map((tick) => (
+          <span key={tick.at} className={styles.timeTick} style={{ '--_at': share(tick.at) }} data-ov-edge={edgeOf(tick.at)} data-ov-part="time-tick">
+            {tick.text}
+          </span>
+        ))}
       </div>
-      {showLegend ? <Legend items={keyItems} /> : null}
-    </div>
-  );
+    ),
+    legend: showLegend ? <Legend items={keyItems} /> : null,
+  };
 }

@@ -161,6 +161,15 @@ export const entries = {
       'Use disabledReason on an option to explain why it cannot be chosen. Arrows skip it, and the tooltip and description say why.',
     ],
   },
+  LayoutSwitch: {
+    summary: 'Switch a page between its layouts, such as cards and a table.',
+    guidance: [
+      'Use it where one page arranges the same things, with the same actions, in two or three ways. A choice of what a section shows is a SegmentedControl; another question is another tab.',
+      'Give page its name: the group is “Layout of <page>”. Name each layout with one noun that says what it shows, with a glyph and, if useful, a one-sentence hint for its tooltip. The first layout is the default.',
+      'Own value and keep it for the person; apply onValueChange at once, and keep what is open, typed or selected above the layouts. The group is one Tab stop and the arrows change the layout.',
+      'Under 620 px of its nearest size container only the glyphs are drawn, with the same names: give the page, or the row the switch stands in, container-type: inline-size. Place it at the end of the page’s tab row, or before the page’s commands.',
+    ],
+  },
   SwatchPicker: {
     summary: 'Choose one color from a short row of data-palette swatches.',
     guidance: [

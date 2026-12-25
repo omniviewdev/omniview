@@ -127,6 +127,9 @@ const twoSeries = (labels: readonly string[], cut: string) => labels.map((label)
   return frame;
 });
 
+/** The sessions' subscriptions: what the window keeps of what it read listens besides. */
+const sessionTopics = () => [...host.topics.keys()].filter((topic) => topic.startsWith('signals/'));
+
 describe('what a result keeps and says', () => {
   it('is cut when any of its series is', async () => {
     const view = watched();
@@ -469,11 +472,11 @@ describe('what a query of signals asks', () => {
 
     first.unmount();
     await settle();
-    expect(host.topics.size).toBe(1);
+    expect(sessionTopics()).toHaveLength(1);
     second.unmount();
     await settle();
 
-    expect(host.topics.size).toBe(0);
+    expect(sessionTopics()).toEqual([]);
     expect(host.log).toEqual(['close']);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -564,7 +567,7 @@ describe('when a watch of signals ends', () => {
     await answer([golden('numeric')]);
 
     await visibility(true);
-    expect(host.topics.size).toBe(0);
+    expect(sessionTopics()).toEqual([]);
     expect(view.result.current.resultOf(one, 'cpu_usage')).toBeDefined();
     await visibility(false);
 
@@ -580,7 +583,7 @@ describe('when a watch of signals ends', () => {
     await act(async () => load.abort());
     await settle();
 
-    expect(host.topics.size).toBe(0);
+    expect(sessionTopics()).toEqual([]);
     expect(host.log).toEqual(['close']);
   });
 });

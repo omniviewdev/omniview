@@ -100,6 +100,13 @@ func (r *connectionRequest) check() error {
 	return nil
 }
 
+type checksRequest struct {
+	connectionRequest
+
+	// WithoutDocs leaves the documents of the checks out, for a reader that shows none.
+	WithoutDocs bool `json:"withoutDocs"`
+}
+
 type findingRequest struct {
 	Plugin     string `json:"plugin"`
 	Connection string `json:"connection"`

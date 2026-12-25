@@ -43,7 +43,6 @@ func TestOnlyAWindowTheHostCreatedIsShownFullRunsAndMayAskWhatAPersonChoosesAbou
 			} else {
 				require.Len(t, runs.Runs, 1)
 				assert.Empty(t, runs.Runs[0].SessionLabel, "a window that is not the host's own is shown no session")
-				assert.Empty(t, runs.Runs[0].ParamsHash, "nor the hash of the parameters")
 				assert.NotEqual(t, historyActionRun(uid).RunID, runs.Runs[0].RunID, "nor the identifier of the record the host keeps of the run, which names the session that made it")
 			}
 
@@ -91,7 +90,6 @@ func TestAHostWindowOfARealmMadeElsewhereIsNotShownWhatTheHostsWindowsAre(t *tes
 	require.NoError(t, err)
 	require.Len(t, runs.Runs, 1)
 	assert.Empty(t, runs.Runs[0].SessionLabel, "the service asks the realm it was given for the windows of the host, and that realm did not issue this one")
-	assert.Empty(t, runs.Runs[0].ParamsHash)
 
 	admin := NewGraphHistoryAdminService(fixture.admission, fixture.hub, graphquery.NewPresence(fixture.backend), fixture.backend, nil)
 	_, err = admin.ListOlderDetails(t.Context())

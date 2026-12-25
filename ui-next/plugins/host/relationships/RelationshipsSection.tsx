@@ -2,6 +2,8 @@ import { Badge, Button, CellView, Count, ErrorBody, GraphViewToggle, Icon, IconB
 import type { GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { NotLiveMark } from '../../../shell/core/history/NotLive';
+import { RELATIONSHIPS_LAYOUTS } from '../layout/pageLayouts';
+import { usePageLayout } from '../layout/usePageLayout';
 import { useLinkedActions } from './LinkedActions';
 import type { Group, Relationships, Row, RowLink } from './model';
 import type { RelationshipsPort } from './port';
@@ -39,13 +41,13 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
       return null;
     case 'outside':
       return (
-        <SectionCard title={TITLE} data-detail-section={SECTION_ID}>
+        <SectionCard title={TITLE} pad data-detail-section={SECTION_ID}>
           <Text as="p" variant="caption" tone="muted">{OUTSIDE}</Text>
         </SectionCard>
       );
     case 'failed':
       return (
-        <SectionCard title={TITLE} data-detail-section={SECTION_ID}>
+        <SectionCard title={TITLE} pad data-detail-section={SECTION_ID}>
           <ErrorBody
             title={FAILED.title}
             message={FAILED.message(state.problem.code, state.problem.detail, state.problem.reason)}
@@ -173,8 +175,15 @@ type SaidProps = Pick<Props, 'openInGraph' | 'port'> & {
 function Said({ port, relationships, live, graph, relisting, openInGraph }: SaidProps) {
   const { groups, count, exact, notRead, notReadAtLeast, stubs } = relationships;
   const linked = useLinkedActions(port, groups);
-  // L and the canvas's reductions ask for the full text alternative, including rows beyond "Show all".
-  const [view, setView] = useState<GraphView | 'expanded'>('list');
+  // Graph or List is the person's, kept for every such section. L and the canvas's reductions ask for the full text alternative, including rows beyond "Show all": that is this section's, and changes nothing that is kept.
+  const { layout, choose } = usePageLayout(RELATIONSHIPS_LAYOUTS);
+  const [expanded, setExpanded] = useState(false);
+  const view = expanded ? 'expanded' : layout;
+  const setView = (next: GraphView) => {
+    setExpanded(false);
+    choose(next);
+  };
+
   const [direction, setDirection] = useState<GraphFlowDirection>();
   const actions = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -186,12 +195,12 @@ function Said({ port, relationships, live, graph, relisting, openInGraph }: Said
   const controls = (
     <div className={styles.actions} ref={actions}>
       <Marks relationships={relationships} live={live} relisting={relisting} />
-      {graph === undefined && view === 'list' ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
+      {view === undefined || (graph === undefined && view === 'list') ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
     </div>
   );
   return (
     <SectionCard title={TITLE} count={exact ? count : undefined} actions={controls} data-detail-section={SECTION_ID}>
-      {groups.length === 0 && notRead.length === 0 && stubs.length === 0 ? null : (
+      {view === undefined || (groups.length === 0 && notRead.length === 0 && stubs.length === 0) ? null : (
         <div className={styles.body}>
           {/* The graph is withheld while the answer is paused or being read again, never the relationships: the list stands in, and the choice of the person is kept for when the graph can be drawn. */}
           {view !== 'graph' || graph === undefined ? groups.map((group) => (
@@ -202,7 +211,7 @@ function Said({ port, relationships, live, graph, relisting, openInGraph }: Said
               direction={direction}
               onDirectionChange={setDirection}
               onViewChange={(next) => {
-                setView(next === 'list' ? 'expanded' : next); 
+                setExpanded(next === 'list');
               }}
               openInGraph={openInGraph}
               rowOf={(row) => rowOf(row, linked.menu)}
@@ -254,7 +263,7 @@ function Indented({ depth, children }: { readonly depth: number; readonly childr
 }
 
 /**
- * A row of the kit's list: a reference to the resource (the mark of its kind, its kind and its name, a link to its page when the window has one), over where it is and how it is related, and, at the end, what stands of it and since when. Every cell but the reference is the
+ * A row of the kit's list: a reference to the resource (the mark of its kind, its kind and its name, a link to its page when the window has one), then where it is and how it is related, on the same line, and, at the end, what stands of it and since when. Every cell but the reference is the
  * kit's `CellView`, which keeps an age current by the page's one age clock. The reference is the row's one control, and the marks after it are Tab stops of their own, so that what they say can be reached.
  */
 function rowOf(row: Row, menu: string | undefined): ListRow {
@@ -263,15 +272,16 @@ function rowOf(row: Row, menu: string | undefined): ListRow {
     aside: menu === undefined || !row.acts ? undefined : <IconButton icon="ellipsis" label={ACTIONS.of(row.name)} variant="ghost" size="row" {...menuTrigger(menu, row.key)} />,
     title: (
       <Indented depth={row.depth}>
-        <ResourceRef kind={row.kind} name={row.name} visual={row.visual.visual} type={row.visual.type} target={row.resource === undefined ? undefined : { resource: row.resource }} unavailable={NO_PAGE} />
+        <span className={styles.title}>
+          <ResourceRef kind={row.kind} name={row.name} visual={row.visual.visual} type={row.visual.type} target={row.resource === undefined ? undefined : { resource: row.resource }} unavailable={NO_PAGE} />
+          {row.detail === undefined ? null : (
+            <span className={styles.detail} data-relationship-detail="">
+              <CellView cell={row.detail} />
+            </span>
+          )}
+        </span>
       </Indented>
     ),
-    detail:
-      row.detail === undefined ? undefined : (
-        <Indented depth={row.depth}>
-          <CellView cell={row.detail} />
-        </Indented>
-      ),
     meta:
       row.states.length === 0 && !row.live && row.since === undefined && row.links.length === 0 ? undefined : (
         <span className={styles.meta}>

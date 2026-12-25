@@ -174,6 +174,23 @@ func (c *Config) narrowsAny(after *Config) bool {
 	return false
 }
 
+// viewChangesAnswers says whether after answers otherwise than c for a connection that either lists: a row that restricts
+// takes something from it, or gives something back, as to a connection that is listed for the first time.
+func (c *Config) viewChangesAnswers(after *Config) bool {
+	for pluginID, rows := range after.Connections {
+		for _, listed := range []map[string]listedID{c.ids[pluginID], after.ids[pluginID]} {
+			for connection := range listed {
+				for row := range rows {
+					if after.restrictedBy(pluginID, row, connection) != c.restrictedBy(pluginID, row, connection) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
 // closedRows are the rows to write so that a connection that is blocked, or has the preset none, stays so under every id it
 // has: under its own id where it inherits that and sets nothing itself, and under the former ids that it alone claims. Only
 // those two values are written, which nothing is narrower than, and only for the plugins that state former ids, whose claims
@@ -291,6 +308,10 @@ func (r *Relay) takeView(ids idView) {
 	} else {
 		r.authority.relist(ids)
 	}
+	if news {
+		// The watch of a subscription holds a bound read: one admitted before the view changed an answer is admitted again.
+		r.projectProvidersLocked()
+	}
 	if len(rows) > 0 || r.viewUnsaved {
 		err := r.save(next)
 		r.viewUnsaved = err != nil
@@ -312,11 +333,20 @@ func (v idView) same(other idView) bool {
 	})
 }
 
-// relist takes a view that alters no answer (Relay.takeView).
+// relist takes a view that alters no answer of a connection that was listed (Relay.takeView).
 func (a *Authority) relist(ids idView) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	before := a.cfg
 	a.cfg.ids = ids
+	a.countViewLocked(&before)
+}
+
+// countViewLocked makes a view that changes what a bound read answers, whichever way, another revision of the reads.
+func (a *Authority) countViewLocked(before *Config) {
+	if before.viewChangesAnswers(&a.cfg) {
+		a.views++
+	}
 }
 
 // narrow takes the policy of a new view of the connections. Unlike UpdatePolicy it is no new revision: it ends the calls whose
@@ -325,6 +355,7 @@ func (a *Authority) narrow(next Config) {
 	a.mu.Lock()
 	before := a.cfg
 	a.cfg = next.clone()
+	a.countViewLocked(&before)
 	for _, call := range a.calls {
 		if call.bound && a.narrowedLocked(call, &before) {
 			call.cancel()
@@ -339,7 +370,8 @@ func (a *Authority) narrow(next Config) {
 
 // narrowedLocked says whether the answer of the call c, admitted under before, is now another: its tool is no longer allowed
 // on its connection, or must be confirmed and did not have to be. A read of a provider's content, the list of the connections
-// and a tool that reads the graph may answer of any connection, so they end when any listed connection has lost something.
+// and a tool that reads the graph or is the host's own may answer of any connection, so they end when any listed connection
+// has lost something.
 func (a *Authority) narrowedLocked(c *authorityCall, before *Config) bool {
 	if c.read != nil {
 		return before.narrowsAny(&a.cfg)
@@ -347,8 +379,9 @@ func (a *Authority) narrowedLocked(c *authorityCall, before *Config) bool {
 	if !a.allowedLocked(c) {
 		return true
 	}
-	// The list of the connections and a tool that reads the graph answer for every connection.
-	if (c.tool.BuiltIn || len(c.tool.nativeOperations) > 0) && before.narrowsAny(&a.cfg) {
+	// The list of the connections and a tool that reads the graph answer for every connection, and a host tool holds the
+	// gate of the view it was admitted under (callGate), which may answer of any.
+	if (c.tool.BuiltIn || c.tool.Host || len(c.tool.nativeOperations) > 0) && before.narrowsAny(&a.cfg) {
 		return true
 	}
 	if c.connection == "" || c.confirm {

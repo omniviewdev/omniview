@@ -23,6 +23,8 @@ const (
 	LabelName = "name"
 	// ScopePlugin is a dimension of the scope of a connection: its plugin.
 	ScopePlugin = "plugin"
+	// LabelDamagedBinding is the label, "true", of a connection whose record of bindings cannot be read.
+	LabelDamagedBinding = "damagedBinding"
 	// ScopeConnection is the other: the connection itself. A connection is a population of its own, so that what a caller may read of the host is decided for each connection
 	// and not for each plugin: the person's switch of one connection ends the reading of its node and its keys at once, and the history of that node is read by nobody.
 	ScopeConnection = "connection"
@@ -36,6 +38,18 @@ const (
 	// MaxRecorded is the most connections the host records in all.
 	MaxRecorded = 256
 )
+
+// The relationship of a connection to the credential bound to one of its slots, and the origin of those edges.
+const (
+	relAuthenticatesWith = "authenticates_with"
+	bindingOrigin        = "connection/binding"
+)
+
+// Binding is the credential that a slot of a connection is bound to.
+type Binding struct {
+	Slot       string
+	Credential string
+}
 
 // ConnectionScope returns the scope key of the population of a connection of a plugin.
 func ConnectionScope(plugin, connection string) string {
@@ -63,11 +77,20 @@ type Connection struct {
 	// one. The source puts the configured keys first, so that they are the ones inside the bound when there are more keys than a node holds. The connection holds each, and refers to none,
 	// so that it and what it reaches are one thing seen twice. A key that refers to a value is left out, as is one the history cannot hold.
 	Keys []graphhistory.Key
+	// References are the values that the connection refers to and does not hold: what its configuration says it signs in with. Each names its relationship; one that names none is left out, as is one
+	// the history cannot hold. They are inside the bound of a node after the keys that it holds.
+	References []graphhistory.Key
 	// Withheld counts the keys that the source left out of Keys because their kind is sensitive and the host had no key to hash a value with (the key custody was not available): a plain value is never sent.
 	Withheld int
 	// Refused counts the keys that the plugin listed from its own configuration and the source left out of Keys because the table of core kinds refuses them: a kind that is not a core kind,
 	// or a value that its kind does not accept.
 	Refused int
+	// Bindings are the credentials bound to the slots of the connection, and BindingsKnown says that the host knows them all: while
+	// it does not, what was recorded of them is left as it was. DamagedBinding says that the record of them cannot be read. The
+	// source gives the bindings in the order of the slots, so that a connection that did not change is not written again.
+	Bindings       []Binding
+	BindingsKnown  bool
+	DamagedBinding bool
 }
 
 // PluginConnections is what the host knows of the connections of one plugin.
@@ -167,6 +190,10 @@ func (*ConnectionWriter) Sensitivity() Sensitivity { return Recorded }
 // Lists says what the host sees of the connections of the plugins the topic names, and of the other plugins what the bounds change: the connections that fall outside them are
 // ended, and the ones that come inside are listed. What ends comes first.
 func (w *ConnectionWriter) Lists(_ context.Context, topic string) ([]Listing, error) {
+	// A topic with a "/" is another writer's, no plugin's: the source is not asked, so that nothing follows of it.
+	if strings.Contains(topic, "/") {
+		return nil, nil
+	}
 	// The source reaches into the host, so it is asked before the lock of the writer is taken, and never under it.
 	named := w.source(topic, MaxPerPlugin)
 	installed, known := w.installed()
@@ -308,25 +335,49 @@ func memberOf(plugin string, connection Connection) (graphhistory.Upsert, bool) 
 	} else {
 		withheld = append(withheld, LabelName)
 	}
-	return graphhistory.Upsert{
-		Scope: "", Name: plugin + "/" + connection.ID, Incarnation: "", Keys: holds(connection.Keys), Labels: labels, WithheldLabels: withheld,
+	member := graphhistory.Upsert{
+		Scope: "", Name: plugin + "/" + connection.ID, Incarnation: "", Keys: keysOf(connection.Keys, connection.References), Labels: labels, WithheldLabels: withheld,
 		Attributes: nil, SourceRevision: "", EventTime: "", Edges: nil, EdgeOrigins: nil,
-	}, true
+	}
+	switch {
+	case connection.DamagedBinding:
+		labels[LabelDamagedBinding] = "true"
+	case connection.BindingsKnown:
+		member.EdgeOrigins, member.Edges = []string{bindingOrigin}, bindingEdges(connection.Bindings)
+	}
+	return member, true
 }
 
-// holds returns the keys a connection holds: those that identify, once each, that the history can hold, at most as many as a resource carries.
-func holds(keys []graphhistory.Key) []graphhistory.Key {
-	var held []graphhistory.Key
-	for _, key := range keys {
-		if key.Refers() || key.Validate() != nil || slices.Contains(held, key) {
+// bindingEdges are the edges of a connection to the credentials of its slots, in the order the source gives them. They name
+// their targets in no environment: the host fills in its own.
+func bindingEdges(bindings []Binding) []graphhistory.Edge {
+	var edges []graphhistory.Edge
+	for _, binding := range bindings {
+		if binding.Slot == "" || binding.Credential == "" {
 			continue
 		}
-		if len(held) == graphhistory.MaxKeys {
-			break
-		}
-		held = append(held, key)
+		edges = append(edges, graphhistory.Edge{
+			Relationship: relAuthenticatesWith, Sense: graphhistory.SenseForward, Label: binding.Slot,
+			Target: graphhistory.Ref{Environment: "", Type: CredentialType, Scope: CredentialScope(), Name: binding.Credential},
+			Origin: bindingOrigin, Attributes: nil,
+		})
 	}
-	return held
+	return edges
+}
+
+// keysOf returns the keys of the node of a connection: those it holds and then those of the values it refers to, once each, that the history can hold, at most as many as a resource carries.
+func keysOf(held, references []graphhistory.Key) []graphhistory.Key {
+	var keys []graphhistory.Key
+	add := func(listed []graphhistory.Key, refers bool) {
+		for _, key := range listed {
+			if len(keys) < graphhistory.MaxKeys && key.Refers() == refers && key.Validate() == nil && !slices.Contains(keys, key) {
+				keys = append(keys, key)
+			}
+		}
+	}
+	add(held, false)
+	add(references, true)
+	return keys
 }
 
 // clamp returns as much of the text as a name of the history holds: valid text, cut at a character.

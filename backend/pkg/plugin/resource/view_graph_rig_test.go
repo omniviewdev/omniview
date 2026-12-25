@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -127,6 +129,21 @@ type graphArmRig struct {
 	connectionCalls map[[2]string]int
 	invalid         error
 	readers         map[string]bool
+	// refusedObject names a resource that the policy of the host refuses every reader.
+	refusedObject string
+	// lending is what lends between plugins in a rig over a host's windows; nothing is lent without it.
+	lending access.Lenders
+}
+
+// Terms is [access.Lenders.Terms] of the rig's policy.
+func (r *graphArmRig) Terms(ctx context.Context, contributor string, owner access.Key, operation string, types []string) ([]access.Terms, error) {
+	r.mu.Lock()
+	lending := r.lending
+	r.mu.Unlock()
+	if lending == nil {
+		return make([]access.Terms, len(types)), nil
+	}
+	return lending.Terms(ctx, contributor, owner, operation, types)
 }
 
 func newGraphArmRig(t testing.TB) *graphArmRig {
@@ -162,8 +179,8 @@ func newGraphArmRigSetup(t testing.TB, host *hostWindowRealm, setup func(*GraphI
 	admission := NewGraphHistoryAdmission(valid, graphTestRealm{host: host}, boundary, rig.settings, rig.ingest, logging.NewNop())
 	policy := rig.policy
 	if host != nil {
-		policy = historyWindowPolicy(admission)
-		rig.hub = newGraphHub(rig.history, admission, policy, rig.clock, nil)
+		policy = historyWindowPolicy(admission, access.WithLending(rig))
+		rig.hub = newGraphHub(rig.history, admission, policy, rig.clock, NewGraphLive(ctrl, boundary))
 	}
 	rig.queries = NewGraphQueryService(admission, rig.hub, policy, nil)
 	// The delivery asks the arm what the controller's coordinator asks it (view_owner_hooks.go).
@@ -201,7 +218,7 @@ func (a armAuthority) CoversGraphPopulation(invocation.Principal, string, invoca
 func (r *graphArmRig) authorize(principal invocation.Principal, operation string, target invocation.Target) error {
 	r.mu.Lock()
 	refused := r.refused[principal.Owner()] || r.refusedOperations[operation] || target.Connection != "" && target.Connection == r.refusedConnection ||
-		r.refusedTo[[2]string{principal.Owner(), target.Connection}]
+		r.refusedTo[[2]string{principal.Owner(), target.Connection}] || r.refusedObject != "" && strings.Contains(target.Object, r.refusedObject)
 	gate := r.holds[operation]
 	if !refused {
 		r.calls[operation]++

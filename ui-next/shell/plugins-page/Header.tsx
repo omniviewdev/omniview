@@ -1,5 +1,5 @@
 import { Button, Chip, Icon, IconButton, Line, ProgressBar, Rating, Status, Text, menuTrigger, useMenu, type IconName, type MenuItem } from '@omniviewdev/kit';
-import { Fragment, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import type { Availability } from './core/availability';
 import { compactCount, ratingOf, type CatalogPlugin } from './core/catalog';
 import { pluginWebAddress } from './core/inventory';
@@ -9,6 +9,11 @@ import { RUNNING } from './core/words';
 import styles from './Header.module.css';
 import { roleOf } from './StateChip';
 import { Tile } from './Tile';
+import { handFocusOn } from './focusHandOver';
+import type { HeldActionsProps } from './HeldActions';
+import { NotLoaded } from './NotLoaded';
+
+const HeldActions = lazy(async () => import('./HeldActions').catch(() => ({ default: (_: HeldActionsProps) => <NotLoaded /> })));
 
 // The action cluster holds only the controls this state offers, with a shared width for a button and the progress that replaces it.
 
@@ -35,6 +40,8 @@ const WORKING: Readonly<Record<Operation, string>> = {
   enable: 'Enabling…',
   disable: 'Disabling…',
   uninstall: 'Uninstalling…',
+  restore: 'Putting back…',
+  remove: 'Removing…',
 };
 
 type Verb = { readonly label: 'Retry' | 'Enable' | 'Start'; readonly icon: IconName; readonly availability: Availability; readonly run: (model: PluginsModel, id: string) => void };
@@ -93,7 +100,8 @@ function itemsOf(row: RowView, model: PluginsModel, onUninstall: (id: string) =>
     });
   }
 
-  if (!row.plugin.builtin) {
+  // A plugin that is held back is removed by its own button (`HeldActions`).
+  if (!row.plugin.builtin && row.state.cause !== 'interrupted') {
     if (items.length > 0) {
       items.push({ kind: 'separator', id: 'uninstall-separator' });
     }
@@ -152,13 +160,7 @@ function Progress({ word, name, claim, restoreToDetail = false }: ProgressProps)
 
     return () => {
       if (element.contains(doc.activeElement)) {
-        const pane = element.closest<HTMLElement>('[data-pl-part="detail"]');
-        queueMicrotask(() => {
-          if (pane?.isConnected === true && doc.activeElement === doc.body) {
-            const next = restoreToDetail ? pane : pane.querySelector<HTMLElement>('[data-pl-part="head-actions"] button:not(:disabled):not([aria-disabled="true"])') ?? pane;
-            next.focus();
-          }
-        });
+        handFocusOn(element, restoreToDetail);
       }
     };
   }, [restoreToDetail]);
@@ -235,7 +237,7 @@ function headerFacts(publisher: string, license: string, category: string, catal
     };
 
     facts.push(onOpenLink === undefined
-      ? <a href={repository} className={styles.externalLink} target="_blank" rel="noopener noreferrer">{label}</a>
+      ? <a href={repository} tabIndex={0} className={styles.externalLink} target="_blank" rel="noopener noreferrer">{label}</a>
       : <button type="button" role="link" tabIndex={0} className={styles.externalLink} onClick={open} onAuxClick={open}>{label}</button>);
   }
 
@@ -307,6 +309,12 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
             return had || (releaseWorking !== undefined && releaseClaim());
           }}
         />
+      ) : state.cause === 'interrupted' ? (
+        <Suspense fallback={null}>
+          <HeldActions row={row} model={model} onPress={() => {
+            pressed.current = true;
+          }} />
+        </Suspense>
       ) : verb === undefined ? change : (
         <Button variant="primary" icon={verb.icon} disabledReason={verb.availability.available ? undefined : verb.availability.reason} onClick={() => {
           pressed.current = true;
@@ -315,7 +323,7 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
           {verb.label}
         </Button>
       )}
-      secondary={releaseWorking !== undefined ? null : verb !== undefined && change !== null ? change : row.actions.reload.available && state.kind !== 'stopped' ? (
+      secondary={releaseWorking !== undefined || state.cause === 'interrupted' ? null : verb !== undefined && change !== null ? change : row.actions.reload.available && state.kind !== 'stopped' ? (
         <Button icon="refresh" onClick={() => {
           pressed.current = true;
           model.reload(row.id);

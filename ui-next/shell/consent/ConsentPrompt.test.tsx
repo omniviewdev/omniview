@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../palette/testing';
-import { ConsentPrompt, MODAL_RETRY_MS } from './ConsentPrompt';
+import { ConsentPrompt, MODAL_RETRY_MS, type ConsentPromptProps } from './ConsentPrompt';
+import { ConsentSheet } from './ConsentSheet';
 import type { ConsentChoice, ConsentHost } from './consentHost';
-import { INTERACTIVE_MS, RECHECK_MS, type ConsentRecord } from './consentRules';
+import { INTERACTIVE_MS, RECHECK_MS, type ConsentRecord, type Sends } from './consentRules';
 import { createInteractiveGate } from './windowInteractive';
 
 // The sheet over a host in memory and fake timers: when it comes, when it stays away, and what its choices are.
@@ -16,7 +17,7 @@ const fresh: ConsentRecord = {
 
 type Fake = { readonly host: ConsentHost; readonly answers: ConsentChoice[]; readonly dismissals: { count: number }; readonly reads: { count: number } };
 
-function fakeHost(record: ConsentRecord | undefined, answer?: ConsentHost['answer']): Fake {
+function fakeHost(record: ConsentRecord | undefined, answer?: ConsentHost['answer'], sends: Sends = { telemetry: true, reports: true }): Fake {
   const answers: ConsentChoice[] = [];
   const dismissals = { count: 0 };
   const reads = { count: 0 };
@@ -29,6 +30,7 @@ function fakeHost(record: ConsentRecord | undefined, answer?: ConsentHost['answe
         reads.count += 1;
         return record;
       },
+      sends: async () => sends,
       answer: answer ?? (async (level) => {
         answers.push(level);
       }),
@@ -58,10 +60,14 @@ async function advance(ms: number): Promise<void> {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
+  // The sheet is a chunk of its own, asked for when it is due and drawn once it is here.
+  await act(async () => {
+    await vi.dynamicImportSettled();
+  });
 }
 
-function mount(fake: Fake, extra: { interactive?: boolean; modalOpen?: () => boolean } = {}) {
-  const element = (interactive: boolean) => <ConsentPrompt interactive={interactive} host={fake.host} modalOpen={extra.modalOpen ?? (() => false)} now={clock} />;
+function mount(fake: Fake, extra: { interactive?: boolean; modalOpen?: () => boolean; loadSheet?: ConsentPromptProps['loadSheet'] } = {}) {
+  const element = (interactive: boolean) => <ConsentPrompt interactive={interactive} host={fake.host} modalOpen={extra.modalOpen ?? (() => false)} now={clock} loadSheet={extra.loadSheet} />;
   const view = render(element(extra.interactive ?? true));
   return { ...view, setInteractive: (value: boolean) => {
     view.rerender(element(value)); 
@@ -137,10 +143,54 @@ describe('when the sheet shows', () => {
     expect(within(dialog!).getByText('Startup timings are now shared at the performance level.')).toBeTruthy();
   });
 
+  it('waits for a modal that was opened while its chunk was loading', async () => {
+    let arrive!: () => void;
+    const chunk = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    let open = false;
+    mount(fakeHost(fresh), { modalOpen: () => open, loadSheet: async () => {
+      await chunk;
+      return ConsentSheet;
+    } });
+    await advance(INTERACTIVE_MS);
+
+    open = true;
+    await act(async () => {
+      arrive();
+    });
+    expect(sheet()).toBeNull();
+
+    open = false;
+    await advance(MODAL_RETRY_MS);
+    expect(sheet()).not.toBeNull();
+  });
+
   it('does not say what changed on the first run', async () => {
     mount(fakeHost({ ...fresh, changed: 'ignored' }));
     await advance(INTERACTIVE_MS);
     expect(screen.queryByText('ignored')).toBeNull();
+  });
+});
+
+describe('what a build cannot send', () => {
+  it('is not asked about: the sheet stays away where nothing can be sent', async () => {
+    mount(fakeHost(fresh, undefined, { telemetry: false, reports: false }));
+    await advance(INTERACTIVE_MS * 3);
+    expect(sheet()).toBeNull();
+  });
+
+  it.each([
+    ['usage data only', { telemetry: true, reports: false }, ['Keep it on this computer', 'Share errors', 'Share errors and performance data']],
+    ['crash reports only', { telemetry: false, reports: true }, ['Keep it on this computer', 'Share crash reports']],
+  ])('is not a choice: a build that sends %s offers that', async (_name, sends, titles) => {
+    mount(fakeHost(fresh, undefined, sends));
+    await advance(INTERACTIVE_MS);
+    const radios = screen.getAllByRole('radio', { hidden: true });
+    expect(radios).toHaveLength(titles.length);
+    titles.forEach((title, index) => {
+      expect(radios[index]?.textContent?.startsWith(title)).toBe(true);
+    });
   });
 });
 

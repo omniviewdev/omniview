@@ -364,6 +364,11 @@ func (c *CredentialRecords) settleUnbindsLocked(ctx context.Context, store recor
 	var removed []string
 	for _, id := range ids {
 		err = view.deleteIn(ctx, store, id)
+		// Only a removal that the store says it made: a read settles these, and one that is told of a failure would read again
+		// at once, without end.
+		if made(err) {
+			c.noteChange()
+		}
 		if recordRemoved(err) {
 			removed = append(removed, unbindEntry(owner, id))
 			continue

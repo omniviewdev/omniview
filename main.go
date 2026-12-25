@@ -30,8 +30,13 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
+	agentcontextdesktop "github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop"
+	contexttools "github.com/omniviewdev/omniview/backend/pkg/agentcontext/tools"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/factsource"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/healthsource"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/hostactions"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	checksettings "github.com/omniviewdev/omniview/backend/pkg/checks/settings"
@@ -60,6 +65,7 @@ import (
 	problemsdesktop "github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	problemsources "github.com/omniviewdev/omniview/backend/pkg/problems/sources"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/backend/pkg/signals/contextsource"
 	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
@@ -175,6 +181,14 @@ func (r checkPackReports) CheckPackReport(pluginID string) plugin.CheckPackRepor
 	return (*r.manager).CheckPackReport(pluginID)
 }
 
+// pageWindows asks the window service, which the composition makes after what asks it: page context answers no call
+// before the application runs.
+type pageWindows struct{ service **window.Service }
+
+func (w pageWindows) Workspaces() []agentcontext.Workspace {
+	return window.Workspaces(*w.service).Workspaces()
+}
+
 // checkWake is what a change of the findings of a connection wakes: what shows its badges, and the windows.
 func checkWake(badges func(pluginID, connection string), windows *checksdesktop.Events) func(pluginID, connection string) {
 	return func(pluginID, connection string) {
@@ -229,6 +243,7 @@ func boundServiceTypes() []any {
 		(*plugin.ThemeService)(nil),
 		(*plugin.CredentialService)(nil),
 		(*mcprelay.ServiceWrapper)(nil),
+		(*agentcontextdesktop.Service)(nil),
 		(*pluginlog.ServiceWrapper)(nil), // registered only when plugin logging is available
 		(*window.Service)(nil),
 		(*report.Binding)(nil),
@@ -470,7 +485,6 @@ func main() {
 		os.Getenv("OMNIVIEW_PROCESS_BRIDGE_ENDPOINT") != "" && os.Getenv(diagnostics.StartupExitEnv) != "1" {
 		nativeQuit = &instance.NativeQuit{}
 		options.ShouldQuit = nativeQuit.ShouldQuit
-		options.PostShutdown = nativeQuit.PostShutdown
 	}
 	// AppKit runs Wails shutdown synchronously on the main thread. Keep its
 	// event loop alive until plugin RPCs and their WebKit callers have drained.
@@ -581,8 +595,8 @@ func main() {
 	defer stateDir.Close()
 
 	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
-	// <state>/telemetry/crashes for the next start to collect. It is closed on a clean quit only, so a crash or a log.Fatal leaves
-	// its marker. The error is logged once the logger exists.
+	// <state>/telemetry/crashes for the next start to collect. It is closed at the end of a clean quit only, so a crash, a kill, a hang
+	// of the shutdown or a log.Fatal leaves its marker. The error is logged once the logger exists.
 	hostCrashDir := crashcapture.Root(stateDir.RootDir().ResolvePath(""))
 	hostCrash, hostCrashErr := crashcapture.Start(hostCrashDir, crash.Meta{ //nolint:exhaustruct // the kit fills the rest
 		SessionID:  telemetryidentity.SessionID(),
@@ -591,6 +605,15 @@ func main() {
 		Channel:    profile.Descriptor.Channel,
 		Commit:     version.GitCommit,
 	})
+	if options.SingleInstance != nil {
+		if discardErr := discardFinishedQuit(hostCrashDir, telemetryidentity.SessionID(), options.SingleInstance.UniqueID); discardErr != nil {
+			fmt.Fprintln(os.Stderr, "crash marker of the previous session not checked:", telemetryutil.ErrorClass(discardErr))
+		}
+	}
+	atQuitEnd := installQuitEnd(&options, hostCrash)
+	if nativeQuit != nil {
+		atQuitEnd.confirm = nativeQuit.PostShutdown
+	}
 	// A development build crashes here on purpose when OMNIVIEW_TEST_CRASH says so (crash_trigger_dev.go).
 	fireTestCrash(os.Getenv)
 
@@ -724,14 +747,17 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: diagnostics initialization: %v\n", err)
 		os.Exit(1)
 	}
-	defer applicationDiagnostics.Close()
 	diagnosticsHTTP, err := appdiagnostics.StartHTTP(context.Background(), applicationDiagnostics, appdiagnostics.HTTPOptions{RuntimeDirectory: profile.RuntimeRoot, WorkspaceID: profile.Descriptor.WorkspaceID, StateRoot: profile.Descriptor.StateRoot, Source: diagnosticsSource})
 	if err != nil {
 		// A stale or invalid discovery file must not keep the IDE from starting.
 		// In-app diagnostics keep working; only the agent endpoint is unavailable.
 		fmt.Fprintf(os.Stderr, "warning: diagnostics endpoint disabled: %v\n", err)
-	} else {
-		defer diagnosticsHTTP.Close()
+	}
+	atQuitEnd.closeDiagnostics = func() {
+		if diagnosticsHTTP != nil {
+			_ = diagnosticsHTTP.Close()
+		}
+		_ = applicationDiagnostics.Close()
 	}
 
 	// Bootstrap telemetry (tracing, metrics, log shipping, profiling).
@@ -871,7 +897,10 @@ func main() {
 	resourceController := resource.NewController(log, settingsProvider, stateDir.PluginStore, resourceBoundary)
 	actionTraceFilter := telemetrySvc.TraceExportFilter()
 	resourceController.SetTraceStageFilter(actionTraceFilter)
-	broker := actions.NewBroker(consent.NewPresenter(app))
+	var pluginManager plugin.Manager
+	broker := actions.NewBroker(consent.NewPresenter(app, func() consent.Theme {
+		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), pluginManager.BuiltinTheme)
+	}))
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)
 	windowLog := invocation.WithLogger(log.Named("window-realm"))
@@ -894,18 +923,21 @@ func main() {
 	inventoryBinding := resource.NewEstateInventoryBinding(authenticatedWindows, attachInventory)
 	resourceVisuals := derived.NewResourceVisuals(visualEngine, resourceUIRealm, visualAssets)
 	// Only a window the realm saw the host create is shown the session of an agent that made an action, in the snapshot it is answered with: a page of a browser, and a session of
-	// the audit gateway, are not. No event carries it: the emit below reaches every window and every socket, whichever subscription the change was built for.
-	activityService, err := activity.NewService(stateDir.RootDir(), func(topic string, change activity.Change) {
-		app.Event.Emit(topic, change)
-	}, activity.WithHostWindows(resourceUIRealm))
+	// the audit gateway, are not. No event carries it: in server mode the broadcast below reaches every page and every socket, whichever subscription the change was built for.
+	var broadcastActivity func(string, activity.Change)
+	if browserSockets != nil {
+		broadcastActivity = func(topic string, change activity.Change) { app.Event.Emit(topic, change) }
+	}
+	activityFeeds := activity.NewWindowFeeds(broadcastActivity)
+	activityService, err := activity.NewService(stateDir.RootDir(), activityFeeds.Deliver, activity.WithHostWindows(resourceUIRealm))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: cannot open activity history: %v\n", err)
 		os.Exit(1)
 	}
 	if failure := activityService.LoadFailure(); failure != nil {
 		// Class only: the decoder error can describe file content.
-		log.Errorw(context.Background(), "activity history unreadable; moved aside and starting empty",
-			"file", "activities.json", "quarantine", failure.Quarantine,
+		log.Errorw(context.Background(), "activity history unreadable; starting empty",
+			"file", failure.File, "quarantine", failure.Quarantine,
 			"errorClass", telemetryutil.ErrorClass(failure.Cause), "errorType", fmt.Sprintf("%T", failure.Cause))
 	}
 
@@ -944,7 +976,7 @@ func main() {
 		graphIngest.SetLinks(graphLinks)
 		runHistories = append(runHistories, graphIngest)
 	}
-	actionHistory := actions.WithRunParamsKey(actions.JoinRunHistories(append(runHistories, resourceController.RefreshAfterRuns())...))
+	actionHistory := actions.JoinRunHistories(append(runHistories, resourceController.RefreshAfterRuns())...)
 	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on. References are
 	// checked against the binding of their route, which asks the plugin for its catalog once and not for each resource of a read.
 	graphHistoryAdmission := resource.NewGraphHistoryAdmission(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary,
@@ -952,8 +984,12 @@ func main() {
 	// One policy says what a caller may read of the recorded graph: the ingest says what each connection observes and what the host records of itself, the person's switches
 	// which connections are recorded, and the transport which windows it authenticated. An agent reads the connections that the relay's settings allow its session, which the relay's
 	// authority says for each call, and every other rule of the policy holds for it as it holds for any caller: the tools of the graph family are what asks.
+	// The plugin manager, which is built below, knows the manifests that the windows of one plugin are lent another's types by.
+	lenders := resource.NewLenders(func(consumer, owner string) resource.PluginLending {
+		return plugin.LendingOf(pluginManager, consumer, owner)
+	}, resourceController)
 	graphAccess := access.New(graphIngest, access.WithRecording(graphHistorySettings.Enabled), access.WithWindows(authenticatedWindows), access.WithHost(graphIngest),
-		access.WithHostWindows(authenticatedWindows), access.WithAgents(mcpAuthority))
+		access.WithHostWindows(authenticatedWindows), access.WithAgents(mcpAuthority), access.WithLending(lenders))
 	// The hub is the one reader of the history: the service that reads the graph for a window, and the one that maintains the history, ask it.
 	graphLive := resource.NewGraphLive(resourceController, resourceBoundary)
 	graphLive.SetKeyPolicy(graphKeyPolicy)
@@ -983,8 +1019,7 @@ func main() {
 	}
 	// Who answers both: a development instance's approver says yes, and every other instance's puts the question in a dialog, one at a time (credentialApprover).
 	approver := credentialApprover(profile.Descriptor, raiseMainWindow)
-	// The question about a binding names plugins as the plugin manager, which is built below, knows them.
-	var pluginManager plugin.Manager
+	// The question about a binding names plugins as the plugin manager knows them.
 	pluginName := func(id string) (string, error) {
 		meta, metaErr := pluginManager.GetPluginMeta(id)
 		return meta.Name, metaErr
@@ -1055,7 +1090,33 @@ func main() {
 	})
 	defer checkProblems.Close()
 	checkHost.OnChange(checkProblems.Changed)
+	// Visual rules read the worst finding of an object and how many it has.
+	checkFacts := factsource.New(checkHost, visualEngine)
+	defer checkFacts.Close()
+	checkHost.OnChange(checkFacts.Changed)
 	checkProblems.Changed("", "")
+	// What a person has open, as far as an agent may be told it: the store holds what the windows send, and the view
+	// answers of it, of what the host holds of its plugins and of what the checks found.
+	pageStore := agentcontext.NewStore()
+	pageHost, pageHostErr := resource.NewPageContext(resourceController, func(id string) (string, bool) {
+		name, nameErr := pluginName(id)
+		return name, nameErr == nil
+	})
+	if pageHostErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", pageHostErr)
+		os.Exit(1)
+	}
+	pageHealth := healthsource.New(healthsource.Config{
+		Host: checkHost, Registry: problemList, Published: checkProblems, Checks: checkHost.Engine().Checks,
+	})
+	pageSignals := contextsource.New(contextsource.Config{
+		Hub: signals.hub, Serves: signals.checks.Serves, Now: time.Now,
+		AfterFunc: func(wait time.Duration, run func()) { time.AfterFunc(wait, run) },
+	})
+	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageHealth, pageSignals, pageWindows{&windowService}, time.Now)
+	app.OnShutdown(pageView.Close)
+	pageHost.Observe(pageView.Changed)
+	pageEvents := agentcontextdesktop.NewEvents(pageStore, func(topic, payload string) { app.Event.Emit(topic, payload) })
 	// What the host itself knows is wrong. The alerts name connections as the connections' source read them, and are
 	// worded again after each of its reads.
 	problemPlugin := func(id string) string {
@@ -1078,7 +1139,10 @@ func main() {
 		},
 	})
 	defer connectionProblems.Close()
-	if observeErr := resource.OnConnectionsChange(resourceController, connectionProblems.Changed); observeErr != nil {
+	if observeErr := resource.OnConnectionsChange(resourceController, func() {
+		connectionProblems.Changed()
+		pageView.Changed()
+	}); observeErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", observeErr)
 		os.Exit(1)
 	}
@@ -1097,6 +1161,11 @@ func main() {
 	activityService.OnAlertsChange(alerts.Changed)
 	alertProblems.Store(alerts)
 	alerts.Changed()
+	// A row names its plugin as the manager knows it, and a plugin that is not loaded is named by its id: what was read meanwhile is worded again once it runs, and once
+	// its load has failed, which sends no state change.
+	for _, event := range []string{plugin.EventStateChange, plugin.EventUnloaded} {
+		app.Event.On(event, func(*application.CustomEvent) { alerts.Changed() })
+	}
 	problemService, problemServiceErr := problemsdesktop.New(problemsdesktop.Config{
 		Registry: problemList, Windows: authenticatedWindows, Host: checkHost,
 		Emit: func(topic, payload string) { app.Event.Emit(topic, payload) },
@@ -1193,10 +1262,14 @@ func main() {
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
+	// The graph history records the credentials and their issuers, with no label and nothing they are made of.
+	graphIngest.SetCredentialFacts(pluginManager)
 	// A plugin that is uninstalled is erased from the saved connections of signals, so that a new one under its id is told nothing.
 	pluginManager.AddUninstallObserver(signals.uninstalls)
-	// A token that a person binds to a datasource is used at the next read.
-	plugin.OnBuiltinBindingChange(pluginManager, func(pluginID string) { signals.hub.Retire(pluginID, "") })
+	// The hub lends and binds the sign-ins of datasources, and removes what an earlier run left of set-ups that did not finish, before any plugin starts.
+	signals.hub.SetSignIns(context.Background(), plugin.NewDatasourceSignIns(pluginManager))
+	// A token that a person binds, replaces or removes is used at the next read, and nothing read with the one before is kept.
+	plugin.OnBoundSecretChange(pluginManager, signals.hub.SignInChanged)
 	plugin.ConfigureActivities(pluginManager, resourceController, activityService, actionHistory)
 	// A plugin's backend reads the graph of its own connections through the hub, as the principal the host issues for each generation of its process. Every call is audited with who made it and what
 	// it was, and nothing of its parameters or its answer.
@@ -1321,6 +1394,7 @@ func main() {
 
 	// Create the AppService
 	appService := NewAppService(profile.Descriptor)
+	appService.sharing = sharingOf(fieldInstall, levelInputs.Policy, crashGateway())
 	// The Report a problem window's binding; the window service drops its draft when the window closes.
 	// Report slowness: the flight snapshot, goroutine and window profiles of the host and of the plugin behind the active
 	// surface, for the diagnostics bundle (plans/05 section 2.8). The window starts it through TelemetryBinding and the
@@ -1337,6 +1411,7 @@ func main() {
 		return mode
 	}, activeWorkLister(execController, logsController, networkerController, activityService))
 	updateService.checkInterval = func() time.Duration { return checkIntervalOf(coreSettings.CategoryValues("general")) }
+	updateService.focusMain = raiseMainWindow
 
 	// Create the bootstrap service that wraps startup/shutdown logic
 	// The native menu follows the keyboard bindings: it is built once the window service is ready, and rebuilt from here after.
@@ -1367,7 +1442,10 @@ func main() {
 
 	// Wrap the plugin manager interface in a concrete struct for v3 service
 	// registration (NewService requires a concrete pointer type).
-	pluginManagerSvc := &plugin.ServiceWrapper{Mgr: pluginManager}
+	pluginManagerSvc := &plugin.ServiceWrapper{
+		Mgr: pluginManager, AuthorizePrivateRegistry: nil, AuthorizeLocalInstall: nil,
+		ApproveInstall: pluginInstallApproval(authenticatedWindows, broker), AuthorizeMainWindow: window.FromMainWindow,
+	}
 	// A plugin page's telemetry is accepted only under the names its running plugin's manifest declares.
 	telemetryBinding := telemetry.NewTelemetryBinding(telemetrySvc)
 	telemetry.WirePluginUITelemetry(telemetryBinding, pluginManager.UITelemetry)
@@ -1446,7 +1524,7 @@ func main() {
 	graphTools := graphtools.New(graphtools.Config{Hub: graphHub, Reads: graphReads, Boundary: resourceBoundary})
 	// One list holds the host's own entries: the delete the hub runs and every tool of the families below. The relay serves the same families to agents; a window reads the list through
 	// the action service.
-	hostFamilies := []toolcatalog.HostTools{devTools.MCPTools(), graphTools}
+	hostFamilies := []toolcatalog.HostTools{devTools.MCPTools(), graphTools, contexttools.New(pageView)}
 	hostCatalog := actions.NewHostCatalog(hostFamilies...)
 	defer hostCatalog.Close()
 	// A window reads the list again when it changes: the event carries nothing.
@@ -1497,6 +1575,8 @@ func main() {
 		HostTools:           hostFamilies,
 		Access:              graphAccess,
 		Notifier:            mcprelay.NewWailsNotifier(),
+		ContextWants:        pageEvents.SetSharing,
+		Resources:           []mcprelay.ResourceProvider{mcprelay.NewContextResources(pageView)},
 		RefusedPluginIDs:    pluginManager.RefusedPluginIDs,
 		QuarantineSettled:   pluginManager.SettleRefusedIDs,
 		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).
@@ -1550,7 +1630,7 @@ func main() {
 	services := []application.Service{
 		// 1. Controllers — need ctx before plugin loading
 		application.NewService(actionService),
-		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm}),
+		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm, Feeds: activityFeeds}),
 		// Wails shuts services down in reverse order. The relay and resource
 		// controller settle action observations before graph history closes,
 		// and only the admin service closes it.
@@ -1596,6 +1676,7 @@ func main() {
 		application.NewService(pluginManagerSvc),
 		application.NewService(credentialService),
 		application.NewService(relayService),
+		application.NewService(agentcontextdesktop.New(authenticatedWindows, pageStore)),
 		application.NewService(report.NewBinding(reportService, func(ctx context.Context) bool {
 			if serverBuild || !window.OwnsReportPage(ctx, windowService) {
 				return false
@@ -1784,6 +1865,8 @@ func main() {
 			go visibility.run(app.Context())
 		},
 	})
+	// A page that loads says nothing of what the one before it showed.
+	window.Observe(windowService, pageView.Changed, pageEvents.PageLoaded)
 	audit.verifyAuditPolicy(windowService)
 	app.RegisterService(application.NewService(windowService))
 	audit.verifyServiceTypes(append(registered, windowService)...)
@@ -1803,10 +1886,7 @@ func main() {
 			}
 		},
 		CheckForUpdates: func() {
-			if _, openErr := windowService.OpenSettings("/settings?section=core&category=updates"); openErr != nil {
-				telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open update settings", openErr)
-			}
-			if checkErr := updateService.Check(); checkErr != nil {
+			if checkErr := checkForUpdatesFromMenu(updateService, windowService.OpenSettings); checkErr != nil {
 				telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "update check from menu failed", checkErr)
 			}
 		},
@@ -1828,10 +1908,8 @@ func main() {
 		}
 	}
 	perf.Mark("host.wails.run.return")
-	// A clean quit: the session's marker goes, so the next start finds no unclean exit.
-	if closeErr := hostCrash.Close(); closeErr != nil {
-		log.Debugw(context.Background(), "crash capture did not close cleanly", "errorClass", telemetryutil.ErrorClass(closeErr))
-	}
+	// Wails has not run it when app.Run failed, when the last window closed on Windows, or in the server build.
+	atQuitEnd.run()
 }
 
 func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {

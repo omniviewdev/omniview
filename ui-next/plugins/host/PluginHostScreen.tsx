@@ -1,7 +1,7 @@
 import { PluginRoleProvider } from '@omniviewdev/kit';
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
 import type { ReportCategory } from './palette';
-import { createGraphReads, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
+import { createGraphReads, NetworkerClient, PluginManager, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
@@ -11,6 +11,7 @@ import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
 import { recordedConnections } from '../../shell/settings/runtime';
 import { productionApi } from './connections';
+import { productionProblemsApi } from './problems/api';
 import { openExternal } from './openExternal';
 import { appToastDuration } from './notices';
 import { readRestoreSession } from './restoreSession';
@@ -26,6 +27,7 @@ import { createWindowLayouts } from './layout/windowLayouts';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
+import { hostUpdateClient } from '../../shell/updates/hostUpdateClient';
 import { MountedDocument } from '../../MountedDocument';
 import type { GraphSource } from './graphHost';
 import { refreshLinks } from './graphLinksClient';
@@ -34,6 +36,8 @@ import { CrashNoticeBinding } from './hostCrashClient';
 import { hostAgentAccess } from '../../shell/settings/agentAccessService';
 import { type WebviewNoticeSource } from './webviewNotice';
 import { PluginStore } from './pluginStore';
+import * as PageContextBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop/service';
+import type { PageSharingHost } from './context/publisher';
 import type { PortForwardNetwork } from './portForward';
 import { createRailLayout, hostRailClient, type RailControls } from './railLayout';
 import { observedResourceTransport, startEstateInventory } from './resourceSearch';
@@ -42,7 +46,7 @@ import { useInstalledPlugins } from './useInstalledPlugins';
 import type { WindowService } from './windows';
 import { createScopeValues, productionReader, productionWatcher } from './scopes';
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
-import { devPlugins } from '../../shell/dev-plugins-page';
+import { ServesGate } from './ServesGate';
 
 /**
  * Hands what the runtime's activity provider holds to the feed the Problems and Operations tools read (`shell/panel/activity.ts`): its records, and its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -129,6 +133,9 @@ const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview
   handler(data);
 });
 
+// Taking them is once for the installation: the host answers the main window alone, which keeps the history of notices.
+const takeUnreadSetups = async () => (await PluginManager.TakeUnreadSetups()) ?? {};
+
 /**
  * The host's crash notice (`internal/telemetry/crashsend`, event `crash/notice`) as the window hears it. The host tells the main window only, and a page that loads later asks for the open notice, so the other windows ask for none. Review and Report a problem open the
  * host's report window on the crash tab with the report preselected.
@@ -145,6 +152,17 @@ const crashNoticeHost: CrashNoticeHost = {
   openReport: async (crashId) => {
     await WindowClient.OpenReport({ requestId: 0, category: 'crash', plugin: '', crashId });
   },
+};
+
+/**
+ * The host's page context service (`backend/pkg/agentcontext/desktop`) and its word that it wants another amount. The binding is imported here and not from the runtime package, which plugins import.
+ */
+const pageSharingHost: PageSharingHost = {
+  wants: async (document) => PageContextBinding.Wants(document),
+  publish: async (document, record) => PageContextBinding.Publish(document, record),
+  onWants: (listener) => Events.On('agentcontext:wants', () => {
+    listener();
+  }),
 };
 
 /** The live document identity, not the underlying persistence key. */
@@ -181,7 +199,9 @@ const loadWindowSession = async (storage: WindowStorageOptions): Promise<LoadedS
 };
 
 // GetState returns all slots together. Share one snapshot across the readers
-// of this restore only; never retain it across a new mount or cache writes.
+// of this restore only; never retain it across a new mount or cache writes. The
+// notice of the earlier version's tabs is one of them: it asks what was there at
+// the start, before this window saved a session of its own.
 function restoreStorage(): WindowStorageOptions {
   const name = windowName();
   let slots: ReturnType<WindowState['GetState']> | undefined;
@@ -218,6 +238,8 @@ export function PluginHostScreen() {
   const [windows] = useState(() => (isNativeWindow() ? windowService : undefined));
   const [openSettingsWindow] = useState(() => (isNativeWindow() ? showSettingsWindow : undefined));
   const [openReportWindow] = useState(() => (isNativeWindow() ? showReportWindow : undefined));
+  // The host takes the page on screen from a window it made, and from no browser.
+  const [pageSharing] = useState(() => (isNativeWindow() ? { host: pageSharingHost } : undefined));
   const [authority] = useState(() => new ExtensionAuthority({ awaitSwitches: true }));
   const [extensionWindow] = useState(() => new ExtensionWindow(authority, store));
   // What each person arranged (the columns of the lists, the tabs and sections of the detail pages, the bars' order): ONE store for the window, over the host's `layout` document, started with the window and before any page of any plugin
@@ -262,12 +284,14 @@ export function PluginHostScreen() {
     [arranged, inventory.state, railLayout],
   );
   const link = useHashLink();
-  const [loaded, setLoaded] = useState<{ readonly session: LoadedSession; readonly notices: LoadedNotices; readonly scopes: WindowScopes; readonly terminals: TerminalsOptions } | undefined>(undefined);
+  const [loaded, setLoaded] = useState<{ readonly session: LoadedSession; readonly notices: LoadedNotices; readonly scopes: WindowScopes; readonly terminals: TerminalsOptions; readonly earlierTabs: () => Promise<boolean> } | undefined>(undefined);
   // What the two panel tools ask of the activity service besides reading it: stop a task the producer can stop, and keep that a record was read. The window's calls, through the runtime's client.
   const [activity] = useState(() =>
     createActivityFeed({
       cancel: async (id) => activityClient.requestCancellation(id),
       markRead: async (id) => activityClient.setPresentation({ id, read: true }),
+      clear: async (id) => activityClient.setPresentation({ id, toastDismissed: true }),
+      restore: async (id) => activityClient.setPresentation({ id, toastDismissed: false }),
     }),
   );
 
@@ -309,7 +333,7 @@ export function PluginHostScreen() {
       if (current) {
         // When the window attaches, the Terminal tool asks the host for the terminals this window left (`restoreLocalTerminals`), and a terminal another tab took over is attached again (`attachLocalTerminal`) and an ended one is started again in its tab (`localRestartTarget`), all
         // through the page's channels, which hold the capabilities. A stream that drops is connected again by its own feed, so there is no signal to forward. A link a person follows in a terminal opens in the system browser (`openExternal`).
-        setLoaded({ session, notices, scopes: { saved: savedScopes, values: scopeValues }, terminals: { restore: async () => restoreLocalTerminals(channels), reattach: (id, lost) => {
+        setLoaded({ earlierTabs: async () => (await import('./unreadSetupNotice')).takeEarlierTabs(storage), session, notices, scopes: { saved: savedScopes, values: scopeValues }, terminals: { restore: async () => restoreLocalTerminals(channels), reattach: (id, lost) => {
           const launch = lost?.launch?.();
           return launch === undefined ? attachLocalTerminal(id, undefined, channels) : attachLocalTerminal(id, undefined, channels, { launch });
         }, restart: (made, tab) => localRestartTarget(made, tab, channels), openExternal } });
@@ -336,6 +360,7 @@ export function PluginHostScreen() {
 
   return (
     <ExtensionAuthorityContext.Provider value={authority}>
+      <ServesGate authority={authority} />
       <ExtensionSettingsContext.Provider value={extensionSettings}>
         <ColumnLayoutsContext.Provider value={layouts}>
           <ActivityProvider>
@@ -363,6 +388,7 @@ export function PluginHostScreen() {
                   toastDuration={toastDuration}
                   scopes={loaded.scopes}
                   connections={productionApi}
+                  problemsService={productionProblemsApi}
                   resourceSearch={observedResourceTransport}
                   terminals={loaded.terminals}
                   activity={activity.feed}
@@ -370,9 +396,12 @@ export function PluginHostScreen() {
                   graph={graphSource}
                   webviewNotices={webviewNoticeSource}
                   crashNotices={crashNoticeHost}
+                  unreadSetups={takeUnreadSetups}
+                  earlierTabs={loaded.earlierTabs}
                   agentAccess={hostAgentAccess}
+                  pageSharing={pageSharing}
                   rail={rail}
-                  devtools={devPlugins}
+                  updates={hostUpdateClient}
                 />
               </PluginRoleProvider>
             )}

@@ -78,6 +78,7 @@ type Service interface {
 	GetHealth(ctx context.Context, pluginID string, request resourcev2.GetRequest, body resourcev2.Value) (*resourcev2.ResourceHealth, error)
 	GetResourceEvents(ctx context.Context, pluginID string, request resourcev2.GetRequest, limit uint32) ([]resourcev2.ResourceEvent, error)
 	GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error)
+	GetBorrowedActions(ctx context.Context, pluginID, owner string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, error)
 	RunBulk(ctx context.Context, pluginID string, request actions.BulkRequest) (sdkactivity.Record, error)
 	RetryAction(ctx context.Context, pluginID string, request actions.RetryRequest) (sdkactivity.Record, error)
 	RunDeleteBatch(ctx context.Context, pluginID string, request actions.DeleteBatchRequest) (actions.DeleteBatchResult, error)
@@ -88,6 +89,7 @@ type Service interface {
 	Preview(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (sdkaction.Preview, actions.ActionObservation, error)
 	PreviewApply(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (actions.ApplyPreview, error)
 	Access(ctx context.Context, target actions.Target, actionIDs []string) ([]resourcev2.ActionAccess, actions.ActionObservation, error)
+	RunPageAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (resourcev2.Value, string, error)
 	StreamAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (string, error)
 	AttachStreamAction(ctx context.Context, handleID string) (actions.ActionSnapshot, error)
 	CancelStreamAction(ctx context.Context, handleID string) error

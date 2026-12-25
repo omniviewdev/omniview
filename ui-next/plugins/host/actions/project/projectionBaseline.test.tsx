@@ -13,6 +13,10 @@ import { acme, answering, widgetPage, type Widget } from '../../../testing';
 import type { ConnectionsApi } from '../../connections/api';
 import { pluginSource, unusedVerbs } from '../../homeTesting';
 import { PluginHost } from '../../PluginHost';
+import { fakeProblemsService } from '../../problems/testing';
+// The tool's body is a lazy chunk: loaded here, so that no test waits on the clock for its transform.
+import '../../problems/ProblemsTool';
+import type { Row } from '../../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { createActionStore } from '../store';
 import type { ActionItemV1, ActionTargetV1 } from '../types';
 import { projectBulk } from './bulk';
@@ -237,10 +241,13 @@ async function openWindow() {
     onStatus: () => () => undefined,
     onSync: () => () => undefined,
   };
-  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
+  // The host's row of the firing alert: its fix is what the window offers for it.
+  const problems = fakeProblemsService();
+  problems.holds([{ id: 'relay-alert', source: 'alerts', key: `alert:${firing.id}`, severity: 'warning', label: firing.presentation.title, title: firing.presentation.title, state: 'open', targetName: 'North', firstSeen: '', lastSeen: '', count: 1, subject: { kind: 'connection', plugin: pluginID, connection: route.connection } }]);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1117);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
-  render(<MenuHost><PluginHost plugins={plugins} inventory="ready"
+  render(<MenuHost><PluginHost plugins={plugins} inventory="ready" problemsService={problems.api}
     link={{ plugin: pluginID, page: 'widgets', connection: route.connection, params: {} }} connections={connections}
     panel={createPanelStore()} activity={activity.feed} onRetry={() => undefined} onRetryInventory={() => undefined} /></MenuHost>);
   const selectAll = await screen.findByRole('checkbox', { name: 'Select all loaded rows' });
@@ -264,8 +271,12 @@ async function openWindow() {
 }
 
 it('keeps selected bulk controls, a firing alert fix and Retry warm during visible task progress', async () => {
+  // A keymap host that answers: with none, the failed read of the settings is asked again on a timer, which a slow run counts as traffic of the progress.
+  const keymap = await memoryBindings();
+  provideKeymapBindings(window, keymap.bindings);
   const workspace = await openWindow();
   const calls = workspace.traffic();
+  const keymapReads = keymap.host.reads();
   fireEvent.click(workspace.selectAll);
   expect(workspace.selectAll).toBeChecked();
   const bulk = screen.getByRole('button', { name: restart.label });
@@ -277,7 +288,7 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
   workspace.report(0);
   fireEvent.click(screen.getByRole('button', { name: 'Panel' }));
   fireEvent.click(screen.getByRole('tab', { name: /^Problems/ }));
-  const problemPanel = screen.getByRole('region', { name: 'Problems' });
+  const problemPanel = await screen.findByRole('region', { name: 'Problems' });
   const fix = await within(problemPanel).findByRole('button', { name: restart.label });
   expect(fix).toBeEnabled();
   expect(fix).not.toHaveAttribute('aria-disabled', 'true');
@@ -307,6 +318,7 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
   // Task progress reads no record again.
   expect(workspace.recordOf).toHaveBeenCalledTimes(2);
   expect(workspace.traffic()).toEqual(calls);
+  expect(keymap.host.reads()).toBe(keymapReads);
 });
 
 it('filters warm palette actions without rendering the list or dispatching the binding from its search box', async () => {

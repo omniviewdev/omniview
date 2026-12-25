@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/url"
@@ -26,9 +27,12 @@ const (
 	settingUsername = "username"
 	settingInsecure = "allow_insecure_http"
 
+	// The kinds of a saved datasource, as the state file holds them. A product is a type of the form, and its kind is
+	// the same word but for the cloud.
 	kindGrafana    = "grafana"
 	kindPrometheus = "prometheus"
 	kindCloud      = "cloud"
+	typeCloud      = "grafana_cloud"
 
 	// Slot is the credential slot that a datasource binds its token to, under the datasource's id.
 	Slot = "token"
@@ -41,8 +45,11 @@ const (
 
 var (
 	errSettings = errors.New("grafana: the settings of the datasource are not allowed")
-	errUnknown  = errors.New("grafana: there is no datasource of that id")
-	errSplit    = errors.New("grafana: the read does not fit one response")
+	// errAddress is an address that no request is made to, and errPlain one that is plain HTTP without the opt-in.
+	errAddress = fmt.Errorf("%w: the address", errSettings)
+	errPlain   = fmt.Errorf("%w: plain HTTP without the opt-in", errAddress)
+	errUnknown = errors.New("grafana: there is no datasource of that id")
+	errSplit   = errors.New("grafana: the read does not fit one response")
 
 	datasourceUID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 	labelName     = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
@@ -60,44 +67,91 @@ func (d datasource) value(name string) string { return d.Settings[name] }
 
 func (d datasource) kind() string { return d.Settings[settingKind] }
 
+// typeOf is the product of a saved kind, and empty for a word that is no kind.
+func typeOf(kind string) string {
+	switch kind {
+	case kindGrafana, kindPrometheus:
+		return kind
+	case kindCloud:
+		return typeCloud
+	}
+	return ""
+}
+
+// kindOf is the kind that a product is saved as, and empty for a word that is no product.
+func kindOf(product string) string {
+	if product == typeCloud {
+		return kindCloud
+	}
+	return typeOf(product)
+}
+
+// fieldsOf are the names of the fields of a product, and nil for a word that is none.
+func fieldsOf(product string) []string {
+	for _, known := range form().Types {
+		if known.ID != product {
+			continue
+		}
+		out := make([]string, len(known.Fields))
+		for i, field := range known.Fields {
+			out[i] = field.Name
+		}
+		return out
+	}
+	return nil
+}
+
+// signals is the datasource as it is listed: its product, and the values of that product alone. What a state file holds of
+// another product is not listed, and a save of what is listed leaves it out.
 func (d datasource) signals() signals.Datasource {
-	out := signals.Datasource{ID: d.ID, Name: d.Name, Values: nil, CredentialSlot: d.Slot}
-	for _, field := range form().Fields {
-		if value := d.Settings[field.Name]; value != "" {
-			out.Values = append(out.Values, signals.SettingValue{Name: field.Name, Value: value})
+	out := signals.Datasource{ID: d.ID, Name: d.Name, Values: nil, CredentialSlot: d.Slot, Type: typeOf(d.kind())}
+	for _, name := range fieldsOf(out.Type) {
+		if value := d.Settings[name]; value != "" {
+			out.Values = append(out.Values, signals.SettingValue{Name: name, Value: value})
 		}
 	}
 	return out
 }
 
 func datasourceOf(in signals.Datasource) datasource {
-	out := datasource{ID: in.ID, Name: in.Name, Slot: in.CredentialSlot, Settings: make(map[string]string, len(in.Values))}
+	out := datasource{ID: in.ID, Name: in.Name, Slot: in.CredentialSlot, Settings: make(map[string]string, len(in.Values)+1)}
 	for _, value := range in.Values {
 		if value.Value != "" {
 			out.Settings[value.Name] = value.Value
 		}
 	}
+	// The product says the kind, whatever a value says.
+	out.Settings[settingKind] = kindOf(in.Type)
 	return out
 }
 
 // check holds a datasource to where a token may be sent: plain HTTP only where the person opted in, a cloud only over
 // HTTPS with the name of its instance, and a Grafana with its bearer token and the datasource that is asked through it.
-func (d datasource) check() error {
+func (d datasource) check() error { return d.checked(false) }
+
+// checked is check, of which a datasource that is only tried may be a Grafana with no datasource yet: the test offers
+// them.
+func (d datasource) checked(unchosen bool) error {
 	u, err := url.Parse(d.value(settingURL))
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return errSettings
+		return errAddress
 	}
 	if u.Scheme == "http" && d.value(settingInsecure) != "true" {
-		return errSettings
+		return errPlain
 	}
 	switch d.kind() {
 	case kindGrafana:
-		if d.value(settingUsername) != "" || !datasourceUID.MatchString(d.value(settingUID)) {
+		uid := d.value(settingUID)
+		chosen := datasourceUID.MatchString(uid) || unchosen && uid == ""
+		if d.value(settingUsername) != "" || !chosen {
 			return errSettings
 		}
 	case kindPrometheus:
 	case kindCloud:
-		if u.Scheme != "https" || d.value(settingUsername) == "" {
+		if u.Scheme != "https" {
+			return errAddress
+		}
+		if d.value(settingUsername) == "" {
 			return errSettings
 		}
 	default:
@@ -106,26 +160,51 @@ func (d datasource) check() error {
 	return nil
 }
 
-// elsewhere says whether another state of the datasource sends its token to another place or under another name.
+// elsewhere says whether another state of the datasource sends its token to another place or under another name. A value
+// that its product does not have says neither.
 func (d datasource) elsewhere(other datasource) bool {
-	return slices.ContainsFunc([]string{settingURL, settingKind, settingUID, settingUsername}, func(name string) bool {
+	name := settingUsername
+	if other.kind() == kindGrafana {
+		name = settingUID
+	}
+	return slices.ContainsFunc([]string{settingURL, settingKind, name}, func(name string) bool {
 		return d.value(name) != other.value(name)
 	})
 }
 
 func form() signals.Form {
-	field := func(name, display, help string, kind signals.SettingType, required bool, choices ...string) signals.SettingField {
-		return signals.SettingField{Name: name, Display: display, Help: help, Type: kind, Required: required, Choices: choices}
+	field := func(name, display, help string, kind signals.SettingType, required bool) signals.SettingField {
+		return signals.SettingField{Name: name, Display: display, Help: help, Type: kind, Required: required, Choices: nil}
 	}
+	of := func(name string, required bool, help, example string) signals.SourceField {
+		return signals.SourceField{Name: name, Required: required, Help: help, Example: example}
+	}
+	product := func(id, name, description, icon string, needsSignIn bool, fields ...signals.SourceField) signals.SourceType {
+		return signals.SourceType{
+			ID: id, Name: name, Description: description, Icon: icon, Kinds: []signals.Kind{signals.KindSeries, signals.KindNumeric},
+			Fields: fields, CredentialSlots: nil, SignInRequired: needsSignIn, TriesSignIn: true,
+		}
+	}
+	insecure := of(settingInsecure, false, "", "")
 	return signals.Form{
 		Fields: []signals.SettingField{
-			field(settingURL, "URL", "The address of the Grafana or the Prometheus-compatible server.", signals.SettingURL, true),
-			field(settingKind, "Kind", "What answers at the address.", signals.SettingChoice, true, kindGrafana, kindPrometheus, kindCloud),
-			field(settingUID, "Datasource UID", "For a Grafana: the UID of the Prometheus datasource that is asked through it.", signals.SettingText, false),
-			field(settingUsername, "Instance username", "For a Prometheus with basic authentication or a cloud: the username.", signals.SettingText, false),
+			field(settingURL, "URL", "The address of the server.", signals.SettingURL, true),
+			field(settingUID, "Data source inside Grafana", "The UID of the Prometheus data source that is asked through the Grafana.", signals.SettingText, false),
+			field(settingUsername, "Username", "The username that the token or password is sent with.", signals.SettingText, false),
 			field(settingInsecure, "Allow plain HTTP", "Send requests and the token without TLS.", signals.SettingBoolean, false),
 		},
 		CredentialSlots: []signals.CredentialSlot{{Name: Slot, Origins: nil}},
+		Types: []signals.SourceType{
+			product(kindPrometheus, "Prometheus", "A metrics server you run. Also Thanos, Mimir and VictoriaMetrics.", "SiPrometheus", false,
+				of(settingURL, true, "The address of the server.", "https://prometheus.example.com"),
+				of(settingUsername, false, "Only for a server with basic authentication.", ""), insecure),
+			product(kindGrafana, "Grafana", "Reads the metrics your Grafana already has.", "SiGrafana", false,
+				of(settingURL, true, "The address of the Grafana.", "https://grafana.example.com"),
+				of(settingUID, true, "", ""), insecure),
+			product(typeCloud, "Grafana Cloud", "The hosted metrics of a Grafana Cloud account.", "SiGrafana", true,
+				of(settingURL, true, "The query address of your stack's Prometheus, without /api/v1.", "https://prometheus-prod-01-eu-west-0.grafana.net/api/prom"),
+				of(settingUsername, true, "The instance ID of your metrics.", "123456")),
+		},
 	}
 }
 
@@ -393,7 +472,31 @@ func (p *Provider) Configure(ctx context.Context, request signals.ConfigureReque
 	return out, nil
 }
 
-// test tries the saved datasource of an id with its credential, and values that are not saved with none.
+// Refuses is the test of a datasource that is refused for its address before any request is made, and nil for one that would be tried. The host asks it before it
+// asks a person, so that no question is put about a datasource that nothing can be sent to.
+func Refuses(in signals.Datasource) *signals.TestResult {
+	d := datasourceOf(in)
+	if err := d.checked(true); errors.Is(err, errAddress) {
+		return refused(d.kind(), err)
+	}
+	return nil
+}
+
+// refused is the test of settings that are not allowed, of which nothing is sent. An address is named, and so is the switch that would allow a plain one, where the
+// product has it.
+func refused(kind string, err error) *signals.TestResult {
+	out := newTrial()
+	switch {
+	case errors.Is(err, errPlain) && kind != kindCloud:
+		out.result.Issues = []signals.SettingIssue{{Field: settingURL, Code: signals.IssueInvalid}, {Field: settingInsecure, Code: signals.IssueInvalid}}
+		return &out.result
+	case errors.Is(err, errAddress):
+		return out.fail(settingURL, signals.IssueInvalid)
+	}
+	return out.fail("", signals.IssueInvalid)
+}
+
+// test tries the saved datasource of an id with its credential, and values that are not saved with the sign-in that the host lends them, or none.
 func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.TestResult, error) {
 	var target call
 	if in.ByID() {
@@ -403,54 +506,26 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 		}
 	} else {
 		unsaved := datasourceOf(in)
-		if unsaved.check() != nil {
-			return &signals.TestResult{OK: false, Issues: []signals.SettingIssue{{Field: "", Code: signals.IssueInvalid}}}, nil
+		if unsaved.kind() == kindCloud && unsaved.value(settingUsername) == "" {
+			return newTrial().fail(settingUsername, signals.IssueRequired), nil
+		}
+		if err := unsaved.checked(true); err != nil {
+			return refused(unsaved.kind(), err), nil
 		}
 		once := newGeneration(p.lifetime, p.roundTripper)
 		defer once.retire()
 		target = call{generation: once, target: unsaved, lease: nil, verbatim: false}
-	}
-	var err error
-	// A Grafana's health needs no login, so it is all that is asked of one that is not saved: no token is sent, and
-	// none is tested. A saved datasource answers a query, through the datasource that it names.
-	if !in.ByID() && target.target.kind() == kindGrafana {
-		var u *url.URL
-		if u, err = target.address("/api/health"); err == nil {
-			_, err = target.send(ctx, u, nil)
+		// The host opened the lease of this id and slot for the one test.
+		if in.WithSignIn() {
+			target.lease = p.leaseOf(in.ID, in.CredentialSlot)
 		}
-	} else {
-		err = target.probe(ctx)
 	}
-	if err == nil {
-		return &signals.TestResult{OK: true, Issues: nil}, nil
+	result, late := target.try(ctx)
+	// No issue says that a source was not read in time, which a read of it says as this.
+	if in.ByID() && late {
+		return nil, signals.DeadlineExceeded(errDeadline)
 	}
-	code := signals.IssueFailed
-	switch {
-	case errors.Is(err, errDenied), errors.Is(err, errCredential):
-		code = signals.IssueUnauthorized
-	case errors.Is(err, errUnreachable):
-		code = signals.IssueUnreachable
-	}
-	return &signals.TestResult{OK: false, Issues: []signals.SettingIssue{{Field: "", Code: code}}}, nil
-}
-
-// probe asks the datasource for the one value that every Prometheus has.
-func (c call) probe(ctx context.Context) error {
-	u, err := c.api("/api/v1/query")
-	if err != nil {
-		return err
-	}
-	body, err := c.send(ctx, u, url.Values{"query": {"vector(1)"}})
-	if err != nil {
-		return err
-	}
-	var answer struct {
-		Status string `json:"status"`
-	}
-	if json.Unmarshal(body, &answer) != nil || answer.Status != "success" {
-		return errFailed
-	}
-	return nil
+	return result, nil
 }
 
 func seconds(micros int64) string {

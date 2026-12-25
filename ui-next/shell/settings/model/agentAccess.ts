@@ -37,6 +37,8 @@ export type AgentAccessRow = {
   readonly anyTool: boolean;
   /** No agent reaches any connection while the server is off, or one of this plugin while the plugin is off for agents. */
   readonly serverOff: boolean;
+  /** This start took over a change the person made in the earlier version, which turned the server off or restricted something. */
+  readonly takenFromEarlier: boolean;
   readonly pluginOff: boolean;
   /** A saved rule of a connection that is no longer listed: it can only be removed. */
   readonly gone: boolean;

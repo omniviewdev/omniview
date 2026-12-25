@@ -117,6 +117,9 @@ type Config struct {
 	AgentContent      map[string]bool                        `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
 	// Quarantine holds the saved grants that are kept and not applied (QuarantinedGrant).
 	Quarantine []QuarantinedGrant `json:"quarantine,omitempty"`
+	// fromEarlier says that this start took over what a person changed in v0.36.0, which turned the server off or restricted
+	// something: the window says so once. Never saved.
+	fromEarlier bool
 	// ids are the connections that the plugins list, as the relay last read them (id_view.go). Never saved.
 	ids idView
 	// refused are the ids of the installed plugins that the host refuses for their id, as the relay last heard them. Never saved. A grant with no owner that one of them could have owned applies to nothing.
@@ -186,6 +189,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	var policy struct {
 		Sharing    json.RawMessage `json:"sharing"`
 		SearchText json.RawMessage `json:"searchText"`
+		Seen       json.RawMessage `json:"seen"`
 	}
 	if len(keys.Context) > 0 && string(keys.Context) != jsonNull {
 		if err := json.Unmarshal(keys.Context, &policy); err != nil {
@@ -204,7 +208,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 		name  string
 		value json.RawMessage
 	}{
-		{"context", keys.Context}, {"context.sharing", policy.Sharing}, {"context.searchText", policy.SearchText}, {"agentContent", keys.AgentContent},
+		{"context", keys.Context}, {"context.sharing", policy.Sharing}, {"context.searchText", policy.SearchText}, {"context.seen", policy.Seen}, {"agentContent", keys.AgentContent},
 		{"graphReads", keys.GraphReads}, {"response", keys.Response}, {"response.bytes", response.Bytes},
 	} {
 		if string(key.value) == jsonNull {
@@ -526,7 +530,7 @@ func (c *Config) Validate() error {
 	if !c.presetExists(c.Global.Preset) {
 		return fmt.Errorf("unknown global preset %q", c.Global.Preset)
 	}
-	if !c.Context.Sharing.valid() {
+	if !c.Context.Sharing.Valid() {
 		return fmt.Errorf("context sharing %q is not one of off, page, selection", c.Context.Sharing)
 	}
 	if err := c.Response.validate(); err != nil {
@@ -656,6 +660,34 @@ func (c *Config) scopeAccess(scope Scope) bool {
 	return actions.AgentConnectionAllowed(policy.Access, c.BlockConnectionsByDefault)
 }
 
+// earlierView is the document as v0.36.0 is to read it. That build serves agents by its own, wider rules and holds none
+// of what was decided here since, so the server is off in it until a person turns it on there. It decides a borrowed
+// connection by the borrower's row of the id, so that row also takes what restricts the loan and the owner's connection.
+func (c *Config) earlierView() Config {
+	view := c.clone()
+	view.Enabled = false
+	for pluginID, owners := range view.BorrowedConnections {
+		for ownerID, loans := range owners {
+			for id, loan := range loans {
+				row := view.Connections[pluginID][id]
+				if row.ToolOverrides == nil {
+					row.ToolOverrides = map[string]ToolOverride{}
+				}
+				row.narrow(c.Connections[ownerID][id], view.Global.Preset)
+				row.narrow(loan, view.Global.Preset)
+				if loan.Preset == actions.PresetReadOnly && cmp.Or(row.Preset, view.Global.Preset) != actions.PresetNone {
+					row.Preset = actions.PresetReadOnly
+				}
+				if view.Connections[pluginID] == nil {
+					view.Connections[pluginID] = map[string]ConnectionPolicy{}
+				}
+				view.Connections[pluginID][id] = row
+			}
+		}
+	}
+	return view
+}
+
 // carriedPolicy is the first owner-scoped row of a borrowed connection: the restrictions of the row that a document saved before
 // borrowed connections were decided for their owner, under the borrower and the connection id alone. A block, the preset "none" or
 // "read-only", a disabled tool and a required confirmation are carried; an allowance, the preset "all", a preset of the person's,
@@ -700,18 +732,7 @@ func (p *ConnectionPolicy) restrictAs(old ConnectionPolicy) {
 	if old.Preset == actions.PresetNone || (old.Preset == actions.PresetReadOnly && p.Preset == "") {
 		p.Preset = old.Preset
 	}
-	for name, override := range old.ToolOverrides {
-		kept := p.ToolOverrides[name]
-		if override.Enabled != nil && !*override.Enabled {
-			kept.Enabled = new(false)
-		}
-		if override.Confirm != nil && *override.Confirm {
-			kept.Confirm = new(true)
-		}
-		if !kept.empty() {
-			p.ToolOverrides[name] = kept
-		}
-	}
+	p.refuseTools(old.ToolOverrides)
 }
 
 // connectionRow is the row that an edit of a scope starts from: the scope's own, else, for a borrowed connection, what is carried
@@ -1012,6 +1033,174 @@ func (p ConnectionPolicy) answeredFor(id string, row ConnectionPolicy) Connectio
 		row.Preset = ""
 	}
 	return row
+}
+
+// resetChange is what a reset of the agent tools changes.
+type resetChange struct {
+	// Choices are the choices for single tools that it removes, Connections the connections whose policy it changes, and Wider
+	// those of them that have a preset of their own that gives more than read-only.
+	Choices, Connections, Wider int
+	// Own says that a preset of the person's becomes none, on the global policy or on a connection.
+	Own bool
+}
+
+// resetToReadOnly leaves agents nothing that they may change, and opens nothing that was refused, except the read tools where
+// the global preset was none with no tool turned on. The global preset becomes read-only, as does a preset "all" of a connection;
+// "none", blocks, disabled tools and required confirmations stay; enabled tools and waived confirmations go. reads are the
+// listed tools that read-only gives. A preset of the person's, the global one or one of a connection that gives more, becomes
+// none with the reads that it gave turned on: read-only would open to it the tools of a plugin that is listed only later.
+// Under none the reads that are turned on stay.
+func (c *Config) resetToReadOnly(reads []ToolInfo) resetChange {
+	var change resetChange
+	preset := c.Global.Preset
+	switch {
+	case preset == actions.PresetAll:
+		c.Global.Preset = actions.PresetReadOnly
+	case !isBuiltInPreset(preset):
+		c.Global.ToolOverrides = c.turnOn(c.Global.ToolOverrides, preset, reads)
+		c.Global.Preset, change.Own = actions.PresetNone, true
+	}
+	c.GraphReads = false
+	c.Global.ToolOverrides, change.Choices = c.restrictOverrides(c.Global.ToolOverrides, c.Global.Preset, reads)
+	// A none that the person had, with nothing turned on, is the one that opens the reads.
+	if preset == actions.PresetNone && !turnsOn(c.Global.ToolOverrides) {
+		c.Global.Preset = actions.PresetReadOnly
+	}
+	for plugin := range c.Connections {
+		for _, id := range c.restrictRows(plugin, c.Connections[plugin], reads, &change) {
+			// The none is a new one, also for a connection on which the person lifted an earlier one of this id.
+			c.forgetNoneAnswered(plugin, id)
+		}
+	}
+	for plugin, owners := range c.BorrowedConnections {
+		for _, rows := range owners {
+			c.restrictRows(plugin, rows, reads, &change)
+		}
+	}
+	// The rows that a loan is still to carry carry no preset that gives more than read-only, only the choices go.
+	for _, rows := range c.LegacyConnections {
+		for id, row := range rows {
+			var removed int
+			row.ToolOverrides, removed = c.restrictOverrides(row.ToolOverrides, "", reads)
+			change.Choices += removed
+			rows[id] = row
+		}
+	}
+	return change
+}
+
+// restrictRows is the reset of the connections of one plugin, or of those it borrows from one owner, counted into change. It
+// answers the connections whose preset it made none.
+func (c *Config) restrictRows(plugin string, rows map[string]ConnectionPolicy, reads []ToolInfo, change *resetChange) []string {
+	var closed []string
+	// A row of a connection decides only the tools of its plugin that run on a connection.
+	own := slices.DeleteFunc(slices.Clone(reads), func(t ToolInfo) bool { return t.PluginID != plugin || t.Scope != ScopeConnection })
+	for id, row := range rows {
+		wider := c.widerThanReadOnly(row.Preset, reads)
+		switch {
+		case !wider:
+		case row.Preset == actions.PresetAll:
+			row.Preset = actions.PresetReadOnly
+		default:
+			row.ToolOverrides = c.turnOn(row.ToolOverrides, row.Preset, own)
+			row.Preset, row.NoneFrom, change.Own = actions.PresetNone, "", true
+			closed = append(closed, id)
+		}
+		if wider {
+			change.Wider++
+		}
+		var removed int
+		row.ToolOverrides, removed = c.restrictOverrides(row.ToolOverrides, row.Preset, reads)
+		change.Choices += removed
+		if wider || removed > 0 {
+			change.Connections++
+			rows[id] = row
+		}
+	}
+	return closed
+}
+
+// widerThanReadOnly says that the preset of a connection gives a tool that read-only does not.
+func (c *Config) widerThanReadOnly(preset string, reads []ToolInfo) bool {
+	switch preset {
+	case "", actions.PresetReadOnly, actions.PresetNone:
+		return false
+	case actions.PresetAll:
+		return true
+	}
+	return slices.ContainsFunc(c.UserPresets[preset].Tools, func(name string) bool {
+		return !slices.ContainsFunc(reads, func(t ToolInfo) bool { return t.MCPName == name })
+	})
+}
+
+// turnOn adds to the choices of a scope each read tool that the preset of the person's gives, unless a choice refuses the tool.
+func (c *Config) turnOn(choices map[string]ToolOverride, preset string, reads []ToolInfo) map[string]ToolOverride {
+	out := cloneOverrides(choices)
+	for _, tool := range reads {
+		choice := out[tool.MCPName]
+		if (choice.Enabled == nil || *choice.Enabled) && slices.Contains(c.presetToolsOf(tool)(preset), tool.MCPName) {
+			choice.Enabled, choice.Owner = new(true), tool.PluginID
+			out[tool.MCPName] = choice
+		}
+	}
+	return out
+}
+
+// turnsOn says whether a choice turns a tool on.
+func turnsOn(choices map[string]ToolOverride) bool {
+	for _, choice := range choices {
+		if choice.Enabled != nil && *choice.Enabled {
+			return true
+		}
+	}
+	return false
+}
+
+// restrictOverrides is the choices with only what gives no more than the preset of their scope is to, and how many of them gave
+// more. Under none a read tool may stay turned on, for the plugin that it was turned on for.
+func (c *Config) restrictOverrides(choices map[string]ToolOverride, preset string, reads []ToolInfo) (map[string]ToolOverride, int) {
+	kept, removed := make(map[string]ToolOverride, len(choices)), 0
+	for name, choice := range choices {
+		restricting := choice
+		if choice.Enabled != nil && *choice.Enabled && (preset != actions.PresetNone ||
+			!slices.ContainsFunc(reads, func(t ToolInfo) bool { return t.MCPName == name && c.grantApplies(name, choice.Owner, t.PluginID) })) {
+			restricting.Enabled = nil
+		}
+		if choice.Confirm != nil && !*choice.Confirm {
+			restricting.Confirm = nil
+		}
+		if restricting != choice {
+			removed++
+		}
+		if !restricting.empty() {
+			kept[name] = restricting
+		}
+	}
+	return kept, removed
+}
+
+// toolChoices is how many choices for single tools are saved, on the global policy, on connections and on the rows that a loan
+// is still to carry.
+func (c *Config) toolChoices() int {
+	count := len(c.Global.ToolOverrides)
+	for _, rows := range c.LegacyConnections {
+		for _, row := range rows {
+			count += len(row.ToolOverrides)
+		}
+	}
+	for _, rows := range c.Connections {
+		for _, row := range rows {
+			count += len(row.ToolOverrides)
+		}
+	}
+	for _, owners := range c.BorrowedConnections {
+		for _, rows := range owners {
+			for _, row := range rows {
+				count += len(row.ToolOverrides)
+			}
+		}
+	}
+	return count
 }
 
 // dropEnabled clears the enable overrides of p whose value drop says.

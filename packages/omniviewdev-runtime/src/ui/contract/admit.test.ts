@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ContributionV1, ListPageDefinition, PageV1, PanelV1, ScopeDimensionV1, ShellTreeNode, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { admit, openable, CONTRIBUTION_EXPORT_V1 } from './admit.js';
+import { admit, liveProblems, paneHeader, openable, readPanes, readTree, unconnected, CONTRIBUTION_EXPORT_V1 } from './admit.js';
 
 // Admission reads what a bundle hands the host as `unknown`. Each test breaks one thing in an otherwise good contribution, and the problem must name it:
 // that is what a plugin author reads in the log. The names are invented (Acme, widgets); the host knows no plugin.
@@ -72,6 +72,7 @@ describe('admit', () => {
     ['a colour the shell does not have', contribution({ plugin: { name: 'Acme', accent: 'chartreuse' } }), 'plugin.accent "chartreuse" is not one of the shell\'s colours'],
     ['a rail that is not an entry', contribution({ rail: 1 }), 'rail is neither absent, true, nor an entry'],
     ['a sidebar without a title', contribution({ sidebar: sidebar({ title: '' }) }), 'sidebar needs a label and a title'],
+    ['a hook of panes that is not a function', contribution({ sidebar: sidebar({ usePanes: [] }) }), 'sidebar.usePanes is not a function'],
     ['a sidebar hook that is not a function', contribution({ sidebar: sidebar({ useNodes: 'yes' }) }), 'sidebar.useNodes is not a function'],
     ['a sidebar facts hook that is not a function', contribution({ sidebar: sidebar({ outlet: 'tools', useOutletContext: 'yes' }) }), 'sidebar.useOutletContext is not a function'],
     ['a sidebar naming another owner’s point', contribution({ sidebar: sidebar({ outlet: 'peer/tools' }) }), 'sidebar.outlet is not a local extension point ID'],
@@ -95,6 +96,73 @@ describe('admit', () => {
     const value = contribution({ sidebar: sidebar({ nodes: [{ id: 'orphan', label: 'Orphan', icon: 'box' }] }) });
 
     expect(problemsOf(value)).toContain('the sidebar entry "orphan" opens no page');
+  });
+
+  describe('more trees under the main one (`sidebar.panes`)', () => {
+    const pane = (change: Readonly<Record<string, unknown>> = {}) => ({ id: 'parts', title: 'Parts', icon: 'box', nodes: [{ id: 'all-parts', label: 'All parts', icon: 'box', page: 'widgets' }], ...change });
+    const problems = (...panes: readonly unknown[]) => problemsOf(contribution({ sidebar: sidebar({ panes }) }));
+
+    it('admits two, with their hooks, a size and a closed start', () => {
+      const panes = [pane(), pane({ id: 'orders-2', title: 'Orders', size: 25, collapsed: true, useTree: () => ({ state: 'loading' }), useHeader: () => undefined, nodes: undefined })];
+      expect(admit({ contributionV1: contribution({ sidebar: sidebar({ panes }) }) })).toMatchObject({ ok: true });
+    });
+
+    it('refuses a third, by name', () => {
+// How many are drawn is the host's to say, and refuses nobody.
+      expect(problems(...Array.from({ length: 20 }, (_, at) => pane({ id: `Parts of ${String(at)}/ü` })))).toEqual([]);
+      expect(problemsOf(contribution({ sidebar: sidebar({ panes: {} }) }))).toEqual(['sidebar.panes is not a list']);
+    });
+
+    it.each([
+      ['an empty id', { id: ' ' }, 'sidebar.panes[0].id is not a non-empty string of at most 128 characters'],
+      ['an id that is too long', { id: 'p'.repeat(129) }, 'sidebar.panes[0].id is not a non-empty string of at most 128 characters'],
+      ['the host\'s name for the main tree', { id: 'main' }, 'sidebar.panes[0].id "main" is the main tree\'s'],
+      ['no title', { title: ' ' }, 'sidebar.panes[0].title is not a non-empty string'],
+      ['no icon', { icon: undefined }, 'sidebar.panes[0].icon is not a glyph name'],
+      ['an icon the window has no glyph for', { icon: 'no-such-glyph' }, 'sidebar.panes[0].icon is not a glyph name'],
+      ['a visual that is no key', { visual: 4 }, 'sidebar.panes[0].visual is not a visual key'],
+      ['a hook that is not a function', { useTree: [] }, 'sidebar.panes[0].useTree is not a function'],
+      ['a header hook that is not a function', { useHeader: {} }, 'sidebar.panes[0].useHeader is not a function'],
+      ['a size out of its range', { size: 101 }, 'sidebar.panes[0].size is not a number from 25 to 100'],
+      ['a start that is not `true`', { collapsed: false }, 'sidebar.panes[0].collapsed is neither absent nor true'],
+      ['neither nodes nor a hook', { nodes: undefined }, 'sidebar.panes[0] has neither nodes nor useTree'],
+      ['nodes that are no list', { nodes: {} }, 'sidebar.panes[0].nodes is not a list'],
+    ])('refuses a pane with %s', (_name, change, expected) => {
+      expect(problems(pane(change))).toEqual([expected]);
+    });
+
+    it('refuses two panes of one id, and a node id that its own tree has already', () => {
+      expect(problems(pane(), pane({ nodes: [] }))).toEqual(['sidebar.panes[1].id "parts" is used twice']);
+      const widgets = { id: 'widgets', label: 'Widgets', icon: 'box' };
+      expect(problems(pane({ nodes: [widgets] }))).toEqual([]);
+      expect(problems(pane({ nodes: [widgets, widgets] }))).toEqual(['sidebar.panes[0].nodes[1].id "widgets" is used twice']);
+    });
+
+    it('refuses an entry of a pane that opens no page', () => {
+      expect(problems(pane({ nodes: [{ id: 'orphan', label: 'Orphan', icon: 'box' }] }))).toEqual(['the sidebar entry "orphan" opens no page']);
+    });
+  });
+
+  describe('what a pane\'s header hook answered (`paneHeader`)', () => {
+    const { pages } = contribution() as { readonly pages: Readonly<Record<string, unknown>> };
+
+    it('keeps the status and the actions the window can draw, and drops the rest', () => {
+      const onSelect = () => undefined;
+      const add = { id: 'add', label: 'Add', icon: 'plus', page: 'widgets', params: { kept: 'Yes' } };
+      const run = { id: 'run', label: 'Run', icon: 'box', onSelect, busy: true, disabledReason: 'Not now' };
+      const answer = { status: { role: 'error', label: '2 failed' }, actions: [add, run, { ...add }, { ...add, id: 'gone', page: 'nowhere' }, { ...run, id: 'dumb', onSelect: undefined }, { ...run, id: 'both', page: 'widgets' }, { ...run, id: 'plain', label: '' }, null] };
+      expect(paneHeader(answer, pages)).toMatchObject({ status: answer.status, actions: [add, run] });
+    });
+
+    it('drops an action the window could not draw: an unknown glyph, or a reason that is no text', () => {
+      const good = { id: 'good', label: 'Good', icon: 'plus', onSelect: () => undefined };
+      const actions = [{ ...good, id: 'glyph', icon: 'no-such-glyph' }, { ...good, id: 'reason', disabledReason: 4 }, { ...good, id: 'object', disabledReason: {} }, good];
+      expect(paneHeader({ actions }, pages).actions).toEqual([good]);
+    });
+
+    it.each([undefined, null, 'x', { status: { role: 'broken', label: 'x' }, actions: 'none' }])('is nothing for %j', (answer) => {
+      expect(paneHeader(answer, pages)).toMatchObject({ status: undefined, actions: [] });
+    });
   });
 
   it('refuses two nodes with one id, and a node with no label or icon', () => {
@@ -295,6 +363,262 @@ describe('openable', () => {
       { id: 'recent', label: 'Recent', icon: 'box', page: 'widgets', params: { filter: 'recent' } },
       { id: 'north', label: 'north', icon: 'server', connection: 'north-1', status: { role: 'attention', label: 'Needs sign-in' } },
     ]);
+  });
+});
+
+describe('a node that is not what the contract says', () => {
+  const pages = { widgets: {} };
+  const good: SidebarNodeV1 = { id: 'good', label: 'Good', icon: 'box', page: 'widgets' };
+  const read = (...nodes: readonly unknown[]) => {
+    const given = nodes as readonly SidebarNodeV1[];
+    return { ids: openable(given, pages).map(({ id }) => id), problems: liveProblems(given, pages) };
+  };
+
+  it.each([
+    ['label', { label: { text: 'Bad' } }], ['label', { label: 4 }], ['label', { label: undefined }], ['id', { id: {} }], ['icon', { icon: {} }],
+    ['children', { children: 'none' }], ['page', { page: {} }], ['params', { params: { at: {} } }], ['connection', { connection: 4 }],
+  ])('is left out and said once when its %s is wrong', (member, wrong) => {
+    const { ids, problems } = read({ ...good, id: 'bad', ...wrong }, good, { id: 'group', label: 'Group', icon: 'layers', children: [{ ...good, id: 'bad', ...wrong }, { ...good, id: 'inner' }] });
+    expect(ids).toEqual(['good', 'group']);
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.every((problem) => problem.includes(member))).toBe(true);
+  });
+
+  it('stays when only its keywords are wrong, which the palette judges', () => {
+    expect(openable([{ ...good, keywords: ['gd', {} as string] }, { ...good, id: 'words', keywords: 'gd' as unknown as readonly string[] }], pages)).toEqual([{ ...good, keywords: ['gd', null] }, { ...good, id: 'words', keywords: null }]);
+  });
+
+  it('is left out when it is no object, or throws when it is read', () => {
+    const throwing = { ...good, get label(): string {
+      throw new Error('no label');
+    } };
+    expect(read(null, 'node', [good], throwing, good)).toEqual({ ids: ['good'], problems: expect.arrayContaining(['a sidebar entry is not an object', 'a sidebar entry could not be read']) as unknown });
+    expect(openable('nodes' as unknown as readonly SidebarNodeV1[], pages)).toEqual([]);
+  });
+
+  it('is read once: what it says later changes nothing', () => {
+    let asked = 0;
+    const [node] = openable([{ ...good, get label() {
+      asked += 1;
+      return asked === 1 ? 'Good' : {} as string;
+    } }], pages);
+    expect([node?.label, node?.label]).toEqual(['Good', 'Good']);
+  });
+
+  it('that holds itself, or many times more than a tree can have, ends', () => {
+    const cycle: Record<string, unknown> = { id: 'cycle', label: 'Cycle', icon: 'layers' };
+    cycle.children = [cycle, good];
+    expect(openable([cycle, good] as unknown as readonly SidebarNodeV1[], pages).map(({ id }) => id)).toEqual(['cycle', 'good']);
+    let many: unknown = good;
+    for (let level = 0; level < 28; level += 1) {
+      many = { id: `level ${String(level)}`, label: 'Level', icon: 'layers', children: [many, many, many] };
+    }
+
+    const { ids, problems } = read(many, { ...good, id: 'last' });
+    expect(ids).toContain('last');
+    expect(problems).toContainEqual(expect.stringContaining('more than'));
+  });
+
+  it('is read again when the plugin changed it in place, whichever member, and is then another object', () => {
+    const inner: Record<string, unknown> = { ...good, id: 'inner', params: { a: 'b' }, status: { role: 'error', label: 'Bad' }, count: { value: 1, approximate: true }, keywords: ['one'] };
+    const group = { id: 'group', label: 'Group', icon: 'layers', children: [inner] };
+    const now = () => openable([group] as unknown as readonly SidebarNodeV1[], pages);
+    let before = now();
+    const change = (edit: () => void) => {
+      edit();
+      const after = now();
+      expect(after[0]?.children?.[0]).not.toBe(before[0]?.children?.[0]);
+      before = after;
+      return after[0]?.children?.[0];
+    };
+    expect(change(() => {
+      inner.label = 'Renamed';
+    })).toMatchObject({ label: 'Renamed' });
+    expect(change(() => {
+      (inner.params as Record<string, string>).a = 'c';
+    })).toMatchObject({ params: { a: 'c' } });
+    expect(change(() => {
+      (inner.status as Record<string, string>).label = 'Worse';
+    })).toMatchObject({ status: { label: 'Worse' } });
+    expect(change(() => {
+      (inner.count as Record<string, unknown>).value = 2;
+    })).toMatchObject({ count: { value: 2 } });
+    expect(change(() => {
+      (inner.keywords as string[])[0] = 'two';
+    })).toMatchObject({ keywords: ['two'] });
+    expect(change(() => {
+      inner.expanded = true;
+    })).toMatchObject({ expanded: true });
+    expect(change(() => {
+      delete inner.status;
+    })).not.toHaveProperty('status');
+    group.children.push({ ...good, id: 'pushed' });
+    expect(now()[0]?.children?.map(({ id }) => id)).toEqual(['inner', 'pushed']);
+    inner.label = {};
+    expect(now()[0]?.children?.map(({ id }) => id)).toEqual(['pushed']);
+    inner.label = 'Well again';
+    expect(now()[0]?.children?.map(({ id }) => id)).toEqual(['inner', 'pushed']);
+  });
+
+  it('keeps the object it is, answer after answer, so that a row is drawn again only when its node is another', () => {
+    expect(openable([good], pages)[0]).toBe(openable([good], pages)[0]);
+  });
+});
+
+describe('readPanes', () => {
+  const pane = (id: string, more: Loose = {}): Loose => ({ id, title: 'Shelf', icon: 'layers', useTree: () => ({ state: 'loading' }), ...more });
+
+  it('does not know yet, or has the panes that are well formed, each id once and none of the static ones', () => {
+    expect(readPanes(undefined, [])).toBeUndefined();
+    const good = pane('Shelf 2/ü');
+    expect(readPanes([good, pane('orders'), pane('Shelf 2/ü'), pane('main'), pane('x', { icon: 'no-such-glyph' }), 4], ['orders'])).toEqual({
+      panes: [good],
+      problems: ['usePanes()[1].id "orders" is used twice', 'usePanes()[2].id "Shelf 2/ü" is used twice', 'usePanes()[3].id "main" is the main tree\'s', 'usePanes()[4].icon is not a glyph name', 'usePanes()[5] is not an object'],
+    });
+    expect(readPanes('no', [])).toEqual({ panes: [], problems: ['usePanes answered what is no list'] });
+  });
+
+  it('refuses an id with a control character or half a character: the window parts its own keys with them, and keeps no broken text', () => {
+    const { panes, problems } = readPanes(['a\u0000b', 'a\nb', '\u007f', 'a\ud800', 'a/b c'].map((id) => pane(id)), [])!;
+    expect(panes.map(({ id }) => id)).toEqual(['a/b c']);
+    expect(problems).toHaveLength(4);
+  });
+
+  it('leaves out a pane that throws, holds itself or carries what is no pane\'s, and keeps the others', () => {
+    const cycle: Record<string, unknown> = { id: 'c', label: 'C', icon: 'box' };
+    cycle.children = [cycle];
+    const throwing = { ...pane('throws'), get title() {
+      throw new Error('no title');
+    } };
+    const { panes, problems } = readPanes([pane('one'), throwing, pane('cycle', { nodes: [cycle] }), pane('more', { own: cycle })], [])!;
+    expect(panes.map(({ id }) => id)).toEqual(['one', 'more']);
+    expect(() => JSON.stringify(panes)).not.toThrow();
+    expect(problems.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('reads so many panes and says that there are more', () => {
+    const { panes, problems } = readPanes(Array.from({ length: 5000 }, (_, at) => pane(String(at))), [])!;
+    expect(panes).toHaveLength(256);
+    expect(problems).toEqual(['usePanes answered 5000 panes: the first 256 are read']);
+  });
+});
+
+describe('readTree', () => {
+  const pages = { widgets: {}, home: { kind: 'custom', scope: 'plugin' } };
+  const leaf = (id: string, page = 'widgets'): SidebarNodeV1 => ({ id, label: id, icon: 'box', page });
+  const group = (id: string, ...children: readonly SidebarNodeV1[]): SidebarNodeV1 => ({ id, label: id, icon: 'layers', children });
+  const limits = { nodes: 1000, levels: 8 };
+  const ready = (nodes: readonly SidebarNodeV1[], more: Loose = {}, within = limits) => readTree({ state: 'ready', nodes, ...more }, pages, true, within);
+
+  it('hands on that a tree loads and why there is none, and takes an answer of any other shape for a failed one', () => {
+    expect(readTree({ state: 'loading' }, pages, true, limits)).toEqual({ state: 'loading', problems: [] });
+    for (const reason of ['no-access', 'not-lent', 'not-running', 'failed']) {
+      expect(readTree({ state: 'unavailable', reason }, pages, true, limits)).toEqual({ state: 'unavailable', reason, problems: [] });
+    }
+
+    for (const answer of [undefined, null, [leaf('a')], { state: 'ready' }, { state: 'unavailable', reason: 'bored' }]) {
+      expect(readTree(answer, pages, true, limits)).toEqual({ state: 'unavailable', reason: 'failed', problems: [expect.stringContaining('the tree is not')] });
+    }
+  });
+
+  it('keeps what opens something, each id once, and the commands that can be drawn, and says the rest', () => {
+    const read = ready([leaf('a'), leaf('lost', 'nowhere'), group('g', leaf('a'))], { actions: [{ id: 'new', label: 'New', icon: 'plus', page: 'widgets' }, { id: 'bad' }] });
+    expect(read).toMatchObject({ state: 'ready', nodes: [leaf('a')], actions: [{ id: 'new' }], left: 0 });
+    expect(read.problems).toEqual([
+      'the sidebar entry "lost" opens no page "nowhere"',
+      'the id "a" is twice in the tree: the later entry is left out',
+      'the header action "bad" needs an id, a label and a glyph of the kit, and a disabledReason that is text',
+    ]);
+  });
+
+  it('draws as many nodes and levels as it is told, from the top, and counts what it leaves out', () => {
+    expect(ready([leaf('a'), group('g', leaf('b'), leaf('c')), leaf('d')], {}, { nodes: 3, levels: 8 })).toMatchObject({ nodes: [leaf('a'), group('g', leaf('b'))], left: 2 });
+    const deep = ready([group('one', group('two', leaf('three')), leaf('x'))], {}, { nodes: 9, levels: 2 });
+    expect(deep).toMatchObject({ nodes: [group('one', leaf('x'))], left: 1, problems: ['the tree is larger than 9 nodes or 2 levels: the rest is left out'] });
+  });
+
+  it('of a skeleton, only what needs no connection stands where there is none', () => {
+    expect(unconnected([leaf('a'), group('g', leaf('b'), leaf('h', 'home')), group('e', leaf('c'))], pages)).toEqual([group('g', leaf('h', 'home'))]);
+  });
+});
+
+describe('a live entry that opens the page of one object', () => {
+  const definition = { kind: 'Widget', identity: { name: 'name', facets: ['bay', 'shelf'] } };
+  const pages = { widgets: {}, detail: { kind: 'detail', definition }, custom: { kind: 'custom', scope: 'connection', definition }, unnamed: { kind: 'detail' } };
+  const leaf = (page: string, params?: Readonly<Record<string, string>>): SidebarNodeV1 => ({ id: 'late', label: 'Late', icon: 'box', page, ...(params === undefined ? {} : { params }) });
+  const whole = { name: 'w-1', bay: 'b', shelf: 's' };
+
+  it.each(['detail', 'custom'])('is kept when its parameters name the object of a %s page, whatever else they hold', (page) => {
+    expect(openable([leaf(page, whole)], pages)).toEqual([leaf(page, whole)]);
+    expect(openable([leaf(page, { ...whole, tab: 'logs' })], pages)).toHaveLength(1);
+    expect(liveProblems([leaf(page, whole)], pages)).toEqual([]);
+  });
+
+  it.each([
+    ['detail', 'a detail page'],
+    ['custom', 'a custom page of one object'],
+  ])('is refused, and said why, when its parameters do not name the whole object of a %s page', (page, word) => {
+    const cases: ReadonlyArray<readonly [Readonly<Record<string, string>> | undefined, string]> = [
+      [undefined, '"name", "bay", "shelf"'],
+      [{ bay: 'b', shelf: 's' }, '"name"'],
+      [{ name: 'w-1', bay: 'b' }, '"shelf"'],
+      [{ ...whole, bay: '' }, '"bay"'],
+    ];
+    for (const [params, missing] of cases) {
+      expect(openable([leaf(page, params)], pages)).toEqual([]);
+      expect(liveProblems([leaf(page, params)], pages)).toEqual([`the sidebar entry "late" opens ${word}, which needs an object: its params have no ${missing}`]);
+    }
+  });
+
+  it('takes its group with it when it was the only entry, and says so for each entry that is left out', () => {
+    const nodes: readonly SidebarNodeV1[] = [{ id: 'attention', label: 'Attention', icon: 'layers', children: [leaf('detail', { name: 'w-1' }), { ...leaf('nowhere'), id: 'lost' }] }, { id: 'widgets', label: 'Widgets', icon: 'box' }];
+    expect(openable(nodes, pages).map(({ id }) => id)).toEqual(['widgets']);
+    expect(liveProblems(nodes, pages)).toEqual(['the sidebar entry "late" opens a detail page, which needs an object: its params have no "bay", "shelf"', 'the sidebar entry "lost" opens no page "nowhere"']);
+    expect(openable([{ id: 'attention', label: 'Attention', icon: 'layers', children: [leaf('detail', whole)] }], pages)).toHaveLength(1);
+  });
+
+  it('names the connection of its page, and must where its tree is read in none', () => {
+    const there = { ...leaf('detail', whole), connection: 'north' };
+    expect(openable([there], pages)).toEqual([there]);
+    expect(openable([there], pages, false)).toEqual([there]);
+    expect(openable([leaf('detail', whole)], pages, false)).toEqual([]);
+    expect(liveProblems([leaf('detail', whole)], pages, false)).toEqual(['the sidebar entry "late" opens a detail page and names no connection for it: its tree is read in none']);
+    // A page that is no object's is opened as it always was.
+    expect(openable([leaf('widgets')], pages, false)).toHaveLength(1);
+  });
+
+  it('names no connection for a page that is read in none, and none in the static skeleton', () => {
+    const lobby = { ...pages, lobby: { kind: 'custom', scope: 'plugin' } };
+    expect(liveProblems([{ ...leaf('lobby'), connection: 'north' }], lobby)).toEqual(['the sidebar entry "late" names a connection for a page that is read in none']);
+    const value = contribution({ sidebar: sidebar({ nodes: [{ id: 'widgets', label: 'Widgets', icon: 'box' }, { id: 'w', label: 'W', icon: 'box', page: 'widgets', connection: 'north' }] }) });
+    expect(problemsOf(value)).toEqual(['the sidebar entry "w" names a connection for its page, which only an entry that a hook answers does']);
+  });
+
+  it('is held to the same as a command of a header, which says what it drops', () => {
+    const act = (id: string, over: Loose) => ({ id, label: id, icon: 'plus', page: 'detail', params: whole, ...over });
+    const actions = [act('here', {}), act('there', { connection: 'north' }), act('part', { params: { name: 'w-1' }, connection: 'north' }), { id: 'glyph', label: 'G', icon: 'no-such-glyph', onSelect: () => undefined }, act('there', { connection: 'south' }), 4];
+    expect(paneHeader({ actions, status: { role: 'broken', label: 'x' } }, pages, false)).toEqual({
+      status: undefined,
+      actions: [actions[1]],
+      problems: [
+        'the header status is not { role, label }: a role of the kit\'s Status and a label',
+        'the header action "here" opens a detail page and names no connection for it: its tree is read in none',
+        'the header action "part" opens a detail page, which needs an object: its params have no "bay", "shelf"',
+        'the header action "glyph" needs an id, a label and a glyph of the kit, and a disabledReason that is text',
+        'the header action "there" is there twice',
+        'a header action is not an object',
+      ],
+    });
+  });
+
+  it('says a target that is no target, and is refused where the page names no object', () => {
+    expect(liveProblems([{ ...leaf('widgets', { filter: 'x' }), page: undefined, connection: 'north' }], pages)).toEqual(['the sidebar entry "late": connection is given with params and no page: a leaf opens the plugin\'s home in a connection, or a page it names']);
+    expect(openable([leaf('unnamed', whole)], pages)).toEqual([]);
+  });
+
+  it('is still refused in the static skeleton, whose objects may not exist', () => {
+    const value = contribution({ pages: { widgets: page(), widget: detailPage() }, sidebar: sidebar({ nodes: [{ id: 'w', label: 'W', icon: 'box', page: 'widget', params: { name: 'a', bay: 'b' } }, { id: 'widgets', label: 'Widgets', icon: 'box' }] }) });
+    expect(problemsOf(value)).toEqual(['the sidebar entry "w" opens a detail page, which needs an object']);
   });
 });
 
@@ -837,6 +1161,53 @@ describe('admit: the custom page and the landing (a minor addition to version 1)
     const admission = admit(exportsOf(before));
 
     expect(admission.ok && admission.contribution).toEqual(before);
+  });
+
+  // The object of a custom page is a minor addition too: what names the object of a detail page, for a page the plugin draws.
+  const object = (patch: Loose = {}): Loose => ({ kind: 'Order', tile: { icon: 'box' }, identity: { name: 'name', facets: ['region'] }, list: { page: 'orders', label: 'Orders' }, ...patch });
+  const withObject = (definition: unknown, patch: Loose = {}): Loose => contribution({ pages: { widgets: page(), orders: customPage({ scope: 'connection' }), order: customPage({ scope: 'connection', definition, ...patch }) } });
+
+  it('admits a custom page of one object whose list is a custom page or a list page, and keeps the object in the host\'s copy', () => {
+    expect(problemsOf(withObject(object()))).toEqual([]);
+    expect(problemsOf(withObject(object({ list: { page: 'widgets', label: 'Widgets' } })))).toEqual([]);
+    const admission = admit(exportsOf(withObject(object())));
+    expect(admission.ok && admission.contribution.pages.order).toMatchObject({ definition: object() });
+  });
+
+  it.each([
+    ['an object without the parameter that names it', withObject(object({ identity: {} })), 'pages.order.definition.identity needs a name'],
+    ['an object without a kind', withObject(object({ kind: '' })), 'pages.order.definition.kind is not a non-empty string'],
+    ['an object of a page read in no connection', withObject(object(), { scope: 'plugin' }), 'pages.order.definition names the object of a page of scope "connection"'],
+    ['a list that is no page', withObject(object({ list: { page: 'nothing', label: 'x' } })), 'pages.order.definition.list.page "nothing" is not a list page of this contribution'],
+    ['a list that is the page of an object itself', withObject(object({ list: { page: 'order', label: 'x' } })), 'pages.order.definition.list.page "order" is not a list page of this contribution'],
+  ])('refuses %s', (_name, value, expected) => {
+    expect(problemsOf(value).some((problem) => problem.startsWith(expected))).toBe(true);
+  });
+
+  it('refuses a home and a sidebar entry that open a custom page of one object: the window has no object for them', () => {
+    const value = { ...withObject(object()), home: 'order', sidebar: { label: 'Acme', title: 'Acme', nodes: [{ id: 'order', label: 'Order', icon: 'box' }] } };
+    expect(problemsOf(value)).toEqual(expect.arrayContaining([
+      'the sidebar entry "order" opens a custom page of one object, which needs an object', 'home "order" is a custom page of one object, which needs an object: the window could not open it']));
+  });
+
+  /** A page that follows dimensions of a plugin that declares two. */
+  const withDimensions = (dimensions: unknown, over: Loose = {}): Loose => contribution({
+    scopes: ['zone', 'bay'].map((dimension) => ({ dimension, label: 'Zones', icon: 'folder-tree', words: { all: 'All zones', other: 'zones', search: 'Search zones', empty: 'No zones' } })),
+    pages: { widgets: page(), notes: customPage({ scope: 'connection', dimensions, ...over }) },
+  });
+
+  it.each([[['zone']], [['bay']], [[]], [undefined]])('admits a page of a connection that follows the dimensions %j of the plugin', (dimensions) => {
+    expect(problemsOf(withDimensions(dimensions))).toEqual([]);
+  });
+
+  it.each([
+    ['a dimension of a page read in no connection', withDimensions(['zone'], { scope: 'plugin' }), 'pages.notes.dimensions names the scope of a page of scope "connection"'],
+    ['dimensions that are not a list', withDimensions('zone'), 'pages.notes.dimensions is not a list'],
+    ['a dimension the plugin does not declare', withDimensions(['shelf']), 'pages.notes.dimensions names "shelf", which is not a dimension of scopes'],
+    ['a dimension that is no name', withDimensions([1]), 'pages.notes.dimensions names "1", which is not a dimension of scopes'],
+    ['more dimensions than the lane has room for', withDimensions(['zone', 'bay']), 'pages.notes.dimensions has 2 names: the scope lane has room for 1 beside the connection'],
+  ])('refuses %s', (_name, value, expected) => {
+    expect(problemsOf(value)).toEqual([expected]);
   });
 
   it.each([

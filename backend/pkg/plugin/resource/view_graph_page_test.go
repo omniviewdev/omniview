@@ -60,6 +60,7 @@ func TestAPageBindingHasOnlyTheSixReadsOfItsOwnPlugin(t *testing.T) {
 			{"the changes of another plugin's resource", "INVALID_REQUEST", graphBindingText("changes", map[string]any{"target": foreign, "up": 1})},
 			{"a find by identifier", "INVALID_REQUEST", graphBindingText("find", map[string]any{"target": connectionTarget("busy"), "identifier": "pod-busy"})},
 			{"a path", "UNSUPPORTED", graphBindingText("path", map[string]any{"from": target, "to": target})},
+			{"what the rows of a list are linked to", "UNSUPPORTED", rig.linkedBinding()},
 		}
 		for _, read := range refused {
 			_, err := rig.openOnly(reader, asPage(read.binding, "p1"))

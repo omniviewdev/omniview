@@ -102,7 +102,9 @@ func requireStartsWithNothingBound(t *testing.T, pm *pluginManager, fake *creden
 	}
 }
 
-// A write that is under way when the plugin is uninstalled is finished first, and what it wrote is erased with the rest.
+// A write that is under way when the plugin is uninstalled holds the erase up until its record is written, and what it wrote is erased
+// with the rest. It is answered as made, or, when the uninstall ran before it had its table, as refused
+// (TestAWriteOfABindingThatAnUninstallOvertakesBeforeItsTableIsRefusedAndNothingIsLeft).
 func TestAWriteOfABindingThatIsUnderWayWhenAnUninstallErasesLandsFirstAndIsErasedWithTheRest(t *testing.T) {
 	for _, name := range lateBindingNames() {
 		t.Run(name, func(t *testing.T) {
@@ -116,9 +118,53 @@ func TestAWriteOfABindingThatIsUnderWayWhenAnUninstallErasesLandsFirstAndIsErase
 			waited := waitsAtTheGate(t, "(*CredentialRecords).OnPluginUninstalled", func() bool { return len(uninstalled) > 0 })
 			parked.release()
 
-			require.NoError(t, receive(t, written, "the write").err, "the write that was under way is finished, and not refused")
+			if err := receive(t, written, "the write").err; err != nil {
+				require.ErrorIs(t, err, ErrCredentialPluginNotBound)
+			}
 			require.NoError(t, receive(t, uninstalled, "the uninstall").err)
 			require.True(t, waited, "the erase waited for the write that was under way")
+			e.requireNothingLeft()
+		})
+	}
+}
+
+// parkedRegistration is a controller whose first ordering of a change is held before the change is made: the change is in the records
+// and not yet in the table. No connection runs.
+type parkedRegistration struct {
+	parked *parkedCall
+	once   sync.Once
+}
+
+func (p *parkedRegistration) ChangeConnectionCredentials(
+	ctx context.Context, _, _ string, change func(context.Context) error,
+) (bool, error) {
+	p.once.Do(p.parked.hold)
+	return false, change(ctx)
+}
+
+func (p *parkedRegistration) RestartRunningConnection(context.Context, string, string) (bool, error) {
+	return true, nil
+}
+
+func (p *parkedRegistration) ConnectionStarted(string, string) bool { return false }
+
+// An uninstall that comes between a write's record and its table overtakes the write: the change is made again from its start, finds
+// the plugin gone and is refused, and nothing of it is left.
+func TestAWriteOfABindingThatAnUninstallOvertakesBeforeItsTableIsRefusedAndNothingIsLeft(t *testing.T) {
+	for _, name := range lateBindingNames() {
+		t.Run(name, func(t *testing.T) {
+			e := newErasedBindings(t)
+			parked := newParkedCall(t)
+			e.pm.credentialBinds.changes = &parkedRegistration{parked: parked, once: sync.Once{}}
+			written := writer(e.write(name).run)
+			receive(t, parked.entered, "the change is in the records and waits for the registration")
+
+			require.NoError(t, receive(t, e.uninstall(), "the uninstall").err)
+			parked.release()
+
+			got := receive(t, written, "the write")
+			require.ErrorIs(t, got.err, ErrCredentialPluginNotBound)
+			require.Zero(t, got.value, "and nothing was applied")
 			e.requireNothingLeft()
 		})
 	}

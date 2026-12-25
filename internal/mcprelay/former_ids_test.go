@@ -61,7 +61,7 @@ type documentStore struct {
 	onSave  func()
 }
 
-func (s *documentStore) SaveMCPRelayConfig(cfg any) error {
+func (s *documentStore) SaveMCPRelayConfig(cfg, earlier any) error {
 	if s.failing.Load() {
 		return errors.New("the document cannot be saved")
 	}
@@ -69,7 +69,7 @@ func (s *documentStore) SaveMCPRelayConfig(cfg any) error {
 	if s.onSave != nil {
 		s.onSave()
 	}
-	return s.memoryStore.SaveMCPRelayConfig(cfg)
+	return s.memoryStore.SaveMCPRelayConfig(cfg, earlier)
 }
 
 // saved is the document as a host that knows nothing of former ids reads it.
@@ -606,6 +606,7 @@ func TestRowsWrittenAfterAnApprovalMakeItStale(t *testing.T) {
 		return true, nil
 	}))
 	// The relay's discovery asks for the loans too: only the question's own asks act.
+	settle(r.relay) // the discovery that the block asked for is done before the lender is replaced
 	type asking struct{}
 	lent := r.relay.borrowedConnections
 	r.relay.borrowedConnections = func(ctx context.Context, consumer, owner string, started bool) ([]sdktypes.Connection, error) {

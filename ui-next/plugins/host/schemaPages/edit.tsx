@@ -3,6 +3,7 @@ import { exactBody, jsonToValue, type HostRecord, type ResourceType, type Value 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { applyResource, previewAction, type ActionPreview, type ApplyOutcome, type ApplyRequest } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { parseAppError } from '../../../../packages/omniviewdev-runtime/src/errors/parseAppError';
+import { withBase } from '../pageApply';
 import { changedPointers, DRAFT_TEXT_LIMIT, editRefusal, editsOf, parseYaml, pointerOf, rebase, shownPath, yamlTextOf, type Conflict, type Edit, type Kept } from './editDraft';
 import styles from './edit.module.css';
 import { Review } from './review';
@@ -29,6 +30,9 @@ type Step =
 type Problem = { readonly message: string; readonly since?: Value };
 
 const EDITING: Step = { kind: 'edit' };
+
+// Outside the component: the React Compiler leaves a component with an `import()` in it uncompiled.
+const loadRefused = async () => import('./refused');
 
 export type EditSheetProps = {
   readonly plugin: string;
@@ -112,10 +116,31 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const [chosen, setChosen] = useState<'form' | 'yaml'>();
   const [step, setStep] = useState<Step>(EDITING);
   const [problem, setProblem] = useState<Problem>();
+  // Loaded once a review of the form is refused as not valid: from then on what the draft breaks of the schema's limits is said at its fields.
+  const [refused, setRefused] = useState<Awaited<ReturnType<typeof loadRefused>>>();
+  const marks = useMemo(
+    () => (refused === undefined || formBase === undefined ? undefined : refused.brokenLimits(captured?.document, jsonToValue(formBase), jsonToValue(formDraft))),
+    [refused, captured, formBase, formDraft],
+  );
   const [reviewed, setReviewed] = useState<readonly Edit[]>();
   const [kept, setKept] = useState<Kept>(() => new Map());
   const [asking, setAsking] = useState(false);
   const body = useRef<HTMLDivElement>(null);
+  const refusal = useRef<HTMLDivElement>(null);
+  /** What had the focus at the press that is being answered. */
+  const asked = useRef<Element | null>(null);
+  // What refuses a press is said at the head of a long form whose commands are at its foot: the person is taken to the field it is about, or else to
+  // what says it, by sight and by focus. One who went on to another field while the answer was on its way keeps it.
+  const answered = useRef<Problem>(undefined);
+  useEffect(() => {
+    const now = document.activeElement;
+    // The marks of the first refusal come after what says it: only from there is the person taken on to them.
+    const late = answered.current === problem;
+    answered.current = problem;
+    if (problem !== undefined && (late ? now === refusal.current : now === asked.current || now?.matches('input, textarea, select, [contenteditable="true"]') !== true)) {
+      (refused?.markedControl(body.current) ?? refusal.current)?.focus();
+    }
+  }, [problem, refused]);
 
   // The call in flight ends with the draft: Cancel, another page, or a tab put away.
   const flight = useRef<AbortController>(undefined);
@@ -187,17 +212,18 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
 
     const revision = now.record.sourceRevision ?? '';
     const { id, revision: form_ } = base.record.representation;
+    const target = { route: { connection }, reference: now.record.reference };
     return {
       revision,
       request: {
-        route: { connection },
-        reference: now.record.reference,
-        input: { kind: 'map', value: {
+        ...target,
+        // With it the object as it was read: what tells the edit from what changes before the host reads it.
+        input: withBase(plugin, { ...target, action: APPLY }, { kind: 'map', value: {
           object: document,
           expectedRevision: { kind: 'string', value: revision },
           // The form the draft was read in: the host refuses the object read in another one.
           representation: { kind: 'map', value: { id: { kind: 'string', value: id }, revision: { kind: 'string', value: form_ } } },
-        } },
+        } }, exactBody(now.record)),
       },
     };
   };
@@ -221,6 +247,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       return;
     }
 
+    asked.current = document.activeElement;
     setProblem(undefined);
     const drafted = editsOfDraft(submitted);
     const edits = typeof drafted === 'string' ? drafted : keeping(latest, drafted);
@@ -252,6 +279,8 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       if (signal.aborted) {
         stopped();
       } else {
+        // A draft under review says nothing at its hidden fields.
+        setRefused(undefined);
         setStep({ kind: 'review', preview, edits });
       }
     } catch (error) {
@@ -264,10 +293,20 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       const { code, detail } = parseAppError(error);
       setStep(EDITING);
       if (code === 'CONFLICT') {
-        setProblem({ message: `The object changed since you read it. Your draft is kept: review it again. ${detail}`, since: exactBody(latest.record) });
+        setProblem({ message: `${detail} Your draft is kept.`, since: exactBody(latest.record) });
         refresh();
       } else {
         setProblem({ message: `The change could not be reviewed: ${detail}` });
+        // A refusal of the form's object names no limit: the window reads them. The refusal is said without waiting for that.
+        if (code === 'INVALID_REQUEST' && submitted !== undefined) {
+          void loadRefused().then((read) => {
+            if (!signal.aborted) {
+              setRefused(read);
+            }
+          }).catch(() => undefined);
+        } else {
+          setRefused(undefined);
+        }
       }
     }
   };
@@ -288,7 +327,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
         break;
       case 'conflict':
         setStep(EDITING);
-        setProblem({ message: `The object changed since you read it, so the edit was not made. Your draft is kept. ${outcome.message}`, since: sent });
+        setProblem({ message: `${outcome.message} The edit was not made. Your draft is kept.`, since: sent });
         break;
       case 'refused':
         setStep(again);
@@ -321,6 +360,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       return;
     }
 
+    asked.current = document.activeElement;
     setProblem(undefined);
     setStep({ kind: 'applying', preview, edits });
     const signal = begin();
@@ -445,7 +485,11 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
         <div ref={body}>
           <Stack gap={12} align="stretch">
             {lost === undefined ? null : <Notice tone="error" live="alert">{lost}</Notice>}
-            {problem === undefined ? null : <Notice tone="error" live="alert">{problem.message}</Notice>}
+            {problem === undefined ? null : (
+              <div ref={refusal} tabIndex={-1}>
+                <Notice tone="error" live="alert">{problem.message}</Notice>
+              </div>
+            )}
             {already ? <Notice live="status">The object already has your changes. There is nothing to save.</Notice> : null}
             {since === undefined || since.pointers.length === 0 ? null : (
               <Text as="p" selectable>{`Changed since you read it: ${since.pointers.map(shownPath).join(', ')}${since.more === 0 ? '' : ` and ${String(since.more)} more`}`}</Text>
@@ -507,6 +551,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
                     label="Object"
                     fields={form.fields}
                     value={formDraft}
+                    errors={marks}
                     onValueChange={(next) => {
                       setFormDraft(next);
                       changed();

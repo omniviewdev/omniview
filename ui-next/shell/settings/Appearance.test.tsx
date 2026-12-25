@@ -399,7 +399,7 @@ describe('Layout & Text', () => {
     const size = within(screen.getByRole('radiogroup', { name: 'Text size' }));
     expect(size.getAllByRole('radio').map((radio) => radio.getAttribute('aria-label') ?? radio.closest('label')?.textContent)).toEqual(['80%', '90%', '100%', '110%', '125%']);
     expect(size.getByRole('radio', { name: '90%' })).toBeChecked();
-    expect(screen.getByRole('radiogroup', { name: 'Text size' })).toHaveAccessibleDescription(/Terminal and code editor fonts stay unchanged/);
+    expect(screen.getByRole('radiogroup', { name: 'Text size' })).toHaveAccessibleDescription(/interface, terminal and code editor text/);
     await m.user.click(size.getByRole('radio', { name: '125%' }));
     await settle(m.clock);
     expect(m.host.values.get('appearance.textSize')).toBe('125');

@@ -5,7 +5,6 @@
       "actionID": "restart",
       "actorKind": "agent",
       "sessionLabel": "a1b2c3d4",
-      "paramsHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "started": "1700000004000010",
       "finished": "1700000004000010",
       "outcome": "succeeded",

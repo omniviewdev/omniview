@@ -2,6 +2,7 @@ package menus
 
 import (
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -188,7 +189,7 @@ func TestReloadAcceleratorOnlyInDevelopment(t *testing.T) {
 
 func TestCommandRowsHaveALabelAndAnID(t *testing.T) {
 	ids := map[string]bool{}
-	for _, row := range append(fileCommands(), viewCommands()...) {
+	for _, row := range slices.Concat(fileCommands(), viewCommands(), zoomCommands()) {
 		assert.NotEmpty(t, row.label)
 		assert.NotEmpty(t, row.id, row.label)
 		assert.False(t, ids[row.id], "%s is the id of two rows", row.id)
@@ -219,9 +220,14 @@ func TestCommandItemsOnEachOS(t *testing.T) {
 
 func TestCommandClickTellsEveryWindowTheCommand(t *testing.T) {
 	// New Terminal and Toggle Panel also send the event the old shell listens to for the same action.
-	old := map[string]string{"host.terminal.new": EventTerminalCreate, "host.panel.toggle": EventBottomDrawerMinimize}
+	old := map[string]string{
+		"host.terminal.new": EventTerminalCreate, "host.panel.toggle": EventBottomDrawerMinimize,
+		"host.view.zoomIn": EventZoomIn, "host.view.zoomOut": EventZoomOut, "host.view.zoomReset": EventZoomReset,
+	}
 
-	for _, row := range append(fileCommands(), viewCommands()...) {
+	rows := slices.Concat(fileCommands(), viewCommands(), zoomCommands())
+	require.Len(t, rows, len(fileCommands())+len(viewCommands())+3)
+	for _, row := range rows {
 		events := &recordedEvents{}
 		commandClick(row, events)(nil)
 

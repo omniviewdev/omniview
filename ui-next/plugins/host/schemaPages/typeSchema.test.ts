@@ -1,5 +1,6 @@
 import { jsonToValue } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
+import { brokenLimits } from './refused';
 import { formModelOf, formValueOf, readOnlyChange, type FormModelRead } from './typeSchema';
 
 const ref = (id: number) => ({ $ref: `#/definitions/n${String(id)}` });
@@ -168,5 +169,33 @@ describe('a change of what the server owns', () => {
 
   it('holds the paths of the type where there is no schema', () => {
     expect(readOnlyChange(stored, value({ ...base, status: { phase: 'Off' } }), [['status']], undefined)).toBe('/status');
+  });
+});
+
+describe('the limits a changed value breaks', () => {
+  const document = {
+    $ref: '#/definitions/n1',
+    definitions: {
+      n1: { type: 'object', maxProperties: 9, properties: { a: { allOf: [{ $ref: '#/definitions/n2' }, { maximum: 5 }] }, b: { anyOf: [{ maximum: 1 }, {}] }, c: { $ref: '#/definitions/n3' }, d: { exclusiveMinimum: 0 }, e: { pattern: '^x$' } } },
+      n2: { type: 'integer', maximum: 7 }, n3: { type: 'string', maxLength: 1 },
+    },
+  };
+  const broken = (before: unknown, after: unknown) => brokenLimits(document, jsonToValue(before), jsonToValue(after));
+
+  it('says the strictest limit of a place, and none of a way of a union or of a pattern', () => {
+    expect(broken({}, { a: 6, b: 2, e: 'y' })).toEqual({ '/a': 'At most 5.' });
+    expect(broken({}, { d: 0 })).toEqual({ '/d': 'More than 0.' });
+  });
+
+  it('counts characters and not code units, and leaves a value the edit did not change', () => {
+    expect(broken({ a: 9 }, { a: 9, c: '\u{1F600}' })).toEqual({});
+    expect(broken({ a: 9 }, { a: 9, c: 'ab' })).toEqual({ '/c': 'At most 1 character.' });
+  });
+
+  it('marks no row that reads as a stored one, wherever the removal of a row above it left it', () => {
+    const rows = { $ref: '#/definitions/n1', definitions: { n1: { type: 'object', properties: { l: { type: 'array', items: { type: 'object', properties: { word: { type: 'string', maxLength: 2 } } } } } } } };
+    const of = (before: unknown, after: unknown) => brokenLimits(rows, jsonToValue(before), jsonToValue(after));
+    expect(of({ l: [{ word: 'ok' }, { word: 'long' }] }, { l: [{ word: 'long' }] })).toEqual({});
+    expect(of({ l: [{ word: 'ok' }, { word: 'long' }] }, { l: [{ word: 'longer' }] })).toEqual({ '/l/0/word': 'At most 2 characters.' });
   });
 });

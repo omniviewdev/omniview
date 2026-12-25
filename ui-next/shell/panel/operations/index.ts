@@ -3,5 +3,5 @@
 export { createOperations } from './model';
 export { OperationsBody } from './OperationsBody';
 export type { OperationsBodyProps } from './OperationsBody';
-export { OPERATIONS_EMPTY, OPERATIONS_TOOL, OPERATIONS_TOOL_ID } from './tool';
+export { OPERATIONS_EMPTY, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS } from './tool';
 export type { CancelFailure, Operation, OperationRetry, OperationState, Operations, OperationsDeps, OperationsSnapshot, ProgressFace } from './types';

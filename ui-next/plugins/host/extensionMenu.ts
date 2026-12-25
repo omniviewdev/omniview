@@ -1,17 +1,19 @@
 import type { MenuItem, MenuSource } from '@omniviewdev/kit';
+import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 
 import type { NoticesStore } from '../../shell';
 import type { ActionHost } from './actions/host';
-import { projectExtensionAction } from './actions/project/extension';
+import { projectExtensionAction, type LentConnection } from './actions/project/extension';
 import type { ActionItemV1 } from './actions/types';
+import type { Filling } from './actions/filled';
 import { subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel } from './detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
-import { carryOutCommand, commandKey, commandsOf, noticeTitle, type CommandChosen, type ExtensionCommands } from './extensionCommand';
+import { commandKey, commandsOf, noticeTitle, runChosen, type CommandChosen, type ExtensionCommands } from './extensionCommand';
 import { opensLinked, commandActionOf } from './extensionDeclarations';
 import { evaluateExtensionFeature } from './extensionFeature';
-import { menuDestination, type DetailLaunch, type ExtensionMenuNavigation } from './extensionMenuNavigation';
+import { menuDestination, tabPlacementOf, type DetailLaunch, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 
 // The one way a contributor's items join a menu the owner has placed, whatever the menu is: a page header's overflow, a terminal's. A surface says what it is (an opening and its acts); the authority says which items are eligible, in its
 // own order and within its caps; this turns them into items after the owner's own and carries a choice back to the surface. Nothing a contributor wrote runs until an item is chosen, and then only what the surface's act runs.
@@ -25,6 +27,8 @@ export type MenuOpening = {
   readonly subject: string;
   readonly connection?: string | undefined;
   readonly scopeKey: string;
+  /** The resource the menu is of, at a point of the host. */
+  readonly resource?: { readonly plugin: string; readonly key: string } | undefined;
   readonly visit: Record<string, unknown>;
   /**
    * What the menu is about, in the words a person reads: the owner's name for the row or card (`ListPageDefinition.rowLabel`, the fourth argument of `extensions.menu`), the title of the page for its own menus, a terminal's title. A command is chosen for this, and says so in its question and in its result.
@@ -34,11 +38,14 @@ export type MenuOpening = {
 };
 
 export type ExtensionActionHost = Pick<ActionHost, 'store' | 'runner'>;
+/** A backend action as an item of a menu has it: what runs, and the object the host fills parameters from, where the item says so. */
+type BackendItem = { readonly item: ActionItemV1; readonly filling?: Filling };
 type BackendActions = {
-  readonly resolve: (binding: ExtensionBinding) => ActionItemV1 | undefined;
+  /** `lent` is the connection of the page's plugin, where the menu is on one: an action that runs on it by a grant joins too. `object` is what the menu is on. */
+  readonly resolve: (binding: ExtensionBinding, lent?: LentConnection, object?: LinkedObject) => BackendItem | undefined;
   readonly retained: (item: ActionItemV1) => boolean;
   readonly subscribe: (listener: () => void) => () => void;
-  readonly run: (binding: ExtensionBinding, demand: ExtensionDemand, item: ActionItemV1) => Promise<void>;
+  readonly run: (binding: ExtensionBinding, demand: ExtensionDemand, chosen: BackendItem) => Promise<void>;
 };
 type ActionOrigin = {
   readonly claim: (binding: ExtensionBinding, demand: ExtensionDemand) => boolean;
@@ -58,7 +65,7 @@ export type MenuActs = {
   /** `destination` is the view the item named when the menu was offered, and the choice has checked that it is the one `destination(binding)` answers now. A surface that waits before it opens the view asks the demand again. */
   readonly openView: (binding: ExtensionBinding, demand: ExtensionDemand, destination: ExtensionBinding) => void;
   /**
-   * What runs a command item: the window's record of what runs (`commands`: an item that runs is offered disabled, and chosen again it is ignored) and the run itself, which asks the person when the offer says so, runs the code and tells the person what came of it (`carryOutCommand`), and ends the demand it is
+   * What runs a command item: the window's record of what runs (`commands`: an item that runs is offered disabled, and chosen again it is ignored) and the run itself, which asks the person when the offer says so, runs the code and tells the person what came of it (`runChosen`), and ends the demand it is
    * given. Absent: this surface runs no command, and none is offered.
    */
   readonly command?: { readonly commands: ExtensionCommands; readonly run: (binding: ExtensionBinding, demand: ExtensionDemand, chosen: CommandChosen) => void };
@@ -100,11 +107,16 @@ const SEPARATOR: MenuItem = { id: 'extension:separator', kind: 'separator' };
 
 type MenuTargets = {
   readonly views: Map<ExtensionBinding, ExtensionBinding>;
-  actions?: Map<ExtensionBinding, ActionItemV1>;
+  actions?: Map<ExtensionBinding, BackendItem>;
 };
 
+/** The connection of the page's plugin that a menu on one may lend: the plugin of the resource at a point of the host, else the owner of the point. */
+export function lentTo(resource: MenuOpening['resource'], owner: string, connection: string | undefined): LentConnection | undefined {
+  return connection ? { owner: resource?.plugin ?? owner, connection } : undefined;
+}
+
 /** Screen before applying placement caps. An opening pins its exact destination or catalog observation. */
-export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination' | 'command' | 'action' | 'linked'>, pinned?: MenuTargets): (binding: ExtensionBinding) => boolean {
+export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination' | 'command' | 'action' | 'linked'>, pinned?: MenuTargets, lent?: LentConnection): (binding: ExtensionBinding) => boolean {
   return binding => {
     const { declaration } = binding;
     if (!acts.current() || declaration.kind !== 'menu') {
@@ -133,10 +145,10 @@ export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination' | 'com
       case 'action': {
         const before = pinned?.actions?.get(binding);
         if (before !== undefined) {
-          return acts.action?.retained(before) === true;
+          return acts.action?.retained(before.item) === true;
         }
 
-        const item = acts.action?.resolve(binding);
+        const item = acts.action?.resolve(binding, lent, acts.linked);
         if (item === undefined) {
           return false;
         }
@@ -156,21 +168,23 @@ export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination' | 'com
  * An open menu is dismissed when an item it offered is withdrawn or the scope ends; one that a newcomer would join is left as it is until it opens again. `undefined` when nothing is eligible.
  */
 export function contributedMenu(authority: ExtensionAuthority, own: readonly MenuItem[], opening: MenuOpening, acts: MenuActs): Contributed | undefined {
-  const { point, owner, ownerGeneration, scopeKey, subject, connection, visit } = opening;
+  const { point, owner, ownerGeneration, scopeKey, subject, connection, visit, resource } = opening;
   // The page was loaded for one generation of the owner and places only that generation's points. The authority refuses a point that is not a menu's, and an owner that is not ready.
-  if (authority.declaredPoint(point)?.sourceGeneration !== ownerGeneration) {
+  const declared = authority.declaredPoint(point);
+  if (declared?.sourceGeneration !== ownerGeneration) {
     return undefined;
   }
 
   const holder = {};
-  const place = (context: unknown) => authority.setPlacement(holder, { point, owner, placement: 'context-menu', scopeKey, ready: true, visible: true, subject, connection, visit, context });
+  const at = owner === HOST_OWNER ? 'resource-item' : 'context-menu';
+  const place = (context: unknown) => authority.setPlacement(holder, { point, owner, placement: at, scopeKey, ready: true, visible: true, subject, connection, visit, resource, context });
   const placement = place(opening.context);
   if (!placement) {
     return undefined;
   }
 
   const pinned: MenuTargets = { views: new Map() };
-  const screen = menuScreen(acts, pinned);
+  const screen = menuScreen(acts, pinned, lentTo(resource, owner, connection));
 
   const offered = authority.eligible(placement, screen);
   if (offered.length === 0) {
@@ -195,7 +209,9 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
     update?.(null);
   };
 
-  // An open menu is dismissed when an item it offered is withdrawn. Once an item is chosen only its demand counts: asking the authority is what ends a demand that no longer holds.
+  // An open menu is dismissed when an item it offered is withdrawn. A menu of the host's points stays, with that item off in its place: what a resource is changes while a person reads its menu, and nothing under the pointer may move to another action.
+  // Once an item is chosen only its demand counts: asking the authority is what ends a demand that no longer holds.
+  let withdrawn: ReadonlySet<ExtensionBinding> = new Set();
   let chosen: ExtensionDemand | undefined;
   const check = () => {
     if (chosen) {
@@ -208,13 +224,19 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
     }
 
     const now = authority.eligible(placement, screen);
-    if (offered.some(binding => !now.includes(binding))) {
-      retire();
+    const gone = new Set(offered.filter(binding => !now.includes(binding)));
+    if (owner !== HOST_OWNER) {
+      if (gone.size) {
+        retire();
+      }
+    } else if (gone.size !== withdrawn.size || [...gone].some(binding => !withdrawn.has(binding))) {
+      withdrawn = gone;
+      update?.(itemsNow());
     }
   };
 
   // Local commands are busy per offer and subject. Backend actions are busy per contributor and exact action, even across offers.
-  const actionKey = (binding: ExtensionBinding, item: ActionItemV1) => JSON.stringify([item.ref.target.pluginID, binding.contributorGeneration, item.ref.action]);
+  const actionKey = (binding: ExtensionBinding, { item }: BackendItem) => JSON.stringify([item.ref.target.pluginID, binding.contributorGeneration, item.ref.action, item.ref.target.route.connection]);
   const runnerOf = (binding: ExtensionBinding) => commandActionOf(binding.declaration) === undefined ? undefined : acts.command;
   const actionItems = pinned.actions;
   const actionRuns = actionItems === undefined ? undefined : commandsOf(authority);
@@ -231,7 +253,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   const choose = (binding: ExtensionBinding, open?: () => void) => {
     const command = runnerOf(binding);
     const item = actionItems?.get(binding);
-    if (item?.disabledReason !== undefined) {
+    if (item?.item.disabledReason !== undefined || withdrawn.has(binding)) {
       return;
     }
 
@@ -296,11 +318,11 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
       } : [];
     }
 
-    const backend = actionItems?.get(binding);
+    const backend = actionItems?.get(binding)?.item;
     return {
       id: `extension:${binding.point}:${binding.offer}`, kind: 'action', label, metadata,
-      disabled: busy(binding) ? 'Running…' : backend?.disabledReason,
-      destructive: backend?.descriptor.effect === 'destructive',
+      disabled: withdrawn.has(binding) ? 'No longer applies.' : busy(binding) ? 'Running…' : backend?.disabledReason,
+      destructive: backend ? backend.descriptor.effect === 'destructive' : commandActionOf(binding.declaration)?.confirm?.destructive === true,
       onSelect: () => {
         choose(binding);
       },
@@ -448,25 +470,35 @@ export function commandActs(authority: ExtensionAuthority, notices: NoticesStore
   const commands = commandsOf(authority);
   const host = { name, openPage: (contributor: string, page: string, params: Readonly<Record<string, string>>, on: string | undefined) => reach()?.openPage(contributor, page, params, on) === true };
   return { commands, run: (_binding, demand, chosen) => {
-    void carryOutCommand({ authority, notices, host, current, ...chosen }, demand);
+    runChosen({ authority, notices, host, current, ...chosen }, demand);
   } };
 }
 
-/** Only the retained plugin catalog is read. In particular, a page's or shell's connection is not passed to the contributor. */
+/** Only retained catalogs are read. A page's or shell's connection is not passed to the contributor, but for its action that borrows that connection, by a grant. */
 export function backendActionActs(authority: ExtensionAuthority, { store, runner }: ExtensionActionHost, current: () => boolean, origin?: ActionOrigin): BackendActions {
   return {
-    resolve(binding) {
+    resolve(binding, lent, object) {
       const action = authority.backendActionOf(binding);
       if (action === undefined) {
         return undefined;
       }
 
-      const { pluginID, id } = action;
-      return projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id);
+      const { pluginID, id, fill, filler } = action;
+      // The host fills only an action on a lent connection: its question says where each value came from.
+      const item = (fill ? undefined : projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id)) ?? (lent === undefined ? undefined
+        : projectExtensionAction(store.items({ pluginID, route: { connection: lent.connection }, owner: lent.owner }), pluginID, id, lent));
+      return item && (fill ? filler?.(item, fill, lent, object) : { item });
     },
     retained: store.current,
-    subscribe: store.subscribe,
-    async run(binding, demand, item) {
+    // The authority too: an item that fills can be offered once its chunk has come.
+    subscribe: (listener) => {
+      const stop = store.subscribe(listener), heard = authority.subscribeCatalogue(listener);
+      return () => {
+        stop();
+        heard();
+      };
+    },
+    async run(binding, demand, { item, filling }) {
       const release = () => {
         authority.endDemand(demand); 
       };
@@ -484,7 +516,7 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
 
         handedOff = true;
         await runner.runAction(item, {
-          current: allowed, signal: demand.signal, release,
+          current: allowed, signal: demand.signal, release, ...filling,
           ...(origin === undefined ? {} : { authorize: origin.verify }),
         });
       } finally {
@@ -516,7 +548,9 @@ export function sidebarActs(
         return undefined;
       }
 
-      const sidebar = menuDestination(binding, authority.point(declaration.action.point), 'sidebar');
+      // A menu of the host's has no plugin of its own: whether the window has the sidebar it names is the window's to say (`canOpenSidebar`).
+      const point = declaration.action.point;
+      const sidebar = menuDestination(binding, authority.point(point), 'sidebar', binding.placement === 'resource-item' ? point.slice(0, point.indexOf('/')) : undefined);
       return sidebar && navigation?.canOpenSidebar(binding, connection) ? sidebar : undefined;
     },
     info: infoNotice(authority, notices, current),
@@ -540,7 +574,7 @@ export function rowActs(authority: ExtensionAuthority, navigation: ExtensionMenu
     ...sidebar,
     destination(binding) {
       const { declaration } = binding;
-      const tab = declaration.kind === 'menu' && declaration.action.kind === 'openView' ? menuDestination(binding, authority.point(declaration.action.point), 'detail-tab') : undefined;
+      const tab = declaration.kind === 'menu' && declaration.action.kind === 'openView' ? menuDestination(binding, authority.point(declaration.action.point), tabPlacementOf(binding)) : undefined;
       if (!tab) {
         return sidebar.destination(binding);
       }
@@ -548,7 +582,7 @@ export function rowActs(authority: ExtensionAuthority, navigation: ExtensionMenu
       return navigation?.canOpenDetail(binding, detail) ? tab : undefined;
     },
     openView(binding, demand, destination) {
-      if (destination.placement !== 'detail-tab') {
+      if (destination.placement === 'sidebar') {
         sidebar.openView(binding, demand, destination);
       } else if (!navigation?.openDetail(binding, detail, detail.current)) {
         authority.endDemand(demand);

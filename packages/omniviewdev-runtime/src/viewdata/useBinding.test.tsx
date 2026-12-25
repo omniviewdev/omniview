@@ -24,7 +24,7 @@ import { useResources } from '../hooks/resource/useResources';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../telemetry/frontendSpans';
 import type { HostRecord, HostSourceStatus, ViewDataEvent } from '../resource/v2/host';
 import type { GraphMatches } from '../resource/v2/graph-history';
-import type { GraphFeed, ObjectBinding, PluginGraphBinding, ResourcesBinding } from './binding';
+import type { GraphFeed, HandleBinding, ObjectBinding, PluginGraphBinding, ResourcesBinding } from './binding';
 import { VIEW_LINGER_MS } from './limits';
 import { registryFor } from './registry';
 import type { DataState } from './state';
@@ -491,6 +491,7 @@ describe('an object', () => {
   it('is typed by its source: records for a collection, one record or none for an object, nothing for no binding, and no field that its source does not define', () => {
     expectTypeOf(useBinding<ResourcesBinding>).returns.toEqualTypeOf<BindingResult<readonly HostRecord[]>>();
     expectTypeOf(useBinding<ObjectBinding>).returns.toEqualTypeOf<BindingResult<HostRecord | undefined>>();
+    expectTypeOf(useBinding<HandleBinding>).returns.toEqualTypeOf<BindingResult<HostRecord | undefined>>();
     expectTypeOf(useBinding<undefined>).returns.toEqualTypeOf<BindingResult<undefined>>();
     expectTypeOf(useBinding<ResourcesBinding | undefined>).returns.toEqualTypeOf<BindingResult<readonly HostRecord[] | undefined>>();
     // @ts-expect-error a collection has no subject: that is a field of an object
@@ -938,6 +939,17 @@ describe('an object binding by the handle of a row', () => {
 
     await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(1); });
     expect(mocks.openHandle).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads nothing by the handle of another plugin’s resource, and says that it is refused', async () => {
+    owner = 'plugin';
+    mocks.openHandle.mockResolvedValue({ pluginID: 'lender', route, reference: object.subject.reference });
+
+    const view = renderHook(() => useBinding({ source: 'object', plugin: 'plugin', handle: 'h1' }), { wrapper });
+
+    await waitFor(() => { expect(view.result.current.state.phase).toBe('denied'); });
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.resolveTarget).not.toHaveBeenCalled();
   });
 
   it('opens nothing for a handle that does not open, and says why', async () => {

@@ -16,7 +16,7 @@ type Count struct {
 	Count int
 }
 
-// Facets count the whole match by what a person narrows by.
+// Facets count the evaluated matches by what a person narrows by: what a narrowed search lists.
 type Facets struct {
 	Severity, Category, Connection, Class, Scope []Count
 }
@@ -29,8 +29,12 @@ type Answer struct {
 	Facets Facets
 	// Total counts the matching records of all pages.
 	Total int
+	// Unsure counts the ones of Total that are stale or unknown, which are listed after all the others.
+	Unsure int
 	// Badge counts the open errors and fatals of the whole list that are confirmed.
 	Badge int
+	// Warnings counts the open warnings of the whole list that are confirmed.
+	Warnings int
 	// LeftOut counts the records that the bounds of the list left out.
 	LeftOut  int
 	Revision uint64
@@ -76,36 +80,75 @@ func Search(snapshot problems.Snapshot, access Access, q Query, cursor string, l
 		}
 	}
 	var seen facets
-	past := false
+	// The list has what was evaluated first and then what was not, each in the order of the records: a place in it is the
+	// group and the order.
+	var evaluated, unsure []*problems.Record
+	following := 0
 	for _, record := range snapshot.Records {
 		// What the caller may not see is in nothing of the answer.
 		if !access.Record(record) {
 			continue
 		}
-		if confirmed(record) {
+		switch {
+		case !confirmed(record):
+		case record.Severity.Rank() >= severity.Error.Rank():
 			out.Badge++
+		case record.Severity == severity.Warning:
+			out.Warnings++
 		}
 		if !q.Match(record) {
 			continue
 		}
 		out.Total++
-		seen.add(record)
-		switch {
-		case record.Order <= string(after):
-		case len(out.Rows) < limit:
-			out.Rows = append(out.Rows, record)
-		default:
-			past = true
+		group, page := placeEvaluated, &evaluated
+		if record.Stale || record.Unknown {
+			out.Unsure++
+			group, page = placeUnsure, &unsure
+		} else {
+			seen.add(record)
+		}
+		if !isAfter(group, record.Order, after) {
+			continue
+		}
+		following++
+		if len(*page) < limit {
+			*page = append(*page, record)
 		}
 	}
-	if past {
-		out.Cursor = base64.RawURLEncoding.EncodeToString([]byte(out.Rows[len(out.Rows)-1].Order))
+	out.Rows = append(out.Rows, evaluated...)
+	out.Rows = append(out.Rows, unsure[:min(len(unsure), limit-len(out.Rows))]...)
+	if following > len(out.Rows) {
+		last := out.Rows[len(out.Rows)-1]
+		group := placeEvaluated
+		if last.Stale || last.Unknown {
+			group = placeUnsure
+		}
+		out.Cursor = base64.RawURLEncoding.EncodeToString(append([]byte{group}, last.Order...))
 	}
 	out.Facets = seen.facets()
 	return out, nil
 }
 
-// facets counts the matching records by what a person narrows by.
+// The groups of the list, in their order.
+const (
+	placeEvaluated byte = '0'
+	placeUnsure    byte = '1'
+)
+
+// isAfter says that the record of a group and an order is listed after the place of a cursor, which is empty before the
+// first.
+func isAfter(group byte, order string, place []byte) bool {
+	switch {
+	case len(place) == 0:
+		return true
+	case group != place[0]:
+		return group > place[0]
+	default:
+		return order > string(place[1:])
+	}
+}
+
+// facets counts records by what a person narrows by.
 type facets struct{ severities, categories, connections, classes, scopes tally }
 
 func (f *facets) add(record *problems.Record) {
@@ -130,9 +173,9 @@ func (f *facets) facets() Facets {
 	}
 }
 
-// confirmed says that a record counts in the badge: an open error or fatal that is neither stale nor unknown.
+// confirmed says that a record counts on the tool's tab: an open one that is neither stale nor unknown.
 func confirmed(r *problems.Record) bool {
-	return r.State == problems.StateOpen && !r.Stale && !r.Unknown && r.Severity.Rank() >= severity.Error.Rank()
+	return r.State == problems.StateOpen && !r.Stale && !r.Unknown
 }
 
 // tally counts records by a value.

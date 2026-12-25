@@ -12,6 +12,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as agentcontext$0 from "../../backend/pkg/agentcontext/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 export function ApplyPreset(scope: $models.Scope, name: string): $CancellablePromise<void> {
@@ -41,12 +45,18 @@ export function DeleteUserPreset(name: string): $CancellablePromise<void> {
     return $Call.ByID(3545575747, name);
 }
 
+/**
+ * GetConfig is the settings of the server, to the person's own window.
+ */
 export function GetConfig(): $CancellablePromise<$models.ConfigView> {
     return $Call.ByID(973353934).then(($result: any) => {
         return $$createType0($result);
     });
 }
 
+/**
+ * GetStatus says whether the server listens, to the person's own window.
+ */
 export function GetStatus(): $CancellablePromise<$models.Status> {
     return $Call.ByID(3274001154).then(($result: any) => {
         return $$createType1($result);
@@ -72,6 +82,9 @@ export function ListConnectionPolicies(): $CancellablePromise<$models.Connection
     });
 }
 
+/**
+ * ListPresets is the presets, to the person's own window.
+ */
 export function ListPresets(): $CancellablePromise<$models.PresetView[]> {
     return $Call.ByID(338269344).then(($result: any) => {
         return $$createType5($result);
@@ -96,6 +109,17 @@ export function RemoveConnectionRule(pluginID: string, connectionID: string): $C
     return $Call.ByID(935472922, pluginID, connectionID);
 }
 
+/**
+ * ResetAgentTools leaves agents nothing that they may change (resetToReadOnly). Where the global preset was none it opens the
+ * read tools, so the person is asked.
+ */
+export function ResetAgentTools(): $CancellablePromise<void> {
+    return $Call.ByID(1823080187);
+}
+
+/**
+ * RotateToken replaces the server's token, once the person agrees: every client must be set up again.
+ */
 export function RotateToken(): $CancellablePromise<void> {
     return $Call.ByID(3071199936);
 }
@@ -140,7 +164,7 @@ export function SetContextSearchText(include: boolean): $CancellablePromise<void
 
 /**
  * SetContextSharing sets how much of what the person has open an agent may be shown. Raising the level asks in the native window;
- * lowering it applies at once.
+ * lowering it applies at once, also when it cannot be saved.
  */
 export function SetContextSharing(level: $models.ContextSharing): $CancellablePromise<void> {
     return $Call.ByID(1283610385, level);
@@ -161,6 +185,10 @@ export function SetPluginEnabled(pluginID: string, enabled: boolean): $Cancellab
     return $Call.ByID(323373508, pluginID, enabled);
 }
 
+/**
+ * SetPort moves the server to another port, once the person agrees: a client that still calls the old one sends its token
+ * to whatever listens there. The same port changes nothing, but tries the port again where the server could not take it.
+ */
 export function SetPort(port: number): $CancellablePromise<void> {
     return $Call.ByID(2912056327, port);
 }

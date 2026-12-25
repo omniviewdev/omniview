@@ -189,20 +189,63 @@ func TestThePageAndItsBounds(t *testing.T) {
 	}
 }
 
-func TestFacetsCountTheWholeMatch(t *testing.T) {
+// A chip counts what its click lists: the matches that were evaluated, on every page. What could not be evaluated is counted apart, in Unsure.
+func TestFacetsCountTheEvaluatedMatches(t *testing.T) {
 	r := fixture(t)
 	q, err := Parse("severity:>=info", now, time.UTC)
 	require.NoError(t, err)
 	answer, err := Search(r.Snapshot(), all(), q, "", 1)
 	require.NoError(t, err)
 	assert.Equal(t, 4, answer.Total)
-	assert.Equal(t, []Count{{"fatal", 1}, {"error", 1}, {"warning", 1}, {"info", 1}}, answer.Facets.Severity)
-	assert.Equal(t, []Count{{"Availability", 1}, {"capacity", 1}, {"coverage", 1}}, answer.Facets.Category)
-	assert.Equal(t, []Count{{"c1", 3}}, answer.Facets.Connection)
-	assert.Len(t, answer.Facets.Class, 3)
-	assert.Equal(t, []Count{{"scope.zone:a", 1}, {"scope.zone:b", 1}}, answer.Facets.Scope)
+	assert.Equal(t, 2, answer.Unsure)
+	assert.Equal(t, []Count{{"fatal", 1}, {"error", 1}}, answer.Facets.Severity)
+	assert.Equal(t, []Count{{"Availability", 1}}, answer.Facets.Category)
+	assert.Equal(t, []Count{{"c1", 1}}, answer.Facets.Connection)
+	assert.Equal(t, []Count{{"fixture.widget.crash", 1}}, answer.Facets.Class)
+	assert.Equal(t, []Count{{"scope.zone:a", 1}}, answer.Facets.Scope)
 	// The alert is a fatal that is suppressed: only the open, confirmed error counts.
 	assert.Equal(t, 1, answer.Badge)
+	// And the open, confirmed warning, whatever the query asks for: the stale one of the fixture does not count.
+	r.Publish(problems.Source{Name: "devtools"}, []problems.Record{{Key: "w", Severity: severity.Warning, Title: "A warning."}}, nil)
+	narrow, err := Parse("severity:fatal", now, time.UTC)
+	require.NoError(t, err)
+	answer, err = Search(r.Snapshot(), all(), narrow, "", 1)
+	require.NoError(t, err)
+	assert.Equal(t, 1, answer.Warnings)
+}
+
+// What was evaluated is listed before what was not, whatever its severity, so that a page full of the latter never hides
+// a problem that counts.
+func TestWhatIsConfirmedIsListedFirst(t *testing.T) {
+	r := problems.New(nil)
+	t.Cleanup(r.Close)
+	r.Publish(problems.Source{Name: "checks", Connection: "c1"}, []problems.Record{
+		{Key: "s1", Severity: severity.Fatal, Title: "Stale.", Stale: true},
+		{Key: "s2", Severity: severity.Error, Title: "Stale.", Stale: true},
+		{Key: "u1", Severity: severity.Error, Title: "Unread.", Unknown: true},
+		{Key: "w1", Severity: severity.Warning, Title: "Open."},
+		{Key: "e1", Severity: severity.Error, Title: "Open."},
+		{Key: "i1", Severity: severity.Info, Title: "Open."},
+	}, nil)
+	q, err := Parse("", now, time.UTC)
+	require.NoError(t, err)
+
+	var keys []string
+	cursor := ""
+	for {
+		answer, failed := Search(r.Snapshot(), all(), q, cursor, 2)
+		require.NoError(t, failed)
+		assert.Equal(t, 6, answer.Total)
+		assert.Equal(t, 3, answer.Unsure)
+		for _, record := range answer.Rows {
+			keys = append(keys, record.Key)
+		}
+		if cursor = answer.Cursor; cursor == "" {
+			break
+		}
+	}
+
+	assert.Equal(t, []string{"e1", "w1", "i1", "s1", "s2", "u1"}, keys)
 }
 
 func FuzzParse(f *testing.F) {

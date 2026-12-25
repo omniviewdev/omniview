@@ -226,7 +226,7 @@
     border-radius: var(--ov-radius-control);
     background: transparent;
     color: inherit;
-    cursor: pointer;
+    cursor: default;
     font: inherit;
     text-align: inherit;
   }
@@ -341,7 +341,7 @@
     border: 0;
     border-radius: var(--ov-radius-control);
     background: transparent;
-    cursor: pointer;
+    cursor: default;
     vertical-align: middle;
   }
 
@@ -395,6 +395,47 @@
     outline-offset: -2px;
   }
 
+  /* The button that ends a row and opens its menu (`rowMenuLabel`). Every row draws it, with no pointer or focus needed: it is how a person sees that a row has actions. */
+  .menu {
+    display: inline-grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: var(--ov-row-target);
+    height: var(--ov-row-target);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: var(--ov-icon);
+    cursor: pointer;
+    vertical-align: middle;
+  }
+
+  /* The commands that end a row, with the menu button after them. */
+  .commands {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-4);
+  }
+
+  /* A control of the end pin is in view wherever the table is scrolled, but the region's scroll padding is for what the pin covers: without this the focus moves the table to clear the pin's own button. WebKit needs more than the pin's width. */
+  .cell[data-ov-pin='end'] button {
+    scroll-margin-inline-end: -9999px;
+  }
+
+  /* While its menu is open the button keeps the hover ground: with a button on every row, that says which row the menu is of. */
+  .menu:hover,
+  .menu[aria-expanded='true'] {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .menu:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
   /* The placeholder rows of a table that is loading: static bars in real rows, so the table keeps its height and its columns when the rows arrive. They
      appear 250 ms after they mount, with a 150 ms fade, so a fast read never flashes them; under reduced motion the 250 ms stays and the fade goes (the first-load skeleton's rule). */
   .cell[data-ov-align='end'] > [data-ov-bar] {
@@ -427,7 +468,7 @@
 
   /* Hover is the pointer's, never React's: a row under the pointer paints only when a click on it does something. */
   .table[data-ov-activatable] .row {
-    cursor: pointer;
+    cursor: default;
   }
 
   .table[data-ov-activatable] .row:not([data-ov-selected]):hover > .cell {

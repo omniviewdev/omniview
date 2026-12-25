@@ -151,9 +151,11 @@ export type CredentialsStore = {
    * person confirms, and a slot that is bound to another credential is NOT changed (another window changed it, and what the sheet said is stale): the answer is `moved`, with what it is bound to now. Otherwise the host's answer is the window's short confirmation (a bind
    * that took the slot off another credential names both), and the host's refusal is the answer `refused`, in the host's own words, for the sheet that asked. The plugin's credentials and bindings are read again either way. Resolves when the host has answered; never rejects. What was sent is kept nowhere.
    */
-  readonly bind: (plugin: string, connection: string, slot: string, credential: string, apply: ApplyMode, expected: string) => Promise<Bound>;
+  readonly bind: (plugin: string, connection: string, slot: string, credential: string | Making, apply: ApplyMode, expected: string) => Promise<Bound>;
   /** A person confirmed that a slot of a connection is bound to nothing: the same answers as `bind`. A damaged record of a connection's bindings is removed by it, whatever slot is given: `expected` is `undefined` for it, which has no slot to check. */
   readonly unbind: (plugin: string, connection: string, slot: string, apply: ApplyMode, expected: string | undefined) => Promise<Bound>;
+  /** The host's suggestions for the unbound slots of a connection, as it answers them (`core/suggestions.ts` reads them). */
+  readonly suggestions: CredentialsClient['suggestions'];
   /** The issuers the plugins that run declare, and whether the host serves each. `undefined` when the host could not say; it never rejects. */
   readonly issuers: () => Promise<readonly IssuerFacts[] | undefined>;
   /** What an issuer offers to make a credential of. It asks the issuer, which may take as long as the host's deadline of ten seconds: the signal gives the ask up. Never rejects; a failure is one line, the host's own words. */
@@ -175,6 +177,9 @@ const DONE: Bound = { kind: 'done' };
 
 /** What `settle` is given back where the slot had moved: not an outcome, because nothing was changed. */
 type Moved = { readonly moved: true; readonly now: string | undefined };
+
+/** A credential that is still to be made: it makes it and answers its id, and makes none for a slot that is bound already. */
+export type Making = (client: CredentialsClient) => Promise<string>;
 
 /** What asking an issuer for its candidates came to. */
 export type CandidateAnswer =
@@ -307,7 +312,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     const held = new Map(plugins.map((plugin) => [plugin.id, plugin]));
     plugins = [...list].sort(byName).map((plugin) => {
       const before = held.get(plugin.id);
-      return { id: plugin.id, name: plugin.name, running: plugin.running, icon: plugin.icon, iconUrl: plugin.iconUrl, credentials: before?.credentials, bindings: before?.bindings, damaged: before?.damaged ?? [], problem: before?.problem };
+      return { id: plugin.id, name: plugin.name, running: plugin.running, builtin: plugin.builtin, icon: plugin.icon, iconUrl: plugin.iconUrl, credentials: before?.credentials, bindings: before?.bindings, damaged: before?.damaged ?? [], problem: before?.problem };
     });
   };
 
@@ -983,9 +988,10 @@ export function createCredentialsStore({ client, connections, schedule = timeout
   const movedTo = (plugin: string, id: string): Moved => ({ moved: true, now: id === '' ? undefined : (current().rows.find((candidate) => candidate.plugin === plugin && candidate.id === id)?.label ?? id) });
 
   /** What a change that the host accepted says; a bind that took the slot off another credential names both. */
-  const boundOutcome = (verb: Verb, answered: WireBindingResult, replaced: Replaced | undefined): ChangeOutcome => {
+  const boundOutcome = (plugin: string, verb: Verb, answered: WireBindingResult, replaced: Replaced | undefined): ChangeOutcome => {
     const answer = bindAnswerOf(answered);
-    return outcomeOf(verb, answer.result, answer.stopped, answer.restart === undefined ? undefined : { code: parseAppError(answer.restart).code ?? '' }, replaced);
+    const builtIn = plugins.find((candidate) => candidate.id === plugin)?.builtin === true;
+    return outcomeOf(verb, answer.result, answer.stopped, answer.restart === undefined ? undefined : { code: parseAppError(answer.restart).code ?? '' }, replaced, builtIn);
   };
 
   /**
@@ -1080,15 +1086,17 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     remove: async (plugin, id) => written(async () => client.remove(plugin, id), plugin, savedOutcome('delete', calledBy(plugin, id))),
     bind: async (plugin, connection, slot, credential, apply, expected) =>
       settle(plugin, async () => {
+        // Made first, so that what the slot holds is asked after an issuer's answer, which may be long in coming, and right before the bind.
+        const id = typeof credential === 'string' ? credential : await credential(client);
         const before = await heldNow(plugin, connection, slot);
         if (before !== expected) {
           return movedTo(plugin, before);
         }
 
-        const answered = await client.bind(plugin, connection, slot, credential, apply);
-        const from = before === '' || before === credential ? undefined : nameOf(plugin, before);
-        const to = nameOf(plugin, credential);
-        return boundOutcome('bind', answered, from === undefined || to === undefined ? undefined : { from, to });
+        const answered = await client.bind(plugin, connection, slot, id, apply);
+        const from = before === '' || before === id ? undefined : nameOf(plugin, before);
+        const to = nameOf(plugin, id);
+        return boundOutcome(plugin, 'bind', answered, from === undefined || to === undefined ? undefined : { from, to });
       }),
     unbind: async (plugin, connection, slot, apply, expected) =>
       settle(plugin, async () => {
@@ -1099,8 +1107,9 @@ export function createCredentialsStore({ client, connections, schedule = timeout
           }
         }
 
-        return boundOutcome('clear', await client.unbind(plugin, connection, slot, apply), undefined);
+        return boundOutcome(plugin, 'clear', await client.unbind(plugin, connection, slot, apply), undefined);
       }),
+    suggestions: client.suggestions,
     issuers: async () => {
       try {
         return issuersOf(await client.issuers(new AbortController().signal));

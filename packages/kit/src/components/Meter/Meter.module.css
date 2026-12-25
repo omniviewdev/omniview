@@ -78,6 +78,42 @@
     container-type: inline-size;
     background-color: var(--_fill);
     color: var(--_ink);
+    /* A new amount moves to its length; the duration is 0 ms under reduced motion. A meter that is drawn for the first time does not move. */
+    transition: inline-size var(--ov-duration-short) var(--ov-easing-standard), inset-inline-start var(--ov-duration-short) var(--ov-easing-standard);
+  }
+
+  /* No scale: the empty track is dashed, so that it is not read as an amount of zero or as one still to come. */
+  .root[data-ov-end='none'] > .track > .rail {
+    background-color: transparent;
+    background-image: repeating-linear-gradient(90deg, var(--ov-progress-track) 0 3px, transparent 3px 6px);
+  }
+
+  /* The room past the track, 8 px: the same whether an end is drawn in it or not. */
+  .root[data-ov-cap] > .track {
+    margin-inline-end: var(--ov-spacing-8);
+  }
+
+  /* An amount beyond the track: a hatched block, or an arrow where it is no fault. The two differ in shape, not by colour alone. It stands 2 px out of the bar like a mark. */
+  .cap {
+    position: absolute;
+    inset-block: -2px;
+    inset-inline-start: calc(100% + 2px);
+    inline-size: 6px;
+  }
+
+  .root[data-ov-cap='error'] > .track > .cap {
+    background-image: repeating-linear-gradient(135deg, var(--ov-error-fg) 0 2px, transparent 2px 3px);
+    outline: 1px solid var(--ov-error-fg);
+    outline-offset: -1px;
+  }
+
+  .root[data-ov-cap='neutral'] > .track > .cap {
+    background-color: var(--ov-fg-secondary);
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+  }
+
+  .root[data-ov-cap='neutral']:dir(rtl) > .track > .cap {
+    clip-path: polygon(100% 0, 0 50%, 100% 100%);
   }
 
   .part[data-ov-tone] {
@@ -153,7 +189,7 @@
     color: var(--ov-fg);
   }
 
-  /* The word of a part: 12/16 on one line, cut at its end, and gone when the part is narrower than a glyph and its edges. */
+  /* The word of a part: 12/16 on one line, cut at its end, and gone when the part is too narrow for a word: two letters and an ellipsis name nothing, and the tip has the word. */
   .text {
     min-inline-size: 0;
     padding-inline: var(--ov-spacing-4);
@@ -177,7 +213,7 @@
     background-image: linear-gradient(var(--_fill), var(--_fill)), linear-gradient(var(--ov-bg-island), var(--ov-bg-island));
   }
 
-  @container (inline-size < 28px) {
+  @container (inline-size < 48px) {
     .text {
       display: none;
     }
@@ -258,4 +294,48 @@
   .value[data-ov-width='18'] {
     min-inline-size: 18ch;
   }
+
+  /* The value over its bar: the two lines of a table row, 20 px with a micro bar. The width is the cell's, so a value never changes it. */
+  .root[data-ov-value='above'] {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .root[data-ov-value='above'] > .value {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    block-size: var(--ov-lh-16);
+    overflow: hidden;
+    text-align: start;
+    color: inherit;
+    font-size: inherit;
+  }
+
+  .root[data-ov-value='above'] > .track {
+    flex: none;
+  }
+
+  /* While it is read: a block where the value will stand. */
+  .reading {
+    inline-size: 48px;
+    block-size: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-progress-track);
+  }
+
+  .root[data-ov-cap='error'] > .value {
+    color: var(--ov-error-fg);
+  }
+
+  /* An old value is muted, and its bar with it: never drawn as a live one. */
+  .root[data-ov-old] > .value {
+    color: var(--ov-fg-muted);
+  }
+
+  .root[data-ov-old] > .track {
+    opacity: 0.5;
+  }
+
 }

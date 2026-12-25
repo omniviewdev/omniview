@@ -1,6 +1,7 @@
 package resourcecatalog
 
 import (
+	"context"
 	"regexp"
 	"slices"
 
@@ -36,6 +37,41 @@ func (n *normalizer) withholdsHints(tree any) bool {
 // WithholdsHints says that the schema's document fails the hint gate: it serves no default or examples, and no other hint about its values
 // is followed.
 func (s *Schema) WithholdsHints() bool { return s.Document.hintsWithheld }
+
+// WithholdsNames says that no value a type declares is to be named: somewhere in the type's own schema a value is marked secret, or a keyword attaches what the host does not see. The hint gate above judges a whole document, which holds
+// every type of a group and serves hints for values nobody named. This judges what one type's schema leads to: another type's secrets say nothing of it, and a part that is only free (see unseen) declares nothing, so a walk to a
+// declared value passes it by. A mark that no node holds is judged as the places of values judge it (missesMarks), which looks at the whole document: an odd mark of another type withholds here too. A value that is only encoded
+// (a byte or binary format) withholds no type: Marked judges it at the values it reaches.
+func (s *Schema) WithholdsNames() bool {
+	if s.missesMarks() {
+		return true
+	}
+	seen := make([]bool, len(s.Document.Nodes))
+	pending := []NodeID{s.Root}
+	for len(pending) > 0 {
+		id := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if id == 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		node := &s.Document.Nodes[id]
+		if node.Unseen || node.Secret {
+			return true
+		}
+		pending = append(append(append(append(pending, node.Ref, node.AdditionalOf, node.Items), node.AllOf...), node.AnyOf...), node.OneOf...)
+		for i := range node.Properties {
+			pending = append(pending, node.Properties[i].Node)
+		}
+		if edges := node.pointerEdges; edges != nil {
+			pending = append(append(pending, edges.prefix...), edges.tail)
+			for i := range edges.patterns {
+				pending = append(pending, edges.patterns[i].node)
+			}
+		}
+	}
+	return false
+}
 
 // unmodelledScope says that a schema of the document uses a keyword the scope does not model: the privacy of no pointer of it is known. A
 // sensitivity signal alone does not close it; the scope reads signals.
@@ -105,13 +141,22 @@ func sensitiveSignal(m map[string]any) bool {
 // unmodelled says that a schema uses a keyword the scope does not model
 // exactly.
 func (n *normalizer) unmodelled(m map[string]any, root bool) bool {
-	for key := range m {
-		if unmodelledKeyword(key) {
-			return true
-		}
-	}
 	if m["x-kubernetes-preserve-unknown-fields"] == true || m["x-kubernetes-embedded-resource"] == true {
 		return true
+	}
+	if _, not := m["not"]; not {
+		return true
+	}
+	return n.unseen(m, root)
+}
+
+// unseen says that a schema uses a keyword that can attach a schema, a mark of secrecy with it, to a value the scope does not see. It is what unmodelled says, less what only leaves a part free: an object that keeps unknown fields
+// or embeds a resource declares nothing more, and what stands under `not` says what a value is not and marks nothing.
+func (n *normalizer) unseen(m map[string]any, root bool) bool {
+	for key := range m {
+		if key != "not" && unmodelledKeyword(key) {
+			return true
+		}
 	}
 	if _, tuple := m["items"].([]any); tuple {
 		return true
@@ -172,4 +217,17 @@ func (n *normalizer) unresolvedRef(value any) bool {
 	}
 	_, scanned := n.locations[pointer]
 	return !scanned
+}
+
+// Marked says that a sensitive schema applies to the value that names lead to, or to one above it, by any rule that can reach it: a declared property, a pattern that matches the name, and additionalProperties of a branch that
+// does not declare it (the scope of navigate.go). A name of digits also reads the items of a list. It is for a type whose names are not withheld (WithholdsNames): the parts of its document that the scope does not model are then
+// not its own. A walk that runs out of its budget says true: what was not read is not known to be unmarked.
+func (s *Schema) Marked(ctx context.Context, names []string) bool {
+	privacy := NewPointerPrivacy(ctx, s, DefaultPolicy())
+	privacy.closed = false
+	at := privacy.Root()
+	for _, name := range names {
+		at = privacy.Child(at, name)
+	}
+	return at.Sensitive()
 }

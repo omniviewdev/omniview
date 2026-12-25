@@ -149,7 +149,7 @@ func (s *GraphQueryService) History(ctx context.Context, request graphquery.Hist
 
 // ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first, or those that touched resources of the populations of a connection, oldest first:
 // see [graphquery.Hub.ActionRuns]. A window of the host that the transport authenticated is shown the
-// session label and the parameter hash of each run, and every other caller that is admitted the same runs without them.
+// session label of each run, and every other caller that is admitted the same runs without it.
 func (s *GraphQueryService) ActionRuns(ctx context.Context, request graphquery.ActionRunsRequest) (graphquery.ActionRunsResult, error) {
 	var result graphquery.ActionRunsResult
 	kind := graphquery.TargetResource

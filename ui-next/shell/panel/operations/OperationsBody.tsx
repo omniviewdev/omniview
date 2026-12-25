@@ -2,14 +2,14 @@ import { Chip, DataView, ErrorBody, IconButton, MissingValue, ProgressBar, Statu
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { PanelEmpty } from '../PanelEmpty';
-import type { OpenSubject } from '../subject';
+import type { OpenSubject, Subject } from '../subject';
 import { TargetCell } from '../TargetCell';
 import { ToolColumn } from '../ToolColumn';
 import { ago, stampOf } from './ago';
 import styles from './Operations.module.css';
-import { OPERATIONS_EMPTY, OPERATIONS_ICON, OPERATIONS_UNAVAILABLE } from './tool';
+import { OPERATIONS_EMPTY, OPERATIONS_ICON, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './tool';
 import type { BatchParent, Operation, Operations } from './types';
-import { CANCELING, CANCELING_FACE, NO_PROGRESS, NO_START, NO_TARGET, OPEN_ICON, OPENING_RETRY, PARTIAL_FACE, SKIPPED_FACE, STATE_FACES, type StateFace } from './words';
+import { BATCH_WORDS, CANCELING, CANCELING_FACE, NO_PROGRESS, NO_START, NO_TARGET, OPEN_ICON, OPENING_RETRY, PARTIAL_FACE, SKIPPED_FACE, STATE_FACES, type StateFace } from './words';
 
 // The body of the Operations tool (ch16 S122: "an `H.dataView` over the record store"): the empty words, or what the window says when it could not read the activity service (the feed's error: a failed read holds no task either, and "No operations"
 // would say what the window does not know), or the table of the host's tasks, running first, with the footer's count. It draws what the model says (./model.ts) and decides nothing: the order, the words of progress, what Cancel may say
@@ -17,8 +17,11 @@ import { CANCELING, CANCELING_FACE, NO_PROGRESS, NO_START, NO_TARGET, OPEN_ICON,
 // tools at the left of the body where the mock draws the tool's commands (`.panel__tools`, which also holds its Filter, Sort and Clear: not built): the columns a person chose are the host's own (`HOST_SCOPES.operations`), and the
 // table is drawn with them from its first frame.
 
+/** The Target is the connection, whatever the row opens. */
+const targetOf = ({ subject }: Operation): Subject | undefined => (subject?.kind === 'resource' ? { kind: 'connection', plugin: subject.plugin, connection: subject.connection } : subject);
+
 /** Names the column of tools: what its commands are for. */
-const TOOLS_LABEL = 'Operations tools';
+const TOOLS_LABEL = `${OPERATIONS_WORDS.name} tools`;
 
 /**
  * S81, the notification centre's rule: a record is read when the surface that lists it has been open for a second while it was listed. The host mounts this body only while the tool is on screen with the panel open. The second is each
@@ -52,9 +55,9 @@ function Clipped({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function operationCell({ title, actorLabel, attempt, batch }: Operation): ReactNode {
+function operationCell({ title, actorLabel, attempt, batch, resource }: Operation): ReactNode {
   const retry = attempt !== undefined && attempt.number > 1;
-  if (actorLabel === undefined && batch === undefined && !retry) {
+  if (actorLabel === undefined && batch === undefined && !retry && resource === undefined) {
     return <Clipped>{title}</Clipped>;
   }
 
@@ -71,7 +74,7 @@ function operationCell({ title, actorLabel, attempt, batch }: Operation): ReactN
       )}
       {retry ? <><Chip size="small" tone="muted">{`Attempt ${String(attempt.number)}`}</Chip>{' '}</> : null}
       <span>{title}</span>
-      {batch?.kind !== 'child' || batch.resource === undefined ? null : <>{' · '}<span>{batch.resource}</span></>}
+      {resource === undefined ? null : <>{' · '}<span>{resource}</span></>}
     </Clipped>
   );
 }
@@ -103,11 +106,6 @@ function stateCell(row: Operation): ReactNode {
   const showReason = row.state === 'failed' || row.state === 'denied' || row.state === 'unknown' || (row.batch !== undefined && !row.active);
   return statusOf(partial ? PARTIAL_FACE : STATE_FACES[row.state], showReason ? row.message : undefined);
 }
-
-const BATCH_WORDS = [
-  ['succeeded', 'succeeded'], ['failed', 'failed'], ['denied', 'denied'], ['cancelled', 'canceled'], ['skipped', 'skipped'],
-  ['unknown', 'unknown'], ['running', 'running'], ['paused', 'paused'], ['starting', 'waiting'],
-] as const;
 
 function batchText({ total, observed, states }: BatchParent): string {
   const parts = [`${String(total)} ${total === 1 ? 'target' : 'targets'}`];
@@ -165,7 +163,7 @@ function StartedCell({ at }: { readonly at: number }) {
 
 /**
  * Cancel or Retry, then Open. Cancel stops the active attempt; Retry opens a new one. A pending button keeps its place, unavailable, with the reason.
- * Open goes to the thing the row is about: the connection when the window knows it, else the plugin; the host's own work has no page and no Open.
+ * Open goes to the thing the row is about: its object when a page shows it, else the connection when the window knows it, else the plugin; the host's own work has no page and no Open.
  */
 function ActionsCell({ row }: { readonly row: Operation }) {
   const { cancel, open, retry } = useCommands();
@@ -173,7 +171,7 @@ function ActionsCell({ row }: { readonly row: Operation }) {
   const attemptId = row.attempt?.id ?? row.id;
   const pending = row.cancel === 'requested';
   const opening = row.retry === 'requested';
-  const where = `Open ${row.target ?? row.source.name}`;
+  const where = `Open ${subject?.kind === 'resource' ? subject.address.id : (row.target ?? row.source.name)}`;
   return (
     <span className={styles.actions}>
       {row.cancel === 'none' ? null : (
@@ -223,9 +221,9 @@ function ActionsCell({ row }: { readonly row: Operation }) {
  * collapsed on a narrow table) and clips last. One list for the life of the module: the table's cells and its fit are made from it once.
  */
 const COLUMNS: ReadonlyArray<DataTableColumn<Operation>> = [
-  { id: 'operation', header: 'Operation', fit: 'id', text: (row) => row.actorLabel === undefined ? row.title : `${row.actorLabel} ${row.title}`, cell: operationCell },
+  { id: 'operation', header: 'Operation', fit: 'id', text: ({ actorLabel, title, resource }) => `${actorLabel === undefined ? '' : `${actorLabel} `}${title}${resource === undefined ? '' : ` · ${resource}`}`, cell: operationCell },
   { id: 'source', header: 'Source', fit: 'fixed', width: 128, cell: (row) => <Clipped>{row.source.name}</Clipped> },
-  { id: 'target', header: 'Target', fit: 'fixed', width: 160, cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={row.subject} />) },
+  { id: 'target', header: 'Target', fit: 'fixed', width: 160, cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={targetOf(row)} />) },
   { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: stateCell },
   { id: 'progress', header: 'Progress', fit: 'fixed', width: 144, cell: (row) => <ProgressCell row={row} /> },
   { id: 'started', header: 'Started', fit: 'fixed', width: 104, cell: (row) => <StartedCell at={row.startedAt} /> },
@@ -326,9 +324,9 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
         <div className={styles.view}>
           {columns.waiting ? null : (
             <DataView<Operation>
-              label="Operations"
+              label={OPERATIONS_WORDS.name}
               table={{ rows, getRowKey: keyOf, columns: COLUMNS, layout: columns.layout, onLayoutChange: columns.onLayoutChange, lines: 1, rowsAreImmutable: true, onRowActivate: activate }}
-              footer={{ shown: rows.length, total: { kind: 'exact', value: rows.length }, noun: 'operation', plural: 'operations' }}
+              footer={{ shown: rows.length, total: { kind: 'exact', value: rows.length }, noun: OPERATIONS_WORDS.one, plural: OPERATIONS_WORDS.many }}
             />
           )}
         </div>,

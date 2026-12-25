@@ -11,8 +11,8 @@ function typesWords(types: readonly string[]): string {
   return types.map((type) => (type.endsWith('/*') ? `all of ${type.slice(0, -2)}` : type)).join(', ');
 }
 
-/** What a plugin reads through another, or why an optional part of that gives nothing. `code` is the host's own. */
-export function readsSentence(owner: string, types: readonly string[], code: string | undefined): string {
+/** What a plugin borrows through another, or why an optional part of that gives nothing. `changes` says the requirement asks to update; `code` is the host's own. */
+export function readsSentence(owner: string, types: readonly string[], changes: boolean, code: string | undefined): string {
   if (code === 'DEPENDENCY_CYCLE') {
     return `${owner} reads this plugin too, so it isn't started for it.`;
   }
@@ -25,7 +25,7 @@ export function readsSentence(owner: string, types: readonly string[], code: str
     return `${owner} isn't installed or didn't start.`;
   }
 
-  return `Through ${owner}: ${typesWords(types)}`;
+  return `Through ${owner}: ${typesWords(types)}${changes ? ', for reading and changing' : ''}`;
 }
 
 /** What a plugin lends of its connections. The host never lends a sensitive type or a write-only value. */
@@ -56,31 +56,3 @@ export const SENTENCES = {
   unknown: 'The host reports a state that this version of the app does not know.',
   build: 'The development build failed, so the plugin can\'t start.',
 } as const;
-
-/** What the Uninstall confirm says (ch16 S136), word for word the host's, and TRUE of what the host does (`backend/pkg/plugin/installer.go`; the SDK's `docs/plugins/layout.md`, "What the host reserves"): the plugin's whole directory is removed, with the connection profiles and the credentials the host saved there; the credential-class settings are erased from the host's settings store; the settings the plugin declares stay. There is no option on the host's call, so there is no choice to offer. */
-export type UninstallWords = {
-  readonly title: string;
-  /** The primary button: what the person is doing. */
-  readonly confirm: string;
-  readonly intro: string;
-  readonly sections: ReadonlyArray<{ readonly heading: string; readonly text: string }>;
-};
-
-/** The words of the confirm for a plugin with `tabs` open tabs in this window. A plugin that is linked from a source folder is unlinked, and its folder is never touched. */
-export function uninstallWords(name: string, devMode: boolean, tabs: number): UninstallWords {
-  const open =
-    tabs === 0 ? `No tabs of ${name} are open.` : `${String(tabs)} open ${tabs === 1 ? 'tab' : 'tabs'} of ${name} will stay open and say it is not installed.`;
-  return {
-    title: devMode ? `Unlink ${name}?` : `Uninstall ${name}?`,
-    confirm: devMode ? 'Unlink' : 'Uninstall',
-    intro: devMode ? 'Unlinking removes the link and the copied build files. Your source folder is never touched.' : `${name} stops and its files are removed.`,
-    sections: [
-      { heading: 'Open tabs', text: open },
-      {
-        heading: 'Connection profiles and credentials',
-        text: devMode ? 'Its saved credentials are erased, so linking it again asks for them.' : 'Its connection profiles and the credentials it saved are erased and can\'t come back.',
-      },
-      { heading: 'Settings', text: 'The settings it declares are kept, so they come back if you install it again.' },
-    ],
-  };
-}

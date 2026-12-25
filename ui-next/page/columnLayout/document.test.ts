@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { entryFrom, entryOf, fitsLimit, layoutOf, LAYOUT_LIMIT, listOf, MAX_COLUMNS, readDocument, sameEntry, writeDocument, type StoredColumn, type StoredList } from './document';
+import { entryFrom, entryOf, fitsLimit, layoutOf, LAYOUT_LIMIT, listOf, MAX_COLUMNS, MAX_ID, pageKey, readDocument, sameEntry, writeDocument, type StoredColumn, type StoredList } from './document';
 
 // What the host keeps of a person's arrangements is text a person, an older build or a newer one wrote: it is read for each item, and an item that is not one is dropped alone.
 
 const doc = (lists: unknown, more: Record<string, unknown> = {}) => ({ version: 1, lists, ...more });
 const list = (...columns: StoredColumn[]): StoredList => ({ columns });
-const NOTHING = { lists: new Map(), details: new Map(), chrome: undefined };
+const NOTHING = { lists: new Map(), details: new Map(), sidebars: new Map(), pages: new Map(), chrome: undefined };
 
 describe('readDocument', () => {
   it('reads nothing stored as nothing, written as the first write', () => {
@@ -203,5 +203,18 @@ describe('limits', () => {
   it('reads at most MAX_COLUMNS items of a group', () => {
     const columns = Array.from({ length: MAX_COLUMNS + 5 }, (_, index) => ({ id: `c${String(index)}` }));
     expect(readDocument(doc({ list: { columns } })).lists.get('list')?.columns).toHaveLength(MAX_COLUMNS);
+  });
+});
+
+describe('the layouts of pages', () => {
+  it('reads a page\'s choice and drops alone what is no id', () => {
+    const read = readDocument({ version: 1, pages: { 'host/widgets': { layout: 'table', later: true }, 'host/empty': { layout: '' }, 'host/number': { layout: 3 }, 'host/text': 'table', 'host/long': { layout: 'x'.repeat(MAX_ID + 1) } } });
+    expect([...read.pages]).toEqual([['host/widgets', { layout: [{ id: 'table' }] }]]);
+    expect(read.dropped).toBe(4);
+  });
+
+  it('takes a choice back by taking its entry out, and keeps the others', () => {
+    const stored = { version: 1, pages: { 'host/widgets': { layout: 'table' }, 'host/gadgets': { layout: 'list' } }, lists: {} };
+    expect(writeDocument(stored, new Map([[pageKey('host/widgets'), null]])).pages).toEqual({ 'host/gadgets': { layout: 'list' } });
   });
 });

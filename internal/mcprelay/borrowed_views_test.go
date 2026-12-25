@@ -32,10 +32,10 @@ func TestBorrowedPolicyAndToolViewsUseConsumerScope(t *testing.T) {
 		return []sdktypes.Connection{{ID: "prod", Name: "Production"}}, nil
 	}
 	service := &ServiceWrapper{Relay: relay, Windows: invocation.AuthenticatedWindows{}}
-	views, err := service.ListTools(Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "prod"})
+	views, err := service.toolViews(Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "prod"})
 	require.NoError(t, err)
 	require.Len(t, views, 1)
-	own, err := service.ListTools(Scope{PluginID: "flux", ConnectionID: "prod"})
+	own, err := service.toolViews(Scope{PluginID: "flux", ConnectionID: "prod"})
 	require.NoError(t, err)
 	require.Empty(t, own, "a tool that borrows is not a tool of the plugin's own connection")
 	require.Equal(t, "prod", views[0].ConnectionID)
@@ -60,7 +60,7 @@ func TestUnavailableBorrowedOwnerDoesNotBreakOtherSettings(t *testing.T) {
 		return nil, errors.New("owner unavailable")
 	}}
 	service := &ServiceWrapper{Relay: relay, Windows: invocation.AuthenticatedWindows{}}
-	views, err := service.ListTools(Scope{})
+	views, err := service.toolViews(Scope{})
 	require.NoError(t, err)
 	require.NotEmpty(t, views)
 	policies, err := service.ListConnectionPolicies(t.Context())

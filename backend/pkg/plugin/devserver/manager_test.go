@@ -468,3 +468,16 @@ func TestManager_StartDevServerForPath_PortExhaustion(t *testing.T) {
 	_, err := mgr.StartDevServerForPath("new-plugin", source)
 	require.ErrorContains(t, err, "no free managed Vite port")
 }
+
+// The installed declarations of a data-only link are read as an installed plugin's are.
+func TestALinkedPluginInstalledByAnEarlierHostStartsFromItsInstalledDeclarations(t *testing.T) {
+	m := newTestManager(t)
+	require.NoError(t, m.pluginsRoot.MkdirAll("arctic", 0o755))
+	require.NoError(t, m.pluginsRoot.WriteFile("arctic/plugin.yaml",
+		[]byte("id: arctic\ncapabilities: [themes]\nthemes:\n  families: [themes/arctic.theme.json]\ntheme:\n  colors:\n    primary: \"#336699\"\n"), 0o644))
+
+	metadata, err := m.startupMetadata("arctic", t.TempDir())
+
+	require.NoError(t, err)
+	assert.Equal(t, "#336699", metadata.Accent.Colors.Primary)
+}

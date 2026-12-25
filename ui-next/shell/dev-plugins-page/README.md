@@ -47,7 +47,7 @@ The host's singleton Dev plugins tab (`host:dev-plugins`, palette command "Dev p
 | `service.ts` | The production seam: the generated `devtools` binding, imported from here and nowhere else, and the host's two events |
 | `hooks.ts`, `DevPluginsPage.tsx`, `Card.tsx`, `OutputPane.tsx`, `DevPluginsPage.module.css` | React over the store: the page (layer `ov.shell`), a card, the output |
 | `testing.ts` | The development service in memory, for tests: the output numbered from 1 and kept up to a capacity, `Logs` and `Tail` as the host answers them, a revision that goes up by one, a call or a failure the test decides. Nothing in the product imports it |
-| `index.ts` | `devPlugins` (the window's one store), `devPluginsPage`, registered by `ui-next/plugins/host/PluginHost.tsx` (`registerHostPage`); the Problems producer `devtools` is `devPluginConditions` in `ui-next/plugins/host/conditions.ts` |
+| `index.ts` | `devPlugins` (the window's one store), `devPluginsPage`, registered by `ui-next/plugins/host/PluginHost.tsx` (`registerHostPage`); the host lists their problems itself (`backend/pkg/problems/sources`) |
 
 The kit parts it uses are `SectionCard`, `KeyValue`, `Status`, `Disclosure`, `Notice`, `Button`, `LogView` and two added for it: `ProblemList` and `createPushLogFeed` (`packages/kit/src/log/pushFeed.ts`, a producer-driven feed for `LogView`).
 

@@ -1,0 +1,53 @@
+@layer ov.shell {
+  .root {
+    --_border: var(--ov-error-border);
+    --_bg: var(--ov-error-bg);
+
+    display: flex;
+    box-sizing: border-box;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    padding: var(--ov-spacing-12);
+    border: 1px solid var(--_border);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--_bg);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+  }
+
+  .root[data-ov-tone='warning'] {
+    --_border: var(--ov-warning-border);
+    --_bg: var(--ov-warning-bg);
+  }
+
+  .body {
+    display: flex;
+    flex: 1 1 200px;
+    flex-direction: column;
+    gap: var(--ov-spacing-2);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .value {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    unicode-bidi: plaintext;
+    white-space: nowrap;
+  }
+
+  .title {
+    font-weight: 600;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+    margin-inline-start: auto;
+  }
+}

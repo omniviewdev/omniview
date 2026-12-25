@@ -102,8 +102,11 @@ func (c *controller) discoveryCatalog(ctx context.Context, pluginID string, rout
 	return o, true, checkCatalogContextRevision(ctx, route, o.discovery.catalog)
 }
 
-// WithObservation retains discovery provenance until the actual native admission.
+// WithObservation retains discovery provenance until the actual native admission. The epoch of the observed connection
+// replaces the one that ctx holds: the call of a plugin that borrows a connection holds its own epoch for the same
+// connection id, which says nothing about the owner's.
 func WithObservation(ctx context.Context, observation Observation) context.Context {
+	ctx = context.WithValue(ctx, sourceEpochKey{}, observation.admission.epoch)
 	return context.WithValue(ctx, observationKey{}, observation)
 }
 

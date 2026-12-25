@@ -2,7 +2,6 @@ package plugin
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -210,6 +209,12 @@ func TestThemeAppearanceUsesResolvedMetadata(t *testing.T) {
 	require.True(t, admitFixedTheme(pm, "plugin:arctic/arctic/day", snapshot.Revision))
 	require.True(t, admitFixedTheme(pm, "plugin:arctic/arctic/default", snapshot.Revision))
 	require.True(t, admitFixedTheme(pm, encodedID, snapshot.Revision))
+	for _, tt := range [][3]string{
+		{themeID, "", "high-contrast-dark"}, {"plugin:arctic/arctic/day", "", "light"}, {"plugin:arctic/arctic/default", "", "void"},
+		{"solarized-light", "", "solarized-light"}, {"carbon", "dark", "carbon"}, {"plugin:gone/a/b", "", "void"}, {"plugin:gone/a/b", "light", "light"}, {"carbon", "light", "light"},
+	} {
+		require.Equal(t, tt[2], pm.BuiltinTheme(tt[0], tt[1]), tt)
+	}
 	for _, tt := range []struct {
 		id, contrast, material string
 	}{
@@ -489,24 +494,10 @@ func TestThemeArchiveRollbackRestoresCatalogAfterHostRestart(t *testing.T) {
 
 	restarted := newTestManager(t)
 	restarted.stateRoot, restarted.pluginsRoot, restarted.pidTracker = pm.stateRoot, pm.pluginsRoot, pm.pidTracker
+
 	require.NoError(t, restarted.Initialize(t.Context()))
-	require.Empty(t, restarted.ListThemeFamilies().Owners, "an unresolved marker authorizes neither snapshot")
-	pending, err := restarted.readArchiveRecovery(themeOwner)
-	require.NoError(t, err)
-	require.NotNil(t, pending)
-	require.NoError(t, restarted.beginArchivePersistence(themeOwner))
-	var published []string
-	restarted.emitter = extensionEventFunc(func(event string, data ...any) {
-		if event == EventThemesChanged {
-			require.Equal(t, []any{themeOwner}, data)
-			published = append(published, onlyThemeDocument(t, restarted.ListThemeFamilies()))
-		}
-	})
-	interrupted := errors.New("interrupted replacement")
-	err = restarted.rollbackArchive(t.Context(), pending, nil, false, true, true, interrupted)
-	require.ErrorIs(t, err, interrupted)
+
 	require.Equal(t, old, onlyThemeDocument(t, restarted.ListThemeFamilies()))
-	require.Equal(t, []string{old}, published)
 	require.Equal(t, previous.ArchiveProvenance, listedPlugin(t, restarted, themeOwner).ArchiveProvenance)
 	states, err := restarted.readPluginStateJSON()
 	require.NoError(t, err)

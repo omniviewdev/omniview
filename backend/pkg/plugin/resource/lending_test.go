@@ -1,7 +1,10 @@
 package resource
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"testing"
 	"testing/synctest"
@@ -97,6 +100,61 @@ func TestACopyOfALentBodyAsTextIsWithheld(t *testing.T) {
 	assert.NotContains(t, lent, "canary-token")
 	assert.Contains(t, lent, "{not json")
 	assert.Contains(t, lent, "kept")
+}
+
+// Rancher and k3s keep a copy of the object as the base64 of its gzip, and others as the base64 of its JSON.
+func TestAPackedCopyOfALentBodyIsWithheld(t *testing.T) {
+	const schema = `{"type":"object","properties":{
+		"spec":{"type":"object","properties":{"token":{"type":"string","writeOnly":true}}},
+		"notes":{"type":"object","additionalProperties":{"type":"string"}}}}`
+	written := func(s string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: s} }
+	object := []byte(`{"spec":{"token":"canary-token"}}`)
+	var packed bytes.Buffer
+	writer := gzip.NewWriter(&packed)
+	_, err := writer.Write(object)
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	copies := map[string]string{
+		"gzip":   base64.StdEncoding.EncodeToString(packed.Bytes()),
+		"rawed":  base64.RawStdEncoding.EncodeToString(packed.Bytes()),
+		"json":   base64.StdEncoding.EncodeToString(object),
+		"urled":  base64.RawURLEncoding.EncodeToString(object),
+		"spaced": base64.StdEncoding.EncodeToString(append([]byte(" \n"), object...)),
+		"array":  base64.StdEncoding.EncodeToString([]byte(`["canary-token"]`)),
+		// Layers of base64, as a Secret holds what a ConfigMap of the same tool holds in one.
+		"twice":  base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString(packed.Bytes()))),
+		"thrice": base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString(packed.Bytes()))))),
+		"layers": base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString(object))),
+		// The object as a quoted string of JSON, plain and packed.
+		"quoted":             `"{\"spec\":{\"token\":\"canary-token\"}}"`,
+		"quotedtwice":        `"\"{\\\"spec\\\":1}\""`,
+		"quotedpacked":       base64.StdEncoding.EncodeToString([]byte(`"{\"spec\":{\"token\":\"canary-token\"}}"`)),
+		"quotedpackedtwice":  base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString([]byte(`"{\"spec\":{\"token\":\"canary-token\"}}"`)))),
+		"quotedpackedthrice": base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString([]byte(`"{\"spec\":{\"token\":\"canary-token\"}}"`)))))),
+	}
+	// Words that only look like the start of a packed copy are kept.
+	kept := map[string]string{"word": "editor", "path": "Widgets/main", "text": base64.StdEncoding.EncodeToString([]byte("{not json"))}
+	notes := map[string]resourcev2.Value{}
+	for name, text := range copies {
+		notes[name] = written(text)
+	}
+	for name, text := range kept {
+		notes[name] = written(text)
+	}
+
+	record, marked := lentBody(t, schema, "complete", map[string]resourcev2.Value{
+		"spec":  {Kind: "map", Map: map[string]resourcev2.Value{"token": written("canary-token")}},
+		"notes": {Kind: "map", Map: notes},
+	})
+
+	assert.True(t, marked)
+	lent := bodyText(t, record)
+	for name, text := range copies {
+		assert.NotContains(t, lent, text, name)
+	}
+	for name, text := range kept {
+		assert.Contains(t, lent, text, name)
+	}
 }
 
 func TestASchemaThatNeverReadsDoesNotAskToTryAgain(t *testing.T) {

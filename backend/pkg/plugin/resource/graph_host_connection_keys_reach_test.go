@@ -256,13 +256,13 @@ func TestHostConnectionsConfiguredKeysReachDecidesBeforeTheBoundAndBuildsNothing
 // closed when the plugin is absent.
 func TestKeyRulesConfiguredKeysReachNothingForAPluginThatIsAbsent(t *testing.T) {
 	catalog := newGraphKeyCatalog(newIngestSink(), logging.NewNop())
-	held := map[ingestConnectionKey][]string{{pluginID: "acme", connection: "north"}: {link.KindHTTPOrigin, link.KindX509SPKI}}
+	held := map[ingestConnectionKey]configuredKinds{{pluginID: "acme", connection: "north"}: holding(link.KindHTTPOrigin, link.KindX509SPKI)}
 	catalog.replaceConfigured("acme", held)
 	require.Equal(t, []string{pairRuleName}, ruleNames(catalog.rules()))
 
 	catalog.replaceConfigured("widgets", held)
 	assert.Equal(t, []string{pairRuleName}, ruleNames(catalog.rules()), "a listing of one plugin sets what the connections of that plugin hold and of no other")
-	catalog.replaceConfigured("acme", map[ingestConnectionKey][]string{{pluginID: "widgets", connection: "gear"}: {link.KindHTTPOrigin, link.KindX509SPKI}})
+	catalog.replaceConfigured("acme", map[ingestConnectionKey]configuredKinds{{pluginID: "widgets", connection: "gear"}: holding(link.KindHTTPOrigin, link.KindX509SPKI)})
 	assert.Empty(t, catalog.rules(), "and a connection that the listing does not name holds nothing, so that what a name does not say is not in force")
 }
 
@@ -438,7 +438,7 @@ func TestKeyKindsToldToACallerCountConfiguredKeysOnlyForTheConnectionsOfItsReach
 		return names
 	}
 	catalog := newGraphKeyCatalog(newIngestSink(), logging.NewNop())
-	catalog.replaceConfigured("", map[ingestConnectionKey][]string{north: {link.KindHTTPOrigin, link.KindX509SPKI}, south: {link.KindAWSAccount}})
+	catalog.replaceConfigured("", map[ingestConnectionKey]configuredKinds{north: holding(link.KindHTTPOrigin, link.KindX509SPKI), south: holding(link.KindAWSAccount)})
 
 	assert.Equal(t, []string{link.KindHTTPOrigin, link.KindX509SPKI}, named(catalog.kinds([]access.Key{host, northKey})), "the host is told the kinds that the keys of a connection of its reach hold")
 	assert.Equal(t, []string{link.KindAWSAccount, link.KindHTTPOrigin, link.KindX509SPKI}, named(catalog.kinds([]access.Key{host, northKey, southKey})), "and merges them over the connections of its reach")

@@ -1,4 +1,4 @@
-import { Checkbox, LinkProvider, Matrix, SegmentedControl, type LinkHandler, type PageLinkTarget, type MatrixHeader, type MatrixMark } from '@omniviewdev/kit';
+import { Checkbox, Field, LinkProvider, Matrix, SegmentedControl, Select, Stack, Text, type LinkHandler, type PageLinkTarget, type MatrixHeader, type MatrixMark } from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './Matrix.examples.module.css';
 
@@ -105,7 +105,7 @@ const LONG: readonly MatrixHeader[] = [
   { id: 'queue', label: 'queue' },
 ];
 
-/** A column name longer than twelve characters turns every column name upright, so that the columns are as narrow as their marks; a glyph stays upright over its name, a name that does not fit its 96 px is cut in the middle, and the whole name is the tip. */
+/** A column name longer than twelve characters turns every column name upright, so that the columns are as narrow as their marks; a glyph stays upright over its name, a name that does not fit its 160 px is cut in the middle, and the whole name is the tip. */
 export const UprightNames = () => (
   <div className={styles.frame}>
     <Matrix label="Sources used by each unit" corner="Units" rows={UNITS} columns={LONG} cell={relation} />
@@ -150,6 +150,62 @@ export function Expanded() {
         columns={NAMED_SOURCES}
         cell={profileUsage}
       />
+    </div>
+  );
+}
+
+// The report supplies the ranges and counts. Only authorized regions include inspection details.
+const RANGES = [
+  { id: 'early', label: '08:00–10:00' },
+  { id: 'mid', label: '10:00–14:00' },
+  { id: 'late', label: '14:00–16:00' },
+] as const;
+type Reading = MatrixMark | typeof Matrix.notApplicable | null;
+type Region = MatrixHeader & {
+  readonly detail?: string;
+  readonly cells: Readonly<Record<string, Reading>>;
+};
+const ZERO: MatrixMark = { label: 'Zero failures', icon: 'check', text: '0', tone: 'success' };
+const UNKNOWN: MatrixMark = { label: 'No observation', text: 'Unknown', tone: 'muted' };
+const DENIED: MatrixMark = { label: 'Access denied', text: 'Denied', tone: 'warning' };
+const REGIONS: readonly Region[] = [
+  { id: 'east', label: 'us-east-1', detail: 'Virginia · Gateway failed at 14:12 and Checkout at 15:08 UTC.', cells: {
+    early: ZERO, mid: UNKNOWN, late: { label: 'Two failures', icon: 'status-error', text: '2', tone: 'error', details: { label: 'Affected services', values: ['Gateway', 'Checkout'] } },
+  } },
+  { id: 'west', label: 'eu-west-1', detail: 'Ireland · Monitoring started at 10:00 UTC. All checks passed.', cells: {
+    early: Matrix.notApplicable, mid: ZERO, late: ZERO,
+  } },
+  { id: 'central', label: 'eu-central-1', detail: 'Frankfurt · Checks paused for maintenance from 14:00 to 16:00 UTC.', cells: {
+    early: ZERO, mid: { label: 'One failure', icon: 'triangle-alert', text: '1', tone: 'warning' }, late: null,
+  } },
+  { id: 'south', label: 'ap-south-1', cells: { early: DENIED, mid: DENIED, late: DENIED } },
+];
+const BY_REGION = new Map(REGIONS.map(region => [region.id, region]));
+const INSPECTION_OPTIONS = [
+  { value: '', label: 'All regions' },
+  ...REGIONS.flatMap(region => region.detail === undefined ? [] : [{ value: region.id, label: region.label }]),
+];
+const reading = (row: string, column: string) => {
+  const value = BY_REGION.get(row)?.cells[column];
+  return value === undefined ? UNKNOWN : value;
+};
+
+/** Compare failed checks across UTC ranges. Inspect a region or choose All regions to clear its detail. */
+export function Comparison() {
+  const [region, setRegion] = useState('');
+  const selected = BY_REGION.get(region);
+  return (
+    <div className={styles.fluid}>
+      <Stack gap={8}>
+        <Field label="Inspect region" layout="stacked">
+          <Select options={INSPECTION_OPTIONS} value={region} onValueChange={setRegion} />
+        </Field>
+        <Matrix label="Failed checks by region (UTC)" corner="Region · UTC" layout="expanded"
+          columns={RANGES} rows={selected ? REGIONS.map(row => row === selected ? { ...row, label: `${row.label} · Selected` } : row) : REGIONS}
+          cell={reading} />
+        <Text variant="caption">Failed checks · Zero means all passed. A dash means no checks ran. Shaded cells fall outside monitoring.</Text>
+        <div role="status">{selected && <Text selectable>{selected.label} · {selected.detail}</Text>}</div>
+      </Stack>
     </div>
   );
 }

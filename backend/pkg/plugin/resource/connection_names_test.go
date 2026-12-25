@@ -241,6 +241,29 @@ func namesLogged(sink *logtest.RecordingSink) []string {
 	return lines
 }
 
+// A question names a connection as a window does, and says that its id is needed where another one is drawn the same.
+func TestAQuestionNamesAConnectionByTheNamesAWindowSays(t *testing.T) {
+	source := &namesSource{}
+	source.set(sourceConnection("c1", "kind-dev", "", "https://one.example.com", nil), sourceConnection("c2", "kind-two", "", "https://two.example.com", nil))
+	h := startNamesHost(t, appstate.NewTestService(t), source)
+	host := actionHost{ctrl: h.ctrl}
+	label, needsID := host.ConsentConnectionLabel(namesPlugin, "c1")
+	require.Equal(t, "kind-dev", label)
+	require.False(t, needsID)
+
+	require.NoError(t, h.ctrl.RenameConnection(testInvocationContext(), namesPlugin, "c2", "Kind-Dev"))
+	for _, id := range []string{"c1", "c2", "gone"} {
+		_, needsID = host.ConsentConnectionLabel(namesPlugin, id)
+		require.True(t, needsID, id)
+	}
+	source.set(sourceConnection("c1", "prod", "", "https://one.example.com", nil), sourceConnection("c3", "prod\u200b", "", "https://two.example.com", nil))
+	_, err := h.ctrl.LoadConnections(testInvocationContext(), namesPlugin)
+	require.NoError(t, err)
+	label, needsID = host.ConsentConnectionLabel(namesPlugin, "c1")
+	require.Equal(t, "prod", label)
+	require.True(t, needsID)
+}
+
 func TestARenamedConnectionKeepsItsNameWhileItsSourceChanges(t *testing.T) {
 	svc := appstate.NewTestService(t)
 	source := &namesSource{}

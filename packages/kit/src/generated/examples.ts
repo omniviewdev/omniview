@@ -2,8 +2,10 @@
 //
 // To add examples, add `<Part>.examples.tsx` to the part directory; never edit this file or src/examples.ts.
 import * as accessChipModule from '../components/AccessChip/AccessChip.examples';
+import * as activityTrackModule from '../components/ActivityTrack/ActivityTrack.examples';
 import * as avatarModule from '../components/Avatar/Avatar.examples';
 import * as badgeModule from '../components/Badge/Badge.examples';
+import * as barChartModule from '../components/BarChart/BarChart.examples';
 import * as barListModule from '../components/BarList/BarList.examples';
 import * as brandMarkModule from '../components/BrandMark/BrandMark.examples';
 import * as buttonModule from '../components/Button/Button.examples';
@@ -51,6 +53,7 @@ import * as keyHintModule from '../components/KeyHint/KeyHint.examples';
 import * as keyValueModule from '../components/KeyValue/KeyValue.examples';
 import * as kindLabelModule from '../components/KindLabel/KindLabel.examples';
 import * as kindTileModule from '../components/KindTile/KindTile.examples';
+import * as layoutSwitchModule from '../components/LayoutSwitch/LayoutSwitch.examples';
 import * as legendModule from '../components/Legend/Legend.examples';
 import * as levelMeterModule from '../components/LevelMeter/LevelMeter.examples';
 import * as lineModule from '../components/Line/Line.examples';
@@ -73,6 +76,7 @@ import * as numberInputModule from '../components/NumberInput/NumberInput.exampl
 import * as objectTreeModule from '../components/ObjectTree/ObjectTree.examples';
 import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples';
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
+import * as paneStackModule from '../components/PaneStack/PaneStack.examples';
 import * as pathTreeModule from '../components/PathTree/PathTree.examples';
 import * as pendingModule from '../components/Pending/Pending.examples';
 import * as pipelineModule from '../components/Pipeline/Pipeline.examples';
@@ -137,8 +141,10 @@ import * as workspaceToolbarModule from '../components/WorkspaceToolbar/Workspac
 /** The examples of every part, keyed by the part's public name and sorted by it. */
 export const partExamples = {
   AccessChip: accessChipModule,
+  ActivityTrack: activityTrackModule,
   Avatar: avatarModule,
   Badge: badgeModule,
+  BarChart: barChartModule,
   BarList: barListModule,
   BrandMark: brandMarkModule,
   Button: buttonModule,
@@ -186,6 +192,7 @@ export const partExamples = {
   KeyValue: keyValueModule,
   KindLabel: kindLabelModule,
   KindTile: kindTileModule,
+  LayoutSwitch: layoutSwitchModule,
   Legend: legendModule,
   LevelMeter: levelMeterModule,
   Line: lineModule,
@@ -208,6 +215,7 @@ export const partExamples = {
   ObjectTree: objectTreeModule,
   PageHeader: pageHeaderModule,
   PagedPicker: pagedPickerModule,
+  PaneStack: paneStackModule,
   PathTree: pathTreeModule,
   Pending: pendingModule,
   Pipeline: pipelineModule,

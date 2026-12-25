@@ -131,6 +131,8 @@ type sourceCoordinator struct {
 	runAfterFunc func(time.Duration, func()) func() bool
 	// idleSeq numbers the sessions as each loses its last reader, so that the one that has been idle longest is told from the rest (source_idle.go). The coordinator's lock guards it.
 	idleSeq uint64
+	// retryTurns is when the next session of a connection, and of a plugin, may be opened again (retryTurn). The coordinator's lock guards it.
+	retryTurns map[healthKey]time.Time
 	// maxIdle is what the idle sessions hold together at most: maxIdleBytes. A test of what is not idle sets none.
 	maxIdle        int
 	after          func(time.Duration) <-chan time.Time
@@ -526,8 +528,14 @@ func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID,
 	// how the type is read: what else such a binding requires is checked at every frame of a session of its own (objectReadFencedLocked).
 	if interest.joinPolicy == joinWiderList && mode == resourcev2.SourceModeSnapshotAndUpdates && (object == nil || interest.unconditional && !object.guarded) {
 		want := sourceCover{pluginID: pluginID, window: "", audience: audience, generation: generation, binding: binding, target: target, exact: false, names: false}
-		want.target.Scope = withoutID(target.Scope, binding.Descriptor)
-		if joined, joinErr := sc.joinWider(opctx, interest, want, object); joined || joinErr != nil {
+		var named map[string]struct{}
+		if object == nil {
+			named = namedRowKeys(target, &binding.Descriptor)
+		}
+		if object != nil || named != nil {
+			want.target.Scope = withoutID(target.Scope, binding.Descriptor)
+		}
+		if joined, joinErr := sc.joinWider(opctx, interest, want, object, named); joined || joinErr != nil {
 			cancel()
 			return joinErr
 		}
@@ -671,6 +679,13 @@ func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession
 		s.closeWithoutJoin()
 		return false, nil
 	}
+	retell := false
+	defer func() {
+		// Registered before the unlocks, so it runs after them.
+		if retell {
+			s.tellAgain()
+		}
+	}()
 	defer s.mu.Unlock()
 	defer sc.mu.Unlock()
 	if sc.ctrl.currentGeneration(s.ctx, s.pluginID, s.pluginGeneration) != nil {
@@ -689,7 +704,7 @@ func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession
 	}
 	sc.attachInterestLocked(interest, s)
 	interest.readAdmission = captureCatalogAdmission(opctx, s.pluginGeneration)
-	s.adoptSearchCatalogLocked(binding)
+	retell = s.adoptSearchCatalogLocked(binding)
 	return true, nil
 }
 
@@ -991,6 +1006,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 	// Fence publication before sweeping either arm, even if admission is still in progress.
 	sc.delivery.Retire(owner)
 	c.releaseCatalogs(owner)
+	c.releaseShown(owner, nil)
 	sc.mu.Lock()
 	c.searchObservations.dropActor(owner)
 	// The owner leaves every session it read. A session that other owners read on stays open for them; one that no owner reads is closed.
@@ -1159,8 +1175,12 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 		s.publishSearchSnapshotLocked(s.ctx, readerSet{owner: {}}, false, attached)
 		c.pluginsMu.RUnlock()
 	}
+	follows := s.mode == resourcev2.SourceModeSnapshotAndUpdates
 	s.unlockAdmitted()
 	go v.emitLoop()
+	if interest.window && follows {
+		c.healthRead(pluginID, request.Target.Route.Connection)
+	}
 	return opened, nil
 }
 

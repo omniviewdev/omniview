@@ -1,5 +1,5 @@
 import { Browser, type Call } from '@omniviewdev/runtime/runtime';
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useContext } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TerminalsOptions } from '../../shell';
@@ -23,7 +23,7 @@ import type { WindowScopes } from './windowScopes';
 type Inventory = { readonly plugins: readonly unknown[]; readonly withoutPage?: readonly string[]; readonly state: 'ready' | 'loading' | 'failed'; readonly retry: () => void };
 
 /** What the host is given, as far as these tests read it. */
-type Given = { readonly agentAccess?: unknown; readonly terminals?: TerminalsOptions | undefined; readonly networker?: PortForwardNetwork | undefined; readonly plugins?: PluginStore; readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined; readonly scopes?: WindowScopes | undefined; readonly rail?: RailControls | undefined };
+type Given = { readonly earlierTabs?: (() => Promise<boolean>) | undefined; readonly agentAccess?: unknown; readonly terminals?: TerminalsOptions | undefined; readonly networker?: PortForwardNetwork | undefined; readonly plugins?: PluginStore; readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined; readonly scopes?: WindowScopes | undefined; readonly rail?: RailControls | undefined };
 
 const world = vi.hoisted(() => {
   const inventory: Inventory = { plugins: [], state: 'ready', retry: () => undefined };
@@ -117,6 +117,8 @@ vi.mock('./useInstalledPlugins', () => {
   return { useInstalledPlugins: () => ({ ...world.inventory, roleOwners }) };
 });
 
+vi.mock('./ServesFollowers', () => ({ default: () => <p>following catalogs</p> }));
+
 vi.mock('./PluginHost', () => ({
   PluginHost: (props: Given) => {
     world.given.push(props);
@@ -188,12 +190,39 @@ function reconnect() {
   }
 }
 
+it('tells of the tabs of the earlier version from what was saved when the window started, though this window has saved its own since', async () => {
+  world.slots.set('pages', JSON.stringify({ version: 1, tabs: { t1: { id: 't1', path: '/resources/acme/north' } } }));
+  render(<PluginHostScreen />);
+  await waitFor(() => {
+    expect(drawn()).toBeDefined();
+  });
+  // A tab opened while the notice was still on its way.
+  world.slots.set('session', '{"version":1}');
+
+  expect(await drawn()?.earlierTabs?.()).toBe(true);
+  expect(world.slots.get('earlier-told')).toBe('true');
+});
+
 it('gives the window the host’s policy for agents, from which it says what saved rules refuse', async () => {
   render(<PluginHostScreen />);
   await waitFor(() => {
     expect(drawn()).toBeDefined();
   });
   expect(drawn()?.agentAccess).toBe(hostAgentAccess);
+});
+
+it('follows the catalogs that placements ask of, from when one first asks', async () => {
+  render(<PluginHostScreen />);
+  await waitFor(() => {
+    expect(world.authority).toBeDefined();
+  });
+  expect(screen.queryByText('following catalogs')).toBeNull();
+  const authority = world.authority!;
+  vi.spyOn(authority, 'asks').mockReturnValue(true);
+  await act(async () => {
+    authority.showPage('owner', 'c1');
+  });
+  expect(await screen.findByText('following catalogs')).toBeTruthy();
 });
 
 it('draws the shell while background resource inventory cannot answer', async () => {

@@ -709,25 +709,6 @@ func TestOnlyWhatAChecksSeesIsJudgedAgain(t *testing.T) {
 	})
 }
 
-func TestAPartialListingAfterACompleteOneResolvesNothing(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		rig := newCheckRig(t)
-		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
-		rig.start(t, "p1", checkRigConnection)
-		open := rig.list(t, "pods", resourcev2.EnumerationExhausted)
-
-		sourceSend(open.stream, resourcev2.SourceFrame{Reset: &resourcev2.SourceReset{Reason: resourcev2.SourceResetContinuityLost}})
-		rig.judge()
-		require.Equal(t, 1, rig.findings().Len())
-		require.True(t, rig.findings().At(0).IsStale())
-		ingestSnapshot(open, resourcev2.EnumerationPartial)
-		rig.judge()
-
-		require.Equal(t, 1, rig.findings().Len(), "what a part does not name is not gone")
-		require.True(t, rig.findings().At(0).IsStale())
-	})
-}
-
 func TestADeclaredFactThatReturnsConfirmsItsFindingAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)

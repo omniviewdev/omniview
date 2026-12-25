@@ -1,4 +1,4 @@
-import { Field, FormActions, Notice, SchemaForm, Sheet, Stack, Text, TextArea, type SchemaFormObject } from '@omniviewdev/kit';
+import { Field, FormActions, Notice, SchemaForm, Stack, Text, TextArea, type SchemaFormObject } from '@omniviewdev/kit';
 import { parseAppError, type Value } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ActionPreview } from '../../../../packages/omniviewdev-runtime/src/action/host';
@@ -7,6 +7,9 @@ import {
   emptyParameters, EXPECTED_SOURCE_REVISION, pointerOf, readParameters, requiresSourceRevision, type ParameterIssue,
 } from './parameters';
 import { placeRefusal, refusalText, type FieldRefusal, type Refused } from './refusal';
+import { ActionSheet } from './ActionPlace';
+import type { ConnectionNames } from '../connectionName';
+import { actionTitle, actionVerb } from './title';
 import { schemaAdditional, schemaFields } from './schemaModel';
 import type { ActionItemV1 } from './types';
 import styles from './ActionParameters.module.css';
@@ -93,7 +96,7 @@ function previewFailure(code: string): string {
 
 function problemText(problem: SubmissionProblem): string {
   switch (problem.kind) {
-    case 'fields': return 'Correct the highlighted parameters before continuing.';
+    case 'fields': return 'Correct the highlighted parameters.';
     case 'envelope': return 'The parameters exceed an action request limit or cannot be encoded. Shorten or simplify them.';
     case 'refused': return refusalText(problem);
   }
@@ -104,11 +107,18 @@ const UNDRAWN = 'The parameters cannot be shown.';
 /** What a press of Continue or Preview asks of the one draft the form reports. */
 type Intent = 'continue' | 'preview';
 
-export function ActionParameters({ item, subject, pluginName, validateInput, preview, autoPreview = false, refused, keep, onSubmit, onCancel }: {
+export function ActionParameters({ item, subject, targets = 1, items = [item], names, pluginName, blocked, validateInput, preview, autoPreview = false, refused, keep, onEdit, onSubmit, onCancel }: {
   readonly item: ActionItemV1;
   /** Names what the action runs on, when the form is opened away from the resource's own page. */
   readonly subject?: string | undefined;
+  /** How many objects the input is sent for. */
+  readonly targets?: number | undefined;
+  /** The action's items, several for a batch, and the window's names of its connections: what says where it runs (`ActionSheet`). */
+  readonly items?: readonly ActionItemV1[] | undefined;
+  readonly names?: ConnectionNames | undefined;
   readonly pluginName?: string | undefined;
+  /** Why the action cannot be sent now. The form stays with what was typed. */
+  readonly blocked?: string | undefined;
   /** Preflight the exact dispatch envelope without closing or dispatching. */
   readonly validateInput?: ((input: Value) => void) | undefined;
   /** Present only for an action that can preview. Without it the dialog has no Preview step. */
@@ -117,6 +127,8 @@ export function ActionParameters({ item, subject, pluginName, validateInput, pre
   readonly autoPreview?: boolean | undefined;
   /** The run of this form's last input, refused by field: the form opens on what was typed. */
   readonly refused?: Refused | undefined;
+  /** Hears every change of the draft. */
+  readonly onEdit?: (() => void) | undefined;
   /** Hears the draft that the submitted input was read from. */
   readonly keep?: ((draft: SchemaFormObject) => void) | undefined;
   readonly onSubmit: (input: Value) => void;
@@ -161,6 +173,14 @@ export function ActionParameters({ item, subject, pluginName, validateInput, pre
   const root = useRef<HTMLDivElement>(null);
   const descriptionId = useId();
   const errors = problem === undefined || problem.kind === 'envelope' ? undefined : problem.errors;
+  // A revision that moves under the form is said, and the last answer was for the revision before.
+  const [opened] = useState(revision);
+  const [basis, setBasis] = useState(revision);
+  if (basis !== revision) {
+    setBasis(revision);
+    setStep({ status: 'idle' });
+    setProblem(undefined);
+  }
 
   // Only the person's own missing or unreadable values take the focus: nothing a plugin says moves it.
   useLayoutEffect(() => {
@@ -174,11 +194,11 @@ export function ActionParameters({ item, subject, pluginName, validateInput, pre
     setUndrawn(editable && root.current?.querySelector('form') === null);
   }, [editable, fields]);
 
-  // Closing the dialog, or leaving it for another, drops the question and its answer.
+  // Closing the dialog, leaving it for another, or a new revision drops the question and its answer.
   useEffect(() => () => {
     question.current?.abort.abort();
     question.current = undefined;
-  }, []);
+  }, [revision]);
 
   /** The exact input of this draft, or nothing after showing why not. */
   const readInput = (value: SchemaFormObject): Value | undefined => {
@@ -302,6 +322,7 @@ export function ActionParameters({ item, subject, pluginName, validateInput, pre
   };
 
   const change = (next: SchemaFormObject) => {
+    onEdit?.();
     let known: SubmissionProblem | undefined;
     if (question.current !== undefined || stopped.current?.size) {
       const result = schema === undefined ? undefined : readParameters(schema, next, revision);
@@ -322,15 +343,17 @@ export function ActionParameters({ item, subject, pluginName, validateInput, pre
   const revisionHelp = schema?.properties?.[EXPECTED_SOURCE_REVISION]?.description ?? 'From the displayed resource.';
   const revisionError = problem?.kind === 'refused' ? problem.revision : errors?.[pointerOf([EXPECTED_SOURCE_REVISION])];
   return (
-    <Sheet
-      title={descriptor.label || descriptor.id}
-      meta={subject ?? (autoPreview ? 'Preview' : 'Action parameters')}
+    <ActionSheet
+      title={actionTitle(item, targets, subject)}
+      items={items}
+      names={names}
+      meta={autoPreview ? 'Preview' : undefined}
       data-ov-form=""
-      size="narrow"
       describedBy={schema?.description ? descriptionId : undefined}
       onClose={onCancel}
       footer={(
         <FormActions
+          tone={descriptor.effect === 'destructive' ? 'danger' : undefined}
           cancel={{ label: 'Cancel', onSelect: onCancel }}
           secondary={previewable && step.status !== 'unknown' ? [{
             label: 'Preview',
@@ -338,14 +361,14 @@ export function ActionParameters({ item, subject, pluginName, validateInput, pre
               request('preview');
             },
             busy: step.status === 'loading',
-            disabledReason: undrawn ? UNDRAWN : undefined,
+            disabledReason: blocked ?? (undrawn ? UNDRAWN : undefined),
           }] : undefined}
           primary={{
-            label: 'Continue',
+            label: actionVerb(item, targets, subject),
             onSelect: () => {
               request('continue');
             },
-            disabledReason: undrawn ? UNDRAWN : block,
+            disabledReason: blocked ?? (undrawn ? UNDRAWN : block),
           }}
         />
       )}
@@ -353,6 +376,16 @@ export function ActionParameters({ item, subject, pluginName, validateInput, pre
       <div ref={root} className={styles.body}>
         <Stack gap={12} align="stretch">
           {schema?.description ? <div id={descriptionId}><Text as="p">{schema.description}</Text></div> : null}
+          {blocked !== undefined && (
+            <Notice tone="error" live="alert">
+              {blocked}
+            </Notice>
+          )}
+          {blocked === undefined && opened !== revision && (
+            <Notice tone="warning" live="status">
+              This resource changed after the form opened. Check what you typed.
+            </Notice>
+          )}
           {problem !== undefined && (
             <Notice tone="error" live="alert">
               {problemText(problem)}
@@ -384,6 +417,6 @@ export function ActionParameters({ item, subject, pluginName, validateInput, pre
           {previewable || step.status !== 'idle' ? <ActionPreviewResult step={step} pluginName={pluginName ?? item.ref.target.pluginID} /> : null}
         </Stack>
       </div>
-    </Sheet>
+    </ActionSheet>
   );
 }

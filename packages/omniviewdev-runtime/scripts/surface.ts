@@ -565,6 +565,20 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     reason: 'A list has one way to show its rows while it loads, so the option goes in place, with no new major (DQ13).',
     revision: 33,
   },
+  {
+    surface: 'host/ui-runtime@2',
+    exports: ['GraphChangeRun.paramsHash', 'GraphWatchRunChange.paramsHash'],
+    pr: 1846,
+    reason: 'The owner dropped the parameter digest of a run, so the member goes in place, with no new major (P10).',
+    revision: 36,
+  },
+  {
+    surface: 'host/ui-extensions@2',
+    exports: ['GraphChangeRun.paramsHash', 'GraphWatchRunChange.paramsHash'],
+    pr: 1846,
+    reason: 'The owner dropped the parameter digest of a run, so the member goes in place, with no new major (P10).',
+    revision: 6,
+  },
 ];
 
 /** An item's path: `export:Row` and `member:Row.label` are `Row` and `Row.label`. */
@@ -624,6 +638,18 @@ function containerExisted(key: string, history: ReadonlyMap<string, number>): bo
 }
 
 /**
+ * Whether only branches that the union did not have require this member of the union as a whole. A plugin built before
+ * builds none of them. A branch that the union had is held to its own item, `State[kind=ready].message`, and a type that
+ * had no branches by the same field was one shape, which such a plugin still builds.
+ */
+function onlyInNewBranches(key: string, required: ReadonlySet<string>, history: ReadonlyMap<string, number>): boolean {
+  const inBranches = [...required].filter((other) => other !== key && other.replace(branchTags, '') === key);
+  const known = [...history.keys()];
+  return inBranches.length > 0 && inBranches.every((other) =>
+    !history.has(other) && !containerExisted(other, history) && known.some((item) => item.startsWith(other.slice(0, other.lastIndexOf('=') + 1))));
+}
+
+/**
  * Whether a plugin is who supplies a new member. A type the host supplies turns round at each function parameter (`(0)`):
  * what a plugin passes to a host function is the plugin's to supply, and what the host passes to a callback is not.
  */
@@ -672,7 +698,7 @@ export function contractSurface(
     }
     if (direction === 'produced') {
       for (const key of required) {
-        assert.ok(history.has(key) || !containerExisted(key, history) || !pluginSupplies(key, hostSupplied),
+        assert.ok(history.has(key) || !containerExisted(key, history) || !pluginSupplies(key, hostSupplied) || onlyInNewBranches(key, required, history),
           `New required member ${key} in ${id}; a plugin built before it does not supply it`);
       }
     }

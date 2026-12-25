@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 )
 
 // Confirm returns the consent requirement captured atomically with the bound
@@ -78,6 +79,7 @@ func (a *Authority) confirmation(ctx context.Context, present bool) access.Confi
 	req.DescriptorDigest = tool.descriptorDigest
 	if tool.Resource != nil {
 		req.Generation, _ = tool.Resource.Observation.Generation()
+		actions.NameTypeTarget(&req, &tool.Resource.Descriptor, tool.Resource.SharedName)
 	}
 	if tool.ConnectionOwner != "" {
 		req.PluginName += " via " + tool.ConnectionOwner

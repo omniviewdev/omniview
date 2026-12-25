@@ -219,6 +219,8 @@ type credentialBinds struct {
 	// issued is the recipes of the credentials that plugins issue and the lease cache that serves them, once SetCredentialRecords
 	// has given the manager the host's credential records, and nil before.
 	issued *IssuedCredentials
+	// loans are the sign-ins that are lent to datasources that are not bound, and those that are given none (credential_loan.go).
+	loans signInLoans
 	// desired is what each connection of each plugin is bound to: plugin, connection, slot, credential. It is what the attach of
 	// a start reads (credential_attach.go), and the table that the manager's binding API writes (credential_binding.go) after it
 	// writes the credential records: with records wired, the table holds a plugin's bindings once they were read (read), and
@@ -248,6 +250,9 @@ type credentialBinds struct {
 	// pinning orders the first uses of one connection's bindings that record a pin, so that a use that finds another recording it waits for
 	// it and then finds the pin recorded (credential_pin.go). It is taken before writers, which it never waits for, and by nothing else.
 	pinning bindingLocks
+	// listed is what the plugins list of their connections, which suggestions are computed from (credential_suggest.go). It
+	// is set when the manager is made, and is nil for a manager that has no controller.
+	listed connectionLists
 	// changes is what the manager orders such a change by, the registration of the connection, and what it restarts a connection
 	// with. It is set when the manager is made (configureCredentialSources), and is nil for a manager that has no controller.
 	changes connectionCredentialChanges

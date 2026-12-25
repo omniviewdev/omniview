@@ -17,18 +17,21 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -58,8 +61,9 @@ const (
 
 // ConfigStore persists the relay document.
 type ConfigStore interface {
-	SaveMCPRelayConfig(cfg any) error
+	SaveMCPRelayConfig(cfg, earlier any) error
 	LoadMCPRelayConfig(out any) (bool, error)
+	LoadEarlierMCPRelayConfig(out, written any) (bool, error)
 }
 
 var _ ConfigStore = (*settingsstore.Store)(nil)
@@ -102,6 +106,10 @@ type Options struct {
 	Prompts   []PromptProvider
 	// Access is the policy for what a caller may read of the graph, which a provider asks through its BoundRead; nil: nothing.
 	Access *access.Policy
+	// ContextWants is told how much of what the person has open may be shared now: the person's level, and off while the
+	// relay is off. The relay calls it when it reads its document and at each change of the policy, under its own lock, so
+	// it must not block and must not call the relay. nil: nobody is told.
+	ContextWants func(agentcontext.Sharing)
 	// Clock is the time the relay reads for the notifications of subscriptions (subscriptions.go); nil: the wall clock.
 	Clock Clock
 	// Notifier is the application the relay tells about its status, its tools and its settings, and asks for the
@@ -112,8 +120,19 @@ type Options struct {
 	Instructions InstructionSource
 }
 
+// errWindowsAddressInUse is what Windows says of a port that is taken, which syscall.EADDRINUSE there is not.
+const errWindowsAddressInUse = syscall.Errno(10048)
+
 // Relay owns the MCP server, the policy document and the HTTP listener.
 type Relay struct {
+	// after runs a function once a duration has passed, and answers what calls it off.
+	after func(time.Duration, func()) (stop func())
+	// stopCopied calls off the wait for the copied credential's removal, and removeCopied removes it now.
+	stopCopied, removeCopied func()
+	// copied is the last credential that was put on the clipboard.
+	copied string
+	// unsaved says that a change in force could not be saved, so the stored document is behind.
+	unsaved              bool
 	log                  logging.Logger
 	store                ConfigStore
 	connections          resource.Service
@@ -137,6 +156,7 @@ type Relay struct {
 	quarantineUnsaved    bool // the saved document does not yet hold a quarantine that is in effect in memory
 	viewUnsaved          bool // nor the rows kept for connections (takeView)
 	access               *access.Policy
+	contextWants         func(agentcontext.Sharing) // see Options.ContextWants
 	resourceProviders    []ResourceProvider
 	promptProviders      []PromptProvider
 	unsubscribeProviders []func()
@@ -208,6 +228,10 @@ func New(o Options) *Relay {
 		drain:            drainHTTPServer,
 		readTimeout:      defaultReadTimeout,
 		discoveryTimeout: discoveryTimeout,
+		after: func(wait time.Duration, run func()) func() {
+			timer := time.AfterFunc(wait, run)
+			return func() { timer.Stop() }
+		},
 	}
 	r.notifier = o.Notifier
 	if r.notifier == nil {
@@ -230,6 +254,7 @@ func New(o Options) *Relay {
 	r.refusedPluginIDs = o.RefusedPluginIDs
 	r.quarantineSettled = o.QuarantineSettled
 	r.access = o.Access
+	r.contextWants = o.ContextWants
 	r.resourceProviders = o.Resources
 	r.promptProviders = o.Prompts
 	clock := o.Clock
@@ -303,7 +328,12 @@ func (r *Relay) ServiceShutdown() error {
 	r.mu.Lock()
 	r.stopped = true
 	r.authority.Retire()
+	stopCopied, removeCopied := r.stopCopied, r.removeCopied
 	r.mu.Unlock()
+	if removeCopied != nil {
+		stopCopied()
+		removeCopied()
+	}
 	r.builder.Close()
 	if r.unsubscribeInventory != nil {
 		r.unsubscribeInventory()
@@ -351,22 +381,55 @@ func (r *Relay) loadConfig() error {
 		}
 	}
 	cfg.normalize()
+	earlierSaved := r.store != nil && r.takeEarlier(&cfg)
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("mcp relay: stored config is invalid: %w", err)
+	}
+	// Saved at once, so that the next start finds it taken over. A save that fails leaves it in effect, to be taken again.
+	if earlierSaved {
+		if err := r.save(cfg); err != nil {
+			r.log.Warnw(context.Background(), "mcp relay: could not save what was taken over from an earlier version", "errorClass", telemetryutil.ErrorClass(err))
+		}
 	}
 	r.mu.Lock()
 	r.cfg = cfg
 	r.loaded = true
 	r.authority.UpdatePolicy(cfg)
+	r.tellContextWantsLocked()
 	r.mu.Unlock()
 	return nil
+}
+
+// takeEarlier narrows cfg to what a person restricted in v0.36.0 since this build last saved, and says whether that build
+// saved anything. A document of it that cannot be read or does not hold turns the server off and leaves the policy as it is.
+func (r *Relay) takeEarlier(cfg *Config) bool {
+	earlier, written := configBase(), configBase()
+	saved, err := r.store.LoadEarlierMCPRelayConfig(&earlier, &written)
+	if err == nil && !saved {
+		return false
+	}
+	if err == nil {
+		earlier.normalize()
+		written.normalize()
+		err = earlier.Validate()
+	}
+	before := cfg.clone()
+	if err != nil {
+		// Class only: the decoder error can describe file content.
+		r.log.Warnw(context.Background(), "mcp relay: the document of an earlier version cannot be read", "errorClass", telemetryutil.ErrorClass(err))
+		cfg.Enabled, cfg.fromEarlier = false, true
+		return true
+	}
+	cfg.takeRestrictions(&earlier, &written)
+	cfg.fromEarlier = !reflect.DeepEqual(before, cfg.clone())
+	return true
 }
 
 func (r *Relay) save(cfg Config) error {
 	if r.store == nil {
 		return nil
 	}
-	if err := r.store.SaveMCPRelayConfig(cfg); err != nil {
+	if err := r.store.SaveMCPRelayConfig(cfg, cfg.earlierView()); err != nil {
 		return fmt.Errorf("mcp relay: save config: %w", err)
 	}
 	return nil
@@ -389,6 +452,9 @@ func (r *Relay) startListenerLocked() {
 	listener, err := net.Listen("tcp4", addr)
 	if err != nil {
 		r.listenErr = err.Error()
+		if errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, errWindowsAddressInUse) {
+			r.listenErr = fmt.Sprintf("Another program uses port %d.", r.cfg.Port)
+		}
 		r.log.Errorw(context.Background(), "mcp relay listen failed", errorLogFields(err, "port", r.cfg.Port)...)
 		return
 	}
@@ -928,6 +994,19 @@ func (r *Relay) adoptPolicyLocked(next Config) {
 		r.settingsCtx, r.settingsCancel = nil, nil
 	}
 	r.authority.UpdatePolicy(next)
+	r.tellContextWantsLocked()
+}
+
+// tellContextWantsLocked says how much of what the person has open may be shared under the policy in force. r.mu is held.
+func (r *Relay) tellContextWantsLocked() {
+	if r.contextWants == nil {
+		return
+	}
+	level := r.cfg.sharing()
+	if !r.cfg.Enabled {
+		level = SharingOff
+	}
+	r.contextWants(level)
 }
 
 // finalizeCatalog sorts the catalog and resolves each name as a unit. A host
@@ -1287,6 +1366,7 @@ func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *ag
 	case tool.Host:
 		// The family cuts its answer to the room that is left of the size when the frame of the reply is taken out.
 		ctx = agentout.WithFrameBytes(ctx, hostFrameBytes(ctx, tool))
+		ctx = agentcontext.WithGate(ctx, r.authority.callGate(ctx, r.access))
 		reply, err := r.callHost(ctx, tool, args)
 		attempt.hostOutcome = reply.Outcome
 		return relayToolResult(ctx, tool, reply.Reply, err)
@@ -1416,6 +1496,21 @@ func (r *Relay) shownName(ctx context.Context, t ToolInfo, connection sdktypes.C
 		return name
 	}
 	return connection.Name
+}
+
+// askedName is what a question calls a connection, and whether its id must stand beside that ([actions.ConnectionLabel]). One that the
+// owner's list does not have, or a list that cannot be read, leaves the name it came with and the id.
+func (r *Relay) askedName(ctx context.Context, t ToolInfo, connection sdktypes.Connection) (string, bool) {
+	owner := t.PluginID
+	if t.ConnectionOwner != "" {
+		owner = t.ConnectionOwner
+	}
+	names := r.shownNames(ctx, owner)
+	if _, listed := names[connection.ID]; !listed {
+		label, _ := actions.ConnectionLabel(connection.ID, map[string]string{connection.ID: connection.Name})
+		return label, true
+	}
+	return actions.ConnectionLabel(connection.ID, names)
 }
 
 // listConnections lists the plugin's own connections and the connections it borrows, each row with its owner. A borrowed row is

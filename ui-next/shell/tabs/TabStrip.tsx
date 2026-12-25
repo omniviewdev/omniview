@@ -95,7 +95,7 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
         ))}
       </div>
       {onNewTab === undefined ? null : (
-        <button type="button" className={styles.new} aria-label="New tab" {...tip('New tab')} onClick={() => {
+        <button type="button" tabIndex={0} className={styles.new} aria-label="New tab" {...tip('New tab')} onClick={() => {
           onNewTab();
         }}>
           <Icon name="plus" />

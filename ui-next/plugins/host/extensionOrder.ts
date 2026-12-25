@@ -13,7 +13,7 @@ export type Arranged = Arrangement & { readonly rank: ReadonlyMap<string, number
 export type Ranked = { readonly id: string; readonly hint: number };
 
 /** The hint of an offer: the one it gives, within the range the catalogue gives (`OFFER_ORDER`), and the default of the range for an offer that gives none. Only an offer at a point the host declares gives one. */
-export const hintOf = (offer: ExtensionOffer): number => (offer.kind === 'item' ? offer.order ?? OFFER_ORDER.default : OFFER_ORDER.default);
+export const hintOf = (offer: ExtensionOffer): number => offer.order ?? OFFER_ORDER.default;
 
 /** The host's order of offers: ascending by their hint, and by qualified ID in UTF-16 units where hints are equal, as the default `sort()` does. Never by label, locale, install order or completion time. */
 export const hostOrder = (a: Ranked, b: Ranked): number => a.hint - b.hint || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);

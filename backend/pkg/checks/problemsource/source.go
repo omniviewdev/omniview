@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
@@ -74,6 +75,9 @@ type Source struct {
 	dirty  map[connection]bool
 	timer  *time.Timer
 	closed bool
+	// rebuilding is set while a rebuild runs, and followers are told when it has ended.
+	rebuilding bool
+	followers  []*func()
 
 	// flushing is held by the one rebuild that runs, and guards said.
 	flushing sync.Mutex
@@ -105,6 +109,27 @@ func (s *Source) Changed(pluginID, connectionID string) {
 	}
 }
 
+// Follow calls rebuilt after each rebuild, until the function it answers is called: the list then holds what a change
+// that was told before the rebuild began is about. rebuilt must not block.
+func (s *Source) Follow(rebuilt func()) func() {
+	added := &rebuilt
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.followers = append(s.followers, added)
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.followers = slices.DeleteFunc(s.followers, func(one *func()) bool { return one == added })
+	}
+}
+
+// Behind says that a change waits for a rebuild, or that one runs: the list may lack what the checks say now.
+func (s *Source) Behind() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.timer != nil || s.rebuilding
+}
+
 // Close stops the rebuilds. It waits for one that runs.
 func (s *Source) Close() {
 	s.mu.Lock()
@@ -125,6 +150,7 @@ func (s *Source) flush() {
 	dirty := s.dirty
 	s.dirty, s.timer = map[connection]bool{}, nil
 	closed := s.closed
+	s.rebuilding = !closed
 	s.mu.Unlock()
 	if closed {
 		return
@@ -141,6 +167,13 @@ func (s *Source) flush() {
 	}
 	for of := range dirty {
 		s.rebuild(of, check)
+	}
+	s.mu.Lock()
+	s.rebuilding = false
+	followers := slices.Clone(s.followers)
+	s.mu.Unlock()
+	for _, rebuilt := range followers {
+		(*rebuilt)()
 	}
 }
 
@@ -258,7 +291,12 @@ func (s *Source) gaps(
 		if count == 1 {
 			noun = "type"
 		}
-		unsure("types:"+string(reason), fmt.Sprintf("Not checked: %d %s (%s).", count, noun, reason), string(reason))
+		title := fmt.Sprintf("Not checked: %d %s (%s).", count, noun, reason)
+		if reason == resource.CheckCoverageIncomplete {
+			// What such a type listed was checked.
+			title = fmt.Sprintf("Only partly checked: %d %s.", count, noun)
+		}
+		unsure("types:"+string(reason), title, string(reason))
 	}
 	stopped := map[string]bool{}
 	for _, one := range coverage.Engine.Quarantines {
@@ -307,6 +345,12 @@ func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedC
 		state = problems.StateSuppressed
 	}
 	reference := f.Reference
+	// A page asks for its problems by the key of its address. The finding's own subject key is another text for an object
+	// with a durable identity. A reference that names no address has no key, and no page is of it.
+	address, err := resourcev2.AddressKey(reference.Address)
+	if err != nil {
+		address = ""
+	}
 	var digest string
 	if len(f.Evidence) != 0 {
 		// Evidence is JSON values and words, which always encode.
@@ -317,7 +361,7 @@ func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedC
 	return problems.Record{ //nolint:exhaustruct // The registry sets the rest.
 		Key: FindingKey + f.ID,
 		Subject: problems.Subject{ //nolint:exhaustruct // Of a resource.
-			Kind: problems.SubjectResource, Plugin: of.plugin, Connection: of.id, Reference: &reference, AddressKey: f.Key, Part: f.Part,
+			Kind: problems.SubjectResource, Plugin: of.plugin, Connection: of.id, Reference: &reference, AddressKey: address, Part: f.Part,
 		},
 		Severity: f.Severity, Category: string(loaded.Data.Category), Class: loaded.Data.Class,
 		Label: clean(cmp.Or(loaded.Data.Title, f.Check)), Title: clean(f.Message),

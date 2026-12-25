@@ -1,6 +1,6 @@
 import { Button, CollectionFooter, EmptyBody, ErrorBody, Field, IconButton, Line, LoadingBody, Rating, RovingGroup, SearchField, SegmentedControl, Select, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { memo, useDeferredValue, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
-import { compactCount, facetsOf, filterCount, hasNewerPublication, listEntry, registryInstallation, otherRegistry, ratingOf, SORTS, visibleIds, type CatalogPlugin, type Facet, type Filters, type RegistryRef, type Sort, type Source } from './core/catalog';
+import { compactCount, facetsOf, filterCount, hasNewerPublication, listEntry, registryInstallation, otherRegistry, unverifiedInstallation, ratingOf, SORTS, visibleIds, type CatalogPlugin, type Facet, type Filters, type RegistryRef, type Sort, type Source } from './core/catalog';
 import type { PluginsModel, Tile as TileSpec } from './core/model';
 import type { LocalPluginPick } from './core/types';
 import { useList, useRow } from './hooks';
@@ -50,10 +50,13 @@ function moveInstalledFocus(event: KeyboardEvent<HTMLDivElement>): void {
 }
 
 const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selected, choose, releaseBusy }: { readonly model: PluginsModel; readonly plugin: CatalogPlugin; readonly registry?: RegistryRef | undefined; readonly selected: boolean; readonly choose: (id: string) => void; readonly releaseBusy: boolean }) {
-  const row = registryInstallation(useRow(model, plugin.id), registry);
+  const installed = registryInstallation(useRow(model, plugin.id), registry);
+  const unverified = unverifiedInstallation(installed);
+  // Only a package with the registry's receipt is this listing's installed copy: the row of any other is the listing's own.
+  const row = unverified === undefined ? installed : undefined;
   const update = hasNewerPublication(row, plugin);
   const word = row?.state.word;
-  const status = releaseBusy ? 'Changing release…' : word === undefined || word === '' ? update ? 'Newer release published' : row === undefined ? '' : 'Installed' : word;
+  const status = releaseBusy ? 'Changing release…' : unverified ?? (word === undefined || word === '' ? update ? 'Newer release published' : row === undefined ? '' : 'Installed' : word);
   const localVersion = row?.plugin.version;
   const version = localVersion === undefined || localVersion === '' ? plugin.latest_version : localVersion;
   const name = plugin.name || plugin.id;
@@ -70,7 +73,7 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
         </span>
         {' '}
         <Line gap={6}>
-          {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <span>{status}{' · '}</span>}
+          {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <span>{status}{status === unverified ? ' ' : ' · '}</span>}
           <span className={rowStyles.clip} data-ov-clip="">{[plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
         </Line>
       </span>
@@ -99,9 +102,15 @@ type ListProps = {
   readonly onListingChoice: (id: string) => void;
   readonly releaseChangingId?: string | undefined;
   readonly onLocalPick?: ((kind: LocalPluginPick) => void) | undefined;
+  /** A plugin is being added: the button stays, so the focus has where to return, and takes no press. */
+  readonly localBusy?: boolean | undefined;
+  /** What the host is doing to a plugin that is not in the list yet. */
+  readonly working?: string | undefined;
+  /** Drawn under the rows. */
+  readonly footer?: ReactNode;
 };
 
-export function List({ model, catalog, source, registry, registryPicker, onSource, onClearThemeFilter, listingChoice, onListingChoice, releaseChangingId, onLocalPick }: ListProps) {
+export function List({ model, catalog, source, registry, registryPicker, onSource, onClearThemeFilter, listingChoice, onListingChoice, releaseChangingId, onLocalPick, localBusy, working, footer }: ListProps) {
   const { status, ids, selected } = useList(model);
   const localMenu = useMenu(onLocalPick === undefined ? [] : [
     { id: 'archive', kind: 'action', label: 'Install from file…', onSelect: () => {
@@ -194,7 +203,8 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
   const hasQuery = query.trim() !== '' || filtered !== 0;
   let body: ReactNode;
   if (failed) {
-    body = <div data-pl-part="list-failed"><ErrorBody title={browse ? 'Couldn’t reach the registry' : 'Couldn\'t list the installed plugins'} onRetry={browse ? catalog.refresh : model.refresh} /></div>;
+    const unread = catalog.reason === undefined ? 'Couldn’t reach the registry' : 'Registry unavailable';
+    body = <div data-pl-part="list-failed"><ErrorBody title={browse ? unread : 'Couldn\'t list the installed plugins'} message={browse ? catalog.reason : undefined} onRetry={browse ? catalog.refresh : model.refresh} /></div>;
   } else if (loading) {
     body = <div data-pl-part="list-loading"><LoadingBody label={label.toLocaleLowerCase()} columns={2} /></div>;
   } else if (count === 0) {
@@ -251,17 +261,19 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
           <Button size="compact" variant="ghost" {...menuTrigger(sortMenu)}>Sort</Button>
           <span className={styles.refresh}>
             <IconButton label="Refresh the registry" icon="refresh" variant="ghost" size="row" disabledReason={catalog.fetching ? 'Refreshing the registry…' : undefined} onClick={catalog.refresh} />
-            {onLocalPick === undefined ? null : <IconButton label="Add a plugin" icon="plus" variant="ghost" size="row" {...menuTrigger(localMenu)} />}
+            {onLocalPick === undefined ? null : <IconButton label="Add a plugin" icon="plus" variant="ghost" size="row" disabledReason={localBusy === true ? 'Adding a plugin…' : undefined} {...menuTrigger(localMenu)} />}
           </span>
         </RovingGroup>
       </div>
       {browse ? (
         <div className={styles.lane} role="status">
-          {catalog.fetching ? 'Refreshing the registry…' : failed ? 'Registry unavailable' : catalog.failed ? `Can’t reach the registry. Showing catalog from ${formatTime.format(catalog.fetchedAt)}.` : `Registry updated ${formatTime.format(catalog.fetchedAt)}.`}
+          {catalog.fetching ? 'Refreshing the registry…' : failed ? 'Registry unavailable' : catalog.failed ? `${catalog.reason ?? 'Can’t reach the registry.'} Showing catalog from ${formatTime.format(catalog.fetchedAt)}.` : `Registry updated ${formatTime.format(catalog.fetchedAt)}.`}
         </div>
       ) : null}
+      {working === undefined ? null : <div className={styles.lane} role="status">{working}</div>}
       <div className={styles.scroll} data-pl-part="list-scroll" onKeyDownCapture={browse ? undefined : moveInstalledFocus}>{body}</div>
       {!loading && !failed ? <CollectionFooter shown={count} total={{ kind: 'exact', value: total }} noun="plugin" plural="plugins" data-pl-part="list-foot" /> : null}
+      {footer}
     </section>
   );
 }

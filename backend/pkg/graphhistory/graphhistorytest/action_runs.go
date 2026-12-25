@@ -15,8 +15,8 @@ func (k *kit) actionRun(id, outcome string, links ...graphhistory.ActionLink) gr
 	stamp := k.b.Clock()
 	return graphhistory.ActionRun{
 		Environment: k.env, RunID: id, PluginID: "kubernetes", ActionID: "drain",
-		DescriptorDigest: strings.Repeat("a", digestHexBytes), ParamsHash: strings.Repeat("b", digestHexBytes),
-		ActorKind: "agent", SessionLabel: "a1234bcd", Origin: nil, Outcome: outcome, RetryOf: "", ParentID: "",
+		DescriptorDigest: strings.Repeat("a", digestHexBytes),
+		ActorKind:        "agent", SessionLabel: "a1234bcd", Origin: nil, Outcome: outcome, RetryOf: "", ParentID: "",
 		Started: stamp, Finished: stamp, Admitted: "", Recorded: "", Incomplete: false, Links: links,
 	}
 }

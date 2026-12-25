@@ -4,6 +4,7 @@ import type {
   ActivityRecord,
   ActivitySnapshot,
   DiagnosticAction,
+  TaskState,
 } from './types';
 import type { ActivityClient } from './client';
 
@@ -90,6 +91,33 @@ function withCancellation(record: ActivityRecord, observed: ActivityRecord['task
   return { ...record, task };
 }
 
+const taskStates: Record<TaskState, true> = {
+  starting: true, running: true, paused: true, succeeded: true, failed: true, cancelled: true, denied: true, unknown: true,
+};
+const alertStates: Record<NonNullable<ActivityRecord['alert']>['state'], true> = { firing: true, resolved: true, unknown: true };
+
+/** A newer host can report a state this window does not know. It says nothing the window can claim, so it is `unknown`. */
+function withKnownState(record: ActivityRecord): ActivityRecord {
+  const { task, alert } = record;
+  if (task && !Object.hasOwn(taskStates, task.state)) return { ...record, task: { ...task, state: 'unknown' } };
+  if (alert && !Object.hasOwn(alertStates, alert.state)) return { ...record, alert: { ...alert, state: 'unknown' } };
+  return record;
+}
+
+/** Where `record` is in a list with the newest first, or where it goes. */
+function placeOf(ordered: readonly ActivityRecord[], record: ActivityRecord): number {
+  let low = 0;
+  let high = ordered.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const other = ordered[middle];
+    const order = record.createdAt.localeCompare(other.createdAt) || other.id.localeCompare(record.id);
+    if (order < 0) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 type RecordFrame = 'receipt' | 'change' | 'snapshot' | 'stale-snapshot';
 type CancellationProjection = { revision: number; deniedThroughRequest: number };
 type ReconnectRead = { suppressedGrantRevision: number; followUp: () => void };
@@ -100,6 +128,8 @@ export const captureReconnectSnapshot = Symbol('captureReconnectSnapshot');
 /** One read model; presentation surfaces never own a second history. */
 export class ActivityStore {
   private records = new Map<string, ActivityRecord>();
+  /** The next view's records, copied from the present ones at the first change since the last emit. */
+  private ordered?: ActivityRecord[];
   // Scoped projection can lag the durable revision while SDK receipts update progress.
   private cancellationProjections = new Map<string, CancellationProjection>();
   private tombstones = new Map<string, number>();
@@ -123,13 +153,22 @@ export class ActivityStore {
       this.listeners.delete(listener);
     };
   };
+  /** The one place that changes the records: the list changes at the record's place, and is never sorted again. */
+  private hold(id: string, next: ActivityRecord | undefined) {
+    const ordered = (this.ordered ??= [...this.view.records]);
+    const current = this.records.get(id);
+    if (next) this.records.set(id, next);
+    else this.records.delete(id);
+    if (current && next && current.createdAt === next.createdAt) {
+      ordered[placeOf(ordered, current)] = next;
+      return;
+    }
+    if (current) ordered.splice(placeOf(ordered, current), 1);
+    if (next) ordered.splice(placeOf(ordered, next), 0, next);
+  }
   private emit() {
-    this.view = {
-      ...this.view,
-      records: [...this.records.values()].sort(
-        (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id),
-      ),
-    };
+    this.view = { ...this.view, records: this.ordered ?? this.view.records };
+    this.ordered = undefined;
     if (this.view.centerOpen) {
       const pinnedIds = new Set(this.view.pinnedIds);
       for (const record of this.view.records) {
@@ -150,7 +189,7 @@ export class ActivityStore {
         if (revision <= (this.tombstones.get(id) ?? -1)) continue;
         if ((this.records.get(id)?.revision ?? -1) > revision) continue;
         this.tombstones.set(id, revision);
-        this.records.delete(id);
+        this.hold(id, undefined);
         this.cancellationProjections.delete(id);
         this.diagnostics.delete(id);
         changed = true;
@@ -169,7 +208,8 @@ export class ActivityStore {
     }
     if (changed) this.emit();
   };
-  private put(record: ActivityRecord, frame: RecordFrame, hydrate = true, changeRevision = -1) {
+  private put(incoming: ActivityRecord, frame: RecordFrame, hydrate = true, changeRevision = -1) {
+    const record = withKnownState(incoming);
     if (record.revision <= (this.tombstones.get(record.id) ?? -1)) return false;
     const current = this.records.get(record.id);
     if (!hydrate && !current) return false;
@@ -192,7 +232,7 @@ export class ActivityStore {
       next = this.projectCancellation(next, record, current, frame, changeRevision);
     }
     if (next === current) return false;
-    this.records.set(record.id, next);
+    this.hold(record.id, next);
     return true;
   }
   private projectCancellation(
@@ -267,7 +307,7 @@ export class ActivityStore {
       if (record.batchSize === undefined && record.action?.streaming !== true) continue;
       const cleared = withCancellation(record, undefined);
       if (cleared === record) continue;
-      this.records.set(id, cleared);
+      this.hold(id, cleared);
       changed = true;
     }
     if (changed) this.emit();
@@ -280,7 +320,7 @@ export class ActivityStore {
       const present = new Set(snapshot.records.map((record) => record.id));
       for (const [id, record] of this.records) {
         if (!present.has(id) && record.revision <= snapshot.revision) {
-          this.records.delete(id);
+          this.hold(id, undefined);
           this.tombstones.set(id, snapshot.revision);
           this.cancellationProjections.delete(id);
           this.diagnostics.delete(id);

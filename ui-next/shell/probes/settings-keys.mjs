@@ -66,9 +66,10 @@ async function navPart(env, container) {
       check(tree.page === content, where, 'keys.nav', `${key}: the page is ${tree.page}, wanted ${content}`);
       check(tree.current.join() === [content].join(), where, 'keys.nav', `${key}: current visible page ${tree.current.join(', ') || 'none'}, wanted ${content}`);
     };
-    position(initial, 'on open', 'appearance', 'appearance');
-    // Report opening focus independently from the keyboard walk: Enter on Close would discard the entire sheet.
-    if (initial.focus !== 'appearance') await page.locator(`${NAV}[data-ov-id="appearance"]`).focus();
+    // Settings opens with the keyboard in its search field (#1413, a sheet's search field takes it); the tree's one Tab stop is the page on screen.
+    check(initial.focus === 'Search settings' && initial.stopsIn.tree.join() === 'appearance' && initial.stopsIn['plugin-tree'].length === 1, where, 'keys.nav', `on open: focus ${initial.focus}, Tab stops ${initial.stops.join(', ')}, wanted the search field, appearance and one in the plugins' tree`);
+    check(initial.page === 'appearance' && initial.current.join() === 'appearance', where, 'keys.nav', `on open: the page is ${initial.page}, current ${initial.current.join(', ') || 'none'}, wanted appearance`);
+    await page.locator(`${NAV}[data-ov-id="appearance"]`).focus();
     const press = async (key, focus, content = focus) => {
       await page.keyboard.press(key);
       const tree = await readTree();
@@ -155,8 +156,8 @@ async function reachPart(env, container) {
         check(mark.rows[mark.reset - 1] === 'appearance.sheetOpacity' && mark.rows[mark.reset + 1] === 'appearance.motion', here_, 'keys.reach', 'Reset material settings is not the Tab stop that closes the Window Material group, between Opacity and Motion');
       }
       const orphans = mark.rows.slice(plugin ? 4 : 3).map((id, index) => (id === null && (entry.id !== 'appearance' || mark.reset !== index + (plugin ? 4 : 3)) ? mark.names[index + (plugin ? 4 : 3)] : null)).filter((name) => name !== null);
-      // Outside the rows: the three actions of the Privacy page (the catalog, the ledger, the folder) and the trigger of its folded group.
-      const allowed = entry.id === 'telemetry' ? ['What’s collected', 'What’s been sent', 'Open diagnostics folder', 'Export Endpoint'] : [];
+      // Outside the rows: General's update check (#1760), the three actions of the Privacy page (the catalog, the ledger, the folder) and the trigger of its folded group.
+      const allowed = entry.id === 'telemetry' ? ['What’s collected', 'What’s been sent', 'Open diagnostics folder', 'Export Endpoint'] : entry.id === 'general' ? ['Check for updates…'] : [];
       check(JSON.stringify(orphans) === JSON.stringify(allowed), here_, 'keys.reach', `the Tab stops that belong to no row are ${JSON.stringify(orphans)}, wanted ${JSON.stringify(allowed)}`);
       check(mark.steppers.every((isStop) => !isStop), here_, 'keys.reach', 'a stepper of a number field is a Tab stop of its own: the field is one stop and the arrows step it');
       const order = mark.rowControls.flatMap((row) => row.controls);

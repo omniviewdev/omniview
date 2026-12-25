@@ -1,6 +1,9 @@
 package resourcecatalog
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // PointerPrivacy says, one record pointer at a time from the root down, whether a value there may be shown. It is the scope that hint privacy reads
 // (navigate.go): every schema that applies to the pointer, each token tried as a name and as an index, closed over references and composition. A
@@ -52,6 +55,14 @@ func (p *PointerPrivacy) Child(parent PrivacyScope, token string) PrivacyScope {
 		return sensitiveScope()
 	}
 	return p.answer(p.n.childScope(parent.s, scopeKey{token: token, any: ""}))
+}
+
+// Declares says that a schema of parent declares a member of this name: the name is the type's own, and no key of a value.
+func (p *PointerPrivacy) Declares(parent PrivacyScope, name string) bool {
+	return !p.closed && slices.ContainsFunc(parent.s.nodes, func(id NodeID) bool {
+		_, declared := propertyNode(&p.n.doc.Nodes[id], name)
+		return declared
+	})
 }
 
 // Sensitive says that the value at the pointer, and everything beneath it, is never shown.

@@ -2,9 +2,6 @@ package actions
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"sync"
@@ -75,68 +72,6 @@ func (h *testRunHistory) requireEnd(t *testing.T, id string, outcome sdkaction.O
 	require.Equal(t, testFinishedRun{id: id, outcome: outcome}, receiveConsentTest(t, h.ends))
 }
 
-func TestRunHistoryHashesOnlyClosedSafeParameters(t *testing.T) {
-	schema := &sdkaction.Schema{AdditionalProperties: new(false), Properties: map[string]sdkaction.SchemaProperty{
-		"dryRun":         {Type: sdkaction.SchemaBoolean},
-		"replicas":       {Type: sdkaction.SchemaInteger},
-		"timeoutSeconds": {Type: sdkaction.SchemaNumber},
-		"force":          {Type: sdkaction.SchemaString, Enum: []string{"private-a", "private-b"}},
-		"name":           {Type: sdkaction.SchemaString},
-		"accessToken":    {Type: sdkaction.SchemaBoolean},
-		"password":       {Type: sdkaction.SchemaInteger},
-		"key":            {Type: sdkaction.SchemaInteger},
-		"customFlag":     {Type: sdkaction.SchemaBoolean},
-		"options": {Type: sdkaction.SchemaObject, AdditionalProperties: new(false), Properties: map[string]sdkaction.SchemaProperty{
-			"force": {Type: sdkaction.SchemaBoolean},
-		}},
-	}}
-	input := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
-		"name":           {Kind: "string", String: "private-namespace"},
-		"force":          {Kind: "string", String: "private-a"},
-		"password":       {Kind: "int64", Int: "12345"},
-		"key":            {Kind: "uint64", Uint: "11223344"},
-		"accessToken":    {Kind: "bool", Bool: true},
-		"customFlag":     {Kind: "bool", Bool: true},
-		"options":        {Kind: "map", Map: map[string]resourcev2.Value{"force": {Kind: "bool", Bool: true}}},
-		"dryRun":         {Kind: "bool", Bool: false},
-		"replicas":       {Kind: "uint64", Uint: "18446744073709551615"},
-		"timeoutSeconds": {Kind: "double", Double: 1.25},
-	}}
-	hasher := newRunParamsHasher()
-	expectedHMAC := func(canonical string) string {
-		mac := hmac.New(sha256.New, hasher.key[:])
-		_, _ = mac.Write([]byte(canonical))
-		return hex.EncodeToString(mac.Sum(nil))
-	}
-	const canonical = `{"dryRun":{"kind":"bool","value":false},"replicas":{"kind":"uint64","value":"18446744073709551615"},"timeoutSeconds":{"kind":"double","value":1.25}}`
-	want := expectedHMAC(canonical)
-	require.Equal(t, want, hasher.paramsHash(schema, input))
-
-	input.Map = map[string]resourcev2.Value{
-		"timeoutSeconds": {Kind: "double", Double: 1.25},
-		"replicas":       {Kind: "uint64", Uint: "18446744073709551615"},
-		"dryRun":         {Kind: "bool", Bool: false},
-		"force":          {Kind: "string", String: "private-b"},
-		"password":       {Kind: "int64", Int: "54321"},
-		"key":            {Kind: "uint64", Uint: "99887766"},
-		"accessToken":    {Kind: "bool", Bool: false},
-		"customFlag":     {Kind: "bool", Bool: false},
-		"options":        {Kind: "map", Map: map[string]resourcev2.Value{"force": {Kind: "bool", Bool: false}}},
-		"count":          {Kind: "int64", Int: "19"}, // Undeclared even though the name itself can qualify.
-	}
-	require.Equal(t, want, hasher.paramsHash(schema, input))
-	input.Map["dryRun"] = resourcev2.Value{Kind: "bool", Bool: true}
-	require.NotEqual(t, want, hasher.paramsHash(schema, input))
-	input.Map["dryRun"] = resourcev2.Value{Kind: "bool", Bool: false}
-	input.Map["replicas"] = resourcev2.Value{Kind: "uint64", Uint: "18446744073709551614"}
-	require.NotEqual(t, want, hasher.paramsHash(schema, input), "adjacent uint64s must not collapse through float64")
-	for _, open := range []*bool{nil, new(true)} {
-		schema.AdditionalProperties = open
-		require.Equal(t, expectedHMAC("{}"), hasher.paramsHash(schema, input))
-	}
-	require.Equal(t, expectedHMAC("{}"), hasher.paramsHash(nil, input))
-}
-
 func fixtureOrigin() access.Origin {
 	return access.Origin{
 		Kind: "fix", CheckID: "fixture-check", CheckVersion: "1.0", FindingID: "finding-1", FixID: "repair",
@@ -164,8 +99,7 @@ func TestRunOriginUnchangedJournalByLane(t *testing.T) {
 				hub, dispatch, ctx := newPipelineGuardHub(t, fixture, allowEverything())
 				service := usePipelineGuardRecorder(t, hub)
 				history := newTestRunHistory()
-				keyed := keyRunHistory(history)
-				hub.SetRecorder(NewRecorder(service, nil, keyed))
+				hub.SetRecorder(NewRecorder(service, nil, history))
 				request := pipelineGuardRequest(fixture)
 				actor, label := "person", ""
 				const plugin = pipelineGuardPlugin
@@ -190,7 +124,7 @@ func TestRunOriginUnchangedJournalByLane(t *testing.T) {
 					actor, label = "agent", "11111111"
 					ctx = invocation.NewScope(invocation.KindAgent).Context(t.Context())
 					var run *AgentRun
-					ctx, run, err = NewAgentRecorder(service, keyed).Begin(ctx, access.Confirmation{
+					ctx, run, err = NewAgentRecorder(service, history).Begin(ctx, access.Confirmation{
 						PluginID: plugin, SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite),
 					})
 					require.NoError(t, err)
@@ -216,7 +150,7 @@ func TestRunOriginUnchangedJournalByLane(t *testing.T) {
 				request.Input = resourcev2.Value{}
 				require.Equal(t, RunStart{
 					RunID: rows[0].ID, PluginID: plugin, ActorKind: actor, SessionLabel: label,
-					DescriptorDigest: wantDigest, ParamsHash: keyed.params().empty, Started: created, Request: request,
+					DescriptorDigest: wantDigest, Started: created, Request: request,
 				}, start)
 				require.Len(t, history.ends, 1)
 				require.Equal(t, testFinishedRun{rows[0].ID, sdkaction.OutcomeSucceeded}, <-history.ends)
@@ -557,7 +491,6 @@ func TestRunHistoryRetryLinksFirstAttemptWithoutReplay(t *testing.T) {
 		require.Equal(t, root.RunID, start.RetryOf)
 		require.Empty(t, start.ParentID)
 		require.Equal(t, root.DescriptorDigest, start.DescriptorDigest)
-		require.NotEqual(t, previous.ParamsHash, start.ParamsHash)
 		history.requireEnd(t, start.RunID, sdkaction.OutcomeDenied)
 		previous = start
 	}
@@ -601,10 +534,8 @@ func TestRunHistoryRawDeleteBindsExactTargetWithHostDigest(t *testing.T) {
 		require.Equal(t, native.Route, start.Request.Route)
 		require.Empty(t, start.Request.Input)
 		require.Regexp(t, `^[a-f0-9]{64}$`, start.DescriptorDigest)
-		require.Regexp(t, `^[a-f0-9]{64}$`, start.ParamsHash)
 		if previous.RunID != "" {
 			require.Equal(t, previous.DescriptorDigest, start.DescriptorDigest)
-			require.Equal(t, previous.ParamsHash, start.ParamsHash)
 		}
 		history.requireEnd(t, start.RunID, sdkaction.OutcomeDenied)
 		previous = start
@@ -621,7 +552,7 @@ func TestRunHistoryFinishSurvivesActivityStoreFailureWithoutReplay(t *testing.T)
 	blocked := false
 	t.Cleanup(func() {
 		if blocked {
-			require.NoError(t, root.Remove("activities.json"))
+			require.NoError(t, root.Remove("activity-history.json"))
 		}
 		require.NoError(t, service.Shutdown())
 	})
@@ -630,20 +561,20 @@ func TestRunHistoryFinishSurvivesActivityStoreFailureWithoutReplay(t *testing.T)
 	hub.SetRecorder(NewRecorder(service, func(plugin, id string, err error, unavailable bool) {
 		notices <- recorderNotice{plugin: plugin, id: id, err: err, unavailable: unavailable}
 	}, testRunHistoryFunc(func(ctx context.Context, start RunStart) RunObserver {
-		require.NoError(t, root.Remove("activities.json"))
-		require.NoError(t, root.MkdirAll("activities.json", 0700))
+		require.NoError(t, root.Remove("activity-history.json"))
+		require.NoError(t, root.MkdirAll("activity-history.json", 0700))
 		blocked = true
 		return history.BindActionRun(ctx, start)
 	})))
 	request := pipelineGuardRequest(fixture)
-	require.NoError(t, root.Remove("activities.json"))
-	require.NoError(t, root.MkdirAll("activities.json", 0700))
+	require.NoError(t, root.Remove("activity-history.json"))
+	require.NoError(t, root.MkdirAll("activity-history.json", 0700))
 	blocked = true
 	_, err = hub.Action(ctx, pipelineGuardPlugin, request)
 	require.Error(t, err)
 	require.Zero(t, provider.dispatches.Load())
 	require.Empty(t, history.starts, "failed activity admission must not bind history")
-	require.NoError(t, root.Remove("activities.json"))
+	require.NoError(t, root.Remove("activity-history.json"))
 	blocked = false
 
 	_, err = hub.Action(ctx, pipelineGuardPlugin, request)
@@ -654,7 +585,7 @@ func TestRunHistoryFinishSurvivesActivityStoreFailureWithoutReplay(t *testing.T)
 	require.Equal(t, start.RunID, notice.id)
 	require.Error(t, notice.err)
 	require.True(t, notice.unavailable)
-	require.NoError(t, root.Remove("activities.json"))
+	require.NoError(t, root.Remove("activity-history.json"))
 	blocked = false
 	require.EqualValues(t, 1, provider.dispatches.Load())
 	require.Empty(t, history.starts)
@@ -796,8 +727,7 @@ func TestRunHistoryAgentBindsOnlyExactEvidenceOnReusedGroup(t *testing.T) {
 	request.Input.Map = map[string]resourcev2.Value{"force": {Kind: "bool", Bool: false}}
 	service := newRecorderTestService(t)
 	history := newTestRunHistory()
-	shared := WithRunParamsKey(history)
-	recorder := NewAgentRecorder(service, shared)
+	recorder := NewAgentRecorder(service, history)
 	group := access.Confirmation{PluginID: pipelineGuardPlugin, SessionID: agentTestSession, ArgumentsJSON: `{"force":true}`, CredentialID: "credential"}
 	_, read, err := recorder.Begin(t.Context(), access.Confirmation{Effect: string(sdkaction.EffectRead)})
 	require.NoError(t, err)
@@ -822,7 +752,6 @@ func TestRunHistoryAgentBindsOnlyExactEvidenceOnReusedGroup(t *testing.T) {
 	require.Nil(t, service.Snapshot().Records[0].Origin)
 	require.Equal(t, request.Reference, start.Request.Reference)
 	require.Empty(t, start.Request.Input)
-	require.Equal(t, recorder.history.params().paramsHash(descriptor.ParamsSchema, request.Input), start.ParamsHash, "hash the exact arguments, not the group consent")
 	changed := request
 	changed.Reference.Address.ID = "another-object"
 	run.BindEvidence(ctx, pipelineGuardPlugin, changed)
@@ -831,13 +760,6 @@ func TestRunHistoryAgentBindsOnlyExactEvidenceOnReusedGroup(t *testing.T) {
 	history.requireEnd(t, run.ID(), sdkaction.OutcomeFailed)
 	require.Empty(t, history.starts)
 	require.Empty(t, history.ends)
-
-	native, err := NewRecorder(service, nil, shared).Begin(batchRecorderTestContext(t, request), pipelineGuardPlugin, request, nil, "")
-	require.NoError(t, err)
-	nativeStart := receiveConsentTest(t, history.starts)
-	require.Equal(t, start.ParamsHash, nativeStart.ParamsHash, "both recorders use the same process key")
-	denyRecording(native, nil)
-	history.requireEnd(t, native.ID(), sdkaction.OutcomeDenied)
 }
 
 func TestRunHistoryAgentFinishDuringBindPreservesFirstOutcome(t *testing.T) {

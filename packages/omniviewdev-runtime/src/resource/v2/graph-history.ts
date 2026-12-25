@@ -759,6 +759,8 @@ export type GraphCoverage = {
   readonly dangling?: readonly GraphDangling[];
   /** The types the caller may read that the history does not record, whose links a read of another instant than now left out. Left out when there is none. */
   readonly left?: readonly GraphLeftOut[];
+  /** The person records no resource history, so that the links that keys make are not followed: what a contributor is told it is linked to lacks them, and asking again does not bring them. Left out otherwise. */
+  readonly historyOff?: boolean;
 };
 
 /** Why a type that can hold a relationship is not read: `pending`, it is not read yet or not just now, and asking again may help; `refused`, the plugin refused to list it for the connection, and asking again does not. */
@@ -1047,7 +1049,7 @@ export type GraphWatchEdgeChange = {
 export type GraphWatchRunLink = { readonly resource: GraphResource; readonly role: 'target' | 'affected'; readonly disposition: string };
 
 /**
- * An action run that touched resources a watch follows: the second kind of change. What it says of the session that made it and of its parameters is for a person at a window of the host: `sessionLabel` and `paramsHash` are empty for any other
+ * An action run that touched resources a watch follows: the second kind of change. What it says of the session that made it is for a person at a window of the host: `sessionLabel` is empty for any other
  * caller.
  */
 export type GraphWatchRunChange = {
@@ -1055,7 +1057,6 @@ export type GraphWatchRunChange = {
   readonly actionID: string;
   readonly actorKind: string;
   readonly sessionLabel: string;
-  readonly paramsHash: string;
   readonly started: GraphHistoryInstant;
   readonly finished: GraphHistoryInstant;
   readonly outcome: string;
@@ -1409,8 +1410,8 @@ export type GraphKeyKind = {
   readonly sensitive: boolean;
 };
 
-/** A type whose resources can link to those of the type asked about. `weak` means only a probable link joins them. */
-export type GraphLinkedType = { readonly pluginID: string; readonly type: string; readonly weak: boolean };
+/** A type whose resources can link to those of the type asked about. `weak` means only a probable link joins them. `connection` is one the caller reads whose types declare it: where its plugin is asked what it calls the type. */
+export type GraphLinkedType = { readonly pluginID: string; readonly type: string; readonly weak: boolean; readonly connection: string };
 
 /**
  * What can link to a type, from what types declare and the rules that join keys, not from what is linked now. `notKnownYet` means some connection has not said what its types declare: the list may lack some, and may be empty. `unknownType`

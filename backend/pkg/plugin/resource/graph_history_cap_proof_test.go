@@ -116,13 +116,15 @@ func newCapPathRig(t testing.TB, history graphhistory.Backend) *capPathRig {
 	base := &mockProvider{}
 	base.setCatalog(func(_ context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "pods")
-		catalog.Revision = "r1"
+		rig.provider.mu.Lock()
+		defer rig.provider.mu.Unlock()
+		catalog.Revision = rig.provider.revision
 		pods, nodes := catalog.Types[0], catalog.Types[0]
 		nodes.Type, nodes.DisplayName = "nodes", "nodes"
 		for _, descriptor := range []*resourcev2.ResourceType{&pods, &nodes} {
 			descriptor.DefaultRepresentation = "native"
 			descriptor.Environment = ingestTestEnvironment("uid-" + request.Route.Connection)
-			descriptor.Facts, descriptor.History = []resourcev2.FactField{{Name: "phase", Kind: resourcev2.FactKindString, Description: ""}}, nil
+			descriptor.Facts, descriptor.History = []resourcev2.FactField{{Name: "phase", Kind: resourcev2.FactKindString, Description: ""}}, rig.provider.history[descriptor.Type]
 			descriptor.Capabilities = append(slicesClone(descriptor.Capabilities), resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 			descriptor.IdentityDimensions, descriptor.QueryDimensions = ingestDimensions(nil), ingestDimensions(nil)
 			for i := range descriptor.Capabilities {

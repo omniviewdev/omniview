@@ -11,6 +11,7 @@ import type { TabsStore } from '../shell';
 import { StagedPageContext } from '../shell/tabs/settle';
 import { DetailPage } from './DetailPage';
 import { forgetRefusals } from './sectionCells';
+import { SECTION_LIMITS } from './sectionLimits';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view, and it has no canvas to measure text on.
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
@@ -342,6 +343,41 @@ describe('a long text', () => {
     expect(section('cells').querySelector(`[data-ov-full="${clipped}"]`)).not.toBeNull();
     expect(screen.queryByRole('img', { name: /^No / })).toBeNull();
     expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('opens the whole words of a list row that has a note, keeps the row one line, and copies them', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const note = `${'the valve does not answer. '.repeat(40)}end`;
+    const listed: DetailSection = {
+      id: 'conditions', kind: 'list', title: 'Conditions',
+      rows: [{ id: 'one', lead: { kind: 'status', label: 'Settled', role: 'attention' }, title: { kind: 'text', text: 'False \u00b7 Stuck' }, meta: { kind: 'age', at: Date.parse('2026-11-17T02:09:00Z') }, tip: note, note }],
+    };
+    render(page([listed]));
+
+    const row = within(section('conditions')).getByRole('button', { name: /Settled/ });
+    expect(section('conditions').querySelector('[data-ov-part="detail"]')).toBeNull();
+    fireEvent.click(row);
+    // jsdom's own style sheet hides an element with `popover`, open or not, so the card is found by what it is and not by its role.
+    const card = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Settled"]')!;
+    // The card is its own chunk: wait for it, however long a busy machine takes to load it.
+    await import('./RowNote');
+    await vi.waitFor(() => {
+      expect(card.querySelector('[data-ov-selectable]')).toHaveTextContent(note);
+    });
+    const button = () => card.querySelector<HTMLButtonElement>('button')!;
+    expect(button()).toHaveTextContent('Copy');
+    fireEvent.click(button());
+    await vi.waitFor(() => {
+      expect(button()).toHaveTextContent('Copied');
+    });
+    expect(writeText).toHaveBeenCalledWith(`Settled\nFalse \u00b7 Stuck\n2026-11-17T02:09:00.000Z\n${note}`);
+  });
+
+  it('draws the short words of a list heading after its count', () => {
+    const listed: DetailSection = { id: 'conditions', kind: 'list', title: 'Conditions', count: 6, meta: '2 not OK', rows: [{ id: 'one', title: { kind: 'text', text: 'Ready' } }] };
+    render(page([listed]));
+    expect(section('conditions').querySelector('[data-ov-part="meta"]')).toHaveTextContent('2 not OK');
   });
 
   it('keeps the status and its word when only its tip is over the limit, and clips the tip', () => {
@@ -939,13 +975,13 @@ describe('the figures of an Overview (pages-summary)', () => {
 
 describe('the charts of an Overview (kit wave B)', () => {
   const start = Date.UTC(2026, 11, 14, 0, 0);
-  const trend: DetailSection = {
+  const trend = {
     id: 'trend',
     kind: 'chart',
     title: 'Throughput',
-    format: (value) => `${String(value)} MB/s`,
+    format: (value: number) => `${String(value)} MB/s`,
     series: [{ id: 'out', label: 'Out', tone: 'blue', area: true, points: [{ timeMs: start, value: 2 }, { timeMs: start + 3_600_000, value: null }, { timeMs: start + 7_200_000, value: 4 }] }],
-  };
+  } satisfies DetailSection;
   const health: DetailSection = {
     id: 'health',
     kind: 'donut',
@@ -968,6 +1004,127 @@ describe('the charts of an Overview (kit wave B)', () => {
 
     rerender(page([details, { ...trend, label: 'Egress, last 2 hours' }]));
     expect(within(section('trend')).getByRole('img', { name: /^Egress, last 2 hours: / })).toBeInTheDocument();
+  });
+
+  it('switches one chart section to its readings as a table, keeps that through a refresh and leaves the plugin\'s command', () => {
+    const onSelect = vi.fn();
+    const other = { ...trend, id: 'other', title: 'Errors' } satisfies DetailSection;
+    const withAction = { ...trend, action: { label: 'Open metrics', onSelect } } satisfies DetailSection;
+    const { rerender } = render(page([details, withAction, other]));
+
+    const card = () => within(section('trend'));
+    expect(card().getByRole('radio', { name: 'Chart' })).toBeChecked();
+    fireEvent.click(card().getByRole('radio', { name: 'Table' }));
+    expect(card().getByRole('columnheader', { name: 'Out' })).toBeInTheDocument();
+    expect(card().queryByRole('img', { name: /^Throughput: / })).toBeNull();
+    expect(within(section('other')).getByRole('img', { name: /^Errors: / })).toBeInTheDocument();
+
+    // A refresh gives the section anew.
+    rerender(page([details, { ...withAction, series: trend.series.map((one) => ({ ...one, points: [...one.points] })) }, other]));
+    expect(card().getByRole('radio', { name: 'Table' })).toBeChecked();
+    fireEvent.click(card().getByRole('button', { name: 'Open metrics' }));
+    expect(onSelect).toHaveBeenCalledOnce();
+  });
+
+  describe('the inspected time of its charts', () => {
+    const other = { ...trend, id: 'other', title: 'Errors', format: (value: number) => `${String(value)}/s` } satisfies DetailSection;
+    const slider = (id: string) => within(section(id)).getByRole('slider');
+    const reading = (id: string) => slider(id).getAttribute('aria-valuetext');
+    const none = 'No reading selected';
+
+    it('is one for every chart of the Overview, and draws no other section again', () => {
+      const cell = vi.fn((row: Bay): Cell => ({ kind: 'text', text: row.name }));
+      const table: DetailSection = { id: 'bays', kind: 'table', title: 'Bays', columns: [{ id: 'name', header: 'Name', cell }], rows: BAYS, getRowKey: (row: Bay) => row.key };
+      render(page([trend, other, table]));
+      expect([reading('trend'), reading('other')]).toEqual([none, none]);
+      cell.mockClear();
+
+      fireEvent.keyDown(slider('trend'), { key: 'Home' });
+      expect(reading('trend')).toMatch(/ · Out 2 MB\/s$/);
+      expect(reading('other')).toMatch(/ · Out 2\/s$/);
+      fireEvent.keyDown(slider('other'), { key: 'ArrowRight' });
+      expect(reading('trend')).toMatch(/ · Out no data$/);
+      expect(cell).not.toHaveBeenCalled();
+    });
+
+    it('is not carried to another tab', () => {
+      const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'usage', label: 'Usage' }];
+      const view = { ...viewOf([trend]), tabs: { overview: { kind: 'overview', sections: [trend] }, usage: { kind: 'overview', sections: [trend] } } } as const;
+      render(<DetailPage definition={{ ...definition, tabs }} params={{ name: 'lathe-4' }} source={{ ...sourceOf([trend]), view }} />);
+      fireEvent.keyDown(slider('trend'), { key: 'Home' });
+      fireEvent.click(screen.getByRole('tab', { name: 'Usage' }));
+      expect(reading('trend')).toBe(none);
+    });
+
+    it('leaves a table sorted as it was through a look at the chart', () => {
+      render(page([trend]));
+      const show = (view: string) => fireEvent.click(within(section('trend')).getByRole('radio', { name: view }));
+      show('Table');
+      fireEvent.click(within(section('trend')).getByRole('button', { name: 'Out' }));
+      show('Chart');
+      show('Table');
+      expect(within(section('trend')).getByRole('columnheader', { name: 'Out' })).toHaveAttribute('aria-sort', 'ascending');
+    });
+
+    it('is still there when a table is a chart again, and shows nothing where a chart has no reading at that time', () => {
+      const late = { ...other, series: [{ ...other.series[0], points: [{ timeMs: start + 60_000, value: 1 }] }] } satisfies DetailSection;
+      render(page([trend, late]));
+      fireEvent.keyDown(slider('trend'), { key: 'Home' });
+      expect(reading('other')).toBe(none);
+      fireEvent.click(within(section('trend')).getByRole('radio', { name: 'Table' }));
+      fireEvent.click(within(section('trend')).getByRole('radio', { name: 'Chart' }));
+      expect(reading('trend')).toMatch(/ · Out 2 MB\/s$/);
+    });
+  });
+
+  describe('a buckets section', () => {
+    const HOUR = 3_600_000;
+    const restarts = {
+      id: 'restarts',
+      kind: 'buckets',
+      title: 'Restarts',
+      bucketMs: HOUR,
+      series: [
+        { id: 'oom', label: 'Out of memory', tone: 'red', points: [{ timeMs: start, value: 2 }, { timeMs: start + HOUR, value: null }] },
+        { id: 'other', label: 'Other', tone: 'amber', points: [{ timeMs: start, value: 1 }, { timeMs: start + HOUR, value: 0 }] },
+      ],
+    } satisfies DetailSection;
+    const slider = (id: string) => within(section(id)).getByRole('slider');
+
+    it('draws the kit\'s bar chart in a card over the whole row, with the switch to its table', () => {
+      render(page([details, restarts]));
+      const card = section('restarts');
+      expect(within(card).getByRole('img', { name: 'Restarts: Out of memory latest 2, lowest 2, highest 2; Other latest 0, lowest 0, highest 1' })).toBeInTheDocument();
+      expect(card.querySelectorAll('[data-ov-part="bar"]')).toHaveLength(2);
+      expect(card.querySelectorAll('[data-ov-part="gap"]')).toHaveLength(1);
+      fireEvent.click(within(card).getByRole('radio', { name: 'Table' }));
+      expect(within(card).getByRole('columnheader', { name: 'Out of memory' })).toBeInTheDocument();
+    });
+
+    it('shares the inspected time: the bucket that holds the moment of a line', () => {
+      render(page([trend, restarts]));
+      fireEvent.keyDown(slider('trend'), { key: 'Home' });
+      expect(slider('restarts').getAttribute('aria-valuetext')).toMatch(/ · Out of memory 2 · Other 1$/);
+      fireEvent.keyDown(slider('restarts'), { key: 'ArrowRight' });
+      expect(slider('trend').getAttribute('aria-valuetext')).toMatch(/ · Out no data$/);
+    });
+
+    it('goes in the aside when it asks for it, and says what the limits left out', () => {
+      const part = (id: number) => ({ id: String(id), label: `Part ${String(id)}`, tone: 'blue', points: [{ timeMs: start, value: 1 }] }) as const;
+      const many = Array.from({ length: SECTION_LIMITS.series + 2 }, (_, id) => part(id));
+      render(page([
+        details,
+        { ...restarts, placement: 'aside', series: many },
+        { ...trend, series: many },
+        { ...trend, id: 'long', series: [{ ...trend.series[0], points: Array.from({ length: SECTION_LIMITS.points + 1 }, (_, i) => ({ timeMs: start + i * 60_000, value: 1 })) }] },
+      ]));
+      const card = section('restarts');
+      expect(card.closest('[data-detail-part="aside"]')).not.toBeNull();
+      expect(card).toHaveTextContent('Not drawn: it stacks 26 series, and a chart holds 24.');
+      expect(card.querySelector('[data-ov-part="bar"]')).toBeNull();
+      expect(section('trend')).toHaveTextContent('2 more series not shown');
+      expect(section('long')).toHaveTextContent('Earlier readings not shown');
+    });
   });
 
   it('draws a donut section as the kit\'s donut with its key beside it, in the aside it asks for', () => {
@@ -1072,6 +1229,8 @@ describe('a section whose data is not what its kind says', () => {
     ['a stats section whose values are not a list', { id: 'broken', kind: 'stats', title: 'Broken', items: { length: 1 } } as unknown as DetailSection],
     ['a bar section with no parts', { id: 'broken', kind: 'bar', title: 'Broken', parts: undefined } as unknown as DetailSection],
     ['a chart section whose series are not a list', { id: 'broken', kind: 'chart', title: 'Broken', series: { length: 1 } } as unknown as DetailSection],
+    ['a buckets section whose series are not a list', { id: 'broken', kind: 'buckets', title: 'Broken', bucketMs: 60_000, series: { length: 1 } } as unknown as DetailSection],
+    ['a buckets section with no length of a bucket', { id: 'broken', kind: 'buckets', title: 'Broken', series: [{ id: 'a', label: 'a', tone: 'blue', points: [] }] } as unknown as DetailSection],
     ['a donut section with no parts', { id: 'broken', kind: 'donut', title: 'Broken', parts: undefined } as unknown as DetailSection],
   ];
 
@@ -1091,6 +1250,20 @@ describe('a section whose data is not what its kind says', () => {
 
     expectTheRestStays();
     expect(within(section('broken')).getByRole('alert')).toHaveTextContent('This section failed to display.');
+  });
+
+  it.each(['main', 'aside'] as const)('draws two sections of one id in the %s column, and takes both away with the data that gave them', (placement) => {
+    const facts = (id: string, title: string): DetailSection => ({ id, kind: 'kv', title, placement, rows: [{ label: 'Bay', cell: { kind: 'text', text: title } }] });
+    const twins = [facts('twin', 'First'), facts('twin', 'Second')];
+    const drawn = () => [...document.querySelectorAll('[data-detail-section="twin"]')].map((card) => within(card as HTMLElement).getByRole('heading').textContent);
+    const { rerender } = render(page([facts('one', 'One'), ...twins]));
+    expect(drawn()).toEqual(['First', 'Second']);
+
+    rerender(page([facts('one', 'One'), facts('two', 'Two'), ...twins]));
+    expect(drawn()).toEqual(['First', 'Second']);
+    rerender(page([facts('one', 'One')]));
+    expect(drawn()).toEqual([]);
+    expect(console.error).not.toHaveBeenCalled();
   });
 
   it('leaves out what is no section at all, as it leaves out a kind it does not know, and draws the others', () => {

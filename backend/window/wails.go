@@ -77,6 +77,7 @@ func NewService(
 		watchFirstShow(mainWindow, options.MainWindowShown)
 	}
 	attachMainWindow(main, service)
+	watchApplicationHide(app.Event.OnApplicationEvent, service)
 	return service
 }
 
@@ -182,7 +183,10 @@ func hideOnClose(native wailsWindow, name string, sink windowEventSink) func(*ap
 		}
 		event.Cancel()
 		native.Hide()
-		go sink.windowVisibilityChanged(name, false)
+		go func() {
+			sink.windowVisibilityChanged(name, false)
+			sink.windowPutAway(name, true)
+		}()
 	}
 }
 
@@ -196,6 +200,9 @@ func attachMainWindow(main wailsWindow, sink windowEventSink) {
 }
 
 func wireFocusAndVisibility(window application.Window, name string, sink windowEventSink) {
+	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
+		sink.windowLoaded(name)
+	})
 	window.OnWindowEvent(events.Common.WindowFocus, func(_ *application.WindowEvent) {
 		sink.windowFocused(name)
 	})
@@ -209,6 +216,15 @@ func wireFocusAndVisibility(window application.Window, name string, sink windowE
 	} {
 		window.OnWindowEvent(shownEvent, func(_ *application.WindowEvent) {
 			sink.windowVisibilityChanged(name, true)
+			sink.windowPutAway(name, false)
+		})
+	}
+	// Not the common hide event: macOS sends it too for a window that another one covers, or that is on another Space
+	// (windowDidChangeOcclusionState). The Windows one is WM_SHOWWINDOW, a window that is hidden indeed; Linux sends none.
+	// The hide of a close is said by [hideOnClose], and that of the application by [watchApplicationHide].
+	for _, putAway := range []events.WindowEventType{events.Common.WindowMinimise, events.Windows.WindowHide} {
+		window.OnWindowEvent(putAway, func(_ *application.WindowEvent) {
+			sink.windowPutAway(name, true)
 		})
 	}
 }
@@ -313,4 +329,15 @@ type wailsEmitter struct {
 
 func (e wailsEmitter) emit(name string, data any) {
 	e.app.Event.Emit(name, data)
+}
+
+// watchApplicationHide tells sink when the person hides the application with all its windows (Command H on macOS, which
+// no window is told of as its own), and when they have it back.
+func watchApplicationHide(on func(events.ApplicationEventType, func(*application.ApplicationEvent)) func(), sink windowEventSink) {
+	on(events.Mac.ApplicationDidHide, func(_ *application.ApplicationEvent) {
+		sink.applicationPutAway(true)
+	})
+	on(events.Mac.ApplicationDidUnhide, func(_ *application.ApplicationEvent) {
+		sink.applicationPutAway(false)
+	})
 }

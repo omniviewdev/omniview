@@ -3,7 +3,7 @@ import { decide, HOME, type Control, type Place } from './placement';
 
 // The oracle: the mock's own algorithm (aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock/shell-notify.js, `meets`, `clearOf`, `slide` and `place`, lines 1259-1311), copied with the page reads and the
 // writes taken out: what `place()` reads (the controls and whether each answers at its centre, the home box, the stack's height, the window's width, where the stack stands) is given, and what it would have set is
-// returned. The rule is the lead's ruling for this step, and the mock's code is the rule's exact form: the port must give the answer the mock gives on every page, which is what is checked, on pages of every
+// returned. The rule is the lead's ruling for this step, and the mock's code is the rule's exact form: the port must give the answer the mock gives on every page but those where the current spot is outside the window (the mock keeps it while it is clear of controls, the port does not), which is what is checked, on pages of every
 // size and 10,000 layouts of controls from a fixed seed.
 
 type R = { left: number; top: number; right: number; bottom: number };
@@ -124,12 +124,16 @@ describe('the port gives the answer the mock gives', () => {
       }
 
       const kind = next();
+      // A moved place is always inside the window. One outside it is the one deliberate deviation from the mock, which keeps it while it is clear of controls; the port does not (./placement.test.ts).
+      const w = WIDTHS.filter((width) => width <= baseW)[between(0, 2)] ?? baseW;
+      const right = vw - PLACE.edge - w;
+      const low = fb.bottom - hostH;
       const placed: Placed =
         kind < 0.4
           ? { mode: 'default', x: 0, y: 0, w: baseW }
           : kind < 0.55
             ? { mode: 'yield', x: 0, y: 0, w: baseW }
-            : { mode: 'moved', x: between(12, Math.max(12, vw - 252)), y: between(8, vh - 200), w: WIDTHS.filter((w) => w <= baseW)[between(0, 2)] ?? baseW };
+            : { mode: 'moved', x: between(PLACE.edge, right), y: between(PLACE.top, low), w };
       const expected = mockPlace({ list, fb, hostH, n: count, vw, placed });
       const controls: Control[] = list.map((c) => ({ box: c.r, reached: () => c.seen }));
       const current: Place = placed.mode === 'default' ? HOME : placed.mode === 'yield' ? { mode: 'yield' } : { mode: 'moved', x: placed.x, y: placed.y, w: placed.w };

@@ -89,7 +89,7 @@ func (sharingBrokerController) Catalog(ctx context.Context, pluginID string, req
 }
 
 func TestConnectionSharingNegotiatesCurrentBrokerAndRejectsWireOne(t *testing.T) {
-	for _, mode := range []string{"supported", "host-wire1"} {
+	for _, mode := range []string{"supported", "host-wire1", "host-wire-newer"} {
 		t.Run(mode, func(t *testing.T) {
 			manager := newTestManager(t)
 			boundary := invocation.NewBoundary(activityBrokerRegistrar{})
@@ -100,7 +100,17 @@ func TestConnectionSharingNegotiatesCurrentBrokerAndRejectsWireOne(t *testing.T)
 			}}}}
 			err := manager.bindConnectionSharing(consumer, child.backend)
 			if mode == "host-wire1" {
+				facts, refused := plugintypes.IncompatibilityOf(err)
+				require.True(t, refused, "%v", err)
+				require.True(t, facts.Wire)
+				require.Empty(t, manager.sharing.processes)
+				return
+			}
+			// A newer wire is a plugin built for a later host: no update of the plugin would help it here.
+			if mode == "host-wire-newer" {
 				require.Equal(t, "OWNER_UNAVAILABLE", v2.ErrorCode(err))
+				_, refused := plugintypes.IncompatibilityOf(err)
+				require.False(t, refused)
 				require.Empty(t, manager.sharing.processes)
 				return
 			}

@@ -177,7 +177,7 @@ describe('every extension turned off', () => {
     expect(a.point(point)).toEqual([]);
     expect(a.eligible(placement)).toEqual([]);
     expect(a.declaredPoint(point)?.sourceGeneration).toBe('one');
-    expect(a.catalogue().points.map(candidate => candidate.point)).toEqual(['host/status-bar', 'host/top-bar', point]); // The host's own points stay declared, as the owner's do.
+    expect(a.catalogue().points.map(candidate => candidate.point)).toEqual(['host/resource-item', 'host/resource-section', 'host/resource-tab', 'host/status-bar', 'host/top-bar', point]); // The host's own points stay declared, as the owner's do.
     a.setSwitches(ON);
     expect(offersOf(a)).toEqual(['peer/detail', 'peer/more', 'sibling/detail']);
     expect(a.eligible(placement)).toHaveLength(3);

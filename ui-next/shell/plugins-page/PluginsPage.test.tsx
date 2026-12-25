@@ -8,6 +8,7 @@ import { createTabsStore, type TabId, type TabsStore } from '../../shell';
 import { createContributions } from '../../plugins/host/contributions';
 import { registerHostPage } from '../../plugins/host/hostPages';
 import type { PluginEntry } from '../../plugins/host/pluginStore';
+import { incompatibleFailure, readIncompatibility } from '../../plugins/loader/failure';
 import { Published } from '../../plugins/host/published';
 import { acme } from '../../plugins/testing';
 import { makeNotices, manualClock, type Fixture } from '../core/notices/testing';
@@ -25,6 +26,8 @@ import type { RegistryClient, ReleaseHistory } from './core/catalog';
 import type { InventoryEntry } from './core/types';
 import type * as Hooks from './hooks';
 import { catalogKey, watchRegistryCache } from './registry';
+// A chunk of its own: loaded here, its first load is not part of the first test that draws it.
+import './OutdatedLane';
 import { createPluginsPage, openThemeRegistry, PLUGINS_ROUTE, type PluginsPageDeps } from './PluginsPage';
 
 // The Plugins page as the window draws it: over the page's real model, the real tab model it is a tab of, the host's real notices store, and the invented inventory and window of `core/testing.ts`. What is under test is
@@ -64,6 +67,16 @@ const manifestError = JSON.stringify({
   detail: `invalid plugin.yaml: plugin.yaml: line 6: ${CANARY} (at requires.connections[0].type)`,
 });
 
+/** The entry of a plugin the host refused: for its own wire, or because it waits for `waitsFor`. */
+function waitingEntry(id: string, waitsFor: string | undefined): PluginEntry {
+  const facts = readIncompatibility({ pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, ...(waitsFor === undefined ? { wire: true } : { waitsFor }) });
+  if (facts === undefined) {
+    throw new Error('the host\'s facts were not read');
+  }
+
+  return { id, name: id, phase: 'failed', failure: incompatibleFailure(facts) };
+}
+
 const ALPHA_ENTRY: PluginEntry = { id: 'alpha', name: 'Alpha plugin', phase: 'ready', contribution: acme() };
 const GAMMA_ENTRY: PluginEntry = { id: 'gamma', name: 'Gamma plugin', phase: 'failed', failure: { kind: 'missing', message: 'The plugin\'s interface could not be read.' } };
 
@@ -86,6 +99,8 @@ type Options = {
   readonly local?: PluginsPageDeps['local'];
   readonly readInstalledReadme?: PluginsPageDeps['readInstalledReadme'];
   readonly development?: PluginsPageDeps['development'];
+  readonly kept?: PluginsPageDeps['kept'];
+  readonly registries?: PluginsPageDeps['registries'];
 };
 
 type Mounted = {
@@ -115,6 +130,8 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
     local: options.local,
     readInstalledReadme: options.readInstalledReadme,
     development: options.development,
+    kept: options.kept,
+    registries: options.registries,
     events: h.events.source,
     seed: options.seeded === true ? () => plugins : undefined,
   };
@@ -209,6 +226,12 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
 let popoverRule: HTMLStyleElement;
 
 beforeAll(loadMarkdown);
+// The page loads these when it first needs them: a slow load would take the time that a test waits for what they draw.
+beforeAll(async () => {
+  await import('./installFromFile');
+  await import('./OutdatedLane');
+  await import('./UninstallConfirm');
+});
 
 beforeAll(() => {
   // jsdom has no `showModal` or `close`: stand-ins that set and remove the attribute, as the markup would. Local to this file, never in the shared setup.
@@ -270,6 +293,8 @@ const flush = async (): Promise<void> => {
 async function choose(label: string): Promise<void> {
   fireEvent.click(within(detail()).getByRole('button', { name: /^More actions for/ }));
   fireEvent.click(await screen.findByRole('menuitem', { name: label, hidden: true }));
+  // The confirm is read when it is first asked for.
+  await act(async () => vi.dynamicImportSettled());
   await flush();
 }
 
@@ -321,7 +346,69 @@ describe('the page', () => {
   });
 });
 
+describe('a route that names a plugin', () => {
+  it('selects it in Installed on its Overview, again for another while the tab is open, and ignores an unknown id', async () => {
+    const { tabs, tabId, user } = await mount(four, { seeded: true });
+    const open = async (plugin: string) => {
+      await act(async () => {
+        tabs.replace(tabId, { ...PLUGINS_ROUTE, params: { plugin } });
+        await settle();
+      });
+    };
+
+    await open('delta');
+    expect(detail()).toHaveAccessibleName('Delta');
+    await user.click(screen.getByRole('tab', { name: 'Status' }));
+    await open('delta');
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    await open('beta');
+    expect(detail()).toHaveAccessibleName('Beta');
+    await open('nothing');
+    expect(detail()).toHaveAccessibleName('Beta');
+    expect(tabs.selectors.location(tabs.getSnapshot(), tabId)?.route).toMatchObject(PLUGINS_ROUTE);
+    expect(tabs.selectors.location(tabs.getSnapshot(), tabId)?.route).not.toHaveProperty('params.plugin');
+  });
+});
+
+describe('a route that asks for the registry', () => {
+  it('shows Registry on a page that is open already, and uses the request up', async () => {
+    const { tabs, tabId } = await mount(four, { seeded: true });
+    expect(screen.getByRole('radio', { name: /^Installed/ })).toHaveAttribute('aria-checked', 'true');
+
+    await act(async () => {
+      tabs.replace(tabId, { ...PLUGINS_ROUTE, params: { source: 'registry' } });
+      await settle();
+    });
+
+    expect(screen.getByRole('radio', { name: /^Registry/ })).toHaveAttribute('aria-checked', 'true');
+    expect(tabs.selectors.location(tabs.getSnapshot(), tabId)?.route).not.toHaveProperty('params.source');
+  });
+});
+
 describe('registry', () => {
+  it('offers the release a review names when the recommendation window does not lead to it, and confirms it as any other', async () => {
+    const reviewed = publishedRelease('2.0.0');
+    const newer = publishedRelease('3.0.0', { compatible: false });
+    const install = vi.fn<RegistryClient['install']>(async () => undefined);
+    const releases = vi.fn<RegistryClient['releases']>(async (_id, _channel, page) => ({ versions: page === 2 ? [reviewed] : [newer], effectiveChannel: 'stable', more: page !== 2 }));
+    const { tabs, tabId, user } = await mount([inventoryEntry('berry', { revision: 'managed-archive' })], {
+      entries: [], seeded: true, registry: registryFixture({ catalog: async () => [catalogEntry('berry')], releases, install }),
+    });
+    const review = async (version: string) => {
+      await act(async () => {
+        tabs.replace(tabId, { ...PLUGINS_ROUTE, params: { plugin: 'berry', version, channel: 'stable' } });
+        await settle();
+      });
+    };
+
+    await review('9.9.9');
+    expect(screen.queryByRole('button', { name: /^Update to/ })).not.toBeInTheDocument();
+    await review('2.0.0');
+    await user.click(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+    expect(install).toHaveBeenCalledExactlyOnceWith('berry', reviewed, false, { version: '1.0.0', channel: '', revision: 'managed-archive' });
+  });
+
   it('opens theme discovery from Appearance using only declared capabilities, and can return to the whole catalog', async () => {
     const groups = [
       catalogEntry('basic', { tags: ['themes'], capabilities: ['exec'] }),
@@ -379,6 +466,17 @@ describe('registry', () => {
     expect(catalog).toHaveBeenCalledTimes(1);
   });
 
+  it('says what the host says of a private registry that could not be read, in place of calling it unreachable', async () => {
+    const sentence = 'The keyring was not unlocked: its password prompt was dismissed.';
+    const catalog = vi.fn<RegistryClient['catalog']>().mockRejectedValue(new Error(sentence));
+    const registry = { id: 'team', name: 'Team', url: 'https://team.example', publicKey: '', hasToken: true, builtin: false, source: 'team-source' };
+    const { user } = await mount([], { entries: [], registry: registryFixture({ catalog, registry }) });
+    await user.click(await screen.findByRole('radio', { name: 'Registry' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(sentence);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Couldn’t reach the registry');
+  });
+
   it('keeps the last registry catalog visible after an offline refresh', async () => {
     const catalog = vi.fn<RegistryClient['catalog']>()
       .mockResolvedValueOnce([catalogEntry('berry')])
@@ -389,6 +487,51 @@ describe('registry', () => {
     expect(await screen.findByText(/^Can’t reach the registry\. Showing catalog from/)).toBeInTheDocument();
     expect(names()).toEqual(['Berry']);
     expect(screen.getByLabelText('Registry plugins')).not.toHaveTextContent(CANARY);
+  });
+
+  it('lends a listing to no package opened from a file, whatever ID it names', async () => {
+    const official = catalogEntry('berry', { official: true, download_count: 48200, average_rating: 4.7, review_count: 210 });
+    const registry = registryFixture({ catalog: async () => [official] });
+    await mount([inventoryEntry('berry', { archiveProvenance: { kind: 'local' } })], { entries: [], registry });
+    // The registry has answered: the list counts its listings.
+    expect(await screen.findByRole('radio', { name: 'Registry 1' })).toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('Official listing');
+    expect(within(detail()).queryByRole('img', { name: /downloads|out of 5 stars/ })).not.toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('downloads');
+    expect(within(detail()).getAllByRole('tab').map((tab) => tab.textContent)).toContain('Reviews');
+  });
+
+  it('says of a package the registry signed that its listing is official', async () => {
+    const official = catalogEntry('berry', { official: true });
+    const registry = registryFixture({ catalog: async () => [official] });
+    await mount([inventoryEntry('berry', { archiveProvenance: { kind: 'registry', registryID: '' } })], { entries: [], registry });
+    await waitFor(() => expect(detail()).toHaveTextContent('Official listing'));
+  });
+
+  it.each([
+    ['opened from a file', { kind: 'local' }, 'Installed from a file, not from this registry.'],
+    ['of no recorded origin', undefined, 'Installed. Where it came from is not recorded.'],
+  ])('does not show a package %s as the installed copy of the listing of its ID', async (_case, archiveProvenance, sentence) => {
+    const registry = registryFixture({
+      catalog: async () => [catalogEntry('berry', { official: true, latest_version: '2.0.0', review_count: 210, average_rating: 4.7 })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0'), publishedRelease('1.0.0')], effectiveChannel: 'stable', more: false }),
+    });
+    const installed = inventoryEntry('berry', { ...(archiveProvenance && { archiveProvenance }), metadata: { version: '1.0.0' } });
+    const { user } = await mount([installed], { entries: [], registry });
+    await screen.findByRole('radio', { name: 'Registry 1' });
+    await user.click(screen.getByRole('tab', { name: 'Reviews' }));
+    expect(screen.getByText('Reviews of the published plugin are in Registry.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: 'Registry 1' }));
+    const row = rowOf('Berry');
+    expect(row).toHaveTextContent(sentence);
+    expect(row).toHaveTextContent('2.0.0');
+    expect(row).not.toHaveTextContent('1.0.0');
+    await waitFor(() => expect(detail().querySelector('[data-pl-part="lane"]')).toHaveTextContent(sentence));
+    expect(detail()).not.toHaveTextContent('Running');
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    expect(await within(screen.getByRole('tabpanel')).findByText('1.0.0')).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel')).not.toHaveTextContent('Installed');
   });
 
   it('renders the README and six sections, and installs only the confirmed release', async () => {
@@ -604,7 +747,7 @@ describe('registry', () => {
   it('keeps the installed package visible to the matching registry listing and confirms its update', async () => {
     const release = publishedRelease('2.0.0');
     const install = vi.fn<RegistryClient['install']>(async () => undefined);
-    const { user } = await mount([inventoryEntry('berry', { phase: 'Running', revision: 'managed-archive' })], {
+    const { user } = await mount([inventoryEntry('berry', { phase: 'Running', revision: 'managed-archive', archiveProvenance: { kind: 'registry', registryID: '' } })], {
       entries: [], registry: registryFixture({
         catalog: async () => [catalogEntry('berry')],
         releases: async () => ({ versions: [release], effectiveChannel: 'stable', more: false }),
@@ -653,6 +796,250 @@ describe('registry', () => {
     expect(read).toHaveBeenCalledExactlyOnceWith('alpha', 'host-revision');
   });
 
+  it('says one sentence for a plugin that needs an update and offers the update, with no Retry', async () => {
+    const facts = readIncompatibility({ pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, wire: true });
+    if (facts === undefined) {
+      throw new Error('the host\'s facts were not read');
+    }
+
+    await mount([inventoryEntry('berry', { phase: 'Failed' })], {
+      entries: [{ id: 'berry', name: 'Berry', phase: 'failed', failure: incompatibleFailure(facts) }],
+      registry: registryFixture({
+        catalog: async () => [catalogEntry('berry')],
+        releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable', more: false }),
+      }),
+    });
+
+    expect(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' })).toBeEnabled();
+    const lane = document.querySelector('[data-pl-part="lane"]');
+    expect(lane?.textContent).toContain('This plugin was built for a different version of Omniview.');
+    expect(lane?.textContent).not.toContain('protocol');
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  /** `berry` waits for `cedar`, which needs an update; both are installed. */
+  const borrowing = async (registry: Partial<RegistryClient> = {}, cedar: Parameters<typeof inventoryEntry>[1] = {}) =>
+    mount([inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('cedar', { phase: 'Failed', ...cedar })], {
+      entries: [waitingEntry('berry', 'cedar')],
+      registry: registryFixture({
+        catalog: async () => [catalogEntry('berry', { publisher_name: 'Berry Works' }), catalogEntry('cedar', { publisher_name: 'Cedar Works' })],
+        releases: async (id) => ({ versions: id === 'cedar' ? [publishedRelease('2.0.0')] : [], effectiveChannel: 'stable', more: false }),
+        ...registry,
+      }),
+    });
+  const laneText = (): string => Array.from(detail().querySelectorAll('[data-pl-part="lane"]'), (lane) => lane.textContent ?? '').join(' ');
+
+  it('says what a borrower waits for and offers that plugin\'s update', async () => {
+    const install = vi.fn<RegistryClient['install']>(async () => undefined);
+    const { user } = await borrowing({ install });
+
+    const update = await screen.findByRole('button', { name: 'Update Cedar' });
+    expect(laneText()).toContain('Berry waits for Cedar');
+    expect(laneText()).toContain('Waits for Cedar, which needs an update.');
+    const sentence = rowOf('Berry').querySelector('[data-pl-part="row-sentence"]');
+    expect(sentence).toHaveTextContent('Waits for Cedar, which needs an update.');
+    expect(sentence).toHaveAttribute('title', 'Waits for Cedar, which needs an update.');
+
+    await user.click(update);
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+    expect(install).toHaveBeenCalledExactlyOnceWith('cedar', publishedRelease('2.0.0'), false, { version: '1.0.0', channel: '', revision: 'fixture-cedar' });
+  });
+
+  it.each([
+    ['the registry lists it', ['berry', 'cedar'], 'Registry package: Cedar · Cedar Works'],
+    ['the registry does not list it', ['berry'], 'Registry package: cedar'],
+  ])('asks about the package of the plugin it updates, not of the page\'s: %s', async (_, listed, words) => {
+    const { user } = await borrowing({ catalog: async () => listed.map((id) => catalogEntry(id, { publisher_name: id === 'cedar' ? 'Cedar Works' : 'Berry Works' })) });
+
+    await user.click(await screen.findByRole('button', { name: 'Update Cedar' }));
+
+    expect(within(screen.getByRole('dialog')).getByText(words)).toBeInTheDocument();
+  });
+
+  it('shows the progress and the failure of the owner\'s update on the borrower\'s page', async () => {
+    let refuse: (reason: Error) => void = () => undefined;
+    const install = vi.fn<RegistryClient['install']>(async () => new Promise((_, reject) => {
+      refuse = reject;
+    }));
+    const { user } = await borrowing({ install });
+
+    await user.click(await screen.findByRole('button', { name: 'Update Cedar' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+    expect(within(detail()).getByRole('button', { name: 'Cedar: Updating…' })).toHaveAttribute('aria-busy', 'true');
+
+    await act(async () => {
+      refuse(wails('omniview:plugin/load-failed', CANARY));
+      await settle();
+    });
+
+    expect(within(detail()).getByText('Update failed')).toBeInTheDocument();
+    expect(laneText()).toContain('Cedar: The host couldn’t complete the release change.');
+    expect(detail()).not.toHaveTextContent(CANARY);
+    await user.click(within(detail()).getByRole('button', { name: 'Retry' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Registry package: Cedar · Cedar Works');
+  });
+
+  it('says nothing of the registry while the owner\'s new version is being started', async () => {
+    const { h, user } = await borrowing({ install: async () => new Promise<void>(() => undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Update Cedar' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+
+    h.list.current = [inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('cedar', { metadata: { version: '2.0.0' } })];
+    await act(async () => {
+      h.events.emit('plugin/inventory_changed', { pluginID: 'cedar' });
+      await settle();
+    });
+
+    expect(rowOf('Cedar')).toHaveTextContent('2.0.0');
+    expect(laneText()).toContain('Waits for Cedar, which needs an update.');
+    expect(laneText()).not.toContain('no newer release');
+  });
+
+  it('says on the borrower\'s page that the owner changed under the confirmation, and installs nothing', async () => {
+    const install = vi.fn<RegistryClient['install']>(async () => undefined);
+    const { h, user } = await borrowing({ install });
+    await user.click(await screen.findByRole('button', { name: 'Update Cedar' }));
+
+    h.list.current = [inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('cedar', { phase: 'Failed', revision: 'another-package' })];
+    await act(async () => {
+      h.events.emit('plugin/inventory_changed', { pluginID: 'cedar' });
+      await settle();
+    });
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+
+    expect(within(detail()).getByText('The plugin changed')).toBeInTheDocument();
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it('does not change the release of an owner that is turned off', async () => {
+    await borrowing({}, { enabled: false });
+
+    expect(await screen.findByRole('button', { name: 'Update Cedar' })).toHaveAccessibleDescription('Enable the plugin before changing its release.');
+  });
+
+  it.each([
+    ['its own', waitingEntry('berry', undefined), 'This plugin was built for a different version of Omniview. Look for a newer release in Versions.'],
+    ['its owner\'s', waitingEntry('berry', 'cedar'), 'Waits for Cedar, which needs an update. Look for a newer release in the versions of Cedar.'],
+  ])('points to Versions where the first page of releases cannot say that there is none newer: %s', async (_, entry, sentence) => {
+    await mount([inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('cedar', { phase: 'Failed' })], {
+      entries: [entry],
+      registry: registryFixture({
+        catalog: async () => [catalogEntry('berry'), catalogEntry('cedar')],
+        // A feature channel with more behind the first page: no stable release is recommended from what is here.
+        releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'beta', more: true }),
+      }),
+    });
+
+    await waitFor(() => {
+      expect(laneText()).toContain(sentence);
+    });
+    expect(laneText()).not.toContain('no newer release');
+  });
+
+  it('says that the registry a plugin came from is not set up here', async () => {
+    const archiveProvenance = { kind: 'registry' as const, registryID: 'gone', registryURL: 'https://gone.example', registryName: 'Gone' };
+    await mount([inventoryEntry('berry', { phase: 'Failed', archiveProvenance })], {
+      entries: [waitingEntry('berry', undefined)],
+      registries: {
+        list: async () => ({ registries: [{ id: 'registry', name: 'Omniview', url: 'https://registry.example', publicKey: '', hasToken: false, builtin: true, source: 'one' }], canStoreTokens: true }),
+        client: () => registryFixture(),
+      },
+    });
+
+    await waitFor(() => {
+      expect(laneText()).toContain('This plugin was built for a different version of Omniview. The registry this plugin came from is not set up here.');
+    });
+  });
+
+  it('does not say of a plugin it cannot find that it needs an update', async () => {
+    const { h, user } = await borrowing();
+    expect(rowOf('Berry')).toHaveTextContent('Waits for Cedar, which needs an update.');
+
+    h.list.current = [inventoryEntry('berry', { phase: 'Failed' })];
+    await act(async () => {
+      h.events.emit('plugin/inventory_changed', { pluginID: 'cedar' });
+      await settle();
+    });
+
+    const sentence = 'Waits for cedar, which is not available.';
+    expect(rowOf('Berry').querySelector('[data-pl-part="row-sentence"]')).toHaveTextContent(sentence);
+    expect(laneText()).toContain(sentence);
+    expect(detail()).not.toHaveTextContent('needs an update');
+    await user.click(within(detail()).getByRole('tab', { name: 'Status' }));
+    expect(within(screen.getByRole('tabpanel')).getByText(sentence)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['its own', waitingEntry('berry', undefined), 'This plugin was built for a different version of Omniview. The registry has no newer release of it yet.'],
+    ['its owner\'s', waitingEntry('berry', 'cedar'), 'Waits for Cedar, which needs an update. The registry has no newer release of Cedar yet.'],
+  ])('says that the registry has no newer release, and offers none: %s', async (_, entry, sentence) => {
+    await mount([inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('cedar', { phase: 'Failed' })], {
+      entries: [entry],
+      registry: registryFixture({
+        catalog: async () => [catalogEntry('berry'), catalogEntry('cedar')],
+        releases: async () => ({ versions: [], effectiveChannel: 'stable', more: false }),
+      }),
+    });
+
+    await waitFor(() => {
+      expect(laneText()).toContain(sentence);
+    });
+    expect(screen.queryByRole('button', { name: /^Update/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['its own', waitingEntry('berry', undefined), true, 'This plugin was built for a different version of Omniview. This plugin is not managed as a registry package.'],
+    ['its owner\'s', waitingEntry('berry', 'cedar'), false, 'Waits for Cedar, which needs an update. This plugin is not managed as a registry package.'],
+  ])('says why the registry cannot change a plugin that is not a package from it: %s', async (_, entry, own, sentence) => {
+    await mount([inventoryEntry('berry', { phase: 'Failed', devMode: own }), inventoryEntry('cedar', { phase: 'Failed', devMode: true })], {
+      entries: [entry],
+      registry: registryFixture({
+        catalog: async () => [catalogEntry('berry'), catalogEntry('cedar')],
+        releases: async () => ({ versions: [], effectiveChannel: 'stable', more: false }),
+      }),
+    });
+
+    await waitFor(() => {
+      expect(laneText()).toContain(sentence);
+    });
+    expect(laneText()).not.toContain('no newer release');
+  });
+
+  it.each([
+    ['its own', waitingEntry('berry', undefined), ['cedar'], 'This plugin was built for a different version of Omniview. The registry does not list this plugin.'],
+    ['its owner\'s', waitingEntry('berry', 'cedar'), ['berry'], 'Waits for Cedar, which needs an update. The registry does not list Cedar.'],
+  ])('says that the registry does not list the plugin: %s', async (_, entry, listed, sentence) => {
+    await mount([inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('cedar', { phase: 'Failed' })], {
+      entries: [entry],
+      registry: registryFixture({
+        catalog: async () => listed.map((id) => catalogEntry(id)),
+        releases: async () => ({ versions: [], effectiveChannel: 'stable', more: false }),
+      }),
+    });
+
+    await waitFor(() => {
+      expect(laneText()).toContain(sentence);
+    });
+  });
+
+  it('says that the registry could not be read, and reads it again on request', async () => {
+    const catalog = vi.fn<RegistryClient['catalog']>()
+      .mockRejectedValueOnce(new Error(CANARY))
+      .mockResolvedValue([catalogEntry('berry')]);
+    const { user } = await mount([inventoryEntry('berry', { phase: 'Failed' })], {
+      entries: [waitingEntry('berry', undefined)],
+      registry: registryFixture({ catalog, releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable', more: false }) }),
+    });
+
+    await waitFor(() => {
+      expect(laneText()).toContain('The registry could not be read.');
+    });
+    await user.click(within(detail()).getByRole('button', { name: 'Check the registry again' }));
+
+    expect(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' })).toBeEnabled();
+    expect(detail()).not.toHaveTextContent(CANARY);
+  });
+
   it('blocks an incompatible release and keeps a failed update on the installed version', async () => {
     const plugin = catalogEntry('alpha', { latest_version: '2.0.0' });
     const release = publishedRelease('2.0.0');
@@ -677,6 +1064,61 @@ describe('registry', () => {
     expect(within(incompatible).getByRole('button', { name: 'Update' })).toHaveAttribute('aria-disabled', 'true');
     await user.click(within(incompatible).getByRole('button', { name: 'Update' }));
     expect(install).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the host’s words for an update that needs another plugin’s first, with no Retry', async () => {
+    const install = vi.fn<RegistryClient['install']>(async () => {
+      throw wails('omniview:plugin/owner-update-needed', 'This plugin needs the “Cedar” update first.');
+    });
+    const { user } = await mount(four, { registry: registryFixture({
+      catalog: async () => [catalogEntry('alpha', { latest_version: '2.0.0' })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable' }),
+      install,
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+
+    expect(await within(detail()).findByText('This plugin needs the “Cedar” update first.')).toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('Update failed');
+    expect(within(detail()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('says which Omniview a release needs, in the host’s words, with no Retry', async () => {
+    const install = vi.fn<RegistryClient['install']>(async () => {
+      throw wails('omniview:plugin/needs-newer-omniview', 'Update Omniview, then install it again, or install an earlier version of Alpha.');
+    });
+    const { user } = await mount(four, { registry: registryFixture({
+      catalog: async () => [catalogEntry('alpha', { latest_version: '2.0.0' })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable' }),
+      install,
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+
+    expect(await within(detail()).findByText('Update Omniview, then install it again, or install an earlier version of Alpha.')).toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('Update failed');
+    expect(within(detail()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('offers a release it cannot vouch for without calling it compatible, and says the host’s words when it is refused', async () => {
+    const install = vi.fn<RegistryClient['install']>(async () => {
+      throw wails('omniview:plugin/incompatible', 'This plugin was built for a different version of Omniview. The installed version was kept.');
+    });
+    const { user } = await mount(four, { registry: registryFixture({
+      catalog: async () => [catalogEntry('alpha', { latest_version: '2.0.0' })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0', { compatibility_reason: 'Built for an older Omniview. It may not run here.' })], effectiveChannel: 'stable' }),
+      install,
+    }) });
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    const row = await screen.findByRole('row', { name: /2\.0\.0/ });
+    expect(row).toHaveTextContent('Built for an older Omniview. It may not run here.');
+    expect(row).not.toHaveTextContent('Compatible');
+    await user.click(within(row).getByRole('button', { name: 'Update' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Built for an older Omniview. It may not run here.');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+
+    expect(await within(detail()).findByText('This plugin was built for a different version of Omniview. The installed version was kept.')).toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('Update failed');
   });
 
   it('does not start a disabled plugin through a package change', async () => {
@@ -907,41 +1349,113 @@ describe('registry', () => {
     expect(JSON.stringify(toastsOf(notices))).not.toContain(CANARY);
   });
 
-  it('shows a refused local manifest without claiming that a previous installation exists', async () => {
-    const pick = vi.fn<NonNullable<PluginsPageDeps['local']>['pick']>().mockRejectedValue(new Error(manifestError));
-    const { notices } = await mount([], { entries: [], local: { pick, install: vi.fn() } });
+  type Local = NonNullable<PluginsPageDeps['local']>;
+  const hostAlone = (over: Partial<Local> = {}): Local => ({
+    installFile: vi.fn<Local['installFile']>().mockResolvedValue({ id: 'local-example', name: 'Local Example', version: '1.2.3' }),
+    pickFolder: vi.fn<Local['pickFolder']>().mockResolvedValue(null),
+    linkFolder: vi.fn<Local['linkFolder']>().mockResolvedValue(undefined),
+    ...over,
+  });
+  const fromFile = async (): Promise<void> => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add a plugin' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Install from file…', hidden: true }));
+  };
+
+  it('leaves the choice of a package file and the question to the host, and says what was installed', async () => {
+    const local = hostAlone();
+    const { notices } = await mount([], { entries: [], local });
+    await fromFile();
     await waitFor(() => {
-      expect(toastsOf(notices)[0]?.record).toMatchObject({
-        title: manifestTitle, text: 'plugin.yaml: line 6 (at requires.connections[0].type). Nothing was installed.',
-      });
+      expect(toastsOf(notices)[0]?.record).toMatchObject({ title: 'Local Example 1.2.3 is installed', severity: 'success' });
+    });
+    expect(local.installFile).toHaveBeenCalledExactlyOnceWith();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(local.pickFolder).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a dialog the person cancelled', { type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled by the user.' },
+      { severity: 'info', title: 'Nothing was added' }],
+    ['a file the host refuses', { type: 'omniview:validation', title: 'Not a plugin package', status: 422, detail: 'notes.txt is not a .tar.gz plugin package.' },
+      { severity: 'error', title: 'Not a plugin package', text: 'notes.txt is not a .tar.gz plugin package.' }],
+    ['a file changed while the person was asked', { type: 'omniview:plugin/selection-changed', title: 'Local plugin selection changed', status: 409, detail: 'Review it again.' },
+      { severity: 'error', title: 'Nothing was added', text: 'What you chose, or the installed plugin, changed while you were asked. Choose it again.' }],
+    ['a manifest the host cannot read', JSON.parse(manifestError) as Record<string, unknown>,
+      { severity: 'error', title: manifestTitle, text: 'plugin.yaml: line 6 (at requires.connections[0].type). Nothing was installed.' }],
+  ])('words %s', async (_name, problem, record) => {
+    const { notices } = await mount([], { entries: [], local: hostAlone({ installFile: vi.fn<Local['installFile']>().mockRejectedValue(new Error(JSON.stringify(problem))) }) });
+    await fromFile();
+    await waitFor(() => {
+      expect(toastsOf(notices)[0]?.record).toMatchObject(record);
     });
   });
 
-  it('shows the selected local package before confirming its one-use receipt', async () => {
-    const pick = vi.fn<NonNullable<PluginsPageDeps['local']>['pick']>(async (kind) => ({
-      id: 'local-example', name: 'Local Example', version: '1.2.3', path: `/projects/${kind}`,
-      description: 'Source manifest description', token: `receipt-${kind}`, dev: kind === 'folder',
-    }));
-    const install = vi.fn<NonNullable<PluginsPageDeps['local']>['install']>().mockResolvedValue(undefined);
-    const { user } = await mount([], { entries: [], local: { pick, install } });
-    for (const [item, button, kind] of [
-      ['Install from file…', 'Install plugin', 'archive'],
-      ['Link a development folder…', 'Link folder', 'folder'],
-    ] as const) {
-      fireEvent.click(await screen.findByRole('button', { name: 'Add a plugin' }));
-      fireEvent.click(await screen.findByRole('menuitem', { name: item, hidden: true }));
-      const dialog = await screen.findByRole('dialog');
-      expect(dialog).toHaveTextContent(/you trust/i);
-      expect(dialog).toHaveTextContent('Unsigned (local)');
-      expect(dialog).toHaveTextContent('local-example · 1.2.3');
-      expect(dialog).toHaveTextContent(`/projects/${kind}`);
-      expect(pick).toHaveBeenLastCalledWith(kind);
-      expect(install.mock.calls.flat()).not.toContain(`receipt-${kind}`);
-      await user.click(within(dialog).getByRole('button', { name: button }));
-      expect(install).toHaveBeenLastCalledWith(`receipt-${kind}`);
-    }
+  it('says that it installs once the host has begun, then reads the list again and shows the new plugin', async () => {
+    const answer = Promise.withResolvers<{ readonly id: string; readonly name: string; readonly version: string }>();
+    const local = hostAlone({ installFile: vi.fn<Local['installFile']>().mockReturnValue(answer.promise) });
+    const { h } = await mount(four, { local });
+    await fromFile();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Add a plugin' })).toHaveAttribute('aria-disabled', 'true');
+    });
+    // Until the person has answered the host there is nothing to say.
+    expect(screen.queryByText(/^Installing /)).toBeNull();
+
+    await act(async () => {
+      h.events.emit('plugin/install_started', { id: 'local-example', name: 'Local Example', version: '1.2.3' });
+      await settle();
+    });
+    expect(screen.getByText('Installing Local Example 1.2.3…')).toHaveRole('status');
+
+    const reads = h.read.mock.calls.length;
+    h.list.current = [...four, inventoryEntry('local-example', { metadata: { name: 'Local Example' } })];
+    await act(async () => {
+      answer.resolve({ id: 'local-example', name: 'Local Example', version: '1.2.3' });
+      await settle();
+    });
+    await waitFor(() => {
+      expect(detail()).toHaveAccessibleName('Local Example');
+    });
+    expect(h.read.mock.calls.length).toBeGreaterThan(reads);
+    expect(screen.queryByText(/^Installing /)).toBeNull();
+  });
+
+  it('keeps the Add button, unavailable, while the host has the question', async () => {
+    const answer = Promise.withResolvers<{ readonly id: string; readonly name: string; readonly version: string }>();
+    const local = hostAlone({ installFile: vi.fn<Local['installFile']>().mockReturnValue(answer.promise) });
+    await mount([], { entries: [], local });
+    await fromFile();
+    const add = screen.getByRole('button', { name: 'Add a plugin' });
+    await waitFor(() => {
+      expect(add).toHaveAttribute('aria-disabled', 'true');
+    });
+    fireEvent.click(add);
+    expect(screen.queryByRole('menuitem', { name: 'Install from file…', hidden: true })).toBeNull();
+    await act(async () => {
+      answer.resolve({ id: 'local-example', name: 'Local Example', version: '1.2.3' });
+      await settle();
+    });
+    await waitFor(() => {
+      expect(add).not.toHaveAttribute('aria-disabled', 'true');
+    });
+  });
+
+  it('shows a picked development folder before linking its one-use receipt', async () => {
+    const local = hostAlone({ pickFolder: vi.fn<Local['pickFolder']>().mockResolvedValue({
+      id: 'local-example', name: 'Local Example', version: '1.2.3', path: '/projects/folder',
+      description: 'Source manifest description', token: 'receipt-folder',
+    }) });
+    const { user } = await mount([], { entries: [], local });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a plugin' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Link a development folder…', hidden: true }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(/you trust/i);
+    expect(dialog).toHaveTextContent('Unsigned (local)');
+    expect(dialog).toHaveTextContent('local-example · 1.2.3');
+    expect(dialog).toHaveTextContent('/projects/folder');
+    expect(local.linkFolder).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Link folder' }));
+    expect(local.linkFolder).toHaveBeenCalledExactlyOnceWith('receipt-folder');
   });
 
   it('shows the linked plugin’s requested output after a rebuild', async () => {
@@ -1422,6 +1936,191 @@ describe('Uninstall', () => {
 
     const section = within(dialog()).getByRole('heading', { name: 'Open tabs', hidden: true }).parentElement;
     expect(section).toHaveTextContent(sentence);
+  });
+});
+
+describe('a plugin held back on an installation that was cut off', () => {
+  /** The page over `plugins`, with what it reads on first use read. */
+  const opened = async (plugins: readonly InventoryEntry[], options?: Options) => {
+    const mounted = await mount(plugins, options);
+    await act(async () => vi.dynamicImportSettled());
+
+    return mounted;
+  };
+
+  const held = [inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore' })];
+
+  it('offers to put the old version back, and asks the host for it', async () => {
+    const { h, user } = await opened(held);
+
+    const putBack = await within(detail()).findByRole('button', { name: 'Put back' });
+    expect(within(detail()).queryByRole('button', { name: 'Retry' })).toBeNull();
+    await user.click(putBack);
+    await flush();
+
+    expect(h.actions.resolve).toHaveBeenCalledExactlyOnceWith('alpha', true);
+  });
+
+  it('removes it after a confirm that says its files are kept', async () => {
+    const { h, user } = await opened(held);
+
+    await user.click(await within(detail()).findByRole('button', { name: 'Remove…' }));
+    const dialog = screen.getByRole('dialog', { hidden: true });
+    expect(dialog).toHaveAccessibleName('Remove Alpha?');
+    expect(dialog).toHaveTextContent('Its files and data are not deleted');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove', hidden: true }));
+    await flush();
+
+    expect(h.actions.resolve).toHaveBeenCalledExactlyOnceWith('alpha', false);
+    expect(h.actions.uninstall).not.toHaveBeenCalled();
+  });
+
+  it('offers only removal where the old version is not there', async () => {
+    await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'remove' })]);
+
+    expect(await within(detail()).findByRole('button', { name: 'Remove…' })).toBeVisible();
+    expect(within(detail()).queryByRole('button', { name: 'Put back' })).toBeNull();
+  });
+
+  it('says that nothing was moved where a process of it may still run', async () => {
+    await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore', interruptedProcess: { pid: 4242, path: '/profile/plugins/alpha/bin/plugin' } })]);
+
+    expect(detail()).toHaveTextContent('Process 4242 (/profile/plugins/alpha/bin/plugin) from before may still be running, so nothing was moved. Quit that process or restart the computer; Omniview finishes this when it starts after that.');
+  });
+
+  it('says so without naming a process where the host could not read which', async () => {
+    await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore', interruptedProcess: {} })]);
+
+    expect(detail()).toHaveTextContent('A process of it from before may still be running, so nothing was moved.');
+  });
+
+  it('says before removing it that its credentials are erased', async () => {
+    const { user } = await opened(held);
+
+    await user.click(await within(detail()).findByRole('button', { name: 'Remove…' }));
+
+    const dialog = screen.getByRole('dialog', { hidden: true });
+    expect(dialog).toHaveTextContent('The credentials it saved are erased and can\'t come back. Its connection profiles stay in the kept folder until you delete it.');
+    expect(dialog).not.toHaveTextContent('connection profiles and the credentials it saved are erased');
+  });
+
+  it('keeps the focus in the plugin\'s header once the old version is put back', async () => {
+    const { h, user } = await opened(held);
+    const resolved = Promise.withResolvers<undefined>();
+    h.actions.resolve.mockReturnValueOnce(resolved.promise);
+    const read = Promise.withResolvers<readonly InventoryEntry[]>();
+
+    await user.click(await within(detail()).findByRole('button', { name: 'Put back' }));
+    h.read.mockReturnValueOnce(read.promise);
+    resolved.resolve(undefined);
+    await flush();
+    read.resolve([inventoryEntry('alpha')]);
+    await flush();
+
+    expect(within(detail()).queryByRole('button', { name: 'Put back' })).toBeNull();
+    expect(document.activeElement?.closest('[data-pl-part="head"]')).not.toBeNull();
+  });
+
+  it('keeps the focus at the actions when the removal fails and there is nothing left to put back', async () => {
+    const { h, user } = await opened(held);
+    const resolved = Promise.withResolvers<undefined>();
+    h.actions.resolve.mockReturnValueOnce(resolved.promise);
+    const read = Promise.withResolvers<readonly InventoryEntry[]>();
+
+    await user.click(await within(detail()).findByRole('button', { name: 'Remove…' }));
+    await user.click(within(screen.getByRole('dialog', { hidden: true })).getByRole('button', { name: 'Remove', hidden: true }));
+    await flush();
+    h.read.mockReturnValueOnce(read.promise);
+    resolved.reject(new Error('the files could not be moved'));
+    await flush();
+    // The host's removal is under way and no longer offers the version before.
+    read.resolve([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'remove' })]);
+    await flush();
+
+    expect(within(detail()).queryByRole('button', { name: 'Put back' })).toBeNull();
+    expect(document.activeElement?.closest('[data-pl-part="held-actions"]')).not.toBeNull();
+  });
+});
+
+describe('the files a recovery kept', () => {
+  const opened = async (options: Options) => {
+    const mounted = await mount(four, options);
+    await flush();
+    await act(async () => vi.dynamicImportSettled());
+
+    return mounted;
+  };
+
+  const files = [{ pluginID: 'alpha', folders: ['/profile/plugins/.kept-alpha-AAAA'] }, { pluginID: 'gone', name: 'Gone Plugin', folders: ['/profile/plugins/.kept-gone-BBBB'] }];
+  const keptFiles = () => ({
+    read: vi.fn<NonNullable<PluginsPageDeps['kept']>['read']>().mockResolvedValue(files),
+    remove: vi.fn<NonNullable<PluginsPageDeps['kept']>['remove']>().mockResolvedValue(undefined),
+  });
+
+  it('says where they are, and deletes them once the person says so', async () => {
+    const kept = keptFiles();
+    const { user } = await opened({ kept });
+
+    expect(await screen.findByText('/profile/plugins/.kept-gone-BBBB')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Delete the files kept for Gone Plugin…' }));
+    expect(kept.remove).not.toHaveBeenCalled();
+    kept.read.mockResolvedValue(files.slice(0, 1));
+    await user.click(within(screen.getByRole('dialog', { hidden: true })).getByRole('button', { name: 'Delete', hidden: true }));
+    await flush();
+
+    expect(kept.remove).toHaveBeenCalledExactlyOnceWith('gone');
+    await waitFor(() => {
+      expect(screen.queryByText('/profile/plugins/.kept-gone-BBBB')).toBeNull();
+    });
+    expect(screen.getByText('/profile/plugins/.kept-alpha-AAAA')).toBeVisible();
+    expect(document.activeElement?.closest('[data-pl-part="row"]')).not.toBeNull();
+  });
+
+  it('are named by the uninstall of their plugin, which deletes them', async () => {
+    await opened({ kept: keptFiles() });
+    await screen.findByText('/profile/plugins/.kept-alpha-AAAA');
+
+    await choose('Uninstall…');
+
+    expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('The files kept for it after an interrupted install are deleted too: /profile/plugins/.kept-alpha-AAAA');
+    expect(screen.getByRole('dialog', { hidden: true })).not.toHaveTextContent('.kept-gone');
+  });
+
+  it('are not said to be deleted where the uninstall under way leaves them', async () => {
+    const kept = keptFiles();
+    kept.read.mockResolvedValue([{ pluginID: 'alpha', folders: ['/profile/plugins/.kept-alpha-AAAA', '/profile/plugins/.kept-alpha-STAY'], stays: ['/profile/plugins/.kept-alpha-STAY'] }]);
+    await opened({ kept });
+    await screen.findByText('/profile/plugins/.kept-alpha-STAY');
+
+    await choose('Uninstall…');
+
+    expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('are deleted too: /profile/plugins/.kept-alpha-AAAA');
+    expect(screen.getByRole('dialog', { hidden: true })).not.toHaveTextContent('.kept-alpha-STAY');
+  });
+
+  it.each([
+    ['has not answered', async () => Promise.race<never>([])],
+    ['failed to answer', async () => Promise.reject(new Error('unreadable'))],
+  ])('may be there, the uninstall says, while the host %s what was kept', async (_, read) => {
+    const kept = keptFiles();
+    kept.read.mockImplementation(read);
+    await opened({ kept });
+
+    await choose('Uninstall…');
+
+    expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('Any that are kept for it are deleted too.');
+  });
+
+  it('may be there, the uninstall says, once a later read fails, whatever was read before', async () => {
+    const kept = keptFiles();
+    kept.read.mockResolvedValueOnce([]).mockRejectedValue(new Error('unreadable'));
+    await opened({ kept });
+
+    await choose('Uninstall…');
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('Any that are kept for it are deleted too.');
+    });
   });
 });
 

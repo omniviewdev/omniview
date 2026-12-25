@@ -36,7 +36,7 @@
     border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-fg);
-    cursor: pointer;
+    cursor: default;
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
     font-size: var(--ov-fs-13);
@@ -83,6 +83,11 @@
 
   .version {
     color: var(--ov-fg-muted);
+  }
+
+  /* The chip keeps its width: the line's columns share a short line's room equally, which cuts into a chip that is wider than half. */
+  [data-pl-part='row-line2']:has(> [data-pl-part='row-chip']) {
+    grid-template-columns: max-content;
   }
 
   /* Line 2 (a kit `Line`, 6 px apart): the chip, then the text that clips, on the chip's word's baseline. The line keeps its 16 px with nothing on it. */

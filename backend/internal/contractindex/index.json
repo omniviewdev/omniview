@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 34,
+      "revision": 42,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:377e8f0b51ca9e1b817445661af52f47c35832d6cfcdb62d8cc9f0bdae78a208",
+      "digest": "sha256:e8661e7a4dd2b8e6f8c19beb06ee6225e7250bafda0f9147bff54544c23bd6fa",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -281,6 +281,18 @@
           "since": 15
         },
         {
+          "key": "export:FindingV1",
+          "since": 39
+        },
+        {
+          "key": "export:FindingsHostV1",
+          "since": 39
+        },
+        {
+          "key": "export:FindingsV1",
+          "since": 39
+        },
+        {
           "key": "export:GraphActionRun",
           "since": 0
         },
@@ -517,8 +529,16 @@
           "since": 24
         },
         {
+          "key": "export:GraphPageActionRun",
+          "since": 37
+        },
+        {
           "key": "export:GraphPageActionRunsRequest",
           "since": 24
+        },
+        {
+          "key": "export:GraphPageActionRunsResult",
+          "since": 37
         },
         {
           "key": "export:GraphPageChangesRequest",
@@ -1549,6 +1569,10 @@
           "since": 0
         },
         {
+          "key": "export:useFindings",
+          "since": 39
+        },
+        {
           "key": "export:useGraphSignalDemand",
           "since": 4
         },
@@ -1633,12 +1657,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 3,
+      "revision": 12,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:96b756c76ece63342613a81bd01f4199bb84c8938503c11cd23060415609a7d6",
+      "digest": "sha256:5836ce546a1e9fc5cba18708ab2c9b2dbcba079f5d8a731907f4643121a7cfc5",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -1719,6 +1743,10 @@
         {
           "key": "export:DetailBarSection",
           "since": 0
+        },
+        {
+          "key": "export:DetailBucketsSection",
+          "since": 10
         },
         {
           "key": "export:DetailChartSection",
@@ -2057,6 +2085,10 @@
           "since": 0
         },
         {
+          "key": "export:PaneContextV1",
+          "since": 7
+        },
+        {
           "key": "export:PanelBodyPropsV1",
           "since": 0
         },
@@ -2177,6 +2209,18 @@
           "since": 0
         },
         {
+          "key": "export:SidebarPaneActionV1",
+          "since": 7
+        },
+        {
+          "key": "export:SidebarPaneHeaderV1",
+          "since": 7
+        },
+        {
+          "key": "export:SidebarPaneV1",
+          "since": 7
+        },
+        {
           "key": "export:SidebarPluginScopeV1",
           "since": 0
         },
@@ -2195,19 +2239,23 @@
         {
           "key": "export:TerminalSessionsV1",
           "since": 0
+        },
+        {
+          "key": "export:TreeV1",
+          "since": 7
         }
       ]
     },
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 3,
+      "revision": 10,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:4561918c7e3ccc1b05ae47c0b73de6f069f36d89a63878460d8a837c9e1fdce4",
+      "digest": "sha256:f175c4236caa5b6cb897680c28b0543054a4e086f82268d3e1b0c6ef1b569317",
       "items": [
         {
           "key": "export:CommandConfirmV1",
@@ -2220,6 +2268,10 @@
         {
           "key": "export:CommandResultV1",
           "since": 0
+        },
+        {
+          "key": "export:FilledFactV1",
+          "since": 10
         },
         {
           "key": "export:ItemCommandV1",
@@ -2398,13 +2450,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 5,
+      "revision": 20,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:9cc71f5ee4b1a52b192c0fb75dc472aa4b79f6c219595e83e5d291598f969111",
+      "digest": "sha256:100ea3fb565178221df2594fca8c2863892018e26cc92385e1cbadc861ff2a5f",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2417,6 +2469,18 @@
         {
           "key": "export:AccessMode",
           "since": 0
+        },
+        {
+          "key": "export:ActivityTrack",
+          "since": 17
+        },
+        {
+          "key": "export:ActivityTrackPart",
+          "since": 17
+        },
+        {
+          "key": "export:ActivityTrackProps",
+          "since": 17
         },
         {
           "key": "export:AgeCell",
@@ -2469,6 +2533,18 @@
         {
           "key": "export:BadgeProps",
           "since": 0
+        },
+        {
+          "key": "export:BarChart",
+          "since": 14
+        },
+        {
+          "key": "export:BarChartProps",
+          "since": 14
+        },
+        {
+          "key": "export:BarChartSeries",
+          "since": 14
         },
         {
           "key": "export:BarList",
@@ -2601,6 +2677,22 @@
         {
           "key": "export:ChangeStepperProps",
           "since": 0
+        },
+        {
+          "key": "export:ChartAnnotation",
+          "since": 9
+        },
+        {
+          "key": "export:ChartAnnotations",
+          "since": 9
+        },
+        {
+          "key": "export:ChartInspection",
+          "since": 9
+        },
+        {
+          "key": "export:ChartStop",
+          "since": 9
         },
         {
           "key": "export:Checkbox",
@@ -3811,6 +3903,18 @@
           "since": 0
         },
         {
+          "key": "export:LayoutOption",
+          "since": 15
+        },
+        {
+          "key": "export:LayoutSwitch",
+          "since": 15
+        },
+        {
+          "key": "export:LayoutSwitchProps",
+          "since": 15
+        },
+        {
           "key": "export:Legend",
           "since": 0
         },
@@ -3863,6 +3967,10 @@
           "since": 0
         },
         {
+          "key": "export:LineChartView",
+          "since": 11
+        },
+        {
           "key": "export:LineElement",
           "since": 0
         },
@@ -3907,6 +4015,14 @@
           "since": 0
         },
         {
+          "key": "export:LinkedRowLinkTarget",
+          "since": 6
+        },
+        {
+          "key": "export:LinkedRowOpening",
+          "since": 6
+        },
+        {
           "key": "export:ListFilterBar",
           "since": 0
         },
@@ -3933,6 +4049,10 @@
         {
           "key": "export:ListRow",
           "since": 0
+        },
+        {
+          "key": "export:ListRowPanel",
+          "since": 18
         },
         {
           "key": "export:ListRows",
@@ -4123,6 +4243,10 @@
           "since": 0
         },
         {
+          "key": "export:MenuFollow",
+          "since": 12
+        },
+        {
           "key": "export:MenuGroup",
           "since": 0
         },
@@ -4193,6 +4317,10 @@
         {
           "key": "export:MeterProps",
           "since": 0
+        },
+        {
+          "key": "export:MeterReference",
+          "since": 19
         },
         {
           "key": "export:MiddleEllipsis",
@@ -4355,6 +4483,10 @@
           "since": 0
         },
         {
+          "key": "export:PageTileProvider",
+          "since": 13
+        },
+        {
           "key": "export:PagedPicker",
           "since": 0
         },
@@ -4425,6 +4557,22 @@
         {
           "key": "export:PagedPickerState",
           "since": 0
+        },
+        {
+          "key": "export:PaneStack",
+          "since": 7
+        },
+        {
+          "key": "export:PaneStackPane",
+          "since": 7
+        },
+        {
+          "key": "export:PaneStackProps",
+          "since": 7
+        },
+        {
+          "key": "export:PaneStackState",
+          "since": 7
         },
         {
           "key": "export:PathTree",
@@ -4733,6 +4881,10 @@
         {
           "key": "export:RovingGroupProps",
           "since": 0
+        },
+        {
+          "key": "export:RowCell",
+          "since": 10
         },
         {
           "key": "export:RunChordScope",
@@ -5779,6 +5931,10 @@
           "since": 0
         },
         {
+          "key": "export:followedMenu",
+          "since": 12
+        },
+        {
           "key": "export:formatElapsed",
           "since": 0
         },
@@ -5867,6 +6023,10 @@
           "since": 0
         },
         {
+          "key": "export:latestMenuItems",
+          "since": 12
+        },
+        {
           "key": "export:menuTrigger",
           "since": 0
         },
@@ -5897,6 +6057,10 @@
         {
           "key": "export:resolveColumns",
           "since": 0
+        },
+        {
+          "key": "export:rowCells",
+          "since": 10
         },
         {
           "key": "export:runChord",
@@ -5951,6 +6115,10 @@
           "since": 0
         },
         {
+          "key": "export:usageScale",
+          "since": 19
+        },
+        {
           "key": "export:useAge",
           "since": 0
         },
@@ -5997,6 +6165,10 @@
         {
           "key": "export:useTheme",
           "since": 0
+        },
+        {
+          "key": "export:withheldMenuItems",
+          "since": 12
         },
         {
           "key": "export:worstStatusRole",
@@ -6271,12 +6443,12 @@
     {
       "id": "host/extension-manifest@2",
       "native": "extensions.v2.json",
-      "revision": 1,
+      "revision": 3,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:286cebdf0965076a5066e23baf87a9cd696fb46db6791c015fce36e3c304d668",
+      "digest": "sha256:86075ac7d4d05cdf707e9df6c5d70551ae96cfd5bbbe20396fb8852a665f9da7",
       "items": [
         {
           "key": "key:bindings",
@@ -6313,6 +6485,10 @@
         {
           "key": "key:bindings[].when[].linked",
           "since": 0
+        },
+        {
+          "key": "key:bindings[].when[].of",
+          "since": 2
         },
         {
           "key": "key:bindings[].when[].serves",
@@ -6371,6 +6547,10 @@
           "since": 0
         },
         {
+          "key": "key:offers[].action.fill",
+          "since": 3
+        },
+        {
           "key": "key:offers[].action.id",
           "since": 0
         },
@@ -6413,6 +6593,10 @@
         {
           "key": "key:offers[].linked.kinds",
           "since": 0
+        },
+        {
+          "key": "key:offers[].linked.of",
+          "since": 2
         },
         {
           "key": "key:offers[].linked.relationships",

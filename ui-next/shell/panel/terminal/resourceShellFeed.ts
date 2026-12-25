@@ -143,6 +143,16 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
     void Promise.resolve(finish({ state: 'failed', cause: { stage, message } }, true)).catch(() => undefined);
   }
 
+  /**
+   * What the window sends a shell (its input and its size; it takes no signal) is refused once the shell has ended, which is no failure of the terminal: the pending read says how it ended, with its last output, and a failure here
+   * would close it and drop that output. Any other refusal is a failure.
+   */
+  function refused(error: unknown, stage: TerminalFeedCause['stage'], message: string) {
+    if (parseAppError(error).type !== ErrorTypes.SESSION_NOT_FOUND) {
+      fail(stage, message);
+    }
+  }
+
   async function receive() {
     if (!attachment || reading) {
       return;
@@ -172,7 +182,9 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
 
         switch (frame.state) {
           case 'ended': finish({ state: 'ended' }, false); return;
-          case 'detached': finish({ state: 'ended', detached: { by: 'taken-over' } }, false); return;
+          // The host no longer holds the shell: its plugin stopped or started again, its last output waited unread for too long, or its provider answered with another process. The frame does not say which.
+          // No other tab can take a resource shell, so it was not taken over.
+          case 'detached': finish({ state: 'ended', exit: { closedBy: 'released' } }, false); return;
           case 'failed': {
             // The host forgot the shell when it sent this final frame: a close now is only answered "Session not found".
             // A reason is the provider's own account of why it ended a shell that never wrote anything: that is a start that failed. Without one, or with nothing usable, the failure is the generic one.
@@ -220,8 +232,8 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
           }
         }
       }
-    } catch {
-      fail('input', 'Input could not reach this resource shell.');
+    } catch (error) {
+      refused(error, 'input', 'Input could not reach this resource shell.');
     } finally {
       sending = false;
     }
@@ -250,8 +262,8 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
         const { cols, rows } = size; size = undefined;
         await native.resize(id, attachment, rows, cols);
       }
-    } catch {
-      fail('session', 'The resource shell could not resize.');
+    } catch (error) {
+      refused(error, 'session', 'The resource shell could not resize.');
     } finally {
       resizing = false;
     }

@@ -88,13 +88,23 @@ func (h *CheckHost) follower(key ingestConnectionKey, typ string) (*checkFollowe
 }
 
 // currentCheckMember says the session still lists the member as it was published, from the listing it was published of.
+// Of a listing that was partial, the members that it names are listed, and the ones it left from an earlier one are not.
 func currentCheckMember(interest *sourceInterest, attempt, address, receipt string) bool {
 	session := interest.session
 	session.mu.Lock()
 	defer session.mu.Unlock()
 	if interest.readAccessLocked() != nil || !session.hasSnapshot || session.status.State != sourceStateFollowing ||
-		session.status.Coverage == nil || session.readCurrentStale || len(session.stale) != 0 || session.provenance == nil || session.generation != attempt ||
-		session.provenance.generation != attempt || session.provenance.coverage.Enumeration != resourcev2.EnumerationExhausted {
+		session.status.Coverage == nil || session.readCurrentStale || session.provenance == nil || session.generation != attempt ||
+		session.provenance.generation != attempt {
+		return false
+	}
+	switch session.provenance.coverage.Enumeration {
+	case resourcev2.EnumerationExhausted:
+		if len(session.stale) != 0 {
+			return false
+		}
+	case resourcev2.EnumerationPartial:
+	default:
 		return false
 	}
 	member, present := session.members[address]

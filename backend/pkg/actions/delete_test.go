@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -31,7 +31,7 @@ func TestDeleteBatchRequiresOneBoundedExactSet(t *testing.T) {
 				Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "shared"}, {Dimension: "zone", Value: "central"}},
 			},
 			Incarnation: new(fmt.Sprintf("uid-%d", i)),
-		}, ExpectedRevision: new("revision")}
+		}}
 	}
 	for _, size := range []int{0, 1, 3, 50, 51} {
 		batch := DeleteBatchRequest{Route: input.Route, Targets: input.Targets[:size], Token: ""}
@@ -57,7 +57,7 @@ func TestDeleteBatchRequiresOneBoundedExactSet(t *testing.T) {
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 
 	batch.Targets = batch.Targets[:1]
-	batch.Targets[0].ExpectedRevision = nil
+	batch.Targets[0].Reference.Incarnation = nil
 	_, err = ownDeleteBatch(batch)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 }
@@ -65,14 +65,13 @@ func TestDeleteBatchRequiresOneBoundedExactSet(t *testing.T) {
 func TestDeleteTargetRejectsAliasesAndInjectedEvidence(t *testing.T) {
 	const reference = `"reference":{"address":{"provider":"p","authority":"a","type":"t","scope":[],"id":"i"},"incarnation":"uid"}`
 	for _, extra := range []string{
-		`"ExpectedRevision":"revision"`,
-		`"expectedRevision":null`,
-		`"expectedRevision":"first","expectedRevision":"second"`,
-		`"expectedRevision":"revision","evidence":{"warnings":["fake warning"]}`,
-		`"expectedRevision":"revision","label":"Wrong target"`,
-		`"expectedRevision":"revision","displayName":"Wrong target"`,
-		`"expectedRevision":"revision","kind":"Wrong type"`,
-		`"expectedRevision":"revision","qualifier":"Wrong scope"`,
+		`"Reference":{}`,
+		`"expectedRevision":"revision"`,
+		`"evidence":{"warnings":["fake warning"]}`,
+		`"label":"Wrong target"`,
+		`"displayName":"Wrong target"`,
+		`"kind":"Wrong type"`,
+		`"qualifier":"Wrong scope"`,
 	} {
 		var target DeleteBatchTarget
 		require.Error(t, json.Unmarshal([]byte(`{`+reference+`,`+extra+`}`), &target))
@@ -93,8 +92,7 @@ func TestDeleteRunDigestIsTheHashOfTheDeleteID(t *testing.T) {
 	require.Equal(t, deleteRunDigest, hex.EncodeToString(sum[:]))
 
 	request := resourcev2.ActionRequest{Action: DeleteActionID}
-	digest, _ := (&keyedRunHistory{params: sync.OnceValue(newRunParamsHasher)}).digests(&request, nil)
-	require.Equal(t, deleteRunDigest, digest)
+	require.Equal(t, deleteRunDigest, descriptorDigest(&request, nil))
 
 	// A run recorded before the id changed carries the hash of the old string. Nothing matches it to a run of the delete now.
 	old := sha256.Sum256([]byte("omniview/native/action/v1:" + "@" + "host/delete"))
@@ -300,4 +298,124 @@ func TestNativeDeleteRespectsWithdrawalAfterAdmissionExpires(t *testing.T) {
 		require.NoError(t, flights.withdraw(key))
 		require.ErrorIs(t, ctx.Err(), context.Canceled)
 	})
+}
+
+// A question is asked again for what it did not show: a dependent that took the place of another, under the same count, and a linked resource that was not listed. A
+// graph that read no links the first time says nothing of which are new.
+func TestDeleteAsksAgainForAnotherDependentOrLink(t *testing.T) {
+	dependent := func(uid string) resourcev2.ResourceReference {
+		return resourcev2.ResourceReference{
+			Address:     resourcev2.ResourceAddress{Provider: "provider", Authority: "authority", Type: "pods", Scope: nil, ID: "member"},
+			Incarnation: new(uid),
+		}
+	}
+	link := access.LinkedResource{Direction: "from", Relationship: "uses", Plugin: "p1", Type: "pods", Connection: "", Name: "consumer", Hidden: false}
+	evidence := func(uid string, linked *access.LinkedEvidence) *DeleteEvidence {
+		out := new(DeleteEvidence)
+		out.Dependents, out.LinkedEvidence = []resourcev2.ResourceReference{dependent(uid)}, linked
+		return out
+	}
+	links := &access.LinkedEvidence{Items: []access.LinkedResource{link}, Omitted: 0, Partial: false, Reason: ""}
+	changes := func(before, after *DeleteEvidence) string {
+		return deleteChanges([]*DeleteEvidence{before}, DeleteRecheck{Evidence: []*DeleteEvidence{after}, Lost: nil}, func(typ string) string {
+			return map[string]string{"pods": "Pod"}[typ]
+		})
+	}
+
+	require.Empty(t, changes(evidence("first", links), evidence("first", links)))
+	require.Equal(t, "New dependent: Pod member.", changes(evidence("first", nil), evidence("second", nil)))
+	require.Equal(t, "New linked resource: Pod consumer.", changes(evidence("first", nil), evidence("first", links)))
+	hidden := access.LinkedResource{Direction: "", Relationship: "uses", Plugin: "p1", Type: "pods", Connection: "", Name: "", Hidden: true}
+	hiddenLinks := func(n int) *access.LinkedEvidence {
+		return &access.LinkedEvidence{Items: slices.Repeat([]access.LinkedResource{hidden}, n), Omitted: 0, Partial: false, Reason: ""}
+	}
+	require.Equal(t, "New linked resource: Pod (hidden).", changes(evidence("first", hiddenLinks(1)), evidence("first", hiddenLinks(2))), "a second one like the first")
+	require.Empty(t, changes(evidence("first", hiddenLinks(2)), evidence("first", hiddenLinks(1))))
+
+	counted := func(uid string, cut bool, types ...access.DependentCount) *DeleteEvidence {
+		out := evidence(uid, nil)
+		out.DependentsCut = cut
+		out.DependentCounts = &access.DependentCounts{Total: &access.DependentNumber{N: 20, AtLeast: false}, ByType: types, OmittedTypes: 0, Partial: false, Reason: ""}
+		return out
+	}
+	of := func(typ string, n int) access.DependentCount {
+		return access.DependentCount{Type: typ, DependentNumber: access.DependentNumber{N: n, AtLeast: false}}
+	}
+	require.Equal(t, "New dependent: 1 more.", changes(counted("first", false, of("pods", 20)), counted("first", false, of("jobs", 1), of("pods", 19))), "another type under one total")
+	require.Empty(t, changes(counted("first", true, of("pods", 20)), counted("second", true, of("pods", 20))), "a member that the cut list did not hold is not new")
+	require.Equal(t, "New dependent: 1 more.", changes(counted("first", true, of("pods", 20)), counted("second", true, of("jobs", 1), of("pods", 19))))
+
+	unread := access.LinksNotChecked()
+	require.Empty(t, changes(evidence("first", &unread), evidence("first", links)))
+}
+
+// The question names a few of what is new and counts the rest, each name cleaned as a question's names are.
+func TestDeleteQuestionNamesWhatIsNew(t *testing.T) {
+	evidence := func(finalizers []string, members ...string) *DeleteEvidence {
+		out := new(DeleteEvidence)
+		out.Finalizers = finalizers
+		for _, finalizer := range finalizers {
+			out.FinalizersDigest.Add(finalizer)
+		}
+		for _, id := range members {
+			out.Dependents = append(out.Dependents, resourcev2.ResourceReference{
+				Address:     resourcev2.ResourceAddress{Provider: "provider", Authority: "authority", Type: "sets", Scope: nil, ID: id},
+				Incarnation: new("uid-" + id),
+			})
+		}
+		return out
+	}
+	before := []*DeleteEvidence{evidence(nil), evidence([]string{"example.com/old"})}
+	after := []*DeleteEvidence{evidence([]string{"example.com/hold"}, "web-\u202e7c9f", "b", "c", "d", "e"), evidence([]string{"example.com/hold"})}
+
+	said := deleteChanges(before, DeleteRecheck{Evidence: after, Lost: nil}, func(string) string { return "ReplicaSet" })
+
+	require.Equal(t, "New dependents: ReplicaSet web-7c9f, ReplicaSet b, ReplicaSet c and 2 more. New finalizer: example.com/hold. Finalizer removed: example.com/old.", said)
+}
+
+// What a question could not show, or what a later reading no longer gives, is compared all the same.
+func TestDeleteAsksAgainForWhatWasNotShownOrNotReadAgain(t *testing.T) {
+	member := func(id string) resourcev2.ResourceReference {
+		return resourcev2.ResourceReference{
+			Address:     resourcev2.ResourceAddress{Provider: "provider", Authority: "authority", Type: "pods", Scope: nil, ID: id},
+			Incarnation: new("uid-" + id),
+		}
+	}
+	evidence := func(change func(*DeleteEvidence)) *DeleteEvidence {
+		out := new(DeleteEvidence)
+		change(out)
+		return out
+	}
+	owned := func(listed string, all ...string) *DeleteEvidence {
+		return evidence(func(e *DeleteEvidence) {
+			e.Dependents = []resourcev2.ResourceReference{member(listed)}
+			for _, id := range all {
+				e.Owned = append(e.Owned, DependentFingerprint(member(id)))
+			}
+		})
+	}
+	linked := func(omitted int, every ...uint64) *DeleteEvidence {
+		return evidence(func(e *DeleteEvidence) {
+			e.LinkedEvidence = &access.LinkedEvidence{Items: nil, Omitted: omitted, Partial: false, Reason: "", Every: every}
+		})
+	}
+	changes := func(before, after *DeleteEvidence) string {
+		return deleteChanges([]*DeleteEvidence{before}, DeleteRecheck{Evidence: []*DeleteEvidence{after}, Lost: nil}, func(typ string) string { return typ })
+	}
+	nothing := evidence(func(*DeleteEvidence) {})
+
+	require.Equal(t, "New dependent: 1 more.", changes(owned("a", "a", "b"), owned("a", "a", "c")))
+	require.Empty(t, changes(owned("a", "a", "b"), owned("a", "a")), "one that left")
+	require.Equal(t, "New linked resource: 1 more.", changes(linked(2, 1, 2), linked(2, 1, 3)))
+	require.Empty(t, changes(linked(2, 1, 2), linked(1, 1)), "one that left")
+
+	failed := evidence(func(e *DeleteEvidence) { e.RecheckFailed, e.DependentsUnread = true, true })
+	require.Equal(t, "The resource could not be read again. The dependents could not be read again.", changes(nothing, failed))
+	require.Empty(t, changes(failed, failed), "it is asked about once")
+	unchecked := evidence(func(e *DeleteEvidence) { e.LinkedEvidence = new(access.LinksNotChecked()) })
+	require.Equal(t, "Linked resources could not be checked again.", changes(nothing, unchecked))
+	require.Empty(t, changes(unchecked, unchecked))
+	// The host's own warning is said when it is new, whether or not the record's warnings can be named.
+	limited := evidence(func(e *DeleteEvidence) { e.Warnings, e.Limited = []string{"Not all of it could be shown."}, true })
+	require.Equal(t, "New warning: Not all of it could be shown.", changes(nothing, limited))
 }

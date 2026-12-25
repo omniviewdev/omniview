@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -58,6 +60,8 @@ type sourceSession struct {
 	// idle is the place of the session among those that have no reader and are kept for one that may come back (source_idle.go), in the order they lost their last; zero while it
 	// has readers. It changes under the coordinator's lock.
 	idle atomic.Uint64
+	// idleStop cancels the end of an idle session of one object (source_idle.go). It changes under the coordinator's lock.
+	idleStop func() bool
 	// warm says that the session holds a committed snapshot: the rows that a reader that joins it is given at once. It is hasSnapshot, which the session's lock guards, where the
 	// coordinator can read it under its own lock alone, to decide whether a session that lost its last reader is worth keeping.
 	warm atomic.Bool
@@ -121,6 +125,18 @@ type sourceSession struct {
 	attempts            []time.Time
 	attemptParent       trace.SpanContext
 	autoReopening       bool
+	// How the host opens the session again after it failed (source_retry.go): retry numbers the attempts, so that only the last one that was asked for is made, retries counts the failures
+	// in a row, retrying says that an attempt runs, and followed is since when the session follows its source.
+	retry    uint64
+	retries  int
+	retrying bool
+	followed time.Time
+	// quiet says that the server behind the source has stopped answering (connectionHeard).
+	quiet bool
+	// opened is when the session last opened its source.
+	opened time.Time
+	// changedAt is when the source last told a changed row while it knew its coverage, as nanoseconds of the coordinator's clock. The coordinator reads it under its own lock alone.
+	changedAt atomic.Int64
 	// visuals is the session's membership in the derived store (nil without one).
 	visuals *derived.Holder
 	// links binds its members' derived links to their target types' authorities.
@@ -131,10 +147,14 @@ type sourceSession struct {
 	visualDemandSeen   bool
 	// Search retains only admitted names and exact references, not source rows. Each window that reads the session has a store of its own, an actor, and the
 	// session publishes what it observes to each of them, by owner.
-	searchActors     map[string]*observedSearchActor
-	searchCatalog    observedSearchCatalog
-	searchKindName   string
-	searchSensitive  bool
+	searchActors   map[string]*observedSearchActor
+	searchCatalog  observedSearchCatalog
+	searchKindName string
+	// searchNamed says that the type's descriptor was read and is not sensitive: until then a member is told by its id and not
+	// by the name the plugin chose.
+	searchNamed bool
+	// catalogDescribed says that a catalog newer than the current stream described the session.
+	catalogDescribed bool
 	searchResnapshot bool
 	// ticket is what the host answered of the owners of the session, for the critical section that took the lock with lockAdmitted (source_readers.go).
 	ticket readerTicket
@@ -261,7 +281,25 @@ func (s *sourceSession) publishStatusLocked(state string, err error) {
 		go s.coordinator.settleIdle(s, true)
 	}
 	if accessLost {
+		s.retrying = false
 		return
+	}
+	switch state {
+	case sourceStateOpening, sourceStateSnapshotting:
+		if s.retrying {
+			// The readers are told what comes of the attempt, and not that it runs.
+			return
+		}
+	case sourceStateFollowing:
+		s.retrying, s.followed = false, s.coordinator.now()
+	case sourceStateFinished:
+		s.retrying = false
+	case sourceStateFailed:
+		s.retrying = false
+		s.retryLaterLocked()
+		if apperror.ClassOf(s.readFailureCode) == apperror.ClassOffline {
+			s.coordinator.ctrl.healthSuspect(s.pluginID, s.target.Route.Connection)
+		}
 	}
 	for _, v := range s.views {
 		v.statusLocked()
@@ -280,6 +318,11 @@ func (s *sourceSession) startLocked() {
 		return
 	}
 	s.retireAttemptLocked()
+	if s.stream != nil {
+		// Of an attempt that the source never answered.
+		s.stream.Close()
+		s.stream = nil
+	}
 	s.openAttemptLocked(nil)
 }
 
@@ -295,9 +338,11 @@ func (s *sourceSession) retireAttemptLocked() {
 
 func (s *sourceSession) openAttemptLocked(refresh *sourceSearchRefresh) {
 	s.searchCatalog.revision, s.searchCatalog.changes = "", 0
+	s.catalogDescribed = false
 	s.searchResnapshot = refresh != nil
 	generation := uuid.NewString()
 	s.generation = generation
+	s.opened = s.coordinator.now()
 	s.admission = nil
 	s.admissionContext = nil
 	s.staging = make(map[string]sourceMember)
@@ -753,6 +798,10 @@ func sourceTransientError(code string) bool {
 	return code == "UNAVAILABLE" || code == "CONNECTION_ERROR" || code == "TIMEOUT"
 }
 func (s *sourceSession) resetLocked(message string) {
+	if s.retrying {
+		s.statusLocked(sourceStateFailed, resourcev2.NewError(scopeCodeResetRequired, message))
+		return
+	}
 	ctx := s.ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -776,6 +825,11 @@ func (s *sourceSession) resetLocked(message string) {
 		v.resetLocked("sourceReset", message)
 	}
 	s.deliverSnapshotLocked("")
+	s.reopenLaterLocked()
+}
+
+// reopenLaterLocked waits to open a stream that broke again, and fails the session when its attempts are used up. The caller holds the session's lock.
+func (s *sourceSession) reopenLaterLocked() {
 	now := s.coordinator.now()
 	recent := s.attempts[:0]
 	for _, t := range s.attempts {
@@ -785,22 +839,41 @@ func (s *sourceSession) resetLocked(message string) {
 	}
 	s.attempts = recent
 	if len(s.attempts) >= len(sourceReopenBackoff) {
+		s.retries = max(s.retries, len(s.attempts))
 		s.statusLocked("failed", resourcev2.NewError("RESET_REQUIRED", "Source reconnect limit reached."))
 		return
 	}
 	delay := sourceReopenBackoff[len(s.attempts)]
 	s.attempts = append(s.attempts, now)
+	s.reopenLocked(delay, false)
+}
+
+// reopenLocked opens a stream that broke again after the delay, and in its turn when the end of an outage woke it. The caller holds the session's lock.
+func (s *sourceSession) reopenLocked(delay time.Duration, woken bool) {
 	generation := s.generation
 	sessionCtx := s.ctx
+	connection := s.target.Route.Connection
 	go func() {
-		select {
-		case <-s.coordinator.after(delay):
-		case <-sessionCtx.Done():
-			return
+		if woken {
+			if !s.coordinator.waitTurn(sessionCtx, delay, healthKey{s.pluginID, connection}) {
+				return
+			}
+		} else {
+			select {
+			case <-s.coordinator.after(delay):
+			case <-sessionCtx.Done():
+				return
+			}
 		}
+		standing := s.coordinator.ctrl.healthNow(s.pluginID, connection)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if !s.closed && s.generation == generation {
+			if standing == healthFails {
+				// The check of the connection asks for all of its sessions (source_retry.go).
+				s.reopenLaterLocked()
+				return
+			}
 			telemetry.RecordPluginStreamEvent(sessionCtx, s.pluginID, "source", "reconnect")
 			if s.coordinator.ctrl.logger != nil {
 				s.coordinator.ctrl.logger.Debugw(
@@ -842,8 +915,14 @@ func (s *sourceSession) restartFailed(ctx context.Context) error {
 	return s.refreshBoundLocked(ctx)
 }
 
-// Caller holds the session lock.
+// refreshBoundLocked reads the source again for somebody who asked, and its readers are told that it loads. Caller holds the session lock.
 func (s *sourceSession) refreshBoundLocked(ctx context.Context) error {
+	s.retrying = false
+	return s.readBoundLocked(ctx)
+}
+
+// Caller holds the session lock.
+func (s *sourceSession) readBoundLocked(ctx context.Context) error {
 	if s.closed {
 		return ctx.Err()
 	}
@@ -877,17 +956,22 @@ func (s *sourceSession) refreshLocked(ctx context.Context, refresh *sourceSearch
 		return errObjectReadChanged
 	}
 	c := s.coordinator.ctrl
-	s.attempts = nil
+	if !s.retrying {
+		// Only somebody who asks lifts the limit of the resets (reopenLaterLocked, invalidateBinding).
+		s.attempts = nil
+	}
 	s.autoReopening = false
 	s.retireAttemptLocked()
 	if s.stream != nil {
 		s.stream.Close()
 		s.stream = nil
 	}
-	for _, v := range s.views {
-		v.resetLocked("sourceReset", "Source refreshed.")
+	if !s.retrying {
+		for _, v := range s.views {
+			v.resetLocked("sourceReset", "Source refreshed.")
+		}
+		s.deliverSnapshotLocked("")
 	}
-	s.deliverSnapshotLocked("")
 	// Closing the stream and rebuilding view snapshots may block. Recheck
 	// under the source fence before publishing a new opening state.
 	c.pluginsMu.RLock()
@@ -913,6 +997,7 @@ func (s *sourceSession) refreshLocked(ctx context.Context, refresh *sourceSearch
 func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resourcev2.SourceStreamOpener, generation *pluginState, ctx context.Context, cancel context.CancelFunc, mode string) {
 	s.cancelRunRefreshLocked()
 	s.cancel()
+	s.retrying = false
 	s.retireAttemptLocked()
 	if s.stream != nil {
 		s.stream.Close()
@@ -1222,6 +1307,7 @@ func (s *sourceSession) replaceSnapshotLocked(exhausted bool, provenance *source
 	s.staging = nil
 	s.stagingBytes = 0
 	s.hasSnapshot = true
+	s.quiet = false
 	s.warm.Store(true)
 	s.confirmed.Store(s.coordinator.now().UnixNano())
 	s.autoReopening = false
@@ -1310,6 +1396,11 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 	if len(frames) != 0 {
 		frameContext = frames[0]
 	}
+	// A session of an object keeps its one row below.
+	var named []string
+	if s.object == nil && frameContext.descriptor != nil {
+		named = namedIDs(s.target.Scope, frameContext.descriptor)
+	}
 	// The receipt is independent of provider versions, names and UIDs. An unchanged sibling
 	// retains its receipt. A replacement at the same address and UID cannot replay its predecessor.
 	var receipt string
@@ -1332,7 +1423,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		}
 		if !s.hasSnapshot && frameContext.descriptor != nil {
 			// The rows of a first snapshot are told while it is read (loadingRows), so what withholds a name is known before the first of them.
-			s.describeSearchLocked(*frameContext.descriptor)
+			s.describeStreamLocked(*frameContext.descriptor)
 		}
 		var costs [resourcev2.MaxSourceBatchItems]sourceMemberCost
 		reserved := s.stagingBytes
@@ -1376,7 +1467,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			if err = s.validateFrameObservation(frameContext, o); err != nil {
 				return true, err
 			}
-			if s.object != nil && o.Record.Reference.Address.ID != s.object.grant.Object {
+			if id := o.Record.Reference.Address.ID; s.object != nil && id != s.object.grant.Object || named != nil && !slices.Contains(named, id) {
 				continue
 			}
 			member, key, err := makeSourceMember(o, costs[i])
@@ -1458,7 +1549,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			var key string
 			var next *sourceMember
 			if change.Observation != nil {
-				if s.object != nil && change.Observation.Record.Reference.Address.ID != s.object.grant.Object {
+				if id := change.Observation.Record.Reference.Address.ID; s.object != nil && id != s.object.grant.Object || named != nil && !slices.Contains(named, id) {
 					continue
 				}
 				member, k, err := makeSourceMember(*change.Observation, costs[i])
@@ -1575,6 +1666,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			}
 		}
 		previous := s.provenance
+		wasUnknown := s.status.Coverage != nil && s.status.Coverage.Enumeration == resourcev2.EnumerationUnknown
 		var gone []string
 		c := s.coordinator.ctrl
 		c.pluginsMu.RLock()
@@ -1665,7 +1757,25 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		if s.object == nil || len(touched) != 0 || provenance != previous {
 			s.deliverChangesLocked(upserts, removes)
 		}
+		if provenance != previous {
+			// The changes tell a reader the rows, and only a status tells the coverage. A source that no longer knows it may have lost its server.
+			for _, v := range s.views {
+				v.statusLocked()
+			}
+			switch known := provenance.coverage.Enumeration != resourcev2.EnumerationUnknown; {
+			case !known:
+				s.coordinator.ctrl.healthSuspect(s.pluginID, s.target.Route.Connection)
+			case wasUnknown:
+				s.coordinator.ctrl.healthReturned(s.pluginID, s.target.Route.Connection)
+			}
+		}
+		if len(touched) != 0 && s.status.Coverage != nil && s.status.Coverage.Enumeration != resourcev2.EnumerationUnknown {
+			s.changedAt.Store(s.coordinator.now().UnixNano())
+		}
 	case frame.Reset != nil:
+		if frame.Reset.Reason == resourcev2.SourceResetContinuityLost {
+			s.coordinator.ctrl.healthSuspect(s.pluginID, s.target.Route.Connection)
+		}
 		s.resetLocked("Source continuity lost.")
 		return true, nil
 	case frame.Failed != nil:

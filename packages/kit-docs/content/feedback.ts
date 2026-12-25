@@ -29,6 +29,16 @@ export const entries = {
       'Indeterminate progress uses a stripe by default. Set indeterminateMotion to sweep for a moving segment. Both respect reduced motion.',
     ],
   },
+  ActivityTrack: {
+    summary: 'How far a piece of work of many parts is: finished, under way, failed and set aside, on one thin track.',
+    guidance: [
+      'Name the work with label. It is not visible, so place the name and the status beside the track.',
+      'Pass total and the count of each part with its word. The parts are drawn in one order, finished first, whatever order they come in; what is left of the total stays empty. Up to 16 are drawn piece by piece, more by their share.',
+      'Leave total out when nobody knows it: the track is hatched and claims no value. Use valueText for units such as “2 of 5 files”; without it the counts and their words are the value and the tip.',
+      'Set still when the counts are the last that were seen, as for paused work or a source that is silent. Nothing in the track moves by itself.',
+      'Use ProgressBar for one measured share, and StackBar for amounts with a legend.',
+    ],
+  },
   LoadingRegion: {
     summary: 'The placeholder of a region whose content waits for data and has no table: static bars after 250 ms.',
     guidance: [
@@ -157,7 +167,19 @@ export const entries = {
       'A null value is a gap: the line stops and starts again, and a lone sample is a dot. Never fill a gap with zero. Pass range for the window you asked for, so that missing samples at its ends show as missing.',
       'Put your unit in format; a unit every tick repeats is printed on the top tick only, and the same words are used in the tips and the name. The value axis starts at zero unless min says otherwise; use max for a percent.',
       'Use area for the series the chart is about and dashed for a second reading of the same quantity. Add thresholds for an alarm, a budget or an objective, with words that carry their figure. The key shows for two series or a threshold; set legend to change that.',
-      'The chart is one image named by its label and each series’ latest, lowest and highest value; a tip over each instant gives its time and every series’ value. For a trend in a table cell use Sparkline.',
+      'By default the chart is one image with a tip for each displayed instant. For a trend in a table cell use Sparkline.',
+      'For linked inspection, give each chart the same timeMs and one stable onChange callback: the readings come from the series, and a chart with no sample at that time shows none. To word the readings yourself, supply a summary and increasing stops. Include explicit gaps such as “11:22 · Requests not recorded”, and put each series of a reading on its own line. The reading is printed above the plot. onChange gets the time under the pointer and null when the pointer leaves. A click or a key holds the time while the chart has the focus, so that crossing a chart does not change it. Escape lets it go. Arrow keys step through readings, ten with Shift; Page Up and Page Down go a tenth of the way; Home and End reach the extremes.',
+      'Offer the readings as a table: set view to "table" and put a SegmentedControl in the card’s actions. The table lists every instant of the window, unsampled, in the words of format, and a missing value is a dash whose tip says whether the series reported a gap or has no sample. Keep view with the time and the selection, so that switching loses neither.',
+      'Give annotations distinct IDs and labels with their times. Intervals clip to the visible window. Select a label to isolate an event, or select it again to restore all events. Provide at most 32 per chart.',
+    ],
+  },
+  BarChart: {
+    summary: 'Amounts per bucket of time: a bar for each bucket, stacked for two series or more, with zero, not recorded and no sample told apart.',
+    guidance: [
+      'Supply buckets that are already added up. Each point has the start of its bucket and the amount in it, and bucketMs is the length they share. The chart never bins or adds up over time.',
+      'Report a quiet bucket as zero and one that was not recorded as null. Zero is a mark on the baseline, null is a dashed band, and a bucket with no point is left empty. In a stack a band means that the bar is not the whole amount.',
+      'Stack only parts of one amount, such as 4xx and 5xx. The first series is at the bottom. For amounts that do not add up, use a chart for each.',
+      'Use LineChart for a level or a rate that is sampled, and BarChart for counts of what happened in a span. thresholds, annotations, view and inspection are the same as in LineChart. The cursor takes a whole bucket, whose timeMs is its start.',
     ],
   },
   Treemap: {

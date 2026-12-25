@@ -44,7 +44,7 @@ func seedScrubStore(t *testing.T, s *Store) {
 	require.NoError(t, s.SavePluginSettings("flux", map[string]any{"token": scrubPlanted, "theme": "dark"}))
 	require.NoError(t, s.SavePluginSettings("other", map[string]any{"token": "other-secret", "theme": "light"}))
 	require.NoError(t, s.SaveCategory("appearance", map[string]any{"theme": "dark"}))
-	require.NoError(t, s.SaveMCPRelayConfig(map[string]any{"token": "relay-token", "port": 4000}))
+	require.NoError(t, s.SaveMCPRelayConfig(map[string]any{"token": "relay-token", "port": 4000}, map[string]any{"token": "relay-token", "port": 4000}))
 }
 
 // requireSeededData checks what seedScrubStore stored, after flux's credential
@@ -146,7 +146,7 @@ func TestAScrubIsOwedOnlyAfterACredentialIsDestroyed(t *testing.T) {
 			return s.SaveCategory("appearance", map[string]any{"theme": "light"})
 		}, false, false},
 		{"rotating the MCP token", func(s *Store) error {
-			return s.SaveMCPRelayConfig(map[string]any{"token": "rotated", "port": 4000})
+			return s.SaveMCPRelayConfig(map[string]any{"token": "rotated", "port": 4000}, map[string]any{"token": "rotated", "port": 4000})
 		}, false, false},
 	}
 	for _, tc := range cases {

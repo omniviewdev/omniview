@@ -84,6 +84,25 @@ func TestNativeRecorderPinsInstanceWithoutRecordingActionData(t *testing.T) {
 	require.NotContains(t, string(snapshot), secret.String)
 }
 
+// The host's own apply and delete have no descriptor of a plugin, and their rows name the object as any other action's row does.
+func TestNativeRecorderNamesTheObjectOfAHostOwnedOperation(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	for _, action := range []string{ApplyActionID, DeleteActionID} {
+		request := recorderInstanceRequest(fixture, "object", new("original-incarnation"))
+		request.Action, request.ExpectedDescriptor = action, nil
+		service := newRecorderTestService(t)
+		recorder := newNativeRecorderForTest(t, service, nil)
+
+		recording, err := recorder.Begin(batchRecorderTestContext(t, request), pipelineGuardPlugin, request, nil, "")
+		require.NoError(t, err)
+
+		record := recording.Current()
+		require.Nil(t, record.Action, action)
+		require.NotNil(t, record.Source.Resource, action)
+		require.Equal(t, request.Reference, record.Source.Resource.Reference, action)
+	}
+}
+
 func batchRecorderTestContext(t *testing.T, first resourcev2.ActionRequest) context.Context {
 	t.Helper()
 	window := invocation.NewScope(invocation.KindWindow)
@@ -517,12 +536,12 @@ func TestRecorderReportsUndurableProgressAndKeepsCommittedRecord(t *testing.T) {
 	require.NoError(t, err)
 	before := recording.Current()
 
-	require.NoError(t, root.Remove("activities.json"))
-	require.NoError(t, root.MkdirAll("activities.json", 0700))
+	require.NoError(t, root.Remove("activity-history.json"))
+	require.NoError(t, root.MkdirAll("activity-history.json", 0700))
 	blocked := true
 	t.Cleanup(func() {
 		if blocked {
-			require.NoError(t, root.Remove("activities.json"))
+			require.NoError(t, root.Remove("activity-history.json"))
 		}
 	})
 	recording.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{
@@ -539,7 +558,7 @@ func TestRecorderReportsUndurableProgressAndKeepsCommittedRecord(t *testing.T) {
 	}
 	require.Equal(t, before, recording.Current(), "an undurable update cannot replace the current observation")
 
-	require.NoError(t, root.Remove("activities.json"))
+	require.NoError(t, root.Remove("activity-history.json"))
 	blocked = false
 	recording.Observe(ActionSnapshot{Sequence: 2, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventComplete}})
 	finished := recording.Current()

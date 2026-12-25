@@ -65,6 +65,10 @@ const (
 	// PollFloor raises the coordinator's one-second minimum to the plan's 15 seconds to bound repeated provider work.
 	PollFloor = 15 * time.Second
 
+	// CurrentStep is the grid of the instant of a current read that names none: the reads of one step ask for one instant,
+	// so that they share an answer of the cache.
+	CurrentStep = PollFloor
+
 	// ReadBytes uses the coordinator's finiteMaxBytes as the reader's default and ceiling, matching the SDK response cap.
 	ReadBytes = 4 << 20
 	// ReadRows is the plan's new default for logs and events: keep the newest rows without filling the SDK's 10,000-row cap.
@@ -82,4 +86,11 @@ const (
 	// CloseDeadline bounds the close of a provider's session. It is longer than the ten seconds that a plugin waits for the
 	// goroutines of a session, as logs v2's is.
 	CloseDeadline = 15 * time.Second
+
+	// MaxSourceRecords bounds the sources whose health is kept. One more takes the place of the one that was written longest ago, which then reads as not read yet.
+	MaxSourceRecords = 1024
+	// MaxStoppedConnections bounds the connections that a record names as those whose reads failed.
+	MaxStoppedConnections = 16
+	// HealthEventInterval is the least time between two tellings that the health of sources changed.
+	HealthEventInterval = time.Second
 )

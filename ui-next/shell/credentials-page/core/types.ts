@@ -11,7 +11,7 @@ export type Face = { readonly role: Role; readonly word: string };
 // ---------------------------------------------------------------------------------------------------------------------------
 // What the service answers (`credentialservice.ts`, `models.ts`), as far as the page reads it. Structural, so the generated classes satisfy them as they are and a test builds them as objects.
 
-export type WireStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: string };
+export type WireStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: string; readonly advice?: string | undefined };
 /** The answer of a reset: the status afterwards, and what the host could not revoke before it erased the store, which no other status says. */
 export type WireReset = WireStatus & {
   readonly unrevoked?: number | undefined;
@@ -79,7 +79,7 @@ export type WireRevocation = {
  * A plugin that declares the credential capability, as the inventory says it (`PluginManager.ListPlugins`): its manifest's name, whether its process runs, and what its manifest says of its mark: the glyph it names (`icon`, the SDK's name for it) and the address
  * where the host serves the image it ships (`iconUrl`). A plugin that is only a backend has no entry in the window's plugin store, so this is where the page reads its mark.
  */
-export type CredentialPlugin = { readonly id: string; readonly name: string; readonly running: boolean; readonly icon?: string | undefined; readonly iconUrl?: string | undefined };
+export type CredentialPlugin = { readonly id: string; readonly name: string; readonly running: boolean; readonly builtin?: boolean | undefined; readonly icon?: string | undefined; readonly iconUrl?: string | undefined };
 
 /** What the host tells the window, one value for each `credential/*` event, read from the payload by the seam's adapter. */
 export type CredentialEvent =
@@ -195,6 +195,23 @@ export type WireIssuedRequest = {
   readonly label: string;
 };
 
+/** One way the host suggests to fill a slot (`CredentialSuggestion`): ids, fixed words and settings, and no material. */
+export type WireSuggestion = {
+  readonly action: string;
+  readonly reason: string;
+  /** The credential to bind, and empty where one is to be made. */
+  readonly credential: string;
+  readonly issuerPlugin: string;
+  readonly issuer: string;
+  readonly candidate: string;
+  readonly parameters?: Readonly<Record<string, string | undefined>> | null;
+  readonly holderPlugin: string;
+  readonly holderConnection: string;
+};
+
+/** The ways the host suggests for one slot that nothing is bound to, and how many more fit it (`CredentialSlotSuggestions`). */
+export type WireSlotSuggestions = { readonly slot: string; readonly ways?: readonly WireSuggestion[] | null; readonly leftOut: number; readonly unanswered?: boolean | undefined };
+
 /**
  * The credential service as the page needs it: a seam, so that a test and the probe's fixture answer from memory (`testing.ts`). The production one is `service.ts`.
  * Every read takes the signal that ends it: a read may wait on the keychain's prompt for as long as the person takes (the host holds the store's lock meanwhile), so a person must be able to give up on one.
@@ -244,6 +261,8 @@ export type CredentialsClient = {
   readonly createIssued: (plugin: string, request: WireIssuedRequest) => Promise<string>;
   /** `ResetIssuedCredential`: makes the host ask the issuer again for a credential it stopped asking for. Answers whether it had stopped; rejects with the host's error. */
   readonly resetRecipe: (plugin: string, id: string) => Promise<{ readonly reset: boolean }>;
+  /** `SuggestCredentials`: ways to fill the unbound slots of one connection. It asks issuers what they offer, changes nothing and never prompts. */
+  readonly suggestions: (plugin: string, connection: string, signal: AbortSignal) => Promise<readonly WireSlotSuggestions[] | null>;
   /** Calls `listener` when the page's events connection came back after it dropped (server mode: nothing told while it was down is replayed). Absent where there is no such connection. */
   readonly onReconnect?: ((listener: () => void) => () => void) | undefined;
 };
@@ -253,7 +272,7 @@ export type CredentialsClient = {
 
 /** `none` while the store is usable; `unknown` for a word of a newer host. */
 export type Recovery = 'none' | 'retry' | 'user' | 'unknown';
-export type StoreStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: Recovery };
+export type StoreStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: Recovery; readonly advice?: string | undefined };
 /** What a reset could not revoke before it erased the journal that recorded it: how many leases of the issuers that revoke, and the latest instant that one of them can be valid (`undefined` where none is known). The answer of the reset alone says it, and says apart from it the leases that could never be revoked. */
 export type ResetLoss = {
   readonly count: number;
@@ -305,6 +324,7 @@ export type PluginFacts = {
   readonly id: string;
   readonly name: string;
   readonly running: boolean;
+  readonly builtin?: boolean | undefined;
   /** What the plugin's manifest says of its mark (`CredentialPlugin`). */
   readonly icon?: string | undefined;
   readonly iconUrl?: string | undefined;

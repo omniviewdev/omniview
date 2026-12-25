@@ -192,6 +192,7 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
             <button
               key={key}
               type="button"
+              tabIndex={0}
               className={styles.mode}
               aria-pressed={mode[key]}
               aria-label={MODE_LABELS[key][0]}

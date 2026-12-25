@@ -26,6 +26,26 @@ export class Check {
     "enabled": boolean;
 
     /**
+     * Type is the types the check judges, as it writes them: one, a prefix or every one.
+     */
+    "type": string;
+
+    /**
+     * Needs is what the check reads beyond the facts of its object: the body and the kinds of its bindings.
+     */
+    "needs"?: string[];
+
+    /**
+     * Clock is the step of a check that compares ages.
+     */
+    "clock"?: string;
+
+    /**
+     * ParamsSchema types the parameters of the check, as one closed object. Absent for a check with none.
+     */
+    "paramsSchema"?: json$0.RawMessage;
+
+    /**
      * Severity is the severity on this connection, and DeclaredSeverity the one of the check.
      */
     "severity": string;
@@ -36,6 +56,11 @@ export class Check {
      * none.
      */
     "params"?: { [_ in string]?: json$0.RawMessage };
+
+    /**
+     * Defaults are the values the check declares: a value that is its default is not one a person has to set.
+     */
+    "defaults"?: { [_ in string]?: json$0.RawMessage };
 
     /**
      * Refusals say why a check does not run on the connection though it may be on.
@@ -67,6 +92,9 @@ export class Check {
         if (!("enabled" in $$source)) {
             this["enabled"] = false;
         }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
         if (!("severity" in $$source)) {
             this["severity"] = "";
         }
@@ -81,14 +109,22 @@ export class Check {
      * Creates a new Check instance from a string or object.
      */
     static createFrom($$source: any = {}): Check {
-        const $$createField10_0 = $$createType0;
-        const $$createField11_0 = $$createType1;
+        const $$createField9_0 = $$createType0;
+        const $$createField14_0 = $$createType1;
+        const $$createField15_0 = $$createType1;
+        const $$createField16_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("needs" in $$parsedSource) {
+            $$parsedSource["needs"] = $$createField9_0($$parsedSource["needs"]);
+        }
         if ("params" in $$parsedSource) {
-            $$parsedSource["params"] = $$createField10_0($$parsedSource["params"]);
+            $$parsedSource["params"] = $$createField14_0($$parsedSource["params"]);
+        }
+        if ("defaults" in $$parsedSource) {
+            $$parsedSource["defaults"] = $$createField15_0($$parsedSource["defaults"]);
         }
         if ("refusals" in $$parsedSource) {
-            $$parsedSource["refusals"] = $$createField11_0($$parsedSource["refusals"]);
+            $$parsedSource["refusals"] = $$createField16_0($$parsedSource["refusals"]);
         }
         return new Check($$parsedSource as Partial<Check>);
     }
@@ -157,6 +193,11 @@ export class CoverageAnswer {
     "unread"?: string;
     "types": TypeCoverage[];
     "skipped": SkippedType[];
+
+    /**
+     * TurnedOff are the types that checks target and every one of those checks is off.
+     */
+    "turnedOff": string[];
     "passes": number;
     "stale": boolean;
     "rows": CoverageRow[];
@@ -177,6 +218,9 @@ export class CoverageAnswer {
         }
         if (!("skipped" in $$source)) {
             this["skipped"] = [];
+        }
+        if (!("turnedOff" in $$source)) {
+            this["turnedOff"] = [];
         }
         if (!("passes" in $$source)) {
             this["passes"] = 0;
@@ -203,9 +247,10 @@ export class CoverageAnswer {
     static createFrom($$source: any = {}): CoverageAnswer {
         const $$createField2_0 = $$createType7;
         const $$createField3_0 = $$createType9;
-        const $$createField6_0 = $$createType11;
-        const $$createField7_0 = $$createType13;
-        const $$createField8_0 = $$createType15;
+        const $$createField4_0 = $$createType0;
+        const $$createField7_0 = $$createType11;
+        const $$createField8_0 = $$createType13;
+        const $$createField9_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
             $$parsedSource["types"] = $$createField2_0($$parsedSource["types"]);
@@ -213,14 +258,17 @@ export class CoverageAnswer {
         if ("skipped" in $$parsedSource) {
             $$parsedSource["skipped"] = $$createField3_0($$parsedSource["skipped"]);
         }
+        if ("turnedOff" in $$parsedSource) {
+            $$parsedSource["turnedOff"] = $$createField4_0($$parsedSource["turnedOff"]);
+        }
         if ("rows" in $$parsedSource) {
-            $$parsedSource["rows"] = $$createField6_0($$parsedSource["rows"]);
+            $$parsedSource["rows"] = $$createField7_0($$parsedSource["rows"]);
         }
         if ("quarantines" in $$parsedSource) {
-            $$parsedSource["quarantines"] = $$createField7_0($$parsedSource["quarantines"]);
+            $$parsedSource["quarantines"] = $$createField8_0($$parsedSource["quarantines"]);
         }
         if ("sources" in $$parsedSource) {
-            $$parsedSource["sources"] = $$createField8_0($$parsedSource["sources"]);
+            $$parsedSource["sources"] = $$createField9_0($$parsedSource["sources"]);
         }
         return new CoverageAnswer($$parsedSource as Partial<CoverageAnswer>);
     }
@@ -244,6 +292,11 @@ export class CoverageRow {
     "evidenceErrors": number;
     "quarantined": boolean;
     "refused": string[];
+
+    /**
+     * First says no pass of the check over the type has ended: no finding of it does not yet say anything.
+     */
+    "first"?: boolean;
 
     /** Creates a new CoverageRow instance. */
     constructor($$source: Partial<CoverageRow> = {}) {
@@ -280,7 +333,7 @@ export class CoverageRow {
      */
     static createFrom($$source: any = {}): CoverageRow {
         const $$createField5_0 = $$createType16;
-        const $$createField9_0 = $$createType1;
+        const $$createField9_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("unknown" in $$parsedSource) {
             $$parsedSource["unknown"] = $$createField5_0($$parsedSource["unknown"]);
@@ -662,7 +715,7 @@ export class SkippedType {
      * Creates a new SkippedType instance from a string or object.
      */
     static createFrom($$source: any = {}): SkippedType {
-        const $$createField1_0 = $$createType1;
+        const $$createField1_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("checks" in $$parsedSource) {
             $$parsedSource["checks"] = $$createField1_0($$parsedSource["checks"]);
@@ -775,6 +828,12 @@ export class Suppression {
     "author"?: string;
     "created": string;
     "expires"?: string | null;
+
+    /**
+     * Object is the address of the object a suppression of an object or of one finding is on, as a finding the host
+     * holds names it. It is absent while none is held.
+     */
+    "object"?: resourcev2$0.ResourceAddress | null;
 
     /** Creates a new Suppression instance. */
     constructor($$source: Partial<Suppression> = {}) {
@@ -893,8 +952,8 @@ export class TypeCoverage {
 }
 
 // Private type creation functions
-const $$createType0 = $Create.Map($Create.Any, $Create.Any);
-const $$createType1 = $Create.Array($Create.Any);
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = $Create.Map($Create.Any, $Create.Any);
 const $$createType2 = Check.createFrom;
 const $$createType3 = $Create.Array($$createType2);
 const $$createType4 = NotLoaded.createFrom;

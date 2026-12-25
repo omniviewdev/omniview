@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"strings"
 
 	"github.com/google/uuid"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
@@ -40,7 +42,8 @@ func (t *PIDTracker) RecordOwned(id string, pid int, owner devsession.ProcessOwn
 	if owner.Role != "plugin-backend" {
 		return fmt.Errorf("invalid backend process role")
 	}
-	record, err := devsession.CaptureProcess(pid, owner)
+	// The source is the plugin's directory, which holds what was launched.
+	record, err := devsession.CaptureLaunched(pid, owner, filepath.Join(owner.Source, "bin", plugintypes.BinaryName()))
 	if err != nil {
 		return err
 	}
@@ -53,10 +56,21 @@ func (t *PIDTracker) RecordOwned(id string, pid int, owner devsession.ProcessOwn
 		}
 		if raw, exists := saved[id]; exists && !t.removed[id] {
 			var old devcontract.ProcessIdentity
-			if err = json.Unmarshal(raw, &old); err != nil {
+			err = json.Unmarshal(raw, &old)
+			// The record of this very process, made as it started, gives way to what it says now.
+			another := old.PID != record.PID || old.StartIdentity != record.StartIdentity
+			switch {
+			case t.releaseOwned(owner.WorkspaceID):
+				// A release build holds nothing back on an earlier process (releaseID), so the new one takes the plugin's entry. One that lives, or cannot be looked at, keeps its record beside it;
+				// one that names no process (ErrOwnership) is dropped, as it would hold recoveries back for good.
+				if err == nil && another {
+					if live, liveErr := devsession.ProcessRecordLive(old); live || (liveErr != nil && !errors.Is(liveErr, devsession.ErrOwnership)) {
+						t.pids[id+earlierProcess+old.StartIdentity] = old
+					}
+				}
+			case err != nil:
 				return fmt.Errorf("unowned backend recovery record retained: %w", err)
-			}
-			if old != record {
+			case another:
 				expected := devsession.ProcessOwner{WorkspaceID: owner.WorkspaceID, Generation: old.Generation, Role: "plugin-backend", Source: old.Source}
 				if err := devsession.VerifyOwnedProcess(old, expected); !errors.Is(err, devsession.ErrProcessGone) {
 					return fmt.Errorf("unresolved backend recovery ownership conflict for %s: %v", id, err)
@@ -70,26 +84,68 @@ func (t *PIDTracker) RecordOwned(id string, pid int, owner devsession.ProcessOwn
 	delete(t.removed, id)
 	return nil
 }
+
+// earlierProcess joins a plugin's id, which cannot hold it, to what tells apart a process of the plugin that another one took the entry of.
+const earlierProcess = "/"
+
+// Remove forgets the record of the plugin's process once that process is gone. One that may still run keeps it.
 func (t *PIDTracker) Remove(id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if _, ok := t.pids[id]; ok {
-		delete(t.pids, id)
-		t.removed[id] = true
+	record, ok := t.pids[id]
+	if !ok {
+		return
 	}
+	if live, err := devsession.ProcessRecordLive(record); live || err != nil {
+		return
+	}
+	delete(t.pids, id)
+	t.removed[id] = true
 }
 
 func (t *PIDTracker) Save() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	data := map[string]json.RawMessage{}
-	if b, err := t.stateRoot.ReadFile(pluginPIDFileName); err == nil {
-		if err = json.Unmarshal(b, &data); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	data, err := t.saved()
+	if err != nil {
 		return err
 	}
+	return t.write(data)
+}
+
+// Ended forgets the records of a process whose end the system told of. Its process table can still list it for a moment, which is not a process that runs.
+func (t *PIDTracker) Ended(process devcontract.ProcessIdentity) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	data, err := t.saved()
+	if err != nil {
+		return err
+	}
+	for key, raw := range data {
+		var record devcontract.ProcessIdentity
+		if json.Unmarshal(raw, &record) == nil && record.PID == process.PID && record.StartIdentity == process.StartIdentity {
+			delete(t.pids, key)
+			t.removed[key] = true
+		}
+	}
+	return t.write(data)
+}
+
+// saved is what the file of the records holds. The caller holds the lock.
+func (t *PIDTracker) saved() (map[string]json.RawMessage, error) {
+	data := map[string]json.RawMessage{}
+	b, err := t.stateRoot.ReadFile(pluginPIDFileName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return data, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return data, json.Unmarshal(b, &data)
+}
+
+// write puts what was saved in the file, with what this host has removed and recorded. The caller holds the lock.
+func (t *PIDTracker) write(data map[string]json.RawMessage) error {
 	for id := range t.removed {
 		delete(data, id)
 	}
@@ -134,7 +190,19 @@ func (t *PIDTracker) CleanupStale(logger logging.Logger) {
 	}
 	for id, raw := range data {
 		var record devcontract.ProcessIdentity
-		if err = json.Unmarshal(raw, &record); err != nil || workspace == "" || record.WorkspaceID != workspace || record.Role != "plugin-backend" {
+		err = json.Unmarshal(raw, &record)
+		// A release build terminates nothing: it keeps the record of a process that may still run, and drops one of a process that is gone, whichever id it is under.
+		if err == nil && workspace == "" {
+			live, liveErr := devsession.ProcessRecordLive(record)
+			switch {
+			case liveErr != nil:
+				telemetryutil.LogError(context.Background(), logger, logging.LevelWarn, "a recorded plugin process cannot be looked at; record retained", liveErr, "pluginID", id)
+			case !live:
+				delete(data, id)
+			}
+			continue
+		}
+		if err != nil || workspace == "" || record.WorkspaceID != workspace || record.Role != "plugin-backend" {
 			logger.Warnw(context.Background(), "unowned plugin recovery record retained", "pluginID", id)
 			continue
 		}
@@ -159,7 +227,12 @@ func (t *PIDTracker) CleanupStale(logger logging.Logger) {
 }
 
 func (t *PIDTracker) writeOwnershipFile(data []byte) error {
-	name := pluginPIDFileName + "." + uuid.NewString() + ".tmp"
+	return t.replaceFile(pluginPIDFileName, data)
+}
+
+// replaceFile puts data in the place of target whole and synced, or not at all.
+func (t *PIDTracker) replaceFile(target string, data []byte) error {
+	name := target + "." + uuid.NewString() + ".tmp"
 	file, err := t.stateRoot.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
@@ -172,12 +245,101 @@ func (t *PIDTracker) writeOwnershipFile(data []byte) error {
 	if err != nil {
 		return err
 	}
-	return t.stateRoot.Rename(name, pluginPIDFileName)
+	return t.stateRoot.Rename(name, target)
+}
+
+// releaseIDFileName holds the id that a release build records its plugins' processes under. It has no workspace, and the id is for the records and for nothing else: it is in no environment.
+const releaseIDFileName = "plugin_host_id"
+
+// releaseID is the id of this state folder's records, made at the first of them. Plugins load at once, so it is made under the lock. Nothing is decided by it but which
+// record gives way to a new one: a file that was lost gets another id, and what was recorded under the old one is still looked at (MayRun).
+func (t *PIDTracker) releaseID() (string, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	data, err := t.stateRoot.ReadFile(releaseIDFileName)
+	if err == nil {
+		if id, parseErr := uuid.ParseBytes(data); parseErr == nil && id != uuid.Nil {
+			return id.String(), nil
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	id := uuid.NewString()
+	return id, t.replaceFile(releaseIDFileName, []byte(id))
+}
+
+// releaseOwned says that a record of this workspace id is a release build's own.
+func (t *PIDTracker) releaseOwned(workspaceID string) bool {
+	data, err := t.stateRoot.ReadFile(releaseIDFileName)
+	return err == nil && workspaceID != "" && string(data) == workspaceID
+}
+
+// MayRun says why a process recorded for the plugin may still run, or nothing where none can: there is no record, or every recorded process is gone. A process
+// that has a recorded one's id and another start time is another process. One that cannot be looked at may be the recorded one.
+func (t *PIDTracker) MayRun(id string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	data, err := t.stateRoot.ReadFile(pluginPIDFileName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var records map[string]json.RawMessage
+	if err = json.Unmarshal(data, &records); err != nil {
+		return err
+	}
+	for key, raw := range records {
+		if key != id && !strings.HasPrefix(key, id+earlierProcess) {
+			continue
+		}
+		var record devcontract.ProcessIdentity
+		if err = json.Unmarshal(raw, &record); err != nil {
+			return fmt.Errorf("unowned backend recovery record retained for %s: %w", id, err)
+		}
+		live, liveErr := devsession.ProcessRecordLive(record)
+		if liveErr != nil {
+			return &processStillThereError{record: record, cause: liveErr}
+		}
+		if live {
+			return &processStillThereError{record: record, cause: nil}
+		}
+	}
+	return nil
+}
+
+// processStillThereError is why a recorded process may still run: it does, or it cannot be looked at.
+type processStillThereError struct {
+	record devcontract.ProcessIdentity
+	cause  error
+}
+
+func (e *processStillThereError) Error() string {
+	if e.cause != nil {
+		return fmt.Sprintf("process %d (%s) cannot be looked at: %v", e.record.PID, e.record.Executable, e.cause)
+	}
+	return fmt.Sprintf("process %d (%s) is running", e.record.PID, e.record.Executable)
+}
+
+func (e *processStillThereError) Unwrap() error { return e.cause }
+
+// interruptedProcess is which process an error of MayRun is about; empty where the record could not be read.
+func interruptedProcess(mayRun error) *plugintypes.InterruptedProcess {
+	var there *processStillThereError
+	if !errors.As(mayRun, &there) {
+		return &plugintypes.InterruptedProcess{PID: 0, Path: ""}
+	}
+	return &plugintypes.InterruptedProcess{PID: there.record.PID, Path: there.record.Executable}
 }
 
 // CheckAvailable runs before exec: unresolved recovery evidence must block a
 // second backend, not merely reject recording it after its startup side effects.
+// A release build, which has no workspace, never refuses to start a plugin on an earlier process.
 func (t *PIDTracker) CheckAvailable(id, workspaceID string) error {
+	if workspaceID == "" {
+		return nil
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	data, err := t.stateRoot.ReadFile(pluginPIDFileName)

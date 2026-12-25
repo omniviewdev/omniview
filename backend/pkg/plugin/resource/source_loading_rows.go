@@ -76,7 +76,7 @@ func (v *sourceView) loadingRows() (queuedSourceViewEvent, uint64) {
 		return item, 0
 	}
 	binding, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
-	next, transient := v.streamed, 0
+	next, charge := v.streamed, viewCharge{decode: 0, bytes: size}
 	var members []sourceMember
 	for ; next < len(s.stagedOrder) && len(members) < sourceViewChunkRecords; next++ {
 		header := s.stagedOrder[next]
@@ -85,15 +85,14 @@ func (v *sourceView) loadingRows() (queuedSourceViewEvent, uint64) {
 			continue
 		}
 		cost, valid := v.snapshotMemberTransient(member)
-		row, fits := v.sourceViewRecordSize(member, binding.Representation, viewdata.BatchBytes-size-1)
+		row, fits := v.sourceViewRecordSize(member, binding.Representation, viewdata.BatchBytes-charge.bytes-1)
 		if !valid || !fits {
 			break
 		}
 		members = append(members, member)
-		size += row + 1
-		transient += cost
+		charge = charge.with(cost, row+1)
 	}
-	if len(members) == 0 || !v.transientLedger.reserve(transient) {
+	if len(members) == 0 || !v.transientLedger.reserve(charge.total()) {
 		return item, 0
 	}
 	for _, member := range members {
@@ -102,9 +101,9 @@ func (v *sourceView) loadingRows() (queuedSourceViewEvent, uint64) {
 	v.streamed = next
 	v.sequence++
 	v.rowsReady = len(s.stagedOrder)-next >= sourceViewChunkRecords
-	item.event, item.members, item.transient, item.bytes = event, members, transient, size
+	item.event, item.members, item.transient, item.bytes = event, members, charge.total(), charge.bytes
 	item.target, item.binding, item.generation = s.target, binding.Representation, s.pluginGeneration.generationID
-	item.sensitive = s.searchSensitive
+	item.named = s.searchNamed
 	return item, v.deliveryRevision
 }
 

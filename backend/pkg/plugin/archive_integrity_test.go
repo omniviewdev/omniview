@@ -117,6 +117,7 @@ func TestRegistryIntegrityNeverPublishesRejectedTheme(t *testing.T) {
 		{"unsigned registry archive", integrityRelease{other.data, other.checksum, ""}, "did not supply a signature", false},
 		{"malformed signature", integrityRelease{other.data, other.checksum, "!"}, "not valid", false},
 		{"different signing key", other, "not valid", false},
+		{"older signed release under a newer version", old, `contains version "1.0.0"`, false},
 		{"file replaced after signed download", old, "checksum", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -176,9 +177,8 @@ func TestArchiveReceiptTracksInstallRatherThanIdenticalBytes(t *testing.T) {
 	pm := newTestManager(t)
 	archive := themeArchive(t, "1.0.0", themeFamily("#81A1C1"))
 	local := plugintypes.ArchiveProvenance{Kind: plugintypes.ArchiveLocal}
-	pick, err := pm.previewLocalPlugin(archive, false)
-	require.NoError(t, err)
-	require.NoError(t, pm.InstallNewLocalPlugin(pick.Token), "no registry, custom trust setting, or signing key for local installs")
+	_, err := pm.installPickedFile(t.Context(), archive, (&person{allow: true}).ask)
+	require.NoError(t, err, "no registry, custom trust setting, or signing key for local installs")
 	require.Equal(t, local, listedPlugin(t, pm, themeOwner).ArchiveProvenance, "a picker digest is not a signature")
 
 	release, key := signedTestRelease(t, archive)
@@ -245,7 +245,7 @@ func TestReviewedReleaseCannotReplaceAnotherRegistrysSignedTheme(t *testing.T) {
 		Version: review.Version, Channel: "stable", RegistrySource: review.RegistrySource, ArtifactChecksum: review.ArtifactChecksum,
 		PreviousVersion: &before.Metadata.Version, PreviousRevision: before.Revision,
 	}
-	_, err = pm.installRegistryRelease(themeOwner, selection, false)
+	_, err = pm.installRegistryRelease(themeOwner, selection, false, keycustody.Person{})
 	var problem *apperror.AppError
 	require.ErrorAs(t, err, &problem)
 	require.Equal(t, http.StatusForbidden, problem.Status, "a non-host caller cannot acquire B’s private release")

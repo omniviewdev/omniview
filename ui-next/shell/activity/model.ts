@@ -1,0 +1,285 @@
+import { formatUnit, type ActivityTrackPart, type IconName } from '@omniviewdev/kit';
+import type { RecentActivity, RunningActivity, WindowActivity } from '../activity';
+import { HOST_SOURCE } from '../panel/activity';
+import type { BatchParent, Operation, OperationsSnapshot } from '../panel/operations/types';
+import { BATCH_WORDS, PARTIAL_FACE, STATE_FACES, type StateFace } from '../panel/operations/words';
+
+// The one place that counts and words the activities of the status bar: the operations of the host's activity service and this window's own short work, as rows of one kind. Each is in exactly one class.
+
+/**
+ * What an activity asks of a person. `failed` and `unknown` until they are dealt with; `look`: it runs, but a part of it failed; `lost`: it was running when the window last heard of it; `plugin`: a plugin's own work, which
+ * never counts as running; `ended`: nothing is left to do.
+ */
+export type ActivityClass = 'failed' | 'unknown' | 'look' | 'lost' | 'running' | 'plugin' | 'ended';
+
+const WORST_FIRST = ['failed', 'unknown', 'look', 'lost', 'running', 'plugin'] as const satisfies readonly ActivityClass[];
+
+export const CLASS_GLYPHS: Readonly<Record<ActivityClass, IconName>> = {
+  failed: 'status-error', unknown: 'circle-help', look: 'status-warning', lost: 'cloud-off', running: 'loader-circle', plugin: 'plug', ended: 'status-success',
+};
+
+/** How long a success stays in the bar when nothing else is there. */
+export const SUCCESS_SHOWN_MS = 10 * 60_000;
+
+/** An id of this window's own work, which the activity service does not know. */
+const WINDOW_ID = 'window:';
+export const windowWorkOf = (row: Operation): number | undefined => (row.id.startsWith(WINDOW_ID) ? Number(row.id.slice(WINDOW_ID.length)) : undefined);
+
+function stepOf({ stage, completed, total }: RunningActivity): string {
+  const count = completed === undefined ? '' : total === undefined ? `${formatUnit(completed, 'count')} completed` : `${formatUnit(completed, 'count')} of ${formatUnit(total, 'count')}`;
+  return [stage, count].filter((part) => part !== '').join(' · ');
+}
+
+const OUTCOMES = { done: 'succeeded', failed: 'failed', cancelled: 'cancelled' } as const;
+
+/** A piece of work keeps its row while it says the same. */
+const workRows = new WeakMap<RunningActivity, Operation>();
+
+function kept<T extends RunningActivity>(work: T, make: (work: T) => Operation): Operation {
+  const row = workRows.get(work) ?? make(work);
+  workRows.set(work, row);
+  return row;
+}
+
+function rowOfWork(work: RunningActivity): Operation {
+  const text = stepOf(work);
+  return {
+    id: `${WINDOW_ID}${String(work.id)}`, title: work.title, actorLabel: undefined, own: false, state: 'running', active: true, source: { id: HOST_SOURCE, name: '' }, target: undefined, startedAt: work.startedAt, endedAt: undefined,
+    dealt: false, cancel: 'none', unread: undefined, subject: undefined, message: undefined,
+    progress: text === '' ? undefined : { text, fraction: work.completed === undefined || work.total === undefined ? undefined : work.completed / work.total },
+  };
+}
+
+const rowOfEnd = (work: RecentActivity): Operation => ({
+  ...rowOfWork(work), state: OUTCOMES[work.outcome], active: false, progress: undefined, endedAt: work.startedAt + work.elapsed, dealt: work.dealt,
+  unread: work.outcome === 'failed' && !work.dealt && !work.seen ? 'error' : undefined, message: [stepOf(work), work.detail].filter((part) => part !== '').join(' · ') || undefined,
+});
+
+/** This window's own work as rows, the running first. */
+const rowsOfWork = ({ running, recent }: WindowActivity): readonly Operation[] => [...running.map((work) => kept(work, rowOfWork)), ...recent.map((work) => kept(work, rowOfEnd))];
+
+const isParent = (batch: Operation['batch']): batch is BatchParent => batch?.kind === 'parent';
+
+function classOf(row: Operation, lost: boolean): ActivityClass {
+  if (!row.active) {
+    return row.dealt || (row.state !== 'failed' && row.state !== 'unknown') ? 'ended' : row.state;
+  }
+
+  if (lost && windowWorkOf(row) === undefined) {
+    return 'lost';
+  }
+
+  if (isParent(row.batch) && row.batch.states.failed + row.batch.states.unknown > 0) {
+    return 'look';
+  }
+
+  return row.own ? 'plugin' : 'running';
+}
+
+export type Tally = Readonly<Record<ActivityClass, readonly Operation[]>> & {
+  /** This window's own work that runs beyond the rows it keeps. It counts as running. */
+  readonly unlisted: number;
+};
+
+/** Every activity in its class, newest first. A member of a listed batch is not an activity of its own: the batch counts it. */
+export function tally({ rows, unavailable }: Pick<OperationsSnapshot, 'rows' | 'unavailable'>, work: WindowActivity): Tally {
+  const made: Record<ActivityClass, Operation[]> = { failed: [], unknown: [], look: [], lost: [], running: [], plugin: [], ended: [] };
+  const batches = new Set<string>();
+  for (const row of rows) {
+    if (isParent(row.batch)) {
+      batches.add(row.id);
+    }
+  }
+
+  for (const row of [...rowsOfWork(work), ...rows]) {
+    if (row.batch?.kind !== 'child' || !batches.has(row.batch.parentId)) {
+      made[classOf(row, unavailable !== undefined)].push(row);
+    }
+  }
+
+  made.ended.sort((a, b) => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt));
+  return { ...made, unlisted: work.count - work.running.length };
+}
+
+/** The rows of a glance, worst first, then what ended last. */
+export const listed = (all: Tally): readonly Operation[] => [...WORST_FIRST.flatMap((kind) => all[kind]), ...all.ended];
+
+/** It ended badly, and nobody has dealt with it. */
+export const isOpenFailure = (row: Operation): boolean => (row.state === 'failed' || row.state === 'unknown') && !row.dealt;
+
+/** How many rows a list opens with, and how many of what begins later come into it. */
+const SHOWN = 8;
+/** How many later failures come into it. */
+const LATER_FAILURES = 24;
+
+/** The rows of a list that is open. They keep their order while it is: what becomes of one is said in its place, and what is new comes at the end. */
+export type Held = {
+  readonly rows: readonly Operation[];
+  /** How many it opened with. */
+  readonly opened: number;
+  readonly known: ReadonlySet<string>;
+  readonly failed: ReadonlySet<string>;
+};
+
+/** A row whose record the window no longer has: as it was last seen, with nothing left to do. */
+const gone = (row: Operation): Operation => (row.active ? { ...row, active: false, state: 'unknown', dealt: true } : isOpenFailure(row) ? { ...row, dealt: true } : row);
+
+/** Every failure of the window's own work is listed, because no other place has them. `wanted` are rows to list whatever their class. */
+export function hold(all: Tally, before?: Held, wanted: ReadonlySet<string> = new Set()): Held {
+  const now = listed(all);
+  if (before === undefined) {
+    const rows = now.filter((row, index) => index < SHOWN || wanted.has(row.id) || (windowWorkOf(row) !== undefined && isOpenFailure(row)));
+    return { rows, opened: rows.length, known: new Set(now.map((row) => row.id)), failed: new Set(now.filter(isOpenFailure).map((row) => row.id)) };
+  }
+
+  const current = new Map(now.map((row) => [row.id, row]));
+  const rows = before.rows.map((row) => current.get(row.id) ?? gone(row));
+  const there = new Set(rows.map((row) => row.id));
+  for (const row of now) {
+    const failure = isOpenFailure(row);
+    const added = rows.length - before.opened;
+    if (!there.has(row.id) && !(failure ? before.failed : before.known).has(row.id) && ((failure && windowWorkOf(row) !== undefined) || added < (failure ? LATER_FAILURES : SHOWN))) {
+      rows.push(row);
+    }
+  }
+
+  return rows.length === before.rows.length && rows.every((row, index) => row === before.rows[index]) ? before : { ...before, rows };
+}
+
+export const countOf = (all: Tally, kind: ActivityClass): number => all[kind].length + (kind === 'running' ? all.unlisted : 0);
+
+function countWord(all: Tally, kind: (typeof WORST_FIRST)[number]): string {
+  const count = countOf(all, kind);
+  switch (kind) {
+    case 'look':
+      return `${String(count)} ${count === 1 ? 'needs' : 'need'} a look`;
+    case 'lost':
+      return `${String(count)} no contact`;
+    case 'plugin': {
+      const name = all.plugin[0]?.source.name ?? '';
+      return `${String(count)} ${all.plugin.every((row) => row.source.name === name) ? name : 'by plugins'}`;
+    }
+
+    case 'failed':
+    case 'unknown':
+    case 'running':
+      return `${String(count)} ${kind}`;
+  }
+}
+
+/** What an activity is called where there is one line for it: what is done to what. */
+export const nameOf = ({ title, object }: Operation): string => (object === undefined || title.split(' ').includes(object) ? title : `${title} ${object}`);
+
+/** A long name gives up its middle: both ends tell it apart. */
+export function middle(text: string, most: number): string {
+  const half = Math.floor((most - 1) / 2);
+  return text.length <= most ? text : `${text.slice(0, half)}…${text.slice(-half)}`;
+}
+
+/** One part of the bar: a count, or the one activity of its class by its name. */
+export type Segment = {
+  readonly class: ActivityClass;
+  readonly text: string;
+  readonly sub?: string | undefined;
+  /** When it ended, for one that did. */
+  readonly at?: number | undefined;
+  /** It was looked at: it stays, without its colour. */
+  readonly quiet?: boolean | undefined;
+};
+
+const placed = (row: Operation): string => [middle(nameOf(row), 40), row.target === undefined ? '' : middle(row.target, 24)].filter((part) => part !== '').join(' ');
+
+function leftOf(row: Operation): string | undefined {
+  if (!isParent(row.batch)) {
+    return row.progress?.text;
+  }
+
+  const { total, states } = row.batch;
+  return `${String(states.running + states.starting + states.paused + Math.max(0, total - row.batch.observed))} of ${String(total)} left`;
+}
+
+/** What the bar says: each class that has any, worst first, with a name where one stands alone; with none, the last success. */
+export function segmentsOf(all: Tally): readonly Segment[] {
+  const kinds = WORST_FIRST.filter((kind) => countOf(all, kind) > 0);
+  if (kinds.length === 0) {
+    const last = all.ended.find((row) => row.state === 'succeeded' && !row.own);
+    return last === undefined ? [] : [{ class: 'ended', text: placed(last), sub: 'succeeded', at: last.endedAt ?? last.startedAt }];
+  }
+
+  return kinds.map((kind, index): Segment => {
+    const [only, second] = all[kind];
+    const quiet = (kind === 'failed' || kind === 'unknown') && all[kind].every((row) => row.unread === undefined);
+    if (only === undefined || second !== undefined || index > 0 || countOf(all, kind) > 1 || kind === 'plugin') {
+      return { class: kind, text: countWord(all, kind), quiet };
+    }
+
+    switch (kind) {
+      case 'running':
+        return { class: kind, text: placed(only), sub: leftOf(only) };
+      case 'look':
+        return { class: kind, text: placed(only), sub: faceOf(only).word.toLowerCase() };
+      case 'lost':
+        return { class: kind, text: placed(only), sub: 'no contact' };
+      case 'failed':
+      case 'unknown':
+        return { class: kind, text: placed(only), sub: kind, at: only.endedAt ?? only.startedAt, quiet };
+    }
+  });
+}
+
+/** The state of an activity: the tool's own words, and how many of a batch failed. A failure that was dealt with keeps its word without its colour. */
+export function faceOf(row: Operation): StateFace {
+  if (row.dealt) {
+    return { role: 'stopped', word: STATE_FACES[row.state].word };
+  }
+
+  if (isParent(row.batch) && row.batch.states.failed > 0) {
+    return row.active ? { role: 'attention', word: `${String(row.batch.states.failed)} failed` } : row.state === 'failed' && row.batch.states.succeeded > 0 ? PARTIAL_FACE : STATE_FACES[row.state];
+  }
+
+  return STATE_FACES[row.state];
+}
+
+const ROLES = { succeeded: 'good', running: 'near', failed: 'bad', denied: 'old', cancelled: 'old', skipped: 'old', unknown: 'old', paused: 'old', starting: undefined } as const;
+
+export type TrackFace = { readonly total: number | undefined; readonly parts: readonly ActivityTrackPart[]; readonly text: string | undefined };
+
+/** How far an activity that has not ended is. A batch counts its members; other work draws the part its producer says is done. */
+export function trackOf(row: Operation): TrackFace | undefined {
+  if (!row.active) {
+    return undefined;
+  }
+
+  if (isParent(row.batch)) {
+    const { total, states } = row.batch;
+    return {
+      total,
+      parts: BATCH_WORDS.flatMap(([state, label]) => {
+        const role = ROLES[state];
+        return role === undefined ? [] : [{ role, count: states[state], label }];
+      }),
+      text: undefined,
+    };
+  }
+
+  const { progress } = row;
+  return { total: progress?.fraction === undefined ? undefined : 1, parts: [{ role: 'good', count: progress?.fraction ?? 0, label: '' }], text: progress?.text };
+}
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const two = (value: number): string => String(value).padStart(2, '0');
+
+/** When something ended: `14:02` today, `Tue 14:02` in the last six days, else the date. A label rule for the kit's age clock. */
+export function endedWhen(date: Date, now: number): { readonly text: string; readonly changesAt: number } {
+  const today = new Date(now);
+  const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).getTime();
+  const days = Math.round((midnight - new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime()) / 86_400_000);
+  const time = `${two(date.getHours())}:${two(date.getMinutes())}`;
+  return { text: days <= 0 ? time : days < 7 ? `${DAYS[date.getDay()] ?? ''} ${time}` : `${String(date.getFullYear())}-${two(date.getMonth() + 1)}-${two(date.getDate())}`, changesAt: midnight };
+}
+
+/** The same for a success in the bar, which is news for ten minutes and then says nothing. */
+export function successWhen(date: Date, now: number): { readonly text: string; readonly changesAt: number } {
+  const until = date.getTime() + SUCCESS_SHOWN_MS;
+  return now < until ? { text: endedWhen(date, now).text, changesAt: until } : { text: '', changesAt: Infinity };
+}

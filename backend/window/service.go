@@ -82,10 +82,17 @@ type windowSpec struct {
 // be called off the UI thread.
 type windowEventSink interface {
 	windowFocused(name string)
+	// windowVisibilityChanged says what the platform says of the window, which on macOS is also that another one covers it.
 	windowVisibilityChanged(name string, visible bool)
+	// windowPutAway says that the person hid or minimised the window, or has it back.
+	windowPutAway(name string, away bool)
+	// applicationPutAway says the same of the application with all its windows.
+	applicationPutAway(away bool)
 	windowBoundsChanged(name string, bounds Bounds)
 	shutdownStarted() bool
 	windowClosed(name string)
+	// windowLoaded says that a page of the window has loaded, again or for the first time.
+	windowLoaded(name string)
 }
 
 // windowHost creates OS windows and routes their lifecycle events to sink.
@@ -163,6 +170,12 @@ type Service struct {
 	reportState  ReportLaunch
 	reportClosed func()
 
+	// changed and loaded are what [Observe] is told. Guarded by mu.
+	changed func()
+	loaded  func(name string)
+	// applicationAway says that the person hid the application, with every window of it. Guarded by mu.
+	applicationAway bool
+
 	// mu guards registry, drags, shuttingDown and the restore queue. Events
 	// are emitted while holding it so their order matches the state
 	// transitions.
@@ -190,6 +203,8 @@ func newService(deps serviceDependencies) *Service {
 		settingsRender:  nil,
 		reportState:     ReportLaunch{RequestID: 0, Category: "", Plugin: "", CrashID: ""},
 		reportClosed:    deps.reportClosed,
+		changed:         func() {},
+		loaded:          func(string) {},
 		mu:              sync.Mutex{},
 		registry:        newWindowRegistry(),
 		drags:           map[string]*dragSession{},
@@ -286,6 +301,8 @@ func (s *Service) createNativeWindow(spec windowSpec) {
 	defer s.mu.Unlock()
 	if entry, ok := s.registry.get(spec.Name); ok {
 		entry.native = native
+		// A saved window shows pages from now on.
+		s.changed()
 	}
 }
 
@@ -559,7 +576,7 @@ func (s *Service) ServiceShutdown() error {
 
 func (s *Service) windowFocused(name string) {
 	if name == SettingsWindowName {
-		s.reconcileSettingsVisibility(true)
+		s.reconcileSettingsVisibility(true, false)
 		return
 	}
 	s.mu.Lock()
@@ -568,8 +585,12 @@ func (s *Service) windowFocused(name string) {
 	if !ok || s.shuttingDown {
 		return
 	}
-	entry.hidden = false
+	back := entry.away || s.applicationAway
+	entry.hidden, entry.away, s.applicationAway = false, false, false
 	if s.registry.focusedName() == name {
+		if back {
+			s.changed()
+		}
 		return
 	}
 	s.registry.bringToFront(name)
@@ -578,7 +599,7 @@ func (s *Service) windowFocused(name string) {
 
 func (s *Service) windowVisibilityChanged(name string, visible bool) {
 	if name == SettingsWindowName {
-		s.reconcileSettingsVisibility(false)
+		s.reconcileSettingsVisibility(false, false)
 		return
 	}
 	s.mu.Lock()
@@ -586,6 +607,34 @@ func (s *Service) windowVisibilityChanged(name string, visible bool) {
 	if entry, ok := s.registry.get(name); ok {
 		entry.hidden = !visible
 	}
+}
+
+func (s *Service) windowPutAway(name string, away bool) {
+	if name == SettingsWindowName && away {
+		s.reconcileSettingsVisibility(false, true)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entry, ok := s.registry.get(name); ok && entry.away != away {
+		entry.away = away
+		s.changed()
+	}
+}
+
+func (s *Service) applicationPutAway(away bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.applicationAway != away {
+		s.applicationAway = away
+		s.changed()
+	}
+}
+
+func (s *Service) windowLoaded(name string) {
+	s.mu.Lock()
+	loaded := s.loaded
+	s.mu.Unlock()
+	loaded(name)
 }
 
 func (s *Service) windowBoundsChanged(name string, bounds Bounds) {
@@ -766,6 +815,7 @@ func (s *Service) newWindowNameLocked() (string, error) {
 }
 
 func (s *Service) emitWindowsChangedLocked() {
+	s.changed()
 	s.emitter.emit(EventWindowsChanged, WindowsChangedEvent{Windows: s.registry.infos()})
 }
 

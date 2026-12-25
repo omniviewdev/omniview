@@ -194,6 +194,15 @@ export function SetPreference(request: string): $CancellablePromise<void> {
 }
 
 /**
+ * SetUpSource saves a source, binds its sign-in and shares it with connections, all or none, after one question.
+ */
+export function SetUpSource(request: string): $CancellablePromise<$models.SaveAnswer | null> {
+    return $Call.ByID(3425350114, request).then(($result: any) => {
+        return $$createType25($result);
+    });
+}
+
+/**
  * Settings answers the form of a connection's datasources.
  */
 export function Settings(request: string): $CancellablePromise<$models.SettingsAnswer | null> {
@@ -203,11 +212,29 @@ export function Settings(request: string): $CancellablePromise<$models.SettingsA
 }
 
 /**
+ * SourceHealth answers what was last heard of each source that the window may read. It reads no source.
+ */
+export function SourceHealth(): $CancellablePromise<$models.SourceHealthAnswer | null> {
+    return $Call.ByID(243838993).then(($result: any) => {
+        return $$createType29($result);
+    });
+}
+
+/**
  * TestDatasource tries a datasource, after a person has allowed it.
  */
 export function TestDatasource(request: string): $CancellablePromise<$models.TestAnswer | null> {
     return $Call.ByID(3462341879, request).then(($result: any) => {
-        return $$createType29($result);
+        return $$createType31($result);
+    });
+}
+
+/**
+ * TrySource tests a source that is not saved, with a saved or a typed sign-in or with none, after a person has allowed it.
+ */
+export function TrySource(request: string): $CancellablePromise<$models.TestAnswer | null> {
+    return $Call.ByID(816848022, request).then(($result: any) => {
+        return $$createType31($result);
     });
 }
 
@@ -217,7 +244,7 @@ export function TestDatasource(request: string): $CancellablePromise<$models.Tes
  */
 export function UpdateSelection(id: string, request: string): $CancellablePromise<$models.SelectionAnswer | null> {
     return $Call.ByID(413571671, id, request).then(($result: any) => {
-        return $$createType31($result);
+        return $$createType33($result);
     });
 }
 
@@ -260,7 +287,9 @@ const $$createType24 = $models.SaveAnswer.createFrom;
 const $$createType25 = $Create.Nullable($$createType24);
 const $$createType26 = $models.SettingsAnswer.createFrom;
 const $$createType27 = $Create.Nullable($$createType26);
-const $$createType28 = $models.TestAnswer.createFrom;
+const $$createType28 = $models.SourceHealthAnswer.createFrom;
 const $$createType29 = $Create.Nullable($$createType28);
-const $$createType30 = $models.SelectionAnswer.createFrom;
+const $$createType30 = $models.TestAnswer.createFrom;
 const $$createType31 = $Create.Nullable($$createType30);
+const $$createType32 = $models.SelectionAnswer.createFrom;
+const $$createType33 = $Create.Nullable($$createType32);

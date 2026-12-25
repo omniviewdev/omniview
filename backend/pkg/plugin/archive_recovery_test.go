@@ -305,7 +305,7 @@ func TestUninstallRecovery_TrailingLegacyDataCannotAuthorizeDisposal(t *testing.
 }
 
 func TestArchiveRecovery_RejectsInvalidAndForeignProfileProofs(t *testing.T) {
-	for _, change := range []string{"trailing", "unknown", "unknown_previous", "corrupt_old_time", "phase", "empty", "foreign", "mode"} {
+	for _, change := range []string{"trailing", "unknown", "unknown_previous", "corrupt_old_time", "phase", "empty", "mode"} {
 		t.Run(change, func(t *testing.T) {
 			pm, _ := archiveRecoveryFixture(t, true)
 			name := ".archive-recovery-flux.json"
@@ -321,12 +321,9 @@ func TestArchiveRecovery_RejectsInvalidAndForeignProfileProofs(t *testing.T) {
 			case "corrupt_old_time":
 				proof = []byte(strings.Replace(string(proof), `"errorCount":0`, `"errorCount":0,"installedAt":{"unix":0}`, 1))
 			case "phase":
-				proof = []byte(strings.Replace(string(proof), "\"committed\":0", "\"committed\":2", 1))
+				proof = []byte(strings.Replace(string(proof), "\"committed\":0", "\"committed\":3", 1))
 			case "empty":
 				proof = nil
-			case "foreign":
-				other := newTestManager(t)
-				pm = other
 			case "mode":
 				if runtime.GOOS == "windows" {
 					t.Skip("Unix file mode semantics")
@@ -345,6 +342,28 @@ func TestArchiveRecovery_RejectsInvalidAndForeignProfileProofs(t *testing.T) {
 			assert.Empty(t, pm.records)
 		})
 	}
+}
+
+// A marker that reads well but was written over other directories is a person's to judge: it holds its plugin back where it is.
+func TestArchiveRecovery_AProofOfOtherDirectoriesHoldsThePluginWhereItIs(t *testing.T) {
+	pm, _ := archiveRecoveryFixture(t, true)
+	name := ".archive-recovery-flux.json"
+	proof, err := pm.stateRoot.ReadFile(name)
+	require.NoError(t, err)
+	other := newTestManager(t)
+	require.NoError(t, other.stateRoot.WriteFile(name, proof, 0600))
+
+	blocked, err := other.reconcileArchiveRecoveries()
+
+	require.NoError(t, err)
+	assert.True(t, blocked["flux"])
+	assert.FileExists(t, other.stateRoot.ResolvePath(name), "the proof is not moved aside")
+	require.Error(t, other.guardArchiveRecovery("flux"))
+	recovery, err := other.readArchiveRecovery("flux")
+	require.NoError(t, err)
+	require.ErrorIs(t, other.validateArchiveRecovery(recovery), errForeignRecovery)
+	require.NotNil(t, other.records["flux"])
+	assert.Equal(t, plugintypes.InterruptedRemovable, other.records["flux"].Interrupted, "there is no version before here to put back")
 }
 
 func TestArchiveRecovery_PrepareRefusesUnknownCanonicalAndExistingMarker(t *testing.T) {

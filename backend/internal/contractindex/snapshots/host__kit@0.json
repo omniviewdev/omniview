@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 5,
+  "revision": 20,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:9cc71f5ee4b1a52b192c0fb75dc472aa4b79f6c219595e83e5d291598f969111",
+  "digest": "sha256:100ea3fb565178221df2594fca8c2863892018e26cc92385e1cbadc861ff2a5f",
   "items": [
     {
       "key": "export:AccessChip",
@@ -20,6 +20,18 @@
     {
       "key": "export:AccessMode",
       "since": 0
+    },
+    {
+      "key": "export:ActivityTrack",
+      "since": 17
+    },
+    {
+      "key": "export:ActivityTrackPart",
+      "since": 17
+    },
+    {
+      "key": "export:ActivityTrackProps",
+      "since": 17
     },
     {
       "key": "export:AgeCell",
@@ -72,6 +84,18 @@
     {
       "key": "export:BadgeProps",
       "since": 0
+    },
+    {
+      "key": "export:BarChart",
+      "since": 14
+    },
+    {
+      "key": "export:BarChartProps",
+      "since": 14
+    },
+    {
+      "key": "export:BarChartSeries",
+      "since": 14
     },
     {
       "key": "export:BarList",
@@ -204,6 +228,22 @@
     {
       "key": "export:ChangeStepperProps",
       "since": 0
+    },
+    {
+      "key": "export:ChartAnnotation",
+      "since": 9
+    },
+    {
+      "key": "export:ChartAnnotations",
+      "since": 9
+    },
+    {
+      "key": "export:ChartInspection",
+      "since": 9
+    },
+    {
+      "key": "export:ChartStop",
+      "since": 9
     },
     {
       "key": "export:Checkbox",
@@ -1414,6 +1454,18 @@
       "since": 0
     },
     {
+      "key": "export:LayoutOption",
+      "since": 15
+    },
+    {
+      "key": "export:LayoutSwitch",
+      "since": 15
+    },
+    {
+      "key": "export:LayoutSwitchProps",
+      "since": 15
+    },
+    {
       "key": "export:Legend",
       "since": 0
     },
@@ -1466,6 +1518,10 @@
       "since": 0
     },
     {
+      "key": "export:LineChartView",
+      "since": 11
+    },
+    {
       "key": "export:LineElement",
       "since": 0
     },
@@ -1510,6 +1566,14 @@
       "since": 0
     },
     {
+      "key": "export:LinkedRowLinkTarget",
+      "since": 6
+    },
+    {
+      "key": "export:LinkedRowOpening",
+      "since": 6
+    },
+    {
       "key": "export:ListFilterBar",
       "since": 0
     },
@@ -1536,6 +1600,10 @@
     {
       "key": "export:ListRow",
       "since": 0
+    },
+    {
+      "key": "export:ListRowPanel",
+      "since": 18
     },
     {
       "key": "export:ListRows",
@@ -1726,6 +1794,10 @@
       "since": 0
     },
     {
+      "key": "export:MenuFollow",
+      "since": 12
+    },
+    {
       "key": "export:MenuGroup",
       "since": 0
     },
@@ -1796,6 +1868,10 @@
     {
       "key": "export:MeterProps",
       "since": 0
+    },
+    {
+      "key": "export:MeterReference",
+      "since": 19
     },
     {
       "key": "export:MiddleEllipsis",
@@ -1958,6 +2034,10 @@
       "since": 0
     },
     {
+      "key": "export:PageTileProvider",
+      "since": 13
+    },
+    {
       "key": "export:PagedPicker",
       "since": 0
     },
@@ -2028,6 +2108,22 @@
     {
       "key": "export:PagedPickerState",
       "since": 0
+    },
+    {
+      "key": "export:PaneStack",
+      "since": 7
+    },
+    {
+      "key": "export:PaneStackPane",
+      "since": 7
+    },
+    {
+      "key": "export:PaneStackProps",
+      "since": 7
+    },
+    {
+      "key": "export:PaneStackState",
+      "since": 7
     },
     {
       "key": "export:PathTree",
@@ -2336,6 +2432,10 @@
     {
       "key": "export:RovingGroupProps",
       "since": 0
+    },
+    {
+      "key": "export:RowCell",
+      "since": 10
     },
     {
       "key": "export:RunChordScope",
@@ -3382,6 +3482,10 @@
       "since": 0
     },
     {
+      "key": "export:followedMenu",
+      "since": 12
+    },
+    {
       "key": "export:formatElapsed",
       "since": 0
     },
@@ -3470,6 +3574,10 @@
       "since": 0
     },
     {
+      "key": "export:latestMenuItems",
+      "since": 12
+    },
+    {
       "key": "export:menuTrigger",
       "since": 0
     },
@@ -3500,6 +3608,10 @@
     {
       "key": "export:resolveColumns",
       "since": 0
+    },
+    {
+      "key": "export:rowCells",
+      "since": 10
     },
     {
       "key": "export:runChord",
@@ -3554,6 +3666,10 @@
       "since": 0
     },
     {
+      "key": "export:usageScale",
+      "since": 19
+    },
+    {
       "key": "export:useAge",
       "since": 0
     },
@@ -3602,12 +3718,48 @@
       "since": 0
     },
     {
+      "key": "export:withheldMenuItems",
+      "since": 12
+    },
+    {
       "key": "export:worstStatusRole",
       "since": 0
     },
     {
       "key": "member:AccessChipProps.mode",
       "since": 0
+    },
+    {
+      "key": "member:ActivityTrackPart.count",
+      "since": 17
+    },
+    {
+      "key": "member:ActivityTrackPart.label",
+      "since": 17
+    },
+    {
+      "key": "member:ActivityTrackPart.role",
+      "since": 17
+    },
+    {
+      "key": "member:ActivityTrackProps.label",
+      "since": 17
+    },
+    {
+      "key": "member:ActivityTrackProps.parts",
+      "since": 17
+    },
+    {
+      "key": "member:ActivityTrackProps.still",
+      "since": 17
+    },
+    {
+      "key": "member:ActivityTrackProps.total",
+      "since": 17
+    },
+    {
+      "key": "member:ActivityTrackProps.valueText",
+      "since": 17
     },
     {
       "key": "member:AgeCell.at",
@@ -3720,6 +3872,82 @@
     {
       "key": "member:BadgeProps.tone",
       "since": 0
+    },
+    {
+      "key": "member:BarChartProps.annotations",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.bucketMs",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.format",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.height",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.inspection",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.label",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.legend",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.max",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.range",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.range.endMs",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.range.startMs",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.series",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.thresholds",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.view",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.zone",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartSeries.id",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartSeries.label",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartSeries.points",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartSeries.tone",
+      "since": 14
     },
     {
       "key": "member:BarListPart.label",
@@ -4366,6 +4594,62 @@
       "since": 0
     },
     {
+      "key": "member:ChartAnnotation.endMs",
+      "since": 9
+    },
+    {
+      "key": "member:ChartAnnotation.id",
+      "since": 9
+    },
+    {
+      "key": "member:ChartAnnotation.label",
+      "since": 9
+    },
+    {
+      "key": "member:ChartAnnotation.startMs",
+      "since": 9
+    },
+    {
+      "key": "member:ChartAnnotation.tone",
+      "since": 9
+    },
+    {
+      "key": "member:ChartAnnotations.items",
+      "since": 9
+    },
+    {
+      "key": "member:ChartAnnotations.onSelect",
+      "since": 9
+    },
+    {
+      "key": "member:ChartAnnotations.selectedId",
+      "since": 9
+    },
+    {
+      "key": "member:ChartInspection.onChange",
+      "since": 9
+    },
+    {
+      "key": "member:ChartInspection.stops",
+      "since": 9
+    },
+    {
+      "key": "member:ChartInspection.summary",
+      "since": 9
+    },
+    {
+      "key": "member:ChartInspection.timeMs",
+      "since": 9
+    },
+    {
+      "key": "member:ChartStop.text",
+      "since": 9
+    },
+    {
+      "key": "member:ChartStop.timeMs",
+      "since": 9
+    },
+    {
       "key": "member:CheckboxProps.checked",
       "since": 0
     },
@@ -4680,6 +4964,10 @@
     {
       "key": "member:CodeEditorProps.onChange",
       "since": 0
+    },
+    {
+      "key": "member:CodeEditorProps.onChange.(1).history",
+      "since": 16
     },
     {
       "key": "member:CodeEditorProps.onDismiss",
@@ -5246,6 +5534,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableProps.rowMenuLabel",
+      "since": 10
+    },
+    {
       "key": "member:DataTableProps.rows",
       "since": 0
     },
@@ -5428,6 +5720,10 @@
     {
       "key": "member:DataViewProps.table.rowMenu",
       "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.rowMenuLabel",
+      "since": 10
     },
     {
       "key": "member:DataViewProps.table.rows",
@@ -8974,6 +9270,38 @@
       "since": 0
     },
     {
+      "key": "member:LayoutOption.hint",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutOption.icon",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutOption.label",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutOption.value",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutSwitchProps.layouts",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutSwitchProps.onValueChange",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutSwitchProps.page",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutSwitchProps.value",
+      "since": 15
+    },
+    {
       "key": "member:LegendItem.label",
       "since": 0
     },
@@ -9030,12 +9358,20 @@
       "since": 0
     },
     {
+      "key": "member:LineChartProps.annotations",
+      "since": 9
+    },
+    {
       "key": "member:LineChartProps.format",
       "since": 0
     },
     {
       "key": "member:LineChartProps.height",
       "since": 0
+    },
+    {
+      "key": "member:LineChartProps.inspection",
+      "since": 9
     },
     {
       "key": "member:LineChartProps.label",
@@ -9072,6 +9408,10 @@
     {
       "key": "member:LineChartProps.thresholds",
       "since": 0
+    },
+    {
+      "key": "member:LineChartProps.view",
+      "since": 11
     },
     {
       "key": "member:LineChartProps.zone",
@@ -9154,6 +9494,10 @@
       "since": 0
     },
     {
+      "key": "member:LinkHandler.linked",
+      "since": 6
+    },
+    {
       "key": "member:LinkHandler.onIntent",
       "since": 0
     },
@@ -9164,6 +9508,10 @@
     {
       "key": "member:LinkHandler.resources",
       "since": 0
+    },
+    {
+      "key": "member:LinkHandler.trusts",
+      "since": 6
     },
     {
       "key": "member:LinkProps.children",
@@ -9256,6 +9604,18 @@
     {
       "key": "member:LinkedResource.reference.incarnation",
       "since": 0
+    },
+    {
+      "key": "member:LinkedRowLinkTarget.linked",
+      "since": 6
+    },
+    {
+      "key": "member:LinkedRowOpening.href",
+      "since": 6
+    },
+    {
+      "key": "member:LinkedRowOpening.open",
+      "since": 6
     },
     {
       "key": "member:ListFilterBarField.aliases",
@@ -9450,12 +9810,24 @@
       "since": 0
     },
     {
+      "key": "member:ListRow.panel",
+      "since": 18
+    },
+    {
       "key": "member:ListRow.selected",
       "since": 0
     },
     {
       "key": "member:ListRow.to",
       "since": 0
+    },
+    {
+      "key": "member:ListRowPanel.content",
+      "since": 18
+    },
+    {
+      "key": "member:ListRowPanel.label",
+      "since": 18
     },
     {
       "key": "member:ListRowsProps.label",
@@ -9712,6 +10084,10 @@
     {
       "key": "member:LogViewProps.emptyNotice",
       "since": 0
+    },
+    {
+      "key": "member:LogViewProps.excerpt",
+      "since": 20
     },
     {
       "key": "member:LogViewProps.feed",
@@ -10310,6 +10686,14 @@
       "since": 0
     },
     {
+      "key": "member:MenuFollow.dismiss",
+      "since": 12
+    },
+    {
+      "key": "member:MenuFollow.restate",
+      "since": 12
+    },
+    {
       "key": "member:MenuGroup.id",
       "since": 0
     },
@@ -10646,6 +11030,14 @@
       "since": 0
     },
     {
+      "key": "member:MeterProps.age",
+      "since": 19
+    },
+    {
+      "key": "member:MeterProps.cap",
+      "since": 19
+    },
+    {
       "key": "member:MeterProps.end",
       "since": 0
     },
@@ -10670,12 +11062,28 @@
       "since": 0
     },
     {
+      "key": "member:MeterProps.valuePlace",
+      "since": 19
+    },
+    {
       "key": "member:MeterProps.valueText",
       "since": 0
     },
     {
       "key": "member:MeterProps.valueWidth",
       "since": 0
+    },
+    {
+      "key": "member:MeterReference.name",
+      "since": 19
+    },
+    {
+      "key": "member:MeterReference.role",
+      "since": 19
+    },
+    {
+      "key": "member:MeterReference.value",
+      "since": 19
     },
     {
       "key": "member:MiddleEllipsisProps.children",
@@ -11130,6 +11538,10 @@
       "since": 0
     },
     {
+      "key": "member:PageHeaderProps.onMenuRefused",
+      "since": 12
+    },
+    {
       "key": "member:PageHeaderProps.operation",
       "since": 0
     },
@@ -11162,8 +11574,16 @@
       "since": 0
     },
     {
+      "key": "member:PageHeaderProps.tile.brand",
+      "since": 15
+    },
+    {
       "key": "member:PageHeaderProps.tile.icon",
       "since": 0
+    },
+    {
+      "key": "member:PageHeaderProps.tile.image",
+      "since": 15
     },
     {
       "key": "member:PageHeaderProps.tile.tone",
@@ -11244,6 +11664,38 @@
     {
       "key": "member:PageOperationAction.onSelect",
       "since": 0
+    },
+    {
+      "key": "member:PageTileProvider.(0).children",
+      "since": 13
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile",
+      "since": 13
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile.brand",
+      "since": 15
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile.icon",
+      "since": 13
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile.image",
+      "since": 15
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile.tone",
+      "since": 13
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile.type",
+      "since": 13
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile.visual",
+      "since": 13
     },
     {
       "key": "member:PagedPickerDimension.key",
@@ -11520,6 +11972,82 @@
     {
       "key": "member:PagedPickerState.role",
       "since": 0
+    },
+    {
+      "key": "member:PaneStackPane.actions",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.children",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.closedTitle",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.collapsed",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.current",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.defaultWeight",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.end",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.id",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.note",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.status",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.status.label",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.status.role",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.title",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.weight",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackProps.onChange",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackProps.onMove",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackProps.panes",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackState.collapsed",
+      "since": 7
+    },
+    {
+      "key": "member:PaneStackState.weight",
+      "since": 7
     },
     {
       "key": "member:PathTreeColumn.align",
@@ -12362,6 +12890,10 @@
       "since": 0
     },
     {
+      "key": "member:ResourceGlyphProps.decorative",
+      "since": 13
+    },
+    {
       "key": "member:ResourceGlyphProps.fallback",
       "since": 0
     },
@@ -12516,6 +13048,14 @@
     {
       "key": "member:RovingGroupProps.wrap",
       "since": 0
+    },
+    {
+      "key": "member:RowCell.header",
+      "since": 10
+    },
+    {
+      "key": "member:RowCell.text",
+      "since": 10
     },
     {
       "key": "member:RunChordScope.maxTouchPoints",
@@ -14386,6 +14926,10 @@
       "since": 0
     },
     {
+      "key": "member:TabsItem.note",
+      "since": 8
+    },
+    {
       "key": "member:TabsProps.id",
       "since": 0
     },
@@ -16148,6 +16692,26 @@
     {
       "key": "member:sortableStep.().before",
       "since": 0
+    },
+    {
+      "key": "member:usageScale.().cap",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().end",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().marks",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().max",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().parts",
+      "since": 19
     }
   ]
 }

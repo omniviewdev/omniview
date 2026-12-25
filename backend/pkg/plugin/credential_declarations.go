@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // The credential types that a user may enter for a plugin, and the slots of its connections, as a form needs them (the declarations
@@ -47,6 +48,20 @@ func (pm *pluginManager) CredentialDeclarations(pluginID string) CredentialDecla
 		answer.Reason = DeclarationsNone
 	}
 	return answer
+}
+
+// issuerDeclaration is what a running plugin declares of one of its issuers.
+func (pm *pluginManager) issuerDeclaration(pluginID, issuer string) (credential.IssuerDeclaration, bool) {
+	b := &pm.credentialBinds
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, declared := range b.processes[pluginID].declarations.Issuers {
+		if declared.ID == issuer {
+			return declared, true
+		}
+	}
+	var none credential.IssuerDeclaration
+	return none, false
 }
 
 // CredentialIssuers says what the plugins that run declare of issuers, by plugin and issuer: what each makes, and whether this host
@@ -193,4 +208,12 @@ func slotDeclarations(inventory credential.Inventory) []CredentialSlotDeclaratio
 		slots = append(slots, CredentialSlotDeclaration{Name: slot.Name, Accepts: accepts, Title: slot.Title, Description: slot.Description})
 	}
 	return slots
+}
+
+// VisitConnections calls visit with each connection that the plugins list, with the keys and the sign-ins that no window
+// reads (resource.Controller). The credential service reads it, and it is not a Wails method.
+func (pm *pluginManager) VisitConnections(visit func(pluginID string, connection *types.Connection)) {
+	if listed := pm.credentialBinds.listed; listed != nil {
+		listed.VisitConnections(visit)
+	}
 }
