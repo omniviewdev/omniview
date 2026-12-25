@@ -5639,6 +5639,7 @@ export type TextAreaProps = {
     readonly rows?: number | undefined;
     readonly maxBytes?: number | undefined;
     readonly invalid?: boolean | undefined;
+    readonly enterCommits?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } & DataAttributes;

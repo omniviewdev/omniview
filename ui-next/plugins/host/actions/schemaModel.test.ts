@@ -111,7 +111,7 @@ it('reads a property named __proto__ as a field like any other', () => {
   const properties: Record<string, SchemaProperty> = {};
   Object.defineProperty(properties, '__proto__', { value: { type: 'string' }, enumerable: true });
   const [field] = schemaFields({ type: 'object', properties }, false);
-  expect(field).toEqual({ name: '__proto__', label: '__proto__', types: ['string'], format: 'multiline' });
+  expect(field).toEqual({ name: '__proto__', label: '__proto__', types: ['string'], format: 'line' });
 });
 
 it('says a key as words, and leaves a key that is not one word of code as it is', () => {

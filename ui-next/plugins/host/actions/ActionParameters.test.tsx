@@ -362,13 +362,13 @@ it('cancels through the dialog without submitting or keeping the prior draft', (
   expect(screen.getByRole('textbox', { name: /^Token/ })).toHaveValue('');
 });
 
-it('sends what the form holds when Ctrl+Enter is pressed in a text field of several lines, as the command does', () => {
+it('sends what the form holds when Enter is pressed in a parameter\'s text field, as the command does, and breaks the line with Shift', () => {
   const { onSubmit } = mount({ type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } });
   const field = screen.getByRole('textbox', { name: /^Reason/ });
   fireEvent.change(field, { target: { value: 'Rotate certificates' } });
-  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(fireEvent.keyDown(field, { key: 'Enter', shiftKey: true })).toBe(true);
   expect(onSubmit).not.toHaveBeenCalled();
-  fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+  fireEvent.keyDown(field, { key: 'Enter' });
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { reason: { kind: 'string', value: 'Rotate certificates' } } });
 });
 

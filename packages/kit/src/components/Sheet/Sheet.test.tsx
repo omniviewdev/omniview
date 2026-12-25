@@ -839,7 +839,7 @@ describe('Sheet: the focus when it opens', () => {
     );
     const view = render(form(false));
     view.rerender(form(true));
-    await act(async () => {});
+    await act(async () => Promise.resolve());
     expect(document.activeElement).toBe(screen.getByLabelText('Draft'));
   });
 
