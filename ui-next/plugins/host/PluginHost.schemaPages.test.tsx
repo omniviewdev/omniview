@@ -49,7 +49,7 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
 vi.mock('@omniviewdev/kit', async (importOriginal) => ({
   ...(await importOriginal<typeof Kit>()),
   CodeEditor: (props: Kit.CodeEditorProps) => (
-    <textarea aria-label={props.accessibleLabel} value={props.value} readOnly={props.readOnly} data-writes={String(props.onChange !== undefined)} data-language={props.language as string} data-schema={JSON.stringify(props.schema ?? null)} onChange={(event) => props.onChange?.(event.target.value)} />
+    <textarea aria-label={props.accessibleLabel} value={props.value} readOnly={props.readOnly} data-writes={String(props.onChange !== undefined)} data-language={props.language as string} data-schema={JSON.stringify(props.schema ?? null)} onChange={(event) => props.onChange?.(event.target.value, { history: false })} />
   ),
 }));
 
