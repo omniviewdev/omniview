@@ -1,12 +1,14 @@
 import { useMenu, useOpenMenu, type DataTableRowButtons, type MenuItem, type MenuSource } from '@omniviewdev/kit';
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
-import { chosenButtons, rowButtonMenu, runRowButton, type OfferedRowButton } from './rowButtons';
+import { chosenButtons, pageButtons, rowButtonMenu, runRowButton, type OfferedRowButton } from './rowButtons';
 
 // The row buttons of a list whose person added some: loaded only then, so that a list without them carries none of this. It draws nothing; it gives the list what its table takes.
 
 export type RowButtonsSeatProps<TRow> = {
   /** The buttons that can be added, and the ids of the ones the person added. */
   readonly offered: readonly OfferedRowButton[];
+  /** What the page declares of its own items (`rowActions`). */
+  readonly declared: unknown;
   readonly chosen: readonly string[];
   /** The row's menu, as the list makes it when one opens. */
   readonly menuOf: (key: string | undefined, trigger: Element) => readonly MenuItem[] | MenuSource | null | undefined;
@@ -19,11 +21,12 @@ export type RowButtonsSeatProps<TRow> = {
 };
 
 export default function RowButtonsSeat<TRow>(props: RowButtonsSeatProps<TRow>) {
-  const { offered, chosen, heldReason, publish } = props;
+  const { chosen, heldReason, publish } = props;
+  const offered = useMemo(() => [...pageButtons(props.declared), ...props.offered], [props.declared, props.offered]);
   // What is read at a press and by a menu, as the list has it then: its functions are new at each of its renders, and the table's buttons are not.
-  const latest = useRef(props);
+  const latest = useRef({ ...props, offered });
   useLayoutEffect(() => {
-    latest.current = props;
+    latest.current = { ...props, offered };
   });
   const added = useMemo(() => chosenButtons(offered, chosen), [offered, chosen]);
   const openAt = useOpenMenu();

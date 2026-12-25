@@ -88,3 +88,38 @@ describe('ListPage: the buttons a person added to the rows', () => {
     expect(screen.getByRole('menuitem', { name: 'Stop' }).getAttribute('aria-description')).toBe('Not available for this row.');
   });
 });
+
+describe('ListPage: the row actions a page declares', () => {
+  const declared = {
+    ...definition,
+    rowMenu: (row: Item): readonly MenuItem[] => [...rowMenu(row), { kind: 'submenu', id: 'into', label: 'Into', items: [{ kind: 'action', id: 'one', label: 'One', onSelect: () => undefined }] }],
+    rowActions: [{ id: 'run', label: 'Run', icon: 'refresh' }, { id: 'into', label: 'Into' }, { id: '', label: 'No id' }],
+  } satisfies ListPageDefinition<Item>;
+
+  function drawDeclared(chosen: readonly string[]) {
+    ran.mockClear();
+    const state = { layout: { rowButtons: chosen }, writable: true };
+    const store = { subscribe: () => () => undefined, snapshot: () => state, writer: () => () => undefined, unreadable: () => false, waiting: () => false };
+    render(
+      <MenuHost>
+        <ListPage definition={declared} source={source} columnLayout={{ scope: 'items', store } as unknown as ColumnLayoutBinding} />
+      </MenuHost>,
+    );
+  }
+
+  it('can be added as buttons with no more from the host, and run the page\'s own item of the row', async () => {
+    drawDeclared(['page:run']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Run for alpha' }));
+
+    expect(ran.mock.calls).toEqual([['alpha']]);
+  });
+
+  it('offer the choices of an item that has them, at the button', async () => {
+    drawDeclared(['page:into']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Into for beta' }));
+
+    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['One']);
+  });
+});
