@@ -54,7 +54,8 @@ function triggerAt(index: number) {
 function openAt(index: number) {
   const trigger = triggerAt(index);
   trigger.focus();
-  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  // The click a key press of a button makes (Enter), not an arrow: in the rows of a table the arrows move between the controls.
+  fireEvent.click(trigger, { detail: 0 });
 }
 
 function escape() {
