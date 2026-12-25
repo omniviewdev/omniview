@@ -534,7 +534,8 @@ describe('the NumberInput stylesheet', () => {
 
   it('keeps the field 6 characters wide, as the mock does, and the number in tabular figures, centred, without the browser\'s spin buttons', () => {
     const field = rule('.field');
-    expect(field.width).toBe('6ch');
+    // 6, and more only for a placeholder longer than that, which would be cut otherwise.
+    expect(field.width).toBe('calc(var(--_chars, 6) * 1ch)');
     expect(field['text-align']).toBe('center');
     expect(field['font-variant-numeric']).toBe('tabular-nums');
     expect(field.appearance).toBe('textfield');

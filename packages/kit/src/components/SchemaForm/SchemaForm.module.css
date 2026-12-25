@@ -56,6 +56,14 @@
   }
 
   /* The command beside a field that has a value: Unset an optional one, Clear a saved secret or Keep saved once it is cleared. */
+  .numeral {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--ov-spacing-4);
+  }
+
   .slider {
     min-height: var(--ov-control-height);
   }

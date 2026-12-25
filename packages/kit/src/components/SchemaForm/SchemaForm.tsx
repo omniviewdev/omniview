@@ -415,40 +415,43 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
   const { minimum, maximum } = node;
   const slides = minimum !== undefined && maximum !== undefined && maximum - minimum <= SLIDER_SPAN;
   const number = slides && /^-?\d+$/.test(text) ? Number(text) : undefined;
+  const field = (
+    <NumberInput
+      value={text}
+      min={minimum}
+      max={maximum}
+      placeholder={placeholder}
+      invalid={message !== undefined}
+      onValueChange={(next) => {
+        actions.set(path, next === '' && !element ? REMOVE : next);
+      }}
+      onEnter={actions.submit}
+    />
+  );
   return (
-    <>
-      <Slot node={node} label={label} message={message}>
-        <NumberInput
-          value={text}
-          min={minimum}
-          max={maximum}
-          placeholder={placeholder}
-          invalid={message !== undefined}
-          onValueChange={(next) => {
-            actions.set(path, next === '' && !element ? REMOVE : next);
-          }}
-          onEnter={actions.submit}
-        />
-      </Slot>
+    <Slot node={node} label={label} message={message}>
       {slides ? (
-        // Its room is kept while there is nothing to show, so that the first number moves nothing. It is named by itself: the field's label names the number.
-        <div className={styles.slider}>
-          {number === undefined || number < minimum || number > maximum ? null : (
-            <FieldContext.Provider value={undefined}>
-              <Slider
-                label={label}
-                value={number}
-                min={minimum}
-                max={maximum}
-                onValueChange={(next) => {
-                  actions.set(path, String(next));
-                }}
-              />
-            </FieldContext.Provider>
-          )}
+        <div className={styles.numeral}>
+          {field}
+          {/* Its room is kept while there is nothing to show, so that the first number moves nothing. It is named by itself: the field's label names the number. */}
+          <div className={styles.slider}>
+            {number === undefined || number < minimum || number > maximum ? null : (
+              <FieldContext.Provider value={undefined}>
+                <Slider
+                  label={label}
+                  value={number}
+                  min={minimum}
+                  max={maximum}
+                  onValueChange={(next) => {
+                    actions.set(path, String(next));
+                  }}
+                />
+              </FieldContext.Provider>
+            )}
+          </div>
         </div>
-      ) : null}
-    </>
+      ) : field}
+    </Slot>
   );
 }
 
@@ -467,7 +470,8 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
       />
     </div>
   ) : null;
-  const placeholder = value === undefined ? (node.placeholder ?? (node.required && unsetLabel !== undefined ? undefined : (unsetLabel ?? 'Not set'))) : undefined;
+  const blank = node.placeholder ?? (node.required && unsetLabel !== undefined ? undefined : (unsetLabel ?? 'Not set'));
+  const placeholder = value === undefined ? blank : undefined;
 
   switch (node.control) {
     case 'secret': {
@@ -565,7 +569,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
 
     case 'text': {
       if (node.numeral) {
-        return <Numeral node={node} label={label} path={path} value={value} element={element} message={message} actions={actions} placeholder={placeholder} />;
+        return <Numeral node={node} label={label} path={path} value={value} element={element} message={message} actions={actions} placeholder={blank} />;
       }
 
       const text = typeof value === 'string' ? value : '';

@@ -59,11 +59,11 @@
     --_fg: var(--ov-fg-disabled);
   }
 
-  /* The field itself has no face: the group has it. 6 characters of the code face, in tabular figures, centred, without the browser's spin buttons. */
+  /* The field itself has no face: the group has it. 6 characters of the code face (more where its placeholder is longer), in tabular figures, centred, without the browser's spin buttons. */
   .field {
-    flex: 0 1 6ch;
+    flex: 0 1 calc(var(--_chars, 6) * 1ch);
     box-sizing: border-box;
-    width: 6ch;
+    width: calc(var(--_chars, 6) * 1ch);
     min-width: 0;
     margin: 0;
     padding: 0;
