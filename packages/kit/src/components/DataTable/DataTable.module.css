@@ -275,6 +275,7 @@
   /* A cell that holds a command or a SensitiveValue gives back its block padding: a 24 px command in a 24 px row would otherwise make the row 32 px, and a row
      that is taller than the virtualizer thinks drifts out of place (base.css 1317, 1615). */
   .cell:has(> button),
+  .cell:has(> .commands),
   .cell:has(> [data-ov-part='sensitive-value']) {
     padding-block: 0;
   }

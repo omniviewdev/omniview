@@ -251,18 +251,22 @@ const JOB_BUTTONS: DataTableRowButtons<Job>['items'] = [
 /** `rowButtons` ends every row in the same buttons before the menu's: nothing is asked of a row to draw them, and a press tells the row and the button. */
 export const RowButtons = () => {
   const [last, setLast] = useState('nothing');
-  const menu = useMenu((key) => [{ kind: 'action', id: 'open', label: 'Open', onSelect: () => { setLast(`Opened ${key ?? ''}`); } }]);
+  const menu = useMenu((key) => [{ kind: 'action', id: 'open', label: 'Open', onSelect: () => {
+    setLast(`Opened ${key ?? ''}`);
+  } }]);
   const buttons = useMemo((): DataTableRowButtons<Job> => ({
     items: JOB_BUTTONS,
     rowName: (row) => row.name,
-    onPress: (row, id) => { setLast(`${id} on ${row.name}`); },
+    onPress: (row, id) => {
+      setLast(`${id} on ${row.name}`);
+    },
   }), []);
   const names = useMemo<ReadonlyArray<DataTableColumn<Job>>>(() => [{ id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name }, stateColumn], []);
   return (
-    <>
+    <Stack gap={8}>
       <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={names} rowMenu={menu} rowMenuLabel={(row) => `Actions for ${row.name}`} rowButtons={buttons} maxHeight={320} />
       <p>{`Last: ${last}`}</p>
-    </>
+    </Stack>
   );
 };
 

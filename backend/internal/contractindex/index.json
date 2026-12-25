@@ -2450,13 +2450,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 17,
+      "revision": 18,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:19cd3aa0d65e09571e34fa0d67910bbf8d15c63f68c60c7d7e4144bba83ed1e7",
+      "digest": "sha256:694e85e652c938cbffd43cb7bf6a71d6bef398fcb0acfb95f611ba7d4215582e",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2937,6 +2937,14 @@
         {
           "key": "export:DataTableProps",
           "since": 0
+        },
+        {
+          "key": "export:DataTableRowButton",
+          "since": 18
+        },
+        {
+          "key": "export:DataTableRowButtons",
+          "since": 18
         },
         {
           "key": "export:DataTableSelection",
