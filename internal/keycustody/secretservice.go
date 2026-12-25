@@ -1,0 +1,212 @@
+package keycustody
+
+import (
+	"context"
+	"slices"
+)
+
+// The statuses of a Secret Service, as the client of this package tells them apart.
+const (
+	secretOK int32 = iota
+	// secretNoItem says that there is certainly no item of the name: none was found, and no keyring is locked.
+	secretNoItem
+	secretItemExists
+	secretNoBus
+	secretNoService
+	secretNoKeyring
+	secretLocked
+	secretDismissed
+	secretNoAnswer
+	secretFailed
+)
+
+var (
+	errNoSessionBus = &cause{is: ErrUnavailable, sentence: "Omniview cannot reach a D-Bus session bus, so it cannot ask a Secret " +
+		"Service to protect credentials. Start Omniview from a desktop session, then try again."}
+	errNoSecretService = &cause{is: ErrUnavailable, sentence: "No Secret Service is running, so credentials cannot be read or " +
+		"saved. Install and start GNOME Keyring, KWallet or KeePassXC, then try again."}
+	errNoDefaultKeyring = &cause{is: ErrUnavailable, sentence: "The Secret Service has no default keyring, so credentials cannot " +
+		"be read or saved. Create a default keyring in your keyring application, then try again."}
+	errKeyringLocked = &cause{is: ErrLocked, sentence: "The keyring is locked, so credentials cannot be read or saved. Unlock it, " +
+		"then try again."}
+	errKeyringDismissed = &cause{is: ErrLocked, sentence: "The keyring's password prompt was dismissed, so credentials cannot be " +
+		"read or saved. Try again and unlock the keyring."}
+	errSecretServiceSilent = &cause{is: ErrUnavailable, sentence: "The Secret Service did not answer, so credentials cannot be " +
+		"read or saved. Check that your keyring application is running and is not waiting in another window, then try again."}
+	errSecretServiceFailed = &cause{is: ErrUnavailable, sentence: "The Secret Service answered with an error, so credentials " +
+		"cannot be read or saved. Check your keyring application, then try again."}
+)
+
+var secretKeystore = keystore{kind: KindLinuxSecretService, classify: classifySecret} //nolint:gochecknoglobals // Immutable.
+
+// classifySecret is classify for the statuses of a Secret Service.
+func classifySecret(operation keychainOperation, status int32) error {
+	switch {
+	case status == secretOK, status == secretNoItem && operation == operationDelete:
+		return nil
+	case status == secretNoItem && operation == operationOpen:
+		return ErrNoKey
+	case status == secretItemExists && operation == operationCreate:
+		return ErrKeyExists
+	}
+	switch status {
+	case secretNoBus:
+		return errNoSessionBus
+	case secretNoService:
+		return errNoSecretService
+	case secretNoKeyring:
+		return errNoDefaultKeyring
+	case secretLocked:
+		return errKeyringLocked
+	case secretDismissed:
+		return errKeyringDismissed
+	case secretNoAnswer:
+		return errSecretServiceSilent
+	default:
+		return errSecretServiceFailed
+	}
+}
+
+// secretSession is one connection to a Secret Service. An object is named by its D-Bus path. Every method answers a status.
+type secretSession interface {
+	// defaultKeyring is the collection that the alias "default" names, or "" when there is none.
+	defaultKeyring(ctx context.Context) (string, int32)
+	// lockedKeyrings is the collections that are locked.
+	lockedKeyrings(ctx context.Context) ([]string, int32)
+	// search is the items that have the attributes: those that can be read now, and those in a locked keyring.
+	search(ctx context.Context, attributes map[string]string) (open, shut []string, status int32)
+	// unlock unlocks the objects, which raises the service's prompt unless interactive is false: it answers secretLocked then.
+	unlock(ctx context.Context, objects []string, interactive bool) int32
+	secret(ctx context.Context, item string) ([]byte, int32)
+	create(ctx context.Context, keyring, label string, attributes map[string]string, secret []byte, replace, interactive bool) int32
+	delete(ctx context.Context, item string, interactive bool) int32
+	close()
+}
+
+// secretService is the keychainAPI over a Secret Service: each call has a connection of its own.
+type secretService struct {
+	dial func(ctx context.Context) (secretSession, int32)
+}
+
+var _ replaceableKeychain = secretService{dial: nil}
+
+func attributesOf(item keychainItem) map[string]string {
+	return map[string]string{"application": item.service, "account": item.account}
+}
+
+// find is the items of the name. It answers secretNoItem only when that is certain: a keyring that is locked may hide its items,
+// and a service with no default keyring may not have opened the one that holds them, and neither is a key that is gone.
+func find(ctx context.Context, session secretSession, item keychainItem, interactive bool) (open, shut []string, status int32) {
+	for unlocked := false; ; unlocked = true {
+		open, shut, status = session.search(ctx, attributesOf(item))
+		if status != secretOK || len(open)+len(shut) > 0 {
+			return open, shut, status
+		}
+		keyring, status := session.defaultKeyring(ctx)
+		if status != secretOK {
+			return nil, nil, status
+		}
+		if keyring == "" {
+			return nil, nil, secretNoKeyring
+		}
+		locked, status := session.lockedKeyrings(ctx)
+		if status != secretOK {
+			return nil, nil, status
+		}
+		if len(locked) == 0 {
+			return nil, nil, secretNoItem
+		}
+		// A person is asked for the default keyring, where an item is made, and for no other.
+		if unlocked || !slices.Contains(locked, keyring) {
+			return nil, nil, secretLocked
+		}
+		if status = session.unlock(ctx, []string{keyring}, interactive); status != secretOK {
+			return nil, nil, status
+		}
+	}
+}
+
+// with runs fn over a connection.
+func (s secretService) with(ctx context.Context, fn func(secretSession) int32) int32 {
+	session, status := s.dial(ctx)
+	if status != secretOK {
+		return status
+	}
+	defer session.close()
+	return fn(session)
+}
+
+// put makes an item in the default keyring, which it unlocks first.
+func put(ctx context.Context, session secretSession, item keychainItem, secret []byte, replace, interactive bool) int32 {
+	keyring, status := session.defaultKeyring(ctx)
+	if status != secretOK {
+		return status
+	}
+	if keyring == "" {
+		return secretNoKeyring
+	}
+	if status = session.unlock(ctx, []string{keyring}, interactive); status != secretOK {
+		return status
+	}
+	if !replace {
+		// The service makes a second item of the same attributes and does not refuse it, so the look is made here.
+		open, shut, status := session.search(ctx, attributesOf(item))
+		if status != secretOK {
+			return status
+		}
+		if len(open)+len(shut) > 0 {
+			return secretItemExists
+		}
+	}
+	return session.create(ctx, keyring, item.label, attributesOf(item), secret, replace, interactive)
+}
+
+func (s secretService) add(ctx context.Context, item keychainItem, secret []byte, interactive bool) int32 {
+	return s.with(ctx, func(session secretSession) int32 { return put(ctx, session, item, secret, false, interactive) })
+}
+
+func (s secretService) replace(ctx context.Context, item keychainItem, secret []byte, interactive bool) int32 {
+	return s.with(ctx, func(session secretSession) int32 { return put(ctx, session, item, secret, true, interactive) })
+}
+
+func (s secretService) read(ctx context.Context, item keychainItem, buffer []byte, interactive bool) (int, int32) {
+	length := 0
+	status := s.with(ctx, func(session secretSession) int32 {
+		open, shut, status := find(ctx, session, item, interactive)
+		if status != secretOK {
+			return status
+		}
+		if len(open) == 0 {
+			if status = session.unlock(ctx, shut, interactive); status != secretOK {
+				return status
+			}
+			open = shut
+		}
+		secret, status := session.secret(ctx, open[0])
+		defer clear(secret)
+		copy(buffer, secret)
+		length = len(secret)
+		return status
+	})
+	return length, status
+}
+
+func (s secretService) remove(ctx context.Context, item keychainItem, interactive bool) int32 {
+	return s.with(ctx, func(session secretSession) int32 {
+		open, shut, status := find(ctx, session, item, interactive)
+		if status != secretOK {
+			return status
+		}
+		if len(shut) > 0 {
+			if status = session.unlock(ctx, shut, interactive); status != secretOK {
+				return status
+			}
+		}
+		for _, found := range append(open, shut...) {
+			if status = session.delete(ctx, found, interactive); status != secretOK {
+				return status
+			}
+		}
+		return secretOK
+	})
+}

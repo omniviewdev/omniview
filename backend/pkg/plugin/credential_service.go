@@ -459,7 +459,7 @@ func (s *CredentialService) stored() (*StoredCredentials, error) {
 	if stored := s.manager.StoredCredentials(); stored != nil {
 		return stored, nil
 	}
-	return nil, frontendError(&CredentialsUnavailableError{Reason: StoredReasonUnavailable})
+	return nil, frontendError(&CredentialsUnavailableError{Reason: StoredReasonUnavailable, Advice: ""})
 }
 
 // failure is the error that the frontend is given for a failure of the API, in the words of the host's keychain: a build that has none

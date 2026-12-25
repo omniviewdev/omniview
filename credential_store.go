@@ -53,8 +53,9 @@ func credentialCustody(descriptor devcontract.InstanceDescriptor, root *appstate
 	return custody, ""
 }
 
-// productionCustody is the key custody of a production instance: the login keychain on macOS, in a build that has cgo and is
-// not the server build, and keycustody.Unavailable in every other build (keycustody.ForProduction). The marker that it
+// productionCustody is the key custody of a production instance: the login keychain on macOS (in a build that has cgo),
+// Credential Manager on Windows and the Secret Service on Linux, and keycustody.Unavailable in every other build, the server
+// build among them (keycustody.ForProduction). The marker that it
 // demands comes from keycustody.ProductionFrom, which accepts a descriptor of Kind "production" on a release or a feature
 // channel, and refuses every other, the descriptor of a development instance among them: the descriptor that is none of
 // the two gets keycustody.Unavailable.

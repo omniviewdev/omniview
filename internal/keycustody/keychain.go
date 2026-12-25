@@ -146,23 +146,40 @@ type keychainItem struct {
 	label   string
 }
 
-// keychainAPI is what the custody asks of the operating system's keychain: one generic password item, named by its service and
-// account, in the user's login keychain. It is the seam between the custody's rules and the calls that macOS makes, so that the
-// rules are tested without a keychain. Each method answers the OSStatus of the call, and a method that is given a buffer or a
-// secret is the last to touch it before the caller wipes it.
+// keychainAPI is what the custody asks of a keystore of the operating system: one secret, named by its service and account. It is
+// the seam between the custody's rules and the calls of a platform (the login keychain of macOS, Windows Credential Manager, a
+// Secret Service), so that the rules are tested without one. Each method answers the status of the call in the platform's own
+// numbers, 0 for success, which the classify of the keystore reads; a method that is given a buffer or a secret is the last to
+// touch it before the caller wipes it. The context ends the calls that can be ended: those of macOS cannot.
 //
 // interactive says whether the keychain may wait for a person. A call that is not interactive answers at once, and a keychain that
 // is locked, or would have asked, answers it with a status in the family that classify takes for ErrLocked; one that is interactive
 // unlocks a keychain that is locked first, which asks the user for its password, and goes on once the user has.
 type keychainAPI interface {
 	// add makes the item with the secret. It never replaces an item: an item of the name that is there is errSecDuplicateItem.
-	add(item keychainItem, secret []byte, interactive bool) int32
+	add(ctx context.Context, item keychainItem, secret []byte, interactive bool) int32
 	// read copies the secret of the item into the buffer, as much of it as the buffer holds, and answers the length that the
 	// item has.
-	read(item keychainItem, buffer []byte, interactive bool) (length int, status int32)
+	read(ctx context.Context, item keychainItem, buffer []byte, interactive bool) (length int, status int32)
 	// remove deletes the item.
-	remove(item keychainItem, interactive bool) int32
+	remove(ctx context.Context, item keychainItem, interactive bool) int32
 }
+
+// replaceableKeychain is a keychainAPI that also replaces: what keeps a registry token, which a person enters again.
+type replaceableKeychain interface {
+	keychainAPI
+	// replace makes the item with the secret, in place of an item of the name if one is there.
+	replace(ctx context.Context, item keychainItem, secret []byte, interactive bool) int32
+}
+
+// keystore is what tells one platform's keystore from another: the kind that a store file records, and what its statuses mean.
+type keystore struct {
+	kind     Kind
+	classify func(operation keychainOperation, status int32) error
+}
+
+// macKeystore is the login keychain.
+var macKeystore = keystore{kind: KindMacOSKeychain, classify: classify} //nolint:gochecknoglobals // Immutable.
 
 // gate lets one call at a time into the keychain. Whether a call may ask a person is a setting of the whole process in the
 // operating system, so that two calls must not overlap, and a call that waits for a person must not be joined by a second
@@ -170,6 +187,11 @@ type keychainAPI interface {
 type gate chan struct{}
 
 func newGate() gate { return make(gate, 1) }
+
+// processGate is the gate that every custody of the process goes through: on macOS whether the keychain may wait for a person is
+// a setting of the whole process in the operating system, and on a Secret Service a second call would raise a second prompt, so
+// one gate serves them all.
+var processGate = newGate() //nolint:gochecknoglobals // The setting that a call may not prompt is the process's, and so is the gate that keeps calls apart.
 
 // enter waits for the gate, or for the end of the context, whichever is first. A context that has ended never gets in: with a
 // free gate both cases of the select are ready and select takes either at random, so the context is looked at again once the gate
@@ -189,8 +211,11 @@ func (g gate) enter(ctx context.Context) error {
 
 func (g gate) leave() { <-g }
 
-// keychain keeps the keys of a production instance on macOS as generic password items in the user's login keychain, the
-// file-based keychain that every user has.
+// keychain keeps the keys of a production instance in the keystore of the platform, which it asks through api and whose statuses
+// classify reads. Its rules are the same on every platform: what follows is what they are on macOS, where the items are generic
+// password items in the user's login keychain, the file-based keychain that every user has. On Windows an item is a generic
+// credential whose target is the service and the account (credentialManager), and on Linux an item of the default keyring with
+// both as its attributes (secretService).
 //
 // Why that keychain, and not the data protection keychain: the data protection keychain needs the keychain-access-groups
 // (or application-identifier) entitlement, and for an app that is signed with a Developer ID that entitlement is restricted: it
@@ -219,6 +244,8 @@ func (g gate) leave() { <-g }
 // made it asks nothing of a keychain that is locked, which is ErrLocked, and asks the others with the keychain refusing to prompt.
 // Only a call that may prompt unlocks a keychain that is locked, so that the unlock dialog is only ever a person's own.
 type keychain struct {
+	keystore
+
 	api     keychainAPI
 	gate    gate
 	service string
@@ -230,14 +257,19 @@ var _ Custody = (*keychain)(nil)
 // newKeychain returns the custody of the production instance that the marker names, over the keychain that api reaches. shared
 // is the gate that all the custodies of a process use. It refuses the zero marker with ErrNotProduction.
 func newKeychain(api keychainAPI, marker ProductionMarker, shared gate) (*keychain, error) {
+	return newKeystoreCustody(macKeystore, api, marker, shared)
+}
+
+// newKeystoreCustody is newKeychain over the keystore of any platform.
+func newKeystoreCustody(store keystore, api keychainAPI, marker ProductionMarker, shared gate) (*keychain, error) {
 	if marker.channel == "" {
 		return nil, ErrNotProduction
 	}
-	return &keychain{api: api, gate: shared, service: marker.service(), label: marker.label()}, nil
+	return &keychain{keystore: store, api: api, gate: shared, service: marker.service(), label: marker.label()}, nil
 }
 
-// Kind returns KindMacOSKeychain.
-func (*keychain) Kind() Kind { return KindMacOSKeychain }
+// Kind returns the kind of the keystore.
+func (k *keychain) Kind() Kind { return k.kind }
 
 func (k *keychain) item(scope KeyID) keychainItem {
 	return keychainItem{service: k.service, account: string(scope), label: k.label}
@@ -292,14 +324,14 @@ func (k *keychain) Open(ctx context.Context, scope KeyID) (Key, error) {
 	buffer := make([]byte, KeySize+1)
 	item, interactive := k.item(scope), PromptsAllowed(ctx)
 	result, err := k.call(ctx, func() outcome {
-		length, status := k.api.read(item, buffer, interactive)
+		length, status := k.api.read(ctx, item, buffer, interactive)
 		return outcome{status: status, data: buffer, length: length}
 	})
 	if err != nil {
 		return Key{}, err
 	}
 	defer clear(buffer)
-	if answer := classify(operationOpen, result.status); answer != nil {
+	if answer := k.classify(operationOpen, result.status); answer != nil {
 		return Key{}, answer
 	}
 	if result.length != KeySize || allZero(buffer[:KeySize]) {
@@ -321,12 +353,12 @@ func (k *keychain) Create(ctx context.Context, scope KeyID) (Key, error) {
 	result, err := k.call(ctx, func() outcome {
 		material := make([]byte, KeySize)
 		_, _ = rand.Read(material) // Read never fails.
-		return outcome{status: k.api.add(item, material, interactive), data: material, length: KeySize}
+		return outcome{status: k.api.add(ctx, item, material, interactive), data: material, length: KeySize}
 	})
 	if err != nil {
 		return Key{}, err
 	}
-	if answer := classify(operationCreate, result.status); answer != nil {
+	if answer := k.classify(operationCreate, result.status); answer != nil {
 		result.wipe()
 		return Key{}, answer
 	}
@@ -340,10 +372,10 @@ func (k *keychain) Delete(ctx context.Context, scope KeyID) error {
 	}
 	item, interactive := k.item(scope), PromptsAllowed(ctx)
 	result, err := k.call(ctx, func() outcome {
-		return outcome{status: k.api.remove(item, interactive), data: nil, length: 0}
+		return outcome{status: k.api.remove(ctx, item, interactive), data: nil, length: 0}
 	})
 	if err != nil {
 		return err
 	}
-	return classify(operationDelete, result.status)
+	return k.classify(operationDelete, result.status)
 }

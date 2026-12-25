@@ -3,6 +3,7 @@
 package keycustody
 
 import (
+	"context"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -104,7 +105,7 @@ func operations() []operation {
 		{
 			name: "add", kind: operationCreate, recorded: "add",
 			call: func(k systemKeychain, interactive bool) int32 {
-				return k.add(testedItem, make([]byte, KeySize), interactive)
+				return k.add(context.Background(), testedItem, make([]byte, KeySize), interactive)
 			},
 			attributes: with(map[string]string{
 				"label": testedItem.label, "data": "data(32)", "keychain": "object",
@@ -113,14 +114,14 @@ func operations() []operation {
 		{
 			name: "read", kind: operationOpen, recorded: "read",
 			call: func(k systemKeychain, interactive bool) int32 {
-				_, status := k.read(testedItem, make([]byte, KeySize+1), interactive)
+				_, status := k.read(context.Background(), testedItem, make([]byte, KeySize+1), interactive)
 				return status
 			},
 			attributes: with(map[string]string{"searchList": "array(1)", "returnData": "true", "limit": "one"}),
 		},
 		{
 			name: "remove", kind: operationDelete, recorded: "delete",
-			call:       func(k systemKeychain, interactive bool) int32 { return k.remove(testedItem, interactive) },
+			call:       func(k systemKeychain, interactive bool) int32 { return k.remove(context.Background(), testedItem, interactive) },
 			attributes: with(map[string]string{"searchList": "array(1)"}),
 		},
 	}
@@ -185,7 +186,7 @@ func TestAReadOfTheSystemKeychainCopiesTheDataAndSaysItsLength(t *testing.T) {
 	buffer := make([]byte, KeySize+1)
 	var length int
 
-	recordItemCalls(errSecSuccess, errSecSuccess, errSecSuccess, func() { length, _ = keychain.read(testedItem, buffer, false) })
+	recordItemCalls(errSecSuccess, errSecSuccess, errSecSuccess, func() { length, _ = keychain.read(context.Background(), testedItem, buffer, false) })
 
 	assert.Equal(t, KeySize, length)
 	assert.Equal(t, byte(1), buffer[0], "what the keychain returned is in the buffer")
