@@ -2450,13 +2450,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 19,
+      "revision": 20,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:ce249eed63fedac684e0a19b6f8f80d60505c8ecd4e2aaf3ac175efe9308becf",
+      "digest": "sha256:c54dc82689164614172353625aa4b8b5bb3dfd73c632295ddb4217ef9d3ea7c1",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4319,6 +4319,10 @@
           "since": 0
         },
         {
+          "key": "export:MeterReference",
+          "since": 19
+        },
+        {
           "key": "export:MiddleEllipsis",
           "since": 0
         },
@@ -4468,11 +4472,11 @@
         },
         {
           "key": "export:PageLiveChoice",
-          "since": 19
+          "since": 20
         },
         {
           "key": "export:PageLiveProvider",
-          "since": 19
+          "since": 20
         },
         {
           "key": "export:PageOperation",
@@ -6117,6 +6121,10 @@
         {
           "key": "export:undatedChangeTimes",
           "since": 0
+        },
+        {
+          "key": "export:usageScale",
+          "since": 19
         },
         {
           "key": "export:useAge",

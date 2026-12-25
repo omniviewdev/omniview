@@ -259,6 +259,21 @@ describe('the Data sources page', () => {
     expect(screen.getByRole('dialog')).not.toHaveTextContent('refused');
   });
 
+  it('says why a test failed by its steps, and says it once', async () => {
+    const { client } = world({ saved: [SAVED] });
+    client.test.mockImplementation(async () => ({
+      ok: false,
+      issues: [{ field: 'url', code: 'unreachable' }],
+      checks: [{ step: 'answered', result: 'failed', reason: 'certificateUntrusted' }],
+    }));
+    await open(client, credentialWorld('alpha'));
+    await press('Edit Main');
+    await press('Test', sheet());
+
+    expect(screen.getByRole('dialog')).toHaveTextContent('The server answered with a certificate that this computer does not trust.');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('It could not be reached.');
+  });
+
   it('locks the fields while a call runs', async () => {
     const { client } = world({ save: async () => new Promise<void>(() => undefined) });
     await open(client);

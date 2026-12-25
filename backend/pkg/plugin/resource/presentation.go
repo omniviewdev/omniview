@@ -18,7 +18,8 @@ import (
 //
 //   - A path with a member name that the host's rules hold secret is dropped.
 //   - A type whose history is sensitive has none.
-//   - The schema's document must pass the hint gate, and must declare the path to a scalar; the conditions' path must be
+//   - A value that a byte or binary format reaches, by any rule, is not named (Schema.Marked); the rest of the type is.
+//   - The type's own schema must mark no value secret and hold nothing the host does not see (Schema.WithholdsNames: a part that is only free, and what another type of the same document marks, count for nothing), and must declare the path to a scalar; the conditions' path must be
 //     a list whose items are all described alike. Without the conditions there are no words read from them.
 //
 // The judgement is kept (hintVerdict), never the schema: it is made where a schema read is published, and holds while
@@ -233,6 +234,7 @@ func (c *controller) noticeDroppedPresentations(ctx context.Context, pluginID, c
 // presentationHints decides the value-naming members of one type's presentation.
 type presentationHints struct {
 	schema    *resourcecatalog.Schema // nil: there is none to judge by
+	marked    bool                    // the type's own schema marks a value secret, or says what the host does not see
 	sensitive bool                    // the type's history is sensitive
 	refused   bool                    // a member was refused for what it names, not for want of a schema
 }
@@ -245,7 +247,7 @@ func (h *presentationHints) allows(names []string) bool {
 			return false
 		}
 	}
-	if h.sensitive || (h.schema != nil && h.schema.WithholdsHints()) {
+	if h.sensitive || h.marked {
 		h.refused = true
 		return false
 	}
@@ -257,7 +259,7 @@ func (h *presentationHints) scalar(ctx context.Context, path resourcev2.FieldPat
 	if !h.allows(path) {
 		return false
 	}
-	if approveObservedSchemaPath(ctx, h.schema, path) != nil {
+	if approveObservedSchemaPath(ctx, h.schema, path) != nil || h.schema.Marked(ctx, path) {
 		h.refused = true
 		return false
 	}
@@ -296,7 +298,8 @@ func (h *presentationHints) conditions(ctx context.Context, hint *resourcev2.Con
 		if stepErr == nil {
 			stepErr = at.leaf()
 		}
-		if stepErr != nil {
+		// The walk follows declared members; a mark can also reach a name of an item through a pattern or through another branch's additionalProperties.
+		if stepErr != nil || h.schema.Marked(ctx, append(slices.Clone(hint.Path), "0", name)) {
 			h.refused = true
 			return ""
 		}
@@ -319,7 +322,7 @@ func admitPresentation(ctx context.Context, declared *resourcev2.TypePresentatio
 	if declared.Validate() != nil {
 		return nil, true
 	}
-	hints := presentationHints{schema: schema, sensitive: sensitive, refused: false}
+	hints := presentationHints{schema: schema, marked: schema != nil && schema.WithholdsNames(), sensitive: sensitive, refused: false}
 	out := *declared
 	out.Columns = nil
 	for i := range declared.Columns {

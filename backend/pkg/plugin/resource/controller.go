@@ -1009,10 +1009,12 @@ func (c *controller) startConnection(
 		c.startConnectionUpdatesAfterReady(pluginID, resource.AccessRoute{Connection: connectionID})
 		// A scope watch the plugin refused for want of a started connection opens again now.
 		c.scopeWatches.connectionReady(pluginID, connectionID)
-		// So does a source that failed while the connection was stopped.
-		if c.healthNow(pluginID, connectionID) == healthAnswers {
-			c.sources.connectionHeard(pluginID, connectionID, true, false)
-		}
+		// So does a source that failed while the connection was stopped. The start does not wait for the sessions: one is locked while its stream closes.
+		go func() {
+			if c.healthNow(pluginID, connectionID) == healthAnswers {
+				c.sources.connectionHeard(pluginID, connectionID, true, false)
+			}
+		}()
 		// What is recorded of the connection is decided now that it is connected.
 		c.graphIngest.Load().connectionReady(pluginID, connectionID)
 		c.checkHost.Load().connectionReady(pluginID, connectionID, startGeneration)

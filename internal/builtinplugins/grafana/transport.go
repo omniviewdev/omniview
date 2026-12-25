@@ -3,12 +3,17 @@ package grafana
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
@@ -30,7 +35,58 @@ var (
 	errCredential  = errors.New("grafana: the credential of the datasource cannot be read")
 	errStopped     = errors.New("grafana: the datasource was changed or the plugin stopped")
 	errRedirect    = errors.New("grafana: redirects are not followed")
+
+	// What a test tells apart, each of which a read takes for the kind that it wraps.
+	errForbidden = fmt.Errorf("grafana: the metrics server does not allow the read: %w", errDenied)
+	errNotAPI    = fmt.Errorf("grafana: what answered is not the metrics API: %w", errFailed)
+	errNotFound  = fmt.Errorf("grafana: there is nothing at the address: %w", errNotAPI)
+
+	// A server whose certificate is not trusted answered nothing that is read, as one that was not reached.
+	errUntrusted = fmt.Errorf("grafana: the certificate of the metrics server is not trusted: %w", errUnreachable)
+	errWrongName = fmt.Errorf("grafana: the certificate of the metrics server is for another name: %w", errUnreachable)
+	errExpired   = fmt.Errorf("grafana: the certificate of the metrics server is out of its time: %w", errUnreachable)
+
+	// The name of the address cannot be resolved, and its machine takes no connection.
+	errNoName         = fmt.Errorf("grafana: the name of the metrics server is not known: %w", errUnreachable)
+	errConnectRefused = fmt.Errorf("grafana: the machine of the metrics server refuses the connection: %w", errUnreachable)
+	// A quota or a limit of the rate of requests is reached.
+	errLimited = fmt.Errorf("grafana: the metrics server takes no more requests for now: %w", errFailed)
 )
+
+// errWSAConnectionRefused is the number of a refused connection on Windows, where syscall.ECONNREFUSED is another.
+const errWSAConnectionRefused = syscall.Errno(10061)
+
+// unconnected says why no connection was made, where that is the name or the machine of the address, and nil for an
+// error of another kind, as one of a proxy of the environment is.
+func unconnected(err error) error {
+	var op *net.OpError
+	var name *net.DNSError
+	switch {
+	case errors.As(err, &op) && op.Op == "proxyconnect":
+		return nil
+	case errors.As(err, &name) && name.IsNotFound:
+		return errNoName
+	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, errWSAConnectionRefused):
+		return errConnectRefused
+	}
+	return nil
+}
+
+// untrusted says what is wrong with the certificate that a handshake refused, and nil for an error of another kind.
+func untrusted(err error) error {
+	var refused *tls.CertificateVerificationError
+	var name x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	switch {
+	case !errors.As(err, &refused):
+		return nil
+	case errors.As(err, &name):
+		return errWrongName
+	case errors.As(err, &invalid) && invalid.Reason == x509.Expired:
+		return errExpired
+	}
+	return errUntrusted
+}
 
 // status is what a frame says of a request that failed. A query that the server refused is one that is wrong, and is not
 // said to have failed as a source that answers nothing that can be read is.
@@ -129,6 +185,20 @@ func isError(body io.Reader) bool {
 	return json.NewDecoder(io.LimitReader(body, signals.MaxResponseBytes)).Decode(&answer) == nil && answer.Status == "error"
 }
 
+// maxRefusalBytes is the most of a refusal that is read to tell whose it is.
+const maxRefusalBytes = 64 << 10
+
+// refusedByAPI says whether a body is a refusal as the API writes one: a JSON object whose status is that of an error,
+// or, of a Grafana, one with a message. A gateway in front of another server writes a message too.
+func refusedByAPI(body io.Reader, grafana bool) bool {
+	var answer struct {
+		Status  any    `json:"status"`
+		Message string `json:"message"`
+	}
+	return json.NewDecoder(io.LimitReader(body, maxRefusalBytes)).Decode(&answer) == nil &&
+		(answer.Status == "error" || grafana && answer.Message != "")
+}
+
 // authorize puts the credential of the datasource on the request, read for it, and returns the token and what gives the
 // lease back. A request of a datasource with no slot carries none.
 func (c call) authorize(ctx context.Context, request *http.Request) (string, func(), error) {
@@ -193,21 +263,48 @@ func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, er
 	case err != nil && c.generation.done():
 		return nil, errStopped
 	// A redirect is an answer of a server that was reached.
-	case err != nil && !errors.Is(err, errRedirect) && caller.Err() == nil:
+	case errors.Is(err, errRedirect):
+		return nil, errNotAPI
+	case err != nil && caller.Err() == nil:
+		if refused := untrusted(err); refused != nil {
+			return nil, refused
+		}
+		// A server that speaks plain HTTP at an https address did answer, and not as the address says.
+		if errors.Is(err, http.ErrSchemeMismatch) {
+			return nil, errNotAPI
+		}
+		if refused := unconnected(err); refused != nil {
+			return nil, refused
+		}
 		return nil, errUnreachable
 	case err != nil:
 		return nil, errFailed
 	}
 	defer response.Body.Close()
 	switch {
-	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
+	case response.StatusCode == http.StatusUnauthorized:
 		return nil, errDenied
+	// A proxy that blocks, or that serves its sign-in page, answers 403 too: only the API's own answer says that the
+	// server knows who asks and does not let them read.
+	case response.StatusCode == http.StatusForbidden && refusedByAPI(response.Body, c.target.kind() == kindGrafana):
+		return nil, errForbidden
+	case response.StatusCode == http.StatusForbidden:
+		return nil, errNotAPI
+	case response.StatusCode == http.StatusNotFound:
+		return nil, errNotFound
+	case response.StatusCode == http.StatusProxyAuthRequired:
+		return nil, errNotAPI
 	case response.StatusCode >= http.StatusInternalServerError:
 		return nil, errServer
 	// What the Prometheus API answers a query that is wrong with, in an error of its own: anything else that answers so, as
 	// a server of HTTPS asked in plain HTTP does, is no refusal of a query.
 	case (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) && isError(response.Body):
 		return nil, errRefused
+	// A Grafana before 9 answers the path of a data source by its UID with a 400 of its own.
+	case response.StatusCode == http.StatusBadRequest && c.target.kind() == kindGrafana:
+		return nil, errNotFound
+	case response.StatusCode == http.StatusTooManyRequests:
+		return nil, errLimited
 	case response.StatusCode < 200 || response.StatusCode >= 300:
 		return nil, errFailed
 	}
