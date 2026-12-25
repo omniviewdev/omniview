@@ -378,14 +378,15 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
     }
 
     const note = optionalText(own(row, 'note'), SECTION_LIMITS.note, 'list');
-    if (note === undefined) {
+    const meta = own(row, 'meta') === undefined ? undefined : admitted(own(row, 'meta'), 'list');
+    // A state that has a time and nothing else to say has a card too: its exact time is read there, from the keyboard as well.
+    if (note === undefined && (state === undefined || meta?.kind !== 'age')) {
       return cells;
     }
 
     const title = admitted(own(row, 'title'), 'list');
-    const meta = own(row, 'meta') === undefined ? undefined : admitted(own(row, 'meta'), 'list');
     const label = state?.kind === 'status' ? state.label : cells.id;
-    return { ...cells, panel: { label, content: <Suspense><RowNote state={state} title={title} meta={meta} note={note} /></Suspense> } };
+    return { ...cells, panel: { label, content: <Suspense><RowNote state={state} title={title} meta={meta} note={note ?? ''} /></Suspense> } };
   });
 }
 
