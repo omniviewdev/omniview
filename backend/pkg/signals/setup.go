@@ -60,6 +60,18 @@ type SignIn struct {
 	Material   credential.Material
 }
 
+// NewSignIn is the saved sign-in of an id, or the one of a type that was typed now, by the text of its fields.
+func NewSignIn(id, typeID, name string, fields map[string]string) *SignIn {
+	out := &SignIn{Credential: id, Type: typeID, Name: name, Material: nil}
+	if len(fields) != 0 {
+		out.Material = make(credential.Material, len(fields))
+		for field, value := range fields {
+			out.Material[field] = []byte(value)
+		}
+	}
+	return out
+}
+
 // SourceCall is a source that is not saved, as a window drafts it.
 type SourceCall struct {
 	// Plugin and Connection are of the connection that the source is made on.

@@ -6,7 +6,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
-	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
@@ -57,15 +56,8 @@ func (s *Service) source(
 		Plugin: plugin, Connection: connection, Source: *datasource.sdk(), SignIn: nil, Current: call.current,
 		Names: func(key access.Key) (string, string, error) { return s.config.Names(ctx, key.Plugin, key.Connection) },
 	}
-	if signIn == nil {
-		return out, nil
-	}
-	out.SignIn = &hub.SignIn{Credential: signIn.Credential, Type: signIn.Type, Name: signIn.Name, Material: nil}
-	if len(signIn.Material) != 0 {
-		out.SignIn.Material = make(credential.Material, len(signIn.Material))
-		for name, value := range signIn.Material {
-			out.SignIn.Material[name] = []byte(value)
-		}
+	if signIn != nil {
+		out.SignIn = hub.NewSignIn(signIn.Credential, signIn.Type, signIn.Name, signIn.Material)
 	}
 	return out, nil
 }
