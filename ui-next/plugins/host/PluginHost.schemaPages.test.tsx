@@ -864,7 +864,8 @@ const failure = (code: string, patch: Record<string, unknown> = {}) => (): never
 };
 
 const press = async (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(await screen.findByRole('button', { name }, LONG));
-const says = async (words: RegExp | string) => expect(await screen.findByText(words, undefined, LONG)).toBeInTheDocument();
+// What is said on the page, and not the description a command carries of why it is off.
+const says = async (words: RegExp | string) => expect(await screen.findByText(words, { ignore: 'script, style, [hidden]' }, LONG)).toBeInTheDocument();
 const typedLabel = async (user: ReturnType<typeof userEvent.setup>, document: unknown = undefined) => {
   const editor = await editYaml(user, document);
   type(editor, 'label: old', 'label: new');
@@ -1210,15 +1211,120 @@ describe('an edit on the schema page of one object', () => {
     await typedLabel(user);
     await later(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Open'), uid: text('u-1') }), '42'));
     await press(user, 'Review');
-    await says('/label changed underneath.');
-    // The place is named, never what either side holds there.
-    expect(screen.getByRole('list', { name: 'Changed underneath' }).textContent).not.toMatch(/theirs|new/);
+    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    // The place, what the person typed and what is there now.
+    await waitFor(() => {
+      expect(both.textContent).toMatch(/\/label.*Mine.*new.*Theirs.*theirs/);
+    }, LONG);
     expect(sent('Preview')).toEqual([]);
     await press(user, 'Keep my value');
     await press(user, 'Review');
     await screen.findByRole('button', { name: 'Continue' }, LONG);
     expect(sent('Preview')[0]?.request.input.value.expectedRevision).toEqual(text('42'));
     expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ size: int('9007199254740993'), label: text('new'), phase: text('Open'), uid: text('u-1') }));
+  });
+
+  const changedUnderneath = async () => {
+    const page = await openValve();
+    await typedLabel(page.user);
+    await page.later(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Open'), uid: text('u-1') }), '42'));
+    await press(page.user, 'Review');
+    return page;
+  };
+
+  it('puts their value into the draft when the person takes it', async () => {
+    const { user } = await changedUnderneath();
+    await press(user, 'Take theirs');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Object as YAML' }).value).toContain('label: theirs');
+    expect(screen.queryByRole('list', { name: 'Changed underneath' })).toBeNull();
+    await press(user, 'Review');
+    await says('The object already has your changes. There is nothing to save.');
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('draws neither side of a place that may be secret', async () => {
+    wire.covered = () => [['label']];
+    await changedUnderneath();
+    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    await waitFor(() => {
+      expect(both.textContent).toMatch(/Mine.*Hidden.*Theirs.*Hidden/);
+    }, LONG);
+    expect(within(both).queryByText('new')).toBeNull();
+    expect(within(both).queryByText('theirs')).toBeNull();
+  });
+
+  it('says why Review is off at the command: in a word at the foot and whole in its tip', async () => {
+    await changedUnderneath();
+    const review = await screen.findByRole('button', { name: 'Review' }, LONG);
+    await waitFor(() => {
+      expect(review).toHaveAttribute('data-ov-tip', 'Answer what changed underneath first.');
+    }, LONG);
+    expect(within(review.closest<HTMLElement>('[data-ov-part="actions"]')!).getByText('1 conflict')).toBeVisible();
+  });
+
+  it('offers no answer to a conflict of an object that was replaced', async () => {
+    const { later } = await changedUnderneath();
+    await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    await later(valve(VALVE, '50', 'alpha-2'));
+    await says('The object was replaced since you started editing, so this draft cannot be saved.');
+    expect(screen.queryByRole('button', { name: 'Keep my value' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Changed underneath' })).toBeNull();
+    expect(screen.getByText('Object replaced')).toBeVisible();
+  });
+
+  /** The draft has `mine` as the label, the object `theirs`, and Review has said so. */
+  const inConflict = async (mine: string, theirs: Value) => {
+    const page = await openValve();
+    type(await editYaml(page.user, undefined), 'label: old', `label: ${JSON.stringify(mine)}`);
+    await page.later(valve(theirs, '42'));
+    await press(page.user, 'Review');
+    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    await waitFor(() => {
+      expect(within(both).getByRole('button', { name: 'Keep my value' })).not.toHaveAttribute('aria-disabled');
+    }, LONG);
+    return { ...page, both };
+  };
+
+  const labelled = (label: string) => map({ size: int('9007199254740993'), label: text(label), phase: text('Open'), uid: text('u-1') });
+
+  it('cuts two long sides just before they first differ, and opens them whole', async () => {
+    const lead = 'x'.repeat(400);
+    const { user, both } = await inConflict(`${lead}-mine`, labelled(`${lead}-theirs`));
+    expect(both.textContent).toContain(`\u2026${'x'.repeat(39)}-mine`);
+    expect(both.textContent).toContain(`\u2026${'x'.repeat(39)}-theirs`);
+    await user.click(within(both).getByRole('button', { name: 'Show whole' }));
+    expect(within(both).getByText(`${lead}-mine`)).toBeVisible();
+    expect(within(both).getByText(`${lead}-theirs`)).toBeVisible();
+  });
+
+  it('shows a character that would reorder a value as its escape, and a text that says Removed apart from a removed member', async () => {
+    const { both } = await inConflict('Removed', labelled('a\u202egpj.exe'));
+    expect(both.textContent).toContain('a\\u{202e}gpj.exe');
+    expect(within(both).getByText('Removed').closest('em')).toBeNull();
+  });
+
+  it('draws a whole number beyond what a double holds', async () => {
+    const page = await openValve();
+    type(await editYaml(page.user, undefined), 'size: 9007199254740993', 'size: 9007199254740995');
+    await page.later(valve(map({ size: int('9007199254740997'), label: text('old'), phase: text('Open'), uid: text('u-1') }), '42'));
+    await press(page.user, 'Review');
+    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    await waitFor(() => {
+      expect(both.textContent).toMatch(/Mine.*9007199254740995.*Theirs.*9007199254740997/);
+    }, LONG);
+  });
+
+  it('takes no answer to a value the person has not been shown, and says at Take theirs that the text is rewritten', async () => {
+    const { later, both } = await inConflict('mine', labelled('theirs'));
+    expect(within(both).getByRole('button', { name: 'Take theirs' })).toHaveAttribute('data-ov-tip', 'Rewrites the text');
+    // The host has not yet said which of the newer values may be secret.
+    wire.covered = async () => Promise.withResolvers<unknown>().promise;
+    await later(valve(labelled('newer'), '43'));
+    for (const name of ['Keep my value', 'Take theirs']) {
+      expect(within(both).getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true');
+    }
+
+    expect(both.textContent).not.toMatch(/theirs\b|newer/);
   });
 
   it('refuses a draft made in a form that the object is no longer read in, before the host is asked', async () => {
@@ -1400,7 +1506,7 @@ describe('an edit on the schema page of one object', () => {
     await typedLabel(user);
     await blip(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Shut'), uid: text('u-1') }), '43'));
     await press(user, 'Review');
-    await says('/label changed underneath.');
+    await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
     expect(within(screen.getByRole('list', { name: 'Changed underneath' })).getAllByRole('listitem')).toHaveLength(1);
     expect(sent('Preview')).toEqual([]);
   });
@@ -2232,6 +2338,23 @@ describe('write-only values on the host pages of one object', () => {
     await press(user, 'Review');
     await screen.findByRole('button', { name: 'Continue' }, LONG);
     expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), token: text('typed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+  });
+
+  it('draws neither side of a write-only value in a conflict, and taking theirs takes the typed one out', async () => {
+    const { later } = await editing();
+    const token = await screen.findByLabelText('token', { selector: 'input' }, LONG);
+    await user.type(token, 'typed');
+    const changed = safe(map({ label: text('old'), token: text('hush-changed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+    await later({ ...changed, record: { ...changed.record, sourceRevision: '42' } });
+    await press(user, 'Review');
+    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    await waitFor(() => {
+      expect(both.textContent).toMatch(/token.*Mine.*Hidden.*Theirs.*Hidden/);
+    }, LONG);
+    expect(both.textContent).not.toMatch(/typed|hush/);
+    await press(user, 'Take theirs');
+    expect(screen.getByLabelText('token', { selector: 'input' })).toHaveValue('');
+    expect(sent('Preview')).toEqual([]);
   });
 
   it('keeps the stored value when a typed one is cleared again', async () => {

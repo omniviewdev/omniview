@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 27,
+  "revision": 28,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:fd5473ef0630a99b28945c8fc9ad9eb619e45864a0e58fe8f71ed5b7ceddf425",
+  "digest": "sha256:949e52b36edd2667e698996cb485a7570aab290d24aee2aefd538ddc70dc5537",
   "items": [
     {
       "key": "export:AccessChip",
@@ -6924,6 +6924,10 @@
     {
       "key": "member:FormActionsProps.primary",
       "since": 0
+    },
+    {
+      "key": "member:FormActionsProps.reasonTips",
+      "since": 28
     },
     {
       "key": "member:FormActionsProps.secondary",
