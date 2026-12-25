@@ -1,10 +1,11 @@
 /**
  * What this window last read of each current value, so that a table or a page which comes to an object again has something to show before its own read answers. It holds the results that the reads made, never copies, under the subject with its
- * incarnation: an object made again never finds the one before. It is bounded in pairs and in age. It drops what it holds of a connection that is no longer connected or whose read loses access, of a plugin that stops, and all of it when events
- * may have been lost.
+ * incarnation: an object made again never finds the one before. It is bounded in pairs and in age. It drops what it holds of a connection that is no longer connected, is removed, signs in or reaches otherwise than it did, or whose read loses
+ * access, of a plugin that stops, and all of it when events may have been lost.
  */
 
 import { Events } from '@wailsio/runtime';
+import type { Connection } from '../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import { onEventsReconnect } from '../eventsReconnect';
 import type { SignalResult } from './useSignalQuery';
 
@@ -28,6 +29,10 @@ interface Owner {
 
 const seen = new Map<string, Owner & { readonly result: SignalResult; readonly readAt: number; readonly liveMs: number }>();
 let listening: Array<() => void> = [];
+/**
+ * Each plugin whose values have been held, and what each of its connections said when its list was last heard. Its list is heard from then on, also while nothing is held: what a connection said before is what tells a changed one.
+ */
+const followed = new Map<string, Map<string, string>>();
 
 export function forget(gone: (owner: Owner) => boolean): void {
   for (const [key, entry] of seen) {
@@ -41,6 +46,35 @@ export function forget(gone: (owner: Owner) => boolean): void {
     });
     listening = [];
   }
+}
+
+/** What of a connection says whom and what it reaches: not its name, its labels or when it was refreshed. */
+const reaches = ({ data, keys, signIn }: Connection): string => JSON.stringify([data, keys, signIn]);
+
+/**
+ * A plugin tells its connections again when one is added, removed or changed, and says no other word of a removal. Values go with a connection that is gone or reaches otherwise than it did; one that was not heard of before cannot be told
+ * from a changed one, so its values go too.
+ */
+function follow(plugin: string): void {
+  if (followed.has(plugin)) {
+    return;
+  }
+  const said = new Map<string, string>();
+  followed.set(plugin, said);
+  Events.On(`${plugin}/connection/sync`, ({ data }) => {
+    const told = new Map(((data ?? []) as Connection[]).map((connection) => [connection.id, reaches(connection)]));
+    const changed = new Set<string>();
+    for (const entry of seen.values()) {
+      if (entry.plugin === plugin && (!told.has(entry.connection) || told.get(entry.connection) !== said.get(entry.connection))) {
+        changed.add(entry.connection);
+      }
+    }
+    said.clear();
+    for (const [connection, how] of told) {
+      said.set(connection, how);
+    }
+    forget((owner) => owner.plugin === plugin && changed.has(owner.connection));
+  });
 }
 
 function listen(): void {
@@ -81,6 +115,7 @@ export function remember(key: string, owner: Owner, result: SignalResult | undef
     seen.delete(seen.keys().next().value as string);
   }
   listen();
+  follow(owner.plugin);
 }
 
 export function recall(key: string): LastSignal | undefined {
