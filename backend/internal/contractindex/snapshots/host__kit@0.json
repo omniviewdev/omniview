@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 21,
+  "revision": 22,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:9c615407c67f7032790d35067ee2acbd30a60d95120313a058167c5f05fb5547",
+  "digest": "sha256:4ea5453a8693f12877093213278e7a466d15f0174223bce917edd313e1caf442",
   "items": [
     {
       "key": "export:AccessChip",
@@ -384,6 +384,10 @@
     {
       "key": "export:CompiledThemeDefinition",
       "since": 0
+    },
+    {
+      "key": "export:ConcealedValue",
+      "since": 21
     },
     {
       "key": "export:ConfirmDialog",
@@ -2023,11 +2027,11 @@
     },
     {
       "key": "export:PageLiveChoice",
-      "since": 21
+      "since": 22
     },
     {
       "key": "export:PageLiveProvider",
-      "since": 21
+      "since": 22
     },
     {
       "key": "export:PageOperation",
@@ -3452,6 +3456,10 @@
     {
       "key": "export:compactAge",
       "since": 0
+    },
+    {
+      "key": "export:concealedValue",
+      "since": 21
     },
     {
       "key": "export:createLogViewControls",
@@ -5268,6 +5276,14 @@
     {
       "key": "member:CompiledThemeDefinition.parent",
       "since": 0
+    },
+    {
+      "key": "member:ConcealedValue.resetKey",
+      "since": 21
+    },
+    {
+      "key": "member:ConcealedValue.reveal",
+      "since": 21
     },
     {
       "key": "member:ConfirmDialogProps.subject",
@@ -11350,6 +11366,10 @@
       "since": 0
     },
     {
+      "key": "member:ObjectCopy.hidden",
+      "since": 21
+    },
+    {
       "key": "member:ObjectCopy.kind",
       "since": 0
     },
@@ -11627,43 +11647,43 @@
     },
     {
       "key": "member:PageLiveChoice.label",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:PageLiveChoice.onChange",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:PageLiveChoice.onRefresh",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:PageLiveChoice.options",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:PageLiveChoice.options.face",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:PageLiveChoice.options.id",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:PageLiveChoice.options.label",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:PageLiveChoice.value",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:PageLiveProvider.(0).children",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:PageLiveProvider.(0).choice",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:PageOperation.actions",
@@ -14016,6 +14036,10 @@
     {
       "key": "member:SensitiveValueProps.mono",
       "since": 0
+    },
+    {
+      "key": "member:SensitiveValueProps.onShownChange",
+      "since": 21
     },
     {
       "key": "member:SensitiveValueProps.resetKey",

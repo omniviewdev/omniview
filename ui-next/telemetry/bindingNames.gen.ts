@@ -184,6 +184,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   1563865534: 'WindowClient.HideSettings',
   1568734363: '_report_binding.SetItem',
   1580706363: '_report_binding.Rebuild',
+  1598215569: '_resource_servicewrapper.ConcealedValues',
   1598984489: '_resource_servicewrapper.ListAllConnections',
   1605577447: '_activity_frontendservice.ResolveAlert',
   1607091306: '_resource_graphhistoryadminservice.ClearHistory',
