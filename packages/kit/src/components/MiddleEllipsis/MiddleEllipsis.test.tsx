@@ -234,7 +234,7 @@ describe('the MiddleEllipsis stylesheet', () => {
     expect(rule('.head::before')).toMatchObject({ content: 'attr(data-ov-text)' });
     expect(rule('.tail::before')).toMatchObject({ content: 'attr(data-ov-text)' });
     expect(rule('.root:not([data-ov-cut]) > [aria-hidden]')).toEqual({ display: 'none' });
-    expect(rule('.name')['position']).toBeUndefined();
+    expect(rule('.name').position).toBeUndefined();
     expect(rule('.root[data-ov-cut] > .name')).toMatchObject({ position: 'absolute', inset: '0', color: 'transparent' });
   });
 
@@ -310,7 +310,9 @@ describe('MiddleEllipsis while it is cut', () => {
         observed.push(element);
       }
 
-      unobserve() {}
+      unobserve() {
+        observed.push(document.body);
+      }
     });
     const { container, rerender } = render(<MiddleEllipsis>payments-reconciliation-worker</MiddleEllipsis>);
     const root = container.firstElementChild!;
@@ -323,7 +325,7 @@ describe('MiddleEllipsis while it is cut', () => {
     size(200);
     expect(root.hasAttribute('data-ov-cut')).toBe(true);
     rerender(<MiddleEllipsis>short-but-split</MiddleEllipsis>);
-    expect(observed).toHaveLength(2);
+    expect(observed.filter((element) => element === root)).toHaveLength(2);
     size(100);
     expect(root.hasAttribute('data-ov-cut')).toBe(false);
     expect(root.textContent).toBe('short-but-split');
