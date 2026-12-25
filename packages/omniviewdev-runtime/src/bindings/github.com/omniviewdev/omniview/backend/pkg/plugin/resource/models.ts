@@ -343,6 +343,12 @@ export class ConnectionState {
     "moveID"?: string;
 
     /**
+     * MoveCause says of a move that waits what the host knows of it: "replaced", another system was found behind the same address;
+     * "unchecked", what the connection reached before is not known, so that it may be the same. Empty where only its target differs.
+     */
+    "moveCause"?: string;
+
+    /**
      * Registered native-client state, not network health. UNKNOWN is not stopped.
      * A connection whose last start failed reads FAILED here, whatever else the provider reports
      * for it, unless the provider reports it CONNECTED.
@@ -425,21 +431,21 @@ export class ConnectionState {
      */
     static createFrom($$source: any = {}): ConnectionState {
         const $$createField0_0 = $$createType2;
-        const $$createField6_0 = $$createType6;
-        const $$createField8_0 = $$createType7;
-        const $$createField9_0 = $$createType9;
+        const $$createField7_0 = $$createType6;
+        const $$createField9_0 = $$createType7;
+        const $$createField10_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField0_0($$parsedSource["connection"]);
         }
         if ("readinessError" in $$parsedSource) {
-            $$parsedSource["readinessError"] = $$createField6_0($$parsedSource["readinessError"]);
+            $$parsedSource["readinessError"] = $$createField7_0($$parsedSource["readinessError"]);
         }
         if ("resources" in $$parsedSource) {
-            $$parsedSource["resources"] = $$createField8_0($$parsedSource["resources"]);
+            $$parsedSource["resources"] = $$createField9_0($$parsedSource["resources"]);
         }
         if ("resourceCounts" in $$parsedSource) {
-            $$parsedSource["resourceCounts"] = $$createField9_0($$parsedSource["resourceCounts"]);
+            $$parsedSource["resourceCounts"] = $$createField10_0($$parsedSource["resourceCounts"]);
         }
         return new ConnectionState($$parsedSource as Partial<ConnectionState>);
     }

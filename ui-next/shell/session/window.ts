@@ -6,6 +6,8 @@ import type { SessionStorage } from './types';
 
 /** The slot of a window that holds its session. */
 export const SESSION_SLOT = 'session';
+/** The slot of what the window had told of the moves of its connections (`plugins/host/connections/seenMoves.ts`). */
+export const MOVES_SLOT = 'moves';
 
 /** The slot that a window opened by an explicit action carries beside its session, until the window has read it once: its tabs were handed to it, not restored from an earlier run. */
 export const SUPPLIED_SLOT = 'supplied';

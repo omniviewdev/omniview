@@ -99,7 +99,7 @@ type Controller interface {
 	// CloseSessionsOf closes every session of a connection.
 	CloseSessionsOf(pluginID, connectionID string)
 	// SetMovedConnections says which connections reach another system now, for what a shell that ends is told. Set before the first shell.
-	SetMovedConnections(moved func(pluginID, connectionID string) bool)
+	SetMovedConnections(moved func(pluginID, connectionID string) string)
 	GetSession(sessionID string) (*exec.Session, error)
 	AttachSession(sessionID string) (*exec.Session, []byte, error)
 	DetachSession(sessionID string) (*exec.Session, error)
@@ -212,7 +212,7 @@ type controller struct {
 	// dispatched, before that. c.mu guards it.
 	endedFirst map[endedFirst]time.Time
 	// moved is SetMovedConnections's.
-	moved func(pluginID, connectionID string) bool
+	moved func(pluginID, connectionID string) string
 	// closes counts CloseSessionsOf by plugin and connection, so that a session that was being made meanwhile is not kept. c.mu guards it.
 	closes map[[2]string]uint64
 	// shellEndWait is how long a launch waits for the frames in which a provider says why it ended a shell's process (zero: resourceShellEndWait); a test makes it short.
@@ -922,7 +922,7 @@ func (c *controller) CountSessions(pluginID, connectionID string) int {
 }
 
 // SetMovedConnections keeps the word of the resource controller on which connections moved.
-func (c *controller) SetMovedConnections(moved func(pluginID, connectionID string) bool) {
+func (c *controller) SetMovedConnections(moved func(pluginID, connectionID string) string) {
 	c.moved = moved
 }
 
@@ -937,6 +937,14 @@ func (c *controller) closesOf(pluginID, connectionID string) uint64 {
 func (c *controller) CloseSessionsOf(pluginID, connectionID string) {
 	var ids []string
 	var shells []*resourceShell
+	// Asked without the lock: the resource controller answers under its own.
+	words := ""
+	if c.moved != nil {
+		words = c.moved(pluginID, connectionID)
+	}
+	if words == "" {
+		words = shellMovedWords
+	}
 	c.mu.Lock()
 	if c.closes == nil {
 		c.closes = map[[2]string]uint64{}
@@ -952,7 +960,7 @@ func (c *controller) CloseSessionsOf(pluginID, connectionID string) {
 			continue
 		}
 		// The cause stays with the shell: the person may have answered the move by the time its window reads the last frame.
-		s.moved = true
+		s.moved = words
 		if s.created.IsZero() {
 			// Its launch finds it gone, and ends what it made.
 			c.forgetResourceShellLocked(s)

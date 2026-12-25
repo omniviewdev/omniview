@@ -334,7 +334,7 @@ func TestAStartOvertakenByAMoveDoesNotAcceptIt(t *testing.T) {
 		return started(ctx, id)
 	}
 	require.NoError(t, r.start())
-	require.True(t, ctrl.TargetMoved("plugin", "route"))
+	require.True(t, ctrl.targetMoved("plugin", "route"))
 }
 
 // Another system can come up behind the same address, with nothing in the Target to say so: the plugin then refuses its checks until the
@@ -428,7 +428,7 @@ func TestAnAnswerOfAnOlderMoveIsRefusedAlsoWhenNothingWaits(t *testing.T) {
 	r.says(t, "two", "two")
 	ctrl.OnConnectionAccepted(func(string, string) error {
 		ctrl.noteTargets("plugin", nil, []types.Connection{targeted("three")})
-		ctrl.TargetMoved("plugin", "route")
+		ctrl.targetMoved("plugin", "route")
 		ctrl.noteTargets("plugin", nil, []types.Connection{targeted("one")})
 		return nil
 	})
@@ -524,9 +524,7 @@ func TestAMoveBackBeforeAnAnswerLeavesNothingToTell(t *testing.T) {
 	r.says(t, "one", "one")
 
 	require.False(t, r.moved(t))
-	states, err := ctrl.GetAllConnectionStates(testInvocationContext())
-	require.NoError(t, err)
-	require.Empty(t, states["plugin"][0].MoveID)
+	require.Empty(t, r.stateOf(t, "route").MoveID)
 }
 
 // What did not end when the move was found is tried once more at the answer, and what still does not is said: the move is taken either way,

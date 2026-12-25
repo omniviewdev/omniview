@@ -2,7 +2,7 @@ import { activateSession, activateTool, fitHeight, fitSidebar, hide, reorderSess
 import { equalisePanes, fitPanes, focusPane, leavePane, moveSash, splitPane, type SplitOptions } from './panes';
 import { serialise } from './persist';
 import { createSelectors } from './selectors';
-import { closeSession, openSession, renameSession, retitleSession, setSessionState, type OpenOptions, type StateChange } from './sessions';
+import { closeSession, openSession, renameSession, retitleSession, sayMoved, setSessionState, type OpenOptions, type StateChange } from './sessions';
 import { emptyPanel, type Context, type Step } from './state';
 import { registerTool, syncPlugins, unregisterTool, type PluginTools } from './tools';
 import type { CloseResult, OpenResult, PaneId, PanelResult, PanelState, PersistedPanel, Resize, Selectors, SessionId, SessionInput, SidebarPaneDefault, SidebarPaneLayout, SplitResult, ToolId, ToolInput } from './types';
@@ -71,6 +71,8 @@ export type PanelStore = {
    * nothing; a held session is refused, and so is a session the person named (`renameSession`): their name stands.
    */
   readonly retitleSession: (id: SessionId, title: string) => PanelResult;
+  /** The sessions of a connection that moved keep why they are over (`Session.moved`). */
+  readonly sayMoved: (plugin: string, key: string, sentence: string) => PanelResult;
   /**
    * The person names a session: the title is theirs from now on (`titlePinned`, saved with the session), and the owner's own naming (`retitleSession`) is refused. An empty title is refused. The same title of a session that is named
    * changes nothing; a held session is refused.
@@ -188,6 +190,7 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
     openSession: (input, openOptions) => run(openSession(state, input, ctx, openOptions)),
     setSessionState: (id, change) => run(setSessionState(state, id, change, ctx.now())),
     retitleSession: (id, title) => run(retitleSession(state, id, title)),
+    sayMoved: (plugin, key, sentence) => run(sayMoved(state, plugin, key, sentence)),
     renameSession: (id, title) => run(renameSession(state, id, title)),
     closeSession: (id) => run(closeSession(state, id)),
     reorderSession: (id, to) => run(reorderSession(state, id, to)),

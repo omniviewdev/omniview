@@ -5,6 +5,7 @@ import { SCHEMA_LIST_PAGE } from '../../../../packages/omniviewdev-runtime/src/u
 import { GRAPH_PAGE } from '../../../graph/route';
 import { useReportSettled, type Route, type TabsStore } from '../../../shell';
 import type { TabRoute } from '../../../shell/core/tabs';
+import type { PanelStore } from '../../../shell/core/panel';
 import { reroute } from '../../../shell/core/tabs/reroute';
 import { choiceOfList } from '../context/connection';
 import { connectionOf, HOME_PAGE, objectOf, pageOf, panelConnectionOf, readsNoConnection, textParamsOf, type PluginSource } from '../contributions';
@@ -12,7 +13,7 @@ import { HOST_PLUGIN } from '../hostPages';
 import { SelectionCleared } from '../pageSelection';
 import type { PluginEntry } from '../pluginStore';
 import { SCHEMA_OBJECT_PAGE } from '../schemaPages/routes';
-import type { ConnectionsApi } from './api';
+import type { ConnectionsApi, SeenMove, SeenMoves } from './api';
 import type { Questions } from './questions';
 import type { ConnectionsState, ConnectionsStore } from './store';
 import type { ConnectOutcome, HostConnection, MoveNotice } from './types';
@@ -34,9 +35,19 @@ const MOVED_FACE = { role: 'attention', word: 'Moved' } as const;
 const addressOf = (labels: Readonly<Record<string, string>> | undefined): string | undefined =>
   Object.entries(labels ?? {}).find(([name]) => name === 'server' || name.endsWith('.server'))?.[1];
 
-/** That the connection points at another cluster, by its name, with its address: the one it had too, where this window knew it. */
-const movedWords = ({ name, notice }: HostConnection): string => {
-  const moved = `${name} now points at another cluster.`;
+/**
+ * That the connection points at another cluster, by its name, where that is known: the host found another system behind the same address, or the address differs from the one this window knew. Where what it reaches differs otherwise (a renewed
+ * certificate), where no earlier address is known, or where it could not be compared at all, it may be the same cluster, and no more is said than that.
+ */
+const movedSentence = ({ name, notice }: HostConnection): string => {
+  const otherAddress = notice?.from !== undefined && notice.to !== undefined && notice.from !== notice.to;
+  return notice?.cause === 'replaced' || notice?.cause !== 'unchecked' && otherAddress ? `${name} now points at another cluster.` : `Could not check whether ${name} is the same cluster.`;
+};
+
+/** `movedSentence`, with its address: the one it had too, where this window knew it. */
+const movedWords = (connection: HostConnection): string => {
+  const { notice } = connection;
+  const moved = movedSentence(connection);
   if (notice?.to === undefined) {
     return moved;
   }
@@ -49,6 +60,10 @@ const movedWords = ({ name, notice }: HostConnection): string => {
 };
 
 const idOf = (plugin: string, key: string): string => JSON.stringify([plugin, key]);
+const partsOf = (id: string): [string, string] => {
+  const parts: unknown = JSON.parse(id);
+  return Array.isArray(parts) ? [String(parts[0]), String(parts[1])] : ['', ''];
+};
 
 /** The connection whose objects the page at `route` shows: none for a page that is read in none. The host's Graph page names another plugin's in its parameters. */
 function shownConnectionOf(entries: readonly PluginEntry[], known: ConnectionsState, route: TabRoute): { readonly plugin: string; readonly key: string } | undefined {
@@ -158,20 +173,42 @@ export type Moves = {
    * Takes the window's tabs off the objects of a connection that moved: when this window first hears of it, and then whatever is opened while the notice stands, so that no tab, history or saved session of it names one when the notice is
    * dismissed.
    */
-  readonly watch: (store: ConnectionsStore, tabs: TabsStore, plugins: PluginSource) => void;
+  readonly watch: (store: ConnectionsStore, tabs: TabsStore, plugins: PluginSource, panel?: Pick<PanelStore, 'sayMoved'>) => void;
 };
 
 /** `list` is the host's list as the window has it, `lay` stands another in its place, and `made` is told of this before the read it was made for is taken. */
 export function createMoves(
   accept: ConnectionsApi['accept'], connect: ConnectionsStore['connect'], changed: ConnectionsStore['changed'],
   list: () => readonly HostConnection[], lay: (connections: readonly HostConnection[]) => void, made?: (moves: Moves) => void,
+  /** What this window had seen when it was last open (`saved`; `made`: another window made it, see `SeenRecord`), and the keeping of what it sees now; none where that cannot be read. */
+  record?: { readonly saved: Readonly<Record<string, SeenMove>>; readonly made: boolean; readonly write: SeenMoves['write'] },
 ): Moves {
-  // By connection: the move this window's person has seen (none of one that waits), and what it still has to tell.
-  const moves = new Map<string, { seen: string; notice: MoveNotice | undefined }>();
+  // By connection: the move this window's person has seen (none of one that waits), the address it knows as the connection's, and what it still has to tell.
+  const moves = new Map<string, { seen: string; at: string | undefined; notice: MoveNotice | undefined }>();
+  // Whether a tab of the window shows a page of the connection; `watch` says, before the first read is taken.
+  let holds: (plugin: string, key: string) => boolean = () => false;
+  let written = '';
+  const keep = (): void => {
+    if (record === undefined) {
+      return;
+    }
+
+    // An entry of a connection that is neither listed nor shown by a tab says nothing any more.
+    const seen = {
+      ...Object.fromEntries(Object.entries(record.saved).filter(([id]) => holds(...partsOf(id)))),
+      ...Object.fromEntries([...moves].map(([id, one]) => [id, { seen: one.seen, at: one.at }])),
+    };
+    const text = JSON.stringify(seen);
+    if (text !== written) {
+      written = text;
+      record.write(seen);
+    }
+  };
+
   const notices = new WeakMap<HostConnection, ReactElement>();
   // What was listed before the first move had none.
   for (const { plugin, key } of list()) {
-    moves.set(idOf(plugin, key), { seen: '', notice: undefined });
+    moves.set(idOf(plugin, key), { seen: '', at: undefined, notice: undefined });
   }
 
   /** `entry` with what this window has to tell of its moves: a window that first reads an answered move has nothing to tell of it, and one that knew the connection before has, whoever answered. */
@@ -181,16 +218,21 @@ export function createMoves(
     const waiting = entry.moved !== undefined;
     let kept = moves.get(id);
     if (kept === undefined) {
-      moves.set(id, kept = { seen: waiting ? '' : latest, notice: undefined });
-    } else if (waiting) {
-      kept.seen = '';
+      const was = record?.saved[id];
+      // A window that comes back with pages of a connection whose move another one answered meanwhile never heard of it: it is told, once.
+      const unheard = record !== undefined && !record.made && latest !== '' && (was?.seen ?? '') !== latest && holds(entry.plugin, entry.key);
+      // A move that waits has an id nobody has seen: what was seen before stays seen, for when it is undone before anyone answers.
+      moves.set(id, kept = { seen: waiting || unheard ? was?.seen ?? '' : latest, at: was?.at, notice: undefined });
     }
 
     const to = addressOf(entry.labels);
     if (kept.seen === latest) {
       kept.notice = undefined;
+      kept.at = to;
     } else if (kept.notice?.id !== latest || kept.notice.to !== to) {
-      kept.notice = { ...kept.notice, id: latest, from: kept.notice === undefined ? addressOf(before?.labels) : kept.notice.from, to };
+      // What the host knows of a move is said while it waits, and stays with the notice.
+      const cause = waiting ? entry.cause : kept.notice?.cause;
+      kept.notice = { ...kept.notice, id: latest, from: kept.notice === undefined ? addressOf(before?.labels) ?? kept.at : kept.notice.from, to, cause };
     }
 
     // A connection that waits says why in every list of it.
@@ -208,8 +250,10 @@ export function createMoves(
     const kept = moves.get(id);
     if (kept?.notice !== undefined && !list().some((entry) => idOf(entry.plugin, entry.key) === id && entry.moved !== undefined)) {
       kept.seen = kept.notice.id;
+      kept.at = kept.notice.to;
       kept.notice = undefined;
       tell(id, undefined);
+      keep();
     }
   };
 
@@ -235,7 +279,9 @@ export function createMoves(
   const moved: Moves = {
     note: (answer, previous) => {
       const before = new Map(previous.map((entry) => [idOf(entry.plugin, entry.key), entry]));
-      return answer.map((entry) => noted(entry, before.get(idOf(entry.plugin, entry.key))));
+      const taken = answer.map((entry) => noted(entry, before.get(idOf(entry.plugin, entry.key))));
+      keep();
+      return taken;
     },
     dismiss,
     reconnect,
@@ -271,7 +317,19 @@ export function createMoves(
         }
       });
     },
-    watch: (store, tabs, plugins) => {
+    watch: (store, tabs, plugins, panel) => {
+      // Every page a tab of the window shows or can go back to: those in its history and in closed tabs too.
+      holds = (plugin, key) => {
+        const state = tabs.getSnapshot();
+        const entries = plugins.getSnapshot();
+        const known = store.getSnapshot();
+        return [...Object.values(state.tabs), ...state.closed].some(({ location, history }) => [location.route, ...history.entries].some((route) => {
+          const shown = shownConnectionOf(entries, known, route);
+          // A page of the plugin that names no connection may be read in this one.
+          return shown === undefined ? route.kind !== 'extension-view' && route.plugin === plugin && connectionOf(route) === undefined : shown.plugin === plugin && shown.key === key;
+        }));
+      };
+
       // The moves this window still has to tell, by connection.
       const owed = new Map<string, { readonly plugin: string; readonly key: string; readonly move: string }>();
       // `anew` as a move is first heard of: what a page of the connection kept in itself goes with it, once.
@@ -298,13 +356,16 @@ export function createMoves(
       };
 
       store.subscribe(() => {
-        for (const { plugin, key, notice } of store.getSnapshot().connections) {
+        for (const connection of store.getSnapshot().connections) {
+          const { plugin, key, notice } = connection;
           const id = idOf(plugin, key);
           if (owed.get(id)?.move !== notice?.id) {
             if (notice === undefined) {
               owed.delete(id);
             } else {
               owed.set(id, { plugin, key, move: notice.id });
+              // The shells and logs that the move ends say why, also once the notice is gone.
+              panel?.sayMoved(plugin, key, movedSentence(connection));
             }
 
             leave(plugin, key, notice === undefined, notice !== undefined);
