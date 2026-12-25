@@ -17,6 +17,11 @@ import { installPopover, teardown } from '../../shell/notices/testing';
 import { installDialog } from '../../shell/palette/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
+import * as resourceService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
+import { ConnectionStatusCode } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
+import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
+import { ColumnLayoutsContext, createColumnLayouts, type ColumnLayouts } from '../../page/columnLayout';
+import { fakeBackend } from '../../page/columnLayout/testing';
 import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -39,6 +44,9 @@ const host = vi.hoisted(() => ({
   released: [] as unknown[][],
   told: new Set<(event: { data: unknown }) => void>(),
   confirm: vi.fn(),
+  /** What runs a backend action on a resource, and what the provider answers of the person's right to it. */
+  run: vi.fn(),
+  access: vi.fn(),
   /** What the host answers of each label test. */
   label: 'yes',
   /** The backend actions of the plugin of the page. */
@@ -91,6 +99,8 @@ vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original
   GetActions: async () => host.actions,
   GetHostActions: async () => ({ revision: 0, actions: [] }),
   confirmExtensionCommand: host.confirm,
+  startResourceAction: host.run,
+  accessActions: host.access,
 }));
 
 const views = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
@@ -171,14 +181,14 @@ const changed = () => {
 
 const ROWS: readonly Row[] = Array.from({ length: 100 }, (_, at) => ({ key: `r${String(at)}`, name: `row-${String(at)}` }));
 
-type Mounted = { /** The record of a row's own page comes when this is called, and not with the page. */ readonly late?: boolean; readonly recordOfRow?: (name: string) => HostRecord; /** Is sent the record of the page on screen, as the host is. */ readonly shared?: (record: string) => void };
+type Mounted = { /** The record of a row's own page comes when this is called, and not with the page. */ readonly late?: boolean; readonly recordOfRow?: (name: string) => HostRecord; /** Is sent the record of the page on screen, as the host is. */ readonly shared?: (record: string) => void; /** The window's store of chosen columns and row buttons; a list without one offers neither. */ readonly layouts?: ColumnLayouts };
 /** The Overview of the fixture's owner as typed content, which cards of others follow: its one section says `Owner facts`. */
 const OWNED: DetailTabContent = { kind: 'overview', sections: [{ id: 'facts', kind: 'kv', title: 'Owner facts', rows: [{ label: 'Type', cell: { kind: 'text', text: 'Wheel' } }] }] };
 
 /** What a test does with a page once its record has gone silent and answered again. */
 type AnsweredAgain = { readonly authority: ExtensionAuthority; readonly disconnect: () => void; readonly answers: (next: HostRecord) => Promise<void> };
 
-async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [], shared }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
+async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [], shared, layouts }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
   const authority = new ExtensionAuthority();
   const sidebar = contributors.includes(spanners);
   await authority.replaceSources([...contributors, sidebar ? sidebarOwner : owner]);
@@ -294,7 +304,7 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
     }, onWants: () => () => undefined },
     server: { read: async () => ({ contextUnanswered: false, running: true }), setContextSharing: async () => undefined, onChanged: () => () => undefined },
   };
-  render(<QueryClientProvider client={new QueryClient()}><ServesGate authority={authority} /><MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()} pageSharing={pageSharing}
+  render(<ColumnLayoutsContext.Provider value={layouts}><QueryClientProvider client={new QueryClient()}><ServesGate authority={authority} /><MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()} pageSharing={pageSharing}
     terminals={{ shells: { getSnapshot: () => NO_SHELLS, subscribe: () => () => undefined } }}
     session={{ ...session, attach: (parts) => {
       tabs = parts.tabs as TabsStore;
@@ -306,7 +316,7 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
         statuses.delete(notify);
       };
     } }} />
-  </ExtensionAuthorityContext.Provider></MenuHost></QueryClientProvider>);
+  </ExtensionAuthorityContext.Provider></MenuHost></QueryClientProvider></ColumnLayoutsContext.Provider>);
   await (kind === 'list' ? screen.findByRole('button', { name: 'row-0' }) : screen.findByText(kind === 'detail' && !overview ? 'Owner overview' : 'Owner facts'));
   // The rows have the menu that opens on them once the code of the host's points is there.
   if (kind === 'list' && contributors.length > 0) {
@@ -353,6 +363,8 @@ beforeEach(async () => {
   host.asks.length = 0;
   host.released.length = 0;
   host.confirm.mockReset();
+  host.run.mockReset().mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel: async () => undefined }));
+  host.access.mockReset().mockImplementation(async () => []);
   host.label = 'yes';
   host.actions = [];
   host.gate = undefined;
@@ -748,6 +760,8 @@ const holdAnswers = () => {
 
 const ACTIONS = [{ id: 'restart', label: 'Restart', description: '', icon: '', streaming: false, scope: 'instance', effect: 'write' },
   { id: 'drain', label: 'Drain', description: '', icon: '', streaming: false, scope: 'instance', effect: 'destructive' }];
+/** The same, offered only to who the provider says may. */
+const GUARDED = [{ ...ACTIONS[0], availability: { provider: { operation: 'restart', resource: 'items' } } }];
 
 describe('a tab from another plugin', () => {
   it('says whose it is, by the name the window has for the plugin, in its tip and its description; the page\'s own tabs say nothing', async () => {
@@ -1281,4 +1295,77 @@ it('keeps the header’s menu of an object’s page open while the host reads ne
   expect(screen.getByRole('menu')).toBe(menu);
   expect(document.activeElement).toBe(item);
   expect(menuNames()).toEqual(names);
+});
+
+describe('a backend action added as a row button', () => {
+  beforeEach(() => {
+    vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+  });
+  afterEach(() => {
+    resetConnectionReadinessForTests();
+  });
+
+  /** The list, with the action added in the Columns command as a person adds it. */
+  async function added(label: string, options: Mounted = {}) {
+    const backend = fakeBackend();
+    const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+    layouts.activate();
+    backend.answer();
+    const screenOf = await mount('list', [cogs, bolts], { ...options, layouts });
+    await userEvent.click(await screen.findByRole('button', { name: 'Columns' }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: label }));
+    await userEvent.keyboard('{Escape}');
+    return screenOf;
+  }
+
+  const press = async (name: string) => userEvent.click(await screen.findByRole('button', { name }));
+  const ran = () => host.run.mock.calls.map((call) => JSON.stringify(call));
+
+  it('runs on the object of its row and on no other', async () => {
+    host.actions = ACTIONS;
+    await added('Restart');
+
+    await press('Restart for row-2');
+
+    await waitFor(() => {
+      expect(host.run).toHaveBeenCalledOnce();
+    });
+    expect(ran()[0]).toContain('"incarnation":"uid-row-2"');
+    expect(ran()[0]).toContain('"restart"');
+  });
+
+  it('does not run on an object that took the place of the one the menu at the button was opened for', async () => {
+    host.actions = GUARDED;
+    let incarnation = 'uid-row-2';
+    const answered = Promise.withResolvers<unknown>();
+    host.access.mockReturnValue(answered.promise);
+    await added('Restart', { recordOfRow: (name) => recordOf(name, name === 'row-2' ? { incarnation } : {}) });
+    await press('Restart for row-2');
+    const chosen = await screen.findByRole('menuitem', { name: 'Restart' });
+    incarnation = 'uid-other';
+
+    await act(async () => {
+      answered.resolve([{ action: 'restart', state: 'allowed' }]);
+    });
+    await userEvent.click(chosen);
+    await act(async () => undefined);
+
+    expect(ran().filter((call) => call.includes('uid-other'))).toEqual([]);
+  });
+
+  it('says at the button why it does not run where the provider refuses the person', async () => {
+    host.actions = GUARDED;
+    host.access.mockImplementation(async () => [{ action: 'restart', state: 'denied', reason: 'No such right.' }]);
+    await added('Restart');
+
+    await press('Restart for row-2');
+
+    const refused = await screen.findByRole('menuitem', { name: 'Restart' });
+    await waitFor(() => {
+      expect(refused.getAttribute('aria-disabled')).toBe('true');
+    });
+    expect(refused.getAttribute('aria-description')).toContain('No such right.');
+    await userEvent.click(refused);
+    expect(host.run).not.toHaveBeenCalled();
+  });
 });
