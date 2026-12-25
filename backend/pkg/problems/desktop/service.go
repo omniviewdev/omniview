@@ -83,10 +83,14 @@ type Host interface {
 	Serves(pluginID, connection string) bool
 }
 
-// Read is a connection that the checks read.
+// waiting is the reason of a row of the checks that says what of a connection is not listed yet.
+const waiting = "waiting"
+
+// Read is a connection that the checks read, and whether they have said all they first find of it.
 type Read struct {
 	Plugin     string `json:"plugin"`
 	Connection string `json:"connection"`
+	Answered   bool   `json:"answered"`
 }
 
 // Config is what the service stands on. Every member is required.
@@ -302,7 +306,9 @@ func (s *Service) access() query.Access {
 	return query.Access{
 		Source: source,
 		Record: func(r *problems.Record) bool {
-			if !source(r.Source) {
+			// What is not listed yet is not something that could not be checked: a search says so by Checking, until the
+			// type has answered or failed.
+			if !source(r.Source) || r.Source.Name == checksSource && r.Reason == waiting {
 				return false
 			}
 			// A finding of a connection that checks no longer read is not served, however late the list is told.

@@ -1,6 +1,7 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { badgeOf, NOTHING, sameFixes, UNSEARCHED } from '../../../shell/panel/problems/model';
+import { checkingLabel } from '../../../shell/panel/problems/tool';
 import type { Condition, FacetCount, Fixes, Problems, ProblemsSnapshot } from '../../../shell/panel/problems/types';
 import { conditionOfRow, sourceNameOf } from './condition';
 import { reading } from './reading';
@@ -57,6 +58,16 @@ export function createProblemsList(host: HostProblems): Problems {
   const sameRow = (a: Condition, b: Condition): boolean => a === b;
   const sameFacet = (a: FacetCount, b: FacetCount): boolean => a.value === b.value && a.count === b.count;
 
+  /** What stands where the list says there is no problem, while that is not known: of a connection that is being made, or that the checks have not first answered for. */
+  function checkingNow(): string | undefined {
+    const waited = new Map<string, string | undefined>();
+    for (const { plugin, connection } of [...host.connecting(), ...(answer?.reads ?? []).filter((one) => !one.answered)]) {
+      waited.set(`${plugin}\n${connection}`, host.nameOfConnection(plugin, connection));
+    }
+
+    return waited.size > 0 || answer?.checking === true ? checkingLabel([...waited.values()]) : undefined;
+  }
+
   /** Makes the snapshot again from the last answer, and tells the listeners when it says another thing. */
   function show(): void {
     const next: typeof made = new Map();
@@ -101,7 +112,7 @@ export function createProblemsList(host: HostProblems): Problems {
       refusal,
       failed,
       loaded: snapshot.loaded || answer !== undefined,
-      checking: answer?.checking ?? false,
+      checking: checkingNow(),
       badge: JSON.stringify(badge) === JSON.stringify(snapshot.badge) ? snapshot.badge : badge,
     };
     if ((Object.keys(after) as Array<keyof ProblemsSnapshot>).every((member) => after[member] === snapshot[member])) {

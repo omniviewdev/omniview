@@ -20,27 +20,6 @@
       "state": "open",
       "unknown": true,
       "reason": "denied"
-    },
-    {
-      "id": "WyJjaGVja3MiLCJhbHBoYSIsImMtZXUiLCIiLCJ0eXBlczp3YWl0aW5nIl0",
-      "source": "checks",
-      "key": "types:waiting",
-      "subject": {
-        "kind": "connection",
-        "plugin": "alpha",
-        "connection": "c-eu"
-      },
-      "severity": "info",
-      "category": "coverage",
-      "title": "Not checked: 2 types (waiting).",
-      "sourceName": "alpha",
-      "connectionName": "c-eu",
-      "firstSeen": "0001-01-01T00:00:00Z",
-      "lastSeen": "0001-01-01T00:00:00Z",
-      "count": 1,
-      "state": "open",
-      "unknown": true,
-      "reason": "waiting"
     }
   ],
   "cursor": "",
@@ -51,8 +30,8 @@
     "class": [],
     "scope": []
   },
-  "total": 2,
-  "unsure": 2,
+  "total": 1,
+  "unsure": 1,
   "badge": 0,
   "warnings": 0,
   "leftOut": 0,
@@ -60,7 +39,8 @@
   "reads": [
     {
       "plugin": "alpha",
-      "connection": "c-eu"
+      "connection": "c-eu",
+      "answered": false
     }
   ],
   "checking": true

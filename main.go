@@ -1176,7 +1176,7 @@ func main() {
 			reads := checkHost.Reads()
 			read := make([]problemsdesktop.Read, len(reads))
 			for i, one := range reads {
-				read[i] = problemsdesktop.Read{Plugin: one.PluginID, Connection: one.Connection}
+				read[i] = problemsdesktop.Read{Plugin: one.PluginID, Connection: one.Connection, Answered: one.Answered}
 				checking = checking || !one.Answered
 			}
 			return read, checking

@@ -122,11 +122,12 @@ export class PublishAnswer {
 }
 
 /**
- * Read is a connection that the checks read.
+ * Read is a connection that the checks read, and whether they have said all they first find of it.
  */
 export class Read {
     "plugin": string;
     "connection": string;
+    "answered": boolean;
 
     /** Creates a new Read instance. */
     constructor($$source: Partial<Read> = {}) {
@@ -135,6 +136,9 @@ export class Read {
         }
         if (!("connection" in $$source)) {
             this["connection"] = "";
+        }
+        if (!("answered" in $$source)) {
+            this["answered"] = false;
         }
 
         Object.assign(this, $$source);

@@ -523,7 +523,7 @@ describe('which connection a problem is in', () => {
     subject: { kind: 'resource', plugin: 'alpha', connection, reference: null }, targetName: 'web-1', connectionName: connection, ...over,
   });
   const NAMES = { 'c-1': 'production', 'c-2': 'staging' };
-  const read = (...connections: string[]) => ({ reads: connections.map((connection) => ({ plugin: 'alpha', connection })) });
+  const read = (...connections: string[]) => ({ reads: connections.map((connection) => ({ plugin: 'alpha', connection, answered: true })) });
   const listed = async (rows: Row[], over: Partial<SearchAnswer> = {}) => {
     const of = host();
     const store = problems(of, undefined, NAMES);
@@ -573,10 +573,11 @@ describe('a list with no row while the checks have not first answered', () => {
     const of = host();
     const store = problems(of);
     store.attach();
-    await of.asked[0].reply(answer([], { checking: true }));
-    expect(store.getSnapshot().checking).toBe(true);
+    const waited = (connection: string) => ({ plugin: 'alpha', connection, answered: false });
+    await of.asked[0].reply(answer([], { checking: true, reads: [waited('c-1'), waited('c-2')] }));
+    expect(store.getSnapshot().checking).toBe('Checking 2 connections');
     of.change();
     await of.asked[1].reply(answer([]));
-    expect(store.getSnapshot().checking).toBe(false);
+    expect(store.getSnapshot().checking).toBeUndefined();
   });
 });

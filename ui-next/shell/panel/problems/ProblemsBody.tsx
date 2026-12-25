@@ -8,7 +8,7 @@ import { ToolColumn } from '../ToolColumn';
 import { ConditionCell } from './ConditionCell';
 import { sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
-import { PROBLEMS_CHECKING, PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
+import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
 import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot } from './types';
 import { DETAILS_ICON, detailsLabel, leftOutLabel, membersLabel, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
@@ -379,6 +379,11 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
       return null;
     }
 
+    // Not known comes first: what could not be evaluated is listed below it.
+    if (checking !== undefined && query === '' && !failed) {
+      return <PanelEmpty icon="loader" title={checking} />;
+    }
+
     // What could not be evaluated is listed below: neither sentence of emptiness stands beside it.
     if (unsureTotal > 0) {
       return null;
@@ -388,12 +393,8 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
       return <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={NO_MATCH} />;
     }
 
-    if (failed) {
-      return <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={READ_FAILED} />;
-    }
-
-    return checking
-      ? <PanelEmpty icon="loader" title={PROBLEMS_CHECKING} />
+    return failed
+      ? <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={READ_FAILED} />
       : <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY} />;
   };
 

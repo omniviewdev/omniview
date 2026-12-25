@@ -220,12 +220,12 @@ describe('problem fixes', () => {
 describe('with no row while the checks have not first answered', () => {
   it('says that it checks, and not that there is nothing', () => {
     const problems = createProblems();
-    problems.answer({ checking: true });
+    problems.answer({ checking: 'Checking' });
     mount([], vi.fn(), problems);
     expect(screen.getByText('Checking')).toBeInTheDocument();
     expect(screen.queryByText('No problems found')).not.toBeInTheDocument();
     act(() => {
-      problems.answer({ checking: false });
+      problems.answer({ checking: undefined });
     });
     expect(screen.getByText('No problems found')).toBeInTheDocument();
     expect(screen.queryByText('Checking')).not.toBeInTheDocument();

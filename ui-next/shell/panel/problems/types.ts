@@ -72,8 +72,8 @@ export type ProblemsSnapshot = {
   readonly failed: boolean;
   /** A read has answered. */
   readonly loaded: boolean;
-  /** The checks have not said all they first find of a connection: a list with no row does not say there is nothing. */
-  readonly checking: boolean;
+  /** What a list with no row says while it is not known of every connection, else `undefined`: it does not say there is nothing. */
+  readonly checking: string | undefined;
   /** What the tool's tab carries (S114): the errors as a count; with no error, the warnings as a dot; else nothing. */
   readonly badge: ToolBadge | undefined;
 };
