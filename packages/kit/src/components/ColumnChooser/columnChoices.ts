@@ -1,4 +1,5 @@
 import type { DataTableFit, DataTableLayout } from '../DataTable';
+import type { IconName } from '../Icon';
 
 /**
  * A column as the chooser sees it. A `DataTableColumn` is one: pass the table's own columns. The chooser reads `fit`, `hideHeader` and `sortKey` only to tell, as the table does, the identity column (the first with
@@ -8,6 +9,8 @@ export type ColumnChooserColumn = {
   readonly id: string;
   /** What the row says, and its accessible name: the column's header. */
   readonly header: string;
+  /** A glyph beside the name, for a list of things that are known by one. */
+  readonly icon?: IconName | undefined;
   /** The person cannot hide it: its row has no switch. The identity column is required without saying so. */
   readonly required?: boolean | undefined;
   /** Not drawn until the person shows it, as the table reads it (`DataTableColumn.defaultHidden`). */
@@ -32,6 +35,7 @@ export type Choice = {
   readonly id: string;
   /** The column's header; the id for a column that is missing. */
   readonly name: string;
+  readonly icon?: IconName | undefined;
   readonly group: string | undefined;
   readonly kind: ChoiceKind;
   /** No switch: the person cannot hide it. */
@@ -158,7 +162,7 @@ export function readChoices(columns: readonly ColumnChooserColumn[], layout: Dat
   for (const column of [...lead, ...(identity === undefined ? [] : [identity]), ...movable.map((id) => byId.get(id))]) {
     if (column !== undefined) {
       const kind = column === identity ? 'identity' : lead.includes(column) ? 'lead' : 'movable';
-      rows.push({ id: column.id, name: column.header, group: column.group, kind, required: column.required === true || column === identity, shown: shown(column) });
+      rows.push({ id: column.id, name: column.header, ...(column.icon === undefined ? {} : { icon: column.icon }), group: column.group, kind, required: column.required === true || column === identity, shown: shown(column) });
     }
   }
 
