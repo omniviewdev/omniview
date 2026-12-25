@@ -57,6 +57,9 @@ const PAIR: readonly LogFeedSource[] = [
 
 const NOTICE = 'No source is streaming · 2 failed: Forbidden';
 const strip = (view: ReturnType<typeof render>) => view.getByRole('group', { name: 'Session status' });
+/** What the strip shows of the sources that are not read, and what its live region has told of them: empty while there is nothing. */
+const unread = (view: ReturnType<typeof render>) => strip(view).querySelector('[data-ov-part="log-unread"]')?.textContent ?? '';
+const heard = (view: ReturnType<typeof render>) => strip(view).querySelector('[aria-live="polite"]')?.textContent ?? '';
 /** The status the list says (its empty words). The strip's note is a status too, and is always in the strip. */
 const listStatus = (view: ReturnType<typeof render>): HTMLElement => {
   const found = view.getAllByRole('status').filter((element) => element.closest('[aria-label="Session status"]') === null);
@@ -195,10 +198,11 @@ describe('LogView: a follow session whose sources have all ended', () => {
   const note = (view: RenderResult) => within(strip(view)).getByRole('status').textContent;
   const said = (view: RenderResult) => strip(view).textContent ?? '';
 
-  it('says so in the strip, as a polite status, in the place of the rate and of Following', () => {
+  it('says so in the strip, politely, in the place of the rate and of Following', () => {
     const view = render(<LogView label="worker" feed={following(listed('a', 'ended'), listed('b', 'ended'))} />);
-    frame();
-    expect(note(view)).toBe(SENTENCE);
+    frame(70);
+    expect(unread(view)).toBe(SENTENCE);
+    expect(heard(view)).toBe(SENTENCE);
     expect(said(view)).toContain('2 lines');
     expect(said(view)).not.toContain('Following');
     expect(said(view)).not.toContain('No rate');
@@ -209,39 +213,43 @@ describe('LogView: a follow session whose sources have all ended', () => {
     const feed = following(listed('a', 'ended'), listed('b', 'ended'));
     const view = render(<LogView label="worker" feed={feed} />);
     frame();
-    expect(note(view)).toBe(SENTENCE);
+    expect(unread(view)).toBe(SENTENCE);
     act(() => {
       feed.setSources([listed('a', 'ended'), listed('b', 'streaming')]);
     });
     frame();
-    expect(note(view)).toBe('');
+    expect(unread(view)).toBe('');
     expect(said(view)).toContain('Following');
     act(() => {
       feed.setSources([listed('a', 'ended'), listed('b', 'ended')]);
     });
     frame();
-    expect(note(view)).toBe(SENTENCE);
+    expect(unread(view)).toBe(SENTENCE);
     expect(said(view)).not.toContain('Following');
   });
 
   it.each(['streaming', undefined] as const)('is not said while another source is %s: the session has something left to follow', (other) => {
     const view = render(<LogView label="worker" feed={following(listed('a', 'ended'), listed('b', other))} />);
     frame();
-    expect(note(view)).toBe('');
+    expect(unread(view)).toBe('');
     expect(said(view)).toContain('Following');
   });
 
   it('does not count a source that is only available (in the catalog, not selected) or one that was removed: they are not what the session follows', () => {
     const view = render(<LogView label="worker" feed={following(listed('a', 'ended'), listed('b', 'available'), listed('c', 'removed'))} />);
     frame();
-    expect(note(view)).toBe(SENTENCE);
+    expect(unread(view)).toBe(SENTENCE);
   });
 
-  it('is not said when no source ended: a catalog with nothing selected, or sources that are all gone, has nothing that ended', () => {
-    const view = render(<LogView label="worker" feed={following(listed('a', 'available'), listed('b', 'removed'))} />);
+  it.each([
+    [['removed', 'removed'], 'No source is left'],
+    [['available', 'removed'], 'No source is selected'],
+  ] as const)('says no rate and no Following when the session follows no source: %j', (states, sentence) => {
+    const view = render(<LogView label="worker" feed={following(listed('a', states[0]), listed('b', states[1]))} />);
     frame();
-    expect(note(view)).toBe('');
-    expect(said(view)).toContain('Following');
+    expect(unread(view)).toBe(sentence);
+    expect(said(view)).not.toContain('Following');
+    expect(said(view)).not.toContain('No rate');
   });
 
   it('is not said for a session that is over: the strip says what it said, that the stream ended', () => {
@@ -249,6 +257,7 @@ describe('LogView: a follow session whose sources have all ended', () => {
     const view = render(<LogView label="worker" feed={feed} />);
     frame();
     expect(note(view)).toBe('');
+    expect(unread(view)).toBe('');
     expect(said(view)).toContain('Stream ended');
   });
 
@@ -257,10 +266,12 @@ describe('LogView: a follow session whose sources have all ended', () => {
     const view = render(<LogView label="worker" feed={feed} statusNote="The sources were not changed." />);
     frame();
     expect(note(view)).toBe('The sources were not changed.');
+    expect(unread(view)).toBe('');
     expect(said(view)).not.toContain('Following');
     view.rerender(<LogView label="worker" feed={feed} />);
     frame();
-    expect(note(view)).toBe(SENTENCE);
+    expect(note(view)).toBe('');
+    expect(unread(view)).toBe(SENTENCE);
   });
 
   it('leaves Follow and Pause as they are: the view still follows the end, a pause still holds the lines and says so, and the way back to the end is still offered', () => {
@@ -275,7 +286,7 @@ describe('LogView: a follow session whose sources have all ended', () => {
     frame();
     expect(controls.getSnapshot().paused).toBe(true);
     expect(said(view)).toContain('Paused');
-    expect(note(view)).toBe(SENTENCE);
+    expect(unread(view)).toBe(SENTENCE);
     expect(view.getByRole('button', { name: 'Resume' })).toBeTruthy();
     act(() => {
       controls.pause(false);
@@ -284,7 +295,7 @@ describe('LogView: a follow session whose sources have all ended', () => {
     frame();
     expect(controls.getSnapshot()).toMatchObject({ following: false, paused: false });
     expect(said(view)).toContain('Scrolled back');
-    expect(note(view)).toBe(SENTENCE);
+    expect(unread(view)).toBe(SENTENCE);
     expect(view.getByRole('button', { name: 'Jump to latest' })).toBeTruthy();
   });
 });
@@ -297,7 +308,7 @@ describe('LogView: a follow session with sources that are not read', () => {
     feed.push([feed.line('first line', 'info', 's0')]);
     const view = render(<LogView label="worker" feed={feed} />);
     frame();
-    return { feed, view, note: () => within(strip(view)).getByRole('status').textContent, said: () => strip(view).textContent ?? '' };
+    return { feed, view, note: () => unread(view), said: () => strip(view).textContent ?? '' };
   };
 
   it.each([
@@ -323,6 +334,33 @@ describe('LogView: a follow session with sources that are not read', () => {
     const { note, said } = strips(...states);
     expect(note()).toBe(sentence);
     expect(said()).toContain('Following');
+  });
+
+  it('puts the sentence after the numbers, so that they do not move when it comes and goes', () => {
+    const { said } = strips('streaming', 'failed');
+    expect(said().indexOf('1 of 2 sources')).toBeGreaterThan(said().indexOf('1 line'));
+  });
+
+  it('tells a screen reader only what has stayed so for a second: a restart that goes through its states is not read out', () => {
+    const { feed, view, note } = strips('streaming', 'streaming');
+    const list = (state: LogFeedSourceState) => {
+      act(() => {
+        feed.setSources([listed('s0', 'streaming'), listed('s1', state)]);
+      });
+      frame();
+    };
+    for (let round = 0; round < 4; round += 1) {
+      list('reconnecting');
+      expect(note()).toBe('1 of 2 sources is not read');
+      list('streaming');
+      expect(note()).toBe('');
+      expect(heard(view)).toBe('');
+    }
+
+    list('failed');
+    expect(heard(view)).toBe('');
+    frame(60);
+    expect(heard(view)).toBe('1 of 2 sources is not read');
   });
 
   it('reads as it did once a source that was coming back streams', () => {
