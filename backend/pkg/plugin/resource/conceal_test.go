@@ -133,7 +133,7 @@ func TestDeclaredNamesAreTheSchemasOwnAndNoKeyOfAValue(t *testing.T) {
 	_, schema := identitySchema(t, "p1", "c1", "instance", "native", "", `{"type":"object","properties":{`+
 		`"spec":{"type":"object","properties":{"dnsNames":{"type":"array"},"values":{"type":"object","additionalProperties":{"type":"object","properties":{"repoUrl":{"type":"string"}}}},`+
 		`"sources":{"type":"array","items":{"type":"object","properties":{"targetRevision":{"type":"string"}}}}}},`+
-		`"data":{"type":"object","additionalProperties":{"type":"string"}},"free":{"type":"object"}}}`)
+		`"data":{"type":"object","additionalProperties":{"type":"string"}},"free":{"type":"object","x-kubernetes-preserve-unknown-fields":true}}}`)
 	body := coveredObject(map[string]resourcev2.Value{
 		"spec": coveredObject(map[string]resourcev2.Value{
 			"dnsNames": coveredList(coveredText("a")),
@@ -144,7 +144,7 @@ func TestDeclaredNamesAreTheSchemasOwnAndNoKeyOfAValue(t *testing.T) {
 		"free":         coveredObject(map[string]resourcev2.Value{"ownKey": coveredObject(map[string]resourcev2.Value{"deepKey": coveredText("2")})}),
 		"unknownField": coveredText("3"),
 	})
-	privacy := resourcecatalog.NewPointerPrivacy(context.Background(), schema, resourcecatalog.DefaultPolicy())
+	privacy := resourcecatalog.NewDeclaredNames(context.Background(), schema, resourcecatalog.DefaultPolicy())
 	var got []string
 	for _, path := range declaredNames(privacy, privacy.Root(), body, nil, nil) {
 		got = append(got, strings.Join(path, "/"))

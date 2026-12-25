@@ -54,7 +54,7 @@ func (c *controller) ConcealedValues(ctx context.Context, pluginID string, route
 		// One budget is spent on all the names of a record, so it is wider than that of one pointer.
 		policy := resourcecatalog.DefaultPolicy()
 		policy.MaxNavigationVisits = maxNameVisits
-		privacy := resourcecatalog.NewPointerPrivacy(ctx, schema, policy)
+		privacy := resourcecatalog.NewDeclaredNames(ctx, schema, policy)
 		declared = declaredNames(privacy, privacy.Root(), body, nil, declared)
 	}
 	return Concealed{Covered: covered, Declared: declared}, ctx.Err()

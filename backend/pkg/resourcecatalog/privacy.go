@@ -16,6 +16,15 @@ type PointerPrivacy struct {
 	root   NodeID
 }
 
+// NewDeclaredNames reads which names the schema declares for the parts of a record, for saying them: it decides nothing of
+// what may be shown. A keyword the privacy does not model, as one object that keeps unknown fields anywhere in the
+// document, leaves a part free and takes no declared name away. Ask it [PointerPrivacy.Declares] alone.
+func NewDeclaredNames(ctx context.Context, schema *Schema, policy Policy) *PointerPrivacy {
+	names := NewPointerPrivacy(ctx, schema, policy)
+	names.closed = false
+	return names
+}
+
 // PrivacyScope is the privacy of one pointer.
 type PrivacyScope struct{ s scope }
 
