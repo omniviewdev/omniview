@@ -864,7 +864,8 @@ const failure = (code: string, patch: Record<string, unknown> = {}) => (): never
 };
 
 const press = async (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(await screen.findByRole('button', { name }, LONG));
-const says = async (words: RegExp | string) => expect(await screen.findByText(words, undefined, LONG)).toBeInTheDocument();
+// What is said on the page, and not the description a command carries of why it is off.
+const says = async (words: RegExp | string) => expect(await screen.findByText(words, { ignore: 'script, style, [hidden]' }, LONG)).toBeInTheDocument();
 const typedLabel = async (user: ReturnType<typeof userEvent.setup>, document: unknown = undefined) => {
   const editor = await editYaml(user, document);
   type(editor, 'label: old', 'label: new');
@@ -1248,7 +1249,8 @@ describe('an edit on the schema page of one object', () => {
     await waitFor(() => {
       expect(both.textContent).toMatch(/Mine.*Hidden.*Theirs.*Hidden/);
     }, LONG);
-    expect(both.textContent).not.toMatch(/new|theirs/);
+    expect(within(both).queryByText('new')).toBeNull();
+    expect(within(both).queryByText('theirs')).toBeNull();
   });
 
   it('says why Review is off at the command: in a word at the foot and whole in its tip', async () => {
@@ -2281,6 +2283,23 @@ describe('write-only values on the host pages of one object', () => {
     await press(user, 'Review');
     await screen.findByRole('button', { name: 'Continue' }, LONG);
     expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), token: text('typed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+  });
+
+  it('draws neither side of a write-only value in a conflict, and taking theirs takes the typed one out', async () => {
+    const { later } = await editing();
+    const token = await screen.findByLabelText('token', { selector: 'input' }, LONG);
+    await user.type(token, 'typed');
+    const changed = safe(map({ label: text('old'), token: text('hush-changed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+    await later({ ...changed, record: { ...changed.record, sourceRevision: '42' } });
+    await press(user, 'Review');
+    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    await waitFor(() => {
+      expect(both.textContent).toMatch(/token.*Mine.*Hidden.*Theirs.*Hidden/);
+    }, LONG);
+    expect(both.textContent).not.toMatch(/typed|hush/);
+    await press(user, 'Take theirs');
+    expect(screen.getByLabelText('token', { selector: 'input' })).toHaveValue('');
+    expect(sent('Preview')).toEqual([]);
   });
 
   it('keeps the stored value when a typed one is cleared again', async () => {
