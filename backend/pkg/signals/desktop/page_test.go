@@ -74,10 +74,10 @@ func TestTheServiceTakesWhatTheDataSourcesPageSends(t *testing.T) {
 	require.NoError(t, err)
 	ctx, _ := windows.window(t)
 	calls := map[string]func(string) error{
-		"TestDatasource":   func(r string) error { _, err := service.TestDatasource(ctx, r); return err },
-		"TrySource":        func(r string) error { _, err := service.TrySource(ctx, r); return err },
-		"SetUpSource":      func(r string) error { _, err := service.SetUpSource(ctx, r); return err },
-		"SaveDatasource":   func(r string) error { _, err := service.SaveDatasource(ctx, r); return err },
+		"TestDatasource":   func(r string) error { _, refused := service.TestDatasource(ctx, r); return refused },
+		"TrySource":        func(r string) error { _, refused := service.TrySource(ctx, r); return refused },
+		"SetUpSource":      func(r string) error { _, refused := service.SetUpSource(ctx, r); return refused },
+		"SaveDatasource":   func(r string) error { _, refused := service.SaveDatasource(ctx, r); return refused },
 		"AddBinding":       func(r string) error { return service.AddBinding(ctx, r) },
 		"SetPreference":    func(r string) error { return service.SetPreference(ctx, r) },
 		"DeleteDatasource": func(r string) error { return service.DeleteDatasource(ctx, r) },
@@ -85,7 +85,7 @@ func TestTheServiceTakesWhatTheDataSourcesPageSends(t *testing.T) {
 	for _, each := range sent {
 		call, known := calls[each.Call]
 		require.True(t, known, each.Call)
-		assert.NoError(t, call(string(each.Request)), "%s %s", each.Call, each.Request)
+		require.NoError(t, call(string(each.Request)), "%s %s", each.Call, each.Request)
 	}
 	// The question about the delete names the connection that the page had just bound to the datasource.
 	removal := slices.IndexFunc(asked.asked, func(q hub.ConfigQuestion) bool { return q.Operation == hub.ConfigDelete })
