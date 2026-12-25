@@ -264,7 +264,7 @@ describe('the Data sources page', () => {
     client.test.mockImplementation(async () => ({
       ok: false,
       issues: [{ field: 'url', code: 'unreachable' }],
-      checks: [{ step: 'answered', result: 'passed' }, { step: 'signedIn', result: 'skipped' }, { step: 'hasData', result: 'skipped' }],
+      checks: [{ step: 'answered', result: 'failed', reason: 'certificateUntrusted' }],
     }));
     await open(client, credentialWorld('alpha'));
     await press('Edit Main');

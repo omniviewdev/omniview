@@ -171,6 +171,8 @@ type Check struct {
 	Step         string `json:"step"`
 	Result       string `json:"result"`
 	Milliseconds int64  `json:"milliseconds"`
+	// Reason says why, and is empty where the step and its result say all.
+	Reason string `json:"reason"`
 }
 
 // Sample is one thing that a source says now.
@@ -227,7 +229,9 @@ func testAnswer(result *signals.TestResult) *TestAnswer {
 		out.Issues = append(out.Issues, Issue{Field: issue.Field, Code: string(issue.Code)})
 	}
 	for _, check := range result.Checks {
-		out.Checks = append(out.Checks, Check{Step: string(check.Step), Result: string(check.Result), Milliseconds: check.Milliseconds})
+		out.Checks = append(out.Checks, Check{
+			Step: string(check.Step), Result: string(check.Result), Milliseconds: check.Milliseconds, Reason: string(check.Reason),
+		})
 	}
 	if sample := result.Sample; sample != nil {
 		out.Sample = &Sample{Name: sample.Name, Unit: sample.Unit, Value: sample.Value, Points: make([]SamplePoint, 0, len(sample.Points))}

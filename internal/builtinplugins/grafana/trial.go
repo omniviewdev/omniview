@@ -7,7 +7,6 @@ import (
 	"errors"
 	"math"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,8 +16,8 @@ import (
 )
 
 // A test takes three steps: the server answered, it accepted the sign-in, and it has data. What failed is said by the
-// steps, and by an issue whose field is the address or the UID where the failure is one of them. Where the two do not
-// say it, a second issue does (the certificate, the time). No step and no issue holds anything that a server answered.
+// steps, by the reason of one where the step and its result do not say it, and by one issue whose field is the address or
+// the UID where the failure is one of them. No step and no issue holds anything that a server answered.
 
 const (
 	// sampleStep is between two points of a sample, which is the last hour.
@@ -41,7 +40,7 @@ type trial struct {
 
 func newTrial() *trial {
 	skipped := func(step signals.CheckStep) signals.TestCheck {
-		return signals.TestCheck{Step: step, Result: signals.CheckSkipped, Milliseconds: 0}
+		return signals.TestCheck{Step: step, Result: signals.CheckSkipped, Milliseconds: 0, Reason: ""}
 	}
 	return &trial{result: signals.TestResult{
 		OK: false, Issues: nil, Sample: nil, Choices: nil,
@@ -63,44 +62,55 @@ func (t *trial) fail(field string, code signals.SettingIssueCode) *signals.TestR
 	return &t.result
 }
 
-// also adds the issue that says which failure of its kind it is.
-func (t *trial) also(field string, code signals.SettingIssueCode) {
-	t.result.Issues = append(t.result.Issues, signals.SettingIssue{Field: field, Code: code})
+// why says why a step came out as it did.
+func (t *trial) why(step signals.CheckStep, reason signals.CheckReason) {
+	for i := range t.result.Checks {
+		if t.result.Checks[i].Step == step {
+			t.result.Checks[i].Reason = reason
+		}
+	}
 }
 
-// untried takes out the step of the data, of a server that wanted a sign-in and was given none. A step that is skipped
-// says that data was not checked; one that is not there says, of a test that sent no sign-in, that the server wants one.
-func (t *trial) untried() {
-	t.result.Checks = slices.DeleteFunc(t.result.Checks, func(c signals.TestCheck) bool { return c.Step == signals.CheckHasData })
-}
-
-// unreached is the test of a server that answered nothing that was read, for the reason.
+// unreached is the test of a server that answered nothing that was read.
 func (t *trial) unreached(err error, took time.Duration) *signals.TestResult {
-	certificate := errors.Is(err, errUntrusted) || errors.Is(err, errWrongName) || errors.Is(err, errExpired)
-	// A server with a certificate that is refused did answer.
-	if certificate {
-		t.mark(signals.CheckAnswered, signals.CheckPassed, took)
-		t.fail(settingURL, signals.IssueUnreachable)
-	} else {
-		t.mark(signals.CheckAnswered, signals.CheckFailed, took)
-		t.fail("", signals.IssueUnreachable)
+	t.mark(signals.CheckAnswered, signals.CheckFailed, took)
+	t.why(signals.CheckAnswered, reasonOf(err))
+	// A certificate that is refused is of the address.
+	if errors.Is(err, errUntrusted) || errors.Is(err, errWrongName) || errors.Is(err, errExpired) {
+		return t.fail(settingURL, signals.IssueUnreachable)
 	}
+	return t.fail("", signals.IssueUnreachable)
+}
+
+// reasonOf is why a request that the server answered, or did not answer in time, was of no use, and none where the step
+// and the issue say all.
+func reasonOf(err error) signals.CheckReason {
 	switch {
+	case err == nil, errors.Is(err, errStopped):
+		return ""
 	case errors.Is(err, errWrongName):
-		t.also(settingURL, signals.IssueInvalid)
+		return signals.ReasonCertificateWrongName
 	case errors.Is(err, errExpired):
-		t.also("", signals.IssueInvalid)
+		return signals.ReasonCertificateExpired
+	case errors.Is(err, errUntrusted):
+		return signals.ReasonCertificateUntrusted
 	case errors.Is(err, errDeadline):
-		t.also(settingURL, signals.IssueUnreachable)
+		return signals.ReasonTooSlow
+	case errors.Is(err, errUnreachable):
+		return ""
+	case errors.Is(err, errDenied):
+		return signals.ReasonNoPermission
+	case errors.Is(err, errNotAPI):
+		return signals.ReasonUnexpectedAnswer
 	}
-	return &t.result
+	return signals.ReasonServerError
 }
 
 // try tests the datasource of the call. The first request says whether the server answers and takes the sign-in: a query
 // that needs no data, or, of a Grafana with no UID yet, the list of its data sources. A Grafana also offers the UIDs of
 // its Prometheus data sources. late says that the server did not answer in time, which the caller may say in its own
-// words. bare says that the test sends no sign-in of values that are not saved.
-func (c call) try(ctx context.Context, bare bool) (*signals.TestResult, bool) {
+// words.
+func (c call) try(ctx context.Context) (*signals.TestResult, bool) {
 	out := newTrial()
 	grafana := c.target.kind() == kindGrafana
 	chosen := !grafana || c.target.value(settingUID) != ""
@@ -134,21 +144,20 @@ func (c call) try(ctx context.Context, bare bool) (*signals.TestResult, bool) {
 		}
 		if c.lease != nil {
 			out.mark(signals.CheckHasData, signals.CheckFailed, 0)
+			out.why(signals.CheckHasData, signals.ReasonNoPermission)
 		}
 		return out.fail("", signals.IssueUnauthorized), false
 	case errors.Is(err, errDenied):
 		out.mark(signals.CheckSignedIn, signals.CheckFailed, 0)
-		if bare {
-			out.untried()
-		}
 		return out.fail("", signals.IssueUnauthorized), false
 	case errors.Is(err, errNotFound) && grafana && chosen:
 		return c.missing(ctx, out), false
-	case errors.Is(err, errNotAPI):
-		out.mark(signals.CheckHasData, signals.CheckFailed, 0)
-		return out.fail(settingURL, signals.IssueFailed), false
 	case err != nil:
 		out.mark(signals.CheckHasData, signals.CheckFailed, 0)
+		out.why(signals.CheckHasData, reasonOf(err))
+		if errors.Is(err, errNotAPI) {
+			return out.fail(settingURL, signals.IssueFailed), false
+		}
 		return out.fail("", signals.IssueFailed), false
 	}
 	out.mark(signals.CheckSignedIn, signals.CheckPassed, 0)
@@ -186,16 +195,20 @@ func (c call) missing(ctx context.Context, out *trial) *signals.TestResult {
 	sources, err := c.sources(limited)
 	switch {
 	case errors.Is(err, errNotAPI):
+		out.why(signals.CheckHasData, signals.ReasonUnexpectedAnswer)
 		return out.fail(settingURL, signals.IssueFailed)
-	case errors.Is(err, errForbidden):
-		out.mark(signals.CheckSignedIn, signals.CheckPassed, 0)
-		return out.fail("", signals.IssueFailed)
 	case err != nil:
+		// All that is known is that the data source was answered with an error.
+		if errors.Is(err, errForbidden) {
+			out.mark(signals.CheckSignedIn, signals.CheckPassed, 0)
+		}
+		out.why(signals.CheckHasData, signals.ReasonServerError)
 		return out.fail("", signals.IssueFailed)
 	}
 	out.mark(signals.CheckSignedIn, signals.CheckPassed, 0)
 	switch {
 	case sources.named:
+		out.why(signals.CheckHasData, signals.ReasonNotOffered)
 		return out.fail(settingURL, signals.IssueFailed)
 	// The UID may be among those that were not read.
 	case sources.unread:
@@ -362,11 +375,12 @@ func (c call) read(ctx context.Context, out *trial) *signals.TestResult {
 			out.mark(signals.CheckHasData, result, time.Since(started))
 		}
 		out.result.OK = true
-	case errors.Is(first, errDenied):
-		out.mark(signals.CheckHasData, signals.CheckFailed, time.Since(started))
-		return out.fail("", signals.IssueUnauthorized)
 	default:
 		out.mark(signals.CheckHasData, signals.CheckFailed, time.Since(started))
+		out.why(signals.CheckHasData, reasonOf(first))
+		if errors.Is(first, errDenied) {
+			return out.fail("", signals.IssueUnauthorized)
+		}
 		return out.fail("", signals.IssueFailed)
 	}
 	return &out.result

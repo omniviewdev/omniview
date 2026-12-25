@@ -14,7 +14,7 @@ export type TestResult = {
   readonly ok: boolean;
   readonly issues: ReadonlyArray<{ readonly field: string; readonly code: string }>;
   /** The steps of the test (`answered`, `signedIn`, `hasData`) and what became of each. A plugin built before them says none. */
-  readonly checks?: ReadonlyArray<{ readonly step: string; readonly result: string }>;
+  readonly checks?: ReadonlyArray<{ readonly step: string; readonly result: string; readonly reason?: string }>;
 };
 
 /** A connection of a provider that is bound to the connection asked about, and the datasource of it that was named (empty: none). */

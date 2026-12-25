@@ -173,6 +173,9 @@ func results(checks []signals.TestCheck) string {
 	out := make([]string, len(checks))
 	for i, check := range checks {
 		out[i] = string(check.Step) + " " + string(check.Result)
+		if check.Reason != "" {
+			out[i] += " (" + string(check.Reason) + ")"
+		}
 	}
 	return strings.Join(out, ", ")
 }
@@ -256,7 +259,7 @@ func TestASignInThatMayNotReadIsAcceptedAndFailsTheThirdStep(t *testing.T) {
 	for _, kind := range products() {
 		got := tried(t, &product{answers: refusingAll(http.StatusForbidden, refusals[kind])}, typed(kind))
 		assert.False(t, got.OK, kind)
-		assert.Equal(t, "answered passed, signedIn passed, hasData failed", results(got.Checks), kind)
+		assert.Equal(t, "answered passed, signedIn passed, hasData failed (noPermission)", results(got.Checks), kind)
 		assert.Equal(t, []signals.SettingIssue{{Code: signals.IssueUnauthorized}}, got.Issues, kind)
 	}
 }
@@ -283,7 +286,7 @@ func TestAPageInFrontOfTheServerIsSaidOfTheAddress(t *testing.T) {
 		for _, kind := range products() {
 			got := tried(t, &product{answers: answers}, typed(kind))
 			assert.False(t, got.OK, "%s %s", name, kind)
-			assert.Equal(t, "answered passed, signedIn skipped, hasData failed", results(got.Checks), "%s %s", name, kind)
+			assert.Equal(t, "answered passed, signedIn skipped, hasData failed (unexpectedAnswer)", results(got.Checks), "%s %s", name, kind)
 			assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueFailed}}, got.Issues, "%s %s", name, kind)
 		}
 	}
@@ -293,7 +296,7 @@ func TestAPageInFrontOfTheServerIsSaidOfTheAddress(t *testing.T) {
 func TestABareMessageIsARefusalOfAGrafanaAlone(t *testing.T) {
 	for _, kind := range []string{"prometheus", "grafana_cloud"} {
 		got := tried(t, &product{answers: refusingAll(http.StatusForbidden, `{"message":"Forbidden"}`)}, typed(kind))
-		assert.Equal(t, "answered passed, signedIn skipped, hasData failed", results(got.Checks), kind)
+		assert.Equal(t, "answered passed, signedIn skipped, hasData failed (unexpectedAnswer)", results(got.Checks), kind)
 		assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueFailed}}, got.Issues, kind)
 	}
 }
@@ -324,19 +327,20 @@ func TestARefusedSampleQueryAsksForAnyLabel(t *testing.T) {
 func TestAPageThatRefusesBeforeAUIDIsNamedIsSaidOfTheAddress(t *testing.T) {
 	got := tried(t, &product{answers: refusingAll(http.StatusForbidden, login)}, typed("grafana", settingUID, ""))
 	assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueFailed}}, got.Issues)
-	assert.Equal(t, "answered passed, signedIn skipped, hasData failed", results(got.Checks))
+	assert.Equal(t, "answered passed, signedIn skipped, hasData failed (unexpectedAnswer)", results(got.Checks))
 }
 
 // What a list that is refused or fails after a UID was not found says nothing of the UID, and nothing of the address.
 func TestAListThatDoesNotAnswerBlamesNeitherTheUIDNorTheAddress(t *testing.T) {
 	for name, c := range map[string]struct {
-		list  reply
-		field string
+		list   reply
+		field  string
+		reason signals.CheckReason
 	}{
-		"refused":   {reply{http.StatusForbidden, `{"message":"no permission"}`}, ""},
-		"failed":    {reply{http.StatusBadGateway, ""}, ""},
-		"a page":    {reply{http.StatusOK, login}, settingURL},
-		"not there": {reply{http.StatusNotFound, login}, settingURL},
+		"refused":   {reply{http.StatusForbidden, `{"message":"no permission"}`}, "", signals.ReasonServerError},
+		"failed":    {reply{http.StatusBadGateway, ""}, "", signals.ReasonServerError},
+		"a page":    {reply{http.StatusOK, login}, settingURL, signals.ReasonUnexpectedAnswer},
+		"not there": {reply{http.StatusNotFound, login}, settingURL, signals.ReasonUnexpectedAnswer},
 	} {
 		got := tried(t, &product{answers: func(path, query string) reply {
 			switch {
@@ -348,6 +352,21 @@ func TestAListThatDoesNotAnswerBlamesNeitherTheUIDNorTheAddress(t *testing.T) {
 			return serving(path, query)
 		}}, typed("grafana"))
 		assert.Equal(t, []signals.SettingIssue{{Field: c.field, Code: signals.IssueFailed}}, got.Issues, name)
+		assert.Equal(t, c.reason, got.Checks[2].Reason, name)
+	}
+}
+
+// A server that fails, limits or cuts its answer has answered with an error.
+func TestAServerThatAnswersWithAnErrorIsSaidTo(t *testing.T) {
+	for name, answer := range map[string]reply{
+		"an error":     {http.StatusInternalServerError, ""},
+		"unavailable":  {http.StatusServiceUnavailable, login},
+		"limited":      {http.StatusTooManyRequests, ""},
+		"an API error": {http.StatusOK, `{"status":"error"}`},
+	} {
+		got := tried(t, &product{answers: refusingAll(answer.status, answer.body)}, typed("prometheus"))
+		assert.Equal(t, "answered passed, signedIn skipped, hasData failed (serverError)", results(got.Checks), name)
+		assert.Equal(t, []signals.SettingIssue{{Code: signals.IssueFailed}}, got.Issues, name)
 	}
 }
 
@@ -366,7 +385,7 @@ func TestAGrafanaThatDoesNotServeTheUIDSaysWhy(t *testing.T) {
 		}
 		old := tried(t, &product{answers: answers}, typed("grafana"))
 		assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueFailed}}, old.Issues, name)
-		assert.Equal(t, "answered passed, signedIn passed, hasData failed", results(old.Checks), name)
+		assert.Equal(t, "answered passed, signedIn passed, hasData failed (notOffered)", results(old.Checks), name)
 
 		// The UID of a data source that is not a Prometheus one is not one that Omniview can use, at any version.
 		other := tried(t, &product{answers: answers}, typed("grafana", settingUID, "l1"))
@@ -395,22 +414,18 @@ func certificate(t *testing.T, until time.Time) tls.Certificate {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
-// A server with a certificate that is not trusted did answer: the test says so, and why, and sends it no token. The
-// issue that follows the first says which of the three it is.
+// A server with a certificate that is not trusted is not one that nothing is at: the step says which of three it is, and
+// no token is sent.
 func TestACertificateThatIsNotTrustedIsNotAServerThatDidNotAnswer(t *testing.T) {
-	address := signals.SettingIssue{Field: settingURL, Code: signals.IssueUnreachable}
 	for name, c := range map[string]struct {
 		until   time.Time
 		trusted bool
 		host    string
-		issues  []signals.SettingIssue
+		reason  signals.CheckReason
 	}{
-		"an unknown issuer": {time.Now().Add(time.Hour), false, "127.0.0.1", []signals.SettingIssue{address}},
-		"another name": {
-			time.Now().Add(time.Hour), true, "localhost",
-			[]signals.SettingIssue{address, {Field: settingURL, Code: signals.IssueInvalid}},
-		},
-		"expired": {time.Now().Add(-time.Hour), true, "127.0.0.1", []signals.SettingIssue{address, {Code: signals.IssueInvalid}}},
+		"an unknown issuer": {time.Now().Add(time.Hour), false, "127.0.0.1", signals.ReasonCertificateUntrusted},
+		"another name":      {time.Now().Add(time.Hour), true, "localhost", signals.ReasonCertificateWrongName},
+		"expired":           {time.Now().Add(-time.Hour), true, "127.0.0.1", signals.ReasonCertificateExpired},
 	} {
 		asked := 0
 		server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked++ }))
@@ -434,24 +449,24 @@ func TestACertificateThatIsNotTrustedIsNotAServerThatDidNotAnswer(t *testing.T) 
 			}
 			got := triedOver(t, transport, datasource)
 			assert.False(t, got.OK, name)
-			assert.Equal(t, "answered passed, signedIn skipped, hasData skipped", results(got.Checks), name)
-			assert.Equal(t, c.issues, got.Issues, "%s, signed %v", name, signed)
+			assert.Equal(t, "answered failed ("+string(c.reason)+"), signedIn skipped, hasData skipped", results(got.Checks), name)
+			assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueUnreachable}}, got.Issues,
+				"%s, signed %v", name, signed)
 		}
 		assert.Zero(t, asked, name)
 	}
 }
 
-// A server that wants a sign-in and was given none was reached. Its test says nothing of its data, not even that the
-// step was skipped, by which the page says that it wants a sign-in.
+// A server that wants a sign-in and was given none was reached, and the sign-in step says that it wants one.
 func TestAServerThatWantsASignInThatWasNotGivenIsSaidToWantOne(t *testing.T) {
 	unsigned := typed("prometheus")
 	unsigned.ID, unsigned.CredentialSlot = "", ""
 	got := tried(t, &product{answers: refusingAll(http.StatusUnauthorized, `{}`)}, unsigned)
 	assert.True(t, got.OK)
-	assert.Equal(t, "answered passed, signedIn skipped", results(got.Checks))
+	assert.Equal(t, "answered passed, signedIn skipped (signInWanted), hasData skipped", results(got.Checks))
 }
 
-// A server that does not answer in time is not one that nothing is at: a second issue says so.
+// A server that does not answer in time is not one that nothing is at.
 func TestAServerThatTakesTooLongIsNotOneThatNothingIsAt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		provider := NewProvider(nil, &keys{})
@@ -464,10 +479,8 @@ func TestAServerThatTakesTooLongIsNotOneThatNothingIsAt(t *testing.T) {
 		response, err := provider.Configure(ctx, signals.ConfigureRequest{Connection: ConnectionID, Test: &datasource})
 
 		require.NoError(t, err)
-		assert.Equal(t, "answered failed, signedIn skipped, hasData skipped", results(response.Test.Checks))
-		assert.Equal(t, []signals.SettingIssue{
-			{Code: signals.IssueUnreachable}, {Field: settingURL, Code: signals.IssueUnreachable},
-		}, response.Test.Issues)
+		assert.Equal(t, "answered failed (tooSlow), signedIn skipped, hasData skipped", results(response.Test.Checks))
+		assert.Equal(t, []signals.SettingIssue{{Code: signals.IssueUnreachable}}, response.Test.Issues)
 	})
 }
 
@@ -687,7 +700,7 @@ func TestATestWithNoSignInSendsNoneToAProductOfAnyKind(t *testing.T) {
 		server := &product{answers: refusingAll(http.StatusUnauthorized, `{}`)}
 		got := tried(t, server, unsigned)
 		assert.True(t, got.OK, kind)
-		assert.Equal(t, "answered passed, signedIn skipped", results(got.Checks), kind)
+		assert.Equal(t, "answered passed, signedIn skipped (signInWanted), hasData skipped", results(got.Checks), kind)
 		assert.Equal(t, []string{""}, slices.Compact(server.sent), kind)
 	}
 }
