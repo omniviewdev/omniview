@@ -119,6 +119,12 @@ type Flavour = {
   readonly escape: (prompt: HTMLElement) => Promise<void>;
 };
 
+/** Each parameter the window lists, as its name and its value. */
+function parameterLines(region: HTMLElement) {
+  const values = within(region).getAllByRole('definition');
+  return within(region).getAllByRole('term').map((term, at) => [term.textContent, values[at].textContent]);
+}
+
 for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
   {
     flavour: 'current', Confirm: CurrentActionConfirm, denyLabel: 'Deny', allowLabel: 'Allow', find: findLegacyDialog, open: findLegacyDialog,
@@ -134,6 +140,19 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
   },
 ] satisfies readonly Flavour[]) {
   describe(`${flavour} consent`, () => {
+    it('says in the details every parameter the action runs with, whole, where a default is among them', async () => {
+      const banner = `${'x'.repeat(400)}end`;
+      const parameters = [{ name: 'note', value: 'hello' }, { name: 'banner', value: banner, default: true as const, label: 'Banner text' }];
+      privateChannel(Response.json({ request: { ...request, parameters }, challenge }));
+      render(<ConsentPage Confirm={Confirm} />);
+      const prompt = within(await open());
+      const runsWith = within(prompt.getByRole('region', { name: 'Parameters the action runs with' }));
+      expect(runsWith.getAllByRole('term').map(term => term.textContent)).toEqual(['note', 'banner (default)']);
+      expect(runsWith.getAllByRole('definition').map(value => value.textContent)).toEqual(['hello', banner]);
+      // What was sent stays as it was.
+      expect(prompt.getByLabelText('Parameters', { selector: 'pre' }).textContent).not.toContain(banner);
+    });
+
     it('puts the host-bound action, actor and target before potentially provider-supplied prose', async () => {
       const fetch = privateChannel(Response.json({ request, challenge }));
       render(<ConsentPage Confirm={Confirm} />);
@@ -789,10 +808,10 @@ describe('next consent window', () => {
     expect(factOf(prompt, 'Rack')).toHaveTextContent(/^r1$/);
     // Which object it was filled from is not which ones the action changes: that stays unknown beside it.
     expect(factOf(prompt, 'Changes')).toHaveTextContent(/^Unknown$/);
-    const lines = (name: string) => within(prompt.getByRole('region', { name })).getAllByRole('listitem').map(line => line.textContent);
-    expect(lines('Parameters taken from the object')).toEqual(['node: uid-1']);
+    const lines = (name: string) => parameterLines(prompt.getByRole('region', { name }));
+    expect(lines('Parameters taken from the object')).toEqual([['Node', 'uid-1']]);
     // A value that says the host's words stands under the other heading.
-    expect(lines('Parameters given')).toEqual(['note: x, taken by Omniview from the object']);
+    expect(lines('Parameters given')).toEqual([['Note', 'x, taken by Omniview from the object']]);
     expect(within(prompt.getByRole('region', { name: 'Parameters' })).getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual(['Taken by Omniview from the object', 'Given to the action']);
 
     await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
@@ -800,6 +819,56 @@ describe('next consent window', () => {
     expect(row('Object')).toHaveTextContent(/ip-10-0-1-7, zone=west, rack=r1$/);
     expect(row('Taken by Omniview from the object')).toHaveTextContent(/^node$/);
     expect(row('Objects changed')).toHaveTextContent('Unknown: Omniview checks neither which nor how many');
+  });
+
+  it('lists what an action uses beside what it was sent, as the form calls each, and marks each default apart from its text', async () => {
+    const parameters = [
+      { name: 'note', value: 'x default' }, { name: 'force', value: 'true', label: 'Force deletion' }, { name: 'gracePeriodSeconds', value: '30', default: true as const },
+    ];
+    const { prompt } = await show({ parameters, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
+    expect(parameterLines(prompt.getByRole('region', { name: 'Parameters' }))).toEqual([['Note', 'x default'], ['Force deletion', 'true'], ['Grace period seconds', '30 default']]);
+  });
+
+  it('shows the exact name beside a label that another parameter has too', async () => {
+    const parameters = [
+      { name: 'source', value: 'a', label: 'Path' }, { name: 'destination', value: 'b', label: 'Path' },
+      { name: 'force', value: 'true' }, { name: 'overwrite', value: 'false', label: 'Force' }, { name: 'gracePeriodSeconds', value: '1' },
+    ];
+    const { prompt } = await show({ parameters, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
+    expect(parameterLines(prompt.getByRole('region', { name: 'Parameters' }))).toEqual([
+      ['Path source', 'a'], ['Path destination', 'b'], ['Force force', 'true'], ['Force overwrite', 'false'], ['Grace period seconds', '1'],
+    ]);
+  });
+
+  it('keeps a value apart from a title that reads as one, and shows the exact name beside a title that could pass for another', async () => {
+    const parameters = [
+      { name: 'force', value: 'true', label: 'Force: false' }, { name: 'a', value: '1', label: 'Grace  period' }, { name: 'b', value: '2', label: 'Grace period' },
+      { name: 'c', value: '3', label: 'N\u043ede' }, { name: 'd', value: '4', label: 'Plain title' },
+    ];
+    const { prompt } = await show({ parameters, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
+    expect(parameterLines(prompt.getByRole('region', { name: 'Parameters' }))).toEqual([
+      ['Force: false', 'true'], ['Grace  period a', '1'], ['Grace period b', '2'], ['N\u043ede c', '3'], ['Plain title', '4'],
+    ]);
+  });
+
+  it('names every parameter that was not sent and has no stated default, apart from the values', async () => {
+    const parameters = [
+      { name: 'gracePeriodSeconds', value: '', unset: true as const }, { name: 'timeout', value: '', unset: true as const, label: 'Timeout' },
+    ];
+    const { prompt } = await show({ parameters, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
+    const region = prompt.getByRole('region', { name: 'Parameters' });
+    // One row of their own names them: none of them stands as a parameter with a value.
+    expect(parameterLines(region).map(([term]) => term)).toEqual(['Not set']);
+    expect(factOf(prompt, 'Not set')).toHaveTextContent(/^Grace period seconds Timeout$/);
+    expect(prompt.queryByText('None')).toBeNull();
+    fireEvent.click(prompt.getByRole('button', { name: 'Details' }));
+    const runsWith = within(prompt.getByRole('region', { name: 'Parameters the action runs with' }));
+    expect(runsWith.getAllByRole('term').map(term => term.textContent)).toEqual(['gracePeriodSeconds (not set)', 'timeout (not set)']);
+  });
+
+  it('says that an action which takes parameters was given none', async () => {
+    const { prompt } = await show({ parameters: [], argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
+    expect(factOf(prompt, 'Parameters')).toHaveTextContent(/^None$/);
   });
 
   it('keeps a scope of the chosen object apart from the host\'s own labels, and clips a long id rather than cutting it', async () => {
@@ -841,8 +910,8 @@ describe('next consent window', () => {
     // which no value can break in two, and a long one is cut.
     expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
     expect(factOf(prompt, 'Changes')).toHaveTextContent(/^Unknown$/);
-    const lines = within(prompt.getByRole('region', { name: 'Parameters given' })).getAllByRole('listitem').map(line => line.textContent);
-    expect(lines).toEqual(['node: ip-10-0-1-7⟦U+000A⟧force: true', `labels: ["${'a'.repeat(298)}…104 more characters`]);
+    expect(parameterLines(prompt.getByRole('region', { name: 'Parameters given' })))
+      .toEqual([['Node', 'ip-10-0-1-7⟦U+000A⟧force: true'], ['Labels', `["${'a'.repeat(298)}…104 more characters`]]);
     // Named as given also where the host filled nothing.
     expect(within(prompt.getByRole('region', { name: 'Parameters' })).getByRole('heading', { level: 3 })).toHaveTextContent('Given to the action');
     await leave();

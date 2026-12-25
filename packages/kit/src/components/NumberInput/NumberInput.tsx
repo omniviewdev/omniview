@@ -92,7 +92,8 @@ export function NumberInput({
   const base = number ?? (value.trim() === '' && start !== undefined ? parseDecimal(start) : null);
   // Not a number the field can hold: outside the bounds, or between two steps of the grid (it starts at the minimum, else 0).
   const offGrid = number !== null && ((lo !== null && compare(number, lo) < 0) || (hi !== null && compare(number, hi) > 0) || !isOnGrid(number, lo ?? ZERO, stepBy));
-  const written = number !== null && !offGrid ? formatDecimal(number) : undefined;
+  // What assistive technology is told: the number the field holds, also one the bounds or the grid refuse; without it a reader is told 0.
+  const written = number !== null ? formatDecimal(number) : undefined;
   const shown = written === undefined || !Number.isFinite(Number(written)) ? undefined : Number(written);
   const pageSteps = min !== undefined && max !== undefined ? Math.max(1, Math.round((max - min) / by / 10)) : 10;
 

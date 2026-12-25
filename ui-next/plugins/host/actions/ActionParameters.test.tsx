@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ActionDescriptor, Schema, SchemaProperty, Value } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { assertHostActionRequestBudget } from '../../../../packages/omniviewdev-runtime/src/action/host';
@@ -512,4 +512,120 @@ it('names the button "Run Cancel" where an action labelled Cancel has no object 
   render(<ActionParameters item={{ ...action, descriptor: { ...action.descriptor, label: 'Cancel' } }} onSubmit={vi.fn()} onCancel={vi.fn()} />);
   expect(screen.getByRole('button', { name: 'Run Cancel' })).toBeVisible();
   expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
+});
+
+const standing = (replicas: string, most = '8'): Value => ({ kind: 'map', value: { fields: { kind: 'map', value: {
+  replicas: { kind: 'map', value: {
+    current: { kind: 'int64', value: replicas }, minimum: { kind: 'int64', value: '2' }, maximum: { kind: 'int64', value: most },
+    unit: { kind: 'string', value: 'replicas' }, setBy: { kind: 'string', value: 'web-hpa' },
+  } },
+  grace: { kind: 'map', value: { current: { kind: 'int64', value: '30' } } },
+} } } });
+const counts = () => item({
+  type: 'object', additionalProperties: false, required: ['replicas'],
+  properties: { replicas: { type: 'integer', minimum: '0' }, grace: { type: 'integer', minimum: '0' } },
+});
+
+it('shows what stands now, sends the required field with it and leaves an optional one empty', async () => {
+  const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValue(standing('3'));
+  const onSubmit = vi.fn();
+  const view = render(<ActionParameters item={counts()} state={{ version: '1', read }} onSubmit={onSubmit} onCancel={() => undefined} />);
+  expect(await screen.findByText(/Now 3 replicas · 2 to 8 · Set by web-hpa/)).toBeDefined();
+  await waitFor(() => {
+    expect(typed('Replicas')).toHaveProperty('value', '3');
+  });
+  expect(typed('Grace')).toHaveProperty('value', '');
+  expect(screen.getByRole<HTMLInputElement>('slider', { name: 'Replicas' }).max).toBe('8');
+  click('Test input');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { replicas: { kind: 'int64', value: '3' } } });
+  view.unmount();
+  expect(read.mock.calls[0]?.[0].aborted).toBe(true);
+});
+
+it('gets a state from an object that changes faster than the read answers, one read at a time, and calls nothing current that is older than the object', async () => {
+  const answers = [Promise.withResolvers<Value>(), Promise.withResolvers<Value>(), Promise.withResolvers<Value>()];
+  const read = vi.fn<(signal: AbortSignal) => Promise<Value>>();
+  for (const answer of answers) {
+    read.mockReturnValueOnce(answer.promise);
+  }
+
+  const action = counts();
+  const form = (version: string) => <ActionParameters item={action} state={{ version, read }} onSubmit={() => undefined} onCancel={() => undefined} />;
+  const answer = async (at: number, value: Value) => {
+    await act(async () => {
+      answers[at]?.resolve(value);
+    });
+  };
+
+  const view = render(form('1'));
+  view.rerender(form('2'));
+  // The read in flight is left to answer: a change is not a reason to lose it.
+  expect(read).toHaveBeenCalledTimes(1);
+  await answer(0, standing('3'));
+  expect(screen.getByText(/3 replicas when read · 2 to 8 · Set by web-hpa/)).toBeDefined();
+  expect(screen.queryByText(/Now 3/)).toBeNull();
+  expect(typed('Replicas')).toHaveProperty('value', '');
+  expect(read).toHaveBeenCalledTimes(2);
+  view.rerender(form('3'));
+  await answer(1, standing('4'));
+  expect(screen.getByText(/4 replicas when read/)).toBeDefined();
+  expect(read).toHaveBeenCalledTimes(3);
+  await answer(2, standing('5'));
+  expect(screen.getByText(/Now 5 replicas/)).toBeDefined();
+  expect(typed('Replicas')).toHaveProperty('value', '5');
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
+it('keeps the last answer when a later read fails, says when a number is outside the bounds, and calls nothing current once nothing can be sent', async () => {
+  const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValueOnce(standing('3')).mockRejectedValue(new Error('gone'));
+  const action = counts();
+  const form = (version: string, blocked?: string) => <ActionParameters item={action} state={{ version, read }} blocked={blocked} onSubmit={() => undefined} onCancel={() => undefined} />;
+  const view = render(form('1'));
+  await waitFor(() => {
+    expect(typed('Replicas')).toHaveProperty('value', '3');
+  });
+  await act(async () => {
+    view.rerender(form('2'));
+  });
+  expect(typed('Replicas')).toHaveProperty('value', '3');
+  expect(screen.getByText(/3 replicas when read · 2 to 8 · Set by web-hpa/)).toBeDefined();
+  // What the host knows, and nothing of what will follow: at 0 an autoscaler may well stand still.
+  for (const outside of ['20', '1', '0']) {
+    text('Replicas', outside);
+    expect(screen.getByText(/3 replicas when read · Outside 2 to 8, set by web-hpa/)).toBeDefined();
+  }
+
+  view.rerender(form('2', 'This resource was deleted.'));
+  expect(screen.queryByText(/replicas/)).toBeNull();
+});
+
+it('calls nothing current from the moment the object moves on, and keeps the last answer when a later one cannot be read', async () => {
+  const later = Promise.withResolvers<Value>();
+  const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValueOnce(standing('3')).mockReturnValue(later.promise);
+  const action = counts();
+  const form = (version: string) => <ActionParameters item={action} state={{ version, read }} onSubmit={() => undefined} onCancel={() => undefined} />;
+  const view = render(form('1'));
+  await waitFor(() => {
+    expect(typed('Replicas')).toHaveProperty('value', '3');
+  });
+  view.rerender(form('2'));
+  expect(screen.queryByText(/Now 3/)).toBeNull();
+  expect(screen.getByText(/3 replicas when read/)).toBeDefined();
+  await act(async () => {
+    later.resolve({ kind: 'null' });
+  });
+  expect(screen.getByText(/3 replicas when read · 2 to 8/)).toBeDefined();
+  expect(typed('Replicas')).toHaveProperty('value', '3');
+});
+
+it('keeps the form without state for an answer it cannot hold to the schema', async () => {
+  const action = item({ type: 'object', additionalProperties: false, required: ['replicas'], properties: { replicas: { type: 'integer' } } });
+  const bad: Value = { kind: 'map', value: { fields: { kind: 'map', value: { replicas: { kind: 'map', value: { current: { kind: 'string', value: 'three' } } } } } } };
+  const read = vi.fn(async () => bad);
+  render(<ActionParameters item={action} state={{ version: '1', read }} onSubmit={() => undefined} onCancel={() => undefined} />);
+  await act(async () => {
+    await read.mock.results[0]?.value;
+  });
+  expect(typed('Replicas')).toHaveProperty('value', '');
+  expect(screen.queryByText(/Now /)).toBeNull();
 });

@@ -4,7 +4,7 @@ import { useCallback, useId, useSyncExternalStore } from 'react';
 import { catalogQueryKey } from '../../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
 import type { Catalog } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { connectionNameOf, type ConnectionNames } from '../connectionName';
-import { drawnText } from './title';
+import { drawnText } from '../../../consent/words';
 import type { ActionItemV1 } from './types';
 import styles from './ActionPlace.module.css';
 

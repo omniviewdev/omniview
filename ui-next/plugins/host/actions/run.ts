@@ -13,7 +13,7 @@ import type { Filling } from './filled';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import { ACCESS_CHECKING, ACCESS_NOT_CHECKED, ACCESS_UNKNOWN, pluginSays, sameReference } from './availability';
 import type { ActionHost } from './host';
-import type { ActionStore } from './store';
+import { declaredBeside, recordRevisionOf, type ActionStore } from './store';
 import { canPreview, isHostActionID, type ActionItemV1 } from './types';
 
 type Watch = (changed: () => void) => () => void;
@@ -61,6 +61,8 @@ type PreviewDialog = { readonly ask: PreviewAsk; readonly auto: boolean };
 export type ActionDialog = DialogBase & (
   | {
     readonly kind: 'parameters'; readonly item: ActionItemV1; readonly validateInput: ValidateInput;
+    /** The read that says what stands in the form's fields now, for one object, where the action names one (`Descriptor.formState`). */
+    readonly state?: FormStateSource | undefined;
     /** Why the newest version of the object cannot take the action now: the form stays and nothing is sent. */
     readonly blocked: string | undefined;
     /** Present only when the action declares a dry run. */
@@ -76,6 +78,9 @@ export type ActionDialog = DialogBase & (
   | { readonly kind: 'result'; readonly message: string; readonly text: string | undefined; readonly facts?: ResultFacts | undefined; readonly dismiss: () => void }
   | { readonly kind: 'failure'; readonly message: string; readonly dismiss: () => void }
 );
+
+/** `version` changes when the object does: an answer from before is dropped and the read is made again. */
+export type FormStateSource = { readonly version: string | undefined; readonly read: (signal: AbortSignal) => Promise<Value> };
 
 export type ActionRunner = {
   readonly runAction: (item: ActionItemV1, options?: RunOptions) => Promise<void>;
@@ -259,6 +264,33 @@ function requestFor(item: ActionItemV1, input: Value): HostActionRequest {
   }
 
   return base;
+}
+
+/** What changes when the object of `item` does. */
+const versionOf = (item: ActionItemV1): string | undefined => recordRevisionOf(item) ?? item.expectedSourceRevision;
+
+/**
+ * The read that fills the form of `item`: one of the same catalog and scope, finite, with nothing to enter and nothing to ask a person, who did not ask for
+ * it (a run on a borrowed connection is asked every time). Without it the form says nothing of what stands.
+ */
+function formStateOf(item: ActionItemV1): FormStateSource | undefined {
+  const { descriptor: { formState, scope }, ref: { target } } = item;
+  if (formState === undefined) {
+    return undefined;
+  }
+
+  // What the catalog declares, and not what its menus offer: the read that fills a form is hidden from them.
+  const descriptor = declaredBeside(item)?.get(formState);
+  if (descriptor === undefined || descriptor.scope !== scope || descriptor.effect !== 'read' || descriptor.streaming || asksFirst(descriptor) ||
+      (descriptor.paramsSchema?.required?.length ?? 0) > 0) {
+    return undefined;
+  }
+
+  const read: ActionItemV1 = { ref: { action: formState, target }, descriptor };
+  return {
+    version: versionOf(item),
+    read: async (signal) => callHostAction({ pluginID: target.pluginID, request: requestFor(read, emptyParameters(descriptor)), signal }),
+  };
 }
 
 /** The dry run of the same request the run would send: same target, same pinned descriptor, same bound revision. */
@@ -684,6 +716,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       signal.addEventListener('abort', abort, { once: true });
       show({
         id, about, kind: 'parameters', item, blocked, validateInput, preview, refused, keep, edit, dismiss: cancel,
+        state: about.items.length === 1 ? formStateOf(item) : undefined,
         submit: value => {
           if (dialog?.id !== id || dialog.kind !== 'parameters' || !admit(value)) {
             return;
@@ -906,8 +939,10 @@ export function createActionRunner(store: ActionStore): ActionRunner {
           if (told) {
             dialog.submit(held);
           }
-        } else if (dialog.blocked !== lapse?.message || (needsRevision && dialog.item.expectedSourceRevision !== latest.expectedSourceRevision)) {
-          show({ ...dialog, item: latest, blocked: lapse?.message });
+        } else if (dialog.blocked !== lapse?.message || (needsRevision && dialog.item.expectedSourceRevision !== latest.expectedSourceRevision) ||
+            (dialog.state !== undefined && dialog.state.version !== versionOf(latest))) {
+          const state = dialog.state && { ...dialog.state, version: versionOf(latest) };
+          show({ ...dialog, item: latest, blocked: lapse?.message, state });
         }
       } else if (sentToHost && lapse?.why !== undefined) {
         withdraw(new RunIssue(withdrawnCall(lapse.why, asksFirst(descriptor))));

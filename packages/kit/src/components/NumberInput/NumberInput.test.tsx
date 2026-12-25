@@ -63,8 +63,10 @@ describe('NumberInput', () => {
       rerender(number({ value: 'abc', unit: 'px' }));
       expect(field().hasAttribute('aria-valuenow')).toBe(false);
       expect(field().hasAttribute('aria-valuetext')).toBe(false);
-      rerender(number({ value: '99' }));
-      expect(field().hasAttribute('aria-valuenow')).toBe(false);
+      // A number outside the bounds is still the number the field holds: without it a reader is told 0.
+      rerender(number({ value: '99', unit: 'px' }));
+      expect(field().getAttribute('aria-valuenow')).toBe('99');
+      expect(field().getAttribute('aria-valuetext')).toBe('99 px');
       rerender(number({ min: undefined, max: undefined }));
       expect(field().hasAttribute('aria-valuemin')).toBe(false);
       expect(field().hasAttribute('aria-valuemax')).toBe(false);
@@ -148,7 +150,7 @@ describe('NumberInput', () => {
       expect(onValueChange).toHaveBeenLastCalledWith('10000000.02');
       onValueChange.mockClear();
       rerender(number({ value: '10000000.035', min: 0, max: 20000000, step: 0.01, onValueChange }));
-      expect(field().hasAttribute('aria-valuenow')).toBe(false);
+      expect(field().getAttribute('aria-valuenow')).toBe('10000000.035');
       fireEvent.keyDown(field(), { key: 'ArrowUp' });
       fireEvent.keyDown(field(), { key: 'ArrowDown' });
       expect(onValueChange).not.toHaveBeenCalled();
@@ -177,7 +179,7 @@ describe('NumberInput', () => {
       expect(onValueChange).toHaveBeenLastCalledWith('0.25');
       onValueChange.mockClear();
       rerender(number({ value: '0.1', min: 0.05, max: 1, step: 0.1, onValueChange }));
-      expect(field().hasAttribute('aria-valuenow')).toBe(false);
+      expect(field().getAttribute('aria-valuenow')).toBe('0.1');
       fireEvent.keyDown(field(), { key: 'ArrowUp' });
       expect(onValueChange).not.toHaveBeenCalled();
     });
