@@ -32,3 +32,14 @@ func TestTheCredentialsThatOnlyTheirPlaceTellsAreRedacted(t *testing.T) {
 		}
 	}
 }
+
+func TestTheItemAfterAFlagIsRedactedInTaggedValuesAndOnlyThePasswordOfAnAddress(t *testing.T) {
+	tagged := `{"kind":"list","value":[{"kind":"string","value":"--token"},{"kind":"string","value":"hunter2"},{"kind":"string","value":"--mode"},{"kind":"string","value":"fast"}]}`
+	if out := string(agentout.RedactJSON([]byte(tagged))); strings.Contains(out, "hunter2") || !strings.Contains(out, `"fast"`) || !strings.Contains(out, "--token") {
+		t.Errorf("redacted to %s", out)
+	}
+	out := string(agentout.RedactJSON([]byte(`{"log":"dial app:hunter2@tcp(db:3306)/shop: refused"}`)))
+	if strings.Contains(out, "hunter2") || !strings.Contains(out, "dial app:") || !strings.Contains(out, "@tcp(db:3306)/shop: refused") {
+		t.Errorf("redacted to %s", out)
+	}
+}
