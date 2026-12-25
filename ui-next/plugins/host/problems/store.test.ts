@@ -12,7 +12,7 @@ const row = (id: string, over: Partial<Row> = {}): Row => ({
 });
 
 const answer = (rows: Row[], over: Partial<SearchAnswer> = {}): SearchAnswer => ({
-  rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, badge: 0, warnings: 0, leftOut: 0, revision: 1, ...over,
+  rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, badge: 0, warnings: 0, leftOut: 0, revision: 1, reads: [], checking: false, ...over,
 });
 
 function host() {
@@ -101,8 +101,8 @@ function host() {
 }
 
 /** A window's problems with its tool on screen: what the window holds from its start, and the list its body reads. */
-function problems(of: ReturnType<typeof host>, nameOfPlugin = (id: string) => (id === '' ? 'Omniview' : `The ${id}`), connected: Record<string, string> = {}) {
-  const window = createHostProblems(of.api, nameOfPlugin, (_plugin, id) => connected[id], () => Object.keys(connected).length > 1);
+function problems(of: ReturnType<typeof host>, nameOfPlugin = (id: string) => (id === '' ? 'Omniview' : `The ${id}`), names: Record<string, string> = {}) {
+  const window = createHostProblems(of.api, nameOfPlugin, (_plugin, id) => names[id]);
   const list = createProblemsList(window);
   return {
     ...list,
@@ -522,32 +522,39 @@ describe('which connection a problem is in', () => {
   const found = (id: string, connection: string, over: Partial<Row> = {}): Row => row(id, {
     subject: { kind: 'resource', plugin: 'alpha', connection, reference: null }, targetName: 'web-1', connectionName: connection, ...over,
   });
-  const listed = async (connected: Record<string, string>, rows: Row[]) => {
+  const NAMES = { 'c-1': 'production', 'c-2': 'staging' };
+  const read = (...connections: string[]) => ({ reads: connections.map((connection) => ({ plugin: 'alpha', connection })) });
+  const listed = async (rows: Row[], over: Partial<SearchAnswer> = {}) => {
     const of = host();
-    const store = problems(of, undefined, connected);
+    const store = problems(of, undefined, NAMES);
     store.attach();
-    await of.asked[0].reply(answer(rows));
+    await of.asked[0].reply(answer(rows, over));
     return store;
   };
-
   const named = (store: ReturnType<typeof problems>) => store.getSnapshot().rows.map((one) => [one.target, one.connection]);
 
-  it('is named on every row while more than one connection is connected, by the name a person knows it by and never by its id', async () => {
-    const store = await listed({ 'c-1': 'production', 'c-2': 'staging' }, [found('a', 'c-1'), found('b', 'c-2'), found('c', 'c-9')]);
+  it('is named on every row while the checks read more than one connection, by the name a person knows it by and never by its id', async () => {
+    const store = await listed([found('a', 'c-1'), found('b', 'c-2'), found('c', 'c-9')], read('c-1', 'c-2'));
     expect(named(store)).toEqual([['web-1', 'production'], ['web-1', 'staging'], ['web-1', undefined]]);
   });
 
-  it('is not named while one connection is connected, and is once a second one connects', async () => {
-    const connected: Record<string, string> = { 'c-1': 'production' };
-    const store = await listed(connected, [found('a', 'c-1')]);
+  it('is not named while the rows and what the checks read are all of one connection', async () => {
+    const store = await listed([found('a', 'c-1')], read('c-1'));
     expect(named(store)).toEqual([['web-1', undefined]]);
-    connected['c-2'] = 'staging';
-    store.renamed();
-    expect(named(store)).toEqual([['web-1', 'production']]);
+  });
+
+  it('stays named when one of two fails: the rows, those that could not be evaluated too, are still of two', async () => {
+    const store = await listed([found('a', 'c-1'), found('b', 'c-2', { stale: true })], read('c-1'));
+    expect([...store.getSnapshot().rows, ...store.getSnapshot().unsure].map((one) => one.connection)).toEqual(['production', 'staging']);
+  });
+
+  it('is named where the only rows are of a connection that the checks no longer read, beside one that they do', async () => {
+    const store = await listed([found('b', 'c-2', { stale: true })], read('c-1'));
+    expect(store.getSnapshot().unsure.map((one) => one.connection)).toEqual(['staging']);
   });
 
   it('is named on a row that is about the connection itself, whether or not it has a target', async () => {
-    const store = await listed({ 'c-1': 'production', 'c-2': 'staging' }, [
+    const store = await listed([
       found('unread', 'c-1', { targetName: undefined, subject: { kind: 'connection', plugin: 'alpha', connection: 'c-1' } }),
       found('down', 'c-2', { targetName: 'staging', subject: { kind: 'connection', plugin: 'alpha', connection: 'c-2' } }),
     ]);
@@ -555,7 +562,20 @@ describe('which connection a problem is in', () => {
   });
 
   it('is named on the row that stands for several', async () => {
-    const store = await listed({ 'c-1': 'production', 'c-2': 'staging' }, [found('a', 'c-2', { members: 2, group: 'g1', typeName: 'Widget', labels: { owner: 'web' } })]);
+    const store = await listed([found('a', 'c-2', { members: 2, group: 'g1', typeName: 'Widget', labels: { owner: 'web' } })], read('c-1', 'c-2'));
     expect(named(store)).toEqual([['web \u00b7 2 Widgets', 'staging']]);
+  });
+});
+
+describe('a list with no row while the checks have not first answered', () => {
+  it('says so until the host says that they have', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([], { checking: true }));
+    expect(store.getSnapshot().checking).toBe(true);
+    of.change();
+    await of.asked[1].reply(answer([]));
+    expect(store.getSnapshot().checking).toBe(false);
   });
 });

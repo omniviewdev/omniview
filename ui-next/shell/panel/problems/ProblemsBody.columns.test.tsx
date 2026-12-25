@@ -154,6 +154,14 @@ describe('the Columns command of the Problems tool', () => {
     expect(document.querySelector('[data-ov-resize]')).toBeNull();
   });
 
+  it('lists the column of connections by its name while no row names one', () => {
+    mount(conditions(1), { document: stored([...HIDING, { id: 'connection' }]) });
+    fireEvent.click(trigger());
+    expect(box('Connection').checked).toBe(true);
+    expect(headers()).not.toContain('Connection');
+    expect(within(dialog()).queryByText('connection')).toBeNull();
+  });
+
   it('lists the columns the table draws, the Condition as required and the row\'s commands not at all, and one a person hid unchecked', () => {
     mount(conditions(1), { document: stored(HIDING) });
     fireEvent.click(trigger());

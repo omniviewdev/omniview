@@ -217,6 +217,21 @@ describe('problem fixes', () => {
   });
 });
 
+describe('with no row while the checks have not first answered', () => {
+  it('says that it checks, and not that there is nothing', () => {
+    const problems = createProblems();
+    problems.answer({ checking: true });
+    mount([], vi.fn(), problems);
+    expect(screen.getByText('Checking')).toBeInTheDocument();
+    expect(screen.queryByText('No problems found')).not.toBeInTheDocument();
+    act(() => {
+      problems.answer({ checking: false });
+    });
+    expect(screen.getByText('No problems found')).toBeInTheDocument();
+    expect(screen.queryByText('Checking')).not.toBeInTheDocument();
+  });
+});
+
 describe('a problem of one of several connections', () => {
   const NAMED = condition('n', { target: 'web-1', connection: 'production', finding: { plugin: 'alpha', connection: 'c-1', id: 'n' } });
 
