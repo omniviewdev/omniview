@@ -60,7 +60,8 @@ func (pm *pluginManager) PickNewLocalPlugin() (*LocalPluginPreview, error) {
 func (pm *pluginManager) previewLocalPlugin(path string) (*LocalPluginPreview, error) {
 	selection, err := pm.inspectLocalPlugin(path, true)
 	if errors.Is(err, errInvalidPluginManifest) {
-		return nil, incompatibleManifestError(err)
+		pm.logger.Warnw(pm.ctx, "plugin manifest refused", "error", err)
+		return nil, folderManifestError(err)
 	}
 	// A refusal the host has worded, such as for the release the plugin needs, says what it is.
 	var refused *apperror.AppError

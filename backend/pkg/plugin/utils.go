@@ -152,7 +152,7 @@ func decodePluginManifest(manifest []byte) (*config.PluginMeta, error) {
 	// loads (installedMetadataForLoad), not once per read of the manifest.
 	decoded, err := themepack.DecodeManifest(manifest)
 	if err != nil {
-		if hasRetiredKey(manifest) {
+		if refusedForRetiredKey(manifest, err) {
 			return nil, fmt.Errorf("%w: %w: %w", errInvalidPluginManifest, errBuiltForOlderOmniview, err)
 		}
 		return nil, fmt.Errorf("%w: %w", errInvalidPluginManifest, err)
@@ -166,14 +166,15 @@ func decodePluginManifest(manifest []byte) (*config.PluginMeta, error) {
 // errBuiltForOlderOmniview marks a manifest that has a key the format no longer has.
 var errBuiltForOlderOmniview = errors.New("plugin.yaml is of an older plugin format")
 
-// hasRetiredKey reports a top-level key that the manifest had once and has no more.
-func hasRetiredKey(manifest []byte) bool {
+// refusedForRetiredKey reports that what refused the manifest is a key it had once and has no more: another mistake in a manifest that also carries one, such
+// as the empty list that is let through, is that mistake.
+func refusedForRetiredKey(manifest []byte, refusal error) bool {
 	var keys map[string]yaml.Node
 	if yaml.Unmarshal(manifest, &keys) != nil {
 		return false
 	}
 	for key := range keys {
-		if _, retired := config.RetiredKey(key); retired {
+		if sentence, retired := config.RetiredKey(key); retired && strings.Contains(refusal.Error(), sentence) {
 			return true
 		}
 	}

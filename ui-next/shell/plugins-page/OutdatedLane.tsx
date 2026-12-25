@@ -46,7 +46,7 @@ function noUpdate(published: Published, row: RowView, offered: Release | undefin
   // The newest release cannot run here either: its reason says which is needed.
   const newest = answer.data.versions[0];
   if (newest !== undefined && !newest.compatible && newest.compatibility_reason !== '') {
-    return newest.built_for_older === true ? `${newest.compatibility_reason}.` : newest.compatibility_reason;
+    return newest.no_version_yet === undefined ? newest.compatibility_reason : `${newest.no_version_yet}.`;
   }
 
   // With more releases behind the first page and none to recommend on it, the answer does not say that there is none newer.

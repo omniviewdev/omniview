@@ -529,8 +529,9 @@ describe('registry', () => {
     // One word in the row, which has no room for a sentence, and the sentence in its tooltip.
     expect(row).not.toHaveTextContent(sentence);
     expect(within(row).getByText('Installed')).toHaveAttribute('data-ov-tip', sentence);
-    expect(row).toHaveTextContent('2.0.0');
-    expect(row).not.toHaveTextContent('1.0.0');
+    // The version that is installed, not the newest listed.
+    expect(row).toHaveTextContent('1.0.0');
+    expect(row).not.toHaveTextContent('2.0.0');
     await waitFor(() => expect(detail().querySelector('[data-pl-part="lane"]')).toHaveTextContent(sentence));
     expect(detail()).not.toHaveTextContent('Running');
     await user.click(screen.getByRole('tab', { name: 'Versions' }));
@@ -1636,9 +1637,10 @@ describe('registry', () => {
 
   it('offers nothing to press for a plugin whose releases are all of an older format, however many there are', async () => {
     const reason = 'No version for Omniview 0.37 yet';
+    const why = 'Built for an older Omniview (minimum 0.36.0)';
     await mount([], { entries: [], registry: registryFixture({
       catalog: async () => [catalogEntry('berry')],
-      releases: async () => ({ versions: [publishedRelease('2.0.0', { compatible: false, compatibility_reason: reason, built_for_older: true })], effectiveChannel: 'stable', more: true }),
+      releases: async () => ({ versions: [publishedRelease('2.0.0', { compatible: false, compatibility_reason: why, no_version_yet: reason })], effectiveChannel: 'stable', more: true }),
     }) });
     const user = userEvent.setup();
     await user.click(await screen.findByRole('radio', { name: 'Registry 1' }));
@@ -1646,6 +1648,10 @@ describe('registry', () => {
     const page = await screen.findByRole('region', { name: 'Berry' });
     await within(page).findByText(reason);
     expect(within(page).queryByRole('button', { name: /Install|Choose version/ })).toBeNull();
+    // The headline says what the host has; each version says why.
+    expect(within(page).getByRole('status')).toHaveTextContent(new RegExp(`^${reason}$`));
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    expect((await within(screen.getByRole('tabpanel')).findAllByText(why)).length).toBeGreaterThan(0);
   });
 
   it('offers no list of versions where every release of the whole history is grey', async () => {

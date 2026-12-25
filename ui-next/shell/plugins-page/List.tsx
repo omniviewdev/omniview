@@ -58,7 +58,7 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
   const word = row?.state.word;
   // A package that is not this listing's copy is only installed, for the row: how it came is in the tooltip, and on the page.
   const status = releaseBusy ? 'Changing release…' : unverified !== undefined ? 'Installed' : word === undefined || word === '' ? update ? 'Newer release published' : row === undefined ? '' : 'Installed' : word;
-  const localVersion = row?.plugin.version;
+  const localVersion = installed?.plugin.version;
   const version = localVersion === undefined || localVersion === '' ? plugin.latest_version : localVersion;
   const name = plugin.name || plugin.id;
   const rating = ratingOf(plugin);

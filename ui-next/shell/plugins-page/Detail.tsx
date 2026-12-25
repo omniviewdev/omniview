@@ -118,7 +118,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
   const update = updates(recommended) ? recommended : updates(reviewed) && availableRelease(reviewed) ? reviewed : undefined;
   const currentRelease = browse ? (recommended ?? recommendation.data?.versions[0]) : undefined;
   // Why the newest release cannot be installed here, where no release is offered: which version it needs.
-  const blocked = recommended !== undefined || currentRelease === undefined ? undefined : blockedRelease(currentRelease);
+  const blocked = recommended !== undefined || currentRelease === undefined ? undefined : currentRelease.no_version_yet ?? blockedRelease(currentRelease);
   const alternatives = recommendation.data !== undefined && (recommendation.data.more !== false || recommendation.data.versions.length > 1);
   // A list to choose from is offered where a release on it can be installed, or there are releases still to load.
   const choosable = recommendation.data !== undefined && (recommendation.data.more === true || recommendation.data.versions.some(availableRelease));
@@ -266,7 +266,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
           onOpenLink={onOpenLink}
           // A release of an older plugin format leaves nothing to press: every release before it is older still.
           action={row !== undefined ? updateAction
-            : recommended === undefined && currentRelease?.built_for_older === true ? undefined
+            : recommended === undefined && currentRelease?.no_version_yet !== undefined ? undefined
               : recommended !== undefined ? { label: `Install ${recommended.version}`, reason: actionBlocked, run: () => {
                 choose(recommended, true);
               } }

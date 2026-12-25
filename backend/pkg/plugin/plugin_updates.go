@@ -180,6 +180,8 @@ type pluginUpdateCandidate struct {
 	// What an install binds to: the installation that was asked about.
 	revision string
 	dataOnly bool
+	// process reports that a process of the plugin runs, or that its manifest does not say what it is.
+	process bool
 }
 
 // release is the selection of one offered release for this installation. A pinned plugin stays pinned.
@@ -292,7 +294,7 @@ func offeredTarget(
 		return none, false
 	}
 	// An answer to an update check names no capabilities: the installation says whether a process runs.
-	older := !plugin.dataOnly && client.HostReleaseChannel() != "nightly" && registry.OlderFormat(target.Channel, target.MinIDEVersion)
+	older := plugin.process && client.HostReleaseChannel() != "nightly" && registry.OlderFormat(target.Channel, target.MinIDEVersion)
 	if older || !client.Compatible(target.MinIDEVersion, target.MaxIDEVersion) || !validChannelVersion(target.Channel, target.Version) ||
 		!semver.IsValid(next) || semver.Compare(next, installed) <= 0 {
 		return none, false
@@ -341,6 +343,7 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 			candidates = append(candidates, pluginUpdateCandidate{
 				id: id, name: names[id], version: record.Metadata.Version, pinned: record.ReleaseChannel, channel: "",
 				revision: record.Revision, dataOnly: record.Metadata.IsDataOnly(),
+				process: len(record.Metadata.Capabilities) == 0 || slices.ContainsFunc(record.Metadata.Capabilities, registry.RunsProcess),
 			})
 		}
 	}

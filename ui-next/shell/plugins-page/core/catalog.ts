@@ -72,8 +72,8 @@ export type Release = {
   readonly published_at?: string | null | undefined;
   readonly compatible: boolean;
   readonly compatibility_reason: string;
-  /** It was built for the plugin format before this Omniview's: no older release fits either. */
-  readonly built_for_older?: boolean | undefined;
+  /** Set for a release of the plugin format before this Omniview's, so that no older one fits either: what the page says, where `compatibility_reason` says why. */
+  readonly no_version_yet?: string | undefined;
   readonly artifact_size: number;
   readonly artifact_checksum: string;
   readonly registry_source: string;
