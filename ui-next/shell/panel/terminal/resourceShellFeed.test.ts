@@ -61,7 +61,7 @@ describe('native resource shell feed', () => {
   it('keeps the last output of a shell that ends while a resize is on its way: the read says how it ended, not the resize', async () => {
     const { service, open, attach, frames } = transport(); const { feed, ready } = open(); attach(); await ready;
     const refused = Promise.withResolvers<undefined>();
-    service.resize.mockImplementationOnce(() => refused.promise);
+    service.resize.mockImplementationOnce(async () => refused.promise);
     feed.resize(80, 24);
     refused.reject(new Error('The resource shell is no longer available.'));
     await refused.promise.catch(() => undefined);
