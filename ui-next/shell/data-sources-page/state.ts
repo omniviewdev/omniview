@@ -5,7 +5,8 @@ import type { Asked } from './model';
 
 export type Step = 'type' | 'address' | 'test' | 'use';
 
-export type View = { readonly kind: 'overview' } | { readonly kind: 'wizard' } | { readonly kind: 'source'; readonly key: string };
+/** `from`: the source that was open, or whose card gets the focus back. */
+export type View = { readonly kind: 'overview'; readonly from?: string | undefined } | { readonly kind: 'wizard' } | { readonly kind: 'source'; readonly key: string };
 
 /** A test that runs or ran: `result` is absent while it runs, and after a refusal, which `refused` says in the host's words. */
 export type Tried = { readonly asked: Asked; readonly running: boolean; readonly result?: TestResult | undefined; readonly refused?: string | undefined };
@@ -33,7 +34,7 @@ export type Draft = {
 export const NEW_DRAFT: Draft = { product: '', step: 'type', name: '', values: new Map(), signIn: '', material: new Map(), share: new Set(), saving: false };
 
 /** A change of a saved source that is not saved yet. */
-export type Edit = { readonly key: string; readonly name: string; readonly values: ReadonlyMap<string, string>; readonly tried?: Tried | undefined };
+export type Edit = { readonly key: string; readonly name: string; readonly values: ReadonlyMap<string, string>; readonly slot: string; readonly tried?: Tried | undefined };
 
 export type PageState = {
   readonly view: View;

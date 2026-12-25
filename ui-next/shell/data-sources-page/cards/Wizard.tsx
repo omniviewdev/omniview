@@ -90,16 +90,20 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
       ? 'Give it a sign-in.'
       : undefined;
 
-  const test = () => {
+  /** Tries what the draft holds, with the value of one field that was just chosen. */
+  const test = (chosen?: readonly [string, string]) => {
     if (product === undefined || datasource === undefined) {
       return;
     }
 
-    const signIn = product.type?.triesSignIn === true ? signInOf(draft.signIn, draft.material, datasource.name) : null;
-    const tried = signIn === null ? { ...datasource, credentialSlot: '' } : datasource;
+    const values = chosen === undefined ? draft.values : new Map(draft.values).set(...chosen);
+    const current = chosen === undefined ? datasource : datasourceOf(product, { ...draft, values });
+
+    const signIn = product.type?.triesSignIn === true ? signInOf(draft.signIn, draft.material, current.name) : null;
+    const tried = signIn === null ? { ...current, credentialSlot: '' } : current;
     const asked = { host: nameOf(hostOf(address)), signIn: sent ?? '', milliseconds: 0 };
     page.act(async () => {
-      store.write(() => ({ step: 'test', tried: { asked, running: true } }));
+      store.write(() => ({ step: 'test', values, tried: { asked, running: true } }));
       const from = performance.now();
       let outcome: Tried;
       try {
@@ -231,7 +235,9 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
               </Stack>
             ) : null}
             {step === 'test' && product !== undefined ? (
-              draft.tried === undefined ? <Text as="p" tone="muted">Nothing was tested since the last change.</Text> : <TestOutcome form={product.form} tried={draft.tried} />
+              draft.tried === undefined ? <Text as="p" tone="muted">Nothing was tested since the last change.</Text> : <TestOutcome form={product.form} tried={draft.tried} onChoose={(field, value) => {
+                test([field, value]);
+              }} />
             ) : null}
             {step === 'use' && product !== undefined ? (
               <Stack gap={8}>
@@ -289,10 +295,14 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
         {step === 'type' ? <Button variant="primary" disabledReason={product === undefined ? 'Choose a type.' : undefined} onClick={() => {
           go('address');
         }}>Next</Button> : null}
-        {step === 'address' ? <Button variant="primary" disabledReason={working ?? incomplete} onClick={test}>Test</Button> : null}
+        {step === 'address' ? <Button variant="primary" disabledReason={working ?? incomplete} onClick={() => {
+          test();
+        }}>Test</Button> : null}
         {step === 'test' && failed ? (
           <>
-            <Button disabledReason={working ?? incomplete} onClick={test}>Test again</Button>
+            <Button disabledReason={working ?? incomplete} onClick={() => {
+              test();
+            }}>Test again</Button>
             <Button onClick={() => {
               go('address');
             }}>Change the address</Button>

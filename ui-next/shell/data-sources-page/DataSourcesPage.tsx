@@ -160,7 +160,25 @@ function DataSourcesView({ deps, store, connections, plugins, tabs }: { readonly
     busy,
     act,
     refused,
-    bindSignIn: setBinding,
+    bindSignIn: (of) => {
+      const slot = slotOf(of.form, typeOf(of.form, of.datasource));
+      if (of.datasource.credentialSlot !== '' || slot === '') {
+        setBinding(of);
+        return;
+      }
+
+      // A source that names no slot sends no sign-in: it is saved with the slot, which the host asks about, and the sign-in is then bound.
+      act(async () => {
+        const named = { ...of.datasource, credentialSlot: slot };
+        try {
+          await client.save(of.keeper.target, named);
+        } finally {
+          await reread(of.keeper.target);
+        }
+
+        setBinding({ ...of, datasource: named });
+      });
+    },
     reread,
     reload: () => {
       setTurn((before) => before + 1);
@@ -222,13 +240,7 @@ function DataSourcesView({ deps, store, connections, plugins, tabs }: { readonly
   } else if (snapshot.providers.length === 0 && snapshot.idle.length === 0) {
     body = <EmptyState icon="cable" title="No data sources to set up" hint="No connection of a plugin takes one." />;
   } else {
-    // A plugin that takes no datasource is bound as a whole: the one such has its own rows here.
-    const native = kept.find((each) => each.kind === 'none');
-    body = (
-      <Overview page={page} actions={actionsFor(native?.keeper.target ?? { plugin: '', connection: '' }, '')} onAdd={add} onContinue={() => {
-        add();
-      }} />
-    );
+    body = <Overview page={page} actionsFor={actionsFor} onAdd={add} />;
   }
 
   let sheet;
@@ -265,7 +277,6 @@ function DataSourcesView({ deps, store, connections, plugins, tabs }: { readonly
     <ViewFrame label="Data sources" header={(
       <PageHeader title="Data sources" tile={{ icon: 'cable' }} commands={{
         primary: { id: 'add', label: 'Add source', icon: 'plus', disabledReason: products.length === 0 ? 'No installed plugin takes one.' : undefined, onSelect: () => {
-          store.set(() => ({ draft: undefined }));
           add();
         } },
         utility: { id: 'refresh', label: 'Refresh', onSelect: page.reload },

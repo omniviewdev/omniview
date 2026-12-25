@@ -43,6 +43,15 @@
     margin-inline-start: auto;
   }
 
+  .source:focus {
+    outline: none;
+  }
+
+  .source:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
   .native + .native {
     border-block-start: 1px solid var(--ov-border-subtle);
   }

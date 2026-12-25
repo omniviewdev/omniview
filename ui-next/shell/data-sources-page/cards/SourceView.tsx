@@ -1,6 +1,6 @@
-import { brandMarkOfIconName, Button, Field, isIconName, KeyValue, Notice, PageHeader, SectionCard, Stack, Text, TextInput } from '@omniviewdev/kit';
+import { brandMarkOfIconName, Button, Checkbox, Field, isIconName, KeyValue, Notice, PageHeader, SectionCard, Stack, Text, TextInput } from '@omniviewdev/kit';
 import { useEffect, useRef } from 'react';
-import { addressOf, fieldsOf, givesOf, hostOf, nameOf, problemOf, productName, settingOf, typeOf, whenOf, type Source } from '../model';
+import { addressOf, fieldsOf, givesOf, hostOf, nameOf, problemOf, productName, settingOf, slotOf, typeOf, whenOf, type Source } from '../model';
 import type { Page } from '../page';
 import { GivesStrip } from '../parts/GivesStrip';
 import { sourceMarkImage } from '../parts/marks';
@@ -20,6 +20,7 @@ function changed(source: Source, edit: Edit): Datasource {
   return {
     ...source.datasource,
     name: edit.name.trim(),
+    credentialSlot: edit.slot,
     settings: fieldsOf(source.form, type).flatMap((field) => {
       const value = edit.values.get(field.name) ?? '';
       return value === '' ? [] : [{ name: field.name, value }];
@@ -40,12 +41,13 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
   const address = addressOf(form, datasource);
   const standing = page.standing(source);
   const problem = problemOf(health, stoppedNames(page, source));
-  const top = useRef<HTMLDivElement>(null);
+  const slot = slotOf(form, type);
+  const top = useRef<HTMLElement>(null);
   useEffect(() => {
-    top.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+    top.current?.focus({ preventScroll: true });
   }, [source.key]);
   const back = () => {
-    store.set(() => ({ view: { kind: 'overview' }, edit: undefined }));
+    store.set(() => ({ view: { kind: 'overview', from: source.key }, edit: undefined }));
   };
 
   const test = () => {
@@ -114,7 +116,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
   const kinds = givesOf(type?.kinds ?? []);
 
   return (
-    <div ref={top}>
+    <section ref={top} tabIndex={-1} aria-label={name} className={styles.source}>
       <Stack gap={12}>
         <PageHeader
           level={2}
@@ -131,7 +133,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
             secondary: [
               { id: 'test', label: 'Test', icon: 'play', disabledReason: working, onSelect: test },
               ...(edit === undefined ? [{ id: 'edit', label: 'Edit', icon: 'pencil' as const, disabledReason: working, onSelect: () => {
-                store.set(() => ({ edit: { key: source.key, name: datasource.name, values: new Map(datasource.settings.map((setting) => [setting.name, setting.value])) } }));
+                store.set(() => ({ edit: { key: source.key, name: datasource.name, slot: datasource.credentialSlot, values: new Map(datasource.settings.map((setting) => [setting.name, setting.value])) } }));
               } }] : []),
             ],
             danger: { id: 'delete', label: 'Delete', icon: 'trash', disabledReason: working, onSelect: remove },
@@ -159,6 +161,11 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
                   store.set(() => ({ edit: { ...edit, values: new Map(edit.values).set(field.name, value), tried: undefined } }));
                 }} />
               ))}
+              {slot === '' || type?.signInRequired === true ? null : (
+                <Checkbox label="Send a sign-in" checked={edit.slot !== ''} onCheckedChange={(on) => {
+                  store.set(() => ({ edit: { ...edit, slot: on ? slot : '', tried: undefined } }));
+                }} />
+              )}
               {settingOf(datasource, 'url') === (edit.values.get('url') ?? '') ? null : <Text as="p" variant="caption" tone="muted">A new address forgets the sign-in. Change it again after saving.</Text>}
               <div className={styles.foot}>
                 <Button onClick={() => {
@@ -173,7 +180,9 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
           <div className={styles.step}>
             <Stack gap={12}>
               <SectionCard title="Last test" pad>
-                {tried === undefined ? <Text tone="muted">Not tested since Omniview started.</Text> : <TestOutcome form={form} tried={tried} />}
+                {tried === undefined ? <Text tone="muted">Not tested since Omniview started.</Text> : <TestOutcome form={form} tried={tried} onChoose={edit === undefined ? undefined : (field, value) => {
+                  store.set(() => ({ edit: { ...edit, values: new Map(edit.values).set(field, value), tried: undefined } }));
+                }} />}
               </SectionCard>
               <UsedBy snapshot={page.snapshot} provider={keeper.target} datasource={datasource.id} connections={page.connections} busy={page.busy} actions={actions} />
             </Stack>
@@ -193,12 +202,12 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
                   { label: 'Sign-in', value: signIn ?? 'None' },
                   { label: 'Plugin', value: nameOf(keeper.provider.name) },
                 ]} />
-                {datasource.credentialSlot === '' && type?.credentialSlots.length === 0 ? null : <div><Button disabledReason={working} onClick={change}>Change sign-in</Button></div>}
+                {slot === '' ? null : <div><Button disabledReason={working} onClick={change}>Change sign-in</Button></div>}
               </Stack>
             </Stack>
           </div>
         </div>
       </Stack>
-    </div>
+    </section>
   );
 }

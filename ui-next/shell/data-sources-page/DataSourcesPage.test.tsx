@@ -210,11 +210,14 @@ describe('the Data sources page', () => {
     await open(client);
     expect(screen.getByText(/has no sign-in/).textContent).toBe('Hosted has no sign-in');
     expect(describedBy(card('Hosted'))[1]).toBe('No sign-in');
+    await click('Change sign-in');
+    expect(client.save.mock.calls[0]?.[1]).toMatchObject({ id: 'ds-9', credentialSlot: 'token', type: 'cloud' });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await click('Hosted');
     await click('Edit');
     type(/^Name/, 'Hosted two');
     await click('Save');
-    expect(client.save.mock.calls[0]?.[1]).toMatchObject({ id: 'ds-9', name: 'Hosted two', type: 'cloud' });
+    expect(client.save.mock.calls[1]?.[1]).toMatchObject({ id: 'ds-9', name: 'Hosted two', type: 'cloud' });
   });
 
   it('tests a saved source by its id with its product, and changed values as they are with the saved sign-in', async () => {
@@ -283,6 +286,28 @@ describe('the Data sources page', () => {
     await flush();
     expect(client.trySource).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Next' }).getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('offers what the source has for a field, each with its value, and tries again with the one chosen', async () => {
+    const needs = { ok: false, issues: [{ field: 'datasource_uid', code: 'required' }], checks: [{ step: 'answered', result: 'passed' }, { step: 'signedIn', result: 'passed' }, { step: 'hasData', result: 'skipped' }], choices: { field: 'datasource_uid', choices: [{ value: 'abc', name: 'Prod' }], more: false } };
+    const { client } = world({ tried: async (datasource) => (datasource.settings.some((setting) => setting.name === 'datasource_uid') ? PASSED : needs) });
+    await open(client);
+    await addAt('Metrics cloud');
+    await click('Test');
+    expect(screen.getByRole('option', { name: 'Prod (abc)' })).toBeTruthy();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Data source UID' }), { target: { value: 'abc' } });
+    await flush();
+    expect(client.trySource.mock.calls[1]?.[1].settings).toContainEqual({ name: 'datasource_uid', value: 'abc' });
+    expect(heading()).toBe('Metrics cloud works');
+  });
+
+  it('gives the focus back to the card of the source that was open', async () => {
+    const { client } = world({ saved: [source('ds-1', 'Main'), source('ds-2', 'Second')] });
+    await open(client, { twin: credentials('ds-1', 'ds-2') });
+    await click('Second');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Second');
+    await click('Sources');
+    expect(document.activeElement).toBe(card('Second'));
   });
 
   it('asks for a sign-in where the product needs one', async () => {

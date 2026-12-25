@@ -1,12 +1,14 @@
-import { Button, CardGrid, EmptyState, Notice, SearchField, SectionCard, Stack, Text } from '@omniviewdev/kit';
+import { Button, CardGrid, Disclosure, EmptyState, Notice, SearchField, SectionCard, Stack, Text } from '@omniviewdev/kit';
+import { useEffect, useRef } from 'react';
 import { addressOf, givesOf, hostOf, keyOf, nameOf, problemOf, productName, typeOf, usersOf, type Source } from '../model';
 import type { Page } from '../page';
+import type { Target } from '../types';
 import { ChoiceCard } from '../parts/ChoiceCard';
 import { GivesStrip } from '../parts/GivesStrip';
 import { ProblemPanel } from '../parts/ProblemPanel';
 import { SourceCard } from '../parts/SourceCard';
 import { SourceMark } from '../parts/SourceMark';
-import { bindingOf, readersOf, UsedBy, type UsedByActions } from '../parts/UsedBy';
+import { readersOf, UsedBy, type UsedByActions } from '../parts/UsedBy';
 import styles from './Cards.module.css';
 
 /** The sources from which a search is offered. */
@@ -37,8 +39,10 @@ function Problem({ page, source }: { readonly page: Page; readonly source: Sourc
   );
 }
 
+type ActionsFor = (provider: Target, datasource: string) => UsedByActions;
+
 /** Plugins that serve signals on their own connections and take no datasource: what their connections give, and who reads them. */
-function Native({ page, actions }: { readonly page: Page; readonly actions: UsedByActions }) {
+function Native({ page, actionsFor }: { readonly page: Page; readonly actionsFor: ActionsFor }) {
   const native = page.snapshot.providers.flatMap((provider) => {
     const kept = [...page.snapshot.kept.values()].filter((each) => each.keeper.provider.pluginId === provider.pluginId);
     const own = page.connections.filter((each) => each.plugin === provider.pluginId);
@@ -52,7 +56,6 @@ function Native({ page, actions }: { readonly page: Page; readonly actions: Used
     <SectionCard title="Comes with your connections" meta="Nothing to set up">
       {native.map(({ provider, own, kept }) => {
         const gives = givesOf(kept.flatMap((each) => page.snapshot.routes.get(keyOf(each.keeper.target))?.signals ?? []).map((signal) => signal.kind));
-        const target = kept[0]!.keeper.target;
         return (
           <div key={provider.pluginId} className={styles.native}>
             <div className={styles.nativeHead}>
@@ -60,9 +63,11 @@ function Native({ page, actions }: { readonly page: Page; readonly actions: Used
               <Text variant="caption" tone="muted">{`${String(own.length)} ${own.length === 1 ? 'connection' : 'connections'}`}</Text>
               <span className={styles.end}><GivesStrip gives={gives} /></span>
             </div>
-            {own.length === 1 && readersOf(page.snapshot, page.connections, target).length > 0 ? (
-              <UsedBy snapshot={page.snapshot} provider={target} datasource="" connections={page.connections} busy={page.busy} refused={page.refused} actions={actions} />
-            ) : null}
+            {kept.filter((each) => readersOf(page.snapshot, page.connections, each.keeper.target).length > 0).map((each) => (
+              <Disclosure key={keyOf(each.keeper.target)} title={`Who reads ${each.keeper.name}`} level={4}>
+                <UsedBy snapshot={page.snapshot} provider={each.keeper.target} datasource="" connections={page.connections} busy={page.busy} refused={page.refused} actions={actionsFor(each.keeper.target, '')} />
+              </Disclosure>
+            ))}
           </div>
         );
       })}
@@ -71,8 +76,20 @@ function Native({ page, actions }: { readonly page: Page; readonly actions: Used
 }
 
 /** The sources as cards: what needs a person first, then each source, what comes with the connections, and what can be added. */
-export function Overview({ page, actions, onAdd, onContinue }: { readonly page: Page; readonly actions: UsedByActions; readonly onAdd: (product: string) => void; readonly onContinue: () => void }) {
+export function Overview({ page, actionsFor, onAdd }: { readonly page: Page; readonly actionsFor: ActionsFor; readonly onAdd: (product?: string) => void }) {
   const { snapshot, state, store, sources, products } = page;
+  // The card of the source that was open gets the focus back.
+  const list = useRef<HTMLUListElement>(null);
+  const from = state.view.kind === 'overview' ? state.view.from : undefined;
+  useEffect(() => {
+    if (from !== undefined) {
+      const cards = list.current?.querySelectorAll<HTMLElement>('li[data-source] > button');
+      const at = sources.findIndex((source) => source.key === from);
+      ([...(cards ?? [])].find((card) => card.parentElement?.dataset.source === from) ?? cards?.[Math.max(0, at)])?.focus();
+    }
+    // Once, as the sources are shown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const kept = [...snapshot.kept.values()];
   const dropped = kept.reduce((count, each) => count + each.droppedValues, 0);
   const unread = kept.find((each) => each.unread !== undefined);
@@ -121,7 +138,9 @@ export function Overview({ page, actions, onAdd, onContinue }: { readonly page: 
             <Button variant="ghost" onClick={() => {
               store.set(() => ({ draft: undefined }));
             }}>Discard</Button>
-            <Button onClick={onContinue}>Continue</Button>
+            <Button onClick={() => {
+              onAdd();
+            }}>Continue</Button>
           </span>
         </div>
       )}
@@ -140,12 +159,12 @@ export function Overview({ page, actions, onAdd, onContinue }: { readonly page: 
         }} />
       )}
       {sources.length === 0 ? null : (
-        <ul className={styles.grid} aria-label="Sources">
+        <ul ref={list} className={styles.grid} aria-label="Sources">
           {shown.map((source) => {
             const type = typeOf(source.form, source.datasource);
             const claimed = [...snapshot.routes.values()].flatMap((routes) => routes.signals).filter((signal) => signal.source.datasourceUid === source.datasource.id).map((signal) => signal.kind);
             return (
-              <li key={source.key}>
+              <li key={source.key} data-source={source.key}>
                 <SourceCard
                   name={nameOf(source.datasource.name)}
                   address={nameOf(hostOf(addressOf(source.form, source.datasource)))}
@@ -171,7 +190,7 @@ export function Overview({ page, actions, onAdd, onContinue }: { readonly page: 
         </Stack>
       ) : unread === undefined ? <EmptyState icon="cable" title="No data sources to set up" hint="No connection of a plugin takes one." /> : null}
       {sources.length === 0 && products.length > 0 ? cards : null}
-      <Native page={page} actions={actions} />
+      <Native page={page} actionsFor={actionsFor} />
       {sources.length > 0 && products.length > 0 ? (
         <Stack gap={8}>
           <Text as="h2" variant="title">Add a source</Text>
@@ -181,6 +200,3 @@ export function Overview({ page, actions, onAdd, onContinue }: { readonly page: 
     </Stack>
   );
 }
-
-export const boundTargets = (page: Page, source: Source) =>
-  readersOf(page.snapshot, page.connections, source.keeper.target).filter((about) => bindingOf(page.snapshot.routes.get(keyOf({ plugin: about.plugin, connection: about.key })), source.keeper.target, source.datasource.id) !== undefined);
