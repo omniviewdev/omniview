@@ -2454,13 +2454,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 24,
+      "revision": 25,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:acc7c0b945e0442f17ee8b45881f6c760d503cf296e560f396cf9cb68435b6d4",
+      "digest": "sha256:89b5ed2b9a6f530dd253e9d154a352c910cdc47a6687fe04da61b9a7e3f588e9",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4973,6 +4973,10 @@
         {
           "key": "export:SchemaFormItem",
           "since": 0
+        },
+        {
+          "key": "export:SchemaFormLive",
+          "since": 25
         },
         {
           "key": "export:SchemaFormObject",
