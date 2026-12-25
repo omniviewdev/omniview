@@ -1,4 +1,6 @@
-import { createContext, useLayoutEffect, type RefObject } from 'react';
+import { createContext, useInsertionEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+
+type Holder = { mounted: boolean };
 
 type Suspended = { readonly dialog: HTMLDialogElement; readonly focus: HTMLElement | null };
 
@@ -7,6 +9,15 @@ export const PageSurfaceContext = createContext<RefObject<Element | null>>({ cur
 
 /** The dialogs of each surface that wait to be opened again. */
 const left = new WeakMap<Element, readonly Suspended[]>();
+
+/** Who keeps a surface off the screen: its tab, and a part of the page that hides the rest. Its dialogs are back only when nobody does. Kept by the ref, as a part may hold before the element is there. */
+const holders = new WeakMap<RefObject<Element | null>, Set<Holder>>();
+
+function holdersOf(surface: RefObject<Element | null>): Set<Holder> {
+  const known = holders.get(surface) ?? new Set();
+  holders.set(surface, known);
+  return known;
+}
 
 /** Dialogs this file closed, whose `close` event is not the page's: to the page the dialog is still open. */
 const quiet = new WeakSet<EventTarget>();
@@ -49,15 +60,25 @@ function suspend(surface: Element, dialogs: readonly HTMLDialogElement[]) {
     close(dialog);
   }
 
-  left.set(surface, [...(left.get(surface) ?? []), ...open.map((dialog) => ({ dialog, focus: dialog.contains(focus) ? focus : null }))]);
+  // One that opened itself again meanwhile waits already, with the focus the person left.
+  const waiting = left.get(surface) ?? [];
+  left.set(surface, [...waiting, ...open.filter((dialog) => !waiting.some((other) => other.dialog === dialog)).map((dialog) => ({ dialog, focus: dialog.contains(focus) ? focus : null }))]);
 }
 
 const modalsOf = (surface: Element) => [...surface.querySelectorAll<HTMLDialogElement>('dialog:modal')];
 
-/** Suspends all of a surface. The ref is read now: where a part of the page asks, the element of the page is attached only after the part's first effect. */
-function leave({ current }: RefObject<Element | null>) {
-  if (current !== null) {
+/** A surface somebody keeps off the screen has no modal dialog; another has none in a part that is hidden. */
+function settle(surface: RefObject<Element | null>) {
+  const { current } = surface;
+  if (current === null) {
+    return;
+  }
+
+  if (holdersOf(surface).size > 0) {
     suspend(current, modalsOf(current));
+  } else {
+    suspend(current, modalsOf(current).filter(isAway));
+    resume(current);
   }
 }
 
@@ -78,15 +99,16 @@ function resume(surface: Element) {
   back.at(-1)?.focus?.focus({ preventScroll: true });
 }
 
-/** Surfaces that are watched for a dialog that code of a hidden page opens: it waits as the others do. */
+/** Surfaces that are watched for a dialog that opens while its page is not on screen: it waits as the others do. */
 const watched = new WeakSet<Element>();
 
-function watch(surface: Element) {
-  if (!watched.has(surface)) {
-    watched.add(surface);
+function watch(surface: RefObject<Element | null>) {
+  const { current } = surface;
+  if (current !== null && !watched.has(current)) {
+    watched.add(current);
     new MutationObserver(() => {
-      suspend(surface, modalsOf(surface).filter(isAway));
-    }).observe(surface, { subtree: true, attributes: true, attributeFilter: ['open'] });
+      suspend(current, modalsOf(current).filter((dialog) => holdersOf(surface).size > 0 || isAway(dialog)));
+    }).observe(current, { subtree: true, attributes: true, attributeFilter: ['open'] });
   }
 }
 
@@ -98,17 +120,35 @@ function watch(surface: Element) {
  * A layout effect's cleanup runs before the effects of the page that is shown next, which may take the focus or open a dialog.
  */
 export function useSuspendedModals(surface: RefObject<Element | null>, shown: boolean) {
+  const holder = useRef<Holder>({ mounted: false });
+  // `Activity` runs the cleanups of layout effects when it hides, but not those of insertion effects: only these tell that the part is gone, and holds nothing any more.
+  useInsertionEffect(() => {
+    const self = holder.current;
+    self.mounted = true;
+    return () => {
+      self.mounted = false;
+      holdersOf(surface).delete(self);
+      queueMicrotask(() => {
+        settle(surface);
+      });
+    };
+  }, [surface]);
+
   useLayoutEffect(() => {
-    if (surface.current !== null) {
-      watch(surface.current);
-      suspend(surface.current, modalsOf(surface.current).filter(isAway));
-      if (shown) {
-        resume(surface.current);
-      }
+    const self = holder.current;
+    if (shown) {
+      holdersOf(surface).delete(self);
+    } else {
+      holdersOf(surface).add(self);
     }
 
-    return shown ? () => {
-      leave(surface);
-    } : undefined;
+    watch(surface);
+    settle(surface);
+    return () => {
+      if (self.mounted) {
+        holdersOf(surface).add(self);
+        settle(surface);
+      }
+    };
   }, [surface, shown]);
 }

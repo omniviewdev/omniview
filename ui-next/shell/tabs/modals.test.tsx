@@ -14,6 +14,7 @@ const closed = vi.fn();
 beforeEach(() => {
   top = [];
   held = false;
+  part = true;
   closed.mockReset();
   const { querySelectorAll } = Element.prototype;
   vi.spyOn(Element.prototype, 'querySelectorAll').mockImplementation(function modal(this: Element, selector: string) {
@@ -84,7 +85,20 @@ function Page({ name }: { readonly name: string }) {
   );
 }
 
-function open() {
+/** A page whose dialog is drawn outside the part that hides, as the editor of an object that outlives each state of its page. */
+let part = true;
+function Above({ name }: { readonly name: string }) {
+  useReportSettled(true);
+  const drawn = useSyncExternalStore(subscribe, () => part);
+  return name !== 'alpha' ? <p>{name}</p> : (
+    <>
+      {drawn ? <Held><p>Content</p></Held> : <p>No plugin</p>}
+      <Own />
+    </>
+  );
+}
+
+function open(Drawn = Page) {
   const h = boot({ home: false });
   const [alpha, beta] = h.openAll(['alpha', 'beta']);
   act(() => {
@@ -94,7 +108,7 @@ function open() {
     <Shell
       registration={{ plugin: { name: 'Cloud' } }}
       tabs={h.store}
-      renderPage={({ location: { route } }) => <Page name={route.kind === 'extension-view' ? '' : route.contribution} />}
+      renderPage={({ location: { route } }) => <Drawn name={route.kind === 'extension-view' ? '' : route.contribution} />}
       empty={null}
     />,
   );
@@ -171,4 +185,61 @@ it('lets a dialog that is opened in a hidden page wait for its tab', async () =>
     h.store.activate(alpha);
   });
   expect(top).toContain(own);
+});
+
+type Opened = ReturnType<typeof open>;
+const away = ({ h, beta }: Opened) => {
+  act(() => {
+    h.store.activate(beta);
+  });
+};
+
+const back = ({ h, alpha }: Opened) => {
+  act(() => {
+    h.store.activate(alpha);
+  });
+};
+
+const disconnect = () => {
+  hold(true);
+};
+
+it.each([
+  ['held, then the tab left', [disconnect, away, back]],
+  ['the tab left, then held', [away, disconnect, back]],
+] as const)('has a dialog beside the hidden content back only when nobody holds the page: %s', (_, steps) => {
+  const opened = open(Above);
+  const field = screen.getByLabelText('Own field');
+  fireEvent.change(field, { target: { value: 'half a word' } });
+  expect(names()).toEqual(['Own']);
+  for (const step of steps) {
+    step(opened);
+  }
+
+  expect(names()).toEqual([]);
+  hold(false);
+  expect(names()).toEqual(['Own']);
+  expect(field).toHaveValue('half a word');
+  expect(closed).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('has it back when the part that hides is gone (held: %s)', async (value) => {
+  open(Above);
+  hold(value);
+  part = false;
+  hold(value);
+  await act(async () => Promise.resolve());
+  expect(names()).toEqual(['Own']);
+});
+
+it('keeps a dialog that opens beside the content of a held page waiting', async () => {
+  open(Above);
+  const own = screen.getByLabelText<HTMLDialogElement>('Own');
+  own.close();
+  hold(true);
+  own.showModal();
+  await act(async () => Promise.resolve());
+  expect(names()).toEqual([]);
+  hold(false);
+  expect(names()).toEqual(['Own']);
 });
