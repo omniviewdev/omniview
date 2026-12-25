@@ -38,8 +38,14 @@ import { streamsTool } from '../../plugins/fixture/src/panel';
 import { PluginHost } from '../../plugins/host/PluginHost';
 import { PluginStore, type LoaderDeps, type PluginDescriptor } from '../../plugins/host/pluginStore';
 import { WIDGETS, widgetPage, type Widget } from '../../plugins/testing';
+import { createKeymapBindings, KEYMAP_DOCUMENT } from '../chords/bindings';
+import { memoryHost } from '../chords/testing';
+import { provideKeymapBindings } from '../chords/windowBindings';
+import { platformOf } from '../core/chords';
+import { isNativeWindow } from '../core/native';
 import { createPanelStore } from '../core/panel';
 import { openSession, type SessionStorage } from '../session';
+import { createHostDocument } from '../settings/hostDocument';
 
 const params = new URLSearchParams(window.location.search);
 const number = (name: string, fallback: number): number => Number(params.get(name) ?? fallback);
@@ -311,6 +317,9 @@ function Screen() {
     />
   );
 }
+
+// The window's bindings over memory: there is no host to ask, and the store over the runtime would ask again for 15 s, on timers a probe counts.
+provideKeymapBindings(window, createKeymapBindings(createHostDocument(memoryHost().client, KEYMAP_DOCUMENT), { platform: platformOf(window.navigator), nativeWindow: isNativeWindow(window) }));
 
 createRoot(document.getElementById('root')!).render(
   <ThemeProvider>
