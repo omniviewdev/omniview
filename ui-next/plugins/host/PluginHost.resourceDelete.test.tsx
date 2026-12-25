@@ -19,6 +19,8 @@ import { installPopover, teardown } from '../../shell/notices/testing';
 import type { LoadedSession } from '../../shell/session';
 import { admitOrThrow } from '../contract/admit';
 import type { ContextV1, DetailPageV1, FilterListPageV1, ListFilterField, ListFilterSource, ListPageDefinition, ListPageViewV1, ListSelectionActionV1, ResourceDeleteTargetV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import { ColumnLayoutsContext, createColumnLayouts, type ColumnLayouts } from '../../page/columnLayout';
+import { fakeBackend } from '../../page/columnLayout/testing';
 import { acme, answering, startedOn, widgetPage, type Widget } from '../testing';
 import { hostCatalogWithDelete, hostDeleteEntry } from './actions/hostCatalogTesting';
 import type { ConnectionsApi } from './connections/api';
@@ -155,6 +157,8 @@ type Filters = {
 };
 
 type ScenarioOptions = {
+  /** The window's store of chosen columns and row buttons; a list without one offers neither. */
+  readonly layouts?: ColumnLayouts;
   /** `current`: the list vouches for its rows with `record` and opts in to Delete; `none`: it does neither. */
   readonly deletion?: 'current' | 'none';
   readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<Widget>>;
@@ -303,7 +307,7 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
     plugins: pluginSource([entry]), inventory: 'ready', link, connections: api, session,
     onRetry: vi.fn(), onRetryInventory: vi.fn(), terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } },
   };
-  const host = (at: HostRoute) => <MenuHost><PluginHost {...props} link={at} /></MenuHost>;
+  const host = (at: HostRoute) => <ColumnLayoutsContext.Provider value={options.layouts}><MenuHost><PluginHost {...props} link={at} /></MenuHost></ColumnLayoutsContext.Provider>;
   const view = render(host(link));
   return {
     user: userEvent.setup(), rows, detail, refresh, refreshing,
@@ -416,6 +420,25 @@ describe('plugin list selection commands', () => {
     expect(await screen.findByRole('menuitem', { name: 'Copy name' })).toBeVisible();
     expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
     expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('adds Delete to the rows as a button, red, which asks for that row alone', async () => {
+    installPopover();
+    const backend = fakeBackend();
+    const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+    layouts.activate();
+    backend.answer();
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], { optedIn: true, layouts });
+    await user.click(await screen.findByRole('button', { name: 'Columns' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Delete' }));
+    await user.keyboard('{Escape}');
+
+    const button = await screen.findByRole('button', { name: /^Delete for .*beta/ });
+    expect(button.getAttribute('data-ov-destructive')).toBe('');
+    await user.click(button);
+
+    expect(submit).toHaveBeenCalledOnce();
+    expect(openedDelete().targets.map(target => target.reference.address.id)).toEqual(['beta']);
   });
 
   it('takes the row and bulk Delete from the host catalog, never from a constant of the page', async () => {

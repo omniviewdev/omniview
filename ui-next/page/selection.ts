@@ -1,3 +1,4 @@
+import type { OfferedRowButton } from './rowButtons';
 import type { ButtonProps, MenuItem } from '@omniviewdev/kit';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
@@ -43,6 +44,8 @@ export type ListSelectionOptions<TRow> = {
   readonly rowItems?: ((row: TRow, batch: ListSelectionBatch<TRow>) => readonly MenuItem[]) | undefined;
   /** What `rowItems` draws, as text that changes only when what it draws does. A row menu that is open when it changes is dismissed: it would show the old drawing over the new. */
   readonly rowItemsRevision?: string | undefined;
+  /** The items of `rowItems` a person can add to the rows as buttons. */
+  readonly rowButtons?: readonly OfferedRowButton[] | undefined;
 };
 
 type SelectionCapture<TRow> = {

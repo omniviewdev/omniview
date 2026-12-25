@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { installPopover, teardown } from '../shell/notices/testing';
 import type { ColumnLayoutBinding } from './columnLayout';
-import { ListPage } from './ListPage';
+import { ListPage, type ListPageProps } from './ListPage';
 import type { OfferedRowButton } from './rowButtons';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
@@ -98,13 +98,13 @@ describe('ListPage: the row actions a page declares', () => {
     rowActions: [{ id: 'run', label: 'Run', icon: 'refresh', destructive: true }, { id: 'into', label: 'Into' }, { id: '', label: 'No id' }],
   } satisfies ListPageDefinition<Item>;
 
-  function drawDeclared(chosen: readonly string[]) {
+  function drawDeclared(chosen: readonly string[], extendRowMenu?: ListPageProps<Item>['extendRowMenu']) {
     ran.mockClear();
     const state = { layout: { rowButtons: chosen }, writable: true };
     const store = { subscribe: () => () => undefined, snapshot: () => state, writer: () => () => undefined, unreadable: () => false, waiting: () => false };
     render(
       <MenuHost>
-        <ListPage definition={declared} source={source} columnLayout={{ scope: 'items', store } as unknown as ColumnLayoutBinding} />
+        <ListPage definition={declared} source={source} extendRowMenu={extendRowMenu} columnLayout={{ scope: 'items', store } as unknown as ColumnLayoutBinding} />
       </MenuHost>,
     );
   }
@@ -130,6 +130,25 @@ describe('ListPage: the row actions a page declares', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Into for beta' }));
 
     expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['One']);
+  });
+
+  it('close the choices on a second press of the button, where a new opening of the row ends the one before it', async () => {
+    // As a menu with other plugins' items does: the last opening of a row is the only one that stands.
+    let end: (() => void) | undefined;
+    drawDeclared(['page:into'], (_row, items) => ({ items, subscribe: (update) => {
+      end?.();
+      end = () => {
+        update(null);
+      };
+
+      return () => undefined;
+    } }));
+    const button = await screen.findByRole('button', { name: 'Into for beta' });
+
+    await userEvent.click(button);
+    await userEvent.click(button);
+
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 });
 

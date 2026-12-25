@@ -250,8 +250,8 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
       return;
     }
 
-    // Enter the top layer once per opening, including Strict Mode replays. Measure children after their parent is placed.
-    if (measured.current === undefined) {
+    // Enter the top layer once per opening, including Strict Mode replays. Measure children after their parent is placed. A panel whose page went in the same moment is in no document, and an engine refuses to show it.
+    if (measured.current === undefined && popup.isConnected) {
       popup.showPopover?.();
     }
 

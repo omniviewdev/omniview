@@ -12,6 +12,7 @@ import { heightOf, useMeasure, widthOf } from './useMeasure';
 import { useResize } from './useResize';
 import { useRowModel, type SortedRow } from './useRowModel';
 import { useRowArrows } from './useRowArrows';
+import { useRowFocusKept } from './useRowFocusKept';
 import { useRowTabStop } from './useRowTabStop';
 import { useVisibleColumns } from './useVisibleColumns';
 
@@ -151,6 +152,7 @@ export function DataTable<TRow>({
 
   // The row model gets every column that is declared, the fit and the parts only the ones that are drawn.
   const sorted = useRowModel({ rows, getRowKey, columns, sort, rowsAreImmutable });
+  useRowFocusKept(regionRef, sorted);
   const visible = useVisibleColumns(columns, layout);
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
   const width = useMeasure(regionRef, widthOf, initialFit?.width ?? 0);

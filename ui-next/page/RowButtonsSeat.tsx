@@ -35,6 +35,12 @@ export default function RowButtonsSeat<TRow>(props: RowButtonsSeatProps<TRow>) {
     return button === undefined || menu === null || menu === undefined ? null : rowButtonMenu(menu, button);
   }, props.menuRevision);
   const onPress = useCallback((row: TRow, id: string, element: HTMLElement) => {
+    // A second press closes what the first opened, before the row's menu is asked again: a new opening of a row may end the one on screen, and the press would open it anew.
+    if (element.getAttribute('aria-expanded') === 'true') {
+      openAt(element, pressMenu, JSON.stringify([latest.current.getRowKey(row), id]));
+      return;
+    }
+
     const button = chosenButtons(latest.current.offered, latest.current.chosen).find((one) => one.id === id);
     const key = latest.current.getRowKey(row);
     const menu = button === undefined ? null : latest.current.menuOf(key, element);
