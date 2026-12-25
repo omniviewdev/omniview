@@ -362,9 +362,11 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 	if err != nil {
 		return nil, err
 	}
+	_, changed := c.movedConnections(pluginID, effective)
 	if err = c.publishListedConnections(ctx, pluginID, generation, c.profileNative[pluginID], effective); err != nil {
 		return nil, err
 	}
+	c.tellEndedClients(ctx, pluginID, raw, changed)
 	return effective, nil
 }
 
@@ -499,12 +501,35 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 		}
 		c.forgetCredentialAttachments(pluginID, stale)
 	}
+	_, changed := c.movedConnections(pluginID, connections)
 	if err = c.publishListedConnections(ctx, pluginID, generation, native, connections); err != nil {
 		return nil, err
 	}
 	c.emitConnectionSync(pluginID)
+	c.tellEndedClients(ctx, pluginID, provider, changed)
 	c.scheduleAutoConnect(pluginID, connections, types.ConnectionAutoConnectTriggerConnectionDiscovered)
 	return connections, nil
+}
+
+// tellEndedClients tells every window of the changed connections whose client the plugin ended. A plugin ends the client of a connection whose
+// configuration it changed itself and says nothing of it: without this a window goes on reading a client that is gone, and offers no way to
+// connect again.
+func (c *controller) tellEndedClients(ctx context.Context, pluginID string, provider any, changed []string) {
+	readiness, ok := provider.(resourcev2.ConnectionReadinessProvider)
+	if !ok {
+		return
+	}
+	for _, id := range changed {
+		status, err := readiness.GetConnectionStatus(ctx, id)
+		if err != nil || status.Status != types.ConnectionStatusDisconnected {
+			continue // What it cannot say, the next read of the connection finds.
+		}
+		c.healthUntrack(pluginID, id)
+		c.checkHost.Load().connectionStopped(pluginID, id)
+		c.emitConnectionStatus(ConnectionStatusPayload{
+			PluginID: pluginID, ConnectionID: id, Status: string(status.Status), Name: "", Error: nil, Since: nil,
+		})
+	}
 }
 
 // movedConnections is, for the caller that holds profilesMu, the connections that the host holds, or held before a failure
