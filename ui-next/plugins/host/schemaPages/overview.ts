@@ -78,8 +78,10 @@ export function overviewSections(address: ResourceAddress, displayName: string |
   return [identity(address, displayName, body, presentation), ...(listed === undefined ? [] : [listed])];
 }
 
-/** The top-level fields of the body that no section of cells draws whole, in the order the record holds them. */
-export function treeFields(body: Value | undefined, presentation: TypePresentation | undefined): ReadonlyArray<readonly [string, Value]> {
+/**
+ * The top-level fields of the body that no section of cells draws whole, in the order the record holds them. A field of `covered` paths is one of them whatever draws it: a cell says only that a value is hidden, and the tree is where it is revealed.
+ */
+export function treeFields(body: Value | undefined, presentation: TypePresentation | undefined, covered: ReadonlyArray<readonly string[]> = []): ReadonlyArray<readonly [string, Value]> {
   if (body?.kind !== 'map') {
     return [];
   }
@@ -87,5 +89,5 @@ export function treeFields(body: Value | undefined, presentation: TypePresentati
   // A status field that a condition's word stands in for is drawn by no section of cells.
   const status = conditionWord((path) => valueAt(body, path), presentation) === undefined ? presentation?.statusField : undefined;
   const drawn = [presentation?.createdField, status, presentation?.conditionsField?.path];
-  return Object.entries(body.value).filter(([name]) => !drawn.some((path) => path?.length === 1 && path[0] === name));
+  return Object.entries(body.value).filter(([name]) => covered.some(([field]) => field === name) || !drawn.some((path) => path?.length === 1 && path[0] === name));
 }

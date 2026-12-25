@@ -123,7 +123,7 @@ func FlagNamesNext(arg string) bool {
 }
 
 // addressWithPassword is the address of a database as some drivers write it: user:password@tcp(host)/database.
-var addressWithPassword = regexp.MustCompile(`([^\s:/@"]+:)[^\s@"]+(@(?:tcp|udp|unix)\()`)
+var addressWithPassword = regexp.MustCompile(`([^\s:/@"]+:)[^\s"](?:[^"\n]*[^\s"])?(@(?:tcp|udp|unix)\()`)
 
 // PasswordInAddress says that a text holds a password in an address of that form, which [Redact] does not read.
 func PasswordInAddress(text string) bool { return addressWithPassword.MatchString(text) }

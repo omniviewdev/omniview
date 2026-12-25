@@ -1,11 +1,16 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cssRules } from '../../../scripts/cssRules.ts';
 import { MenuHost } from '../Menu';
-import { CLIP_AT, CLIP_MARK, OBJECT_TREE_BUDGETS, TABLE_SCAN } from './model';
+import { admit, CLIP_AT, CLIP_MARK, hiddenIn, OBJECT_TREE_BUDGETS, TABLE_SCAN } from './model';
 import * as examples from './ObjectTree.examples';
 import { concealedValue, ObjectTree, type ObjectCopy, type ObjectField, type ObjectPath, type ObjectTreeProps } from './ObjectTree';
+
+const css = await readFile(path.join(import.meta.dirname, 'ObjectTree.module.css'), 'utf8');
 
 type Value = Record<string, unknown>;
 
@@ -766,6 +771,27 @@ describe('ObjectTree concealed values', () => {
     });
     expect(screen.getByRole('textbox', { name: 'password' }).textContent).toBe('hunter2');
     expect(screen.getByRole('treeitem', { name: 'password, shown' })).toBeDefined();
+  });
+
+  it('keeps a covered value covered where the text budget is spent', () => {
+    const snapshot = admit({ a: 'x'.repeat(10), s: secret('hunter2') }, { ...OBJECT_TREE_BUDGETS, text: 12 });
+    const covered = snapshot.entries.find((entry) => entry.segment === 's')!;
+    expect([covered.kind, hiddenIn(covered), hiddenIn(snapshot.top)]).toEqual(['concealed', 'all', 'some']);
+  });
+
+  it('offers Reveal in a cell of a table too', async () => {
+    const field = (path: ObjectPath) => (path.join('/') === 'users' ? { listKeys: ['name'] } : undefined);
+    render(<Harness value={{ users: [{ name: 'app', password: secret('hunter2') }] }} field={field} />);
+    expect(held()).not.toContain('hunter2');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reveal password' }));
+    });
+    expect(screen.getByRole('textbox', { name: 'password' }).textContent).toBe('hunter2');
+  });
+
+  it('gives a shown value a line of its own only in a tree that draws all its rows', () => {
+    const wrapped = cssRules(css).filter((entry) => entry.declarations['flex-wrap'] === 'wrap');
+    expect(wrapped.map((entry) => entry.selector.startsWith('.root[data-ov-height=\'content\']'))).toEqual([true]);
   });
 
   it('covers a value that was shown when another one is at its place', async () => {

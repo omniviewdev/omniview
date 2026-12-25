@@ -184,6 +184,11 @@ func readsAsSecret(text string) bool {
 		address.RawQuery = ""
 		text = address.String()
 	}
+	return hasSecretShape(text)
+}
+
+// hasSecretShape says that a text, as it is, may be secret.
+func hasSecretShape(text string) bool {
 	return serializedObject(text) || strings.Contains(text, "PRIVATE KEY-----") || agentout.PasswordInAddress(text) || agentout.Redact(text) != text
 }
 
@@ -194,7 +199,8 @@ func carriesSecretQuery(query url.Values) bool {
 		if agentout.NamesPairValue(key) || lower == "key" || lower == "auth" || lower == "sig" || strings.Contains(lower, "signature") {
 			return true
 		}
-		if slices.ContainsFunc(values, func(value string) bool { return agentout.Redact(value) != value }) {
+		// The values as they read once decoded.
+		if slices.ContainsFunc(values, hasSecretShape) {
 			return true
 		}
 	}
@@ -208,8 +214,14 @@ func serializedObject(text string) bool {
 	if text == "" || text[0] != '{' && text[0] != '[' {
 		return false
 	}
+	if !json.Valid([]byte(text)) {
+		return false
+	}
+	// A number is kept as it is written: one too large for a float64 does not make the text any less a document.
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
 	var decoded any
-	if json.Unmarshal([]byte(text), &decoded) != nil {
+	if decoder.Decode(&decoded) != nil {
 		return false
 	}
 	return holdsMember(decoded)

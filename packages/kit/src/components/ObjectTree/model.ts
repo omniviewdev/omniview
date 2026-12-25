@@ -160,7 +160,8 @@ type Read = { readonly kind: ObjectKind; readonly text: string; readonly source?
 const CIRCULAR: Read = { kind: 'circular', text: '[circular]' };
 const ACCESSOR: Read = { kind: 'accessor', text: '[accessor]' };
 const UNREADABLE: Read = { kind: 'unreadable', text: '[unreadable]' };
-const MARKS: Partial<Record<ObjectKind, true>> = { circular: true, accessor: true, unreadable: true, more: true };
+// A concealed value is a mark too: a spent text budget does not turn its mask into another kind.
+const MARKS: Partial<Record<ObjectKind, true>> = { circular: true, accessor: true, unreadable: true, more: true, concealed: true };
 
 // The built-ins admission calls, taken when the module loads: a value cannot replace them for itself.
 const TYPED_PROTOTYPE = Reflect.getPrototypeOf(Uint8Array.prototype) ?? Uint8Array.prototype;
