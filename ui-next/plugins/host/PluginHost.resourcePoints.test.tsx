@@ -1438,4 +1438,30 @@ describe('a backend action added as a row button', () => {
     await userEvent.click(refused);
     expect(host.run).not.toHaveBeenCalled();
   });
+
+  it('offers another plugin\'s item, says it is reading at a row the host has not read, and runs it from there', async () => {
+    const { notices } = await added('Describe cog');
+    const answer = holdAnswers();
+
+    await press('Describe cog for row-7');
+
+    expect(menuNames()).toEqual(['Reading…']);
+    await answer();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Describe cog' }));
+    await waitFor(() => {
+      expect(told(notices())).toContainEqual(['cogs', 'About Held row-7 row-7']);
+    });
+  });
+
+  it('runs another plugin\'s item at once on a row the host has read', async () => {
+    const { notices } = await added('Describe cog');
+    await rest('row-3');
+
+    await press('Describe cog for row-3');
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    await waitFor(() => {
+      expect(told(notices())).toContainEqual(['cogs', 'About Held row-3 row-3']);
+    });
+  });
 });
