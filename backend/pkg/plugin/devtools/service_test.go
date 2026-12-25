@@ -173,12 +173,28 @@ func (h *fakeHost) GetDevServerLogsAfter(id string, after uint64, limit int) ([]
 	return out, false
 }
 
-func (h *fakeHost) RebuildPluginGeneration(_ context.Context, id, generation string) error {
-	return h.record("rebuild " + id + " " + generation)
+// RebuildPluginGeneration builds, and reloads where the context has a gate that lets it, as the dev server does.
+func (h *fakeHost) RebuildPluginGeneration(ctx context.Context, id, generation string) error {
+	if err := h.record("rebuild " + id + " " + generation); err != nil {
+		return err
+	}
+	gate := devserver.ReloadGate(ctx)
+	if gate == nil {
+		return nil
+	}
+	release, err := gate()
+	if err != nil {
+		return err
+	}
+	defer release()
+	return h.record("swap " + id)
 }
 
 func (h *fakeHost) WaitReady(ctx context.Context, id, generation string) (devserver.DevServerState, error) {
 	err := h.record("wait " + id + " " + generation)
+	if err == nil {
+		err = ctx.Err()
+	}
 	if h.waiting != nil {
 		h.waiting <- struct{}{}
 		select {
@@ -544,7 +560,7 @@ func TestAPluginTheManagerLoadsAgainStaysListed(t *testing.T) {
 func TestNoDevelopmentActionEndsAPluginBeforeThePersonAllowsIt(t *testing.T) {
 	kept := errors.New("kept")
 	for action, verb := range map[Action]string{ //nolint:exhaustive // A start ends nothing.
-		ActionStop: "Stop plugin", ActionRestart: "Restart plugin", ActionRebuild: "Rebuild plugin", ActionReload: "Reload plugin",
+		ActionStop: "Stop plugin", ActionRestart: "Restart plugin", ActionReload: "Reload plugin",
 	} {
 		host := newFakeHost(devPlugin("p", "Plugin", "ui", "resource"))
 		host.states["p"] = ready("p", "g1")
@@ -560,5 +576,49 @@ func TestNoDevelopmentActionEndsAPluginBeforeThePersonAllowsIt(t *testing.T) {
 		require.ErrorIs(t, err, kept, verb)
 		require.Equal(t, []string{verb + " p"}, asked)
 		require.Empty(t, host.calls, verb)
+	}
+}
+
+// A rebuild asks once it has built: a build that fails ends nothing, and a no is no failure of the plugin's.
+func TestARebuildAsksOnlyBeforeItPutsTheBuildInPlace(t *testing.T) {
+	host := newFakeHost(devPlugin("p", "Plugin", "ui", "resource"))
+	host.states["p"] = ready("p", "g1")
+	service, _ := newService(t, host)
+	kept := errors.New("kept")
+	var asked []string
+	service.PrepareEnd = func(_ context.Context, id, verb, _ string) (func(), error) {
+		asked = append(asked, verb+" "+id)
+		return nil, kept
+	}
+
+	broken := errors.New("broken")
+	host.fail["rebuild"] = broken
+	_, err := service.Rebuild(t.Context(), "p")
+	require.ErrorIs(t, err, broken)
+	require.Empty(t, asked)
+
+	delete(host.fail, "rebuild")
+	after, err := service.Rebuild(t.Context(), "p")
+	require.ErrorIs(t, err, kept)
+	require.Equal(t, []string{"Rebuild plugin p"}, asked)
+	require.Equal(t, []string{"rebuild p g1", "rebuild p g1"}, host.calls)
+	require.Empty(t, after.Error)
+}
+
+// A yes may come late, when whoever asked for the action has stopped waiting for it: the action the person allowed runs to its own end.
+func TestAnActionAllowedLateIsNotCancelled(t *testing.T) {
+	for _, action := range []Action{ActionRestart, ActionReload, ActionRebuild} {
+		host := newFakeHost(devPlugin("p", "Plugin", "ui", "resource"))
+		host.states["p"] = ready("p", "g1")
+		service, _ := newService(t, host)
+		ctx, cancel := context.WithCancel(t.Context())
+		service.PrepareEnd = func(context.Context, string, string, string) (func(), error) {
+			cancel()
+			return func() {}, nil
+		}
+
+		_, err := service.Do(ctx, action, "p")
+
+		require.NoError(t, err, action)
 	}
 }

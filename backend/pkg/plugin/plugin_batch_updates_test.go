@@ -346,7 +346,7 @@ func TestAnAutomaticUpdateAsksNobodyAndWaitsForWhatRuns(t *testing.T) {
 	const next = "1.0.1-feature-abc.1.1"
 	pm, asked := ownerAndBorrowerUpdates(t, next)
 	owner := &inUse{running: 2, changed: make(chan struct{})}
-	pm.SetPrepareReplace(func(context.Context, string) (func(), error) {
+	pm.SetPrepareReplace(func(context.Context, string, string, string) (func(), error) {
 		t.Error("an update that nobody asked for asked a person")
 		return nil, errors.New("asked")
 	}, owner.look)
@@ -393,7 +393,7 @@ func TestAnAutomaticUpdateOfAPluginThatIsNeverIdleGivesUp(t *testing.T) {
 	pm, asked := ownerAndBorrowerUpdates(t, "1.0.1-feature-abc.1.1")
 	ended := make(chan struct{})
 	close(ended)
-	pm.SetPrepareReplace(func(context.Context, string) (func(), error) { return nil, errors.New("asked") }, func(string) (func(), int, int, <-chan struct{}) {
+	pm.SetPrepareReplace(func(context.Context, string, string, string) (func(), error) { return nil, errors.New("asked") }, func(string) (func(), int, int, <-chan struct{}) {
 		// One runs whenever the package is unpacked, and has ended when it is looked at again.
 		if stages, _ := filepath.Glob(pm.pluginsRoot.ResolvePath(archiveStagePrefix + "owner-*")); len(stages) != 0 {
 			return nil, 1, 0, ended

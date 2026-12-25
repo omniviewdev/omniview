@@ -47,6 +47,8 @@ export type ActionHost = {
   applyRecord(): AppliedRecord | undefined;
   /** A pin of the page on screen as it is now: true while the same tab, visit, plugin load and connection are on screen. It says nothing of the object. */
   pin(): () => boolean;
+  /** Whether the person is still where they are now: the same tab, visit and place on screen. Unlike `pin`, it holds while the page there is not run, as one of a held connection. */
+  stays(): () => boolean;
   /** A page says an object it showed is not there (`true`: the object the page is of), or takes that back (`undefined`), under the slot that says it. */
   markGone(slot: Record<string, unknown>, tabId: TabId, what: ResourceReference | true | undefined): void;
   /** Whether the page of the tab on screen says the item's object is not there. */
@@ -671,6 +673,14 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     return () => pinned !== undefined && readForeground() === pinned;
   }
 
+  function stays() {
+    const at = facts()?.active;
+    return () => {
+      const now = facts()?.active;
+      return at !== undefined && now?.tabId === at.tabId && now.visit === at.visit && now.location === at.location;
+    };
+  }
+
   function binding(slot: Record<string, unknown>, scope: PageScope): PageActionBinding | undefined {
     if (publication?.slot !== slot || foreground === undefined || readForeground() !== foreground) {
       return undefined;
@@ -738,6 +748,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     },
     visit: livePage,
     pin,
+    stays,
     markGone(slot, tabId, what) {
       if (what === undefined) {
         absent.delete(slot);

@@ -318,10 +318,12 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     /** The row of the same object as the list shows it now, where the action is offered on it. */
     const rowNow = (id: string) => {
       const latest = committed.read();
-      const now = latest?.visibleRows?.find(candidate => definition.getRowKey(candidate) === rowKey);
-      const found = now === undefined ? undefined : rowEvidence(latest!.recordOf, latest!.typeTarget, now, connection);
-      return found?.addressKey === addressKey && found.record.reference.incarnation === incarnation &&
-        store.items(actionTarget(found)).some(item => item.ref.action === id) ? now : undefined;
+      // The object, not its row: a list that was read again may key its rows anew.
+      return latest?.visibleRows?.find(candidate => {
+        const found = rowEvidence(latest.recordOf, latest.typeTarget, candidate, connection);
+        return found?.addressKey === addressKey && found.record.reference.incarnation === incarnation &&
+          store.items(actionTarget(found)).some(item => item.ref.action === id);
+      });
     };
 
     const reopenOf = (id: string, preview: boolean): Reopen => ({

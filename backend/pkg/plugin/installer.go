@@ -155,7 +155,7 @@ func (pm *pluginManager) installDevPluginFromPath(path string, review *localPlug
 	}
 	// Linking over a plugin that runs replaces it, as an update does.
 	if pm.prepareReplace != nil {
-		release, endErr := pm.prepareReplace(pm.installBaseContext(), metadata.ID)
+		release, endErr := pm.prepareReplace(pm.installBaseContext(), metadata.ID, "Link plugin", "link")
 		if endErr != nil {
 			return info, endErr
 		}
@@ -629,7 +629,7 @@ func (pm *pluginManager) installPluginVersionLocked(
 func (pm *pluginManager) installAutomaticUpdate(ctx context.Context, pluginID, version, channel string, selection *RegistryRelease) (*config.PluginMeta, error) {
 	update := selection.automatic
 	if pm.replaceWhenIdle != nil {
-		release, err := pm.replaceIdle(ctx, pluginID)
+		release, err := pm.replaceIdle(ctx, pluginID, "Update plugin", "update")
 		if err != nil {
 			return nil, err // Before the package is unpacked.
 		}

@@ -59,14 +59,14 @@ func TestLinkingOverAPluginAsksBeforeItReplacesIt(t *testing.T) {
 
 	kept := errors.New("kept")
 	var asked []string
-	manager.SetPrepareReplace(func(_ context.Context, id string) (func(), error) {
-		asked = append(asked, id)
+	manager.SetPrepareReplace(func(_ context.Context, id, verb, do string) (func(), error) {
+		asked = append(asked, verb+" "+do+" "+id)
 		return nil, kept
 	}, nil)
 	_, err = manager.InstallDevPluginFromPath(source)
 
 	require.ErrorIs(t, err, kept)
-	require.Equal(t, []string{"flux"}, asked)
+	require.Equal(t, []string{"Link plugin link flux"}, asked)
 	plugin, err := manager.GetPlugin("flux")
 	require.NoError(t, err)
 	require.Equal(t, "Running", plugin.Phase)

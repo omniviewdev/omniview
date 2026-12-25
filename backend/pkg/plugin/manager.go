@@ -178,7 +178,7 @@ type Manager interface {
 	SetDevServerManager(mgr *devserver.DevServerManager)
 	SetPluginLogManager(mgr *pluginlog.Manager)
 	SetPluginStateReleaser(release func(pluginID string))
-	SetPrepareReplace(prepare func(ctx context.Context, pluginID string) (func(), error), whenIdle func(pluginID string) (func(), int, int, <-chan struct{}))
+	SetPrepareReplace(prepare func(ctx context.Context, pluginID, verb, do string) (func(), error), whenIdle func(pluginID string) (func(), int, int, <-chan struct{}))
 	AddUninstallObserver(observer UninstallObserver)
 	// SetVisualPacks loads every running plugin's declared visual packs into the derived store. Native composition only.
 	SetVisualPacks(engine *derived.Engine)
@@ -369,7 +369,7 @@ type pluginManager struct {
 	pluginLogMgr       *pluginlog.Manager
 	stderrRings        sync.Map              // plugin id -> *stderrRing of its running process (stderr_ring.go)
 	pluginStateRelease func(pluginID string) // set by SetPluginStateReleaser
-	prepareReplace     func(ctx context.Context, pluginID string) (func(), error)
+	prepareReplace     func(ctx context.Context, pluginID, verb, do string) (func(), error)
 	replaceWhenIdle    func(pluginID string) (func(), int, int, <-chan struct{})
 	startupEraseBudget time.Duration // zero: defaultStartupUninstallBudget; tests shorten it
 	uninstallObservers []UninstallObserver
@@ -823,7 +823,7 @@ func (pm *pluginManager) SetPluginStateReleaser(release func(pluginID string)) {
 // which nobody asked for, asks nobody: whenIdle gives that function only while no such operation runs and no page holds unsaved changes, and
 // else how many operations run, how many tabs hold changes, and a channel that closes when that may have changed. It must be called before plugin operations begin.
 func (pm *pluginManager) SetPrepareReplace(
-	prepare func(ctx context.Context, pluginID string) (func(), error), whenIdle func(pluginID string) (func(), int, int, <-chan struct{}),
+	prepare func(ctx context.Context, pluginID, verb, do string) (func(), error), whenIdle func(pluginID string) (func(), int, int, <-chan struct{}),
 ) {
 	pm.prepareReplace, pm.replaceWhenIdle = prepare, whenIdle
 }

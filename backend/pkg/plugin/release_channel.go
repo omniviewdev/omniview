@@ -173,7 +173,7 @@ var errPluginInUse = errors.New("an operation runs in the plugin")
 var errPluginNeverIdle = errors.New("the plugin was in use each time")
 
 // replaceIdle is prepareReplace for an update that nobody asked for.
-func (pm *pluginManager) replaceIdle(_ context.Context, pluginID string) (func(), error) {
+func (pm *pluginManager) replaceIdle(_ context.Context, pluginID, _, _ string) (func(), error) {
 	release, _, _, _ := pm.replaceWhenIdle(pluginID)
 	if release == nil {
 		return nil, errPluginInUse

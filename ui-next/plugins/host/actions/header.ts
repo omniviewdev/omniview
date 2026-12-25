@@ -67,6 +67,8 @@ function createHeaderAuthority() {
       const newest = followActive(host, item);
       // The same action on the object as the page has it now.
       const offered = () => committed?.target === undefined ? undefined : committed.host.store.items(committed.target).find((one) => one.ref.action === item.ref.action);
+      // A page that is not run for a while, as one of a held connection, has let go of its binding: the person has not left it.
+      const stays = host.stays();
       triggerAction(host.runner, item, {
         current: () => committed?.host === host && stillHere(),
         follow: () => committed?.lost === true ? 'gone' : newest(),
@@ -80,7 +82,7 @@ function createHeaderAuthority() {
         },
         draft,
         reopen: {
-          here: () => committed !== undefined,
+          here: stays,
           ready: () => offered() !== undefined,
           take: () => {
             const next = offered();

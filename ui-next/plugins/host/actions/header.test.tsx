@@ -58,7 +58,7 @@ function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial =
   const runner = createActionRunner(store);
   const publications = new Set<() => void>();
   const host: ActionHost = {
-    store, runner, snapshot: store.snapshot, current: store.current, active: () => store.items(shown), evidence: () => undefined, applyRecord: () => undefined, pin: () => () => true, gone: () => false, markGone: () => undefined,
+    store, runner, snapshot: store.snapshot, current: store.current, active: () => store.items(shown), evidence: () => undefined, applyRecord: () => undefined, pin: () => () => true, stays: () => () => true, gone: () => false, markGone: () => undefined,
     subscribe(listener) {
       publications.add(listener);
       const unwatch = store.subscribe(listener);

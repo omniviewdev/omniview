@@ -308,8 +308,7 @@ func (s *Service) Rebuild(ctx context.Context, id string) (Plugin, error) {
 		if err := s.dev.RebuildPluginGeneration(ctx, id, generation); err != nil {
 			return err
 		}
-		_, err := s.dev.WaitReady(ctx, id, generation)
-		return err
+		return s.waitReady(ctx, id, generation)
 	})
 }
 
@@ -323,8 +322,7 @@ func (s *Service) Reload(ctx context.Context, id string) (Plugin, error) {
 		if state.Mode != devserver.DevServerModeManaged {
 			return nil
 		}
-		_, err := s.dev.WaitReady(ctx, id, state.Generation)
-		return err
+		return s.waitReady(ctx, id, state.Generation)
 	})
 }
 
@@ -362,7 +360,14 @@ func (s *Service) start(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	_, err = s.dev.WaitReady(ctx, id, state.Generation)
+	return s.waitReady(ctx, id, state.Generation)
+}
+
+// waitReady waits for a generation to be ready, for as long as an action waits: the time starts here, after whatever a person was asked.
+func (s *Service) waitReady(ctx context.Context, id, generation string) error {
+	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
+	defer cancel()
+	_, err := s.dev.WaitReady(ctx, id, generation)
 	return err
 }
 
@@ -379,12 +384,22 @@ func (s *Service) run(ctx context.Context, id string, action Action, do func(con
 	}
 	// Every action but a start ends the plugin's process, and with it its pages. A no is no failure of the plugin's.
 	if s.PrepareEnd != nil && action != ActionStart {
-		verb := strings.ToUpper(string(action[:1])) + string(action[1:]) + " plugin"
-		release, endErr := s.PrepareEnd(ctx, id, verb, string(action))
-		if endErr != nil {
-			return current, endErr
+		asking := ctx
+		ask := func() (func(), error) {
+			return s.PrepareEnd(asking, id, strings.ToUpper(string(action[:1]))+string(action[1:])+" plugin", string(action))
 		}
-		defer release()
+		if action == ActionRebuild {
+			// Asked between the build and the reload: a build that fails ends nothing.
+			ctx = devserver.WithReloadGate(ctx, ask)
+		} else {
+			release, endErr := ask()
+			if endErr != nil {
+				return current, endErr
+			}
+			defer release()
+		}
+		// What a person allowed runs to its own end, whether or not whoever asked for it still waits.
+		ctx = context.WithoutCancel(ctx)
 	}
 	s.mu.Lock()
 	if running := s.busy[id]; running != "" {
@@ -397,9 +412,7 @@ func (s *Service) run(ctx context.Context, id string, action Action, do func(con
 	s.mu.Unlock()
 	s.Changed()
 
-	actionCtx, cancel := context.WithTimeout(ctx, readyTimeout)
-	err = do(actionCtx, id)
-	cancel()
+	err = do(ctx, id)
 
 	// A failure is said of a plugin that no dev server runs: while one runs its state is the authority on the plugin, and a failure kept for later would say a
 	// plugin failed that the developer fixed, once something other than this service stops the dev server.
