@@ -81,7 +81,7 @@ export function UsageMeter({ label, value, missing, format, references, age, ...
   const lines = [amount, ...bounds.map((reference) => `${reference.name} ${format(reference.value)}`), ...(of === undefined ? [] : [of]), ...(age === undefined ? [] : [`Read ${age}`])];
 
   return (
-    <span {...dataAttributes(rest)} {...tip(lines.join('\n'))} className={styles.root} data-ov-part="usage-meter" data-ov-tone={tone} data-ov-old={age === undefined ? undefined : 'true'}>
+    <span {...dataAttributes(rest)} {...dataAttributes(tip(lines.join('\n')))} className={styles.root} data-ov-part="usage-meter" data-ov-tone={tone} data-ov-old={age === undefined ? undefined : 'true'}>
       {/* The meter's name says the amount. */}
       <span className={styles.number} data-ov-part="number" aria-hidden="true">
         {amount}
