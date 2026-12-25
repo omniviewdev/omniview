@@ -86,13 +86,12 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 			continue
 		}
 		after := redactString(text, nested)
-		if i == afterFlag || PasswordInAddress(text) {
+		after = addressWithPassword.ReplaceAllString(after, "${1}"+Redacted+"${2}")
+		if i == afterFlag {
 			after = Redacted
 		}
 		if FlagNamesNext(text) {
-			if next := skipSpace(doc, end); next < len(doc) && doc[next] == ',' {
-				afterFlag = skipSpace(doc, next+1)
-			}
+			afterFlag = itemAfter(doc, end)
 		}
 		isTag := lastKey == "kind" && i == lastValue && isValueTag(text)
 		if i < spanEnd && !isTag {
@@ -124,7 +123,7 @@ func FlagNamesNext(arg string) bool {
 }
 
 // addressWithPassword is the address of a database as some drivers write it: user:password@tcp(host)/database.
-var addressWithPassword = regexp.MustCompile(`[^\s:/@]+:[^\s@]+@(tcp|udp|unix)\(`)
+var addressWithPassword = regexp.MustCompile(`([^\s:/@"]+:)[^\s@"]+(@(?:tcp|udp|unix)\()`)
 
 // PasswordInAddress says that a text holds a password in an address of that form, which [Redact] does not read.
 func PasswordInAddress(text string) bool { return addressWithPassword.MatchString(text) }
@@ -132,6 +131,37 @@ func PasswordInAddress(text string) bool { return addressWithPassword.MatchStrin
 // maxPairDepth is how deep in a document the entries that name their value are looked for: each level reads what it
 // holds again.
 const maxPairDepth = 64
+
+// itemAfter is where the text of the item after the one that ends at end starts, in a list of strings or of tagged
+// values that hold strings; -1 where there is none.
+func itemAfter(doc []byte, end int) int {
+	i := skipSpace(doc, end)
+	tagged := i < len(doc) && doc[i] == '}'
+	if tagged {
+		i = skipSpace(doc, i+1)
+	}
+	if i >= len(doc) || doc[i] != ',' {
+		return -1
+	}
+	if i = skipSpace(doc, i+1); !tagged || i >= len(doc) || doc[i] != '{' {
+		return i
+	}
+	at := -1
+	for i = skipSpace(doc, i+1); i < len(doc) && doc[i] == '"'; {
+		keyEnd, key := readString(doc, i)
+		start, isKey := valueStart(doc, keyEnd)
+		if !isKey || start >= len(doc) {
+			break
+		}
+		if key == "value" {
+			at = start
+		}
+		if i = skipSpace(doc, valueEnd(doc, start)); i < len(doc) && doc[i] == ',' {
+			i = skipSpace(doc, i+1)
+		}
+	}
+	return at
+}
 
 // pairValue is where the member "value" of the object that opens at start stands, when its "name" or its "key" says
 // that it holds a credential; 0 and 0 otherwise.
