@@ -107,7 +107,7 @@ function Group({ row, group, phase, items, commands }: { readonly row: Operation
         }}><Icon name={open ? 'chevron-down' : 'chevron-right'} /></button>}
         <Mark state={group.state} />
         <span className={styles.groupName}><Name row={row} title={group.title} resource={group.resource} commands={commands} />{group.kind === undefined ? null : <small data-ov-clip="">{group.kind}</small>}{phase === undefined ? null : <small data-ov-clip="">{phase}</small>}</span>
-        <span className={styles.track}><ActivityTrack label={group.title} total={group.total === undefined ? undefined : Math.max(group.total, (group.done ?? 0) + (group.failed ?? 0) + (group.old ?? 0))} parts={partsOf(group)} still={group.total === undefined && !row.active} /></span>
+        <span className={styles.track}><ActivityTrack label={group.title} total={group.total} parts={partsOf(group, items)} still={group.total === undefined && !row.active} /></span>
         <span className={styles.count}>{group.total !== undefined ? `${String(group.done ?? 0)} of ${String(group.total)}` : group.done === undefined ? <MissingValue name="No count" /> : `${String(group.done)} done`}</span>
         <span className={styles.reason} data-ov-clip="">{items.some((item) => inTrouble(item) && item.reason === group.reason) ? group.message : [group.reason, group.message].filter((said) => said !== undefined).join(': ')}</span>
       </div>
