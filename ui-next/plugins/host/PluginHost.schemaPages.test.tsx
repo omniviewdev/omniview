@@ -866,6 +866,26 @@ const failure = (code: string, patch: Record<string, unknown> = {}) => (): never
 const press = async (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(await screen.findByRole('button', { name }, LONG));
 // What is said on the page, and not the description a command carries of why it is off.
 const says = async (words: RegExp | string) => expect(await screen.findByText(words, { ignore: 'script, style, [hidden]' }, LONG)).toBeInTheDocument();
+/** Confirms that the draft is to be thrown away. */
+const discardIt = async (user: ReturnType<typeof userEvent.setup>) => user.click(within(await screen.findByRole('dialog', { name: 'Discard your changes?' }, LONG)).getByRole('button', { name: 'Discard' }));
+/** The form of a valve with a number, a group and a list. */
+const FORM_SCHEMA = {
+  $ref: '#/definitions/n1',
+  definitions: {
+    n1: { type: 'object', properties: { bore: { $ref: '#/definitions/n2' }, spec: { $ref: '#/definitions/n3' }, tags: { $ref: '#/definitions/n5' } } },
+    n2: { type: 'integer' }, n3: { type: 'object', properties: { note: { $ref: '#/definitions/n4' } } }, n4: { type: 'string' }, n5: { type: 'array', items: { $ref: '#/definitions/n4' } },
+  },
+};
+const FORMED = map({ bore: int('3'), spec: map({ note: text('kept') }), tags: list([text('a'), text('b')]) });
+async function editForm() {
+  const opened = await openValve(FORMED);
+  await opened.user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
+  await answerSchema(FORM_SCHEMA);
+  await screen.findByRole('textbox', { name: /^note/ }, LONG);
+  return opened;
+}
+
+const note = () => screen.queryByRole<HTMLInputElement>('textbox', { name: /^note/ });
 const typedLabel = async (user: ReturnType<typeof userEvent.setup>, document: unknown = undefined) => {
   const editor = await editYaml(user, document);
   type(editor, 'label: old', 'label: new');
@@ -1534,6 +1554,7 @@ describe('an edit on the schema page of one object', () => {
     await press(user, 'Review');
     await press(user, 'Continue');
     await press(user, 'Cancel');
+    await discardIt(user);
     await says('The change may have been saved. Check the object before you try again.');
     await pluginIs('loading');
     await pluginIs('ready');
@@ -1555,6 +1576,7 @@ describe('an edit on the schema page of one object', () => {
     await user.click(keep);
     await says('Waiting for approval in the confirmation window.');
     await press(user, 'Cancel');
+    await discardIt(user);
     expect(wire.cancelled).toEqual(['Run']);
     await says('The change may have been saved. Check the object before you try again.');
   });
@@ -1585,7 +1607,50 @@ describe('an edit on the schema page of one object', () => {
     await press(user, 'Discard changes');
     expect(editor.value).toContain('label: old');
     expect(formChoice()).not.toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByRole('button', { name: 'Discard changes' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Undo discard' })).toBeVisible();
+  });
+
+  it('keeps Discard at the start of the foot, and takes it back until the next edit', async () => {
+    const { user } = await editForm();
+    await user.type(screen.getByRole('textbox', { name: /^note/ }), ' more');
+    const discard = screen.getByRole('button', { name: 'Discard changes' });
+    expect(discard.closest('[data-ov-part="lead"]')).not.toBeNull();
+    await user.click(discard);
+    expect(note()?.value).toBe('kept');
+    await press(user, 'Undo discard');
+    expect(note()?.value).toBe('kept more');
+    await press(user, 'Discard changes');
+    await user.type(screen.getByRole('textbox', { name: /^note/ }), '!');
+    expect(screen.queryByRole('button', { name: 'Undo discard' })).toBeNull();
+  });
+
+  it('brings back a group that its cross took away', async () => {
+    const { user } = await editForm();
+    await press(user, 'Unset spec');
+    expect(note()?.value).toBe('');
+    await press(user, 'Undo removal');
+    expect(note()?.value).toBe('kept');
+    expect(screen.queryByRole('button', { name: 'Undo removal' })).toBeNull();
+  });
+
+  it('moves the focus to the next row, or to Add, when a removal takes its button away', async () => {
+    const { user } = await editForm();
+    await press(user, 'Remove Item 1');
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: /^Item 1/ }));
+    await press(user, 'Remove Item 1');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add tags' }));
+  });
+
+  it('counts a half-typed number as a change: it is asked about, and the text is not offered over it', async () => {
+    const { user } = await editForm();
+    const bore = screen.getByRole('spinbutton', { name: /^bore/ });
+    await user.clear(bore);
+    await user.type(bore, '-');
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: 'YAML' })).toHaveAttribute('aria-disabled', 'true');
+    }, LONG);
+    await press(user, 'Cancel');
+    expect(await screen.findByRole('dialog', { name: 'Discard your changes?' }, LONG)).toBeInTheDocument();
   });
 
   it('asks before Escape throws a changed draft away, and not for one with no change', async () => {
@@ -1617,10 +1682,11 @@ describe('an edit on the schema page of one object', () => {
     expect(sent('Preview')).toEqual([]);
   });
 
-  it('throws the draft away on Cancel', async () => {
+  it('asks on Cancel as on Escape before a changed draft is thrown away', async () => {
     const { user } = await openValve();
     await typedLabel(user);
     await press(user, 'Cancel');
+    await discardIt(user);
     expect(screen.queryByRole('dialog')).toBeNull();
     await press(user, 'Edit');
     await user.click(await screen.findByRole('radio', { name: 'YAML' }, LONG));
@@ -1635,6 +1701,7 @@ describe('an edit on the schema page of one object', () => {
     await press(user, 'Continue');
     await says('Waiting for approval in the confirmation window.');
     await press(user, 'Cancel');
+    await discardIt(user);
     expect(wire.cancelled).toEqual(['Run']);
     await says('The change may have been saved. Check the object before you try again.');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -2356,6 +2423,9 @@ describe('write-only values on the host pages of one object', () => {
     expect(screen.queryByRole('list', { name: 'Changed underneath' })).toBeNull();
     await press(user, '1 conflict');
     expect(within(at).getByRole('button', { name: 'Keep my value' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    // The answer is gone with its conflict: the next row has the focus, not the page.
+    expect(screen.getByLabelText('token', { selector: 'input' })).toHaveFocus();
   });
 
   it('says at a write-only field that it is unchanged, and nothing of it above the form', async () => {

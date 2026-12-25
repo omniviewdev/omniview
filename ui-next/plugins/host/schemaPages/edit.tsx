@@ -223,6 +223,12 @@ function Conflicts({ conflicts, ...each }: ConflictsProps) {
   );
 }
 
+/** What takes the focus by a key. */
+const CONTROLS = 'input, textarea, select, button, [tabindex="0"]';
+
+/** What the person made of a draft, to be put back. */
+type Drafted = { readonly typed: string | undefined; readonly formDraft: unknown; readonly kept: Kept; readonly reviewed: readonly Edit[] | undefined };
+
 export function EditSheet({ plugin, connection, type, base, latest, gone, name, refresh, onClose, onSaved }: EditSheetProps) {
   const schema = useVouchedSchema(plugin, connection, type.type);
   const readOnly = type.presentation?.readOnlyPaths ?? [];
@@ -259,7 +265,25 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const [reviewed, setReviewed] = useState<readonly Edit[]>();
   const [kept, setKept] = useState<Kept>(() => new Map());
   const [asking, setAsking] = useState(false);
+  // What a press took away, until the next edit.
+  const [undo, setUndo] = useState<{ readonly label: string; readonly to: Drafted }>();
+  // The form holds text that the draft cannot (a number half typed): it is a change too.
+  const [unfinished, setUnfinished] = useState(false);
   const body = useRef<HTMLDivElement>(null);
+  /** The button that was pressed with the focus on it, what followed it and the field it was at. */
+  const pressed = useRef<{ readonly button: Element; readonly next: readonly HTMLElement[]; readonly at: string | null | undefined }>(undefined);
+  // A press that takes its own button away leaves the focus on what came after it.
+  useEffect(() => {
+    const was = pressed.current;
+    pressed.current = undefined;
+    if (was === undefined || was.button.isConnected) {
+      return;
+    }
+
+    // A form that was drawn anew has nothing of what followed: the field itself then.
+    const field = [...body.current?.querySelectorAll('[data-ov-at]') ?? []].find((each) => each.getAttribute('data-ov-at') === was.at);
+    (was.next.find((each) => each.isConnected) ?? field?.querySelector<HTMLElement>(CONTROLS))?.focus();
+  });
   const refusal = useRef<HTMLDivElement>(null);
   /** What had the focus at the press that is being answered. */
   const asked = useRef<Element | null>(null);
@@ -296,7 +320,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     () => formBase !== undefined && formDraft !== formBase && editsOf(jsonToValue(formBase), jsonToValue(formDraft)).length > 0,
     [formBase, formDraft],
   );
-  const edited = mode === 'yaml' ? typed !== undefined && typed !== baseText : formEdited;
+  const edited = mode === 'yaml' ? typed !== undefined && typed !== baseText : formEdited || unfinished;
   const rebased = useMemo(
     () => (reviewed === undefined || latest === undefined ? undefined : rebase(exactBody(base.record), exactBody(latest.record), reviewed, kept)),
     [base, latest, reviewed, kept],
@@ -316,6 +340,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const atFields = mode === 'form' && !inReview && form !== undefined;
 
   const changed = (): void => {
+    setUndo(undefined);
     flight.current?.abort();
     setReviewed(undefined);
     setProblem(undefined);
@@ -408,6 +433,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       setDrafts(drafts + 1);
     }
 
+    setUndo(undefined);
     flight.current?.abort();
     const others = reviewed?.filter((edit) => pointerOf(edit.path) !== conflict.pointer);
     setReviewed(others?.length === 0 ? undefined : others);
@@ -562,19 +588,42 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     off = { word: 'Too large', role: 'error', message: 'This object is too large to edit here.' };
   }
 
-  const cancel = { label: 'Cancel', onSelect: close };
+  // One behaviour for Cancel, Escape and Close: a changed draft is asked about.
+  const leave = (): void => {
+    if (edited && !already) {
+      setAsking(true);
+    } else {
+      close();
+    }
+  };
+
+  const cancel = { label: 'Cancel', onSelect: leave };
   const toConflict = () => {
     const at = body.current?.querySelector<HTMLElement>('[data-conflict]');
     at?.scrollIntoView?.({ block: 'center' });
     at?.querySelector('button')?.focus({ preventScroll: true });
   };
 
-  const discard = () => {
+  const restore = (to: Drafted) => {
     changed();
-    setTyped(undefined);
-    setFormDraft(formBase);
+    setTyped(to.typed);
+    setFormDraft(to.formDraft);
     setDrafts(drafts + 1);
-    setKept(new Map());
+    setKept(to.kept);
+    setReviewed(to.reviewed);
+    setUnfinished(false);
+  };
+
+  const discard = () => {
+    restore({ typed: undefined, formDraft: formBase, kept: new Map(), reviewed: undefined });
+    setUndo({ label: 'Undo discard', to: { typed, formDraft, kept, reviewed } });
+  };
+
+  // Whether a field of the form says that its text is not a value, once the form has read what was done.
+  const sense = () => {
+    queueMicrotask(() => {
+      setUnfinished(body.current?.querySelector('form [aria-invalid="true"]') != null);
+    });
   };
 
   const status = off === undefined ? undefined : <Status role={off.role} motion="still">{off.word}</Status>;
@@ -615,12 +664,22 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       />
     );
   } else {
+    const unchanged = edited ? undefined : 'There are no changes.';
     footer = (
       <FormActions
         reasonTips
-        lead={lead}
+        // Far from Review: a slip there throws nothing away.
+        lead={(
+          <>
+            {undo === undefined ? <Button disabledReason={unchanged} data-ov-tip={unchanged} onClick={discard}>Discard changes</Button> : (
+              <Button onClick={() => {
+                restore(undo.to);
+              }}>{undo.label}</Button>
+            )}
+            {lead}
+          </>
+        )}
         cancel={cancel}
-        secondary={[{ label: 'Discard changes', onSelect: discard, disabledReason: edited ? undefined : 'There are no changes.' }]}
         primary={{
           label: 'Review',
           busy: step.kind === 'previewing',
@@ -649,15 +708,6 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       formNote = formBase === undefined ? 'This object holds a whole number that the form cannot keep exactly. Edit the object as YAML.' : 'This type has no form. Edit the object as YAML.';
     }
   }
-
-  // Escape and Close may be a slip, and ask where something was typed; the Cancel command does not.
-  const leave = (): void => {
-    if (edited) {
-      setAsking(true);
-    } else {
-      close();
-    }
-  };
 
   const confirm = asking ? (
     <ConfirmDialog title="Discard your changes?" message="The draft is kept nowhere else." confirmLabel="Discard" tone="danger" onConfirm={close} onCancel={() => {
@@ -711,7 +761,25 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
         onClose={leave}
         footer={footer}
       >
-        <div ref={body}>
+        <div
+          ref={body}
+          onClickCapture={(event) => {
+            const button = (event.target as Element).closest('button');
+            if (button !== null && button === document.activeElement) {
+              const all = [...body.current?.querySelectorAll<HTMLElement>(CONTROLS) ?? []].filter((each) => each.tabIndex >= 0);
+              const at = all.indexOf(button);
+              pressed.current = { button, next: [...all.slice(at + 1), ...all.slice(0, at).reverse()], at: button.closest('[data-ov-at]')?.getAttribute('data-ov-at') };
+            }
+          }}
+          onClick={(event) => {
+            sense();
+            // A cross in the heading of a whole object or list took it away with what it holds.
+            if ((event.target as Element).closest('button')?.parentElement?.tagName === 'LEGEND') {
+              setUndo({ label: 'Undo removal', to: { typed, formDraft, kept, reviewed } });
+            }
+          }}
+          onInput={sense}
+        >
           <Stack gap={12} align="stretch">
             {lost === undefined ? null : <Notice tone="error" live="alert">{lost.message}</Notice>}
             {problem === undefined ? null : (
