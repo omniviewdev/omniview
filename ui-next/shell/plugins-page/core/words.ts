@@ -6,10 +6,18 @@ export function undeclaredCapabilitiesSentence(names: readonly string[]): string
   return `This plugin reports capabilities its manifest does not declare: ${names.join(', ')}. They are not active.`;
 }
 
-/** A type pattern of a manifest as a person reads it: `acme.example/*` is all of a group. */
-function typesWords(types: readonly string[]): string {
-  return types.map((type) => (type.endsWith('/*') ? `all of ${type.slice(0, -2)}` : type)).join(', ');
+/** A type pattern of a manifest as a person reads it, without the selector's namespace: `k8s:karpenter.sh/nodeclaims` is `Nodeclaims`, and `acme.example/*` all of a group. */
+function typeWords(pattern: string): string {
+  const type = pattern.slice(pattern.indexOf(':') + 1);
+  if (type.endsWith('/*')) {
+    return `all of ${type.slice(0, -2)}`;
+  }
+
+  const kind = type.slice(type.lastIndexOf('/') + 1);
+  return `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
 }
+
+const typesWords = (types: readonly string[]): string => types.map(typeWords).join(', ');
 
 /** What a plugin borrows through another, or why an optional part of that gives nothing. `changes` says the requirement asks to update; `code` is the host's own. */
 export function readsSentence(owner: string, types: readonly string[], changes: boolean, code: string | undefined): string {
@@ -45,7 +53,7 @@ export const RUNNING = 'Running';
 
 /** What a plugin that is in one of these states is told, under its headline. */
 export const SENTENCES = {
-  running: 'The plugin is running. Its pages open as usual.',
+  running: '',
   starting: 'The plugin is starting. The page opens when it is ready.',
   recovering: 'The host is starting the plugin again after it stopped. The page opens when it is ready.',
   stopping: 'The plugin is stopping, so its pages can\'t open.',

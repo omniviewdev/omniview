@@ -211,9 +211,8 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
             <div><dt>Version</dt><dd>{health.plugin.version}</dd></div>
             <div><dt>Enabled</dt><dd>{health.plugin.enabled ? 'Yes' : 'No'}</dd></div>
           </dl>
-          <Text>{state?.sentence}</Text>
+          {state?.sentence === '' ? null : <Text>{state?.sentence}</Text>}
           {health.plugin.undeclaredCapabilities.length === 0 ? null : <Text data-pl-part="undeclared-capabilities">{undeclaredCapabilitiesSentence(health.plugin.undeclaredCapabilities)}</Text>}
-          {open === undefined ? null : <Button icon="external-link" onClick={open}>{`Open ${health.plugin.name}`}</Button>}
           {development === undefined || !health.plugin.devMode ? null : <Development client={development} id={health.id} events={events} />}
         </div>
       );

@@ -12,7 +12,7 @@ import { useNotices } from '../notices/context';
 import { DEFAULT_REGISTRY_ID, REGISTRIES_CHANGED, REGISTRY_SETTINGS_CATEGORY, REGISTRY_SETTINGS_TARGET, useRegistryDirectory, type ConfiguredRegistry, type RegistryDirectory } from '../registryDirectory';
 import { onHostCategories } from '../settings/changes';
 import { pluginTarget } from '../settings/model/target';
-import { capabilityWord } from './capabilityWords';
+import { capabilityList } from './capabilityWords';
 import { availableRelease, channelOf, isPortableTheme, releaseChangeBlocked, releaseVerb, type RegistryClient, type RegistryRef, type Release, type ReleaseVerb, type Source } from './core/catalog';
 import { createPluginsModel, type PluginActions } from './core/model';
 import type { InventoryEntry, LocalPluginPreview } from './core/types';
@@ -536,7 +536,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
             <Text tone="muted">{`${requested.from === undefined ? '' : `Current version: ${requested.from} · `}Release channel: ${channelOf(requested.release)}`}</Text>
             {requested.followChannel === undefined ? null : <Text>{`At startup, Omniview will automatically install newer compatible releases from ${requested.followChannel}.`}</Text>}
             {requested.explicitChannel ? <Text>{`This plugin will be pinned to ${channelOf(requested.release)} instead of following the host channel.`}</Text> : null}
-            <Text tone="muted">{`Declared capabilities: ${declarations === undefined || declarations === null ? 'Not recorded' : declarations.length === 0 ? 'None declared' : declarations.map(capabilityWord).join(', ')}. The registry reports these across all platform packages. They are not permission grants.`}</Text>
+            <Text tone="muted">{`Declared capabilities: ${declarations === undefined || declarations === null ? 'Not recorded' : declarations.length === 0 ? 'None declared' : capabilityList(declarations)}. The registry reports these across all platform packages. They are not permission grants.`}</Text>
             <Text>{isPortableTheme(declarations)
               ? 'Data-only theme. Omniview will not install this release if it contains plugin code.'
               : 'This plugin may run code. Install only a plugin you trust.'}</Text>

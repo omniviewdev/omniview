@@ -291,7 +291,8 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
     return items;
   }, revision);
   const pressed = useRef(false);
-  const change = update === undefined ? null : <Button variant={verb === undefined ? 'primary' : 'secondary'} icon="download" disabledReason={update.reason} onClick={update.run}>{update.label}</Button>;
+  const openFirst = verb === undefined && onOpenPlugin !== undefined;
+  const change = update === undefined ? null : <Button variant={verb === undefined && !openFirst ? 'primary' : 'secondary'} icon="download" disabledReason={update.reason} onClick={update.run}>{update.label}</Button>;
   return (
     <HeaderFrame
       name={plugin.name}
@@ -315,6 +316,8 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
             pressed.current = true;
           }} />
         </Suspense>
+      ) : openFirst ? (
+        <Button variant="primary" icon="external-link" onClick={onOpenPlugin}>Open</Button>
       ) : verb === undefined ? change : (
         <Button variant="primary" icon={verb.icon} disabledReason={verb.availability.available ? undefined : verb.availability.reason} onClick={() => {
           pressed.current = true;
@@ -323,7 +326,7 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
           {verb.label}
         </Button>
       )}
-      secondary={releaseWorking !== undefined || state.cause === 'interrupted' ? null : verb !== undefined && change !== null ? change : row.actions.reload.available && state.kind !== 'stopped' ? (
+      secondary={releaseWorking !== undefined || state.cause === 'interrupted' ? null : (verb !== undefined || openFirst) && change !== null ? change : row.actions.reload.available && state.kind !== 'stopped' ? (
         <Button icon="refresh" onClick={() => {
           pressed.current = true;
           model.reload(row.id);
