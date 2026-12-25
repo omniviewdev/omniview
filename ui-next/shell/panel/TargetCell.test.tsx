@@ -25,6 +25,11 @@ describe('the target of a row', () => {
     expect(container.querySelector('[data-ov-glyph]')).toBeNull();
   });
 
+  it('says the connection after the name, in a box of its own that is cut apart from it', () => {
+    const { container } = render(<TargetCell name="web-1" connection="production" subject={undefined} />);
+    expect([...container.querySelectorAll('[data-ov-clip]')].map((box) => box.textContent)).toEqual(['web-1', 'production']);
+  });
+
   it('is the connection\'s glyph before its name for a row about a connection: the server until the window\'s store has a visual for the connection\'s key', () => {
     const { container } = render(<TargetCell name="north" subject={CONNECTION} />);
     expect(glyphsOf(container)).toEqual(['server']);

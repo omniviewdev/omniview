@@ -217,15 +217,32 @@ describe('problem fixes', () => {
   });
 });
 
+describe('a problem of one of several connections', () => {
+  const NAMED = condition('n', { target: 'web-1', connection: 'production', finding: { plugin: 'alpha', connection: 'c-1', id: 'n' } });
+
+  it('names the connection in the row and in what its buttons are called', () => {
+    mount([NAMED]);
+    const row = screen.getByRole('row', { name: /web-1/ });
+    expect(row).toHaveTextContent('production');
+    expect(within(row).getByRole('button', { name: 'Open web-1 (production)' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Details of Label n (web-1, production)' })).toBeInTheDocument();
+  });
+
+  it('names it for a folded row\'s button too', () => {
+    mount([condition('g', { target: 'web \u00b7 2 Widgets', connection: 'staging', group: { id: 'g1', count: 2, owner: 'web', things: 'Widgets', open: false } })]);
+    expect(screen.getByRole('button', { name: 'List the 2 Widgets of web (staging)' })).toBeInTheDocument();
+  });
+});
+
 describe('with no condition', () => {
   /** The panel's empty state, under the search field, which stays. */
-  const empty = (): HTMLElement => screen.getByText('No problems').closest<HTMLElement>('[role="status"]')!;
+  const empty = (): HTMLElement => screen.getByText('No problems found').closest<HTMLElement>('[role="status"]')!;
 
-  it('says that there is no problem and that plugins and connections are healthy, as the panel\'s polite status', () => {
+  it('says that none was found, as the panel\'s polite status, and claims no health: what no check reports is not known', () => {
     mount();
     const status = empty();
     expect(screen.getByRole('searchbox')).toBeInTheDocument();
-    expect(within(status).getByText('Plugins and connections are healthy.')).toBeInTheDocument();
+    expect(status.textContent).toBe('No problems found');
   });
 
   it('draws the glyph the tool names for it', () => {
