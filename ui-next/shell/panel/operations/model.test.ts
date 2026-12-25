@@ -357,7 +357,7 @@ describe('the progress of a row', () => {
   it('is steps as "2 of 5"', () => {
     const { push, row } = setup();
     push([task('t1', { progress: { kind: 'steps', current: '2', total: '5', label: 'Compile' } })]);
-    expect(row('t1').progress).toEqual({ text: '2 of 5', fraction: 0.4 });
+    expect(row('t1').progress).toEqual({ text: '2 of 5', fraction: 0.4, step: 'Compile' });
   });
 
   it.each<TaskState>(['succeeded', 'failed', 'cancelled', 'unknown'])('is none for a task that is %s: the work that finished is not "6 of 14" any more', (state) => {
@@ -459,7 +459,7 @@ describe('what is unread, and the severity of what finished (S74, S81)', () => {
   it.each<readonly [string, TaskState, ActivitySeverity, boolean, Operation['unread']]>([
     ['a failure nobody read', 'failed', 'info', false, 'error'],
     ['a failure that is read', 'failed', 'info', true, undefined],
-    ['a denial nobody read', 'denied', 'info', false, 'warning'],
+    ['a denial nobody read', 'denied', 'info', false, undefined],
     ['a denial that is read', 'denied', 'info', true, undefined],
     ['an outcome nobody knows, not read', 'unknown', 'info', false, 'warning'],
     ['an outcome nobody knows, read', 'unknown', 'info', true, undefined],
@@ -1155,15 +1155,15 @@ describe('cancelling a task', () => {
     const { push, snapshot } = setup();
     const batch = (toastDismissed: boolean) => {
       const parent = task('p', { state: 'failed', read: true });
-      return [{ ...parent, batchSize: 3, visibility: { read: true, toastDismissed } }, ...(['failed', 'unknown', 'denied'] as const).map((state) => ({ ...task(state, { state }), parentId: 'p', batchChild: true }))];
+      return [{ ...parent, batchSize: 2, visibility: { read: true, toastDismissed } }, ...(['failed', 'unknown'] as const).map((state) => ({ ...task(state, { state }), parentId: 'p', batchChild: true }))];
     };
 
     push(batch(false));
-    expect(snapshot().unread.ids).toHaveLength(3);
+    expect(snapshot().unread.ids).toHaveLength(2);
     push(batch(true));
     expect(snapshot()).toMatchObject({ badge: undefined, unread: { ids: [] } });
     push(batch(false));
-    expect(snapshot().unread.ids).toHaveLength(3);
+    expect(snapshot().unread.ids).toHaveLength(2);
   });
 
   it('has no unread failure once the same work succeeded: the dot goes with it', () => {

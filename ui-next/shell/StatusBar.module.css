@@ -105,22 +105,16 @@
     color: var(--ov-icon);
   }
 
-  .activitySegment:is([data-class='unknown'], [data-class='look'], [data-class='lost']):not([data-quiet]) > svg {
+  .activitySegment:is([data-class='unknown'], [data-class='look'], [data-class='lost']) > svg {
     color: var(--ov-status-attention);
   }
 
-  .activitySegment[data-class='failed']:not([data-quiet]) > svg {
+  .activitySegment[data-class='failed'] > svg {
     color: var(--ov-status-error);
   }
 
   .activitySegment[data-class='ended'] > svg {
     color: var(--ov-status-healthy);
-  }
-
-  /* A failure that was looked at keeps its place and its words. */
-  .activitySegment[data-quiet] {
-    color: var(--ov-fg-muted);
-    filter: grayscale(1);
   }
 
   .activitySegment[data-class='plugin'] {
@@ -138,9 +132,9 @@
     color: var(--ov-fg-muted);
   }
 
-  /* As high as the rows it opened with: what comes later is below them, and moves none. */
+  /* As high as the rows it opened with, and never more than five: the page behind keeps its place. What comes later is below them, and moves none. */
   .activityRows {
-    block-size: calc(var(--_rows, 1) * (2 * var(--ov-lh-16) + 2 * var(--ov-spacing-6) + var(--ov-spacing-2)));
+    block-size: calc(min(var(--_rows, 1), 5) * (2 * var(--ov-lh-16) + 2 * var(--ov-spacing-6) + var(--ov-spacing-2)));
     max-block-size: 50vh;
     overflow-y: auto;
     overflow-anchor: none;

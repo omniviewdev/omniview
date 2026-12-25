@@ -43,7 +43,7 @@ export function progressOf(progress: ActivityProgress | undefined): ProgressFace
   const { current, total } = progress;
   const fraction = fractionOf(current, total);
   if (progress.kind === 'steps') {
-    return { text: `${say(current)} of ${say(total)}`, fraction };
+    return { text: `${say(current)} of ${say(total)}`, fraction, ...(progress.label === '' ? {} : { step: progress.label }) };
   }
 
   if (progress.unit === '%') {
