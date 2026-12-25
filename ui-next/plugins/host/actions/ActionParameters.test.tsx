@@ -637,3 +637,12 @@ it('keeps the form without state for an answer it cannot hold to the schema', as
   expect(typed('Replicas')).toHaveProperty('value', '');
   expect(screen.queryByText(/Now /)).toBeNull();
 });
+
+it('takes no Enter that is still held from before the form was there for the press of its button', () => {
+  const { onSubmit } = mount({ type: 'object', additionalProperties: false, properties: { replicas: { type: 'integer' } } });
+  text(/^Replicas/, '3');
+  expect(fireEvent.keyDown(typed(/^Replicas/), { key: 'Enter', repeat: true })).toBe(false);
+  expect(onSubmit).not.toHaveBeenCalled();
+  fireEvent.keyDown(typed(/^Replicas/), { key: 'Enter' });
+  expect(onSubmit).toHaveBeenCalledOnce();
+});
