@@ -391,8 +391,15 @@ func TestResourceShellRetiredRouteBlocksInputWithoutClosingTranscript(t *testing
 	a := s.launch()
 	s.r.routeRetired = true
 	require.False(t, s.w.CheckResourceShell(s.ctx, s.id, a.Attachment, encodedShellRoot(t, s.r.proof)))
-	require.Error(t, s.w.WriteResourceShell(s.ctx, s.id, a.Attachment, []byte("late")))
-	require.Error(t, s.w.ResizeResourceShell(s.ctx, s.id, a.Attachment, 30, 90))
+	// A connection that has gone takes the shell with it: a send is answered as to any ended shell, so that the window waits for the read.
+	for _, err := range []error{
+		s.w.WriteResourceShell(s.ctx, s.id, a.Attachment, []byte("late")),
+		s.w.ResizeResourceShell(s.ctx, s.id, a.Attachment, 30, 90),
+	} {
+		var app *apperror.AppError
+		require.ErrorAs(t, err, &app)
+		require.Equal(t, apperror.TypeSessionNotFound, app.Type)
+	}
 	require.Empty(t, s.ctrl.inChans[endedFixturePlugin])
 	require.Empty(t, s.p.resizes)
 	require.Empty(t, s.p.closes, "withdrawn menu eligibility does not dispose the user's shell")
