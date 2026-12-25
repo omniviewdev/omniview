@@ -134,3 +134,19 @@ it('says a key as it is written where two keys would read alike', () => {
 it('keeps a version in a word whole', () => {
   expect(labelled('W3cVersion', 'v1beta1Field', 'targetS3Bucket', 'sha256Sum')).toEqual(['W3c version', 'V1beta1 field', 'Target S3 bucket', 'Sha256 sum']);
 });
+
+it('labels a property with its title and passes a stated default, with a number as its own text', () => {
+  const fields = schemaFields({
+    type: 'object',
+    properties: {
+      gracePeriodSeconds: { type: 'integer', title: 'Grace period', default: '30' },
+      ratio: { type: 'number', default: '1.0' },
+      mode: { type: 'string', default: '"fast"' },
+      force: { type: 'boolean', default: 'false' },
+      none: { type: 'string' },
+    },
+  }, false);
+  expect(fields.map(({ label, default: stated }) => [label, stated])).toEqual([
+    ['Grace period', '30'], ['Ratio', '1.0'], ['Mode', 'fast'], ['Force', false], ['None', undefined],
+  ]);
+});

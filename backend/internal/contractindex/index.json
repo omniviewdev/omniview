@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 47,
+      "revision": 48,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:97f9b9499e8c998f329d85b4b35a7bb07d00aab7f5580c3197ba2a9faf39242e",
+      "digest": "sha256:9e6ad12ae259af49aa90bced369fe9424158876d25a058c81aeff858fbcf2678",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -2458,13 +2458,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 25,
+      "revision": 27,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:779927f49f4ba20b6598e86359b90930db7594b1427aea581906d0ac72d916e8",
+      "digest": "sha256:fd5473ef0630a99b28945c8fc9ad9eb619e45864a0e58fe8f71ed5b7ceddf425",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4977,6 +4977,10 @@
         {
           "key": "export:SchemaFormItem",
           "since": 0
+        },
+        {
+          "key": "export:SchemaFormLive",
+          "since": 26
         },
         {
           "key": "export:SchemaFormObject",

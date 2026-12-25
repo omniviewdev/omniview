@@ -2,12 +2,13 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { Profiler, StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createActivityFeed, type ActivityRecordLike, type TaskState } from '../activity';
+import { activity } from '../../activity';
+import { createActivityFeed, type ActivityFeed, type ActivityRecordLike, type TaskState } from '../activity';
 import type { OpenSubject } from '../subject';
 import { createOperations } from './model';
 import { OperationsBody } from './OperationsBody';
 import { names, other, T0, task, units, type TaskOptions } from './testing';
-import type { CancelFailure, OperationRetry } from './types';
+import type { CancelFailure, OperationRetry, OperationsDeps } from './types';
 
 // The body of the Operations tool (ch16 S122: "an `H.dataView` over the record store"): the empty words, the table, and the cells of one row, against the real model over the real feed. jsdom lays nothing out, so the table's region
 // gets the size a browser would give it (rows are in view) and what is asserted of the layout is what the markup and the stylesheet carry; the measured layout is the probe's.
@@ -33,13 +34,13 @@ dialog.close ??= function close(this: HTMLDialogElement) {
 const NOW = T0 + 30_000;
 
 /** `error` is the sentence of a failed observation of the activity service: what the provider says when it could not read it. */
-function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: (id: string) => Promise<unknown>; readonly retry?: OperationRetry; readonly strict?: boolean; readonly error?: string; readonly showQuestion?: (id: string) => Promise<boolean> } = {}) {
+function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: (id: string) => Promise<unknown>; readonly retry?: OperationRetry; readonly strict?: boolean; readonly error?: string; readonly showQuestion?: ActivityFeed['showQuestion'] } = {}) {
   const cancel = vi.fn<(id: string) => Promise<unknown>>(options.cancel ?? (async () => undefined));
   const markRead = vi.fn<(id: string) => Promise<unknown>>(async () => undefined);
   const control = createActivityFeed({ cancel, markRead, clear: async () => undefined, restore: async () => undefined, showQuestion: options.showQuestion });
   const known = names();
   const failures: CancelFailure[] = [];
-  const unanswerable = vi.fn<(title: string) => void>();
+  const unanswerable = vi.fn<NonNullable<OperationsDeps['unanswerable']>>();
   const operations = createOperations({
     feed: control.feed,
     resolve: known.resolve,
@@ -230,7 +231,7 @@ describe('the list', () => {
 
   it.each<readonly [TaskState, string, string, string]>([
     ['starting', 'progress', 'clock', 'Starting'], ['running', 'progress', 'loader-circle', 'Running'], ['paused', 'stopped', 'circle-minus', 'Paused'], ['succeeded', 'healthy', 'status-success', 'Succeeded'],
-    ['failed', 'error', 'status-error', 'Failed'], ['denied', 'stopped', 'circle-minus', 'Denied'], ['cancelled', 'stopped', 'circle-minus', 'Canceled'], ['unknown', 'attention', 'status-warning', 'Outcome unknown'],
+    ['failed', 'error', 'status-error', 'Failed'], ['denied', 'stopped', 'circle-minus', 'Denied'], ['cancelled', 'stopped', 'circle-minus', 'Stopped'], ['unknown', 'attention', 'status-warning', 'Outcome unknown'],
   ])('says a run that is %s with the %s role, the glyph %s and "%s"', (state, role, glyph, word) => {
     mount([task('a', { title: 'The work', state })]);
     expect(stateOf('The work')).toMatchObject({ role, glyph, word });
@@ -291,7 +292,7 @@ describe('a run that needs an answer', () => {
   const asks = (): ActivityRecordLike => ({ ...task('q', { title: 'Delete the archive', state: 'starting' }), asking: true });
 
   it('has Answer in its row and first in its detail, which brings its question to the front', async () => {
-    const showQuestion = vi.fn(async () => true);
+    const showQuestion = vi.fn(async () => ({ shown: true, another: false }));
     const { user, unanswerable } = mount([asks()], { showQuestion });
     await user.click(screen.getByRole('button', { name: 'Answer' }));
     expect(showQuestion).toHaveBeenLastCalledWith('q');
@@ -304,11 +305,47 @@ describe('a run that needs an answer', () => {
   });
 
   it('is said when there is no question to show', async () => {
-    const { user, unanswerable } = mount([asks()], { showQuestion: async () => false });
+    const { user, unanswerable } = mount([asks()], { showQuestion: async () => ({ shown: false, another: false }) });
     await user.click(screen.getByRole('button', { name: 'Answer' }));
     await vi.waitFor(() => {
       expect(unanswerable).toHaveBeenCalledExactlyOnceWith('Delete the archive');
     });
+  });
+
+  it('never brings up another one: it says that one is open, and offers it by its name', async () => {
+    const showQuestion = vi.fn<ActivityFeed['showQuestion']>(async (id) => (id === 'q' ? { shown: false, another: true, other: 'p' } : { shown: true, another: false }));
+    const { user, unanswerable } = mount([asks(), { ...task('p', { title: 'Move the archive', state: 'starting' }), asking: true }], { showQuestion });
+    const [first] = screen.getAllByRole('button', { name: 'Answer' }).filter((button) => button.closest('tr')?.querySelector('[data-run="q"]') != null);
+    await user.click(first);
+    await vi.waitFor(() => {
+      expect(unanswerable).toHaveBeenCalledExactlyOnceWith('Delete the archive', { title: 'Move the archive', answer: expect.any(Function) });
+    });
+    unanswerable.mock.calls[0]?.[1]?.answer?.();
+    await vi.waitFor(() => {
+      expect(showQuestion).toHaveBeenLastCalledWith('p');
+    });
+  });
+
+  it('keeps Answer in its row beside the details of another run', async () => {
+    const showQuestion = vi.fn(async () => ({ shown: true, another: false }));
+    const { user } = mount([asks(), task('b', { title: 'Broken', state: 'failed' })], { showQuestion });
+    await user.click(screen.getByRole('button', { name: 'Broken' }));
+    await user.click(screen.getByRole('button', { name: 'Answer' }));
+    expect(showQuestion).toHaveBeenCalledExactlyOnceWith('q');
+  });
+
+  it('keeps Answer in its row where the view has no room for the progress', async () => {
+    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')!;
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 640 });
+    try {
+      const showQuestion = vi.fn(async () => ({ shown: true, another: false }));
+      const { user } = mount([asks()], { showQuestion });
+      expect(screen.queryByRole('columnheader', { name: 'Progress' })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Answer' }));
+      expect(showQuestion).toHaveBeenCalledExactlyOnceWith('q');
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', width);
+    }
   });
 });
 
@@ -367,11 +404,11 @@ describe('a person in the list', () => {
     act(() => {
       screen.getByRole('button', { name: 'b' }).focus();
     });
-    push([run('new', 'running', 9), run('a', 'failed', 3), run('b', 'running', 2), run('c', 'running', 1)]);
+    push([run('new', 'running', 9), run('a', 'running', 3), run('b', 'failed', 2), run('c', 'running', 1)]);
     expect(titles()).toEqual(['a', 'b', 'c']);
-    expect(stateOf('a').word).toBe('Failed');
+    expect(stateOf('b').word).toBe('Failed');
     await user.click(screen.getByRole('button', { name: '1 new' }));
-    expect(titles()).toEqual(['new', 'b', 'c', 'a']);
+    expect(titles()).toEqual(['new', 'a', 'c', 'b']);
     expect(document.activeElement).toHaveAttribute('data-run', 'new');
   });
 
@@ -442,9 +479,23 @@ describe('a press', () => {
     const region = within(screen.getByRole('region', { name: 'a' }));
     const stop = region.getByRole('button', { name: 'Stop…' });
     push([own('failed')]);
-    expect(region.getByRole('button', { name: 'Stop…' })).toBe(stop);
-    expect(stop).toHaveAccessibleDescription('Ended');
+    // It is not offered, and its place is kept.
+    expect(region.queryByRole('button', { name: 'Stop…' })).toBeNull();
+    expect(stop).not.toBeInTheDocument();
+    expect(region.getByText('Stop…').closest('[aria-hidden="true"]')).not.toBeNull();
     expect(region.getByRole('button', { name: 'Retry' })).toHaveAccessibleDescription('a');
+  });
+});
+
+describe('the count of a run that ended', () => {
+  const ended = (state: TaskState, current: string, more: Partial<ActivityRecordLike> = {}): ActivityRecordLike => {
+    const record = task('a', { title: 'a', state });
+    return { ...record, ...more, presentation: { ...record.presentation, progress: { kind: 'steps', current, total: '16', label: 'Steps' } } };
+  };
+
+  it.each([['failed', '16', undefined, ''], ['cancelled', '16', undefined, ''], ['failed', '3', undefined, '3 of 16'], ['failed', '3', { revision: 1 }, '']] as const)('%s at %s of 16 (its parts: %o) says "%s"', (state, current, parts, said) => {
+    mount([ended(state, current, parts === undefined ? {} : { run: parts })]);
+    expect(cell('a', 'progress').textContent).toBe(said);
   });
 });
 
@@ -464,6 +515,36 @@ describe('the focus in the list', () => {
     expect(titles()).toEqual(['a', 'b']);
     await user.click(screen.getByRole('button', { name: 'Update list' }));
     expect(titles()).toEqual(['b', 'a']);
+  });
+
+  it('does not hold a run that was answered once it is on another one', async () => {
+    const asking = (asks: boolean): ActivityRecordLike => ({ ...run('q', asks ? 'starting' : 'running', 1), asking: asks });
+    const { push, user } = mount([asking(true), run('a', 'running', 3)]);
+    expect(headings()).toEqual(['Needs an answer1', 'Running1']);
+    act(() => {
+      screen.getByRole('button', { name: 'q' }).focus();
+    });
+    await user.keyboard('{Shift}');
+    push([asking(false), run('a', 'running', 3)]);
+    expect(titles()).toEqual(['q', 'a']);
+    expect(headings()[0]).toBe('Needs an answer');
+    await user.keyboard('{ArrowDown}');
+    expect(titles()).toEqual(['a', 'q']);
+    expect(headings()).toEqual(['Running2']);
+    expect(document.activeElement).toHaveAttribute('data-run', 'a');
+  });
+
+  it('does not hold a refused run, nor the next question, when it is on another one', async () => {
+    const at = (id: string, state: TaskState, asking: boolean, started: number): ActivityRecordLike => ({ ...run(id, state, started), asking });
+    const { push, user } = mount([at('q', 'starting', true, 1), at('next', 'starting', false, 2), run('a', 'running', 3)]);
+    await settleByKeys(user);
+    // The host says first that the question is closed, then how the run ended, then that the next one is asked.
+    push([at('q', 'starting', false, 1), at('next', 'starting', false, 2), run('a', 'running', 3)]);
+    push([at('q', 'denied', false, 1), at('next', 'starting', false, 2), run('a', 'running', 3)]);
+    push([at('q', 'denied', false, 1), at('next', 'starting', true, 2), run('a', 'running', 3)]);
+    expect(titles()).toEqual(['next', 'a', 'q']);
+    expect(headings()[0]).toBe('Needs an answer1');
+    expect(document.activeElement).toHaveAttribute('data-run', 'a');
   });
 
   it('is not lost when the run it was on is hidden by a filter', async () => {
@@ -928,5 +1009,25 @@ describe('marking read: what the tool has shown for a second (S81)', () => {
     expect(t.operations.getSnapshot().badge).toBeUndefined();
     advance(10_000);
     expect(t.read).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Last: the window keeps what ended.
+describe('work of the window itself', () => {
+  it('is under Background alone, until it fails', async () => {
+    const own = activity.start('Read the map', 'one');
+    try {
+      const { user } = mount([task('a', { title: 'a' })]);
+      expect(titles()).toEqual(['a']);
+      await user.click(screen.getByRole('radio', { name: 'Background 1' }));
+      expect(titles()).toEqual(['Read the map']);
+      await user.click(screen.getByRole('radio', { name: 'All' }));
+      act(() => {
+        own.finish('failed', 'No answer');
+      });
+      expect(titles()).toContain('Read the map');
+    } finally {
+      own.finish('failed');
+    }
   });
 });

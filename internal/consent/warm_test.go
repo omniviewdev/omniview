@@ -91,6 +91,9 @@ func runFakeChild(rest string) int {
 		if n, _ := os.Stdin.Read(asked[:]); n != 1 || asked[0] != raise {
 			return exitFailure
 		}
+		if isMeant, readErr := readRaise(os.Stdin, frame.Request.ID); readErr != nil || !isMeant {
+			return exitFailure
+		}
 	}
 	if mode == "hold" {
 		_, _ = io.Copy(io.Discard, os.Stdin)
@@ -458,13 +461,18 @@ func TestAnOpenQuestionHearsWhatChanged(t *testing.T) {
 
 func TestTheOpenQuestionComesToTheFront(t *testing.T) {
 	p, _ := fakePresenter(t, "raise", nil)
-	require.False(t, p.Front(), "nothing is asked")
+	front := func(question string) [2]bool {
+		shown, another := p.Front(question)
+		return [2]bool{shown, another}
+	}
+	require.Equal(t, [2]bool{false, false}, front("one"), "nothing is asked")
 	answered := make(chan bool, 1)
 	go func() {
 		allowed, err := askFor(t, p, "one")
 		answered <- allowed && err == nil
 	}()
-	require.Eventually(t, p.Front, time.Minute, time.Millisecond)
+	require.Eventually(t, func() bool { return front("two") == [2]bool{false, true} }, time.Minute, time.Millisecond, "another one is open, and stays where it is")
+	require.Equal(t, [2]bool{true, false}, front("one"))
 	require.True(t, <-answered)
-	require.False(t, p.Front(), "it is answered")
+	require.Equal(t, [2]bool{false, false}, front("one"), "it is answered")
 }

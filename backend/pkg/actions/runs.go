@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -384,7 +385,7 @@ func (r *Runs) cancelOwned(ctx context.Context, id string) error {
 		r.removeLocked(handle)
 		r.mu.Unlock()
 		handle.cancel()
-		r.finishRemoval(handle)
+		r.finishRemoval(handle, "")
 		return nil
 	}
 
@@ -518,7 +519,8 @@ func (r *Runs) removeLocked(handle *actionHandle) {
 	stopActionTimer(&handle.terminalTimer)
 }
 
-func (r *Runs) finishRemoval(handle *actionHandle) {
+// finishRemoval ends the observation of a handle that was removed. why is what a person is told of a run whose end is not known, or nothing.
+func (r *Runs) finishRemoval(handle *actionHandle, why string) {
 	handle.delivery.Lock()
 	defer handle.delivery.Unlock()
 	r.mu.Lock()
@@ -528,6 +530,9 @@ func (r *Runs) finishRemoval(handle *actionHandle) {
 	}
 	if !handle.snapshot.Terminal && handle.tracksOutcome() {
 		handle.snapshot = actionObservationLost(handle)
+		if why != "" {
+			handle.snapshot.Event.Error.Detail = why
+		}
 		snapshot := handle.snapshot
 		r.mu.Unlock()
 		handle.observe(snapshot)
@@ -551,7 +556,7 @@ func (r *Runs) expireUnattached(handle *actionHandle) {
 	r.removeLocked(handle)
 	r.mu.Unlock()
 	handle.cancel()
-	r.finishRemoval(handle)
+	r.finishRemoval(handle, "")
 }
 
 func (r *Runs) expire(handle *actionHandle, observationTimeout bool) {
@@ -587,6 +592,9 @@ func actionObservationLost(handle *actionHandle) ActionSnapshot {
 	return ActionSnapshot{Sequence: handle.snapshot.Sequence + 1, Terminal: true, Event: actionObservationLostEvent(handle.request.ID()), ResultUnavailable: false}
 }
 
+// observationLostCode is of the end that the host makes for a run it can no longer see.
+const observationLostCode = "ACTIVITY_OBSERVATION_LOST"
+
 func actionObservationLostEvent(requestID string) ActionEventDTO {
 	return ActionEventDTO{
 		Type: sdkaction.EventUnknown,
@@ -600,7 +608,7 @@ func actionObservationLostEvent(requestID string) ActionEventDTO {
 			Instance:    "",
 			Suggestions: nil,
 			Actions:     nil,
-			Code:        "ACTIVITY_OBSERVATION_LOST",
+			Code:        observationLostCode,
 			RequestID:   requestID,
 			Recovery:    actionObservationLostRecovery,
 			Location:    nil,
@@ -681,8 +689,12 @@ func (r *Runs) stop(provider string, all bool) {
 	for _, handle := range handles {
 		handle.cancel()
 	}
+	why := hostactivity.PluginStopped
+	if all {
+		why = hostactivity.HostStopped
+	}
 	for _, handle := range handles {
-		r.finishRemoval(handle)
+		r.finishRemoval(handle, why)
 	}
 	for _, reservation := range pending {
 		if reservation.recordDone != nil {

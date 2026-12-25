@@ -307,17 +307,17 @@ func askingAbout(ctx context.Context, recording Recording) context.Context {
 	return context.WithValue(ctx, questionRecordingKey{}, recording)
 }
 
-// markAsking says in the record of the run that its question is open, until the answer it returns is called.
-func markAsking(ctx context.Context) func() {
-	recording, ok := ctx.Value(questionRecordingKey{}).(interface{ setAsking(asking bool) })
+// markAsking says in the record of the run which question of it is open, until the answer it returns is called.
+func markAsking(ctx context.Context, question string) func() {
+	recording, ok := ctx.Value(questionRecordingKey{}).(interface{ setAsking(question string) })
 	if run := agentRunFromContext(ctx); !ok && run != nil {
 		recording, ok = run, true
 	}
 	if !ok {
 		return func() {}
 	}
-	recording.setAsking(true)
-	return func() { recording.setAsking(false) }
+	recording.setAsking(question)
+	return func() { recording.setAsking("") }
 }
 
 // openQuestion says in the record of a run that its question is before the person. The asker ends it when it has its answer or gives up, and the window may let go
@@ -328,11 +328,11 @@ type openQuestion struct {
 	answered func()
 }
 
-func (q *openQuestion) begin(ctx context.Context) {
+func (q *openQuestion) begin(ctx context.Context, question string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if !q.ended {
-		q.answered = markAsking(ctx)
+		q.answered = markAsking(ctx, question)
 	}
 }
 
@@ -399,7 +399,7 @@ func (e heldBackConfirmationError) Unwrap() error { return e.error }
 func consentRefusal(reason string) error {
 	switch reason {
 	case confirmationDenied:
-		return resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
+		return resourcev2.NewError(actionDeclinedCode, hostactivity.QuestionDeclined)
 	case confirmationPaused:
 		return heldBackConfirmationError{resourcev2.NewError(actionDeclinedCode, "The request was not approved.")}
 	case confirmationCancelled:
@@ -550,7 +550,7 @@ func humanConfirmation(target invocation.Target, generation, digest, arguments s
 		ArgumentsJSON: arguments, RequestedAt: time.Time{}, Kind: "", CredentialID: "", SessionID: "", InvocationID: "",
 		Target: target, PolicyRevision: 0, CatalogRevision: revision,
 		Title: text.Title, Message: text.Message, Label: text.Label, Effect: string(effect), DescriptorDigest: digest, Generation: generation,
-		Stage: "exact", ProviderDeclared: false, Incarnation: instance, GrantID: "", Subject: nil, Origin: nil, Context: nil, DependentCounts: nil, LinkedEvidence: nil,
+		Stage: "exact", ProviderDeclared: false, Incarnation: instance, GrantID: "", Subject: nil, Origin: nil, Context: nil, DependentCounts: nil, LinkedEvidence: nil, Parameters: nil,
 	}
 }
 
@@ -592,6 +592,9 @@ func actionConfirmation(action *preparedAction, target invocation.Target, revisi
 		setTitle(&confirmation, title)
 	}
 	confirmation.ProviderDeclared = true
+	if confirmation.Parameters, err = QuestionParameters(descriptor, request.Input); err != nil {
+		return access.Confirmation{}, err
+	}
 	return confirmation, nil
 }
 
@@ -715,14 +718,15 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	confirmation.PageOf = pageOf(ctx, request.Target())
 	if lent := loanOf(ctx); lent != nil {
 		confirmation.Borrowed = new(lent.plugins)
-		if confirmation.Borrowed.Given, err = givenParameters(action.Request.Input); err != nil {
-			return err
+		if confirmation.Borrowed.Given = confirmation.Parameters; confirmation.Borrowed.Given == nil {
+			if confirmation.Borrowed.Given, err = givenParameters(action.Request.Input); err != nil {
+				return err
+			}
 		}
+		confirmation.Parameters = nil
 		if chosen := chosenOf(ctx); chosen != nil {
 			confirmation.Borrowed.Object = chosen.object(lent.kind)
-			for i, given := range confirmation.Borrowed.Given {
-				_, confirmation.Borrowed.Given[i].Filled = chosen.Fill[given.Name]
-			}
+			markFilled(confirmation.Borrowed.Given, chosen.Fill)
 		}
 	}
 	if fix != nil {

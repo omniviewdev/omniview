@@ -3,20 +3,20 @@ import { failureText } from '../core/failure';
 import type { RecentActivity, RunningActivity, WindowActivity } from '../activity';
 import { HOST_SOURCE } from '../panel/activity';
 import type { BatchParent, Operation, OperationsSnapshot } from '../panel/operations/types';
-import { ASKS_FACE, BATCH_WORDS, PARTIAL_FACE, STATE_FACES, UNANSWERED_FACE, type StateFace } from '../panel/operations/words';
+import { ASKS_FACE, BATCH_WORDS, DECLINED_FACE, PARTIAL_FACE, STATE_FACES, UNANSWERED_FACE, type StateFace } from '../panel/operations/words';
 
 // The one place that counts and words the activities of the status bar: the operations of the host's activity service and this window's own short work, as rows of one kind. Each is in exactly one class.
 
 /**
- * What an activity asks of a person. `failed` and `unknown` until they are dealt with; `look`: it runs, but a part of it failed; `lost`: it was running when the window last heard of it; `plugin`: a plugin's own work, which
+ * What an activity asks of a person. `asks`: it waits for an answer; `failed` and `unknown` until they are dealt with; `look`: it runs, but a part of it failed; `lost`: it was running when the window last heard of it; `plugin`: a plugin's own work, which
  * never counts as running; `ended`: nothing is left to do.
  */
-export type ActivityClass = 'failed' | 'unknown' | 'look' | 'lost' | 'running' | 'plugin' | 'ended';
+export type ActivityClass = 'asks' | 'failed' | 'unknown' | 'look' | 'lost' | 'running' | 'plugin' | 'ended';
 
-const WORST_FIRST = ['failed', 'unknown', 'look', 'lost', 'running', 'plugin'] as const satisfies readonly ActivityClass[];
+const WORST_FIRST = ['asks', 'failed', 'unknown', 'look', 'lost', 'running', 'plugin'] as const satisfies readonly ActivityClass[];
 
 export const CLASS_GLYPHS: Readonly<Record<ActivityClass, IconName>> = {
-  failed: 'status-error', unknown: 'circle-help', look: 'status-warning', lost: 'cloud-off', running: 'loader-circle', plugin: 'plug', ended: 'status-success',
+  asks: 'status-warning', failed: 'status-error', unknown: 'circle-help', look: 'status-warning', lost: 'cloud-off', running: 'loader-circle', plugin: 'plug', ended: 'status-success',
 };
 
 /** How long the run that ended last stays in the bar when nothing else is there. */
@@ -64,6 +64,11 @@ const rowsOfWork = ({ running, recent }: WindowActivity): readonly Operation[] =
 
 const isParent = (batch: Operation['batch']): batch is BatchParent => batch?.kind === 'parent';
 
+/** What is wrong in a run that goes on, by its producer's own word of it. */
+function troubleOf({ active, run }: Operation): 'failing' | 'outcome unknown' | 'blocked' | undefined {
+  return !active || run === undefined ? undefined : (run.failed ?? 0) > 0 ? 'failing' : run.unknown ? 'outcome unknown' : run.blocked ? 'blocked' : undefined;
+}
+
 function classOf(row: Operation, lost: boolean): ActivityClass {
   if (!row.active) {
     return row.dealt || (row.state !== 'failed' && row.state !== 'unknown') ? 'ended' : row.state;
@@ -73,7 +78,11 @@ function classOf(row: Operation, lost: boolean): ActivityClass {
     return 'lost';
   }
 
-  if (isParent(row.batch) && row.batch.states.failed + row.batch.states.unknown > 0) {
+  if (row.asks) {
+    return 'asks';
+  }
+
+  if ((isParent(row.batch) && row.batch.states.failed + row.batch.states.unknown > 0) || troubleOf(row) !== undefined) {
     return 'look';
   }
 
@@ -87,7 +96,7 @@ export type Tally = Readonly<Record<ActivityClass, readonly Operation[]>> & {
 
 /** Every activity in its class, newest first. A member of a listed batch is not an activity of its own: the batch counts it. */
 export function tally({ rows, unavailable }: Pick<OperationsSnapshot, 'rows' | 'unavailable'>, work: WindowActivity): Tally {
-  const made: Record<ActivityClass, Operation[]> = { failed: [], unknown: [], look: [], lost: [], running: [], plugin: [], ended: [] };
+  const made: Record<ActivityClass, Operation[]> = { asks: [], failed: [], unknown: [], look: [], lost: [], running: [], plugin: [], ended: [] };
   const batches = new Set<string>();
   for (const row of rows) {
     if (isParent(row.batch)) {
@@ -174,8 +183,14 @@ export const countOf = (all: Tally, kind: ActivityClass): number => counted(all,
 function countWord(all: Tally, kind: (typeof WORST_FIRST)[number]): string {
   const count = countOf(all, kind);
   switch (kind) {
-    case 'look':
-      return `${String(count)} failing`;
+    case 'asks':
+      return `${String(count)} ${count === 1 ? 'needs' : 'need'} an answer`;
+    case 'look': {
+      const [only] = all.look;
+      // Of one operation the word may count its parts; of several it would count the operations.
+      return count > 1 || only === undefined ? `${String(count)} need a look` : `${String(count)} ${troubleOf(only) ?? 'failing'}`;
+    }
+
     case 'lost':
       return `${String(count)} no contact`;
     case 'plugin': {
@@ -212,9 +227,14 @@ export type Segment = {
 
 const placed = (row: Operation): string => [middle(nameOf(row), 40), row.target === undefined ? '' : middle(row.target, 24)].filter((part) => part !== '').join(' ');
 
+/** Where work that goes on is, in its producer's words: a run with parts says its phase, else what it says of itself; the name of a step is for work that says no more, and a count for work that has no steps. */
+function standsAt({ progress, message, run }: Operation): string | undefined {
+  return progress === undefined ? (message ?? run?.phase) : (run?.phase ?? (run === undefined && progress.step === undefined ? undefined : message) ?? progress.step ?? progress.text);
+}
+
 function leftOf(row: Operation): string | undefined {
   if (!isParent(row.batch)) {
-    return row.progress?.step ?? row.progress?.text;
+    return standsAt(row);
   }
 
   const { total, states } = row.batch;
@@ -246,7 +266,7 @@ export function segmentsOf(all: Tally): readonly Segment[] {
 
   return kinds.map((kind, index): Segment => {
     const [only, second] = counted(all, kind);
-    if (only === undefined || second !== undefined || index > 0 || countOf(all, kind) > 1 || kind === 'plugin') {
+    if (only === undefined || second !== undefined || index > 0 || countOf(all, kind) > 1 || kind === 'plugin' || kind === 'asks') {
       return { class: kind, text: countWord(all, kind) };
     }
 
@@ -270,8 +290,17 @@ export function faceOf(row: Operation): StateFace {
     return ASKS_FACE;
   }
 
+  const trouble = troubleOf(row);
+  if (trouble !== undefined) {
+    return { role: 'attention', word: trouble === 'failing' ? `${(row.run?.failed ?? 0).toLocaleString('en-US')} failing` : `${trouble.charAt(0).toUpperCase()}${trouble.slice(1)}` };
+  }
+
   if (row.unanswered) {
     return UNANSWERED_FACE;
+  }
+
+  if (row.declined) {
+    return DECLINED_FACE;
   }
 
   if (row.dealt) {
@@ -289,7 +318,7 @@ const ROLES = { succeeded: 'good', running: 'near', failed: 'bad', denied: 'old'
 
 export type TrackFace = { readonly total: number | undefined; readonly parts: readonly ActivityTrackPart[]; readonly text: string | undefined };
 
-/** How far an activity that has not ended is. A batch counts its members; other work draws the part its producer says is done. */
+/** How far an activity that has not ended is. A batch counts its members; other work draws the part its producer says is done, and says its message where there is no count. */
 export function trackOf(row: Operation): TrackFace | undefined {
   if (!row.active) {
     return undefined;
@@ -308,17 +337,17 @@ export function trackOf(row: Operation): TrackFace | undefined {
   }
 
   const { progress } = row;
-  return { total: progress?.fraction === undefined ? undefined : 1, parts: [{ role: 'good', count: progress?.fraction ?? 0, label: '' }], text: progress?.step ?? progress?.text };
+  return { total: progress?.fraction === undefined ? undefined : 1, parts: [{ role: 'good', count: progress?.fraction ?? 0, label: '' }], text: standsAt(row) };
 }
 
-/** What a run that did not reach its end came to: a batch counts what was done and what was left, other work says what its producer says of it, else how far it was. */
+/** What a run that did not reach its end came to: a batch counts what was done and what was left. Other work says how far it was, but no count that reads as complete, and none where its parts say it. */
 export function reachedOf(row: Operation): string | undefined {
   if (row.active || row.state === 'succeeded' || row.unanswered) {
     return undefined;
   }
 
   if (!isParent(row.batch)) {
-    return row.progress?.text;
+    return row.run !== undefined || (row.progress?.fraction ?? 1) >= 1 ? undefined : row.progress?.text;
   }
 
   const { total, states } = row.batch;

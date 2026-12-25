@@ -92,35 +92,6 @@ func (s *Service) holdRunLocked(id, owner string, run *resourcev2.ActivityRun) {
 	s.runs[id] = heldRun{run: run, summary: summaryOf(run, s.runRevision), size: len(data)}
 }
 
-// endRunLocked says of every part of an ended activity that still ran, or waited for its turn, that nobody knows how it ended. A part
-// that was blocked stays so when the producer ended the work itself, since that can be its last word, and not when the host lost it.
-func (s *Service) endRunLocked(id, owner string, lost bool) {
-	held, ok := s.runs[id]
-	if !ok {
-		return
-	}
-	run, changed := *held.run, false
-	end := func(state *resourcev2.ActivityState) {
-		if *state == resourcev2.ActivityRunning || *state == resourcev2.ActivityWaiting || lost && *state == resourcev2.ActivityBlocked {
-			*state, changed = resourcev2.ActivityUnknown, true
-		}
-	}
-	run.Phases, run.Groups, run.Items = slices.Clone(run.Phases), slices.Clone(run.Groups), slices.Clone(run.Items)
-	for i := range run.Phases {
-		end(&run.Phases[i].State)
-	}
-	for i := range run.Groups {
-		end(&run.Groups[i].State)
-	}
-	for i := range run.Items {
-		end(&run.Items[i].State)
-	}
-	if changed {
-		s.holdRunLocked(id, owner, &run)
-		s.armRunsLocked()
-	}
-}
-
 func summaryOf(run *resourcev2.ActivityRun, revision uint64) RunSummary {
 	summary := RunSummary{Revision: revision, Phase: "", Failed: 0, Blocked: false, Unknown: false}
 	// The phase that has the work now comes before one that failed: a rollback runs after the upgrade failed.
@@ -371,9 +342,6 @@ func (s *Service) loadRuns() {
 			s.armRunsLocked() // The file still has what was taken out.
 		}
 		s.holdRunLocked(id, stored.Owner, clean)
-		if stored.Record.Task != nil && stored.Record.FinishedAt != "" {
-			s.endRunLocked(id, stored.Owner, stored.Record.Task.State == stateUnknown)
-		}
 	}
 	if len(s.runs) != len(saved.Runs) {
 		s.armRunsLocked()

@@ -190,6 +190,7 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 				SessionID: agentSession, PolicyRevision: a.policy, CatalogRevision: a.catalog,
 				Target:        invocation.Target{Provider: tool.PluginID, Connection: "", ResourceType: "", Object: "", Action: tool.Name, Scope: nil},
 				ArgumentsJSON: string(args), Stage: "exact", Title: tool.MCPName, Label: "Run", Effect: "write", ProviderDeclared: true, DescriptorDigest: tool.descriptorDigest,
+				Parameters: []access.Given{{Name: "input", Value: "immutable"}},
 			}
 		},
 		effects: hub.callCount,

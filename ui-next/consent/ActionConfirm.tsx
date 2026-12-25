@@ -8,6 +8,7 @@ import type { Fact as HostFact } from '../../consent-ui/ConsentPage';
 import { useArmed } from './armed';
 import { EndOperations } from './EndOperations';
 import { useContentHeight } from './contentHeight';
+import { worded } from './words';
 
 // A plugin's message, and a parameter's value and name, are cut where they are long, and the cut is said. The whole text is in Details.
 const MESSAGE_LIMIT = 300;
@@ -118,7 +119,7 @@ function titleInRoom(parts: Request['titleParts']) {
 
 type Request = ActionConfirmProps['request'];
 type Borrowed = NonNullable<ActionConfirmProps['request']['borrowed']>;
-type Parameters = NonNullable<Borrowed['given']>;
+type Parameters = NonNullable<Request['parameters']>;
 
 const opWord = { add: 'Add', replace: 'Replace', remove: 'Remove' } as const;
 
@@ -327,23 +328,42 @@ function Plugin({ name, id }: { readonly name: string; readonly id: string }) {
   );
 }
 
-// One group of the parameters. Each parameter is one line: a line feed in a value is drawn as its escape, so that no value passes for a second parameter.
-function ParameterList({ label, parameters }: { readonly label: string; readonly parameters: Parameters }) {
+// Each parameter is called as its form calls it: by the title its schema gives it, else by the words of its name. The exact name stands beside a title
+// that could pass for another: two that read alike, or one with a letter that could be drawn as another.
+type Called = Parameters[number] & { readonly label: string; readonly alike: boolean };
+
+// What is written of a parameter's name, and how much of it was cut.
+function nameOf({ name, label, alike }: Called) {
+  const title = cut(label, NAME_LIMIT);
+  const exact = cut(alike && label !== name ? name : '', NAME_LIMIT);
+  return { title: visibleText(title.text), exact: visibleText(exact.text), hidden: title.hidden + exact.hidden };
+}
+
+// One group of the parameters, each a row as the facts above are: the name in the label's track and the value in its own, so that a title that reads as "name: value" is not taken for one. A title is the
+// plugin's: one that reads as a label of the host's says that it is a parameter's. A line feed in a value is drawn as its escape, so that no value passes for a second parameter.
+function ParameterRows({ label, parameters }: { readonly label: string; readonly parameters: readonly Called[] }) {
   return (
-    <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label={label}>
-      <ul className={styles.given}>
-        {parameters.map(({ name, value }) => {
-          const named = cut(name, NAME_LIMIT);
-          const shown = cut(value, VALUE_LIMIT);
+    <section aria-label={label}>
+      <dl className={styles.rows}>
+        {parameters.map(parameter => {
+          const { title, exact, hidden } = nameOf(parameter);
+          const shown = cut(parameter.value, VALUE_LIMIT);
           return (
-            <li key={name}>
-              <code className={styles.path}><bdi>{visibleText(named.text)}</bdi></code>: <bdi>{visibleText(shown.text)}</bdi>
-              <Cutoff hidden={named.hidden + shown.hidden} />
-            </li>
+            <Row key={parameter.name} icon="sliders-horizontal" label={(
+              <span className={styles.name}>
+                <bdi>{HOST_LABELS.has(title.trim().replace(/\s+/g, ' ').toLowerCase()) ? `Parameter: ${title}` : title}</bdi>
+                {exact !== '' && <>{' '}<code className={styles.path}><bdi>{exact}</bdi></code></>}
+              </span>
+            )}>
+              <span className={styles.value}><bdi>{visibleText(shown.text)}</bdi></span>
+              <Cutoff hidden={hidden + shown.hidden} />
+              {/* A part of its own, so that no value passes for the host's mark. */}
+              {parameter.default === true && <>{' '}<span><Chip size="small" tone="neutral">default</Chip></span></>}
+            </Row>
           );
         })}
-      </ul>
-    </blockquote>
+      </dl>
+    </section>
   );
 }
 
@@ -370,21 +390,49 @@ function FactLine({ label, value: { text, was, note = '', help = '', warn = '', 
 
 // What an action on a borrowed connection was given. Its descriptor names no object, so this is all the host can say of what it is about.
 // What the host filled stands under a heading of its own, apart from the rest: no value given to the action can pass for one of them.
-function Given({ parameters }: { readonly parameters: Parameters }) {
+function Given({ parameters, lent }: { readonly parameters: Parameters; readonly lent: boolean }) {
   const headingId = useId();
-  const taken = parameters.filter(parameter => parameter.filled);
-  const given = parameters.filter(parameter => !parameter.filled);
+  const labels = parameters.map(parameter => parameter.label ?? worded(parameter.name));
+  // Spaces are collapsed where a title is drawn, so they are collapsed where it is compared.
+  const alike = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
+  const often = new Map<string, number>();
+  for (const label of labels) {
+    often.set(alike(label), (often.get(alike(label)) ?? 0) + 1);
+  }
+
+  const called = parameters.map((parameter, at) => ({ ...parameter, label: labels[at], alike: (often.get(alike(labels[at])) ?? 0) > 1 || !/^[ -~]*$/.test(labels[at]) }));
+  const taken = called.filter(parameter => parameter.filled);
+  const given = called.filter(parameter => !parameter.filled && parameter.unset !== true);
+  const unset = called.filter(parameter => parameter.unset === true);
   return (
     <section className={styles.why} aria-labelledby={headingId}>
       <div id={headingId}><Text as="h2" variant="title">Parameters</Text></div>
       {taken.length > 0 && <>
         <Text as="h3" variant="body">Taken by Omniview from the object</Text>
-        <ParameterList label="Parameters taken from the object" parameters={taken} />
+        <ParameterRows label="Parameters taken from the object" parameters={taken} />
       </>}
       {given.length > 0 && <>
-        <Text as="h3" variant="body">Given to the action</Text>
-        <ParameterList label="Parameters given" parameters={given} />
+        {lent && <Text as="h3" variant="body">Given to the action</Text>}
+        <ParameterRows label="Parameters given" parameters={given} />
       </>}
+      {/* Nothing states what these will be: they are named, so that a short list is not read as all there is. Each name is a chip of its own. */}
+      {unset.length > 0 && <dl className={styles.rows}>
+        <Row icon="sliders-horizontal" label="Not set">
+          {/* A box of their own, which wraps: a row holds a number and its names to one line, and no name here gives way. */}
+          <span className={styles.chips}>
+            {unset.map(parameter => {
+              const { title, exact, hidden } = nameOf(parameter);
+              return (
+                <Fragment key={parameter.name}>
+                  {' '}
+                  <Chip size="small" tone="neutral">{exact === '' ? title : `${title} ${exact}`}</Chip>
+                  <Cutoff hidden={hidden} />
+                </Fragment>
+              );
+            })}
+          </span>
+        </Row>
+      </dl>}
     </section>
   );
 }
@@ -451,6 +499,8 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   const isArmed = useArmed();
 
   const { subject, context, pageOf, pageName = '', borrowed, facts = [] } = request;
+  // The host puts them on one of the two.
+  const parameters = request.parameters ?? borrowed?.given;
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;
   const only = batch?.targets.length === 1 ? batch.targets[0] : undefined;
   const dependentCounts = request.dependentCounts ?? only?.evidence?.dependentCounts ?? only?.dependentCounts;
@@ -469,12 +519,15 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   // A question that names no subject (an agent's) is about the target that the host bound to it.
   const isBound = subject === undefined && (request.stage === 'group' || request.stage === 'exact');
   const typeName = request.typeTarget === undefined || request.typeTarget.name === '' ? request.target.ResourceType : request.typeTarget.name;
-  const target = subject?.name ?? (isBound ? request.target.Object || typeName : '');
+  // An action of the plugin itself: the plugin is its target, and it has no connection.
+  const isOfPlugin = request.stage === 'exact' && request.providerDeclared && [request.target.Connection, request.target.ResourceType, request.target.Object].every(part => part === '');
+  const plugin = isOfPlugin ? { name: request.pluginName || request.target.Provider, kind: 'Plugin' } : undefined;
+  const target = (subject ?? plugin)?.name ?? (isBound ? request.target.Object || typeName : '');
   // An agent's object is called by its type too: by its id, as the question binds no name for it.
-  const targetKind = subject?.kind ?? (!isBound ? '' : request.typeTarget !== undefined ? 'Type' : request.target.Object === '' ? '' : request.target.ResourceType);
+  const targetKind = (subject ?? plugin)?.kind ?? (!isBound ? '' : request.typeTarget !== undefined ? 'Type' : request.target.Object === '' ? '' : request.target.ResourceType);
   const connection = subject?.meta ?? (isBound ? request.connectionName || request.target.Connection : '');
   // An id that stands under a name: of a type that shares its name, and of a plugin, which may call itself anything.
-  const pluginID = subject?.kind === 'Plugin' && connection === '' && subject.name !== request.target.Provider ? request.target.Provider : '';
+  const pluginID = targetKind === 'Plugin' && connection === '' && target !== request.target.Provider ? request.target.Provider : '';
   const hostID = request.typeTarget?.id ?? (request.stage === 'plugin-install' ? request.target.Object : pluginID);
   const connectionID = request.showConnectionID === true ? request.target.Connection : '';
   const scope = subject?.scopeUnknown === true ? undefined : subject?.scope !== undefined ? joined([subject.scope])
@@ -524,6 +577,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
               {connectionID !== '' && <HostId id={connectionID} />}
             </Row>
           )}
+          {isOfPlugin && <Row icon="server" label="Connection">None</Row>}
           <ScopeRows parts={scope} />
           {borrowed !== undefined && <Row icon="blocks" label="Owned by"><Plugin name={borrowed.owner} id={borrowed.ownerID} /></Row>}
           {facts.map(({ label, values }) => (
@@ -537,10 +591,10 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
               <Plugin name={pageName} id={pageOf} />
             </>}
           </Row>}
-          {borrowed !== undefined && (borrowed.given ?? []).length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
+          {(parameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || borrowed?.given !== undefined || context !== undefined || hasReach ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach ? 0 : undefined}>
         {hasReach && <dl id={reachId} className={styles.reach}>
           {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
           {dependentsTogether !== undefined && <Row icon="workflow" label="Dependents"><Known fact={dependentsTogether} /></Row>}
@@ -560,7 +614,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
             <Row key={name} icon="sliders-horizontal" label={<bdi className={styles.line}>{scopeLabel(name, 'Parameter')}</bdi>}><Quote text={text} label={name} /></Row>
           ))}
         </dl>}
-        {borrowed?.given !== undefined && borrowed.given.length > 0 && <Given parameters={borrowed.given} />}
+        {parameters !== undefined && parameters.length > 0 && <Given parameters={parameters} lent={borrowed !== undefined} />}
         {context !== undefined && <Why context={context} />}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>

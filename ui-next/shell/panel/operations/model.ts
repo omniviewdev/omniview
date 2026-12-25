@@ -1,4 +1,5 @@
-import { retryableActivity, subjectOf, type ActivityRecordLike, type ActivitySeverity, type SourceResolver } from '../activity';
+import type { RunAnswer } from '../../activity/run/types';
+import { retryableActivity, subjectOf, type ActivityRecordLike, type ActivitySeverity, type QuestionShown, type SourceResolver } from '../activity';
 import type { ToolBadge } from '../badge';
 import { failureText } from '../../core/failure';
 import { cleanText } from '../../core/fields/text';
@@ -183,6 +184,8 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
   const { title, message, details } = record.presentation;
   const said = message ?? (active ? undefined : (details ?? (task.unknownReason ? CONTACT_LOST : undefined)));
   const cause = said === undefined ? undefined : failureText(cleanText(said, MESSAGE));
+  // What it said last, where nobody knows how it ended.
+  const raw = cause?.raw ?? (state === 'unknown' && message !== undefined && details !== undefined && details !== message ? cleanText(details, MESSAGE) : undefined);
   const scope = scopeOf(record);
   const { actor } = record;
   const actorLabel = actor?.kind === 'agent' ? (actor.sessionLabel ? `Agent · Session ${actor.sessionLabel}` : 'Agent')
@@ -195,7 +198,9 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     ...(address === undefined ? {} : { object: cleanText(address.id, LINE) }),
     ...(scope === undefined ? {} : { scope }),
     ...(record.unanswered ? { unanswered: true } : {}),
+    ...(record.declined ? { declined: true } : {}),
     ...(active && record.asking ? { asks: true } : {}),
+    ...(record.run === undefined ? {} : { run: record.run }),
     ...(retry === undefined ? {} : { retry }),
     title: cleanText(title, LINE),
     actorLabel,
@@ -211,9 +216,9 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     dealt,
     cancel: batch?.kind === 'child' ? 'none' : cancelOf(task, active, requested),
     unread: dealt ? undefined : unreadOf(record, state, active),
-    subject: subjectOf(record.source, resolve),
+    subject: subjectOf(record.source, resolve, record.presentation.actions),
     message: cause?.text,
-    ...(cause?.raw === undefined ? {} : { raw: cause.raw }),
+    ...(raw === undefined ? {} : { raw }),
   };
 }
 
@@ -468,13 +473,23 @@ export function createOperations(deps: OperationsDeps): Operations {
       return;
     }
 
-    const shown = await asked(async () => feed.showQuestion(entry.record.id)).catch((error: unknown) => {
+    const told = await asked(async () => feed.showQuestion(entry.record.id)).catch((error: unknown): QuestionShown => {
       console.warn(`The question of "${entry.row.title}" could not be shown`, error);
-      return false;
+      return { shown: false, another: false };
     });
-    if (!shown && isAsking()) {
-      deps.unanswerable?.(entry.row.title);
+    if (told.shown || !isAsking()) {
+      return;
     }
+
+    if (!told.another) {
+      deps.unanswerable?.(entry.row.title);
+      return;
+    }
+
+    const other = [...entries.values()].find(({ record }) => record.id === told.other)?.row;
+    deps.unanswerable?.(entry.row.title, other === undefined ? {} : { title: other.title, answer: () => {
+      void answer(other.id);
+    } });
   }
 
   async function markRead(ids: readonly string[]): Promise<void> {
@@ -484,6 +499,15 @@ export function createOperations(deps: OperationsDeps): Operations {
         console.warn(`Could not mark the operation ${String(ids[index])} read`, answer.reason);
       }
     });
+  }
+
+  async function readRun(id: string): Promise<RunAnswer | undefined> {
+    try {
+      return await feed.readRun?.(id);
+    } catch (error) {
+      console.warn(`Could not read how the operation ${id} stands`, error);
+      return undefined;
+    }
   }
 
   async function refusedOf(ids: readonly string[], call: (id: string) => Promise<unknown>): Promise<readonly string[]> {
@@ -526,6 +550,8 @@ export function createOperations(deps: OperationsDeps): Operations {
     answer,
     retry,
     markRead,
+    readRun,
+    shows: (plugin, connection, address) => deps.resolve.shows?.(plugin, connection, address) === true,
     clear: async (ids) => refusedOf(ids, feed.clear),
     restore: async (ids) => refusedOf(ids, feed.restore),
   };

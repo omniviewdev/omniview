@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeActionCatalog, decodePinnedActionCatalog } from '../../action/catalogJSON';
+import { decodeActionCatalog, decodeActionDescriptor, decodePinnedActionCatalog } from '../../action/catalogJSON';
 import type { HostActionRequest } from '../../action/hostTypes';
 import { assertHostActionRequestBudget, encodeActionRequestJSON, encodeRequestJSON } from './requestJSON';
 import type { ActionRequest } from './domain';
@@ -143,4 +143,18 @@ describe('exact Wails request text', () => {
       expect(() => encodeActionRequestJSON(request)).toThrow('Invalid action schema number');
     },
   );
+});
+
+it('keeps a default as the bytes the host sent, so a run is pinned to the declaration as it is', () => {
+  // A number read as a JavaScript number would come back as 1 or 1000, and the host would refuse the pin as another declaration.
+  const sent = '{"id":"tune","label":"Tune","description":"","icon":"","scope":"instance","streaming":false,"effect":"write","formState":"read",'
+    + '"paramsSchema":{"type":"object","properties":{"ratio":{"type":"number","title":"Ratio","default":1.0},"limit":{"type":"integer","default":1e3},'
+    + '"mode":{"type":"string","default":"1.0"},"dry":{"type":"boolean","default":false},"default":{"type":"string"}}}}';
+  const descriptor = decodeActionDescriptor(sent);
+  expect(descriptor.paramsSchema?.properties?.ratio?.default).toBe('1.0');
+  expect(descriptor.paramsSchema?.properties?.mode?.default).toBe('"1.0"');
+  const encoded = encodeActionRequestJSON({ route: { connection: 'c' }, action: 'tune', input: { kind: 'null' }, expectedDescriptor: descriptor });
+  for (const piece of ['"default":1.0', '"default":1e3', '"default":"1.0"', '"default":false', '"default":{"type":"string"}']) {
+    expect(encoded).toContain(piece);
+  }
 });

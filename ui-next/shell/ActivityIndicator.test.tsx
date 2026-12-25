@@ -164,6 +164,24 @@ describe('a failed operation', () => {
   });
 });
 
+describe('what a run that goes on says of itself', () => {
+  const said = 'web-1 waits for budget web-budget, +2';
+  const waiting = (progress?: ActivityRecordLike['presentation']['progress']) => record('web', 'running', { presentation: { title: 'Restart', message: said, progress } });
+
+  it('is in the bar and in its row where there is no count', async () => {
+    mount([waiting()]);
+    expect(trigger()).toHaveAccessibleName(`Operations: Restart web north ${said}`);
+    await userEvent.setup().click(trigger());
+    expect(list().getByText(said)).toHaveAttribute('data-ov-clip');
+    expect(list().getByRole('button', { name: /Running, web-1 waits/ })).toBeInTheDocument();
+  });
+
+  it('gives way to the count', () => {
+    mount([waiting({ kind: 'units', current: '3', total: '5', unit: 'items' })]);
+    expect(trigger()).toHaveAccessibleName('Operations: Restart web north 3 of 5 items');
+  });
+});
+
 it('says nothing of a success after ten minutes', () => {
   mount([record('web', 'succeeded', { finishedAt: new Date(Date.now() - 11 * 60_000).toISOString() })]);
   expect(trigger()).toHaveAccessibleName('Operations');

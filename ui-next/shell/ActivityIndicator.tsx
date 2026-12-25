@@ -333,7 +333,7 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
           <span key={segment.class} className={styles.activitySegment} data-class={segment.isQuiet ? 'quiet' : segment.class}>
             <Icon name={segment.isQuiet ? 'circle-minus' : CLASS_GLYPHS[segment.class]} motion={segment.class === 'running' ? 'spin' : undefined} />
             <span className={styles.activityCaption}>{segment.text}</span>{' '}
-            {segment.sub === undefined ? null : <span className={styles.activityStep}>{segment.sub}{segment.at === undefined ? '' : ` ${when}`}</span>}{' '}
+            {segment.sub === undefined ? null : <span className={styles.activityStep} data-ov-clip="">{segment.sub}{segment.at === undefined ? '' : ` ${when}`}</span>}{' '}
           </span>
         ))}
       >

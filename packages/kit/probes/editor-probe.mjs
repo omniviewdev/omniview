@@ -366,6 +366,31 @@ async function exerciseUpdates(browser, engine, url, verify) {
   }
 }
 
+// What a caller puts in the lane (its commands, and the problem indicator) stands at the end of it, whether or not the lane draws an identity.
+async function exerciseLane(browser, url, verify) {
+  const measure = async (query) => {
+    const page = await browser.newPage({ viewport: viewports['1440x900'], deviceScaleFactor: 1 });
+    page.on('pageerror', (error) => verify(error.message, false));
+    await page.goto(`${new URL(fixture, url).href}?${query}`);
+    await page.locator(editorSelector).locator('.view-line').first().waitFor();
+    // The caller's part is what stands between the editor's own Symbols and its menu: a problem indicator, or the caller's command.
+    const gaps = await (await page.waitForFunction(() => {
+      const buttons = [...document.querySelectorAll('[data-ov-editor-toolbar] button')].filter((button) => button.getClientRects().length);
+      const symbols = buttons.findIndex((button) => button.getAttribute('aria-label') === 'Symbols');
+      const more = buttons.findIndex((button) => button.getAttribute('aria-label') === 'More editor actions');
+      if (symbols < 0 || more < symbols + 2) return null;
+      const box = (index) => buttons[index].getBoundingClientRect();
+      return { before: box(symbols + 1).left - box(symbols).right, after: box(more).left - box(more - 1).right };
+    }, null, { timeout: 10_000 })).jsonValue();
+    await page.context().close();
+    return gaps;
+  };
+  const named = await measure('');
+  verify(`beside an identity the caller's part follows the editor's own commands at the end (${Math.round(named.before)} px, ${Math.round(named.after)} px)`, named.before <= 9 && named.after <= 9);
+  const unnamed = await measure('commands');
+  verify(`without an identity the caller's commands stand at the end (${Math.round(unnamed.before)} px, ${Math.round(unnamed.after)} px)`, unnamed.before > 100 && unnamed.after <= 9);
+}
+
 const rounded = (n) => Math.round(n * 10) / 10;
 const span = (points) => [Math.min(...points), Math.max(...points)].map(rounded);
 
@@ -584,6 +609,10 @@ try {
           if (!pass) failures.push(`${key}: ${message}`);
         });
         console.log(key, JSON.stringify(report[key]));
+        await exerciseLane(browser, url, (message, pass) => {
+          console.log(`${engine}/lane ${pass ? 'ok' : 'FAILED'}: ${message}`);
+          if (!pass) failures.push(`${engine}/lane: ${message}`);
+        });
         await exerciseUpdates(browser, engine, url, (message, pass) => {
           console.log(`${engine}/update ${pass ? 'ok' : 'FAILED'}: ${message}`);
           if (!pass) failures.push(`${engine}/update: ${message}`);

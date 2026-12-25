@@ -447,16 +447,30 @@ func TestWorkThatWasStoppedKeepsHowFarItWas(t *testing.T) {
 
 func TestAQuestionIsShownOnlyForTheRunThatWaits(t *testing.T) {
 	s, _ := testService(t)
-	shown := 0
-	frontend := &FrontendService{Service: s, Realm: invocation.NewScope(invocation.KindWindow), Front: func() bool { shown++; return true }}
-	record, err := s.BeginOwnedTask(checkpointOwner, taskSpec("Copy"), nil)
-	mustRecord(t, record, err)
-	ok, err := frontend.ShowQuestion(frontendCaller(1), record.ID)
-	require.NoError(t, err)
-	require.False(t, ok)
-	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, record.ID, true))
-	ok, err = frontend.ShowQuestion(frontendCaller(1), record.ID)
-	require.NoError(t, err)
-	require.True(t, ok)
-	require.Equal(t, 1, shown)
+	front, raised := "question-2", []string{}
+	frontend := &FrontendService{Service: s, Realm: invocation.NewScope(invocation.KindWindow), Front: func(question string) (bool, bool) {
+		if front == "" || question != front {
+			return false, front != ""
+		}
+		raised = append(raised, question)
+		return true, false
+	}}
+	first, err := s.BeginOwnedTask(checkpointOwner, taskSpec("Copy"), nil)
+	mustRecord(t, first, err)
+	second, err := s.BeginOwnedTask(checkpointOwner, taskSpec("Move"), nil)
+	mustRecord(t, second, err)
+	show := func(id string) QuestionShown {
+		shown, showErr := frontend.ShowQuestion(frontendCaller(1), id)
+		require.NoError(t, showErr)
+		return shown
+	}
+	require.Equal(t, QuestionShown{Shown: false, Another: true, Other: ""}, show(first.ID), "the question is of no run, such as an end")
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, second.ID, "question-2"))
+	require.Equal(t, QuestionShown{Shown: false, Another: true, Other: second.ID}, show(first.ID), "the open one is another run's")
+	require.Empty(t, raised, "and is not brought up in its place")
+	require.Equal(t, QuestionShown{Shown: true, Another: false, Other: ""}, show(second.ID))
+	require.Equal(t, []string{"question-2"}, raised)
+	front = ""
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, second.ID, ""))
+	require.Equal(t, QuestionShown{Shown: false, Another: false, Other: ""}, show(second.ID), "it is answered")
 }

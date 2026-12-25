@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 25,
+  "revision": 27,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:779927f49f4ba20b6598e86359b90930db7594b1427aea581906d0ac72d916e8",
+  "digest": "sha256:fd5473ef0630a99b28945c8fc9ad9eb619e45864a0e58fe8f71ed5b7ceddf425",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2520,6 +2520,10 @@
     {
       "key": "export:SchemaFormItem",
       "since": 0
+    },
+    {
+      "key": "export:SchemaFormLive",
+      "since": 26
     },
     {
       "key": "export:SchemaFormObject",
@@ -11606,6 +11610,10 @@
       "since": 0
     },
     {
+      "key": "member:PageHeaderCommand.gone",
+      "since": 27
+    },
+    {
       "key": "member:PageHeaderCommand.icon",
       "since": 0
     },
@@ -13802,6 +13810,26 @@
       "since": 0
     },
     {
+      "key": "member:SchemaFormLive.maximum",
+      "since": 26
+    },
+    {
+      "key": "member:SchemaFormLive.minimum",
+      "since": 26
+    },
+    {
+      "key": "member:SchemaFormLive.outside",
+      "since": 26
+    },
+    {
+      "key": "member:SchemaFormLive.start",
+      "since": 26
+    },
+    {
+      "key": "member:SchemaFormLive.status",
+      "since": 26
+    },
+    {
       "key": "member:SchemaFormProps.additional",
       "since": 0
     },
@@ -13818,8 +13846,16 @@
       "since": 0
     },
     {
+      "key": "member:SchemaFormProps.fill",
+      "since": 26
+    },
+    {
       "key": "member:SchemaFormProps.label",
       "since": 0
+    },
+    {
+      "key": "member:SchemaFormProps.live",
+      "since": 26
     },
     {
       "key": "member:SchemaFormProps.onSubmit",

@@ -102,7 +102,7 @@ func TestARunIsAnsweredToItsPageAndIsInNoRecord(t *testing.T) {
 	ended, ok := s.Run(id)
 	require.True(t, ok)
 	require.Equal(t, next.Run.Items, ended.Run.Items, "the run stays after the end")
-	require.Equal(t, resourcev2.ActivityUnknown, ended.Run.Phases[1].State, "nobody told how the phase that ran ended")
+	require.Equal(t, resourcev2.ActivityRunning, ended.Run.Phases[1].State, "the producer said nothing after that")
 }
 
 // The run is written with the checkpoints in a file of its own: a host from before it reads the history as ever, and no line of a log
@@ -447,8 +447,8 @@ func TestAProducerThatFillsTheRunsFileLeavesTheOthersTheirs(t *testing.T) {
 	require.Greater(t, counts["alpha"], 20, "what the others leave is its own")
 }
 
-// After the end nothing runs: a part that nobody told the end of is unknown.
-func TestNothingOfAnEndedActivityStillRuns(t *testing.T) {
+// How the activity ended is said by its record. What was open in it then is kept as the producer left it, for the window to say.
+func TestTheRunOfAnEndedActivityStaysAsItCame(t *testing.T) {
 	parts := func() *resourcev2.ActivityRun {
 		return &resourcev2.ActivityRun{
 			Phases: []resourcev2.ActivityPhase{{ID: "a", Title: "Read", State: resourcev2.ActivityDone}, {ID: "b", Title: "Write", State: resourcev2.ActivityRunning}},
@@ -456,12 +456,11 @@ func TestNothingOfAnEndedActivityStillRuns(t *testing.T) {
 			Items:  []resourcev2.ActivityItem{{ID: "i", Title: "I", State: resourcev2.ActivityBlocked}},
 		}
 	}
-	const done, blocked, unknown = resourcev2.ActivityDone, resourcev2.ActivityBlocked, resourcev2.ActivityUnknown
-	requireParts := func(s *Service, id string, item resourcev2.ActivityState) {
+	requireParts := func(s *Service, id string) {
 		t.Helper()
 		got, ok := s.Run(id)
 		require.True(t, ok)
-		require.Equal(t, []resourcev2.ActivityState{done, unknown, unknown, item},
+		require.Equal(t, []resourcev2.ActivityState{resourcev2.ActivityDone, resourcev2.ActivityRunning, resourcev2.ActivityWaiting, resourcev2.ActivityBlocked},
 			[]resourcev2.ActivityState{got.Run.Phases[0].State, got.Run.Phases[1].State, got.Run.Groups[0].State, got.Run.Items[0].State})
 	}
 	s, root := testService(t)
@@ -474,14 +473,13 @@ func TestNothingOfAnEndedActivityStillRuns(t *testing.T) {
 	// The host that wrote the file did not shut down.
 	reopened, err := NewService(root, nil)
 	require.NoError(t, err)
-	requireParts(reopened, lost, unknown)
+	requireParts(reopened, lost)
 
 	_, err = s.FinishOwnedTask(checkpointOwner, sdk.FinishTaskRequest{ID: ended, State: stateFailed})
 	require.NoError(t, err)
-	requireParts(s, ended, blocked)
+	requireParts(s, ended)
 	require.NoError(t, s.retire(checkpointOwner))
-	requireParts(s, lost, unknown)
-	require.True(t, s.Snapshot().Records[0].Run.Unknown)
+	requireParts(s, lost)
 }
 
 func TestRunsAreLoadedOldestFirst(t *testing.T) {

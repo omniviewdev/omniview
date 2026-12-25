@@ -265,7 +265,7 @@ func openActionRig(t *testing.T, person *scriptedApprover) approverRig {
 				Subject:    &access.Subject{Name: "Widget", Kind: "Type", Meta: request.Route.Connection},
 				TypeTarget: &access.TypeTarget{Name: "Widget", IDDimension: "name"},
 				Title:      "Confirm action", Message: "Check the selected scope.", Label: "Continue", Effect: string(sdkaction.EffectWrite),
-				ProviderDeclared: true, DescriptorDigest: digest,
+				ProviderDeclared: true, DescriptorDigest: digest, Parameters: []access.Given{{Name: "name", Value: "example"}},
 			}
 		},
 		effects:    func() int { synctest.Wait(); return int(provider.dispatches.Load()) },
@@ -336,7 +336,7 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 				CatalogRevision: f.catalog.catalog.Stamp.Changes, Stage: "action-batch",
 				Subject: &access.Subject{Name: "2 resources", Kind: f.catalog.catalog.Resource.Types[0].DisplayName, Meta: first.Route.Connection},
 				Title:   "Restart (2 selected)?", Message: "This restarts (2 selected).", Label: "Restart", Effect: string(sdkaction.EffectWrite),
-				ProviderDeclared: true, DescriptorDigest: digest, Generation: "test-generation",
+				ProviderDeclared: true, DescriptorDigest: digest, Generation: "test-generation", Parameters: []access.Given{{Name: "replicas", Value: "18446744073709551615"}},
 			}
 		},
 		effects:    func() int { synctest.Wait(); return int(sent.Load()) },

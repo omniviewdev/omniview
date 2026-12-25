@@ -85,8 +85,8 @@
   }
 
   .field[data-ov-wide] {
-    flex-basis: 10ch;
-    width: 10ch;
+    flex-basis: 13ch;
+    width: 13ch;
   }
 
   .field::placeholder {

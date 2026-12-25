@@ -58,6 +58,20 @@ describe('LogView: an excerpt', () => {
     expect(heads(view)).toEqual(['Time', 'Level', 'Message']);
   });
 
+  it.each([false, true])('has no time column until a line has a time (wrap: %s)', (wrap) => {
+    const feed = createPushLogFeed();
+    feed.push([{ ...line(1, 'one'), timestamp: '' }]);
+    const view = render(<LogView label="worker" feed={feed} excerpt={12} wrap={wrap} />);
+    frame();
+    expect(heads(view)).toEqual(['Message']);
+    expect(view.getByRole('grid').getAttribute('aria-colcount')).toBe('1');
+    act(() => {
+      feed.push([line(2, 'two')]);
+    });
+    frame();
+    expect(heads(view)).toEqual(['Time', 'Message']);
+  });
+
   it('leaves a whole log its level column', () => {
     const feed = createPushLogFeed();
     feed.push([line(1, 'one')]);

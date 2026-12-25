@@ -4,7 +4,8 @@ import type { ConnectionNames } from '../connectionName';
 import { ActionParameters } from './ActionParameters';
 import { ActionSheet } from './ActionPlace';
 import type { ActionDialog as Dialog, ResultFacts } from './run';
-import { actionTitle, drawnText, wordedKeys } from './title';
+import { drawnText, wordedKeys } from '../../../consent/words';
+import { actionTitle } from './title';
 import styles from './ActionDialogs.module.css';
 
 export type ActionDialogProps = { readonly dialog: Dialog; readonly pluginName?: ((id: string) => string) | undefined; readonly names?: ConnectionNames | undefined };
@@ -66,6 +67,7 @@ export function ActionDialog({ dialog, pluginName, names }: ActionDialogProps) {
       autoPreview={dialog.preview?.auto}
       blocked={dialog.blocked}
       refused={dialog.refused}
+      state={dialog.state}
       keep={dialog.keep}
       onEdit={dialog.edit}
       onSubmit={dialog.submit}

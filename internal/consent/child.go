@@ -117,7 +117,12 @@ func (d *dialog) receive(parent io.Reader) {
 		if n, _ := parent.Read(more[:]); n != 1 || more[0] != raise {
 			return
 		}
-		if d.onRaise != nil {
+		isMeant, err := readRaise(parent, frame.Request.ID)
+		if err != nil {
+			return
+		}
+		// The window comes to the front for its own question alone.
+		if isMeant && d.onRaise != nil {
 			d.onRaise()
 		}
 	}

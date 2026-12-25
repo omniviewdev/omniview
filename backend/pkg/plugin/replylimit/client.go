@@ -21,7 +21,8 @@ func NewClient(conn grpc.ClientConnInterface) *resourceplugin.Client {
 	client := resourceplugin.NewClient(getLimitConn{conn})
 	// What this host does with the features that ask something of it. Add one here only with the code that does it.
 	client.Announce(
-		resourcev2.FeatureActivityRun, // The actions host takes the run out of every event before it records or passes one on: see splitRun there.
+		resourcev2.FeatureActivityRun,     // The actions host takes the run out of every event before it records or passes one on: see splitRun there.
+		resourcev2.FeatureActionFormHints, // A window reads the titles, the defaults and the read of an action's form.
 	)
 	return client
 }

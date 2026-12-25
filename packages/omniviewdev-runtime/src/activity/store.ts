@@ -31,7 +31,7 @@ export type ActivityView = {
 const attribution = ['actor', 'origin'] as const;
 const hostFields = [
   ...attribution, 'retryRootId', 'attempt', 'retrySuperseded', 'typeTarget',
-  'batchSize', 'batchChild', 'batchSkipped', 'unanswered',
+  'batchSize', 'batchChild', 'batchSkipped', 'unanswered', 'declined',
 ] as const;
 
 function fillHostFields(record: ActivityRecord, view: ActivityRecord, fields: readonly (typeof hostFields)[number][] = hostFields): ActivityRecord {
