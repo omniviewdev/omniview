@@ -317,5 +317,5 @@ it('fits the Operation column to the whole of what its cell says, the object too
     },
   } })]);
   const table = lastTable();
-  expect(table.columns[0]?.text?.(table.rows[0] as never)).toBe('Scale · web (zone: shop)');
+  expect(table.columns[0]?.text?.(table.rows[0])).toBe('Scale · web (zone: shop)');
 });
