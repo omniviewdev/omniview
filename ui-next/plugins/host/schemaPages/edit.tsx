@@ -186,28 +186,28 @@ function Conflicted({ conflict, mine, theirs, waiting, rewrites, titled, onKeep,
             {conflict.orphaned ? <Status role="attention">Parent removed</Status> : null}
           </div>
         ) : null}
-      <KeyValue labelWidth={96} rows={[sideRow('Mine', typed, from), sideRow('Theirs', there, from)]} />
-      {open && cut ? (
-        <div className={styles.wholes}>
-          {[{ label: 'Mine', side: typed }, { label: 'Theirs', side: there }].map(({ label, side }) => ('whole' in side ? (
-            <pre key={label} className={styles.whole} role="region" aria-label={`${label}, ${path}`} tabIndex={0} data-ov-scroll-region="" data-ov-selectable="">{printable(side.whole, true)}</pre>
-          ) : null))}
-        </div>
-      ) : null}
-      <div className={styles.choices}>
-        <Button size="compact" description={path} disabledReason={off} onClick={() => {
-          onKeep(conflict);
-        }}>Keep my value</Button>
-        <Button size="compact" description={path} disabledReason={off} data-ov-tip={rewrites ? 'Rewrites the text' : undefined} onClick={() => {
-          onTake(conflict);
-        }}>Take theirs</Button>
-        {cut ? (
-          <Button size="compact" description={path} aria-expanded={open} onClick={() => {
-            setOpen(!open);
-          }}>{open ? 'Hide whole' : 'Show whole'}</Button>
+        <KeyValue labelWidth={96} rows={[sideRow('Mine', typed, from), sideRow('Theirs', there, from)]} />
+        {open && cut ? (
+          <div className={styles.wholes}>
+            {[{ label: 'Mine', side: typed }, { label: 'Theirs', side: there }].map(({ label, side }) => ('whole' in side ? (
+              <pre key={label} className={styles.whole} role="region" aria-label={`${label}, ${path}`} tabIndex={0} data-ov-scroll-region="" data-ov-selectable="">{printable(side.whole, true)}</pre>
+            ) : null))}
+          </div>
         ) : null}
-      </div>
-    </Stack>
+        <div className={styles.choices}>
+          <Button size="compact" description={path} disabledReason={off} onClick={() => {
+            onKeep(conflict);
+          }}>Keep my value</Button>
+          <Button size="compact" description={path} disabledReason={off} data-ov-tip={rewrites ? 'Rewrites the text' : undefined} onClick={() => {
+            onTake(conflict);
+          }}>Take theirs</Button>
+          {cut ? (
+            <Button size="compact" description={path} aria-expanded={open} onClick={() => {
+              setOpen(!open);
+            }}>{open ? 'Hide whole' : 'Show whole'}</Button>
+          ) : null}
+        </div>
+      </Stack>
     </div>
   );
 }
@@ -573,6 +573,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     at?.scrollIntoView?.({ block: 'center' });
     at?.querySelector('button')?.focus({ preventScroll: true });
   };
+
   const discard = () => {
     changed();
     setTyped(undefined);
@@ -580,6 +581,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     setDrafts(drafts + 1);
     setKept(new Map());
   };
+
   const status = off === undefined ? undefined : <Status role={off.role} motion="still">{off.word}</Status>;
   // The count of what waits for an answer takes the person to the first.
   const lead = off?.role !== 'attention' || conflicts.length === 0 ? status : <Button variant="ghost" size="compact" icon="status-warning" onClick={toConflict}>{off.word}</Button>;
