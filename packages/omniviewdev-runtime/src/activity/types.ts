@@ -79,6 +79,8 @@ export type ActivityRecord = {
   readonly batchSize?: number;
   readonly batchChild?: boolean;
   readonly batchSkipped?: boolean;
+  /** The run never began: nobody answered its question in time. */
+  readonly unanswered?: boolean;
   data?: Value;
   task?: {
     state: TaskState;

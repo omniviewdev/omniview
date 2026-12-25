@@ -1,7 +1,7 @@
 import { ActivityTrack, Button, formatUnit, Icon, IconButton, Popover, Status, Text, tip, useAge } from '@omniviewdev/kit';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
 import { activity } from './activity';
-import { CLASS_GLYPHS, endedWhen, faceOf, hold, isOpenFailure, listed, nameOf, segmentsOf, successWhen, tally, trackOf, windowWorkOf, type Tally } from './activity/model';
+import { CLASS_GLYPHS, counted, endedWhen, faceOf, hold, isOpenFailure, listed, nameOf, segmentsOf, successWhen, tally, trackOf, windowWorkOf, type Tally } from './activity/model';
 import { TIMING } from './core/notices';
 import { useMaybePanel } from './panel/context';
 import type { Operation, Operations, OperationsSnapshot } from './panel/operations/types';
@@ -43,7 +43,7 @@ function Row({ row, now, lost, undo, onOpen, onClear, onUndo }: RowProps) {
   const name = nameOf(row);
   const face = faceOf(row);
   const track = trackOf(row);
-  const place = [row.target, row.actorLabel === 'You' ? undefined : row.actorLabel].filter((part) => part !== undefined).join(' · ');
+  const place = [[row.target, row.scope].filter((part) => part !== undefined).join(' / ') || undefined, row.actorLabel === 'You' ? undefined : row.actorLabel].filter((part) => part !== undefined).join(' · ');
   const ended = useAge(row.active ? undefined : (row.endedAt ?? row.startedAt), endedWhen);
   // How long work runs, on the one clock of the open popover; for what ended, when it did.
   const took = Math.max(0, Math.floor(((row.endedAt ?? now) - row.startedAt) / 1000));
@@ -204,8 +204,8 @@ function Glance({ all, undoable, shownAs, showAll, onOpen, onClear, onUndo }: Gl
 }
 
 /**
- * What runs, what failed and what ended last, in the status bar: the counts of the one tally (`activity/model.ts`), or one activity by its name, and a glance at the worst of them. A failure stays until it is cleared or a later run
- * of the same work succeeds; to look at it only takes its colour. The one ring that turns in the window is here.
+ * What runs, what failed and what ended last, in the status bar: the counts of the one tally (`activity/model.ts`), or one activity by its name, and a glance at what goes on and what ended last. A failure is counted until
+ * the list was opened, and stays in the list until it is cleared or a later run of the same work succeeds. The one ring that turns in the window is here.
  */
 export function ActivityIndicator({ binding }: { readonly binding?: ActivityBinding | undefined }) {
   const work = useSyncExternalStore(activity.subscribe, activity.getSnapshot);
@@ -231,9 +231,25 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
       window.clearTimeout(timer);
     };
   }, [open, undoable]);
-  // The popover is the only page this window's own work has: closed, its failures were seen.
-  useEffect(() => (open ? activity.see : undefined), [open]);
   const all = tally(service, work);
+  const see = useEffectEvent(() => {
+    activity.see();
+    const unseen = [...counted(all, 'failed'), ...counted(all, 'unknown')].filter((row) => windowWorkOf(row) === undefined).map(recordOf);
+    if (unseen.length > 0) {
+      void binding?.operations.markRead(unseen);
+    }
+  });
+  // What had failed when the list was opened was seen then; what fails while it is open, when it closes. The host keeps it, for every window and the next run.
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+
+    see();
+    return () => {
+      see();
+    };
+  }, [open]);
   const segments = segmentsOf(all);
   const [first] = segments;
   const when = useAge(first?.at, first?.class === 'ended' ? successWhen : endedWhen);
@@ -307,14 +323,14 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
     <div className={styles.activity}>
       <Popover
         label={label}
-        description={first !== undefined && first.at !== undefined ? all[first.class][0]?.message : undefined}
+        description={first !== undefined && first.at !== undefined ? counted(all, first.class)[0]?.message : undefined}
         align="end"
         width="wide"
         open={open}
         onOpenChange={setOpen}
         data-shell-part="activity"
         face={shown.length === 0 ? <><Icon name={OPERATIONS_ICON} />{OPERATIONS_WORDS.name}</> : shown.map((segment) => (
-          <span key={segment.class} className={styles.activitySegment} data-class={segment.class} data-quiet={segment.quiet === true ? '' : undefined}>
+          <span key={segment.class} className={styles.activitySegment} data-class={segment.class}>
             <Icon name={CLASS_GLYPHS[segment.class]} motion={segment.class === 'running' ? 'spin' : undefined} />
             <span className={styles.activityCaption}>{segment.text}</span>{' '}
             {segment.sub === undefined ? null : <span className={styles.activityStep}>{segment.sub}{segment.at === undefined ? '' : ` ${when}`}</span>}{' '}

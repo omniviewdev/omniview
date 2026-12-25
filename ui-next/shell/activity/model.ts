@@ -2,7 +2,7 @@ import { formatUnit, type ActivityTrackPart, type IconName } from '@omniviewdev/
 import type { RecentActivity, RunningActivity, WindowActivity } from '../activity';
 import { HOST_SOURCE } from '../panel/activity';
 import type { BatchParent, Operation, OperationsSnapshot } from '../panel/operations/types';
-import { BATCH_WORDS, PARTIAL_FACE, STATE_FACES, type StateFace } from '../panel/operations/words';
+import { BATCH_WORDS, PARTIAL_FACE, STATE_FACES, UNANSWERED_FACE, type StateFace } from '../panel/operations/words';
 
 // The one place that counts and words the activities of the status bar: the operations of the host's activity service and this window's own short work, as rows of one kind. Each is in exactly one class.
 
@@ -101,8 +101,11 @@ export function tally({ rows, unavailable }: Pick<OperationsSnapshot, 'rows' | '
   return { ...made, unlisted: work.count - work.running.length };
 }
 
-/** The rows of a glance, worst first, then what ended last. */
-export const listed = (all: Tally): readonly Operation[] => [...WORST_FIRST.flatMap((kind) => all[kind]), ...all.ended];
+const timeOf = (row: Operation): number => (row.active ? row.startedAt : (row.endedAt ?? row.startedAt));
+
+/** The rows of a glance: what waits to begin (a question may be open), what runs, then what ended, each the newest first. */
+export const listed = (all: Tally): readonly Operation[] => [...WORST_FIRST.flatMap((kind) => all[kind]), ...all.ended]
+  .sort((a, b) => Number(b.active) - Number(a.active) || Number(b.state === 'starting') - Number(a.state === 'starting') || timeOf(b) - timeOf(a));
 
 /** It ended badly, and nobody has dealt with it. */
 export const isOpenFailure = (row: Operation): boolean => (row.state === 'failed' || row.state === 'unknown') && !row.dealt;
@@ -146,7 +149,10 @@ export function hold(all: Tally, before?: Held, wanted: ReadonlySet<string> = ne
   return rows.length === before.rows.length && rows.every((row, index) => row === before.rows[index]) ? before : { ...before, rows };
 }
 
-export const countOf = (all: Tally, kind: ActivityClass): number => all[kind].length + (kind === 'running' ? all.unlisted : 0);
+/** The rows of a class that the bar counts: a failure is counted until a person has seen it, and stays in the list until it is dealt with. */
+export const counted = (all: Tally, kind: ActivityClass): readonly Operation[] => (kind === 'failed' || kind === 'unknown' ? all[kind].filter((row) => row.unread !== undefined) : all[kind]);
+
+export const countOf = (all: Tally, kind: ActivityClass): number => counted(all, kind).length + (kind === 'running' ? all.unlisted : 0);
 
 function countWord(all: Tally, kind: (typeof WORST_FIRST)[number]): string {
   const count = countOf(all, kind);
@@ -183,15 +189,13 @@ export type Segment = {
   readonly sub?: string | undefined;
   /** When it ended, for one that did. */
   readonly at?: number | undefined;
-  /** It was looked at: it stays, without its colour. */
-  readonly quiet?: boolean | undefined;
 };
 
 const placed = (row: Operation): string => [middle(nameOf(row), 40), row.target === undefined ? '' : middle(row.target, 24)].filter((part) => part !== '').join(' ');
 
 function leftOf(row: Operation): string | undefined {
   if (!isParent(row.batch)) {
-    return row.progress?.text;
+    return row.progress?.step ?? row.progress?.text;
   }
 
   const { total, states } = row.batch;
@@ -207,10 +211,9 @@ export function segmentsOf(all: Tally): readonly Segment[] {
   }
 
   return kinds.map((kind, index): Segment => {
-    const [only, second] = all[kind];
-    const quiet = (kind === 'failed' || kind === 'unknown') && all[kind].every((row) => row.unread === undefined);
+    const [only, second] = counted(all, kind);
     if (only === undefined || second !== undefined || index > 0 || countOf(all, kind) > 1 || kind === 'plugin') {
-      return { class: kind, text: countWord(all, kind), quiet };
+      return { class: kind, text: countWord(all, kind) };
     }
 
     switch (kind) {
@@ -222,13 +225,17 @@ export function segmentsOf(all: Tally): readonly Segment[] {
         return { class: kind, text: placed(only), sub: 'no contact' };
       case 'failed':
       case 'unknown':
-        return { class: kind, text: placed(only), sub: kind, at: only.endedAt ?? only.startedAt, quiet };
+        return { class: kind, text: placed(only), sub: kind, at: only.endedAt ?? only.startedAt };
     }
   });
 }
 
 /** The state of an activity: the tool's own words, and how many of a batch failed. A failure that was dealt with keeps its word without its colour. */
 export function faceOf(row: Operation): StateFace {
+  if (row.unanswered) {
+    return UNANSWERED_FACE;
+  }
+
   if (row.dealt) {
     return { role: 'stopped', word: STATE_FACES[row.state].word };
   }
@@ -263,7 +270,7 @@ export function trackOf(row: Operation): TrackFace | undefined {
   }
 
   const { progress } = row;
-  return { total: progress?.fraction === undefined ? undefined : 1, parts: [{ role: 'good', count: progress?.fraction ?? 0, label: '' }], text: progress?.text };
+  return { total: progress?.fraction === undefined ? undefined : 1, parts: [{ role: 'good', count: progress?.fraction ?? 0, label: '' }], text: progress?.step ?? progress?.text };
 }
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;

@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -49,7 +50,7 @@ const (
 	pageHostRefusal   = "A page cannot run an action of the host."
 	pageReadRefusal   = "This call runs only actions that read. Use runAction to run an action that changes something."
 	pageDeclinedText  = "The request was not approved."
-	pageExpiredText   = "The confirmation expired."
+	pageExpiredText   = hostactivity.QuestionExpired
 	pageWithdrawnText = "The page changed before the request was approved."
 	pageApplyWaiting  = "An apply of this resource from this window is already waiting."
 )

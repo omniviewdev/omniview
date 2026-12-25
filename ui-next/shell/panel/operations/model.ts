@@ -123,9 +123,9 @@ function isDealt(record: TaskRecord, tasks: ReadonlyMap<string, TaskRecord>, rep
 const RANK: Readonly<Record<ActivitySeverity, number>> = { success: 0, info: 1, warning: 2, error: 3 };
 
 /** S74: what a finished task's own state says of it. The record's own severity raises it and never lowers it. */
-const OF_STATE: Readonly<Record<OperationState, ActivitySeverity>> = { starting: 'info', running: 'info', paused: 'info', succeeded: 'success', failed: 'error', denied: 'warning', cancelled: 'info', unknown: 'warning' };
+const OF_STATE: Readonly<Record<OperationState, ActivitySeverity>> = { starting: 'info', running: 'info', paused: 'info', succeeded: 'success', failed: 'error', denied: 'info', cancelled: 'info', unknown: 'warning' };
 
-/** S81: a finished task needs a look when it failed, was denied, has an unknown outcome, or when its record says so, and nobody has had it. An active task is never unread: it becomes unread when it finishes. */
+/** S81: a finished task needs a look when it failed, has an unknown outcome, or when its record says so, and nobody has had it. An active task is never unread: it becomes unread when it finishes. */
 function unreadOf(record: ActivityRecordLike, state: OperationState, active: boolean): Operation['unread'] {
   if (active || record.visibility.read) {
     return undefined;
@@ -170,6 +170,13 @@ function resourceOf(address: NonNullable<ActivityRecordLike['source']['resource'
   return where === '' ? address.id : `${address.id} (${where})`;
 }
 
+/** Where the target of a record is within its connection. A query over several places names none. */
+function scopeOf({ source: { resource }, typeTarget }: TaskRecord): string | undefined {
+  const values = resource?.reference.address.scope?.map(({ value }) => value) ??
+    typeTarget?.scope?.flatMap((entry) => (entry.match === 'oneOf' && entry.values.length === 1 ? entry.values : [])) ?? [];
+  return values.length === 0 ? undefined : values.join(' / ');
+}
+
 function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operation['retry'], parent: BatchParent | undefined, dealt: boolean, resolve: SourceResolver): Operation {
   const { task } = record;
   const batch: Operation['batch'] = record.batchChild && record.parentId !== undefined
@@ -179,7 +186,10 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
 
   const plugin = pluginOf(record);
   const connection = record.source.connectionID;
-  const active = ACTIVE[task.state];
+  // Nothing was run, so nothing failed.
+  const state = record.unanswered ? 'denied' : task.state;
+  const active = ACTIVE[state];
+  const scope = scopeOf(record);
   const { actor } = record;
   const actorLabel = actor?.kind === 'agent' ? (actor.sessionLabel ? `Agent · Session ${actor.sessionLabel}` : 'Agent')
     : actor?.kind === 'automation' ? (actor.sessionLabel ? `Automation · Grant ${actor.sessionLabel}` : 'Automation')
@@ -190,11 +200,13 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     ...(batch === undefined ? {} : { batch }),
     ...(resource === undefined ? {} : { resource }),
     ...(address === undefined ? {} : { object: address.id }),
+    ...(scope === undefined ? {} : { scope }),
+    ...(record.unanswered ? { unanswered: true } : {}),
     ...(retry === undefined ? {} : { retry }),
     title: record.presentation.title,
     actorLabel,
     own: plugin !== undefined && actor === undefined && record.action === undefined,
-    state: task.state,
+    state,
     active,
     progress: active ? progressOf(record.presentation.progress) : undefined,
     source: resolve.plugin(plugin),
@@ -203,7 +215,7 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     endedAt: active || record.finishedAt === undefined ? undefined : Date.parse(record.finishedAt),
     dealt,
     cancel: batch?.kind === 'child' ? 'none' : cancelOf(task, active, requested),
-    unread: dealt ? undefined : unreadOf(record, task.state, active),
+    unread: dealt ? undefined : unreadOf(record, state, active),
     subject: subjectOf(record.source, resolve),
     message: record.presentation.message ?? (active ? undefined : record.presentation.details),
   };

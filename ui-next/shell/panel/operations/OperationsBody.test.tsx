@@ -323,12 +323,18 @@ describe('the State column', () => {
     ['paused', 'stopped', 'circle-minus', 'Paused'],
     ['succeeded', 'healthy', 'status-success', 'Succeeded'],
     ['failed', 'error', 'status-error', 'Failed'],
-    ['denied', 'attention', 'status-warning', 'Denied'],
+    ['denied', 'stopped', 'circle-minus', 'Denied'],
     ['cancelled', 'stopped', 'circle-minus', 'Canceled'],
     ['unknown', 'attention', 'status-warning', 'Outcome unknown'],
   ])('says a task that is %s with the %s role (glyph %s) and the word "%s"', (state, role, glyph, word) => {
     mount([task('a', { title: 'The work', state })]);
     expect(stateOf('The work')).toMatchObject({ role, glyph, word });
+  });
+
+  it('says that a question was not answered, without the colour of a failure, and why in the tip', () => {
+    const asked = task('a', { title: 'Asked', state: 'failed' });
+    mount([{ ...asked, unanswered: true, presentation: { ...asked.presentation, details: 'The confirmation expired.' } }]);
+    expect(stateOf('Asked')).toMatchObject({ role: 'stopped', glyph: 'circle-minus', word: 'Not answered', tip: 'The confirmation expired.' });
   });
 
   it('draws work that has not started with the clock, not the loader of work that is under way: waiting is not moving (SR1)', () => {

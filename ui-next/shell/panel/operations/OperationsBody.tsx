@@ -9,7 +9,7 @@ import { ago, stampOf } from './ago';
 import styles from './Operations.module.css';
 import { OPERATIONS_EMPTY, OPERATIONS_ICON, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './tool';
 import type { BatchParent, Operation, Operations } from './types';
-import { BATCH_WORDS, CANCELING, CANCELING_FACE, NO_PROGRESS, NO_START, NO_TARGET, OPEN_ICON, OPENING_RETRY, PARTIAL_FACE, SKIPPED_FACE, STATE_FACES, type StateFace } from './words';
+import { BATCH_WORDS, CANCELING, CANCELING_FACE, NO_PROGRESS, NO_START, NO_TARGET, OPEN_ICON, OPENING_RETRY, PARTIAL_FACE, SKIPPED_FACE, STATE_FACES, UNANSWERED_FACE, type StateFace } from './words';
 
 // The body of the Operations tool (ch16 S122: "an `H.dataView` over the record store"): the empty words, or what the window says when it could not read the activity service (the feed's error: a failed read holds no task either, and "No operations"
 // would say what the window does not know), or the table of the host's tasks, running first, with the footer's count. It draws what the model says (./model.ts) and decides nothing: the order, the words of progress, what Cancel may say
@@ -104,7 +104,7 @@ function stateCell(row: Operation): ReactNode {
   const partial = row.state === 'failed' && row.batch?.kind === 'parent' &&
     row.batch.states.succeeded > 0 && row.batch.states.succeeded < row.batch.total;
   const showReason = row.state === 'failed' || row.state === 'denied' || row.state === 'unknown' || (row.batch !== undefined && !row.active);
-  return statusOf(partial ? PARTIAL_FACE : STATE_FACES[row.state], showReason ? row.message : undefined);
+  return statusOf(partial ? PARTIAL_FACE : row.unanswered ? UNANSWERED_FACE : STATE_FACES[row.state], showReason ? row.message : undefined);
 }
 
 function batchText({ total, observed, states }: BatchParent): string {

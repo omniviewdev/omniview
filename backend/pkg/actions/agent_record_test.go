@@ -235,6 +235,28 @@ func TestAgentFinishSurfacesCommitErrorFromHubObservation(t *testing.T) {
 	require.Empty(t, history.ends)
 }
 
+// Nobody's answer is no failure of the work: a person's record keeps why it ended, and an agent's, which holds no detail, ends as a refusal.
+func TestAnExpiredQuestionIsNotRecordedAsAFailureOfTheWork(t *testing.T) {
+	service := newRecorderTestService(t)
+	_, agent, err := NewAgentRecorder(service, nil).Begin(t.Context(), access.Confirmation{PluginID: "alpha", SessionID: agentTestSession, MCPName: "alpha_resource_action"})
+	require.NoError(t, err)
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+	ctx, err = invocation.NewBoundary(nil).Admit(ctx, "resource.Action", invocation.Target{Provider: "alpha"})
+	require.NoError(t, err)
+	presentation := recorderTestPresentation("alpha")
+	person, err := NewRecorder(service, nil, nil).Begin(ctx, "alpha", resourcev2.ActionRequest{}, &presentation, "")
+	require.NoError(t, err)
+
+	recordPredispatchFailure(ctx, agent, consentRefusal(confirmationTimedOut))
+	recordPredispatchFailure(ctx, person, consentRefusal(confirmationTimedOut))
+	records := map[string]hostactivity.Record{}
+	for _, record := range service.Snapshot().Records {
+		records[record.ID] = record
+	}
+	require.Equal(t, "denied", records[agent.ID()].Task.State)
+	require.True(t, records[person.ID()].Unanswered)
+}
+
 func TestDenyRecordingKeepsHumanOutcomeAndPresentation(t *testing.T) {
 	service := newRecorderTestService(t)
 	presentation := recorderTestPresentation("alpha")

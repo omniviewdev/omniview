@@ -72,6 +72,11 @@ export class Record {
     "batchChild"?: boolean;
     "batchSkipped"?: boolean;
 
+    /**
+     * Unanswered says that the run never began, because nobody answered its question in time. Its saved state is "failed".
+     */
+    "unanswered"?: boolean;
+
     /** Creates a new Record instance. */
     constructor($$source: Partial<Record> = {}) {
         if (!("id" in $$source)) {
