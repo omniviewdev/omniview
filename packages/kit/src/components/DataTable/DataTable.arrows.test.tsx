@@ -46,6 +46,36 @@ describe('the controls of the rows', () => {
     expect(opened).not.toHaveBeenCalled();
   });
 
+  it('keep no key that moves nothing, so that what stands around the table hears it, and open no menu at the last row', async () => {
+    table();
+    const heard: string[] = [];
+    const listen = (event: KeyboardEvent) => {
+      if (!event.defaultPrevented) {
+        heard.push(event.key);
+      }
+    };
+    document.body.addEventListener('keydown', listen);
+    const press = async (role: 'link' | 'button' | 'checkbox', name: string, ...keys: string[]) => {
+      screen.getByRole(role, { name }).focus();
+      for (const pressed of keys) {
+        await key(pressed);
+      }
+    };
+
+    await press('link', 'alpha', 'ArrowUp');
+    await press('checkbox', 'Select alpha', 'ArrowLeft', 'Home');
+    await press('link', 'gamma', 'ArrowDown');
+    await press('button', 'Actions for alpha', 'ArrowRight', 'End');
+    expect(heard).toEqual(['ArrowUp', 'ArrowLeft', 'Home', 'ArrowDown', 'ArrowRight', 'End']);
+
+    heard.length = 0;
+    await press('button', 'Actions for gamma', 'ArrowDown');
+    await press('button', 'Actions for alpha', 'ArrowUp');
+    expect(opened).not.toHaveBeenCalled();
+    expect(heard).toEqual([]);
+    document.body.removeEventListener('keydown', listen);
+  });
+
   it('include the row buttons: along the row to each, and up or down to the same button of the next one', async () => {
     const onPress = vi.fn();
     table({ items: [{ id: 'logs', label: 'Logs' }, { id: 'shell', label: 'Shell' }], rowName: (row) => row.name, onPress });
