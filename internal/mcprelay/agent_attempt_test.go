@@ -389,6 +389,22 @@ func TestGroupedReadActionStaysQuietThroughExactConsent(t *testing.T) {
 	require.Empty(t, history.finished)
 }
 
+// An agent's question about a type that shares its name with another type of the connection says which one by its id.
+func TestAgentConsentSaysTheIDOfATypeWhoseNameAnotherTypeShares(t *testing.T) {
+	descriptor := groupChangeDescriptor()
+	history := newRelayRunHistoryProbe()
+	h, _, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, typeCount: 2, actionDescriptors: []sdkaction.Descriptor{descriptor}}, history)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	done := asyncRelayTool(t.Context(), h.connect(t, nil), groupChangeCall())
+	exact := h.presenter.nextForCall(t.Context(), t, done)
+	require.Equal(t, "exact", exact.request.Stage)
+	encoded, err := json.Marshal(exact.request.TypeTarget)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"name":"Items","id":"opaque/items"}`, string(encoded))
+	exact.decide <- false
+	receiveRelay(t, done)
+}
+
 func requireExactConsent(t *testing.T, group, exact shownConsent, descriptor sdkaction.Descriptor) {
 	t.Helper()
 	digest, err := sdkaction.DescriptorDigest(descriptor)

@@ -441,7 +441,7 @@ func (h *Hub) beginApplyRecording(pending *pendingConsent, plan ApplyPlan, reque
 	caller, _ := invocation.FromContext(plan.Context)
 	recordCtx := pending.recordingContext(pending.ctx, sdkaction.OutcomeCancelled)
 	var presentation *resourcev2.ActivityPresentation
-	if applyPageOf(plan.Context, caller.Target()) != "" {
+	if pageOf(plan.Context, caller.Target()) != "" {
 		run := applyRunRequest(request)
 		presentation = new(actionRecordPresentation(&run))
 		presentation.Message = applyPageRecord
@@ -455,8 +455,8 @@ const (
 	applyPageRecord   = "Started by a page of the plugin."
 )
 
-// applyPageOf is the plugin whose page started this apply, or empty for the window's own.
-func applyPageOf(ctx context.Context, target invocation.Target) string {
+// pageOf is the plugin whose page started this run, or empty for the window's own.
+func pageOf(ctx context.Context, target invocation.Target) string {
 	if pageLaneOf(ctx) != laneRun {
 		return ""
 	}
@@ -487,7 +487,7 @@ func (h *Hub) askApply(pending *pendingConsent, place *seat, plan ApplyPlan, wri
 		return invalidApply("The apply cannot be confirmed.")
 	}
 	text := sdkaction.Confirmation{Title: "Apply changes", Message: review.message(write), Label: applyLabel}
-	page := applyPageOf(plan.Context, target)
+	page := pageOf(plan.Context, target)
 	if page != "" {
 		text.Title = fmt.Sprintf(applyPageQuestion, page)
 	}

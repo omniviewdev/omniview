@@ -402,13 +402,25 @@ func (h *Hub) connectionLabel(plugin, connection string) (string, bool) {
 	return names.ConsentConnectionLabel(plugin, connection)
 }
 
-// NameTypeTarget says which type a question is about, where its target is a type and no object of it.
-func NameTypeTarget(confirmation *access.Confirmation, typ *resourcev2.ResourceType) {
+// SharesTypeName says whether another of the types is shown under the name of typ.
+func SharesTypeName(types []resourcev2.ResourceType, typ *resourcev2.ResourceType) bool {
+	return slices.ContainsFunc(types, func(other resourcev2.ResourceType) bool {
+		return other.DisplayName == typ.DisplayName && other.Type != typ.Type
+	})
+}
+
+// NameTypeTarget says which type a question is about, where its target is a type and no object of it. shared says that another type has the name ([SharesTypeName]):
+// the question then says the id beside it.
+func NameTypeTarget(confirmation *access.Confirmation, typ *resourcev2.ResourceType, shared bool) {
 	if confirmation.Target.Object != "" || confirmation.Target.ResourceType == "" {
 		return
 	}
 	name, _ := apperror.PublicText(typ.DisplayName, subjectLabelRunes)
-	about := &access.TypeTarget{Name: name, IDDimension: ""}
+	about := &access.TypeTarget{Name: name, ID: "", IDDimension: ""}
+	// A type with no name to show is called by its id already.
+	if shared && name != "" {
+		about.ID = typ.Type
+	}
 	for _, dimension := range typ.QueryDimensions {
 		if dimension.SelectsID {
 			about.IDDimension = dimension.Name
@@ -487,7 +499,7 @@ func actionConfirmation(action *preparedAction, target invocation.Target, revisi
 	generation, _ := action.source.Lifetime.Value(providerGenerationKey{}).(string)
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, descriptor.Effect, text, request.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, action.Type.DisplayName, 1)
-	NameTypeTarget(&confirmation, &action.Type)
+	NameTypeTarget(&confirmation, &action.Type, action.TypeNameShared)
 	confirmation.ProviderDeclared = true
 	return confirmation, nil
 }
@@ -597,6 +609,7 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	if err != nil {
 		return err
 	}
+	confirmation.PageOf = pageOf(ctx, request.Target())
 	if lent := loanOf(ctx); lent != nil {
 		confirmation.Borrowed = new(lent.plugins)
 		if confirmation.Borrowed.Given, err = givenParameters(action.Request.Input); err != nil {

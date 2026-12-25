@@ -38,7 +38,9 @@ type Subject struct {
 
 // TypeTarget names the resource type of an action on a type, for display. IDDimension is the dimension of its scope that selects objects by their id, if one does.
 type TypeTarget struct {
-	Name        string `json:"name"`
+	Name string `json:"name"`
+	// ID is the type's id, set where another type of the connection is shown under the same name.
+	ID          string `json:"id,omitempty"`
 	IDDimension string `json:"idDimension,omitempty"`
 }
 
@@ -270,7 +272,7 @@ type Confirmation struct {
 	GrantID string   `json:"grantID,omitempty"`
 	Subject *Subject `json:"subject,omitempty"`
 	Origin  *Origin  `json:"origin,omitempty"`
-	// PageOf is the plugin whose page asked the question, when a page started the run (a page's apply). The host sets it from the lane the call came
+	// PageOf is the plugin whose page asked the question, when a page started the run (the run lane: an action or an apply). The host sets it from the lane the call came
 	// on, never from the request; empty for every other question.
 	PageOf string `json:"pageOf,omitempty"`
 	// Borrowed is set on a question about an action that runs on a connection of another plugin than the one whose action it is.

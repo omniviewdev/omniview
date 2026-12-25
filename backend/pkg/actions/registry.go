@@ -66,9 +66,11 @@ type Catalog struct {
 // metadata aging must not hide an actual terminal result. Invalidate retires
 // the matching route snapshot after the provider rejects its evidence.
 type Plan struct {
-	Context            context.Context
-	Request            resourcev2.ActionRequest
-	Type               resourcev2.ResourceType
+	Context context.Context
+	Request resourcev2.ActionRequest
+	Type    resourcev2.ResourceType
+	// TypeNameShared says that another type of the route's catalog is shown under the name of Type.
+	TypeNameShared     bool
 	PreparedActions    bool
 	ActionCancellation bool
 	ActionPreview      bool
@@ -374,6 +376,7 @@ func (r *Registry) resolve(ctx context.Context, source Source, provider resource
 		Context:            catalogContext(ctx, input.Route, catalog.value.Resource.Revision),
 		Request:            input,
 		Type:               ownResourceType(descriptor),
+		TypeNameShared:     SharesTypeName(catalog.value.Resource.Types, &descriptor),
 		PreparedActions:    entry.features.prepared,
 		ActionCancellation: entry.features.cancellation,
 		ActionPreview:      entry.features.preview,

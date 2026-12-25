@@ -98,7 +98,7 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   /** Only the host's own questions have one: the relay's and the settings' do not. */
   readonly subject?: Subject;
   /** The type that an action on a type is about, where the target names no object: its name for a person, and the dimension of its scope that selects objects by their id. */
-  readonly typeTarget?: { readonly name: string; readonly idDimension?: string };
+  readonly typeTarget?: { readonly name: string; readonly id?: string; readonly idDimension?: string };
   readonly origin?: Origin;
   /** The name of the connection does not say which one it is: its id is drawn beside it. */
   readonly showConnectionID?: true;
@@ -176,7 +176,7 @@ function decodeSubject(value: unknown): Subject | undefined {
   return { name, kind, meta, scope, scopeUnknown };
 }
 
-const isTypeTarget = (value: unknown) => isJsonObject(value) && hasOnly(value, ['name', 'idDimension']) && isText(value.name) && isOptionalText(value.idDimension);
+const isTypeTarget = (value: unknown) => isJsonObject(value) && hasOnly(value, ['name', 'id', 'idDimension']) && isText(value.name) && isOptionalText(value.id) && isOptionalText(value.idDimension);
 
 function decodeOrigin(value: unknown): Origin | undefined {
   if (!isJsonObject(value) || !hasOnly(value, originFields)) {

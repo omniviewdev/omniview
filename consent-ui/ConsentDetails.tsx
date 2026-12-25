@@ -51,7 +51,7 @@ const known = (text: string): Fact => ({ text, isUnknown: false });
 const unknown = (text = 'Unknown'): Fact => ({ text, isUnknown: true });
 
 /**
- * How many dependency links the graph counted to a target. No count, and a none that was not read in full, are unknown and never none; a number that was read in part or to a bound is a least number.
+ * How many resources the graph counted as depending on a target. No count, and a none that was not read in full, are unknown and never none; a number that was read in part or to a bound is a least number.
  * Nothing of a plugin is in these words: the resource types are drawn apart.
  */
 export function dependentsFact({ total, partial = false }: DependentCounts): Fact {
@@ -69,7 +69,7 @@ export function linkedFact({ items = [], omitted = 0, partial = false, reason }:
   return reason !== undefined || linked === 0 ? unknown() : known(`${partial ? 'At least ' : ''}${String(linked)}`);
 }
 
-/** The same fact for the details, with what the number counts and why it is not known. The number is of links: the graph can reach one resource in two ways. */
+/** The same fact for the details, with what the number counts and why it is not known. */
 export function dependentsSummary(counts: DependentCounts): string {
   const { total, partial } = counts;
   if (total === undefined) {
@@ -80,11 +80,11 @@ export function dependentsSummary(counts: DependentCounts): string {
     return dependentsFact(counts).isUnknown ? 'Unknown: none found, not everything was read' : 'None';
   }
 
-  return `${dependentsFact(counts).text} dependency ${total.n === 1 ? 'link' : 'links'}${partial === true ? '; not everything was read' : ''}`;
+  return `${dependentsFact(counts).text} ${total.n === 1 ? 'dependent' : 'dependents'}${partial === true ? '; not everything was read' : ''}`;
 }
 
 /** What a count is, said once in the details: advisory, from the moment the review was made. */
-export const DEPENDENTS_ADVISORY = 'Counted when asked. A resource can count twice.';
+export const DEPENDENTS_ADVISORY = 'Counted when asked.';
 
 /**
  * What the facts of several targets say together. `withLinks` targets have at least one link, whatever else was not read; `open` were not read in full, and a target can be in both.

@@ -7,12 +7,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -291,4 +294,42 @@ func TestMutateDeleteConfirmationCarriesTheCountOfItsTarget(t *testing.T) {
 	require.Equal(t, new(countedOf(2, false, access.DependentCount{Type: "native::Pod", DependentNumber: access.DependentNumber{N: 2, AtLeast: false}})), confirmation.DependentCounts)
 	require.Equal(t, invocation.KindWindow, kind)
 	require.Equal(t, request.Reference, reference)
+}
+
+// A resource that is reached both as one that depends on the target and as one that the target owns is one resource. The two counts of the graph do not say which resources they
+// counted, so the question never adds them up: where both walks reached a type, the number is a least one.
+func TestAResourceReachedByBothWalksIsNotCountedTwice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := newHostWindowRealm()
+		rig := newGraphArmRigOver(t, &host)
+		// A count is given only to a reader that no rule narrows.
+		rig.certifies = true
+		rig.linkPods()
+		synctest.Wait()
+		reader := rig.hostReader(host)
+		target := rig.podTarget("busy")
+
+		environment := rig.sink.named("busy")
+		on := graphhistory.Ref{Environment: environment, Type: "pods", Scope: "", Name: target.Reference.Address.ID}
+		var child graphhistory.Upsert
+		child.Name, child.Incarnation = "child", "uid-child"
+		child.Edges = []graphhistory.Edge{
+			{Relationship: "owns", Sense: graphhistory.SenseInverse, Label: "owns", Target: on, Origin: "test", Attributes: nil},
+			{Relationship: "uses", Sense: graphhistory.SenseForward, Label: "uses", Target: on, Origin: "test", Attributes: nil},
+		}
+		child.EdgeOrigins = []string{"test"}
+		rig.history.Advance(time.Minute)
+		require.NoError(t, rig.history.Update(graphhistory.Population{Environment: environment, Type: "pods", Scope: ""}, []graphhistory.Upsert{child}, nil))
+		require.True(t, rig.history.Drain(time.Minute))
+		synctest.Wait()
+
+		// The count is read through the hub's own boundary, as the host wires it: it alone proves that no rule narrows the reader.
+		counter := NewGraphDependents(rig.queries.boundary, rig.hub, NewGraphReadPool(rig.queries.GraphHistoryAdmission))
+		counts := counter.CountDependents(reader.ctx, target.PluginID, target.Route, *target.Reference)
+
+		require.NotNil(t, counts.Total, "%+v", counts)
+		assert.Equal(t, access.DependentNumber{N: 1, AtLeast: true}, *counts.Total)
+		assert.Equal(t, []access.DependentCount{{Type: "pods", DependentNumber: access.DependentNumber{N: 1, AtLeast: true}}}, counts.ByType)
+		assert.True(t, counts.Consistent())
+	})
 }

@@ -107,6 +107,24 @@ func requireOneState(t *testing.T, records *hostactivity.Service, state string) 
 	}, 5*time.Second, time.Millisecond, "the record never became %s", state)
 }
 
+// The question of a page's run of a streaming action says that a page of the plugin asks, as the unary run's does.
+func TestTheQuestionOfAPagesStreamSaysWhosePageAsks(t *testing.T) {
+	end := make(chan struct{})
+	close(end)
+	service, records, _, windows := pageStreamFixture(t, sdkaction.EffectDestructive, yes, untilEnd(end))
+	controller, ok := service.controller.(pageStreamController)
+	require.True(t, ok)
+	asked := make(chan string, 1)
+	controller.hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, question access.Confirmation) (bool, error) {
+		asked <- question.PageOf
+		return true, nil
+	})))
+	_, err := service.Run(windows[0], "p1", laneRun, pageLaneRequestJSON(t, nil))
+	require.NoError(t, err)
+	require.Equal(t, "p1", <-asked)
+	requireOneState(t, records, "succeeded")
+}
+
 // A page's run of a streaming action is answered when the plugin is ready. The work goes on without the page, and its record ends by the plugin's word.
 func TestRunLaneAnswersAStreamAtReadyAndItsRecordEndsByThePluginsWord(t *testing.T) {
 	for state, last := range map[string]actionStreamEvent{

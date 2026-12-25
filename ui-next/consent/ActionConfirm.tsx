@@ -14,6 +14,8 @@ const NAMED_LIMIT = 2;
 const SCOPE_LIMIT = 3;
 // A long id keeps both of its ends, where one differs from the next: two lines of the code face hold as much.
 const ID_ENDS = { head: 28, tail: 40 } as const;
+// A name over this many characters may not fit two lines. Its end then has the second line to itself, which these many characters of any face fit, and its start gives way on the first.
+const NAME_ENDS = { whole: 40, tail: 20 } as const;
 // The labels that are the host's own. A plugin's label that reads as one of them says that it is a scope's.
 const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why']);
 // The command that approves does nothing for this long after the page is first drawn: an Enter or a click that was already on its way when the window appeared lands on a command that is not armed yet.
@@ -35,13 +37,25 @@ function Row({ icon, label, children }: { readonly icon: IconName; readonly labe
   );
 }
 
-/** A value from outside the host, escaped. It is whole in the page, which clips it at two lines so that no one name takes the room of the other facts; the details draw it whole. */
+/** A value from outside the host, escaped. It is whole in the page, which holds it to two lines so that no one name takes the room of the other facts, and cuts the middle of one that is longer; the details draw it whole. */
 function Named({ text }: { readonly text: string }) {
-  return <span className={styles.clip}><bdi>{visibleText(text)}</bdi></span>;
+  const shown = visibleText(text);
+  if (shown.length <= NAME_ENDS.whole) {
+    return <span className={styles.clip}><bdi>{shown}</bdi></span>;
+  }
+
+  // Characters, not code units: a pair is never split.
+  const characters = Array.from(shown);
+  return (
+    <span className={styles.ends}>
+      <bdi>{characters.slice(0, -NAME_ENDS.tail).join('')}</bdi>
+      <bdi>{characters.slice(-NAME_ENDS.tail).join('')}</bdi>
+    </span>
+  );
 }
 
-/** The id of a connection, which is the host's: an element of its own in the code face, that no name is drawn in. */
-function ConnectionId({ id }: { readonly id: string }) {
+/** The id of a connection or a type, which is the host's: an element of its own in the code face, that no name is drawn in. */
+function HostId({ id }: { readonly id: string }) {
   const { head, tail } = ID_ENDS;
   return <code className={styles.id}><bdi>{visibleText(id.length > head + tail + 1 ? `${id.slice(0, head)}…${id.slice(-tail)}` : id)}</bdi></code>;
 }
@@ -98,9 +112,11 @@ function Why({ context }: { readonly context: RunContext }) {
   const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt, unchecked, serverChanges = [], omittedServerChanges = 0, notes = [], warnings = [] } = context;
   const hasTitle = checkTitle !== undefined && checkTitle !== '';
   const hasID = checkID !== '';
+  // An apply has no reason to give: its changes then head the section themselves.
+  const hasReason = hasTitle || hasID || Boolean(message) || Boolean(verification) || evidence.length > 0;
   return (
-    <section className={styles.why} aria-label="Why">
-      <Text as="h2" variant="title">Why</Text>
+    <section className={styles.why} aria-label={hasReason ? 'Why' : 'Changes'}>
+      {hasReason && <Text as="h2" variant="title">Why</Text>}
       <div className={styles.changes}>
         <div className={styles.changesHead}>
           <Text as="h3" variant="title">{previewedAt === undefined ? 'Changes' : `Changes (${String(changes.length + omittedChanges)})`}</Text>
@@ -198,7 +214,8 @@ function Dependents({ counts }: { readonly counts: DependentCounts }) {
 /** The label of a part of a scope: the contract's own, unless it reads as one of the host's or has a letter that could be drawn as one. */
 function scopeLabel(dimension: string): string {
   const label = visibleText(dimension);
-  return HOST_LABELS.has(label.trim().toLowerCase()) || !/^[ -~]*$/.test(label) ? `Scope: ${label}` : label.charAt(0).toUpperCase() + label.slice(1);
+  // Spaces are collapsed where the label is drawn, so they are collapsed where it is compared.
+  return HOST_LABELS.has(label.trim().replace(/\s+/g, ' ').toLowerCase()) || !/^[ -~]*$/.test(label) ? `Scope: ${label}` : label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 function ScopeValues({ values }: Pick<ScopePart, 'values'>) {
@@ -392,7 +409,9 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const isBound = subject === undefined && (request.stage === 'group' || request.stage === 'exact');
   const typeName = request.typeTarget === undefined || request.typeTarget.name === '' ? request.target.ResourceType : request.typeTarget.name;
   const target = subject?.name ?? (isBound ? request.target.Object || typeName : '');
-  const targetKind = subject?.kind ?? (isBound && request.typeTarget !== undefined ? 'Type' : '');
+  // An agent's object is called by its type too: by its id, as the question binds no name for it.
+  const targetKind = subject?.kind ?? (!isBound ? '' : request.typeTarget !== undefined ? 'Type' : request.target.Object === '' ? '' : request.target.ResourceType);
+  const typeID = request.typeTarget?.id;
   const connection = subject?.meta ?? (isBound ? request.connectionName || request.target.Connection : '');
   const connectionID = request.showConnectionID === true ? request.target.Connection : '';
   const scope = subject?.scopeUnknown === true ? undefined : subject?.scope !== undefined ? joined([subject.scope])
@@ -411,15 +430,11 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const isTyped = phrase === undefined || typed.normalize('NFC').trim() === phrase.normalize('NFC');
 
   return (
-    <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId} aria-describedby={[message !== '' && messageId, factsId, hasReach && reachId].filter(Boolean).join(' ')}>
+    <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId} aria-describedby={[factsId, hasReach && reachId, message !== '' && messageId].filter(Boolean).join(' ')}>
       <header ref={header} className={styles.header} role="group" aria-label="Question" data-ov-scroll-region="">
         <div id={titleId} className={styles.title}>
           <Text as="h1" variant="heading"><bdi>{title}</bdi></Text>
         </div>
-        {message !== '' && <div id={messageId} className={styles.message}>
-          <Text as="p"><bdi>{message}</bdi></Text>
-          <Cutoff hidden={messaged.hidden} />
-        </div>}
         <dl id={factsId} className={styles.rows}>
           {borrowed !== undefined ? <>
             <Row icon="blocks" label="Plugin"><Plugin name={borrowed.asks} id={borrowed.asksID} /></Row>
@@ -433,13 +448,14 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           </> : target !== '' && (
             <Row icon="box" label="Target">
               <Text variant="title"><Named text={target} /></Text>
+              {typeID !== undefined && <HostId id={typeID} />}
               {targetKind !== '' && <span className={styles.line}><Text variant="caption" tone="muted"><bdi>{visibleText(targetKind)}</bdi></Text></span>}
             </Row>
           )}
           {connection !== '' && (
             <Row {...(request.stage === 'plugin-install' ? { icon: 'package', label: 'File' } : { icon: 'server', label: 'Connection' })}>
               {connection !== connectionID && <Named text={connection} />}
-              {connectionID !== '' && <ConnectionId id={connectionID} />}
+              {connectionID !== '' && <HostId id={connectionID} />}
             </Row>
           )}
           <ScopeRows parts={scope} />
@@ -453,13 +469,18 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           {borrowed !== undefined && (borrowed.given ?? []).length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || borrowed?.given !== undefined || context !== undefined || hasReach ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || borrowed?.given !== undefined || context !== undefined || hasReach ? 0 : undefined}>
         {hasReach && <dl id={reachId} className={styles.reach}>
           {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
           {dependentsTogether !== undefined && <Row icon="workflow" label="Dependents"><Known fact={dependentsTogether} /></Row>}
           {linkedEvidence !== undefined && <Row icon="link" label="Linked"><Known fact={linkedFact(linkedEvidence)} /></Row>}
           {linkedTogether !== undefined && <Row icon="link" label="Linked"><Known fact={linkedTogether} /></Row>}
         </dl>}
+        {/* A plugin writes it, at any length: it follows the facts, so that it never pushes one of them out of view. */}
+        {message !== '' && <div id={messageId} className={styles.message}>
+          <Text as="p"><bdi>{message}</bdi></Text>
+          <Cutoff hidden={messaged.hidden} />
+        </div>}
         {borrowed?.given !== undefined && borrowed.given.length > 0 && <Given parameters={borrowed.given} />}
         {context !== undefined && <Why context={context} />}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
