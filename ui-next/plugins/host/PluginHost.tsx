@@ -189,7 +189,6 @@ import { Published } from './published';
 import { useRouteGeneration } from './useRouteGeneration';
 import { ObjectEditorHold } from './schemaPages/editor';
 import { SchemaObjectGate } from './schemaPages/detailGate';
-import { SchemaList } from './schemaPages/list';
 import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 import { SCHEMA_LIST_PAGE } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { currentRail, failedOf, listedOf, railOf, type RailEntry } from './rail';
@@ -2241,11 +2240,13 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
                 }} />
             </Suspense>
           ) : page === SCHEMA_LIST_PAGE ? (
-            <SchemaList plugin={entry.id} contribution={contribution} type={textParamsOf(route).type ?? ''} connection={panelConnection} connectionName={connectionName} frames={frames} route={route}>
-              {(list) => (
-                <ListContribution entry={entry} list={list} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
-              )}
-            </SchemaList>
+            <Suspense>
+              <SchemaList plugin={entry.id} contribution={contribution} type={textParamsOf(route).type ?? ''} connection={panelConnection} connectionName={connectionName} frames={frames} route={route}>
+                {(list) => (
+                  <ListContribution entry={entry} list={list} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
+                )}
+              </SchemaList>
+            </Suspense>
           ) : page === SCHEMA_OBJECT_PAGE ? (
             <SchemaObjectGate entry={entry} route={route} connection={panelConnection} connectionName={connectionName} frames={frames} graphs={graphs} memory={memory} findings={findings} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} selection={selection} deletes={deletes} plugins={source} />
           ) : found?.kind === 'detail' ? (
@@ -2372,6 +2373,7 @@ const PageSharing = lazy(async () => import('./context/PageSharing'));
 /** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
 const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
 const NothingChosen = lazy(async () => import('./NothingChosen'));
+const SchemaList = lazy(async () => ({ default: (await import('./schemaPages/list')).SchemaList }));
 
 /** The same for the Operations tool. */
 const OperationsTool = lazy(async () => ({ default: (await import('../../shell/panel/operations/OperationsBody')).OperationsBody }));
