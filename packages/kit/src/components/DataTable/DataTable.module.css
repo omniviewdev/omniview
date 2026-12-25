@@ -412,6 +412,25 @@
     vertical-align: middle;
   }
 
+  /* A button before the menu's (`rowButtons`) is quieter than it until the row is under the pointer or holds the focus: many of them on every row must not outweigh the values. */
+  .menu[data-ov-row-button] {
+    color: var(--ov-fg-muted);
+  }
+
+  .row:is(:hover, :focus-within) .menu {
+    color: var(--ov-icon);
+  }
+
+  .row .menu[data-ov-destructive]:hover {
+    color: var(--ov-error-fg);
+  }
+
+  .row .menu[aria-disabled] {
+    background: transparent;
+    color: var(--ov-icon-disabled);
+    cursor: default;
+  }
+
   /* The commands that end a row, with the menu button after them. */
   .commands {
     display: flex;

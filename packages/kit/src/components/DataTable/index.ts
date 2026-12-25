@@ -8,6 +8,8 @@ export type {
   DataTableFit,
   DataTableLayout,
   DataTableProps,
+  DataTableRowButton,
+  DataTableRowButtons,
   DataTableSelection,
   DataTableSort,
   DataTableSortKind,
