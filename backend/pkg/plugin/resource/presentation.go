@@ -18,6 +18,7 @@ import (
 //
 //   - A path with a member name that the host's rules hold secret is dropped.
 //   - A type whose history is sensitive has none.
+//   - A value that a byte or binary format reaches, by any rule, is not named (Schema.Marked); the rest of the type is.
 //   - The type's own schema must mark no value secret and hold nothing the host does not see (Schema.WithholdsNames: a part that is only free, and what another type of the same document marks, count for nothing), and must declare the path to a scalar; the conditions' path must be
 //     a list whose items are all described alike. Without the conditions there are no words read from them.
 //
@@ -258,7 +259,7 @@ func (h *presentationHints) scalar(ctx context.Context, path resourcev2.FieldPat
 	if !h.allows(path) {
 		return false
 	}
-	if approveObservedSchemaPath(ctx, h.schema, path) != nil {
+	if approveObservedSchemaPath(ctx, h.schema, path) != nil || h.schema.Marked(ctx, path) {
 		h.refused = true
 		return false
 	}
@@ -297,7 +298,8 @@ func (h *presentationHints) conditions(ctx context.Context, hint *resourcev2.Con
 		if stepErr == nil {
 			stepErr = at.leaf()
 		}
-		if stepErr != nil {
+		// The walk follows declared members; a mark can also reach a name of an item through a pattern or through another branch's additionalProperties.
+		if stepErr != nil || h.schema.Marked(ctx, append(slices.Clone(hint.Path), "0", name)) {
 			h.refused = true
 			return ""
 		}
