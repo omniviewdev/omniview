@@ -1,5 +1,5 @@
 import { Button, Icon, IconButton, tip } from '@omniviewdev/kit';
-import type { MouseEvent } from 'react';
+import { useEffect, type MouseEvent } from 'react';
 import { ANSWER } from '../../panel/operations/words';
 import { CLASS_GLYPHS } from '../model';
 import { fit, lineOf, type RunNotice } from './model';
@@ -16,6 +16,11 @@ export type RunNoticeActions = {
 
 /** The one line that tells of runs which ended, or wait for an answer, while the person looks elsewhere. The layer it is in announces it. */
 export function RunNoticeView({ notice, first, actions }: { readonly notice: RunNotice; readonly first: boolean; readonly actions: RunNoticeActions }) {
+  // An element that goes away, also under a dialog, does not say that the pointer or the focus has left it.
+  useEffect(() => () => {
+    actions.hold?.('pointer', false);
+    actions.hold?.('focus', false);
+  }, [actions]);
   const { title, raw } = notice;
   const { before, object, after, place, word, cause } = fit(notice);
   const line = lineOf(notice);

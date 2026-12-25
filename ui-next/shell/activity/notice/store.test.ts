@@ -209,3 +209,122 @@ describe('the notice of a window', () => {
     expect(bars).not.toContainEqual(['one']);
   });
 });
+
+describe('the notice and a plugin that is muted', () => {
+  const OWN = { actor: undefined };
+  const fail = async (f: ReturnType<typeof follow>, id: string, more = {}) => {
+    f.begin(id, more);
+    await wait(10_000);
+    f.end(id);
+    await wait(2000);
+  };
+
+  it('says nothing of its own work, however often it fails, and nothing of it when it is heard again', async () => {
+    const f = follow();
+    f.runs.attach();
+    f.mute(true);
+    await fail(f, 'one', OWN);
+    await fail(f, 'two', OWN);
+    f.mute(false);
+    await wait(20_000);
+    expect(f.said).toEqual([]);
+    expect(f.take).not.toHaveBeenCalled();
+    await fail(f, 'three', OWN);
+    expect(f.said).toHaveLength(1);
+  });
+
+  it('takes away what stands or waits when it is muted, for good', async () => {
+    const f = follow();
+    f.runs.attach();
+    await fail(f, 'one', OWN);
+    f.begin('two', OWN);
+    await wait(10_000);
+    f.end('two');
+    f.mute(true);
+    expect(f.line()).toBeUndefined();
+    f.mute(false);
+    await wait(20_000);
+    expect(f.line()).toBeUndefined();
+  });
+
+  it('still tells of what a person started with it', async () => {
+    const f = follow();
+    f.runs.attach();
+    f.mute(true);
+    await fail(f, 'one');
+    expect(f.line()).toBe('one failed');
+  });
+
+  it('names the plugin of its own work, alone and among several', async () => {
+    const f = follow();
+    f.runs.attach();
+    await fail(f, 'one', OWN);
+    expect(f.line()).toBe('one Alpha Cloud failed');
+    await fail(f, 'two', OWN);
+    expect(f.line()).toBe('2 failed Alpha Cloud: two, one');
+    await fail(f, 'three');
+    expect(f.line()).toBe('3 failed: three, two (Alpha Cloud), one (Alpha Cloud)');
+  });
+});
+
+describe('the notice when things come out of order', () => {
+  it('does not ask again for a run while its call is out', async () => {
+    let answer: (turns: { mine: string[]; later: string[] }) => void = () => undefined;
+    const take = vi.fn<Take>().mockImplementationOnce(async () => new Promise((done) => {
+      answer = done;
+    })).mockResolvedValue({ mine: [], later: [] });
+    const f = follow({ take });
+    f.runs.attach();
+    f.begin('one');
+    await wait(10_000);
+    f.end('one');
+    await wait(1100);
+    show(false);
+    show(true);
+    await wait(100);
+    answer({ mine: ['one'], later: [] });
+    await wait(100);
+    expect(take).toHaveBeenCalledTimes(1);
+    expect(f.line()).toBe('one failed');
+  });
+
+  it('is not late when the clock is set back', async () => {
+    const f = follow();
+    f.runs.attach();
+    f.begin('one');
+    await wait(10_000);
+    f.end('one');
+    vi.setSystemTime(Date.now() - 3_600_000);
+    await wait(1100);
+    expect(f.line()).toBe('one failed');
+  });
+
+  it('answers a command at once when no run of it can be told of', async () => {
+    const f = follow();
+    f.runs.attach();
+    f.begin('one');
+    await wait(2000);
+    const answers: boolean[] = [];
+    void f.runs.tells('alpha', START).then((is) => answers.push(is));
+    await wait(100);
+    expect(answers).toEqual([]);
+    f.end('one');
+    await wait(10);
+    expect(answers).toEqual([false]);
+  });
+
+  it('names five of many', async () => {
+    const f = follow();
+    f.runs.attach();
+    const ids = Array.from({ length: 500 }, (_, index) => `r${String(index)}`);
+    ids.forEach((id) => {
+      f.begin(id);
+    });
+    await wait(10_000);
+    ids.forEach((id) => {
+      f.end(id);
+    });
+    await wait(1100);
+    expect(f.line()).toMatch(/^500 failed: r\d+(?:, r\d+){4} and 495 more$/u);
+  });
+});

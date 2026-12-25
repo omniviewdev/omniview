@@ -9,6 +9,8 @@ export type RunNoticesDeps = {
   readonly operations: Pick<Operations, 'getSnapshot' | 'subscribe' | 'markRead' | 'answer'>;
   /** Absent: the window tells of no run. */
   readonly take: ActivityFeed['takeNotices'];
+  /** The plugins whose notices the person has muted. What a person started with one is still told: they wait for it. */
+  readonly muted: { readonly has: (plugin: string) => boolean; readonly subscribe: (listener: () => void) => () => void };
   /** Whether the run is on screen in this window. */
   readonly inSight: (row: Operation) => boolean;
   readonly open: OpenSubject;
@@ -22,7 +24,7 @@ export type RunNoticesStore = RunNotices & {
 };
 
 /** A run whose notice is not settled: it ended, or its question is open. */
-type Pending = { readonly question: boolean; due: number; tries: number };
+type Pending = { readonly question: boolean; /** By the clock that nobody can set. */ due: number; tries: number; /** The host is being asked. */ out: boolean };
 
 const keyOf = (row: Operation): string => row.attempt?.id ?? row.id;
 const NOBODY: ReadonlySet<string> = new Set();
@@ -36,7 +38,7 @@ const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.s
 /**
  * The one notice of this window. A run is told of when it ends while the window follows it, so what had ended before, also before a reload, is never news. Which window tells is the host's to say (`take`), once for each end and each question.
  */
-export function createRunNotices({ operations, take, inSight, open }: RunNoticesDeps): RunNoticesStore {
+export function createRunNotices({ operations, take, muted, inSight, open }: RunNoticesDeps): RunNoticesStore {
   const listeners = new Set<() => void>();
   /** Whether each run was going on when it was last seen. */
   let active = new Map<string, boolean>();
@@ -81,11 +83,13 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
     return kind === undefined || ((kind === 'failed' || kind === 'unknown') && row.unread === undefined);
   };
 
+  const isSilent = (row: Operation): boolean => row.own && muted.has(row.source.id);
+
   function publish(): void {
     const rows = rowsByKey();
     for (const [key, isQuestion] of standing) {
       const row = rows.get(key);
-      if (row === undefined || isSeen(row) || isQuestion !== (row.asks === true)) {
+      if (row === undefined || isSeen(row) || isSilent(row) || isQuestion !== (row.asks === true)) {
         standing.delete(key);
       }
     }
@@ -121,10 +125,6 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
     if (!isSame) {
       const isAnother = notice?.stays !== false || next?.stays !== false || notice.rows[0] !== next.rows[0];
       notice = next;
-      if (next === undefined) {
-        holders.clear(); // An element that goes away does not say that the pointer has left it.
-      }
-
       if (isAnother) {
         wind();
       }
@@ -143,7 +143,7 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
     if (isAttached && due !== Infinity) {
       timer = setTimeout(() => {
         void ask();
-      }, Math.max(0, due - Date.now()));
+      }, Math.max(0, due - performance.now()));
     }
   };
 
@@ -160,21 +160,26 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
     return { mine: answers.flatMap((answer) => answer.mine), later: answers.flatMap((answer) => answer.later) };
   }
 
-  async function ask(): Promise<void> {
-    const now = Date.now();
-    const known = rowsByKey();
+  /** Forgets what is no news any more. */
+  function sweep(): void {
+    const rows = rowsByKey();
     for (const key of [...pending.keys()]) {
-      const row = known.get(key);
-      if (row === undefined || isSeen(row)) {
+      const row = rows.get(key);
+      if (row === undefined || isSeen(row) || isSilent(row)) {
         pending.delete(key);
       }
     }
+  }
+
+  async function ask(): Promise<void> {
+    const now = performance.now();
+    sweep();
 
     const isDue = [...pending.values()].some((one) => !one.question && one.due <= now);
     const inView = isVisible();
     await Promise.all([false, true].map(async (question) => {
       // What ended since the first of them is told with it.
-      const ids = [...pending].filter(([, one]) => one.question === question && (one.due <= now || (!question && isDue && one.tries === 0))).map(([key]) => key);
+      const ids = [...pending].filter(([, one]) => one.question === question && (one.due <= now || (!question && isDue && !one.out && one.tries === 0))).map(([key]) => key);
       if (ids.length === 0) {
         return;
       }
@@ -183,6 +188,7 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
         const one = pending.get(key);
         if (one !== undefined) {
           one.due = Infinity;
+          one.out = true;
         }
       }
 
@@ -199,9 +205,10 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
         const row = rows.get(key);
         const wait = NOTICE_TIMES.again[one.tries];
         if (later.has(key) && row !== undefined && (inView ? wait !== undefined : classOf(row) !== 'ended')) {
+          one.out = false;
           one.tries += 1;
           // Out of sight it waits for the window to come back, which `onVisible` tells.
-          one.due = !inView && !isVisible() ? Infinity : Date.now() + (wait ?? 0);
+          one.due = !inView && !isVisible() ? Infinity : performance.now() + (wait ?? 0);
           continue;
         }
 
@@ -217,17 +224,20 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
         }
       }
     }));
+    changed();
+  }
+
+  function changed(): void {
+    publish();
+    schedule();
     for (const wake of [...waiting]) {
       wake();
     }
-
-    publish();
-    schedule();
   }
 
   function read(): void {
     const next = new Map<string, boolean>();
-    const now = Date.now();
+    const now = performance.now();
     for (const row of operations.getSnapshot().rows) {
       if (row.batch?.kind === 'child') {
         continue;
@@ -239,7 +249,9 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
       if (row.asks) {
         if (!asked.has(key)) {
           asked.add(key);
-          pending.set(key, { question: true, due: now + NOTICE_TIMES.asks, tries: 0 });
+          if (!isSilent(row)) {
+            pending.set(key, { question: true, due: now + NOTICE_TIMES.asks, tries: 0, out: false });
+          }
         }
 
         continue;
@@ -250,8 +262,8 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
         pending.delete(key);
       }
 
-      if (active.get(key) === true && !row.active && classOf(row) !== undefined) {
-        pending.set(key, { question: false, due: now + NOTICE_TIMES.gather, tries: 0 });
+      if (active.get(key) === true && !row.active && classOf(row) !== undefined && !isSilent(row)) {
+        pending.set(key, { question: false, due: now + NOTICE_TIMES.gather, tries: 0, out: false });
       }
     }
 
@@ -264,8 +276,7 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
     }
 
     active = next;
-    publish();
-    schedule();
+    changed();
   }
 
   const drop = (of: RunNotice): void => {
@@ -280,8 +291,8 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
     wind();
     if (isVisible()) {
       for (const one of pending.values()) {
-        if (one.due === Infinity) {
-          one.due = Date.now();
+        if (one.due === Infinity && !one.out) {
+          one.due = performance.now();
           one.tries = 1;
         }
       }
@@ -317,11 +328,17 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
 
       isAttached = true;
       const stop = operations.subscribe(read);
+      // What a mute takes away does not come back with its end.
+      const stopMuted = muted.subscribe(() => {
+        sweep();
+        changed();
+      });
       document.addEventListener('visibilitychange', onVisible);
       read();
       return () => {
         isAttached = false;
         stop();
+        stopMuted();
         document.removeEventListener('visibilitychange', onVisible);
         clearTimeout(timer);
         clearTimeout(expiry);
@@ -361,7 +378,8 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
       const candidates = (): string[] => operations.getSnapshot().rows
         .filter((row) => row.source.id === plugin && row.actorLabel === 'You' && row.batch?.kind !== 'child' && row.startedAt >= since).map(keyOf);
       const isTold = (): boolean => candidates().some((key) => mine.has(key));
-      if (take === undefined || candidates().length === 0 || isTold()) {
+      const isSettled = (): boolean => isTold() || !candidates().some((key) => active.get(key) === true || pending.has(key));
+      if (take === undefined || isSettled()) {
         return isTold();
       }
 
@@ -373,7 +391,7 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
         };
 
         const look = (): void => {
-          if (isTold()) {
+          if (isSettled()) {
             settle();
           }
         };

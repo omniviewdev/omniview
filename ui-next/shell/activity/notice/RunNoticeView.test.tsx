@@ -16,17 +16,40 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** Whether a dialog has the window: the layer draws no notice then. */
+function cover() {
+  let isOn = false;
+  const heard = new Set<() => void>();
+  return {
+    get: () => isOn,
+    subscribe: (listener: () => void) => {
+      heard.add(listener);
+      return () => {
+        heard.delete(listener);
+      };
+    },
+    set: (on: boolean) => {
+      isOn = on;
+      heard.forEach((listener) => {
+        listener();
+      });
+    },
+  };
+}
+
 function mount() {
+  const covered = cover();
   const f = follow();
   f.runs.attach();
   function Window() {
     const notice = useSyncExternalStore(f.runs.subscribe, f.runs.getSnapshot);
-    return notice === undefined ? null : <RunNoticeView notice={notice} first actions={f.runs} />;
+    const isCovered = useSyncExternalStore(covered.subscribe, covered.get);
+    return notice === undefined || isCovered ? null : <RunNoticeView notice={notice} first actions={f.runs} />;
   }
 
   render(<Window />);
   const later = async (ms: number) => act(async () => wait(ms));
-  return { ...f, later, run: async (id: string, state: 'failed' | 'succeeded') => {
+  return { ...f, later, covered, run: async (id: string, state: 'failed' | 'succeeded') => {
     act(() => {
       f.begin(id);
     });
@@ -71,6 +94,21 @@ describe('how long a success stays', () => {
     await f.later(7000);
     expect(notice()).not.toBeNull();
     await f.later(1100);
+    expect(notice()).toBeNull();
+  });
+
+  it('goes after its time, though a dialog came over it under the pointer', async () => {
+    const f = mount();
+    await f.run('one', 'succeeded');
+    fireEvent.pointerEnter(notice()!);
+    act(() => {
+      f.covered.set(true);
+    });
+    act(() => {
+      f.covered.set(false);
+    });
+    expect(notice()).not.toBeNull();
+    await f.later(8100);
     expect(notice()).toBeNull();
   });
 

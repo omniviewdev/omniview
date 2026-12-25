@@ -140,7 +140,7 @@ import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, rail
 import { createLinkHandler } from './links';
 import { createResourceLinks, resourceRoute } from './resources';
 import { NoTabs } from './NoTabs';
-import { contributorName, createHostNotices, type HostNotices } from './notices';
+import { contributorName, createHostNotices, mutedPlugins, type HostNotices } from './notices';
 import type { HostValue } from '../../shell/settings/hostValue';
 import { useChromeBindings } from './placements/useChromeBindings';
 import { useChromeItems } from './placements/hostItems';
@@ -864,7 +864,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     return route !== undefined && of !== undefined && document.visibilityState !== 'hidden' && routeKey(route) === routeKey(of);
   };
 
-  const runs = createRunNotices({ operations, take: feed.takeNotices, inSight: isOnScreen, open: subjectOpener(opening(), 'activity') });
+  const runs = createRunNotices({ operations, take: feed.takeNotices, muted: mutedPlugins(notices.store), inSight: isOnScreen, open: subjectOpener(opening(), 'activity') });
   const settings = createSettingsControl({
     load: async () => import('../../shell/settings/surface'),
     openWindow: openSettingsWindow,

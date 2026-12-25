@@ -1,5 +1,6 @@
 import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { createCentre, createNoticesAnnouncer, createNoticesStore, type Contributions, type LoadedNotices, type NoticesBindings, type NoticesStore, type Route, type TabsStore } from '../../shell';
+import type { RunNoticesDeps } from '../../shell/activity/notice/store';
 import { activePageIn } from '../../shell/core/context';
 import { line } from '../../shell/core/notices/text';
 import type { TabRoute } from '../../shell/core/tabs';
@@ -106,6 +107,23 @@ const SIGNATURE_LIMIT = 80;
 /** Whose a card or a tab is: the inventory's name of the plugin and not the one its code gives itself, so that nothing of one signs itself as another. */
 export function contributorSignature(entries: readonly PluginEntry[], authority: Pick<ExtensionAuthority, 'sourceName'>, id: string): string {
   return line(entries.find((entry) => entry.id === id)?.name ?? authority.sourceName(id) ?? id, SIGNATURE_LIMIT);
+}
+
+/** The plugins that the person has muted, for what else is told of a plugin. */
+export function mutedPlugins(store: Pick<NoticesStore, 'getSnapshot' | 'subscribe'>): RunNoticesDeps['muted'] {
+  return {
+    has: (plugin) => store.getSnapshot().muted.some(({ source }) => source === plugin.toLowerCase()),
+    subscribe: (listener) => {
+      let last = store.getSnapshot().muted;
+      return store.subscribe(() => {
+        const next = store.getSnapshot().muted;
+        if (next !== last) {
+          last = next;
+          listener();
+        }
+      });
+    },
+  };
 }
 
 export function createHostNotices(deps: HostNoticesDeps): HostNotices {

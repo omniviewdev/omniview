@@ -20,6 +20,9 @@ export const NOTICE_TIMES = {
   most: 256,
 } as const;
 
+/** How many of several runs are named. */
+const NAMED = 5;
+
 export type NoticeClass = 'failed' | 'unknown' | 'asks' | 'ended';
 const WORST_FIRST = ['failed', 'unknown', 'asks', 'ended'] as const satisfies readonly NoticeClass[];
 
@@ -55,6 +58,8 @@ export type RunNotice = {
   readonly title: string;
   /** What the run is on, as a word of its name. */
   readonly object?: string | undefined;
+  /** The plugin whose own work it is: nobody started it. */
+  readonly plugin?: string | undefined;
   readonly place?: string | undefined;
   /** How it stands, for one run. */
   readonly word?: string | undefined;
@@ -89,15 +94,20 @@ export function noticeOf(rows: readonly Operation[]): RunNotice | undefined {
   const base = { class: first.kind, rows: shown.map(({ row }) => row), stays: first.kind !== 'ended' };
   if (second === undefined) {
     const { row } = first;
-    return { ...base, title: nameOf(row), object: row.object, place: row.target, word: stateOf(row), cause: first.kind === 'asks' ? undefined : row.message, raw: row.raw };
+    return { ...base, title: nameOf(row), object: row.object, plugin: row.own ? row.source.name : undefined, place: row.target, word: stateOf(row), cause: first.kind === 'asks' ? undefined : row.message, raw: row.raw };
   }
 
   const counts = WORST_FIRST.flatMap((kind) => {
     const count = shown.filter((entry) => entry.kind === kind).length;
     return count === 0 ? [] : [`${String(count)} ${kind === 'asks' && count === 1 ? 'needs an answer' : COUNT_WORDS[kind]}`];
   });
-  return { ...base, title: counts.join(', '), cause: shown.map(({ row }) => nameOf(row)).join(', ') };
+  // One plugin's own work names it once.
+  const plugin = shown.every(({ row }) => row.own && row.source.id === first.row.source.id) ? first.row.source.name : undefined;
+  const names = shown.slice(0, NAMED).map(({ row }) => (row.own && plugin === undefined ? `${nameOf(row)} (${row.source.name})` : nameOf(row))).join(', ');
+  return { ...base, title: counts.join(', '), plugin, cause: shown.length > NAMED ? `${names} and ${String(shown.length - NAMED)} more` : names };
 }
+
+const placeOf = (plugin = '', place = ''): string => [plugin, place].filter((part) => part !== '').join(' · ');
 
 /** What is drawn of a notice, part by part. */
 export type Line = { readonly before: string; readonly object: string; readonly after: string; readonly place: string; readonly word: string; readonly cause: string };
@@ -107,10 +117,10 @@ const ROOM = 80;
 const LEAST = 16;
 
 /** The object of a run stays whole longest, then the connection. What is done to it and the cause give way first, and keep both their ends. */
-export function fit({ title, object = '', place = '', word = '', cause = '' }: RunNotice): Line {
+export function fit({ title, object = '', plugin = '', place = '', word = '', cause = '' }: RunNotice): Line {
   const at = object === '' ? -1 : ` ${title} `.indexOf(` ${object} `);
   const [before, on, after] = at < 0 ? [title, '', ''] : [title.slice(0, at), middle(object, 48), title.slice(at + object.length)];
-  const where = middle(place, on.length > 24 ? 16 : 24);
+  const where = placeOf(middle(plugin, 20), middle(place, on.length > 24 ? 16 : 24));
   const left = ROOM - on.length - after.length - where.length - word.length;
   // What one of them does not need, the other has.
   const half = Math.max(LEAST, Math.floor(left / 2));
@@ -124,4 +134,4 @@ export function fit({ title, object = '', place = '', word = '', cause = '' }: R
 export const isWide = (notice: RunNotice): boolean => lineOf(notice).length > (notice.class === 'asks' ? 40 : 52);
 
 /** The words of a notice, read as one line. */
-export const lineOf = ({ title, place, word, cause }: RunNotice): string => [[title, place, word].filter((part) => part !== undefined).join(' '), cause].filter((part) => part !== undefined).join(': ');
+export const lineOf = ({ title, plugin, place, word, cause }: RunNotice): string => [[title, placeOf(plugin, place), word].filter((part) => part !== undefined && part !== '').join(' '), cause].filter((part) => part !== undefined).join(': ');

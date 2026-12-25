@@ -25,7 +25,15 @@ export function follow({ take = vi.fn(all), sight = new Set<string>() }: { reado
   const operations = createOperations({ feed: control.feed, resolve: names().resolve });
   operations.attach();
   const open = vi.fn<OpenSubject>();
-  const runs = createRunNotices({ operations, take, inSight: ({ id }) => sight.has(id), open });
+  const sources = new Set<string>();
+  const heard = new Set<() => void>();
+  const muted = { has: (source: string) => sources.has(source), subscribe: (listener: () => void) => {
+    heard.add(listener);
+    return () => {
+      heard.delete(listener);
+    };
+  } };
+  const runs = createRunNotices({ operations, take, muted, inSight: ({ id }) => sight.has(id), open });
   const said: string[] = [];
   runs.subscribe(() => {
     const now = runs.getSnapshot();
@@ -41,6 +49,18 @@ export function follow({ take = vi.fn(all), sight = new Set<string>() }: { reado
 
   return {
     runs, said, take, open, markRead, put,
+    /** Mutes the plugin of every run, or lets it be heard again. */
+    mute: (on: boolean) => {
+      if (on) {
+        sources.add('alpha');
+      } else {
+        sources.clear();
+      }
+
+      heard.forEach((listener) => {
+        listener();
+      });
+    },
     begin: (id: string, more: Partial<ActivityRecordLike> = {}) => {
       records = [...records, { ...task(id, { title: id, createdAt: iso(Date.now()) }), actor: { kind: 'you' }, ...more }];
       control.push(records);
