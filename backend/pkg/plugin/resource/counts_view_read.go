@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -156,10 +155,6 @@ func (c *controller) countOfPlugin(ctx context.Context, pluginID string, q count
 		switch {
 		case refusedByPlugin(err):
 			return uncounted(typ, viewdata.CountNoAccess), nil
-		case resourcev2.ErrorCode(err) == scopeCodeResourceLimit && !apperror.IsBusy(err):
-			// Over a limit of what one request or answer holds (a host that is only busy says so, and is asked again). The same question gets the same
-			// answer, so this one stands until the connection is another, a session holds the type, or a person asks again.
-			return uncounted(typ, viewdata.CountUnavailable), nil
 		case err != nil:
 			return uncounted(typ, viewdata.CountUnavailable), err
 		}
