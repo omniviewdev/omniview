@@ -254,6 +254,20 @@ function Section({ section, cut, initialFit }: SectionProps) {
   );
 }
 
+/** A key for each section of a column: its id, and for an id the plugin gives again, one of its own. Two of one key would leave a card of old data on the page. */
+function keysOf(sections: readonly DetailSection[]): readonly string[] {
+  const taken = new Set<string>();
+  return sections.map(({ id }) => {
+    let key = id;
+    for (let nth = 2; taken.has(key); nth += 1) {
+      key = `${id} (${String(nth)})`;
+    }
+
+    taken.add(key);
+    return key;
+  });
+}
+
 type Slots = { single: InitialFit; main: InitialFit; aside: InitialFit };
 type OverviewProps = {
   readonly slots: Slots | undefined;
@@ -278,10 +292,12 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
   const given = own(content, 'sections');
   const limited = useMemo(() => limitSections(given), [given]);
   const { main, aside } = overviewColumns(limited.sections, arranged);
+  const mainKeys = keysOf(main);
+  const asideKeys = keysOf(aside);
   const column = (
     <Stack gap={12}>
-      <SectionGrid sections={main.map((section) => ({
-        id: section.id,
+      <SectionGrid sections={main.map((section, index) => ({
+        id: mainKeys[index] ?? section.id,
         span: WIDE.has(section.kind) ? 'full' : undefined,
         content: <Section section={section} cut={limited.cuts.get(section)} initialFit={aside.length === 0 ? slots?.single : slots?.main} />,
       }))} />
@@ -305,8 +321,8 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
       </div>
       <div className={styles.aside} data-detail-part="aside" role="group" aria-label="Side sections">
         <Stack gap={12}>
-          {aside.map((section) => (
-            <Section key={section.id} section={section} cut={limited.cuts.get(section)} initialFit={slots?.aside} />
+          {aside.map((section, index) => (
+            <Section key={asideKeys[index]} section={section} cut={limited.cuts.get(section)} initialFit={slots?.aside} />
           ))}
         </Stack>
       </div>
