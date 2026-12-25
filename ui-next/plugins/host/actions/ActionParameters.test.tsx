@@ -599,12 +599,33 @@ it('keeps the last answer when a later read fails, says when a number is outside
   expect(screen.queryByText(/replicas/)).toBeNull();
 });
 
+it('calls nothing current from the moment the object moves on, and keeps the last answer when a later one cannot be read', async () => {
+  const later = Promise.withResolvers<Value>();
+  const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValueOnce(standing('3')).mockReturnValue(later.promise);
+  const action = counts();
+  const form = (version: string) => <ActionParameters item={action} state={{ version, read }} onSubmit={() => undefined} onCancel={() => undefined} />;
+  const view = render(form('1'));
+  await waitFor(() => {
+    expect(typed('Replicas')).toHaveProperty('value', '3');
+  });
+  view.rerender(form('2'));
+  expect(screen.queryByText(/Now 3/)).toBeNull();
+  expect(screen.getByText(/3 replicas when read/)).toBeDefined();
+  await act(async () => {
+    later.resolve({ kind: 'null' });
+  });
+  expect(screen.getByText(/3 replicas when read · 2 to 8/)).toBeDefined();
+  expect(typed('Replicas')).toHaveProperty('value', '3');
+});
+
 it('keeps the form without state for an answer it cannot hold to the schema', async () => {
   const action = item({ type: 'object', additionalProperties: false, required: ['replicas'], properties: { replicas: { type: 'integer' } } });
   const bad: Value = { kind: 'map', value: { fields: { kind: 'map', value: { replicas: { kind: 'map', value: { current: { kind: 'string', value: 'three' } } } } } } };
   const read = vi.fn(async () => bad);
   render(<ActionParameters item={action} state={{ version: '1', read }} onSubmit={() => undefined} onCancel={() => undefined} />);
-  await read.mock.results[0]?.value;
+  await act(async () => {
+    await read.mock.results[0]?.value;
+  });
   expect(typed('Replicas')).toHaveProperty('value', '');
   expect(screen.queryByText(/Now /)).toBeNull();
 });

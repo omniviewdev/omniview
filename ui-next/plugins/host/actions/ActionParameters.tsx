@@ -154,7 +154,9 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   const [answer, setAnswer] = useState<{ readonly stands: FormState; readonly of: string | undefined; readonly old: boolean }>();
   const [fresh, setFresh] = useState<FormState>();
   // Where nothing can be sent (the object is gone, the action withdrawn), nothing is said to stand.
-  const live = useMemo(() => (blocked === undefined && answer !== undefined ? liveOf(answer.stands, answer.old) : undefined), [answer, blocked]);
+  // An answer is old from the moment the object moves on from the version it was read for, not only once the next one arrives.
+  const old = answer !== undefined && (answer.old || answer.of !== version);
+  const live = useMemo(() => (blocked === undefined && answer !== undefined ? liveOf(answer.stands, old) : undefined), [answer, blocked, old]);
   const fill = useMemo(() => fresh && schema && fillOf(fresh, schema), [fresh, schema]);
   // One read is in flight at a time, so that an object that changes faster than the read answers is not left with none: the next is made once this one answered,
   // for the version the object has then.
@@ -167,7 +169,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   useLayoutEffect(() => {
     newest.current = version;
   });
-  // A read that fails says nothing new: what an earlier one answered stays, as of when it was read.
+  // A read that fails, or answers what cannot be read, says nothing new: what an earlier one answered stays, as of when it was read.
   useEffect(() => {
     if (read === undefined || schema === undefined) {
       return undefined;
@@ -186,15 +188,21 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
       }
     };
 
+    const nothingNew = () => {
+      if (!abort.signal.aborted) {
+        setAnswer((last) => ({ stands: last?.stands ?? EMPTY_STATE, of: asked, old: true }));
+      }
+    };
     read(abort.signal).then(
       (value) => {
-        answered(parseFormState(value, schema) ?? EMPTY_STATE);
-      },
-      () => {
-        if (!abort.signal.aborted) {
-          setAnswer((last) => ({ stands: last?.stands ?? EMPTY_STATE, of: asked, old: true }));
+        const stands = parseFormState(value, schema);
+        if (stands === undefined) {
+          nothingNew();
+        } else {
+          answered(stands);
         }
       },
+      nothingNew,
     );
     return () => {
       abort.abort();

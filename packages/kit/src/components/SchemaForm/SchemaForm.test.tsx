@@ -962,6 +962,35 @@ describe('SchemaForm with what is true now', () => {
     expect(screen.queryByText(/Outside/)).toBeNull();
   });
 
+  it('leaves the schema\'s bounds to the steppers where the ones that hold now do not overlap them', async () => {
+    const seen = vi.fn();
+    render(<Draft fields={[{ name: 'count', label: 'Count', types: ['string'], format: 'integer', minimum: 0, maximum: 10 }]} initial={{ count: '5' }}
+      seen={seen} unsetLabel="Default" live={{ '/count': { minimum: 20, maximum: 30, status: '20 to 30' } }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Increase Count' }));
+    expect(seen).toHaveBeenLastCalledWith({ count: '6' });
+  });
+
+  it('starts over when the caller replaces the draft: what stands is taken again, also into a field that had been edited', () => {
+    const fill = { '/replicas': '3' };
+    // A caller that keeps the draft the form reports, and starts it over when it is given another.
+    function Caller({ from }: { readonly from: object }): ReactElement {
+      const [value, setValue] = useState<unknown>(from);
+      const [started, setStarted] = useState(from);
+      if (started !== from) {
+        setStarted(from);
+        setValue(from);
+      }
+
+      return <SchemaForm label="Form" fields={FIELDS} value={value} fill={fill} onValueChange={setValue} unsetLabel="Default" />;
+    }
+
+    const view = render(<Caller from={{}} />);
+    fireEvent.change(spin('Replicas'), { target: { value: '7' } });
+    expect(spin('Replicas').value).toBe('7');
+    view.rerender(<Caller from={{}} />);
+    expect(spin('Replicas').value).toBe('3');
+  });
+
   it('keeps a value the caller already had', () => {
     render(<Draft fields={FIELDS} initial={{ replicas: '1' }} fill={{ '/replicas': '3' }} unsetLabel="Default" />);
     expect(spin('Replicas').value).toBe('1');

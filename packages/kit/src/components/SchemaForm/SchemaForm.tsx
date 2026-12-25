@@ -79,6 +79,15 @@ function statusAt(live: SchemaFormLive | undefined, value: SchemaFormValue | und
   return outside ? live.outside ?? live.status : live.status;
 }
 
+type Bounds = { readonly minimum?: number | undefined; readonly maximum?: number | undefined };
+
+/** The bounds of a whole number now: the schema's, narrowed by those that hold now where the two overlap; a step between bounds that do not would leave the schema's. */
+function boundsNow(node: Bounds, live: Bounds | undefined): Bounds {
+  const minimum = live?.minimum === undefined ? node.minimum : Math.max(live.minimum, node.minimum ?? live.minimum);
+  const maximum = live?.maximum === undefined ? node.maximum : Math.min(live.maximum, node.maximum ?? live.maximum);
+  return minimum !== undefined && maximum !== undefined && minimum > maximum ? node : { minimum, maximum };
+}
+
 /** Keys that move through a form or hold another, and edit nothing. */
 const NOT_EDITING: ReadonlySet<string> = new Set(['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape', 'CapsLock']);
 /** The pointer of the field that `at` stands in. */
@@ -456,8 +465,7 @@ function YesNo({ node, label, path, value, element, message, actions }: Pick<Lea
 function Numeral({ node, label, path, value, element, message, actions, placeholder }: Pick<LeafProps, 'node' | 'label' | 'path' | 'value' | 'element' | 'actions'> & { readonly message: FieldMessage | undefined; readonly placeholder: string | undefined }) {
   const text = typeof value === 'string' ? value : '';
   const live = useContext(Live)?.[pointerOf(path)];
-  const minimum = live?.minimum === undefined ? node.minimum : Math.max(live.minimum, node.minimum ?? live.minimum);
-  const maximum = live?.maximum === undefined ? node.maximum : Math.min(live.maximum, node.maximum ?? live.maximum);
+  const { minimum, maximum } = boundsNow(node, live);
   const slides = minimum !== undefined && maximum !== undefined && maximum - minimum <= SLIDER_SPAN;
   const number = slides && /^-?\d+$/.test(text) ? Number(text) : undefined;
   const field = (
@@ -1097,6 +1105,8 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
   // The fields the person changed, and what `fill` put into each of the others.
   const edited = useRef(new Set<string>());
   const filled = useRef(new Map<string, SchemaFormValue>());
+  // Both are of one draft of the caller's: one that replaces it starts them over, and takes what stands again.
+  const filledFor = useRef(local.original);
   const selecting = useRef(false);
   useLayoutEffect(() => {
     if (selecting.current && (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement)) {
@@ -1105,6 +1115,12 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
     }
   }, [draft]);
   useLayoutEffect(() => {
+    if (filledFor.current !== local.original) {
+      filledFor.current = local.original;
+      edited.current.clear();
+      filled.current.clear();
+    }
+
     if (fill === undefined && filled.current.size === 0) {
       return;
     }
@@ -1135,7 +1151,7 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
     }
 
     emit(next, {});
-  }, [fill, emit]);
+  }, [fill, local.original, emit]);
 
   const actions = useMemo<Actions>(() => {
     const marked = (path: FormPath, state: SecretState | undefined): ReadonlyMap<string, SecretState> => {
