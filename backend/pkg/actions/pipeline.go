@@ -370,6 +370,13 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	} else {
 		admissionErr = ErrCannotRunActions
 	}
+	send := ctx
+	if admissionErr == nil && action.writes() {
+		var answered func()
+		descriptor := action.Request.ExpectedDescriptor
+		send, answered, admissionErr = h.AwaitWrite(ctx, pluginID, descriptor.ConnectionOwner, descriptor.Label, recording)
+		defer answered()
+	}
 	if admissionErr != nil {
 		if observation != nil {
 			observation.reject(admissionErr, action.consent)
@@ -383,7 +390,7 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		defer stop()
 	}
 
-	value, dispatched, replyErr := h.callUnary(ctx, pluginID, action, prepared, func() { markDispatched(recording) })
+	value, dispatched, replyErr := h.callUnary(send, pluginID, action, prepared, func() { markDispatched(recording) })
 	if !dispatched {
 		// The grant of a borrowed connection could not be made: nothing reached the plugin, as for any refusal before dispatch.
 		if observation != nil {

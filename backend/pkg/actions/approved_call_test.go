@@ -8,6 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -288,4 +289,70 @@ func TestAWindowIsAnsweredAtTheYesOfAStream(t *testing.T) {
 		require.Len(t, records, 1)
 		require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)
 	})
+}
+
+// A write that was sent and is not answered is something a quit and a disconnect would cut off: each asks first, and names it.
+func TestAnEndAsksAboutAWriteThatIsNotAnswered(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		streaming bool
+		ending    EndScope
+	}{
+		{name: "quit, one call", ending: EndScope{PluginID: "", ConnectionID: ""}},
+		{name: "disconnect, one call", ending: EndScope{PluginID: pipelineGuardPlugin, ConnectionID: "conn-1"}},
+		{name: "disconnect, a stream not yet at its first event", streaming: true, ending: EndScope{PluginID: pipelineGuardPlugin, ConnectionID: "conn-1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fixture := newRegistryFixture(t, 1, 1)
+				requireActionConsent(fixture, tc.streaming, sdkaction.EffectWrite)
+				controller := hubLanes{wailsLaneController: &wailsLaneController{}}
+				service, window, _ := newWailsLaneFixture(t, &controller)
+				provider := writingProvider{
+					pipelineGuardProvider: &pipelineGuardProvider{registryTestProvider: &fixture.p},
+					entered:               make(chan context.Context), release: make(chan struct{}),
+				}
+				source := fixture.source(t.Context())
+				source.Provider = provider
+				hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: source}, nil)
+				controller.hub = hub
+				activities := usePipelineGuardRecorder(t, hub)
+				hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+				encoded, err := json.Marshal(sdkactivity.StartResourceActionRequest{
+					PluginID: pipelineGuardPlugin, Request: pipelineGuardRequest(fixture), Presentation: resourcev2.ActivityPresentation{Title: "Scale web"},
+				})
+				require.NoError(t, err)
+				go func() {
+					_, runErr := service.Run(window, pipelineGuardPlugin, laneTracked, string(encoded))
+					assert.NoError(t, runErr)
+				}()
+				write := <-provider.entered
+				synctest.Wait()
+
+				asking := newEndWindow()
+				ended := prepareEnd(t, NewEndings(hub, asking), Ending{Scope: tc.ending, Verb: "End", Do: "end", Certain: false}, nil)
+				synctest.Wait()
+
+				select {
+				case question := <-asking.shown:
+					require.Len(t, question.Operations, 1)
+					require.Equal(t, "Scale web", question.Operations[0].Title)
+					require.Equal(t, "Waiting for an answer", question.Operations[0].State)
+					require.NoError(t, write.Err(), "nothing is stopped before the yes")
+					asking.answer <- true
+				default:
+					t.Error("the end asked nothing")
+					close(provider.release)
+				}
+				result := <-ended
+				require.NoError(t, result.err)
+				synctest.Wait()
+				require.Error(t, write.Err())
+				records := activities.Snapshot().Records
+				require.Len(t, records, 1)
+				require.Equal(t, string(sdkaction.OutcomeUnknown), records[0].Task.State)
+				result.release()
+			})
+		})
+	}
 }

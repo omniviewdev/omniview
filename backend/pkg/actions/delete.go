@@ -816,11 +816,16 @@ func (h *Hub) runNativeDeleteChild(ctx context.Context, approval *batchApproval,
 	var gate nativeDeleteGate
 	gate.requestID = caller.ID()
 	gate.runFence = approval.childFence(recording.ID())
-	reference, err := observeDeleteCall(ctx, h.runs, cancel, func(reservation *actionReservation) (resourcev2.ResourceReference, error) {
-		return plan.Dispatch(ctx, request, func(child context.Context, fence func() error) error {
-			return gate.commit(child, approval, request, reservation, fence)
-		})
-	}, nil)
+	var reference resourcev2.ResourceReference
+	send, answered, err := h.AwaitWrite(ctx, caller.Target().Provider, "", "Delete "+request.Reference.Address.ID, recording)
+	defer answered()
+	if err == nil {
+		reference, err = observeDeleteCall(send, h.runs, cancel, func(reservation *actionReservation) (resourcev2.ResourceReference, error) {
+			return plan.Dispatch(send, request, func(child context.Context, fence func() error) error {
+				return gate.commit(child, approval, request, reservation, fence)
+			})
+		}, nil)
+	}
 	sent, requestID := gate.seal()
 	if sent {
 		markDispatched(recording)

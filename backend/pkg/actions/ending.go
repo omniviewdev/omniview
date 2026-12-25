@@ -48,7 +48,9 @@ type stoppableRun struct {
 	recording Recording
 	// stopOpening ends an establishment that is not committed yet. It does nothing after the commit.
 	stopOpening context.CancelFunc
-	order       uint64 // Of the start, set by track.
+	order       uint64 // Of the start, set by track or await.
+	// awaited is a write whose answer is outstanding, which is all that is known of it.
+	awaited bool
 }
 
 func (s EndScope) cuts(run *stoppableRun) bool {
@@ -83,6 +85,9 @@ func (r *stoppableRun) operation(accepted bool) RunningOperation {
 	op := RunningOperation{ID: "", Title: r.label, State: "Starting", Where: r.where, run: r}
 	if accepted {
 		op.State = "Running"
+	}
+	if r.awaited {
+		op.State = "Waiting for an answer"
 	}
 	if r.recording == nil {
 		return op
@@ -272,6 +277,11 @@ func (r *Runs) stoppableLocked(scope EndScope) []endedRun {
 	}
 	for _, handle := range r.entries {
 		if run := handle.stoppable; run != nil && !handle.closing && !handle.snapshot.Terminal && scope.cuts(run) {
+			runs = append(runs, endedRun{run, true})
+		}
+	}
+	for run := range r.awaited {
+		if scope.cuts(run) {
 			runs = append(runs, endedRun{run, true})
 		}
 	}

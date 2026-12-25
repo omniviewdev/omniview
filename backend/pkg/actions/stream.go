@@ -167,10 +167,18 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 		if err = h.runs.track(reservation, &stoppableRun{
 			plugin: reservation.provider, connection: request.Target().Connection, label: descriptor.Label, owner: descriptor.ConnectionOwner,
 			where:     h.connectionName(cmp.Or(descriptor.ConnectionOwner, reservation.provider), request.Target().Connection),
-			recording: recording, stopOpening: stopOpening, order: 0,
+			recording: recording, stopOpening: stopOpening, order: 0, awaited: false,
 		}); err != nil {
 			return "", recording, err
 		}
+	} else if action.writes() {
+		// Its first event is the answer that is outstanding.
+		var answered func()
+		answered, err = h.awaitAnswer(ctx, reservation.provider, descriptor.ConnectionOwner, descriptor.Label, recording, stopOpening)
+		if err != nil {
+			return "", recording, err
+		}
+		defer answered()
 	}
 
 	observationCtx, producerDiagnostic := h.startActionDiagnostic(producerBase, "resource.StreamAction", actionDiagnosticFromContext(ctx).target)

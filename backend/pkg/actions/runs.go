@@ -112,7 +112,8 @@ type Runs struct {
 	blocked  map[string]bool
 	grants   map[string]int // The runs in flight of each grant of an automation, by the grant's id.
 	previews map[invocation.Principal]int
-	accesses map[string]int // The provider access calls in flight of each caller, by grant or by owner.
+	accesses map[string]int             // The provider access calls in flight of each caller, by grant or by owner.
+	awaited  map[*stoppableRun]struct{} // The writes that are sent and not answered, of the lanes that no reservation tracks.
 	ending   map[*endHold]struct{}
 	tracked  uint64
 	changed  chan struct{} // Closed and made anew when a run that an end cuts off starts, is accepted or ends.
@@ -133,6 +134,7 @@ func newRuns(emit func(string, ActionSnapshot)) *Runs {
 		grants:    make(map[string]int),
 		previews:  make(map[invocation.Principal]int),
 		accesses:  make(map[string]int),
+		awaited:   make(map[*stoppableRun]struct{}),
 		ending:    make(map[*endHold]struct{}),
 		tracked:   0,
 		changed:   make(chan struct{}),
