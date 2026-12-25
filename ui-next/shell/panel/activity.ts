@@ -1,4 +1,5 @@
 import type { AccessRoute, ActionEffect, ActionScope, ResourceReference, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
+import type { RunAnswer } from '../activity/run/types';
 import type { Subject } from './subject';
 
 // What the Problems and Operations tools read of the host's activity service (`backend/pkg/activity`, observed in the window by the runtime's `ActivityProvider`): its records, the two calls the tools make (cancel a task, mark a
@@ -55,6 +56,8 @@ export type ActivityRecordLike = {
   readonly unanswered?: boolean | undefined;
   /** The run waits for the answer to its question. */
   readonly asking?: boolean | undefined;
+  /** There is a run to read (`ActivityFeed.readRun`), and what a list shows of it. */
+  readonly run?: { readonly revision: number; readonly phase?: string | undefined; readonly failed?: number | undefined; readonly blocked?: boolean | undefined; readonly unknown?: boolean | undefined } | undefined;
   readonly presentation: {
     readonly title: string;
     readonly message?: string | undefined;
@@ -100,6 +103,8 @@ export type ActivityFeed = {
   readonly restore: (id: string) => Promise<unknown>;
   /** Brings the question a run waits for to the front. False: there is none to bring. */
   readonly showQuestion: (id: string) => Promise<boolean>;
+  /** How a run stands, for this window only. Absent: the window reads none. */
+  readonly readRun?: ((id: string) => Promise<RunAnswer>) | undefined;
 };
 
 /** What a person reads for a plugin and for a connection, as the host knows them now: the tools never show an id or a key. */
@@ -149,7 +154,7 @@ export type ActivityFeedControl = {
 
 const NONE: readonly ActivityRecordLike[] = Object.freeze([]);
 
-export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRead' | 'clear' | 'restore'> & Partial<Pick<ActivityFeed, 'showQuestion'>>): ActivityFeedControl {
+export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRead' | 'clear' | 'restore' | 'readRun'> & Partial<Pick<ActivityFeed, 'showQuestion'>>): ActivityFeedControl {
   let records = NONE;
   let failure: string | undefined;
   const listeners = new Set<() => void>();
@@ -168,6 +173,7 @@ export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRea
       clear: async (id) => calls.clear(id),
       restore: async (id) => calls.restore(id),
       showQuestion: async (id) => (await calls.showQuestion?.(id)) ?? false,
+      readRun: calls.readRun,
     },
     push: (next, unavailable) => {
       if (next === records && unavailable === failure) {

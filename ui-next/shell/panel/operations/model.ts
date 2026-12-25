@@ -1,3 +1,4 @@
+import type { RunAnswer } from '../../activity/run/types';
 import { retryableActivity, subjectOf, type ActivityRecordLike, type ActivitySeverity, type SourceResolver } from '../activity';
 import type { ToolBadge } from '../badge';
 import { failureText } from '../../core/failure';
@@ -196,6 +197,7 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     ...(scope === undefined ? {} : { scope }),
     ...(record.unanswered ? { unanswered: true } : {}),
     ...(active && record.asking ? { asks: true } : {}),
+    ...(record.run === undefined ? {} : { run: record.run }),
     ...(retry === undefined ? {} : { retry }),
     title: cleanText(title, LINE),
     actorLabel,
@@ -486,6 +488,15 @@ export function createOperations(deps: OperationsDeps): Operations {
     });
   }
 
+  async function readRun(id: string): Promise<RunAnswer | undefined> {
+    try {
+      return await feed.readRun?.(id);
+    } catch (error) {
+      console.warn(`Could not read how the operation ${id} stands`, error);
+      return undefined;
+    }
+  }
+
   async function refusedOf(ids: readonly string[], call: (id: string) => Promise<unknown>): Promise<readonly string[]> {
     const answers = await Promise.allSettled(ids.map(async (id) => asked(async () => call(id))));
     return ids.filter((_, index) => answers[index]?.status === 'rejected');
@@ -526,6 +537,8 @@ export function createOperations(deps: OperationsDeps): Operations {
     answer,
     retry,
     markRead,
+    readRun,
+    shows: (plugin, connection, address) => deps.resolve.shows?.(plugin, connection, address) === true,
     clear: async (ids) => refusedOf(ids, feed.clear),
     restore: async (ids) => refusedOf(ids, feed.restore),
   };

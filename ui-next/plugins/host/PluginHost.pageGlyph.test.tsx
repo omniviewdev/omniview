@@ -136,6 +136,7 @@ const HOST_GLYPHS: Readonly<Record<string, { readonly name: string; readonly gly
   'dev-plugins': { name: 'Dev plugins', glyph: 'wrench' },
   plugins: undefined,
   graph: undefined,
+  operations: undefined,
 };
 
 describe('the glyph of a header of the host\'s own pages', () => {

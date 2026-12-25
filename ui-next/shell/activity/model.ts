@@ -64,6 +64,11 @@ const rowsOfWork = ({ running, recent }: WindowActivity): readonly Operation[] =
 
 const isParent = (batch: Operation['batch']): batch is BatchParent => batch?.kind === 'parent';
 
+/** What is wrong in a run that goes on, by its producer's own word of it. */
+function troubleOf({ active, run }: Operation): 'failing' | 'outcome unknown' | 'blocked' | undefined {
+  return !active || run === undefined ? undefined : (run.failed ?? 0) > 0 ? 'failing' : run.unknown ? 'outcome unknown' : run.blocked ? 'blocked' : undefined;
+}
+
 function classOf(row: Operation, lost: boolean): ActivityClass {
   if (!row.active) {
     return row.dealt || (row.state !== 'failed' && row.state !== 'unknown') ? 'ended' : row.state;
@@ -73,7 +78,7 @@ function classOf(row: Operation, lost: boolean): ActivityClass {
     return 'lost';
   }
 
-  if (isParent(row.batch) && row.batch.states.failed + row.batch.states.unknown > 0) {
+  if ((isParent(row.batch) && row.batch.states.failed + row.batch.states.unknown > 0) || troubleOf(row) !== undefined) {
     return 'look';
   }
 
@@ -174,8 +179,11 @@ export const countOf = (all: Tally, kind: ActivityClass): number => counted(all,
 function countWord(all: Tally, kind: (typeof WORST_FIRST)[number]): string {
   const count = countOf(all, kind);
   switch (kind) {
-    case 'look':
-      return `${String(count)} failing`;
+    case 'look': {
+      const words = new Set(all.look.map((row) => troubleOf(row) ?? 'failing'));
+      return `${String(count)} ${words.size === 1 ? [...words].join('') : 'failing'}`;
+    }
+
     case 'lost':
       return `${String(count)} no contact`;
     case 'plugin': {
@@ -268,6 +276,11 @@ export function segmentsOf(all: Tally): readonly Segment[] {
 export function faceOf(row: Operation): StateFace {
   if (row.asks) {
     return ASKS_FACE;
+  }
+
+  const trouble = troubleOf(row);
+  if (trouble !== undefined) {
+    return { role: 'attention', word: trouble === 'failing' ? `${(row.run?.failed ?? 0).toLocaleString('en-US')} failing` : `${trouble.charAt(0).toUpperCase()}${trouble.slice(1)}` };
   }
 
   if (row.unanswered) {

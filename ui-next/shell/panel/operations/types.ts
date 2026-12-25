@@ -1,3 +1,4 @@
+import type { RunAnswer } from '../../activity/run/types';
 import type { ActivityFeed, ActivityRecordLike, SourceResolver, TaskState } from '../activity';
 import type { ToolBadge } from '../badge';
 import type { Subject } from '../subject';
@@ -38,6 +39,8 @@ export type Operation = {
   readonly connection?: Extract<Subject, { readonly kind: 'connection' }> | undefined;
   /** Its question is open: a person has to answer before it begins. */
   readonly asks?: boolean;
+  /** Its producer says how it stands (`Operations.readRun`): the phase it is in, and what is wrong in it. */
+  readonly run?: ActivityRecordLike['run'];
   /** Another attempt can be started explicitly. This never describes a request to cancel work. */
   readonly retry?: 'available' | 'requested';
   readonly title: string;
@@ -143,4 +146,8 @@ export type Operations = {
   readonly clear: (ids: readonly string[]) => Promise<readonly string[]>;
   /** Takes `clear` back, in the same way. */
   readonly restore: (ids: readonly string[]) => Promise<readonly string[]>;
+  /** How a run stands now. Never rejects: a failure is logged, and answers `undefined`. */
+  readonly readRun: (id: string) => Promise<RunAnswer | undefined>;
+  /** Whether the window has a page that shows a resource. */
+  readonly shows: NonNullable<SourceResolver['shows']>;
 };

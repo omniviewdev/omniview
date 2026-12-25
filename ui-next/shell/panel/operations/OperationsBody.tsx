@@ -11,6 +11,8 @@ import { openLabel, RunView, type RunCommands } from '../../activity/run/RunView
 import { placeOf, StopQuestion } from '../../activity/run/StopQuestion';
 import { useListFocus } from '../../activity/useListFocus';
 import { useSeen } from '../../activity/useSeen';
+import { useRun } from '../../activity/run/useRun';
+import { useRunCommands } from '../../activity/run/useRunCommands';
 import { useSteadyRows } from '../../activity/useSteadyRows';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
@@ -64,6 +66,10 @@ function ProgressCell({ row }: { readonly row: Operation }) {
   }
 
   const track = trackOf(row);
+  if (track === undefined && row.active && row.run?.phase !== undefined) {
+    return <Muted>{row.run.phase}</Muted>;
+  }
+
   if (track === undefined) {
     return <Muted>{row.state === 'succeeded' ? undefined : row.batch === undefined ? (row.message ?? reachedOf(row)) : (reachedOf(row) ?? row.message)}</Muted>;
   }
@@ -71,7 +77,7 @@ function ProgressCell({ row }: { readonly row: Operation }) {
   return (
     <span className={styles.progress}>
       <span className={styles.bar}><ActivityTrack label={nameOf(row)} total={track.total} parts={track.parts} valueText={track.text} /></span>
-      <Muted>{track.text}</Muted>
+      <Muted>{row.active ? (row.run?.phase ?? track.text) : track.text}</Muted>
     </span>
   );
 }
@@ -245,22 +251,10 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
       view.querySelector<HTMLElement>('[data-run-shown] [data-close]')?.focus();
     }
   }, [replaced, view]);
-  const detail = useMemo(() => (shown === undefined ? undefined : runOfBatch(shown, snapshot.rows)), [shown, snapshot.rows]);
+  const told = useRun(operations, shown);
+  const detail = useMemo(() => told ?? (shown === undefined ? undefined : runOfBatch(shown, snapshot.rows)), [told, shown, snapshot.rows]);
 
-  const commands = useMemo<RunCommands>(() => ({
-    stop: setStopping,
-    answer: (row) => {
-      void operations.answer(row.id);
-    },
-    retry: (row) => {
-      void operations.retry(row.id, row.attempt?.id ?? row.id);
-    },
-    open: (row, event) => {
-      if (row.subject !== undefined) {
-        open(row.subject, event);
-      }
-    },
-  }), [operations, open]);
+  const commands = useRunCommands(operations, open, setStopping);
   const context = useMemo<List>(() => ({ commands, chosen: shown?.id, choose: setChosen }), [commands, shown?.id]);
 
   const frame = (content: ReactNode): ReactElement => (

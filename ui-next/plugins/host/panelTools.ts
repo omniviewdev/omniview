@@ -488,7 +488,7 @@ export function subjectOpener({ tabs, resourceRoute, contributions, connections,
     const how = dispositionOf(event, { platform });
     if (subject.kind === 'host') {
       // A page of the host is always there to open: the tab model's own rules (smart open, a singleton page shown where it is) decide where.
-      tabs.open({ route: { plugin: HOST_PLUGIN, contribution: subject.page, params: {} } }, { how, source });
+      tabs.open({ route: { plugin: HOST_PLUGIN, contribution: subject.page, params: subject.params ?? {} } }, { how, source });
       return;
     }
 
