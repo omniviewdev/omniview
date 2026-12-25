@@ -12,7 +12,7 @@ import type { Filling } from './filled';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import { ACCESS_CHECKING, ACCESS_NOT_CHECKED, ACCESS_UNKNOWN, pluginSays, sameReference } from './availability';
 import type { ActionHost } from './host';
-import { recordRevisionOf, type ActionStore } from './store';
+import { declaredBeside, recordRevisionOf, type ActionStore } from './store';
 import { canPreview, isHostActionID, type ActionItemV1 } from './types';
 
 type Watch = (changed: () => void) => () => void;
@@ -268,20 +268,19 @@ function requestFor(item: ActionItemV1, input: Value): HostActionRequest {
 const versionOf = (item: ActionItemV1): string | undefined => recordRevisionOf(item) ?? item.expectedSourceRevision;
 
 /**
- * The read that fills the form of `item`: one the same object is offered, finite, and with nothing to ask or to enter. A list without it gives a form that says
- * nothing of what stands.
+ * The read that fills the form of `item`: one of the same catalog and scope, finite, with nothing to enter and nothing to ask a person, who did not ask for
+ * it (a run on a borrowed connection is asked every time). Without it the form says nothing of what stands.
  */
-function formStateOf(store: ActionStore, item: ActionItemV1): FormStateSource | undefined {
+function formStateOf(item: ActionItemV1): FormStateSource | undefined {
   const { descriptor: { formState, scope }, ref: { target } } = item;
-  const type = target.reference?.address.type;
-  if (formState === undefined || type === undefined) {
+  if (formState === undefined) {
     return undefined;
   }
 
-  // What the type declares, and not what its menus offer: the read that fills a form is hidden from them.
-  const descriptor = store.typeCatalog(target.pluginID, target.route.connection, type).declared.get(formState);
-  if (descriptor === undefined || descriptor.scope !== scope || descriptor.effect !== 'read' || descriptor.streaming ||
-      descriptor.confirmation !== undefined || (descriptor.paramsSchema?.required?.length ?? 0) > 0) {
+  // What the catalog declares, and not what its menus offer: the read that fills a form is hidden from them.
+  const descriptor = declaredBeside(item)?.get(formState);
+  if (descriptor === undefined || descriptor.scope !== scope || descriptor.effect !== 'read' || descriptor.streaming || asksFirst(descriptor) ||
+      (descriptor.paramsSchema?.required?.length ?? 0) > 0) {
     return undefined;
   }
 
@@ -715,7 +714,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       signal.addEventListener('abort', abort, { once: true });
       show({
         id, about, kind: 'parameters', item, blocked, validateInput, preview, refused, keep, edit, dismiss: cancel,
-        state: about.items.length === 1 ? formStateOf(store, item) : undefined,
+        state: about.items.length === 1 ? formStateOf(item) : undefined,
         submit: value => {
           if (dialog?.id !== id || dialog.kind !== 'parameters' || !admit(value)) {
             return;

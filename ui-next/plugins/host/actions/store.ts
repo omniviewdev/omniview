@@ -180,6 +180,11 @@ function unpinnedVersionOf({ reference, record }: ActionTargetV1): string | symb
 const recordRevisions = new WeakMap<ActionItemV1, string>();
 export const recordRevisionOf = (item: ActionItemV1): string | undefined => recordRevisions.get(item);
 
+/** The catalog each item was projected from: its own type's or connection's, borrowed or not. */
+const itemCatalogs = new WeakMap<ActionItemV1, Catalog>();
+/** What that catalog declares, with the actions no menu offers. */
+export const declaredBeside = (item: ActionItemV1): ReadonlyMap<string, ActionDescriptor> | undefined => itemCatalogs.get(item)?.declared;
+
 function projectItem(
   target: ActionTargetV1, descriptor: ActionDescriptor, disabledReason?: string, expectedSourceRevision?: string, previewSupported?: boolean,
   unpinnedVersion?: string | symbol,
@@ -708,6 +713,7 @@ export function createActionStore(
           (needsRevision && revision === undefined ? 'The current resource revision is unavailable.' : undefined);
         const item = projectItem(owned, descriptor, disabledReason, revision, entry.observation.previewSupported, unpinnedVersionOf(target));
         origins.set(item, entry.observation);
+        itemCatalogs.set(item, entry);
         if (record?.sourceRevision !== undefined) {
           recordRevisions.set(item, record.sourceRevision);
         }

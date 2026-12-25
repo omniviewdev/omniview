@@ -57,18 +57,17 @@ function item(overrides: Partial<ActionDescriptor> = {}): ActionItemV1 {
 function setup() {
   const listeners = new Set<() => void>();
   const current = vi.fn(() => true);
-  const typeCatalog = vi.fn<ActionStore['typeCatalog']>(() => ({ state: 'unread', declared: new Map() }));
   const store: ActionStore = {
     current, retain: vi.fn(), invalidate: vi.fn(), refreshAfterReset: vi.fn(), retryFailedDiscovery: vi.fn(), catalogToken: () => undefined,
     items: vi.fn(), snapshot: vi.fn(), dispose: vi.fn(),
-    instanceDescriptors: () => [], typeCatalog, typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
+    instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
     requestAccess: () => () => undefined,
     subscribe: listener => {
       listeners.add(listener); return () => listeners.delete(listener); 
     },
   };
   const runner = createActionRunner(store);
-  return { runner, current, typeCatalog, changed: () => {
+  return { runner, current, typeCatalog: () => ({ state: 'unread', declared: new Map() }), changed: () => {
     for (const listener of listeners) {
       listener();
     } 
@@ -333,32 +332,44 @@ describe('window action runner', () => {
     runner.dispose();
   });
 
-  it('reads the state of a form for one object with the read the action names, and only with a finite read that needs nothing', async () => {
+  it('reads the state of a form with the read the action names, whatever offers it, and only a finite read that nothing is asked for', async () => {
     const schema = { type: 'object', additionalProperties: false, properties: { size: { type: 'integer' } } } as const;
-    const change = item({ id: 'resize', effect: 'write', formState: 'peek', paramsSchema: schema });
-    const peek = item({ id: 'peek' });
-    // The read is a hidden one, which the items of a menu do not hold: it is found in what the type declares.
-    for (const [reads, read] of [[[peek], true], [[item({ id: 'peek', effect: 'write' })], false], [[item({ id: 'peek', streaming: true })], false], [[], false]] as const) {
-      const { runner, typeCatalog } = setup();
-      typeCatalog.mockReturnValue({ state: 'ready', declared: new Map(reads.map(({ descriptor }) => [descriptor.id, { ...descriptor, hidden: true }])) });
-      const run = runner.runAction(change);
+    const declare = (id: string, scope: ActionDescriptor['scope'], more: Partial<ActionDescriptor> = {}): ActionDescriptor => ({
+      id, label: id, description: '', icon: '', scope, streaming: false, effect: 'read', ...more,
+    });
+    const lent = { connectionOwner: 'fixture' };
+    for (const { name, pluginID, owner, reference: object, change, peek, reads } of [
+      { name: 'one object, a hidden read', reference, reads: true },
+      { name: 'a connection, which has no type', reads: true },
+      { name: 'a write named as the read', reference, peek: { effect: 'write' as const }, reads: false },
+      { name: 'a stream', reference, peek: { streaming: true }, reads: false },
+      // A run on a borrowed connection asks a person every time: a form that opens asks nothing of them by itself, and says nothing.
+      { name: 'a borrowed connection', pluginID: 'consumer', owner: 'fixture', change: lent, peek: lent, reads: false },
+    ]) {
+      vi.clearAllMocks();
+      native.callHostAction.mockResolvedValue(empty);
+      const scope = object === undefined ? 'connection' : 'instance';
+      const at = { pluginID: pluginID ?? 'fixture', route, ...(owner && { owner }), ...(object && { reference: object }) };
+      const store = createActionStore(async () => [
+        declare('resize', scope, { effect: 'write', formState: 'peek', paramsSchema: schema, ...change }),
+        declare('peek', scope, { hidden: true, ...peek }),
+      ]);
+      store.retain(at);
+      await Promise.resolve();
+      const runner = createActionRunner(store);
+      const run = runner.runAction(store.items(at)[0]);
       const dialog = runner.getSnapshot();
-      expect(dialog?.kind).toBe('parameters');
       if (dialog?.kind !== 'parameters') {
-        continue;
+        throw new Error(`${name}: the form did not open`);
       }
 
-      expect(dialog.state !== undefined).toBe(read);
+      expect(dialog.state !== undefined, name).toBe(reads);
       await dialog.state?.read(new AbortController().signal);
-      if (read) {
-        expect(native.callHostAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-          pluginID: 'fixture', request: expect.objectContaining({ action: 'peek', input: { kind: 'null' }, reference }),
-        }));
-      }
-
+      expect(native.callHostAction.mock.calls.map(([call]) => call.request.action), name).toEqual(reads ? ['peek'] : []);
       dialog.dismiss();
       await expect(run).rejects.toThrow();
       runner.dispose();
+      store.dispose();
     }
   });
 
