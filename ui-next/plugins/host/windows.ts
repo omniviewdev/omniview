@@ -327,7 +327,11 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
   const stranding = () => Object.values(panel.getSnapshot().sessions).some((session) => session.state === 'starting' || session.state === 'running');
   tabs.subscribeTo((state) => state.order.length === 0, (empty) => {
     if (empty && !stranding()) {
-      void own().then(async (name) => (name !== MAIN_WINDOW && tabs.getSnapshot().order.length === 0 && !stranding() ? service.close(name) : undefined)).catch(warn('the window could not be closed'));
+      // The host hears that nothing is unsaved before it is asked to close: the other way round it would ask about a draft that was just discarded.
+      void own().then(async (name) => {
+        await word;
+        return name !== MAIN_WINDOW && tabs.getSnapshot().order.length === 0 && !stranding() ? service.close(name) : undefined;
+      }).catch(warn('the window could not be closed'));
     }
   });
 

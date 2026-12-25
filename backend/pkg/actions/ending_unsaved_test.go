@@ -1,8 +1,10 @@
 package actions
 
 import (
+	"errors"
 	"runtime"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -171,7 +173,9 @@ func TestClosingAWindowWithUnsavedChangesAsksAndAQuitTakesItsPlace(t *testing.T)
 	holding(endings, "web", "api", "db")
 	closing := func() <-chan bool {
 		answered := make(chan bool, 1)
-		go func() { answered <- endings.ConfirmDiscard(t.Context(), "win-2", []string{"web"}) }()
+		go func() {
+			answered <- endings.ConfirmDiscard(t.Context(), "win-2", func() []Draft { return []Draft{{Key: "web", Title: "web"}} })
+		}()
 		return answered
 	}
 
@@ -201,7 +205,9 @@ func TestNoCloseIsAskedAboutAfterAYesToQuit(t *testing.T) {
 	done := prepareEnd(t, endings, quitting(), nil)
 	receiveConsentTest(t, window.shown)
 	answered := make(chan bool, 1)
-	go func() { answered <- endings.ConfirmDiscard(t.Context(), "win-2", []string{"web"}) }()
+	go func() {
+		answered <- endings.ConfirmDiscard(t.Context(), "win-2", func() []Draft { return []Draft{{Key: "web", Title: "web"}} })
+	}()
 	for lined(endings) != 1 { // Until the close waits behind the quit.
 		runtime.Gosched()
 	}
@@ -214,4 +220,89 @@ func TestNoCloseIsAskedAboutAfterAYesToQuit(t *testing.T) {
 	case closed := <-answered:
 		require.False(t, closed, "the quit closes the window")
 	}
+}
+
+func TestAYesCoversWhatIsLeftOfWhatItNamed(t *testing.T) {
+	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+	window := newEndWindow()
+	endings := NewEndings(f.hub, window)
+	held := holding(endings, "web", "api")
+	done := prepareEnd(t, endings, quitting(), nil)
+	receiveConsentTest(t, window.shown)
+	// "api" is saved while the question is open: the yes named what is left.
+	held.hold("web")
+	window.answer <- true
+	select {
+	case question := <-window.shown:
+		t.Fatalf("asked again about what the yes named: %s", question.Title)
+	case result := <-done:
+		require.NoError(t, result.err)
+	}
+}
+
+// A window that changes what it says at every answer is asked twice by name, and then about everything: an end is never a loop.
+func TestTheThirdQuestionIsAboutEverything(t *testing.T) {
+	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+	window := newEndWindow()
+	endings := NewEndings(f.hub, window)
+	held := holding(endings, "one")
+	done := prepareEnd(t, endings, quitting(), nil)
+	for _, step := range []struct{ title, next string }{
+		{"Quit and discard the changes in “one”?", "two"},
+		{"Quit and discard the changes in “two”?", "three"},
+		{"Quit and discard all unsaved changes?", "four"},
+	} {
+		require.Equal(t, step.title, receiveConsentTest(t, window.shown).Title)
+		held.hold(step.next)
+		window.answer <- true
+	}
+	select {
+	case question := <-window.shown:
+		t.Fatalf("a fourth question: %s", question.Title)
+	case result := <-done:
+		require.NoError(t, result.err)
+	}
+}
+
+// With no window able to ask, a quit goes on at once, whatever the windows go on to say.
+func TestAQuitThatCannotAskDoesNotLoop(t *testing.T) {
+	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+	window := newEndWindow()
+	window.broken = errors.New("no window")
+	endings := NewEndings(f.hub, window)
+	reads := 0
+	endings.Unsaved = func() []Draft {
+		if reads++; reads > 20 {
+			t.Error("the quit reads the windows again and again")
+			return nil
+		}
+		return []Draft{{Key: strconv.Itoa(reads), Title: "web"}}
+	}
+	warned := 0
+	endings.Warn = func(string) { warned++ }
+	release, err := endings.Prepare(t.Context(), quitting(), nil)
+	require.NoError(t, err)
+	release()
+	require.Equal(t, 1, warned)
+}
+
+// A no ends the attempt, and every yes of it: the next one asks again about all that there is.
+func TestAfterKeepEditingNothingIsCovered(t *testing.T) {
+	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+	window := newEndWindow()
+	endings := NewEndings(f.hub, window)
+	held := holding(endings, "web")
+	done := prepareEnd(t, endings, quitting(), nil)
+	receiveConsentTest(t, window.shown)
+	held.hold("web", "api")
+	window.answer <- true
+	receiveConsentTest(t, window.shown)
+	window.answer <- false
+	require.Error(t, receiveConsentTest(t, done).err)
+
+	held.hold("web")
+	done = prepareEnd(t, endings, quitting(), nil)
+	require.Equal(t, "Quit and discard the changes in “web”?", receiveConsentTest(t, window.shown).Title)
+	window.answer <- false
+	require.Error(t, receiveConsentTest(t, done).err)
 }

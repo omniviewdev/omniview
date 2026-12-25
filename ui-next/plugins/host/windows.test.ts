@@ -225,6 +225,26 @@ describe('how: window in a native window', () => {
     expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [expect.objectContaining({ id: settings })]);
   });
 
+  it('closes a window whose last tab was discarded only once the host has heard that nothing is unsaved', async () => {
+    const { h, service, tabs } = world('window-2');
+    const only = h.current();
+    h.store.setUnsaved(only, true);
+    await settled();
+    let heard: () => void = () => undefined;
+    service.unsaved.mockImplementationOnce(async () => new Promise<void>((resolve) => {
+      heard = resolve;
+    }));
+
+    tabs.close(only, { confirmed: true });
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', []);
+    expect(service.close).not.toHaveBeenCalled();
+
+    heard();
+    await settled();
+    expect(service.close).toHaveBeenCalledExactlyOnceWith('window-2');
+  });
+
   it('does not open another window for a singleton with an unsaved draft', () => {
     const { h, service, tabs } = world();
     const settings = h.open(hostPage('settings'), { how: 'new' });

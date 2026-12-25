@@ -731,3 +731,33 @@ func TestRestartAsksAgainBeforeTheSwapAndKeepsRunningOnNo(t *testing.T) {
 		t.Fatalf("asked %d times, restarted %v, resumed %d, restarting %v", asked, restarted, resumed, s.restarting)
 	}
 }
+
+// The quit that the restart makes can be declined, when it asks about an edit typed after the last question. The helper gives up after a while, so
+// the restart is given up: what it held runs again, and the update can be tried again.
+func TestAQuitThatIsDeclinedGivesUpTheRestart(t *testing.T) {
+	for _, when := range []string{"before the restart call returns", "after it"} {
+		t.Run(when, func(t *testing.T) {
+			s, _, _ := newCachedTestService(t)
+			resumed := 0
+			s.prepareEnd = func(context.Context) (func(), error) { return func() { resumed++ }, nil }
+			s.restartApp = func(context.Context) error {
+				if when == "before the restart call returns" {
+					s.abandonRestart()
+				}
+				return nil
+			}
+			if err := s.Restart(true); err != nil {
+				t.Fatal(err)
+			}
+			if when == "after it" {
+				s.abandonRestart()
+			}
+			if status := s.Status(); resumed != 2 || s.restarting || status.State != string(wailsupdater.StateReady) {
+				t.Fatalf("resumed %d, restarting %v, %s", resumed, s.restarting, status.State)
+			}
+			if _, err := os.Stat(filepath.Join(s.root, restartTargetFile)); !os.IsNotExist(err) {
+				t.Fatalf("the restart that was given up would count as a failed start: %v", err)
+			}
+		})
+	}
+}

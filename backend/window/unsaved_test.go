@@ -10,9 +10,9 @@ import (
 func TestAWindowWithUnsavedChangesClosesOnlyOnAYes(t *testing.T) {
 	h := newTestHarness(t, "", 0)
 	asked, answer, answered := make(chan []string, 4), make(chan bool), make(chan struct{}, 4)
-	unsaved := GuardUnsaved(h.service, func(name string, tabs []UnsavedTab) bool {
+	unsaved := GuardUnsaved(h.service, func(name string, held func() []UnsavedTab) bool {
 		question := []string{name}
-		for _, tab := range tabs {
+		for _, tab := range held() {
 			question = append(question, tab.Title)
 		}
 		asked <- question
@@ -49,23 +49,46 @@ func TestAWindowWithUnsavedChangesClosesOnlyOnAYes(t *testing.T) {
 	<-answered
 	require.Contains(t, listed(), second)
 
-	// A yes is about the tabs that its question named: an edit typed while it was open is asked about.
+	// A tab that the yes was not about, said before the close that it allowed: the window is asked about again.
 	closed := make(chan struct{})
 	h.native(second).closed = closed
 	require.NoError(t, h.service.Close(second))
 	<-asked
-	holds(second, "web", "api")
-	answer <- true
-	<-answered
-	select {
-	case question := <-asked:
-		require.Equal(t, []string{second, "web", "api"}, question)
-	case <-closed:
-		t.Fatal("the yes to web discarded api too")
-	}
-	require.Contains(t, listed(), second)
-
 	answer <- true
 	<-closed
 	require.Empty(t, unsaved())
+}
+
+// A yes is kept only for the close that it answers: after "Keep editing" a window is asked about again, whatever an earlier answer of that close said.
+func TestAfterKeepEditingTheWindowIsAskedAboutAgain(t *testing.T) {
+	h := newTestHarness(t, "", 0)
+	asked, answer, answered := make(chan []UnsavedTab, 4), make(chan bool), make(chan struct{}, 4)
+	GuardUnsaved(h.service, func(_ string, held func() []UnsavedTab) bool {
+		asked <- held()
+		defer func() { answered <- struct{}{} }()
+		return <-answer
+	})
+	name := h.open(t, KindWorkspace, nil)
+	holds := func(ids ...string) {
+		tabs := make([]UnsavedTab, len(ids))
+		for i, id := range ids {
+			tabs[i] = UnsavedTab{ID: id, Title: id}
+		}
+		require.NoError(t, h.service.SetUnsaved(context.Background(), name, tabs))
+	}
+	closed := make(chan struct{})
+	h.native(name).closed = closed
+	holds("web")
+	require.NoError(t, h.service.Close(name))
+	<-asked
+	answer <- false
+	<-answered
+	holds("web")
+	require.NoError(t, h.service.Close(name))
+	select {
+	case <-asked:
+		answer <- false
+	case <-closed:
+		t.Fatal("web was discarded on a yes of a close that ended with Keep editing")
+	}
 }

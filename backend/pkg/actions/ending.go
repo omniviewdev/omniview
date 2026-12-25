@@ -59,8 +59,8 @@ func (s EndScope) cuts(run *stoppableRun) bool {
 type endHold struct {
 	scope   EndScope
 	settled bool
-	// discards is the unsaved changes that the yes of the person named.
-	discards []Draft
+	// attempt is what the person was asked and said yes to in the end that holds the scope.
+	attempt *discarding
 }
 
 // Draft is a tab of a window that holds unsaved changes. Key says which, so that the same words for another tab are not taken for it.
@@ -149,7 +149,7 @@ func (r *Runs) holdScope(scope EndScope) *endHold {
 }
 
 func (r *Runs) holdLocked(scope EndScope) *endHold {
-	hold := &endHold{scope: scope, settled: false, discards: nil}
+	hold := &endHold{scope: scope, settled: false, attempt: nil}
 	r.ending[hold] = struct{}{}
 	return hold
 }
@@ -193,23 +193,49 @@ func (r *Runs) decided(scope EndScope) (bool, bool) {
 	return decided, settled
 }
 
-// discard records that the person said yes to losing the drafts in the end that holds the scope.
-func (r *Runs) discard(hold *endHold, drafts []Draft) {
-	r.mu.Lock()
-	hold.discards = drafts
-	r.mu.Unlock()
-}
-
-// discarded says whether an end that covers the whole scope was allowed to lose exactly these.
-func (r *Runs) discarded(scope EndScope, drafts []Draft) bool {
+// attemptOf is the attempt of an end that was allowed and covers the whole scope, or a new one.
+func (r *Runs) attemptOf(scope EndScope) *discarding {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for hold := range r.ending {
-		if hold.scope.covers(scope.PluginID, scope.ConnectionID) && slices.Equal(hold.discards, drafts) {
+		if hold.attempt != nil && hold.scope.covers(scope.PluginID, scope.ConnectionID) {
+			return hold.attempt
+		}
+	}
+	return &discarding{named: nil, yeses: 0, all: false}
+}
+
+// carry has the hold remember the attempt that allowed it.
+func (r *Runs) carry(hold *endHold, attempt *discarding) {
+	r.mu.Lock()
+	hold.attempt = attempt
+	r.mu.Unlock()
+}
+
+// freeToDiscard says whether an end that was allowed and covers the scope may lose these.
+func (r *Runs) freeToDiscard(scope EndScope, drafts []Draft) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for hold := range r.ending {
+		if hold.attempt != nil && hold.scope.covers(scope.PluginID, scope.ConnectionID) && hold.attempt.free(drafts) {
 			return true
 		}
 	}
 	return false
+}
+
+// free is attempt.free, for an attempt that a hold may carry by now.
+func (r *Runs) free(attempt *discarding, drafts []Draft) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return attempt.free(drafts)
+}
+
+// answered takes a yes into the attempt, which others read once a hold carries it.
+func (r *Runs) answered(attempt *discarding, named []Draft, wholesale bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	attempt.yes(named, wholesale)
 }
 
 // changedLocked wakes whoever watches which runs an end would cut off.
@@ -332,12 +358,13 @@ func operationsOf(runs []endedRun) []RunningOperation {
 
 // EndIdle admits no run any more, if nothing runs that an end of the host would cut off.
 func (e *Endings) EndIdle() bool {
-	return len(e.uncovered(EndScope{PluginID: "", ConnectionID: ""})) == 0 && e.runs.holdIdle(EndScope{PluginID: "", ConnectionID: ""}) != nil
+	return !e.uncovered(EndScope{PluginID: "", ConnectionID: ""}) && e.runs.holdIdle(EndScope{PluginID: "", ConnectionID: ""}) != nil
 }
 
-// ConfirmDiscard asks before a window is closed with unsaved changes in it, and says whether it may close. The question takes the one window of
-// the questions about an end: a quit takes its place, and asks about these changes with the rest. No answer keeps the window.
-func (e *Endings) ConfirmDiscard(ctx context.Context, window string, unsaved []string) bool {
+// ConfirmDiscard asks before a window is closed with unsaved changes in it, and says whether it may close. One call is one attempt: unsaved
+// reads what the window holds, again after each answer. The question takes the one window of the questions about an end: a quit takes its place,
+// and asks about these changes with the rest. No answer keeps the window.
+func (e *Endings) ConfirmDiscard(ctx context.Context, window string, unsaved func() []Draft) bool {
 	// The end of one window: no run is in this scope.
 	ending := Ending{Scope: EndScope{PluginID: "", ConnectionID: "window:" + window}, Verb: "Close", Do: "close", Certain: false}
 	var place *waitingEnd
@@ -360,33 +387,64 @@ func (e *Endings) ConfirmDiscard(ctx context.Context, window string, unsaved []s
 				return false
 			}
 		default:
-			asked, cancel := context.WithTimeout(ctx, endQuestionLimit)
-			answer := e.present(asked, now.open, nil, func() bool { return false }, func(c *access.Confirmation, _ []RunningOperation) {
-				c.Title = "Discard the changes in " + namesOf(unsaved) + "?"
-				c.Label = "Discard"
-				c.Unsaved = true
-			})
-			cancel()
-			if answer == endUnasked && e.Warn != nil {
-				e.Warn("no window could ask about unsaved changes: the window stays open")
-			}
+			closed := e.askToClose(ctx, now.open, unsaved)
 			e.rise(now.open, endDeclined()) // Those who joined close nothing.
-			return answer == endApproved
+			return closed
 		}
 	}
 }
 
-// uncovered is what an end of the scope would lose that no yes has named, read now. Only the end of the host takes the windows with it.
-func (e *Endings) uncovered(scope EndScope) []Draft {
+// askToClose asks about the drafts of one window until the attempt is free to close it, or ends with no yes.
+func (e *Endings) askToClose(ctx context.Context, open *openEnd, unsaved func() []Draft) bool {
+	var attempt discarding
+	for {
+		named := unsaved()
+		if attempt.free(named) {
+			return true
+		}
+		wholesale := attempt.wholesale()
+		asked, cancel := context.WithTimeout(ctx, endQuestionLimit)
+		answer := e.present(asked, open, nil, func() bool { return false }, func(c *access.Confirmation, _ []RunningOperation) {
+			c.Title = "Discard " + discards(named, wholesale) + "?"
+			c.Label = "Discard"
+			c.Unsaved = true
+		})
+		cancel()
+		switch answer {
+		case endApproved:
+			attempt.yes(named, wholesale)
+		case endUnasked:
+			if e.Warn != nil {
+				e.Warn("no window could ask about unsaved changes: the window stays open")
+			}
+			return false
+		case endDenied, endRestate:
+			return false
+		}
+	}
+}
+
+// discards words what a question would lose.
+func discards(named []Draft, wholesale bool) string {
+	if wholesale {
+		return "all unsaved changes"
+	}
+	return "the changes in " + namesOf(titlesOf(named))
+}
+
+// drafts is what an end of the scope would lose, read now. Only the end of the host takes the windows with it.
+func (e *Endings) drafts(scope EndScope) []Draft {
 	var everything EndScope
 	if e.Unsaved == nil || scope != everything {
 		return nil
 	}
-	drafts := e.Unsaved()
-	if len(drafts) == 0 || e.runs.discarded(scope, drafts) {
-		return nil
-	}
-	return drafts
+	return e.Unsaved()
+}
+
+// uncovered says whether an end of the scope would lose what no yes of an allowed end covers.
+func (e *Endings) uncovered(scope EndScope) bool {
+	drafts := e.drafts(scope)
+	return len(drafts) != 0 && !e.runs.freeToDiscard(scope, drafts)
 }
 
 // namedTabs is how many tabs a question names before it counts them.
@@ -603,7 +661,7 @@ func (e *Endings) prepare(ctx context.Context, ending Ending, again <-chan struc
 	defer func() { e.leaveLine(place) }()
 	for asked := false; ; asked = true {
 		decided, settled := e.runs.decided(ending.Scope)
-		unnamed := len(e.uncovered(ending.Scope)) != 0
+		unnamed := e.uncovered(ending.Scope)
 		if settled && !unnamed {
 			return func() {}, true, nil
 		}
@@ -657,20 +715,19 @@ func (w *waitingEnd) wait(ctx context.Context, over <-chan struct{}) error {
 // conduct asks, unless the end is decided, and then stops what runs. What cannot be undone follows it, so it last reads again what is unsaved.
 func (e *Endings) conduct(ctx context.Context, open *openEnd, again <-chan struct{}, decided bool) (func(), error) {
 	ending := open.ending
+	attempt := e.runs.attemptOf(ending.Scope)
 	var hold *endHold
 	if !decided {
-		var named []Draft
 		answer, idle := endRestate, (*endHold)(nil)
 		for answer == endRestate {
-			named = e.uncovered(ending.Scope)
-			answer, idle = e.question(ctx, open, again, named)
+			answer, idle = e.question(ctx, open, again, attempt, e.drafts(ending.Scope))
 		}
 		switch {
 		case idle != nil && answer != endDenied:
 			hold = idle
 		case answer == endApproved, answer == endUnasked && (ending.Certain || e.ask == nil):
 			hold = e.runs.holdScope(ending.Scope)
-			e.allow(hold, answer, named)
+			e.runs.carry(hold, attempt)
 			e.stop(ctx, open, again)
 			e.runs.settle(hold)
 		case answer == endUnasked:
@@ -686,7 +743,8 @@ func (e *Endings) conduct(ctx context.Context, open *openEnd, again <-chan struc
 		e.stop(ctx, open, again)
 		e.runs.settle(hold)
 	}
-	if err := e.confirmUnsaved(ctx, open, again, hold); err != nil {
+	e.runs.carry(hold, attempt)
+	if err := e.confirmUnsaved(ctx, open, again, attempt); err != nil {
 		e.runs.unhold(hold)()
 		return nil, err
 	}
@@ -701,30 +759,32 @@ func declinedOrReplaced(ctx context.Context, open *openEnd) error {
 	return endDeclined()
 }
 
-// allow records what the end may lose. Where no window could ask, an end that must happen loses it unasked, and says so.
-func (e *Endings) allow(hold *endHold, answer endAnswer, drafts []Draft) {
-	if len(drafts) != 0 && answer == endUnasked && e.Warn != nil {
-		e.Warn("no window could ask about unsaved changes in " + countOfTabs(len(drafts)) + ": they are lost")
+// takeAll has an end that must happen, and that no window could ask about, lose whatever there is, and says so.
+func (e *Endings) takeAll(attempt *discarding, drafts []Draft) {
+	if len(drafts) == 0 {
+		return
 	}
-	e.runs.discard(hold, drafts)
+	if e.Warn != nil {
+		e.Warn("no window could ask about unsaved changes: they are lost")
+	}
+	e.runs.answered(attempt, nil, true)
 }
 
-// confirmUnsaved asks about the unsaved changes that no question named, until there are none: what is typed while a question is open, or while
-// operations stop, was in no question.
-func (e *Endings) confirmUnsaved(ctx context.Context, open *openEnd, again <-chan struct{}, hold *endHold) error {
+// confirmUnsaved asks until the attempt is free to lose what is unsaved: what is typed while a question is open, or while operations stop, was in
+// no question.
+func (e *Endings) confirmUnsaved(ctx context.Context, open *openEnd, again <-chan struct{}, attempt *discarding) error {
 	for {
-		named := e.uncovered(open.ending.Scope)
-		if len(named) == 0 {
+		named := e.drafts(open.ending.Scope)
+		if e.runs.free(attempt, named) {
 			return nil
 		}
-		answer, idle := e.question(ctx, open, again, named)
+		answer, idle := e.question(ctx, open, again, attempt, named)
 		if idle != nil {
 			e.runs.unhold(idle)() // The end holds its scope already.
 		}
 		switch {
-		case answer == endRestate || idle != nil && answer != endDenied:
-		case answer == endApproved, answer == endUnasked && open.ending.Certain:
-			e.allow(hold, answer, named)
+		case answer == endRestate || answer == endApproved || idle != nil && answer != endDenied:
+		case answer == endUnasked && open.ending.Certain:
 		case answer == endUnasked:
 			return apperror.ConfirmationUnavailable()
 		default:
@@ -758,10 +818,15 @@ const (
 	endRestate // What is unsaved is not what the question named: it is asked again.
 )
 
-// question asks about what runs and the named drafts until the person answers, or nothing runs there any more: the scope is then held if nothing
-// is unsaved either, and there is nothing to answer. With other drafts than the named ones by then, it is to be asked again.
-func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan struct{}, drafts []Draft) (endAnswer, *endHold) {
+// question asks about what runs and the drafts that the attempt is not free of yet, until the person answers or nothing runs there any more: the
+// scope is then held if the attempt is free, and there is nothing to answer. With a draft that the question did not name by then, it is to be
+// asked again. A yes is taken into the attempt, and so is everything where an end that must happen finds no window to ask in.
+func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan struct{}, attempt *discarding, named []Draft) (endAnswer, *endHold) {
+	if e.runs.free(attempt, named) {
+		named = nil
+	}
 	if e.ask == nil {
+		e.takeAll(attempt, named)
 		return endUnasked, nil
 	}
 	ending := open.ending
@@ -776,30 +841,41 @@ func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan stru
 		also = e.AlsoEnds(ending.Scope.PluginID, ending.Scope.ConnectionID)
 	}
 	var idle *endHold
-	restate, unsaved := false, titlesOf(drafts)
+	wholesale := len(named) != 0 && attempt.wholesale()
+	// The words of a question about operations that then ended are of them no more. One about drafts alone says nothing that goes stale: what
+	// is typed while it is open is read at its answer.
+	restate, asked := false, discarding{named: nil, yeses: 0, all: false}
+	asked.yes(named, wholesale)
+	ran := len(e.Running(ending.Scope)) != 0
 	answer := e.present(ctx, open, again, func() bool {
-		switch now := e.uncovered(ending.Scope); {
-		case len(now) == 0:
+		switch now := e.drafts(ending.Scope); {
+		case e.runs.free(attempt, now):
 			idle = e.runs.holdIdle(ending.Scope)
 			return idle != nil
-		case !slices.Equal(now, drafts):
+		case ran && !asked.free(now):
 			restate = true
 		}
 		return restate
 	}, func(c *access.Confirmation, running []RunningOperation) {
-		c.AlsoEnds, c.Unsaved = also, len(unsaved) != 0
+		c.AlsoEnds, c.Unsaved = also, len(named) != 0
 		stops := "stop " + countOf(running, "running operation")
-		switch discards := "discard the changes in " + namesOf(unsaved); {
-		case len(unsaved) == 0:
+		switch loses := "discard " + discards(named, wholesale); {
+		case len(named) == 0:
 			c.Title, c.Label = verb+" and "+stops+"?", "Stop and "+ending.Do
 		case len(running) == 0:
-			c.Title, c.Label = verb+" and "+discards+"?", "Discard and "+ending.Do
+			c.Title, c.Label = verb+" and "+loses+"?", "Discard and "+ending.Do
 		default:
-			c.Title, c.Label = verb+", "+stops+" and "+discards+"?", "Stop, discard and "+ending.Do
+			c.Title, c.Label = verb+", "+stops+" and "+loses+"?", "Stop, discard and "+ending.Do
 		}
 	})
-	if restate && answer != endDenied {
+	switch {
+	case restate && answer != endDenied:
 		return endRestate, nil
+	case idle != nil:
+	case answer == endApproved:
+		e.runs.answered(attempt, named, wholesale)
+	case answer == endUnasked && ending.Certain:
+		e.takeAll(attempt, named)
 	}
 	return answer, idle
 }

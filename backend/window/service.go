@@ -188,7 +188,7 @@ type Service struct {
 	drags        map[string]*dragSession
 	shuttingDown bool
 	// askDiscard asks before a window with unsaved changes closes (GuardUnsaved). Nil: it closes without a question.
-	askDiscard func(window string, unsaved []UnsavedTab) bool
+	askDiscard func(window string, unsaved func() []UnsavedTab) bool
 	// pendingRestores are saved windows still waiting for their native
 	// window. restoreGate is the window whose first GetState (its frontend
 	// finished loading) creates the next one.
