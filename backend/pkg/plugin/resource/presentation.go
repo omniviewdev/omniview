@@ -273,7 +273,8 @@ func (h *presentationHints) optional(ctx context.Context, path resourcev2.FieldP
 	return path
 }
 
-// conditions is the hint with the members that may be drawn. Without its list, its type or its status there is none.
+// conditions is the hint with the members that may be drawn. Without its list or its type there is none, nor without its
+// status where it has one: a status that is named and withheld is not the same as conditions that have none.
 func (h *presentationHints) conditions(ctx context.Context, hint *resourcev2.ConditionsHint) *resourcev2.ConditionsHint {
 	if hint == nil || !h.allows(hint.Path) {
 		return nil
@@ -308,7 +309,7 @@ func (h *presentationHints) conditions(ctx context.Context, hint *resourcev2.Con
 	out := *hint
 	out.Type, out.Status = member(hint.Type), member(hint.Status)
 	out.Reason, out.Message, out.Time = member(hint.Reason), member(hint.Message), member(hint.Time)
-	if out.Type == "" || out.Status == "" {
+	if out.Type == "" || out.Status == "" && !hint.WithoutStatus {
 		return nil
 	}
 	return &out
@@ -334,7 +335,7 @@ func admitPresentation(ctx context.Context, declared *resourcev2.TypePresentatio
 	out.StatusField = hints.optional(ctx, declared.StatusField)
 	out.ConditionsField = hints.conditions(ctx, declared.ConditionsField)
 	// The words are read from the conditions, so they never travel without them.
-	if out.ConditionsField == nil {
+	if out.ConditionsField == nil || out.ConditionsField.WithoutStatus {
 		out.StatusConditions = nil
 	}
 	if len(out.Columns) == len(declared.Columns) && len(out.CreatedField) == len(declared.CreatedField) &&
@@ -349,5 +350,5 @@ func sameConditions(a, b *resourcev2.ConditionsHint) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.Type == b.Type && a.Status == b.Status && a.Reason == b.Reason && a.Message == b.Message && a.Time == b.Time
+	return a.Type == b.Type && a.Status == b.Status && a.WithoutStatus == b.WithoutStatus && a.Reason == b.Reason && a.Message == b.Message && a.Time == b.Time
 }

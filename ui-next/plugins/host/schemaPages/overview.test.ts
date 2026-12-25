@@ -65,3 +65,23 @@ describe('the conditions of an object of a type nobody knows in advance', () => 
     expect(section(map({})).rows[0]).toMatchObject({ lead: { label: '\u2014' }, title: { kind: 'none' } });
   });
 });
+
+describe('the conditions of a type whose conditions have no status', () => {
+  const without: TypePresentation = {
+    statusField: ['phase'], statusRoles: { Degraded: 'error' },
+    conditionsField: { path: ['checks'], type: 'name', withoutStatus: true, reason: 'why', message: 'said' },
+  };
+  const read = (checks: Value[]) => overviewSections({ provider: 'acme', authority: 'a1', type: 'apps', scope: [], id: 'shop' }, undefined, map({ phase: text('Degraded'), checks: list(checks) }), without);
+
+  it('are listed by name with their reason and message, with no verdict or colour of their own', () => {
+    const conditions = read([map({ name: text('SyncError'), why: text('Denied'), said: text('the apply was refused') })]).find(({ id }) => id === 'conditions') as DetailListSection;
+    expect(conditions.rows).toEqual([{ id: '0:SyncError', title: { kind: 'text', text: 'SyncError' }, detail: 'Denied', tip: 'the apply was refused', note: 'the apply was refused' }]);
+    expect(conditions).not.toHaveProperty('meta');
+  });
+
+  it('take the status of the record from its status field, and an empty list says nothing of it', () => {
+    const [identity, conditions] = read([]);
+    expect(identity).toMatchObject({ rows: expect.arrayContaining([expect.objectContaining({ id: 'status', cell: { kind: 'status', label: 'Degraded', role: 'error' } })]) as unknown });
+    expect(conditions).toMatchObject({ id: 'conditions', count: 0, rows: [] });
+  });
+});
