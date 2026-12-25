@@ -34,6 +34,9 @@ type Target = Readonly<Record<typeof targetFields[number], string>> & {
 };
 type JsonObject = Readonly<Record<string, unknown>>;
 
+/** One parameter as the question says it. `default` marks a value nothing was sent for, which the action's schema states. */
+export type Given = { readonly name: string; readonly value: string; readonly filled?: true; readonly default?: true; readonly label?: string; /** Nothing was sent and no default is stated: there is no value. */ readonly unset?: true };
+
 /** One row of a question of the host's: the label is the host's own word, and each value may be anyone's text. */
 export type Fact = { readonly label: string; readonly values: ReadonlyArray<{ readonly text: string; readonly was?: string; readonly note?: string; readonly help?: string; readonly warn?: string; readonly address?: true }> };
 
@@ -129,8 +132,10 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
     /** The object the host filled parameters from, as it holds it on the lent connection. */
     readonly object?: { readonly kind: string; readonly id: string; readonly scope?: readonly string[] };
     /** Everything the action was given, one entry for each parameter. `filled` marks one the host took from `object`. */
-    readonly given?: ReadonlyArray<{ readonly name: string; readonly value: string; readonly filled?: true }>;
+    readonly given?: readonly Given[];
   };
+  /** Everything an action uses where its schema fills in some of what was not sent: access.Confirmation.Parameters. */
+  readonly parameters?: readonly Given[];
   readonly context?: RunContext;
   /** What the graph counted of what depends on the one target of a destructive action that a window started. Only that question has it; a batch carries its counts with each target. */
   readonly dependentCounts?: DependentCounts;
@@ -240,7 +245,8 @@ function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
 }
 
 function isGiven(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'filled']) && isText(value.name) && isText(value.value) && (value.filled === undefined || value.filled === true);
+  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'filled', 'default', 'label', 'unset']) && isText(value.name) && isText(value.value) && isOptionalText(value.label)
+    && [value.filled, value.default, value.unset].every(mark => mark === undefined || mark === true);
 }
 
 function isBorrowedObject(value: unknown): boolean {
@@ -364,6 +370,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     || (data.detail !== undefined && (data.providerDeclared || typeof data.detail !== 'string'))
     // So is a borrowed connection: a window's question, with both plugins named.
     || (data.borrowed !== undefined && (!isBorrowed(data.borrowed) || data.kind !== 'window' || data.subject === undefined))
+    || (data.parameters !== undefined && !(Array.isArray(data.parameters) && data.parameters.every(isGiven)))
     || (data.dependentCounts !== undefined && (dependentCounts === undefined || !destroys))
     || (data.linkedEvidence !== undefined && (linkedEvidence === undefined || !destroys))) {
     return undefined;

@@ -56,6 +56,11 @@
   }
 
   /* The command beside a field that has a value: Unset an optional one, Clear a saved secret or Keep saved once it is cleared. */
+  /* Says which field a key or the focus is in, and draws no box of its own. */
+  .at {
+    display: contents;
+  }
+
   .numeral {
     display: flex;
     min-width: 0;

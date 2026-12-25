@@ -9,7 +9,13 @@ export interface Schema<Numeric extends string | number = string> {
   additionalProperties?: boolean;
 }
 
-export type SchemaProperty<Numeric extends string | number = string> = { description?: string } & (
+export type SchemaProperty<Numeric extends string | number = string> = {
+  description?: string;
+  /** The label in place of the property's key, which stays the name on the wire. */
+  title?: string;
+  /** What the action uses when the property is not sent, as its JSON text (`false`, `30`, `"fast"`). Absent: none is stated, which is not false or zero. A host shows it and never sends it. */
+  default?: string;
+} & (
   | Schema<Numeric>
   | { type: 'array'; items?: SchemaProperty<Numeric> }
   | { type: 'string'; enum?: readonly string[]; minLength?: Numeric }
@@ -79,6 +85,8 @@ export interface ActionDescriptor {
   scope: ActionScope;
   streaming: boolean;
   effect: ActionEffect;
+  /** A read action of the same scope whose result fills this action's form with what is true now. */
+  formState?: string;
   paramsSchema?: Schema;
   outputSchema?: Schema;
   progressSchema?: Schema;

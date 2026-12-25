@@ -4737,6 +4737,15 @@ export type SchemaFormItem = {
 };
 
 // @public
+export type SchemaFormLive = {
+    readonly status?: string | undefined;
+    readonly minimum?: number | undefined;
+    readonly maximum?: number | undefined;
+    readonly start?: string | undefined;
+    readonly outside?: string | undefined;
+};
+
+// @public
 export type SchemaFormObject = {
     readonly [member: string]: SchemaFormValue;
 };
@@ -4753,6 +4762,8 @@ export type SchemaFormProps = {
     readonly submit?: SchemaFormSubmit | undefined;
     readonly cancel?: FormCancel | undefined;
     readonly unsetLabel?: string | undefined;
+    readonly live?: Readonly<Record<string, SchemaFormLive>> | undefined;
+    readonly fill?: Readonly<Record<string, string | boolean>> | undefined;
 } & DataAttributes;
 
 // @public

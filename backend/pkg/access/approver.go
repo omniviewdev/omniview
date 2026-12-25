@@ -312,8 +312,12 @@ type Confirmation struct {
 	PageName string `json:"pageName,omitempty"`
 	// Borrowed is set on a question about an action that runs on a connection of another plugin than the one whose action it is.
 	// The host sets it from the manifests, never from the request.
-	Borrowed *Borrowed   `json:"borrowed,omitempty"`
-	Context  *RunContext `json:"context,omitempty"`
+	Borrowed *Borrowed `json:"borrowed,omitempty"`
+	// Parameters is set on a question about an action that takes parameters: everything it runs with, one entry for each parameter sent and each
+	// default, by its path; empty, and there, where it takes some and has none of either. ArgumentsJSON stays what runs. A borrowed question has them
+	// in [Borrowed.Given].
+	Parameters []Given     `json:"parameters,omitzero"`
+	Context    *RunContext `json:"context,omitempty"`
 	// DependentCounts is what the graph counted of what depends on the one target of a destructive action that a window started. The host sets it and no other caller does: a question of an agent, an automation
 	// or a write has none, so that the JSON of those is what it always was. A batch carries its counts for each target with the target, and not here.
 	DependentCounts *DependentCounts `json:"dependentCounts,omitempty"`
@@ -381,6 +385,12 @@ type Given struct {
 	Value string `json:"value"`
 	// Filled says that the host took the value from [Borrowed.Object].
 	Filled bool `json:"filled,omitempty"`
+	// Default says that nothing was sent for it and the action uses this value, which its schema states.
+	Default bool `json:"default,omitempty"`
+	// Label is the title that the action's schema gives the parameter, where it gives one: what the form called it.
+	Label string `json:"label,omitempty"`
+	// Unset says that nothing was sent for it and its schema states no default: the action picks, and there is no value to show.
+	Unset bool `json:"unset,omitempty"`
 }
 
 // Approver puts one [Confirmation] to whoever may say yes to it, and reports whether they did. On the desktop it is the consent window,
