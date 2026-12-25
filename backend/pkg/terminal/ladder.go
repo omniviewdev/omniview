@@ -3,9 +3,11 @@
 package terminal
 
 import (
+	"errors"
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -16,7 +18,7 @@ import (
 // it names one process for good, so that a pid that was reused is not taken for the one it was.
 type procInfo struct {
 	pid, ppid, pgid int
-	// session names the process's session: the session leader's pid on Linux, the kernel's session record on macOS. Zero is unknown.
+	// session is the id of the process's session, the pid of its leader. Zero is unknown.
 	session uint64
 	start   uint64
 	// tty names the process's controlling terminal (the device number the system gives it); zero when it has none.
@@ -36,6 +38,8 @@ type lineage struct {
 	session uint64
 	tty     uint64
 	known   map[int]procInfo
+	// refused is what the system did not let the host signal: pids, and groups as negative numbers.
+	refused map[int]struct{}
 	// list reads the table and kill sends a signal: the system's, unless a test puts its own in their place.
 	list       func() ([]procInfo, bool)
 	startOf    func(pid int) (uint64, bool)
@@ -61,14 +65,36 @@ type lineage struct {
 
 func newLineage(shell int, shellStart uint64, master *os.File) *lineage {
 	l := &lineage{
-		shell: shell, shellStart: shellStart, mu: sync.Mutex{}, session: 0, tty: 0, known: map[int]procInfo{},
+		shell: shell, shellStart: shellStart, mu: sync.Mutex{}, session: 0, tty: 0, known: map[int]procInfo{}, refused: map[int]struct{}{},
 		list: processTable, tree: treeRows, sessionPids: sessionPids, startOf: processStart, holders: func() ([]int, uint64) { return ptyHolders(master) },
-		kill:   func(pid int, sig syscall.Signal) { _ = syscall.Kill(pid, sig) },
+		kill:   nil,
 		ticket: atomic.Uint64{}, committed: 0, afterRead: nil,
 		ownPid: os.Getpid(), ownGroup: syscall.Getpgrp(), listing: listingSupported,
 	}
+	l.kill = func(pid int, sig syscall.Signal) {
+		if errors.Is(syscall.Kill(pid, sig), syscall.EPERM) {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			l.refused[pid] = struct{}{}
+		}
+	}
 	l.learnSession()
 	return l
+}
+
+// stillRunning names what the system refused to signal and is still there (a `sudo` job of another user): "name (pid N)".
+func (l *lineage) stillRunning() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var left []string
+	for target := range l.refused {
+		pid := max(target, -target)
+		if _, there := l.startOf(pid); there {
+			left = append(left, processName(pid)+" (pid "+strconv.Itoa(pid)+")")
+		}
+	}
+	slices.Sort(left)
+	return left
 }
 
 // snapshot is what one reading of the table found: the terminal's processes, and the session and controlling terminal they were

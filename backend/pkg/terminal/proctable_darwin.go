@@ -68,7 +68,7 @@ func processStart(pid int) (uint64, bool) {
 }
 
 // ptyHolders: finding the processes that hold a pts open needs proc_pidinfo (PROC_PIDLISTFDS), which the host's
-// pure-Go build cannot call; on macOS the processes of the terminal are the session's (by its controlling terminal) and the tree's.
+// pure-Go build cannot call; on macOS the processes of the terminal are the session's and the tree's.
 func ptyHolders(*os.File) ([]int, uint64) { return nil, 0 }
 
 // treeRows: the system is not asked for a shell's descendants alone here, and a scan reads the whole table (see lineage.tree).
