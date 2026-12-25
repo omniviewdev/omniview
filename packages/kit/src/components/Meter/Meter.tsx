@@ -87,9 +87,10 @@ export function usageScale(value: number | undefined, references: readonly Meter
   }
 
   const share = value / scale.value;
+  const percent = value > 0 && share < 0.005 ? '<1' : String(Math.round(share * 100));
   return {
     max: scale.value,
-    parts: [{ value, label: `${String(Math.round(share * 100))}% of ${scale.name.toLowerCase()} (${format(scale.value)})`, tone: ceiling === undefined || share < WARNING ? undefined : share < ERROR ? 'warning' : 'error' }],
+    parts: [{ value, label: `${percent}% of ${scale.name.toLowerCase()} (${format(scale.value)})`, tone: ceiling === undefined || share < WARNING ? undefined : share < ERROR ? 'warning' : 'error' }],
     // Marks are drawn against a ceiling: a target alone is the end of an open track.
     marks: ceiling === undefined ? [] : [target, ceiling].flatMap((reference) => (reference === undefined ? [] : [{ at: reference.value, label: `${reference.name} ${format(reference.value)}` }])),
     end: ceiling === undefined ? 'open' : 'closed',
@@ -135,8 +136,10 @@ export function Meter({ label, max, parts, marks, end = 'closed', cap, size = 's
   const read = age === undefined ? undefined : `Read ${age}`;
   const said = `${valueText === undefined ? (above ? ', reading' : '') : `, ${valueText}`}${read === undefined ? '' : `, ${read.toLowerCase()}`}`;
   const name = `${label}${said}${words.length === 0 ? '' : `: ${words.join('; ')}`}`;
+  // In a row the value and the end past the track say what the bar says: the bar alone is 4 px to point at.
+  const barTip = above ? parts[0]?.label : undefined;
   const figure = valueText === undefined && !above ? null : (
-    <span {...dataAttributes(tip(read))} className={styles.value} data-ov-part="value" data-ov-width={valueWidth}>
+    <span {...dataAttributes(tip([barTip, read].filter((words) => words !== undefined).join('\n')))} className={styles.value} data-ov-part="value" data-ov-width={valueWidth}>
       {valueText ?? <span className={styles.reading} />}
       {read === undefined ? null : <Icon name="clock" />}
     </span>
@@ -178,7 +181,7 @@ export function Meter({ label, max, parts, marks, end = 'closed', cap, size = 's
             style={{ '--_at': round(share(mark.at, max)) }}
           />
         ))}
-        {cap === 'error' || cap === 'neutral' ? <span className={styles.cap} data-ov-part="cap" /> : null}
+        {cap === 'error' || cap === 'neutral' ? <span {...dataAttributes(tip(barTip))} className={styles.cap} data-ov-part="cap" /> : null}
       </span>
       {above ? null : figure}
     </div>
