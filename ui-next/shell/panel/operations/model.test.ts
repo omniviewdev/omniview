@@ -13,6 +13,7 @@ const deferred = () => Promise.withResolvers<unknown>();
 type Options = {
   readonly cancel?: (id: string) => Promise<unknown>;
   readonly markRead?: (id: string) => Promise<unknown>;
+  readonly clear?: (id: string) => Promise<unknown>;
   readonly fail?: (failure: CancelFailure) => void;
   readonly retry?: OperationRetry;
   /** What the feed does instead of the real one's, for the calls that throw before they return a promise. */
@@ -24,7 +25,8 @@ type Options = {
 function setup(options: Options = {}) {
   const cancel = vi.fn<(id: string) => Promise<unknown>>(options.cancel ?? (async () => undefined));
   const markRead = vi.fn<(id: string) => Promise<unknown>>(options.markRead ?? (async () => undefined));
-  const control = createActivityFeed({ cancel, markRead });
+  const clear = vi.fn<(id: string) => Promise<unknown>>(options.clear ?? (async () => undefined));
+  const control = createActivityFeed({ cancel, markRead, clear, restore: async () => undefined });
   const subscriptions = { live: 0, made: 0 };
   const feed: ActivityFeed = {
     ...control.feed,
@@ -53,7 +55,7 @@ function setup(options: Options = {}) {
     return found;
   };
 
-  return { operations, push: control.push, feed, cancel, markRead, fail, known, subscriptions, detach, rows, row, ids: () => rows().map((candidate) => candidate.id), snapshot: (): OperationsSnapshot => operations.getSnapshot() };
+  return { operations, push: control.push, feed, cancel, markRead, clear, fail, known, subscriptions, detach, rows, row, ids: () => rows().map((candidate) => candidate.id), snapshot: (): OperationsSnapshot => operations.getSnapshot() };
 }
 
 beforeEach(() => {
@@ -275,6 +277,8 @@ describe('a row', () => {
     expect(row('t1')).toEqual({
       id: 't1',
       title: 'Reindexing the catalogue',
+      own: true,
+      dealt: false,
       state: 'running',
       active: true,
       progress: { text: '6 of 14 files', fraction: expect.closeTo(0.428571, 5) },
@@ -1128,6 +1132,49 @@ describe('cancelling a task', () => {
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 
+  it('says why the host says a task failed when its producer said nothing', () => {
+    const { push, row } = setup();
+    const failed = task('a', { state: 'failed' });
+    push([{ ...failed, presentation: { ...failed.presentation, details: 'The operation is not permitted.' } }]);
+    expect(row('a').message).toBe('The operation is not permitted.');
+  });
+
+  it('clears records each on its own, and says how many the host did not keep', async () => {
+    const { operations, clear } = setup({
+      clear: async (id) => {
+        if (id === 'b') {
+          throw new Error('no');
+        }
+      },
+    });
+    await expect(operations.clear(['a', 'b', 'c'])).resolves.toEqual(['b']);
+    expect(clear.mock.calls).toEqual([['a'], ['b'], ['c']]);
+  });
+
+  it('deals with the members of a batch when the batch is cleared, and takes that back with it', () => {
+    const { push, snapshot } = setup();
+    const batch = (toastDismissed: boolean) => {
+      const parent = task('p', { state: 'failed', read: true });
+      return [{ ...parent, batchSize: 3, visibility: { read: true, toastDismissed } }, ...(['failed', 'unknown', 'denied'] as const).map((state) => ({ ...task(state, { state }), parentId: 'p', batchChild: true }))];
+    };
+
+    push(batch(false));
+    expect(snapshot().unread.ids).toHaveLength(3);
+    push(batch(true));
+    expect(snapshot()).toMatchObject({ badge: undefined, unread: { ids: [] } });
+    push(batch(false));
+    expect(snapshot().unread.ids).toHaveLength(3);
+  });
+
+  it('has no unread failure once the same work succeeded: the dot goes with it', () => {
+    const { push, snapshot } = setup();
+    const failed = task('a', { title: 'Sync', state: 'failed', at: 1 });
+    push([failed]);
+    expect(snapshot().badge?.kind).toBe('dot');
+    push([failed, task('b', { title: 'Sync', state: 'succeeded', at: 2 })]);
+    expect(snapshot()).toMatchObject({ badge: undefined, unread: { errors: 0 } });
+  });
+
   it('treats a feed that throws before it returns a promise as a failure like any other', async () => {
     const error = new Error('the bridge is down');
     const { operations, push, row, fail } = setup({
@@ -1235,6 +1282,8 @@ describe('cancelling a task', () => {
         throw new Error('no');
       },
       markRead: async () => undefined,
+      clear: async () => undefined,
+      restore: async () => undefined,
     });
     const operations = createOperations({ feed: control.feed, resolve: names().resolve });
     operations.attach();

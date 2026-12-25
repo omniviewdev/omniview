@@ -241,7 +241,7 @@ async function openWindow() {
     onStatus: () => () => undefined,
     onSync: () => () => undefined,
   };
-  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
   // The host's row of the firing alert: its fix is what the window offers for it.
   const problems = fakeProblemsService();
   problems.holds([{ id: 'relay-alert', source: 'alerts', key: `alert:${firing.id}`, severity: 'warning', label: firing.presentation.title, title: firing.presentation.title, state: 'open', targetName: 'North', firstSeen: '', lastSeen: '', count: 1, subject: { kind: 'connection', plugin: pluginID, connection: route.connection } }]);

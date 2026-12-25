@@ -237,7 +237,7 @@ function headerFacts(publisher: string, license: string, category: string, catal
     };
 
     facts.push(onOpenLink === undefined
-      ? <a href={repository} className={styles.externalLink} target="_blank" rel="noopener noreferrer">{label}</a>
+      ? <a href={repository} tabIndex={0} className={styles.externalLink} target="_blank" rel="noopener noreferrer">{label}</a>
       : <button type="button" role="link" tabIndex={0} className={styles.externalLink} onClick={open} onAuxClick={open}>{label}</button>);
   }
 

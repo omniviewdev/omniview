@@ -328,6 +328,7 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
               <button
                 key={note.id}
                 type="button"
+                tabIndex={0}
                 className={styles.notice}
                 onClick={() => {
                   if (nav.current) {
@@ -368,7 +369,7 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
               </RovingGroup>
             ) : null}
             {notices.map((note) => note.retry ? (
-              <button key={note.id} type="button" className={styles.result} onClick={() => {
+              <button key={note.id} type="button" tabIndex={0} className={styles.result} onClick={() => {
                 if (nav.current) {
                   focusEntry(nav.current);
                 }

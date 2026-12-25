@@ -292,10 +292,10 @@ describe('a SearchField with match modes', () => {
   it('draws case, whole word and regex toggles inside the field, each a tab stop with its pressed state', () => {
     render(withModes({ modes: { wholeWord: true } }));
     const group = screen.getByRole('group', { name: 'Match options' });
-    expect(within(group).getAllByRole('button').map((b) => [b.getAttribute('aria-label'), b.textContent, b.getAttribute('aria-pressed'), b.hasAttribute('tabindex')])).toEqual([
-      ['Match case', 'Aa', 'false', false],
-      ['Whole words', 'ab', 'true', false],
-      ['Regex', '.*', 'false', false],
+    expect(within(group).getAllByRole('button').map((b) => [b.getAttribute('aria-label'), b.textContent, b.getAttribute('aria-pressed'), b.getAttribute('tabindex')])).toEqual([
+      ['Match case', 'Aa', 'false', '0'],
+      ['Whole words', 'ab', 'true', '0'],
+      ['Regex', '.*', 'false', '0'],
     ]);
   });
 

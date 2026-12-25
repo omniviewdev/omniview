@@ -35,11 +35,13 @@ type ResourceRoute struct {
 
 // ResourceBinding is retained host provenance, never decoded from tool arguments.
 type ResourceBinding struct {
-	PluginID          string
-	Route             resourcev2.AccessRoute
-	Type              string
-	Operation         string
-	Descriptor        resourcev2.ResourceType
+	PluginID   string
+	Route      resourcev2.AccessRoute
+	Type       string
+	Operation  string
+	Descriptor resourcev2.ResourceType
+	// SharedName says that another type of the route's catalog is shown under the name of Descriptor.
+	SharedName        bool
 	Observation       resource.Observation
 	Target            resourcev2.ReadTarget
 	Verb              string
@@ -230,6 +232,7 @@ func buildResourceCatalog(
 		}
 		dimensions := map[string]bool{}
 		routeTypes := map[string]RouteType{}
+		sharedNames := actions.SharedTypeNames(catalog.Types)
 		for _, descriptor := range catalog.Types {
 			if selection.exactType != "" && descriptor.Type != selection.exactType {
 				continue
@@ -269,7 +272,7 @@ func buildResourceCatalog(
 				}
 				seen[capability.Operation] = true
 				binding := ResourceBinding{PluginID: route.PluginID, Route: route.Route, Type: descriptor.Type, Descriptor: descriptor, Observation: observation, Target: target}
-				binding.Facts = readers.Facts
+				binding.Facts, binding.SharedName = readers.Facts, sharedNames[descriptor.Type]
 				binding.Target.Scope = capability.Scope
 				switch capability.Operation {
 				case resourcev2.OperationGet:

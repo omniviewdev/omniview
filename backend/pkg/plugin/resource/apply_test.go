@@ -517,6 +517,29 @@ func TestApplyAsksTheServerAgainWhenTheObjectMovesUnderTheDryRun(t *testing.T) {
 	require.Equal(t, num("3"), f.mutations[0].Input.Map["ready"])
 }
 
+// A review is the same dry run, asked before the question: an object that moves under it is reviewed as it then is.
+func TestApplyReviewsAgainWhenTheObjectMovesUnderTheDryRun(t *testing.T) {
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true})
+	input := f.based(t, "r1", nil)
+	moves := 2
+	provider.stores = func(sent resourcev2.MutationRequest) (resourcev2.Value, error) {
+		if moves == 0 {
+			return sent.Input, nil
+		}
+		moves--
+		f.restore(fmt.Sprintf("r%d", 3-moves), func(body map[string]resourcev2.Value) { body["ready"] = num(strconv.Itoa(3 - moves)) })
+		return resourcev2.Value{}, resourcev2.NewError("CONFLICT", "stale")
+	}
+	preview, err := f.preview(t, input)
+	require.NoError(t, err)
+	require.Len(t, preview.Changes, 1)
+	require.Equal(t, "/replicas", preview.Changes[0].Path)
+	require.Len(t, provider.dryRuns, 3)
+	require.Equal(t, new("r3"), provider.dryRuns[2].ExpectedRevision)
+	require.Equal(t, num("3"), provider.dryRuns[2].Input.Map["ready"])
+}
+
 // A read that fails sends nothing, and says so in a class that no caller reads as a write that may have been made.
 func TestApplySaysNothingWasSavedWhereTheObjectCannotBeRead(t *testing.T) {
 	for name, after := range map[string]int{"before the question": 0, "after the yes": 1} {

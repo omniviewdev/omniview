@@ -42,17 +42,46 @@ func (g *GraphDependents) CountDependents(ctx context.Context, plugin string, ro
 	if err != nil {
 		return access.NotCounted()
 	}
-	var answer graphquery.Dependents
+	// The two walks are read apart, so that a resource that both reach is not added up twice.
+	up, down := graphquery.DependentWalks()
+	var above, below graphquery.Dependents
 	err = g.reads.Run(admitted, func(ctx context.Context) error {
-		var readErr error
 		// Recorded only: a connection that records nothing is never read live here, so that it answers as one the person may not read, and never as one with nothing that depends on it.
-		answer, readErr = g.hub.Dependents(ctx, principalOf(ctx), graphquery.DependentsRequest{Target: target, At: "", Depth: 0, Relationships: nil}, graphquery.WithRecordedOnly())
+		read := func(relationships []string) (graphquery.Dependents, error) {
+			return g.hub.Dependents(ctx, principalOf(ctx), graphquery.DependentsRequest{Target: target, At: "", Depth: 0, Relationships: relationships}, graphquery.WithRecordedOnly())
+		}
+		var readErr error
+		if above, readErr = read(up); readErr != nil {
+			return readErr
+		}
+		below, readErr = read(down)
 		return readErr
 	})
 	if err != nil {
 		return access.NotCounted()
 	}
-	return dependentCountsOf(&answer)
+	return bothWalks(dependentCountsOf(&above), dependentCountsOf(&below))
+}
+
+// bothWalks is the two walks of a count as one count of resources. A walk counts each resource once, but says which types it reached and how many of each, never which resources. A type that both walks reached
+// may hold the same resource in both, so its number is the larger of the two and a least one, and so is the total; a type that one walk alone reached is added up as it is.
+func bothWalks(above, below access.DependentCounts) access.DependentCounts {
+	if above.Total == nil || below.Total == nil {
+		return access.NotCounted()
+	}
+	total := access.DependentNumber{N: above.Total.N + below.Total.N, AtLeast: above.Total.AtLeast || below.Total.AtLeast}
+	for _, one := range below.ByType {
+		at := slices.IndexFunc(above.ByType, func(other access.DependentCount) bool { return other.Type == one.Type })
+		if at < 0 {
+			above.ByType = append(above.ByType, one)
+			continue
+		}
+		total.N -= min(above.ByType[at].N, one.N)
+		total.AtLeast = true
+		above.ByType[at].DependentNumber = access.DependentNumber{N: max(above.ByType[at].N, one.N), AtLeast: true}
+	}
+	above.Total, above.Partial = &total, above.Partial || below.Partial
+	return above
 }
 
 var _ actions.LinkReader = (*GraphDependents)(nil)

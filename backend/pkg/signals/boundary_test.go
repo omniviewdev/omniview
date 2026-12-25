@@ -28,6 +28,8 @@ func hubAllowed() []string {
 		sdkPkg + "credential",
 		// Only for recipe.ReservedInput: the hub refuses a person's value that a filled recipe would read as one of its own words.
 		sdkPkg + "signals/promql/recipe",
+		// Only for CheckPins: the SDK runs it in the plugin's process, so the hub runs it again before it lets a sign-in be sent.
+		sdkPkg + "signals/plugin",
 		backend + "access",
 		backend + "invocation",
 		backend + "telemetryutil",

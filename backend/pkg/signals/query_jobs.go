@@ -429,6 +429,7 @@ func (h *Hub) run(j *job) {
 		failure = ClassDeadline
 	case j.catalog != nil:
 		catalog, failure = j.catalog.describe(j.ctx, j.provider)
+		h.withheld(j.catalog.key.Plugin, &catalog)
 	case h.asking(j):
 		results, failure, heard = j.read()
 	default:

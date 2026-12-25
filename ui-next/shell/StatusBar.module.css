@@ -80,50 +80,180 @@
   }
 
   .activity > [data-ov-part='popover-trigger'] {
-    max-inline-size: min(44ch, 30vw);
+    /* A part there is no room for goes to a second line, which is not seen: the last class first, and never half a count. */
+    flex-wrap: wrap;
+    align-content: flex-start;
+    justify-content: flex-end;
+    gap: 0 var(--ov-spacing-12);
+    max-inline-size: min(640px, 50vw);
     block-size: 24px;
+    padding-block: 0;
+    overflow: clip;
     font: inherit;
   }
 
-  .activityCaption,
-  .activityStep {
+  .activitySegment {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    max-inline-size: min(360px, 100%);
+    block-size: 24px;
+  }
+
+  .activitySegment > svg {
+    color: var(--ov-icon);
+  }
+
+  .activitySegment:is([data-class='unknown'], [data-class='look'], [data-class='lost']):not([data-quiet]) > svg {
+    color: var(--ov-status-attention);
+  }
+
+  .activitySegment[data-class='failed']:not([data-quiet]) > svg {
+    color: var(--ov-status-error);
+  }
+
+  .activitySegment[data-class='ended'] > svg {
+    color: var(--ov-status-healthy);
+  }
+
+  /* A failure that was looked at keeps its place and its words. */
+  .activitySegment[data-quiet] {
+    color: var(--ov-fg-muted);
+    filter: grayscale(1);
+  }
+
+  .activitySegment[data-class='plugin'] {
+    max-inline-size: 160px;
+  }
+
+  .activityCaption {
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   .activityStep {
+    flex: 0 0 auto;
     color: var(--ov-fg-muted);
   }
 
-  /* Keep the popover itself as the keyboard scroll target, leaving the page visible above it. */
-  .activity > [data-ov-part='popover'] {
+  /* As high as the rows it opened with: what comes later is below them, and moves none. */
+  .activityRows {
+    block-size: calc(var(--_rows, 1) * (2 * var(--ov-lh-16) + 2 * var(--ov-spacing-6) + var(--ov-spacing-2)));
     max-block-size: 50vh;
-    overflow-wrap: anywhere;
-    overscroll-behavior: contain;
-  }
-
-  .tasks {
+    overflow-y: auto;
+    overflow-anchor: none;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .task {
+  /* The place of Clear is there for every row, so that the times line up. */
+  .activityRow {
     display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--ov-spacing-24);
+    align-items: center;
     gap: var(--ov-spacing-4);
-    padding-block: var(--ov-spacing-8);
+    border-radius: var(--ov-radius-control);
   }
 
-  .taskHeading {
+  .activityRow:has(> button:first-child:hover) {
+    background-color: var(--ov-hover-row);
+  }
+
+  /* Two lines of one height: what and where and when, then how it stands. */
+  .activityFace {
+    display: grid;
+    grid-template-columns: fit-content(60%) minmax(0, 1fr) auto;
+    grid-template-rows: var(--ov-lh-16) var(--ov-lh-16);
+    align-items: center;
+    column-gap: var(--ov-spacing-8);
+    row-gap: var(--ov-spacing-2);
+    box-sizing: border-box;
+    min-inline-size: 0;
+    margin: 0;
+    padding: var(--ov-spacing-6) var(--ov-spacing-4);
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    white-space: nowrap;
+    cursor: default;
+  }
+
+  .activityFace:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .activityName,
+  .activityPlace,
+  .activityWhy {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .activityPlace,
+  .activityWhen,
+  .activityWhy {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .activityWhen {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .activityState {
+    grid-column: 1;
+    justify-self: start;
+    font-size: var(--ov-fs-12);
+  }
+
+  .activityFace > .activityWhy,
+  .activityTrack {
+    grid-column: 2 / -1;
+  }
+
+  .activityTrack {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--ov-spacing-12);
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
   }
 
-  .taskHeading > :last-child {
-    flex-shrink: 0;
+  .activityTrack > :first-child {
+    flex: 0 0 144px;
+  }
+
+  .activityTrack > .activityWhy {
+    order: -1;
+  }
+
+  .activityRow:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* What was dealt with stays where it was. */
+  .activityRow[data-dealt] .activityName {
+    color: var(--ov-fg-muted);
+  }
+
+  .activityFoot {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-columns: 1fr;
+    grid-auto-columns: auto;
+    align-items: center;
+    min-block-size: 28px;
+    gap: var(--ov-spacing-8);
+    padding-block-start: var(--ov-spacing-4);
   }
 
   /* The panel's toolbar: the toggle is the only control in it. The host's contributed items are a toolbar of their own (`chrome/`). */

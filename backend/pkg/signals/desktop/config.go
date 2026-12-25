@@ -22,6 +22,8 @@ const (
 type SettingsAnswer struct {
 	Fields          []SettingField   `json:"fields"`
 	CredentialSlots []CredentialSlot `json:"credentialSlots"`
+	// Types are the products that the plugin can add, and none for a plugin with one form.
+	Types []SourceType `json:"types"`
 }
 
 // SettingField is one setting that a datasource takes.
@@ -46,6 +48,8 @@ type Datasource struct {
 	Name           string    `json:"name"`
 	CredentialSlot string    `json:"credentialSlot"`
 	Settings       []Setting `json:"settings"`
+	// Type is the product of the form that the datasource is of, and empty for none.
+	Type string `json:"type"`
 }
 
 // Setting is the value of one setting.
@@ -69,6 +73,11 @@ type SaveAnswer struct {
 type TestAnswer struct {
 	OK     bool    `json:"ok"`
 	Issues []Issue `json:"issues"`
+	// Checks are the steps of the test. A step that is not here is not checked.
+	Checks []Check `json:"checks"`
+	// Sample and Choices are null when the test read or offers none.
+	Sample  *Sample  `json:"sample"`
+	Choices *Choices `json:"choices"`
 }
 
 // Issue is one thing that a test found wrong.
@@ -94,6 +103,7 @@ type datasourceRequest struct {
 	Name           string    `json:"name"`
 	CredentialSlot string    `json:"credentialSlot"`
 	Settings       []Setting `json:"settings"`
+	Type           string    `json:"type"`
 }
 
 type saveRequest struct {
@@ -142,7 +152,7 @@ type previewRequest struct {
 }
 
 func (d datasourceRequest) sdk() *signals.Datasource {
-	out := &signals.Datasource{ID: d.ID, Name: d.Name, Values: nil, CredentialSlot: d.CredentialSlot}
+	out := &signals.Datasource{ID: d.ID, Name: d.Name, Values: nil, CredentialSlot: d.CredentialSlot, Type: d.Type}
 	for _, setting := range d.Settings {
 		out.Values = append(out.Values, signals.SettingValue{Name: setting.Name, Value: setting.Value})
 	}
@@ -163,7 +173,10 @@ func (s *Service) Settings(ctx context.Context, request string) (*SettingsAnswer
 		return nil, err
 	}
 	form := response.Settings
-	out := &SettingsAnswer{Fields: make([]SettingField, 0, len(form.Fields)), CredentialSlots: make([]CredentialSlot, 0, len(form.CredentialSlots))}
+	out := &SettingsAnswer{
+		Fields: make([]SettingField, 0, len(form.Fields)), CredentialSlots: make([]CredentialSlot, 0, len(form.CredentialSlots)),
+		Types: sourceTypes(form.Types),
+	}
 	for _, field := range form.Fields {
 		out.Fields = append(out.Fields, SettingField{
 			Name: field.Name, Display: field.Display, Help: field.Help, Type: string(field.Type), Required: field.Required,
@@ -238,11 +251,7 @@ func (s *Service) TestDatasource(ctx context.Context, request string) (*TestAnsw
 	if err != nil {
 		return nil, err
 	}
-	out := &TestAnswer{OK: response.Test.OK, Issues: make([]Issue, 0, len(response.Test.Issues))}
-	for _, issue := range response.Test.Issues {
-		out.Issues = append(out.Issues, Issue{Field: issue.Field, Code: string(issue.Code)})
-	}
-	return out, nil
+	return testAnswer(response.Test), nil
 }
 
 // DiscoverLabels reads the values of a label, after a person has allowed it.
@@ -369,7 +378,7 @@ func datasourceError(err error) error {
 }
 
 func datasourceAnswer(d *signals.Datasource) Datasource {
-	out := Datasource{ID: d.ID, Name: d.Name, CredentialSlot: d.CredentialSlot, Settings: make([]Setting, 0, len(d.Values))}
+	out := Datasource{ID: d.ID, Name: d.Name, CredentialSlot: d.CredentialSlot, Settings: make([]Setting, 0, len(d.Values)), Type: d.Type}
 	for _, value := range d.Values {
 		out.Settings = append(out.Settings, Setting{Name: value.Name, Value: value.Value})
 	}

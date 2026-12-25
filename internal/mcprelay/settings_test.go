@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -99,7 +100,8 @@ func TestGraphReadConsentAndPersistence(t *testing.T) {
 	questions := person.questions()
 	require.Len(t, questions, 7)
 	for _, request := range questions {
-		require.Contains(t, request.Message, "Graph reads", request.MCPName)
+		open, _, _ := strings.Cut(request.Message, "\n\n")
+		require.Contains(t, open, "Graph reads are on: agents can read what is recorded of the connections they may read.", request.MCPName)
 		require.Contains(t, request.Message, "resources, relationships, the facts recorded of them and counts of them, changes, trimmed action runs and the rows of read-only statements", request.MCPName)
 	}
 }

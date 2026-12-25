@@ -9,6 +9,7 @@
 //   ?read=hold       what the host's `markRead` does: `hold` (default) records the call and leaves the record as it was, so a dot stays; `apply` is the host's: the record comes back read
 //   ?columns=1       the window keeps the person's choices of columns, as the real one does (`PluginHostScreen`): the layout store over the host's document client, the host's settings service kept in memory, started with the window.
 //                    Each tool then draws its column of tools with the Columns command (default 0: the bodies as a window with no store draws them, which is what the other sections read)
+//   ?bar=1           the status bar reads the Operations model, as the real window's does (default 0: the other sections count what a TOOL costs, and the bar draws each change of its own)
 //   ?control=...     the probe's perturbations, each the fault one of its assertions is there to see (the others are made in the loaded page, by the probe, as stylesheets and one-off scripts):
 //                      per-record      what arrives, arrives one record at a time with a task between two (`arrive`): a producer that hands its records over as they come and not as one list
 //                      all-rows        the Operations snapshot is made of new row objects after the first change: a body that gives every row a new object on every change (a tick renders every row in view)
@@ -51,6 +52,7 @@ const TOOL = params.get('tool') ?? PROBLEMS_TOOL_ID;
 const PANEL_OPEN = params.get('open') !== '0';
 const APPLY_READ = params.get('read') === 'apply';
 const KEEPS_COLUMNS = params.get('columns') === '1';
+const HAS_BAR = params.get('bar') === '1';
 
 /** The window's layout store, as `PluginHostScreen` makes it: over the host's document client, the host's settings service kept in memory, started with the window. */
 function hostLayouts(): ColumnLayouts | undefined {
@@ -196,6 +198,13 @@ const opened: Opened[] = [];
 const cancelled: string[] = [];
 const read: string[] = [];
 
+const cleared: string[] = [];
+
+/** The host's answer to Clear and its undo: the record comes back through the feed. */
+function dismiss(id: string, toastDismissed: boolean): void {
+  control.push(control.feed.getSnapshot().map((record) => (record.id === id ? { ...record, visibility: { ...record.visibility, toastDismissed } } : record)));
+}
+
 const control = createActivityFeed({
   cancel: async (id) => {
     cancelled.push(id);
@@ -206,6 +215,13 @@ const control = createActivityFeed({
       // The host's answer: the record comes back read, through the feed.
       control.push(control.feed.getSnapshot().map((record) => (record.id === id ? { ...record, visibility: { read: true } } : record)));
     }
+  },
+  clear: async (id) => {
+    cleared.push(id);
+    dismiss(id, true);
+  },
+  restore: async (id) => {
+    dismiss(id, false);
   },
 });
 
@@ -519,6 +535,17 @@ const api = {
       ? problems.getSnapshot().rows.map((row) => ({ key: row.key, name: row.label, subject: row.subject }))
       : operations.getSnapshot().rows.map((row) => ({ key: row.id, name: row.title, subject: row.subject })),
   subscribers: (): Record<keyof typeof tallies, Tally> => ({ problems: { ...tallies.problems }, operations: { ...tallies.operations }, feed: { ...tallies.feed } }),
+  /** Tasks as the bar's scenes tell them, newest last: `[id, state]`. */
+  tell: (tasks: ReadonlyArray<readonly [id: string, state: TaskState]>): void => {
+    control.push(tasks.map(([id, state], index) => ({ ...task(id, { title: `Work ${id}`, state, plugin: 'alpha', connection: 'c-1', message: state === 'failed' ? 'No answer' : undefined, index: tasks.length - index }), actor: { kind: 'you' as const } })));
+  },
+  /** Five classes at once, in numbers of up to three digits. */
+  classes: (): void => {
+    const of = (prefix: string, count: number, state: TaskState): ActivityRecordLike[] => Array.from({ length: count }, (_, index) => ({ ...task(`${prefix}${String(index)}`, { state, plugin: 'alpha', index }), actor: { kind: 'you' as const } }));
+    const batch = (id: string): ActivityRecordLike[] => [{ ...of(id, 1, 'running')[0], id, batchSize: 2 }, { ...of(`${id}-m`, 1, 'failed')[0], parentId: id, batchChild: true }];
+    control.push([...of('f', 12, 'failed'), ...of('u', 3, 'unknown'), ...batch('p1'), ...batch('p2'), ...of('r', 228, 'running'), ...of('o', 24, 'running').map((record) => ({ ...record, actor: undefined }))]);
+  },
+  cleared,
   opened,
   cancelled,
   read,
@@ -569,7 +596,7 @@ root.render(
           commits.push({ phase, actualDuration });
         }}
       >
-        <StaticShell registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }} panel={panel} />
+        <StaticShell registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }} panel={panel} activity={HAS_BAR ? { operations: operationsModel, open, clearFailed: () => undefined } : undefined} />
       </Profiler>
     </ColumnLayoutsContext.Provider>
     <TooltipHost />

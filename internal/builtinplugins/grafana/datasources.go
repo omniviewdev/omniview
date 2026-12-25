@@ -61,7 +61,7 @@ func (d datasource) value(name string) string { return d.Settings[name] }
 func (d datasource) kind() string { return d.Settings[settingKind] }
 
 func (d datasource) signals() signals.Datasource {
-	out := signals.Datasource{ID: d.ID, Name: d.Name, Values: nil, CredentialSlot: d.Slot}
+	out := signals.Datasource{ID: d.ID, Name: d.Name, Values: nil, CredentialSlot: d.Slot, Type: ""}
 	for _, field := range form().Fields {
 		if value := d.Settings[field.Name]; value != "" {
 			out.Values = append(out.Values, signals.SettingValue{Name: field.Name, Value: value})
@@ -126,6 +126,7 @@ func form() signals.Form {
 			field(settingInsecure, "Allow plain HTTP", "Send requests and the token without TLS.", signals.SettingBoolean, false),
 		},
 		CredentialSlots: []signals.CredentialSlot{{Name: Slot, Origins: nil}},
+		Types:           nil,
 	}
 }
 
@@ -393,7 +394,7 @@ func (p *Provider) Configure(ctx context.Context, request signals.ConfigureReque
 	return out, nil
 }
 
-// test tries the saved datasource of an id with its credential, and values that are not saved with none.
+// test tries the saved datasource of an id with its credential, and values that are not saved with the sign-in that the host lends them, or none.
 func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.TestResult, error) {
 	var target call
 	if in.ByID() {
@@ -404,16 +405,20 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 	} else {
 		unsaved := datasourceOf(in)
 		if unsaved.check() != nil {
-			return &signals.TestResult{OK: false, Issues: []signals.SettingIssue{{Field: "", Code: signals.IssueInvalid}}}, nil
+			return failedTest(signals.IssueInvalid), nil
 		}
 		once := newGeneration(p.lifetime, p.roundTripper)
 		defer once.retire()
 		target = call{generation: once, target: unsaved, lease: nil, verbatim: false}
+		// The host opened the lease of this id and slot for the one test.
+		if in.WithSignIn() {
+			target.lease = p.leaseOf(in.ID, in.CredentialSlot)
+		}
 	}
 	var err error
-	// A Grafana's health needs no login, so it is all that is asked of one that is not saved: no token is sent, and
-	// none is tested. A saved datasource answers a query, through the datasource that it names.
-	if !in.ByID() && target.target.kind() == kindGrafana {
+	// A Grafana's health needs no login, so it is all that is asked of one that is not saved and has no sign-in: no
+	// token is sent, and none is tested. One that sends a token answers a query, through the datasource that it names.
+	if target.lease == nil && !in.ByID() && target.target.kind() == kindGrafana {
 		var u *url.URL
 		if u, err = target.address("/api/health"); err == nil {
 			_, err = target.send(ctx, u, nil)
@@ -422,7 +427,7 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 		err = target.probe(ctx)
 	}
 	if err == nil {
-		return &signals.TestResult{OK: true, Issues: nil}, nil
+		return &signals.TestResult{OK: true, Issues: nil, Checks: nil, Sample: nil, Choices: nil}, nil
 	}
 	// No issue says that a source was not read in time, which a read of it says as this.
 	if in.ByID() && errors.Is(err, errDeadline) {
@@ -438,7 +443,11 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 	case errors.Is(err, errUnreachable), errors.Is(err, errDeadline):
 		code = signals.IssueUnreachable
 	}
-	return &signals.TestResult{OK: false, Issues: []signals.SettingIssue{{Field: "", Code: code}}}, nil
+	return failedTest(code), nil
+}
+
+func failedTest(code signals.SettingIssueCode) *signals.TestResult {
+	return &signals.TestResult{OK: false, Issues: []signals.SettingIssue{{Field: "", Code: code}}, Checks: nil, Sample: nil, Choices: nil}
 }
 
 // probe asks the datasource for the one value that every Prometheus has.

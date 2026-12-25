@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"testing"
 	"testing/synctest"
@@ -30,7 +31,7 @@ func (everyone) ApproveConfig(context.Context, hub.ConfigQuestion) error { retur
 // unreadable is a port whose stored credential cannot be read.
 type unreadable struct{ *keys }
 
-func (u unreadable) Lease(context.Context, string, string) (credential.Lease, func(), error) {
+func (u unreadable) Lease(context.Context, string, string, *url.URL) (credential.Lease, func(), error) {
 	return credential.Lease{}, nil, errors.New("the keychain is locked")
 }
 

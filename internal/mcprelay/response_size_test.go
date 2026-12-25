@@ -97,7 +97,7 @@ func TestResponseSizeAChangeAsksOnlyWhenItRaises(t *testing.T) {
 	asked := refusing.questions()
 	require.Len(t, asked, 1)
 	require.Equal(t, settingsConfirmationPrefix+"response-bytes", asked[0].MCPName)
-	require.Equal(t, "Replies to AI tools go from 32 KiB to 64 KiB. "+
+	require.Equal(t, "Replies to AI tools go from 32 KiB to 64 KiB.\n\n"+
 		"Clients with the agent server credential may be sent larger replies of what they are already allowed to read.", asked[0].Message)
 	require.Equal(t, map[string]string{"scope": "Reply size in bytes", "before": "32768", "after": "65536"}, detailsOf(t, asked[0]))
 
@@ -143,9 +143,9 @@ func TestResponseSizeTheQuestionSaysBothSizesOnItsFace(t *testing.T) {
 		wantSentence  string
 		wantAfterSize string
 	}{
-		{"the default to the most", agentout.MaxResponseBytes, nil, "Replies to AI tools go from 32 KiB to 256 KiB. ", "262144"},
-		{"the least to the default", agentout.DefaultResponseBytes, responseBytes(agentout.MinPersonBytes), "Replies to AI tools go from 8 KiB to 32 KiB. ", "32768"},
-		{"a size that is not whole KiB", 100000, nil, "Replies to AI tools go from 32 KiB to 100000 bytes. ", "100000"},
+		{"the default to the most", agentout.MaxResponseBytes, nil, "Replies to AI tools go from 32 KiB to 256 KiB.", "262144"},
+		{"the least to the default", agentout.DefaultResponseBytes, responseBytes(agentout.MinPersonBytes), "Replies to AI tools go from 8 KiB to 32 KiB.", "32768"},
+		{"a size that is not whole KiB", 100000, nil, "Replies to AI tools go from 32 KiB to 100000 bytes.", "100000"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			relay, service, ctx := keysRelay(t)
@@ -157,7 +157,7 @@ func TestResponseSizeTheQuestionSaysBothSizesOnItsFace(t *testing.T) {
 			require.NoError(t, service.SetResponseBytes(ctx, c.to))
 			asked := person.questions()
 			require.Len(t, asked, 1)
-			require.Equal(t, c.wantSentence+"Clients with the agent server credential may be sent larger replies of what they are already allowed to read.", asked[0].Message)
+			require.Equal(t, c.wantSentence+"\n\nClients with the agent server credential may be sent larger replies of what they are already allowed to read.", asked[0].Message)
 			require.Equal(t, c.wantAfterSize, detailsOf(t, asked[0])["after"], "the details are as they were")
 		})
 	}

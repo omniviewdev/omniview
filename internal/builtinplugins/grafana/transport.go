@@ -91,12 +91,15 @@ func newGeneration(lifetime context.Context, roundTripper http.RoundTripper) *ge
 
 func (g *generation) done() bool { return g.ctx.Err() != nil }
 
+// leaser reads a credential for a request to the URL.
+type leaser func(context.Context, *url.URL) (credential.Lease, func(), error)
+
 // call is one request to the server of a datasource.
 type call struct {
 	generation *generation
 	target     datasource
 	// lease reads the credential of the datasource for this request, and is nil for a request that sends none.
-	lease func(context.Context) (credential.Lease, func(), error)
+	lease leaser
 	// verbatim is true where the answer is shown as it is, which may then hold no credential of any kind.
 	verbatim bool
 }
@@ -132,7 +135,7 @@ func (c call) authorize(ctx context.Context, request *http.Request) (string, fun
 	if c.lease == nil {
 		return "", func() {}, nil
 	}
-	lease, release, err := c.lease(ctx)
+	lease, release, err := c.lease(ctx, request.URL)
 	if err != nil {
 		return "", nil, errCredential
 	}
