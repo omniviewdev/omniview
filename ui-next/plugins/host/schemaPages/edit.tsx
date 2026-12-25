@@ -130,9 +130,13 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const asked = useRef<Element | null>(null);
   // What refuses a press is said at the head of a long form whose commands are at its foot: the person is taken to the field it is about, or else to
   // what says it, by sight and by focus. One who went on to another field while the answer was on its way keeps it.
+  const answered = useRef<Problem>(undefined);
   useEffect(() => {
     const now = document.activeElement;
-    if (problem !== undefined && (now === asked.current || now?.matches('input, textarea, select, [contenteditable="true"]') !== true)) {
+    // The marks of the first refusal come after what says it: only from there is the person taken on to them.
+    const late = answered.current === problem;
+    answered.current = problem;
+    if (problem !== undefined && (late ? now === refusal.current : now === asked.current || now?.matches('input, textarea, select, [contenteditable="true"]') !== true)) {
       (refused?.markedControl(body.current) ?? refusal.current)?.focus();
     }
   }, [problem, refused]);
@@ -285,20 +289,22 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       }
 
       const { code, detail } = parseAppError(error);
-      // A refusal of the form's object names no limit: the window reads them, before it says anything, so that the person is taken to one place.
-      const marking = code === 'INVALID_REQUEST' && submitted !== undefined ? await loadRefused() : undefined;
-      if (signal.aborted) {
-        stopped();
-        return;
-      }
-
       setStep(EDITING);
       if (code === 'CONFLICT') {
         setProblem({ message: `The object changed since you read it. Your draft is kept: review it again. ${detail}`, since: exactBody(latest.record) });
         refresh();
       } else {
-        setRefused(marking);
         setProblem({ message: `The change could not be reviewed: ${detail}` });
+        // A refusal of the form's object names no limit: the window reads them. The refusal is said without waiting for that.
+        if (code === 'INVALID_REQUEST' && submitted !== undefined) {
+          void loadRefused().then((read) => {
+            if (!signal.aborted) {
+              setRefused(read);
+            }
+          }).catch(() => undefined);
+        } else {
+          setRefused(undefined);
+        }
       }
     }
   };

@@ -1075,6 +1075,68 @@ describe('an edit on the schema page of one object', () => {
     expect(document.activeElement).toBe(fieldNamed('depth'));
   });
 
+  describe('while the file of the limits is not there', () => {
+    const FILE = './schemaPages/refused';
+    afterEach(() => {
+      vi.doUnmock(FILE);
+    });
+    const slow = () => {
+      const file = Promise.withResolvers<undefined>();
+      vi.doMock(FILE, async (original) => {
+        await file.promise;
+        return original();
+      });
+      return async () => {
+        await act(async () => {
+          file.resolve(undefined);
+          await vi.dynamicImportSettled();
+        });
+      };
+    };
+
+    const refusedReview = async () => {
+      wire.preview = refusedBy();
+      const opened = await openForm();
+      await retype(opened.user, fieldNamed('size'), '11');
+      await press(opened.user, 'Review');
+      await says(/The host's sentence\./);
+      await waitFor(() => {
+        expect(document.activeElement).toHaveTextContent('The host\'s sentence.');
+      }, LONG);
+      return opened;
+    };
+
+    it('says the refusal at once, and takes the person to the field when the file comes', async () => {
+      const arrive = slow();
+      await refusedReview();
+      expect(fieldNamed('size')).not.toHaveAttribute('aria-invalid');
+      await arrive();
+      expect(fieldNamed('size')).toHaveAttribute('aria-invalid', 'true');
+      expect(document.activeElement).toBe(fieldNamed('size'));
+    });
+
+    it('marks the field when the file comes and leaves the person who went on', async () => {
+      const arrive = slow();
+      const { user } = await refusedReview();
+      await user.click(fieldNamed('depth'));
+      await arrive();
+      expect(fieldNamed('size')).toHaveAttribute('aria-invalid', 'true');
+      expect(document.activeElement).toBe(fieldNamed('depth'));
+    });
+
+    it('says the refusal and can be asked again where the file cannot be loaded', async () => {
+      vi.doMock(FILE, () => {
+        throw new Error('no file');
+      });
+      const { user } = await refusedReview();
+      await press(user, 'Review');
+      await waitFor(() => {
+        expect(sent('Preview')).toHaveLength(2);
+      }, LONG);
+      expect(fieldNamed('size')).not.toHaveAttribute('aria-invalid');
+    });
+  });
+
   it.each([
     ['declined', failure('DECLINED', { notDispatched: true }), 'Not approved. Nothing was changed. Your draft is kept.'],
     ['refused before it was sent', failure('UNSUPPORTED', { notDispatched: true }), 'Nothing was changed. The host\'s sentence.'],

@@ -1,6 +1,6 @@
 import type { Value } from '@omniviewdev/runtime/ui/v2';
 import { own } from './cells';
-import { member, pointerOf, same } from './editDraft';
+import { member, pointerOf, readingOf, same } from './editDraft';
 import { reader, VALUE_DEPTH, type Node } from './typeSchema';
 
 // What the editor says at the fields of a form once its draft was refused as not valid: the limits of the schema that the draft breaks, and where the first of them is. A refusal names a place at most, never its limit, so both are read in the
@@ -104,8 +104,13 @@ export function brokenLimits(document: unknown, stored: Value, next: Value): Rea
         walk(place.properties.get(name) ?? place.additional, member(before, name), value, [...path, name]);
       }
     } else if (after.kind === 'list') {
+      // A row that reads as a stored one is not the person's, wherever the removal of a row above it left it.
+      const rows = before?.kind === 'list' ? before.value : [];
+      let stored: Set<string> | undefined;
       for (const [index, value] of after.value.entries()) {
-        walk(place.items, before?.kind === 'list' ? before.value[index] : undefined, value, [...path, index]);
+        if (!same(rows[index], value) && !(stored ??= new Set(rows.map(readingOf))).has(readingOf(value))) {
+          walk(place.items, rows[index], value, [...path, index]);
+        }
       }
     }
   };

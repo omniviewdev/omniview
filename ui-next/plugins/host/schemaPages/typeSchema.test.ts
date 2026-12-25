@@ -191,4 +191,11 @@ describe('the limits a changed value breaks', () => {
     expect(broken({ a: 9 }, { a: 9, c: '\u{1F600}' })).toEqual({});
     expect(broken({ a: 9 }, { a: 9, c: 'ab' })).toEqual({ '/c': 'At most 1 character.' });
   });
+
+  it('marks no row that reads as a stored one, wherever the removal of a row above it left it', () => {
+    const rows = { $ref: '#/definitions/n1', definitions: { n1: { type: 'object', properties: { l: { type: 'array', items: { type: 'object', properties: { word: { type: 'string', maxLength: 2 } } } } } } } };
+    const of = (before: unknown, after: unknown) => brokenLimits(rows, jsonToValue(before), jsonToValue(after));
+    expect(of({ l: [{ word: 'ok' }, { word: 'long' }] }, { l: [{ word: 'long' }] })).toEqual({});
+    expect(of({ l: [{ word: 'ok' }, { word: 'long' }] }, { l: [{ word: 'longer' }] })).toEqual({ '/l/0/word': 'At most 2 characters.' });
+  });
 });
