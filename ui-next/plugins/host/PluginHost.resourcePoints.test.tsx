@@ -1334,7 +1334,8 @@ describe('a backend action added as a row button', () => {
     expect(ran()[0]).toContain('"restart"');
   });
 
-  it('does not run on an object that took the place of the one the menu at the button was opened for', async () => {
+  /** Presses the button of a row while the provider is asked, chooses the action in the menu at it once it is allowed, and gives the row's object the incarnation asked for. */
+  async function chooseOnceAllowed(replacedBy?: string) {
     host.actions = GUARDED;
     let incarnation = 'uid-row-2';
     const answered = Promise.withResolvers<unknown>();
@@ -1342,15 +1343,44 @@ describe('a backend action added as a row button', () => {
     await added('Restart', { recordOfRow: (name) => recordOf(name, name === 'row-2' ? { incarnation } : {}) });
     await press('Restart for row-2');
     const chosen = await screen.findByRole('menuitem', { name: 'Restart' });
-    incarnation = 'uid-other';
-
+    incarnation = replacedBy ?? incarnation;
     await act(async () => {
       answered.resolve([{ action: 'restart', state: 'allowed' }]);
     });
     await userEvent.click(chosen);
     await act(async () => undefined);
+  }
+
+  it('runs from the menu at the button once the provider allowed it', async () => {
+    await chooseOnceAllowed();
+
+    await waitFor(() => {
+      expect(host.run).toHaveBeenCalledOnce();
+    });
+    expect(ran()[0]).toContain('"incarnation":"uid-row-2"');
+  });
+
+  it('does not run on an object that took the place of the one the menu at the button was opened for', async () => {
+    await chooseOnceAllowed('uid-other');
 
     expect(ran().filter((call) => call.includes('uid-other'))).toEqual([]);
+  });
+
+  it('runs a guarded action chosen in the row\'s context menu', async () => {
+    host.actions = GUARDED;
+    host.access.mockImplementation(async () => [{ action: 'restart', state: 'allowed' }]);
+    await mount('list');
+    openRow('row-2');
+    await waitFor(() => {
+      expect(item('Restart').getAttribute('aria-disabled')).toBeNull();
+    });
+
+    await userEvent.click(item('Restart'));
+
+    await waitFor(() => {
+      expect(host.run).toHaveBeenCalledOnce();
+    });
+    expect(screen.queryByRole('dialog', { name: /failed/ })).toBeNull();
   });
 
   it('says at the button why it does not run where the provider refuses the person', async () => {

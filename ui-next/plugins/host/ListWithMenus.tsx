@@ -236,14 +236,41 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       }
 
       const offered = store.items(actionTarget(found));
-      return offered.find(one => one.ref.action === id) ?? (offered.length === 0 ? undefined : 'withdrawn');
+      const one = offered.find(item => item.ref.action === id);
+      // A newer version the provider has not answered of yet says nothing against the run: the host asks again as it runs.
+      return one?.disabledReason === ACCESS_CHECKING ? undefined : one ?? (offered.length === 0 ? undefined : 'withdrawn');
+    };
+
+    // The provider's answer is asked for by the menu and kept by the run: let go with the menu, it would be asked again, the item off meanwhile, and the run would refuse it.
+    const watchRun = (notify: () => void) => {
+      let asked = follow() ?? evidence;
+      let release = store.requestAccess(actionTarget(asked));
+      const changed = () => {
+        const now = follow();
+        if (now !== undefined && now.record.sourceRevision !== asked.record.sourceRevision) {
+          asked = now;
+          const next = store.requestAccess(actionTarget(now));
+          release();
+          release = next;
+        }
+
+        notify();
+      };
+
+      const stopRow = watch(changed);
+      const stopStore = store.subscribe(notify);
+      return () => {
+        stopRow();
+        stopStore();
+        release();
+      };
     };
 
     const choose = (id: string, preview: boolean) => {
       const chosen = follow();
       const item = chosen && store.items(actionTarget(chosen)).find(({ descriptor }) => descriptor.id === id);
       if (item !== undefined) {
-        triggerAction(runner, item, { current: here, follow: newestOf(chosen!.row, id), watch, ...(preview ? { preview } : {}) });
+        triggerAction(runner, item, { current: here, follow: newestOf(chosen!.row, id), watch: watchRun, ...(preview ? { preview } : {}) });
       }
     };
 
@@ -334,7 +361,13 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         return (selected) => {
           stopRow();
           stopCatalog();
-          stopAccess();
+          // What was chosen is read after this: its run takes its own hold on the answer first.
+          if (selected) {
+            queueMicrotask(stopAccess);
+          } else {
+            stopAccess();
+          }
+
           stopExtension?.(selected);
         };
       },
