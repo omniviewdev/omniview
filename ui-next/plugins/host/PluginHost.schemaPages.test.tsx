@@ -902,11 +902,11 @@ async function editForm() {
   const opened = await openValve(FORMED);
   await opened.user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
   await answerSchema(FORM_SCHEMA);
-  await screen.findByRole('textbox', { name: /^note/ }, LONG);
+  await screen.findByRole('textbox', { name: /^Note/ }, LONG);
   return opened;
 }
 
-const note = () => screen.queryByRole<HTMLInputElement>('textbox', { name: /^note/ });
+const note = () => screen.queryByRole<HTMLInputElement>('textbox', { name: /^Note/ });
 const typedLabel = async (user: ReturnType<typeof userEvent.setup>, document: unknown = undefined) => {
   const editor = await editYaml(user, document);
   type(editor, 'label: old', 'label: new');
@@ -1633,7 +1633,7 @@ describe('an edit on the schema page of one object', () => {
 
   it('keeps Discard at the start of the foot, and takes it back until the next edit', async () => {
     const { user } = await editForm();
-    await user.type(screen.getByRole('textbox', { name: /^note/ }), ' more');
+    await user.type(screen.getByRole('textbox', { name: /^Note/ }), ' more');
     const discard = screen.getByRole('button', { name: 'Discard changes' });
     expect(discard.closest('[data-ov-part="lead"]')).not.toBeNull();
     await user.click(discard);
@@ -1641,13 +1641,13 @@ describe('an edit on the schema page of one object', () => {
     await press(user, 'Undo discard');
     expect(note()?.value).toBe('kept more');
     await press(user, 'Discard changes');
-    await user.type(screen.getByRole('textbox', { name: /^note/ }), '!');
+    await user.type(screen.getByRole('textbox', { name: /^Note/ }), '!');
     expect(screen.queryByRole('button', { name: 'Undo discard' })).toBeNull();
   });
 
   it('brings back a group that its cross took away', async () => {
     const { user } = await editForm();
-    await press(user, 'Unset spec');
+    await press(user, 'Unset Spec');
     expect(note()?.value).toBe('');
     await press(user, 'Undo removal');
     expect(note()?.value).toBe('kept');
@@ -1659,12 +1659,12 @@ describe('an edit on the schema page of one object', () => {
     await press(user, 'Remove Item 1');
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: /^Item 1/ }));
     await press(user, 'Remove Item 1');
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add tags' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add Tags' }));
   });
 
   it('counts a half-typed number as a change: it is asked about, and the text is not offered over it', async () => {
     const { user } = await editForm();
-    const bore = screen.getByRole('spinbutton', { name: /^bore/ });
+    const bore = screen.getByRole('spinbutton', { name: /^Bore/ });
     await user.clear(bore);
     await user.type(bore, '-');
     await waitFor(() => {
@@ -2433,25 +2433,25 @@ describe('write-only values on the host pages of one object', () => {
 
   it('stands a conflict at its field, and the count at the foot takes the person to it', async () => {
     const { later } = await editing();
-    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
     await user.clear(label);
     await user.type(label, 'new');
     const changed = safe(map({ label: text('theirs'), token: text('hush-token'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
     await later({ ...changed, record: { ...changed.record, sourceRevision: '42' } });
     await press(user, 'Review');
-    const at = await screen.findByRole('group', { name: 'label changed underneath' }, LONG);
+    const at = await screen.findByRole('group', { name: 'Label changed underneath' }, LONG);
     expect(at.closest('[data-ov-at]')?.getAttribute('data-ov-at')).toBe(label.closest('[data-ov-at]')?.getAttribute('data-ov-at'));
     expect(screen.queryByRole('list', { name: 'Changed underneath' })).toBeNull();
     await press(user, '1 conflict');
     expect(within(at).getByRole('button', { name: 'Keep my value' })).toHaveFocus();
     await user.keyboard('{Enter}');
     // The answer is gone with its conflict: the next row has the focus, not the page.
-    expect(screen.getByLabelText('token', { selector: 'input' })).toHaveFocus();
+    expect(screen.getByLabelText('Token', { selector: 'input' })).toHaveFocus();
   });
 
   it('says at a write-only field that it is unchanged, and nothing of it above the form', async () => {
     await editing();
-    const token = await screen.findByLabelText<HTMLInputElement>('token', { selector: 'input' }, LONG);
+    const token = await screen.findByLabelText<HTMLInputElement>('Token', { selector: 'input' }, LONG);
     expect(token.placeholder).toBe('Unchanged');
     expect(screen.queryByText(/Write-only values are not shown/)).toBeNull();
   });
@@ -2463,7 +2463,7 @@ describe('write-only values on the host pages of one object', () => {
     const changed = safe(map({ label: text('old'), token: text('hush-changed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
     await later({ ...changed, record: { ...changed.record, sourceRevision: '42' } });
     await press(user, 'Review');
-    const both = await screen.findByRole('group', { name: 'token changed underneath' }, LONG);
+    const both = await screen.findByRole('group', { name: 'Token changed underneath' }, LONG);
     await waitFor(() => {
       expect(both.textContent).toMatch(/Mine.*Hidden.*Theirs.*Hidden/);
     }, LONG);
@@ -2489,7 +2489,7 @@ describe('write-only values on the host pages of one object', () => {
     await user.clear(name);
     await user.type(name, 'dev');
     await press(user, 'Review');
-    await says('Not sent: this edit would write over accounts, which holds a write-only value that is not shown here.');
+    await says('Not sent: this edit would write over Accounts, which holds a write-only value that is not shown here.');
     expect(sent('Preview')).toEqual([]);
   });
 

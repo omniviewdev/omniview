@@ -172,6 +172,29 @@ class NoForm extends Error {
 /** Where a field stands: its names from the top (none inside a list), what the record holds there, and whether it is under a write-only one. */
 type Where = { readonly path: readonly string[] | undefined; readonly stored: Value | undefined; readonly secret: boolean };
 
+/** The names of a place of the object in the words its form says them by: a field by its label, an element by the label of its list's items and its number, and a key of a value as it is written. */
+export function placeWords(fields: readonly SchemaFormField[]): (names: readonly string[]) => readonly string[] {
+  return (names) => {
+    let at: SchemaFormItem | undefined = { children: fields };
+    return names.map((name) => {
+      const field: SchemaFormField | undefined = at?.children?.find((one) => one.name === name);
+      if (field !== undefined) {
+        at = field;
+        return field.label ?? name;
+      }
+
+      const items: SchemaFormItem | undefined = /^\d+$/.test(name) ? at?.items : undefined;
+      if (items !== undefined) {
+        at = items;
+        return `${items.label ?? ITEM} ${String(Number(name) + 1)}`;
+      }
+
+      at = at?.additional;
+      return name;
+    });
+  };
+}
+
 /** The form of a type, from the schema the host renders, with what the type says the server owns read-only. `body` is the record the form is for. */
 export function formModelOf(document: unknown, readOnlyPaths: readonly FieldPath[], body: Value): FormModelRead {
   const definitions = own(document, 'definitions');
