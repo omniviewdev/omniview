@@ -1,8 +1,9 @@
-import { FormActions, Notice, Sheet, Stack, Text } from '@omniviewdev/kit';
-import { lazy, Suspense, useId, useSyncExternalStore, type ReactNode } from 'react';
+import { FormActions, Notice, Sheet, Text } from '@omniviewdev/kit';
+import { lazy, Suspense, useId, useSyncExternalStore } from 'react';
+import type { ConnectionNames } from '../connectionName';
+import { ActionSheet } from './ActionPlace';
 import type { ActionRunner } from './run';
 import { actionTitle } from './title';
-import type { ActionItemV1 } from './types';
 import styles from './ActionDialogs.module.css';
 
 // The form, its preview and its schema model load when the first form opens.
@@ -14,11 +15,11 @@ const ActionParameters = lazy(async () => import('./ActionParameters').then(modu
     </Sheet>
   ) })));
 
-export function ActionDialogs({ runner, pluginName, where }: {
+export function ActionDialogs({ runner, pluginName, names }: {
   readonly runner: ActionRunner;
   readonly pluginName?: (id: string) => string;
-  /** Where an action's targets are, drawn in its dialogs (`ActionPlace`): the window's own, as the connections' names are. */
-  readonly where?: (items: readonly ActionItemV1[]) => ReactNode;
+  /** The window's names of its connections: what says in each dialog where its action runs (`ActionPlace`). */
+  readonly names?: ConnectionNames;
 }) {
   const dialog = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
   const messageId = useId();
@@ -34,7 +35,8 @@ export function ActionDialogs({ runner, pluginName, where }: {
           item={dialog.item}
           subject={dialog.about.subject}
           targets={dialog.about.items.length}
-          where={where?.(dialog.about.items)}
+          items={dialog.about.items}
+          names={names}
           pluginName={pluginName?.(dialog.item.ref.target.pluginID)}
           validateInput={dialog.validateInput}
           preview={dialog.preview?.ask}
@@ -52,20 +54,20 @@ export function ActionDialogs({ runner, pluginName, where }: {
 
   const { about } = dialog;
   const title = actionTitle(about.items[0], about.items.length, about.subject);
+  const failed = dialog.kind === 'failure';
   return (
-    <Sheet
+    <ActionSheet
       key={dialog.id}
-      title={dialog.kind === 'result' ? title : `${title} failed`}
-      size="narrow"
+      // "20 resources failed" reads as if they had been changed and each had failed: a batch's title does not say it, and its message does.
+      title={failed && about.items.length === 1 ? `${title} failed` : title}
+      items={about.items}
+      names={names}
       describedBy={messageId}
       onClose={dialog.dismiss}
       footer={<FormActions cancel={{ label: 'Done', onSelect: dialog.dismiss }} autoFocus="cancel" />}
     >
-      <Stack gap={8} align="stretch">
-        {where?.(about.items)}
-        <div id={messageId} role={dialog.kind === 'failure' ? 'alert' : undefined}><Text>{dialog.message}</Text></div>
-        {dialog.kind === 'result' && dialog.text !== undefined ? <pre className={styles.result}>{dialog.text}</pre> : null}
-      </Stack>
-    </Sheet>
+      <div id={messageId}>{failed ? <Notice tone="error" live="alert">{dialog.message}</Notice> : <Text>{dialog.message}</Text>}</div>
+      {dialog.kind === 'result' && dialog.text !== undefined ? <pre className={styles.result}>{dialog.text}</pre> : null}
+    </ActionSheet>
   );
 }

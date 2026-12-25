@@ -1,13 +1,15 @@
-import { Field, FormActions, Notice, SchemaForm, Sheet, Stack, Text, TextArea, type SchemaFormObject } from '@omniviewdev/kit';
+import { Field, FormActions, Notice, SchemaForm, Stack, Text, TextArea, type SchemaFormObject } from '@omniviewdev/kit';
 import { parseAppError, type Value } from '@omniviewdev/runtime/ui/v2';
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ActionPreview } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { ActionPreviewResult, previewBlock, type PreviewStep } from './ActionPreview';
 import {
   emptyParameters, EXPECTED_SOURCE_REVISION, pointerOf, readParameters, requiresSourceRevision, type ParameterIssue,
 } from './parameters';
 import { placeRefusal, refusalText, type FieldRefusal, type Refused } from './refusal';
-import { actionTitle } from './title';
+import { ActionSheet } from './ActionPlace';
+import type { ConnectionNames } from '../connectionName';
+import { actionTitle, actionVerb } from './title';
 import { schemaAdditional, schemaFields } from './schemaModel';
 import type { ActionItemV1 } from './types';
 import styles from './ActionParameters.module.css';
@@ -105,14 +107,15 @@ const UNDRAWN = 'The parameters cannot be shown.';
 /** What a press of Continue or Preview asks of the one draft the form reports. */
 type Intent = 'continue' | 'preview';
 
-export function ActionParameters({ item, subject, targets = 1, where, pluginName, blocked, validateInput, preview, autoPreview = false, refused, keep, onEdit, onSubmit, onCancel }: {
+export function ActionParameters({ item, subject, targets = 1, items = [item], names, pluginName, blocked, validateInput, preview, autoPreview = false, refused, keep, onEdit, onSubmit, onCancel }: {
   readonly item: ActionItemV1;
   /** Names what the action runs on, when the form is opened away from the resource's own page. */
   readonly subject?: string | undefined;
   /** How many objects the input is sent for. */
   readonly targets?: number | undefined;
-  /** Where the action runs (`ActionPlace`). */
-  readonly where?: ReactNode;
+  /** The action's items, several for a batch, and the window's names of its connections: what says where it runs (`ActionSheet`). */
+  readonly items?: readonly ActionItemV1[] | undefined;
+  readonly names?: ConnectionNames | undefined;
   readonly pluginName?: string | undefined;
   /** Why the action cannot be sent now. The form stays with what was typed. */
   readonly blocked?: string | undefined;
@@ -340,11 +343,12 @@ export function ActionParameters({ item, subject, targets = 1, where, pluginName
   const revisionHelp = schema?.properties?.[EXPECTED_SOURCE_REVISION]?.description ?? 'From the displayed resource.';
   const revisionError = problem?.kind === 'refused' ? problem.revision : errors?.[pointerOf([EXPECTED_SOURCE_REVISION])];
   return (
-    <Sheet
+    <ActionSheet
       title={actionTitle(item, targets, subject)}
+      items={items}
+      names={names}
       meta={autoPreview ? 'Preview' : undefined}
       data-ov-form=""
-      size="narrow"
       describedBy={schema?.description ? descriptionId : undefined}
       onClose={onCancel}
       footer={(
@@ -360,7 +364,7 @@ export function ActionParameters({ item, subject, targets = 1, where, pluginName
             disabledReason: blocked ?? (undrawn ? UNDRAWN : undefined),
           }] : undefined}
           primary={{
-            label: descriptor.label || descriptor.id,
+            label: actionVerb(item, targets, subject),
             onSelect: () => {
               request('continue');
             },
@@ -371,7 +375,6 @@ export function ActionParameters({ item, subject, targets = 1, where, pluginName
     >
       <div ref={root} className={styles.body}>
         <Stack gap={12} align="stretch">
-          {where}
           {schema?.description ? <div id={descriptionId}><Text as="p">{schema.description}</Text></div> : null}
           {blocked !== undefined && (
             <Notice tone="error" live="alert">
@@ -414,6 +417,6 @@ export function ActionParameters({ item, subject, targets = 1, where, pluginName
           {previewable || step.status !== 'idle' ? <ActionPreviewResult step={step} pluginName={pluginName ?? item.ref.target.pluginID} /> : null}
         </Stack>
       </div>
-    </Sheet>
+    </ActionSheet>
   );
 }

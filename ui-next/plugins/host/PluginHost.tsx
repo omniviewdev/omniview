@@ -97,7 +97,6 @@ import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, Cont
 import { canRetry } from '../loader/failure';
 import { providePageApplyGate } from '../loader/pageApplyGate';
 import { ActionDialogs } from './actions/ActionDialogs';
-import type { ActionItemV1 } from './actions/types';
 import { useBulkActions } from './actions/bulk';
 import { ActionHostContext } from './actions/context';
 import { ListActionHeader } from './actions/header';
@@ -2457,14 +2456,10 @@ function useSidebarMenuNavigation(
   }, [authority, sidebarPlacement, mountedScopeKey, shown, sidebarLocation, group, plugins, hostConnections, sidebarNodes, openView, origin, detailNavigation]);
 }
 
-// Loaded with the first dialog of an action, as its form is.
-const ActionPlace = lazy(async () => import('./actions/ActionPlace').then((module) => ({ default: module.ActionPlace }), () => ({ default: () => null })));
-
 /** The runner is replaced with its store on a React effect replay. Only its dialog outlet needs the new handle. */
 function WindowActionDialogs({ actions, pluginName, names }: { readonly actions: ActionHost; readonly pluginName: (id: string) => string; readonly names: ConnectionNames }) {
   const runner = useSyncExternalStore(actions.subscribe, () => actions.runner);
-  const where = useCallback((items: readonly ActionItemV1[]) => <Suspense fallback={null}><ActionPlace items={items} names={names} /></Suspense>, [names]);
-  return <ActionDialogs runner={runner} pluginName={pluginName} where={where} />;
+  return <ActionDialogs runner={runner} pluginName={pluginName} names={names} />;
 }
 
 function WindowProviders({ actions, pageContext, commands, navigation, children }: {
