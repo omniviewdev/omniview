@@ -71,6 +71,15 @@
     display: inline;
   }
 
+  /* A row listed under its folded row stands in from it. */
+  .view td > [data-problem-member] {
+    margin-inline-start: var(--ov-spacing-16);
+  }
+
+  .member {
+    padding-inline-start: var(--ov-spacing-16);
+  }
+
   .view td > [data-ov-role] > svg {
     margin-inline-end: var(--ov-spacing-4);
     /* In an inline box the glyph's own baseline offset makes Chromium's 16 px line 16.27 px: the row grew past the 24 px the table windows by, so End stopped short of the last row. */
@@ -90,6 +99,11 @@
   .actions {
     display: flex;
     align-items: center;
+  }
+
+  /* In a table the buttons are in a box, so the cell cannot give its padding back to them: the box takes the cell's line and the buttons reach into the padding, as in Operations. Else a row of two is 32 px beside rows of 24. */
+  .view td > .actions {
+    block-size: var(--ov-lh-16);
   }
 
   /* The full sentence of a condition, for a screen reader: in the cell and read, never drawn. It takes no room and holds no focus. */
