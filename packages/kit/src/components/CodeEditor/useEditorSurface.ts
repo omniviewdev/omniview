@@ -1,5 +1,6 @@
 import { useContext, useEffect, useEffectEvent, useId, useInsertionEffect, useLayoutEffect, useRef, useState } from 'react';
 import { EditorWorkspaceContext } from '../EditorWorkspace/EditorWorkspace';
+import { followEditorAppChords } from './appChords';
 import type { EditorControls, EditorScope, EditorSurface } from './editorState';
 import type * as EditorRuntime from './runtime';
 
@@ -13,6 +14,7 @@ async function initializeRuntime() {
   // would charge every kit consumer for the editor.
   await import('monaco-editor/esm/vs/editor/editor.api.js');
   const runtime = await import('./runtime');
+  followEditorAppChords(runtime.yieldKeys);
   const primeFont = await runtime.waitForStyles();
   return { runtime, primeFont };
 }

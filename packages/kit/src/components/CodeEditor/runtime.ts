@@ -5,6 +5,7 @@ import { attachSurface, languageOf } from './languages';
 import { diagnosticsOf, drawMarkers } from './markers';
 import type { ModelLease } from './models';
 import { initialFont, models, mountAppearance, sharedOptions } from './platform';
+export { yieldKeys } from './yieldKeys';
 import { createPresentation, type SourcePresentation } from './presentation';
 
 export { waitForStyles } from './platform';
