@@ -106,6 +106,19 @@ func TestAPluginThatWaitedIsStartedOnceItsOwnerRuns(t *testing.T) {
 	assert.True(t, now.Incompatible.Wire)
 }
 
+// The registry cannot tell that a release will be refused, so the install is where a person learns it.
+func TestAnInstallThatMeetsARefusedResourceWireSaysWhy(t *testing.T) {
+	pm := refusingManager(t, map[string]bool{cutPlugin: true})
+
+	_, err := pm.InstallPluginFromPath(cutArchive(t, "1.0.0"))
+
+	var refused *apperror.AppError
+	require.ErrorAs(t, err, &refused)
+	assert.Equal(t, apperror.TypePluginIncompatible, refused.Type)
+	assert.Equal(t, "Plugin not installed", refused.Title)
+	assert.Equal(t, plugintypes.IncompatibleSentence+" Nothing was installed.", refused.Detail)
+}
+
 // An owner is started for its borrowers without its connections.
 func (c *idRefusingController) OnPluginStartWithoutAutoConnect(id string, meta config.PluginMeta, backend plugintypes.PluginBackend) error {
 	return c.OnPluginStart(id, meta, backend)

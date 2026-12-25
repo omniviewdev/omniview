@@ -259,7 +259,7 @@ func TestVersionDiscoveryPaginatesAndExplainsCompatibility(t *testing.T) {
 		w.Header().Set("X-Omniview-Incompatible-Versions", "true")
 		body := `{"success":true,"data":[{"version":"0.9.0","min_ide_version":"0.20.0"}],"pagination":{"page":1,"total_pages":2}}`
 		if r.URL.Query().Get("page") == "2" {
-			body = `{"success":true,"data":[{"version":"0.15.0","min_ide_version":"999.0.0","artifacts":{}},{"version":"0.14.0","min_ide_version":"0.24.0","capabilities":["ui"],"artifacts":{"` +
+			body = `{"success":true,"data":[{"version":"0.15.0","min_ide_version":"999.0.0","artifacts":{}},{"version":"0.14.0","min_ide_version":"0.24.0","artifacts":{"` +
 				regclient.CurrentPlatform() + `":{"size":2048}}}],"pagination":{"page":2,"total_pages":2}}`
 		}
 		if _, err := w.Write([]byte(body)); err != nil {
@@ -457,7 +457,7 @@ func TestRegistryVersionPageCancelsInflightRequest(t *testing.T) {
 
 func TestVersionDiscoveryDoesNotClaimOlderAPISupport(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := w.Write([]byte(`{"success":true,"data":[{"version":"0.14.0","min_ide_version":"0.24.0","capabilities":["ui"]}]}`)); err != nil {
+		if _, err := w.Write([]byte(`{"success":true,"data":[{"version":"0.14.0","min_ide_version":"0.24.0"}]}`)); err != nil {
 			t.Error(err)
 		}
 	}))

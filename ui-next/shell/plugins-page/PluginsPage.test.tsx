@@ -1044,6 +1044,26 @@ describe('registry', () => {
     expect(within(detail()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
+  it('offers a release it cannot vouch for without calling it compatible, and says the host’s words when it is refused', async () => {
+    const install = vi.fn<RegistryClient['install']>(async () => {
+      throw wails('omniview:plugin/incompatible', 'This plugin was built for a different version of Omniview. The installed version was kept.');
+    });
+    const { user } = await mount(four, { registry: registryFixture({
+      catalog: async () => [catalogEntry('alpha', { latest_version: '2.0.0' })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0', { compatibility_reason: 'Built for an older Omniview. It may not run here.' })], effectiveChannel: 'stable' }),
+      install,
+    }) });
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    const row = await screen.findByRole('row', { name: /2\.0\.0/ });
+    expect(row).toHaveTextContent('Built for an older Omniview. It may not run here.');
+    expect(row).not.toHaveTextContent('Compatible');
+    await user.click(within(row).getByRole('button', { name: 'Update' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+
+    expect(await within(detail()).findByText('This plugin was built for a different version of Omniview. The installed version was kept.')).toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('Update failed');
+  });
+
   it('does not start a disabled plugin through a package change', async () => {
     const plugin = catalogEntry('alpha', { latest_version: '2.0.0' });
     const install = vi.fn<RegistryClient['install']>().mockResolvedValue(undefined);
