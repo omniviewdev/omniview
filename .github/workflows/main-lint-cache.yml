@@ -1,0 +1,62 @@
+name: Main lint cache
+
+# The analysis cache that `Go lint` of PR Checks restores. A pull request cannot fill it: what a pull request saves is visible to that pull request only.
+# The cache is made from nothing each time, so that it does not grow; it is a few MB.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**.go'
+      - go.mod
+      - go.sum
+      - .golangci.yml
+      - .github/workflows/main-lint-cache.yml
+
+permissions:
+  contents: read
+  packages: read
+
+# One run at a time; of the merges that arrive meanwhile only the newest runs.
+concurrency:
+  group: main-lint-cache
+  cancel-in-progress: false
+
+jobs:
+  lint-cache:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: ghcr.io/omniviewdev/omniview-ci:ubuntu24-v1
+      options: --init
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Match checkout directory ownership to container user
+        run: chown "$(id -u):$(id -g)" "$PWD"
+
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/host-go
+        with:
+          go-version: "1.27"
+
+      # The path is part of the cache's identity: PR Checks uses the same one.
+      - name: Select the lint cache directory
+        run: echo "GOLANGCI_LINT_CACHE=$RUNNER_TEMP/golangci-lint-cache" >> "$GITHUB_ENV"
+
+      # The golangci-lint of the image: check-image.mjs keeps it at the version PR Checks runs.
+      # The findings are the known backlog; only the cache matters here.
+      - name: Lint
+        run: golangci-lint run --issues-exit-code=0 --output.text.path=/dev/null
+        env:
+          GOWORK: "off"
+          GOFLAGS: ""
+
+      - uses: actions/cache/save@v4
+        with:
+          path: ${{ env.GOLANGCI_LINT_CACHE }}
+          key: golangci-lint-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
