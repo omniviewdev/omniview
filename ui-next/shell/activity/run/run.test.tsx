@@ -214,6 +214,21 @@ it('what a run left open when it succeeded is not listed as failing', () => {
   expect([view.trouble, view.left].map((items) => items.map(({ id }) => id))).toEqual([['2'], ['1']]);
 });
 
+it.each([
+  ['two of two, while an old one is still there', { done: 2, old: 1, total: 2 }, [], ['good', 'good']],
+  ['one that is done, one that runs, and an old one that runs', { done: 1, old: 1, total: 3 }, [{ state: 'running' }, { state: 'running', old: true }], ['good', 'near', null]],
+  ['more than its total: what failed is seen', { done: 2, failed: 1, total: 2 }, [{ state: 'running' }], ['good', 'bad']],
+] as const)('the bar of a group has as many parts as its total: %s', async (_, counts, members, roles) => {
+  const run: RunDetail = {
+    groups: [{ id: 'g', title: 'worker', state: 'running', ...counts }],
+    items: members.map((member, index) => ({ id: String(index), group: 'g', title: `worker-${String(index)}`, ...member })),
+  };
+  const { user } = mount(running({ revision: 1 }), async () => ({ revision: 1, run }));
+  await user.click(screen.getByRole('button', { name: 'Update' }));
+  const bar = await screen.findByRole('progressbar', { name: 'worker' });
+  expect([...bar.children].map((part) => part.getAttribute('data-ov-role'))).toEqual(roles);
+});
+
 it('what never began is no trouble, and stands last', () => {
   const told: RunDetail = { items: [{ id: '1', title: 'one', state: 'waiting' }, { id: '2', title: 'two', state: 'failed' }, { id: '3', title: 'three', state: 'done' }] };
   const view = viewOf(endedAs(told, 'failed'), told);
