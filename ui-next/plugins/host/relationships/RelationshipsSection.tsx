@@ -182,6 +182,7 @@ function Said({ port, relationships, live, graph, relisting, openInGraph }: Said
     setExpanded(false);
     choose(next);
   };
+
   const [direction, setDirection] = useState<GraphFlowDirection>();
   const actions = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
