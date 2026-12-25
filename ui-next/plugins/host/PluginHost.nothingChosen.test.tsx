@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore } from '../../shell';
 import { openSession, SESSION_VERSION } from '../../shell/session';
@@ -61,6 +62,11 @@ const state = async (): Promise<void> => {
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getByRole('button', { name: 'Choose connection' })).toBeTruthy();
   expect(screen.getByRole('button', { name: /^Connection: Choose connection/ })).toBeTruthy();
+  // The page's button opens the lane's own picker.
+  await userEvent.click(screen.getByRole('button', { name: 'Choose connection' }));
+  expect(screen.getByRole('button', { name: /^Connection: Choose connection/ }).getAttribute('aria-expanded')).toBe('true');
+  // A popover is hidden to jsdom, open or not.
+  expect(screen.getByRole('option', { name: /north/, hidden: true })).toBeTruthy();
 };
 
 describe('a page with no connection to be read in', () => {
