@@ -232,7 +232,7 @@ func TestAnApprovedSaveThatIsNeverAnsweredEndsUnknown(t *testing.T) {
 
 		select {
 		case runErr := <-answered:
-			require.NoError(t, runErr)
+			require.Error(t, runErr)
 		default:
 			t.Error("the save is still held")
 			close(release)
