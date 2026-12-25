@@ -61,7 +61,7 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
         </div>
       </Scroller>
       <div className={styles.wizardFoot}>
-        <Button onClick={adding.cancel} disabledReason={draft.saving ? 'Working' : undefined}>Cancel</Button>
+        <Button onClick={adding.cancel} disabledReason={draft.saving && !page.asking ? 'Working' : undefined}>Cancel</Button>
         {adding.back}
         {adding.actions}
       </div>

@@ -9,7 +9,7 @@ import { TestSteps } from './TestSteps';
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
 /** What a test found: its steps, one thing the source says now, and in the host's words what went wrong. */
-export function TestOutcome({ form, tried, onChoose }: { readonly form: Form; readonly tried: Tried; readonly onChoose?: ((field: string, value: string) => void) | undefined }) {
+export function TestOutcome({ form, tried, asking = false, onChoose }: { readonly form: Form; readonly tried: Tried; readonly asking?: boolean; readonly onChoose?: ((field: string, value: string) => void) | undefined }) {
   if (tried.refused !== undefined) {
     return <Notice tone="error" live="alert">{tried.refused}</Notice>;
   }
@@ -23,7 +23,7 @@ export function TestOutcome({ form, tried, onChoose }: { readonly form: Form; re
   const field = form.fields.find((each) => each.name === offered?.field);
   return (
     <Stack gap={12}>
-      <TestSteps label="Test" steps={stepsOf(result, asked)} />
+      <TestSteps label="Test" steps={stepsOf(result, asked).map((step) => (asking && step.state === 'running' ? { ...step, state: 'asking' } : step))} />
       {verdict === undefined ? null : <Notice tone={result?.ok === true && !wantsSignIn(result, sent) ? 'info' : 'error'} live="status">{verdict}</Notice>}
       {offered === undefined || field === undefined || offered.choices.length === 0 ? null : (
         <Field label={nameOf(field.display)} help={offered.more ? 'The source has more than are listed here.' : undefined}>

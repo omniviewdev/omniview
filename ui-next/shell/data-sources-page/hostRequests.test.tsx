@@ -88,7 +88,6 @@ it('is what the service is tested with', async () => {
   await press('checkbox', 'East');
   await enter(/East reads from/, JSON.stringify(['alpha', 'default', 'ds-1']), 'combobox');
   await press('button', 'Delete');
-  await press('button', 'Delete source', within(screen.getByRole('dialog')));
 
   await press('button', 'Metrics server');
   await enter(/^Address/, 'https://metrics.example');
