@@ -307,6 +307,16 @@ type Confirmation struct {
 type EndedOperation struct {
 	Title string `json:"title"`
 	State string `json:"state"`
+	// Where names the connection, where the question is about more than one.
+	Where string `json:"where,omitempty"`
+}
+
+// EndChange is what is new for the open window of a question about an end: the operations and the title that counts them, and with Raise a
+// person who asked again, for whom the window comes to the front.
+type EndChange struct {
+	Raise      bool             `json:"raise,omitempty"`
+	Title      string           `json:"title"`
+	Operations []EndedOperation `json:"operations"`
 }
 
 // Borrowed names the two plugins of a question about an action on a borrowed connection.

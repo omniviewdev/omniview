@@ -792,6 +792,14 @@ func (pm *pluginManager) installArchiveCandidate(
 	if err = pm.checkArchiveSource(ctx, verification.registry.Source); err != nil {
 		return false, err
 	}
+	if pm.prepareReplace != nil {
+		// Only now: a package that is refused must not have stopped anything.
+		release, endErr := pm.prepareReplace(ctx, metadata.ID)
+		if endErr != nil {
+			return false, endErr
+		}
+		defer release()
+	}
 
 	ops := pm.pluginOpsLock(metadata.ID)
 	ops.Lock()

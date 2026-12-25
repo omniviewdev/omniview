@@ -1,7 +1,8 @@
 import type { ConfirmSubject } from '@omniviewdev/kit';
 import type { ConnectionVerbResultV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { ConnectionsApi } from './api';
-import { createQuestions, type Question, type Questions } from './questions';
+import { CANCELLED, createQuestions, type Question, type Questions } from './questions';
 import type { Reach } from './reach';
 import type { ConnectionsStore } from './store';
 import type { ConnectionBusy, HostConnection } from './types';
@@ -109,7 +110,7 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
         await call();
         return OK;
       } catch (error) {
-        return { ok: false, reason: verbFailure(error, fallback) };
+        return parseAppError(error).code === 'DECLINED' ? CANCELLED : { ok: false, reason: verbFailure(error, fallback) };
       }
     });
 

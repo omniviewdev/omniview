@@ -4,7 +4,7 @@ import (
 	"context"
 	"os"
 	"os/signal"
-	"sync/atomic"
+	"sync"
 	"syscall"
 	"time"
 
@@ -16,23 +16,30 @@ import (
 // need the main run loop. Only the final request enters Wails cleanup.
 type quitGate struct {
 	approve func() bool
-	// prepare asks about the operations that a quit would cut off and stops them. It returns false when the app must go on running. With
-	// ask false it only stops them. A signal on again is a person who asked to quit once more.
-	prepare func(ask bool, again <-chan struct{}) bool
-	// stopNow does as much for a request of the system, in the time that one leaves.
+	// prepare asks about the operations that a quit would cut off and stops them. It returns false when the app must go on running. The end
+	// of ctx ends the question and the wait. A signal on again is a person who asked to quit once more.
+	prepare func(ctx context.Context, again <-chan struct{}) bool
+	// stopNow does as much for a request of the system, in the time that one leaves, and asks nobody.
 	stopNow func()
 	// idle says that prepare and drain have nothing to do.
 	idle   func() bool
 	drain  func()
 	resume func()
-	// signals hears what Wails turns into a quit of its own: a SIGTERM or a SIGINT has nobody to ask.
+	// signals hears what Wails turns into a quit of its own.
 	signals chan os.Signal
 	again   chan struct{}
-	state   atomic.Uint32
+
+	mu    sync.Mutex
+	state quitState
+	// hurry ends the question or the wait that is open: the system will not wait for a person.
+	hurry context.CancelFunc
 }
 
+type quitState uint8
+
 const (
-	quitIdle uint32 = iota
+	quitIdle quitState = iota
+	quitPreparing
 	quitDraining
 	quitReady
 )
@@ -46,37 +53,32 @@ func newQuitGate(approve func() bool) *quitGate {
 	return q
 }
 
-// signaled says whether a signal asked for the quit. Stop returns once a signal that was on its way to Wails has come here too.
-func (q *quitGate) signaled() bool {
-	if q.signals == nil {
-		return false
-	}
-	signal.Stop(q.signals)
-	defer signal.Notify(q.signals, os.Interrupt, syscall.SIGTERM)
-	select {
-	case <-q.signals:
-		return true
-	default:
-		return false
-	}
-}
-
 func (q *quitGate) shouldQuit(systemRequest bool) bool {
+	q.mu.Lock()
+	state, hurry := q.state, q.hurry
+	q.mu.Unlock()
+	if state == quitReady {
+		return true
+	}
 	// A new application-only Quit cannot resume a cancelled logout, restart,
 	// or shutdown. Let Wails finish the original request synchronously.
 	if systemRequest {
 		if q.approve != nil && !q.approve() {
 			return false
 		}
-		if q.stopNow != nil && q.state.Load() != quitReady {
+		// It ends here, so the quit that a person asked for has nothing left to do.
+		q.mu.Lock()
+		q.state = quitReady
+		q.mu.Unlock()
+		if hurry != nil {
+			hurry()
+		}
+		if q.stopNow != nil {
 			q.stopNow()
 		}
 		return true
 	}
-	switch q.state.Load() {
-	case quitReady:
-		return true
-	case quitDraining:
+	if state != quitIdle {
 		select {
 		case q.again <- struct{}{}:
 		default:
@@ -89,21 +91,56 @@ func (q *quitGate) shouldQuit(systemRequest bool) bool {
 	if q.idle != nil && q.idle() {
 		return true
 	}
-	ask := !q.signaled()
-	if q.state.CompareAndSwap(quitIdle, quitDraining) {
-		go func() {
-			if q.prepare != nil && !q.prepare(ask, q.again) {
-				q.state.Store(quitIdle)
-				return
-			}
-			if q.drain != nil {
-				q.drain()
-			}
-			q.state.Store(quitReady)
-			q.resume()
-		}()
-	}
+	q.begin(false)
 	return false
+}
+
+// begin prepares the quit and asks Wails for it again. With urgent it asks no person, and ends a question or a wait that is open.
+func (q *quitGate) begin(urgent bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.state != quitIdle {
+		if urgent && q.hurry != nil {
+			q.hurry()
+		}
+		return
+	}
+	ctx, hurry := context.WithCancel(context.Background())
+	if urgent {
+		hurry()
+	}
+	q.state, q.hurry = quitPreparing, hurry
+	go q.quit(ctx)
+}
+
+func (q *quitGate) quit(ctx context.Context) {
+	allowed := q.prepare == nil || ctx.Err() == nil && q.prepare(ctx, q.again)
+	q.mu.Lock()
+	urgent := ctx.Err() != nil
+	q.hurry()
+	q.hurry = nil
+	if q.state == quitReady {
+		q.mu.Unlock()
+		return
+	}
+	q.state = quitDraining
+	if !allowed && !urgent {
+		q.state = quitIdle
+	}
+	q.mu.Unlock()
+	if !allowed && !urgent {
+		return
+	}
+	if urgent && q.stopNow != nil {
+		q.stopNow()
+	}
+	if q.drain != nil {
+		q.drain()
+	}
+	q.mu.Lock()
+	q.state = quitReady
+	q.mu.Unlock()
+	q.resume()
 }
 
 // systemQuitLimit is what a logout, a restart or a shutdown waits for operations that were asked to stop. macOS asks the person about an
@@ -111,21 +148,27 @@ func (q *quitGate) shouldQuit(systemRequest bool) bool {
 const systemQuitLimit = 4 * time.Second
 
 // guard has a quit ask about the operations it would cut off. It never depends on the answer of a window: with none to ask in, they are
-// stopped and the quit goes on.
+// stopped and the quit goes on. A SIGTERM or a SIGINT, whenever it comes, has nobody to ask. The gate hears it itself, because the quit
+// that Wails makes of the first one looks like a person's, and it makes none of the next.
 func (q *quitGate) guard(endings *actions.Endings) {
-	var everything actions.EndScope
-	q.idle = func() bool { return q.drain == nil && len(endings.Running(everything)) == 0 }
+	q.idle = func() bool { return q.drain == nil && endings.EndIdle() }
 	q.stopNow = func() {
 		ctx, cancel := context.WithTimeout(context.Background(), systemQuitLimit)
 		defer cancel()
-		endings.StopNow(ctx, everything)
+		endings.StopNow(ctx)
 	}
-	q.prepare = func(ask bool, again <-chan struct{}) bool {
-		if !ask {
-			q.stopNow()
-			return true
-		}
-		_, err := endings.Prepare(context.Background(), actions.Ending{Scope: everything, Verb: "Quit", Do: "quit", Certain: true}, again)
+	q.prepare = func(ctx context.Context, again <-chan struct{}) bool {
+		var everything actions.EndScope
+		_, err := endings.Prepare(ctx, actions.Ending{Scope: everything, Verb: "Quit", Do: "quit", Certain: true}, again)
 		return err == nil
 	}
+}
+
+// listen follows guard, drain and resume: a signal can use them at once.
+func (q *quitGate) listen() {
+	go func() {
+		for range q.signals {
+			q.begin(true)
+		}
+	}()
 }

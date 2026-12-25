@@ -151,6 +151,11 @@ function releaseOperations(client: RegistryClient) {
         },
         (error: unknown) => {
           const problem = parseAppError(error);
+          if (problem.code === 'DECLINED') {
+            publish({ running: null, failed: null });
+            return;
+          }
+
           const { type } = problem;
           const refusal = manifestRefusal(problem, change.from !== undefined) ?? releaseRefusal(problem);
           const failure = refusal ?? { title: `${change.verb} failed`, detail: 'The host couldn’t complete the release change. Check the current version before trying again.' };

@@ -23,11 +23,13 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	feed "github.com/omniviewdev/omniview/internal/updater"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // feedRequestCounts counts and steers requests to a signed feed fixture.
@@ -691,11 +693,14 @@ func TestCheckIntervalFallsBackToTheDefault(t *testing.T) {
 
 func TestRestartAsksAboutRunningOperationsBeforeItReplacesAnything(t *testing.T) {
 	s := &UpdateService{
-		prepareEnd: func(context.Context) (func(), error) { return nil, context.Canceled },
+		prepareEnd: func(context.Context) (func(), error) {
+			return nil, resourcev2.NewError(apperror.CodeDeclined, "")
+		},
 		restartApp: func(context.Context) error { t.Error("the app was restarted"); return nil },
 		ready:      true,
 	}
-	if err := s.Restart(true); !errors.Is(err, errRestartDeclined) {
+	var problem *apperror.AppError
+	if err := s.Restart(true); !errors.As(err, &problem) || problem.Code != apperror.CodeDeclined {
 		t.Fatalf("a restart that the person took back: %v", err)
 	}
 	if s.phase != "" || s.restarting {

@@ -178,6 +178,7 @@ type Manager interface {
 	SetDevServerManager(mgr *devserver.DevServerManager)
 	SetPluginLogManager(mgr *pluginlog.Manager)
 	SetPluginStateReleaser(release func(pluginID string))
+	SetPrepareReplace(prepare func(ctx context.Context, pluginID string) (func(), error))
 	AddUninstallObserver(observer UninstallObserver)
 	// SetVisualPacks loads every running plugin's declared visual packs into the derived store. Native composition only.
 	SetVisualPacks(engine *derived.Engine)
@@ -277,6 +278,7 @@ func NewManager(
 		healthChecker:      nil, // set by Run
 		pluginLogMgr:       nil, // set by SetPluginLogManager
 		pluginStateRelease: nil, // set by SetPluginStateReleaser
+		prepareReplace:     nil, // set by SetPrepareReplace
 		startupEraseBudget: 0,   // zero: defaultStartupUninstallBudget
 		uninstallObservers: nil, // set by AddUninstallObserver
 		boundSecretChanged: nil, // set by OnBoundSecretChange
@@ -366,7 +368,8 @@ type pluginManager struct {
 	pluginLogMgr       *pluginlog.Manager
 	stderrRings        sync.Map              // plugin id -> *stderrRing of its running process (stderr_ring.go)
 	pluginStateRelease func(pluginID string) // set by SetPluginStateReleaser
-	startupEraseBudget time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
+	prepareReplace     func(ctx context.Context, pluginID string) (func(), error)
+	startupEraseBudget time.Duration // zero: defaultStartupUninstallBudget; tests shorten it
 	uninstallObservers []UninstallObserver
 	// boundSecretChanged is told of each place whose bound secret is another now; see OnBoundSecretChange.
 	boundSecretChanged func(pluginID, connectionID, datasource string)
@@ -811,6 +814,13 @@ func (pm *pluginManager) SetPluginLogManager(mgr *pluginlog.Manager) {
 // begin.
 func (pm *pluginManager) SetPluginStateReleaser(release func(pluginID string)) {
 	pm.pluginStateRelease = release
+}
+
+// SetPrepareReplace sets the function that asks, once a checked package is about to replace a running plugin, about the operations that this
+// cuts off, and stops them. An error means that the plugin must stay; the returned function follows the replacement. It must be set before
+// plugin operations begin.
+func (pm *pluginManager) SetPrepareReplace(prepare func(ctx context.Context, pluginID string) (func(), error)) {
+	pm.prepareReplace = prepare
 }
 
 // AddUninstallObserver registers an observer of plugin uninstalls that is not a controller: something that keeps

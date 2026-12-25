@@ -174,6 +174,15 @@ describe('disconnect', () => {
     await expect(left).resolves.toEqual({ ok: false, reason: 'The server did not stop in time.' });
   });
 
+  it('closes the dialog with nothing to say when the person keeps what runs on the connection', async () => {
+    const { api, verbs } = await build();
+    api.stop.mockRejectedValueOnce(wails({ type: 'omniview:action/declined', code: 'DECLINED', title: 'Declined', status: 499, detail: 'The request was not approved.' }));
+    const kept = verbs.disconnect('acme', 'north');
+    verbs.questions.confirm();
+    await expect(kept).resolves.toMatchObject({ ok: false, cancelled: true });
+    expect(verbs.questions.getSnapshot()).toBeNull();
+  });
+
   it('leaves the stop running when the person leaves the dialog while it does, and answers what the stop comes to', async () => {
     const { api, verbs, busyOf } = await build();
     const stopped = Promise.withResolvers<unknown>();

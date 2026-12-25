@@ -16,10 +16,25 @@ const question = {
 };
 
 const answers: boolean[] = [];
+const changes: Array<Record<string, unknown>> = [];
 function ask(Confirm: typeof NextConfirm, request: Record<string, unknown>) {
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
     if (path.endsWith('/answer')) {
       answers.push((JSON.parse(init!.body as string) as { approved: boolean }).approved);
+    }
+
+    if (path.endsWith('/alive')) {
+      const change = changes.shift();
+      if (change !== undefined) {
+        return Response.json(change);
+      }
+
+      // The host holds the answer back; the end of the page ends the call.
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new Error('aborted'));
+        });
+      });
     }
 
     return path.endsWith('/request') ? Response.json({ request, challenge: 'c' }) : new Response(null, { status: 204 });
@@ -30,6 +45,7 @@ function ask(Confirm: typeof NextConfirm, request: Record<string, unknown>) {
 afterEach(() => {
   cleanup();
   answers.length = 0;
+  changes.length = 0;
   vi.unstubAllGlobals();
 });
 
@@ -52,8 +68,25 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
   it('stops only by its command', async () => {
     ask(Confirm, question);
     fireEvent.click(await screen.findByRole('button', { name: 'Stop and quit' }));
+    expect(answers, 'the click of the press before').toEqual([]);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Stop and quit' })).toBeEnabled();
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 600);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Stop and quit' }));
     await screen.findByText('Decision sent.');
     expect(answers).toEqual([true]);
+  });
+
+  it('follows the operations, and names a connection where the host does', async () => {
+    changes.push({ raise: true, title: 'Quit and stop 1 running operation?', operations: [{ title: 'Upgrade db', state: 'Running', where: 'north' }] });
+    ask(Confirm, question);
+    expect(await screen.findByRole('heading', { name: 'Quit and stop 1 running operation?' })).toBeVisible();
+    expect(screen.getByText('Upgrade db')).toBeVisible();
+    expect(screen.getByText('north')).toBeVisible();
+    expect(screen.queryByText('Upgrade web')).toBeNull();
   });
 
   it('offers no way back while the operations stop', async () => {

@@ -45,8 +45,15 @@ export async function updateEach(listed: readonly PluginUpdate[], { install, rea
         progressed = true;
         refused.delete(shown.pluginID);
       } catch (error) {
+        const problem = parseAppError(error);
+        if (problem.code === 'DECLINED') {
+          // The person kept what runs in the plugin: it stays listed, and this pass does not ask again.
+          refused.delete(shown.pluginID);
+          continue;
+        }
+
         console.warn('[updates] a plugin was not updated', error);
-        refused.set(shown.pluginID, { pluginID: shown.pluginID, name: shown.name, problem: parseAppError(error) });
+        refused.set(shown.pluginID, { pluginID: shown.pluginID, name: shown.name, problem });
         again.push(shown);
       }
     }

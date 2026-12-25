@@ -1,5 +1,5 @@
 import { Button } from '@omniviewdev/base-ui';
-import { useId, useLayoutEffect, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, KEEP_RUNNING, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
 import styles from './ActionConfirm.module.css';
@@ -10,6 +10,17 @@ export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const deny = useRef<HTMLElement>(null);
   const ending = request.stage === 'end-operations' ? request : undefined;
+
+  // The wait opens where the question was: a second click of the press that answered it must not end the wait.
+  const [isArmed, setArmed] = useState(ending === undefined);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setArmed(true);
+    }, 500);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -27,12 +38,14 @@ export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
       }}
       onCancel={event => {
         event.preventDefault();
-        onDecision(false);
+        if (ending?.stopping !== true) {
+          onDecision(false);
+        }
       }}>
       <h1 id={titleId} className={styles.title}>{ending?.title ?? CONSENT_TITLE}</h1>
       <section className={styles.details} aria-label="Request details" tabIndex={0}>
         {ending !== undefined ? (
-          <ul id={messageId}>{ending.operations.map(({ title, state }, index) => <li key={index}><bdi>{visibleText(title)}</bdi> · {state}</li>)}</ul>
+          <ul id={messageId}>{ending.operations.map(({ title, state, where = '' }, index) => <li key={index}><bdi>{visibleText(title)}</bdi> ·{where !== '' && <> <bdi>{visibleText(where)}</bdi> ·</>} {state}</li>)}</ul>
         ) : <>
           <p id={messageId}>{CONSENT_MESSAGE}</p>
           <ConsentDetails request={request} />
@@ -42,7 +55,7 @@ export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
         {ending?.stopping !== true && <Button ref={deny} type="button" tabIndex={0} variant="outline" onClick={() => {
           onDecision(false); 
         }}>{ending === undefined ? 'Deny' : KEEP_RUNNING}</Button>}
-        <Button type="button" tabIndex={0} variant="solid" color="danger" onClick={() => {
+        <Button type="button" tabIndex={0} variant="solid" color="danger" disabled={!isArmed} onClick={() => {
           onDecision(true); 
         }}>{ending?.label ?? CONSENT_ALLOW}</Button>
       </footer>

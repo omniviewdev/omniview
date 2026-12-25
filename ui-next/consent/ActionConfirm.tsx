@@ -4,6 +4,7 @@ import { CONSENT_ALLOW, CONSENT_TITLE, ConsentDetails, cut, dependentsFact, depe
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
+import { useArmed } from './armed';
 import { EndOperations } from './EndOperations';
 import { useContentHeight } from './contentHeight';
 
@@ -26,8 +27,6 @@ const ID_ENDS = { head: 28, tail: 40 } as const;
 const NAME_ENDS = { whole: 40, tail: 20 } as const;
 // The labels that are the host's own. A plugin's label that reads as one of them says that it is a scope's.
 const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why']);
-// The command that approves does nothing for this long after the page is first drawn: an Enter or a click that was already on its way when the window appeared lands on a command that is not armed yet.
-const ARMING_MS = 500;
 // What a person types when the page has no name of the subject to ask for. It is the host's own word, by the effect, and never one that a plugin wrote.
 const hostVerb = (effect: string) => (effect === 'destructive' ? 'delete' : 'confirm');
 
@@ -427,16 +426,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
     };
   }, [onDecision]);
 
-  // The command that approves is armed once, a moment after the page is first drawn.
-  const [isArmed, setArmed] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setArmed(true);
-    }, ARMING_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, []);
+  const isArmed = useArmed();
 
   const { subject, context, pageOf, borrowed } = request;
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;

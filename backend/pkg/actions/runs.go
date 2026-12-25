@@ -109,9 +109,9 @@ type Runs struct {
 	grants    map[string]int // The runs in flight of each grant of an automation, by the grant's id.
 	previews  map[invocation.Principal]int
 	accesses  map[string]int // The provider access calls in flight of each caller, by grant or by owner.
-	ending    map[*EndScope]struct{}
+	ending    map[*endHold]struct{}
 	tracked   uint64
-	settled   chan struct{} // Closed and made anew when a run ends.
+	changed   chan struct{} // Closed and made anew when a run that an end cuts off starts, is accepted or ends.
 	closed    bool
 	afterFunc func(time.Duration, func()) actionTimer
 	// Remote Wails cancellation cannot synchronously reenter delivery.
@@ -127,9 +127,9 @@ func newRuns(emit func(string, ActionSnapshot)) *Runs {
 		grants:    make(map[string]int),
 		previews:  make(map[invocation.Principal]int),
 		accesses:  make(map[string]int),
-		ending:    make(map[*EndScope]struct{}),
+		ending:    make(map[*endHold]struct{}),
 		tracked:   0,
-		settled:   make(chan struct{}),
+		changed:   make(chan struct{}),
 		closed:    false,
 		afterFunc: func(d time.Duration, fn func()) actionTimer { return time.AfterFunc(d, fn) },
 		emit:      emit,
@@ -233,8 +233,11 @@ func (r *Runs) reserve(request invocation.Request, cancel context.CancelFunc) (*
 	provider := request.Target().Provider
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed || r.blocked[provider] || r.endingLocked(provider, request.Target().Connection) {
+	if r.closed || r.blocked[provider] {
 		return nil, unavailableAction()
+	}
+	if err := r.endingLocked(provider, "", request.Target().Connection); err != nil {
+		return nil, err
 	}
 	count := 0
 	for pending := range r.pending {
@@ -280,7 +283,7 @@ func (r *Runs) release(reservation *actionReservation) {
 
 func (r *Runs) releaseLocked(reservation *actionReservation) {
 	delete(r.pending, reservation)
-	r.settledLocked()
+	r.changedLocked()
 	if reservation.recordDone != nil {
 		close(reservation.recordDone)
 	}
@@ -463,7 +466,7 @@ func (r *Runs) update(handle *actionHandle, event ActionEventDTO, terminal bool)
 		handle.terminalTimer = r.afterFunc(actionTerminalRetention, func() { r.expire(handle, false) })
 	}
 	if terminal {
-		r.settledLocked()
+		r.changedLocked()
 	}
 	snapshot, attached, emit := handle.snapshot, handle.attached, r.emit
 	r.mu.Unlock()
@@ -501,7 +504,7 @@ func (r *Runs) removeLocked(handle *actionHandle) {
 	}
 	// Keep closing handles discoverable by concurrent stop calls until fenced.
 	handle.closing = true
-	r.settledLocked()
+	r.changedLocked()
 	close(handle.observationDone)
 	r.detachLocked(handle)
 	stopActionTimer(&handle.terminalTimer)

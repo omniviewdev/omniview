@@ -117,22 +117,12 @@ func (s *ServiceWrapper) InstallPluginFromPath(ctx context.Context, path string)
 	return s.Mgr.InstallPluginFromPath(path)
 }
 func (s *ServiceWrapper) InstallPluginVersion(ctx context.Context, pluginID, version string) (*config.PluginMeta, error) {
-	release, err := s.prepareEnd(ctx, pluginID, "Update plugin", "update")
-	if err != nil {
-		return nil, err
-	}
-	defer release()
 	if pm, ok := s.Mgr.(*pluginManager); ok {
 		return pm.installPluginVersion(pluginID, version, s.permitsPrivateRegistry(ctx), keycustody.ByAPerson())
 	}
 	return s.Mgr.InstallPluginVersion(pluginID, version)
 }
 func (s *ServiceWrapper) InstallRegistryRelease(ctx context.Context, pluginID string, selection RegistryRelease) (*config.PluginMeta, error) {
-	release, err := s.prepareEnd(ctx, pluginID, "Update plugin", "update")
-	if err != nil {
-		return nil, err
-	}
-	defer release()
 	if pm, ok := s.Mgr.(*pluginManager); ok {
 		return pm.installRegistryRelease(pluginID, selection, s.permitsPrivateRegistry(ctx), keycustody.ByAPerson())
 	}

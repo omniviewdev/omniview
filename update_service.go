@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/internal/bootstrap"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/instance"
@@ -28,7 +29,6 @@ import (
 var (
 	errActiveWorkBlocksRestart = errors.New("active work would be lost; confirm restart")
 	errUpdateOperationRunning  = errors.New("another update operation is running")
-	errRestartDeclined         = errors.New("Omniview keeps running.") //nolint:revive,staticcheck // Shown as it is.
 )
 
 type UpdateService struct {
@@ -770,7 +770,7 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 		// Before the swap helper starts: it waits only so long for this process to end.
 		allowed, endErr := s.prepareEnd(context.Background())
 		if endErr != nil {
-			return errRestartDeclined
+			return apperror.ForResource(endErr, "")
 		}
 		resume = allowed
 	}

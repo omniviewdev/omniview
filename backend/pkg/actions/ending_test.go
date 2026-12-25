@@ -14,25 +14,30 @@ import (
 
 // endWindow is the native window: each question it is given waits for an answer or for its end.
 type endWindow struct {
-	shown  chan access.Confirmation
-	answer chan bool
-	broken error
+	shown   chan access.Confirmation
+	changes chan access.EndChange
+	answer  chan bool
+	broken  error
 }
 
 func newEndWindow() *endWindow {
-	return &endWindow{shown: make(chan access.Confirmation, 8), answer: make(chan bool), broken: nil}
+	return &endWindow{shown: make(chan access.Confirmation, 8), changes: make(chan access.EndChange, 8), answer: make(chan bool), broken: nil}
 }
 
-func (w *endWindow) Approve(ctx context.Context, c access.Confirmation) (bool, error) {
+func (w *endWindow) ApproveEnd(ctx context.Context, c access.Confirmation, changes <-chan access.EndChange) (bool, error) {
 	if w.broken != nil {
 		return false, w.broken
 	}
 	w.shown <- c
-	select {
-	case answer := <-w.answer:
-		return answer, nil
-	case <-ctx.Done():
-		return false, ctx.Err()
+	for {
+		select {
+		case change := <-changes:
+			w.changes <- change
+		case answer := <-w.answer:
+			return answer, nil
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
 	}
 }
 
@@ -88,7 +93,7 @@ func TestKeepRunningEndsNothingAndAdmitsRunsAgain(t *testing.T) {
 	question := receiveConsentTest(t, window.shown)
 	require.Equal(t, "Quit and stop 1 running operation?", question.Title)
 	require.Equal(t, "Stop and quit", question.Label)
-	require.Equal(t, []access.EndedOperation{{Title: "Run native stream", State: "Starting"}}, question.Operations)
+	require.Equal(t, []access.EndedOperation{{Title: "Run native stream", State: "Running", Where: ""}}, question.Operations)
 	require.False(t, question.Stopping)
 
 	window.answer <- false
@@ -114,7 +119,10 @@ func TestStopAndQuitAsksThePluginToStopAndWaitsForTheEnd(t *testing.T) {
 	require.Empty(t, done, "the run has not ended")
 	_, request := admitRunTestRequest(t)
 	_, err := f.hub.runs.reserve(request, func() {})
-	require.Error(t, err, "a run started while the host ends")
+	require.Equal(t, apperror.CodeEnding, apperror.ForResource(err, "").Code, "a run started while the host ends")
+	require.Equal(t, apperror.CodeEnding, apperror.ForResource(receiveConsentTest(t, f.start(f.owner)).err, "").Code)
+	_, err = f.hub.admitActionPolicy(f.owner, "resource.Action", request.Target())
+	require.Equal(t, apperror.CodeEnding, apperror.ForResource(err, "").Code, "a run with no stream started while the host ends")
 
 	close(f.finish)
 	require.NoError(t, receiveConsentTest(t, done).err)
@@ -129,7 +137,8 @@ func TestQuitNowDoesNotWaitForAPluginThatDoesNotStop(t *testing.T) {
 	window.answer <- true
 	require.True(t, receiveConsentTest(t, window.shown).Stopping)
 	again <- struct{}{}
-	require.True(t, receiveConsentTest(t, window.shown).Stopping, "asked again, the wait goes on in a new window")
+	require.True(t, receiveConsentTest(t, window.changes).Raise, "asked again, the window comes to the front")
+	require.Empty(t, window.shown, "asked again, the wait is the same")
 	require.Empty(t, done)
 	window.answer <- true
 	require.NoError(t, receiveConsentTest(t, done).err)
@@ -145,15 +154,15 @@ func TestARunThatEndsClosesTheQuestionAndTheEndGoesOn(t *testing.T) {
 	require.Empty(t, f.stopped)
 }
 
-func TestAskingAgainOpensTheQuestionAnew(t *testing.T) {
+func TestAskingAgainBringsTheOpenQuestionToTheFront(t *testing.T) {
 	f := startEndRun(t, sdkaction.CancellationStop)
 	window := newEndWindow()
 	again := make(chan struct{})
 	done := prepareEnd(t, NewEndings(f.hub, window), quitting(), again)
-	first := receiveConsentTest(t, window.shown)
+	receiveConsentTest(t, window.shown)
 	again <- struct{}{}
-	second := receiveConsentTest(t, window.shown)
-	require.NotEqual(t, first.ID, second.ID)
+	require.True(t, receiveConsentTest(t, window.changes).Raise)
+	require.Empty(t, window.shown)
 	require.Empty(t, f.stopped)
 	window.answer <- false
 	require.Error(t, receiveConsentTest(t, done).err)
@@ -161,12 +170,12 @@ func TestAskingAgainOpensTheQuestionAnew(t *testing.T) {
 
 func TestWithoutAWindowOnlyAnEndThatMustHappenGoesOn(t *testing.T) {
 	for name, tt := range map[string]struct {
-		window  access.Approver
+		window  EndWindow
 		certain bool
 		ends    bool
 	}{
-		"quit":                       {&endWindow{shown: nil, answer: nil, broken: context.DeadlineExceeded}, true, true},
-		"disconnect":                 {&endWindow{shown: nil, answer: nil, broken: context.DeadlineExceeded}, false, false},
+		"quit":                       {&endWindow{shown: nil, changes: nil, answer: nil, broken: context.DeadlineExceeded}, true, true},
+		"disconnect":                 {&endWindow{shown: nil, changes: nil, answer: nil, broken: context.DeadlineExceeded}, false, false},
 		"a build that has no window": {nil, false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -205,8 +214,99 @@ func TestAnEndStopsARunThatIsNotAcceptedYet(t *testing.T) {
 	receiveConsentTest(t, f.dispatched)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	NewEndings(f.hub, nil).StopNow(ctx, quitting().Scope)
+	NewEndings(f.hub, nil).StopNow(ctx)
 	require.NoError(t, ctx.Err())
 	receiveConsentTest(t, f.stopped)
 	receiveConsentTest(t, started)
+}
+
+// addEndRun puts an accepted run beside the fixture's own, and returns its end.
+func addEndRun(t *testing.T, r *Runs, title string) func() {
+	t.Helper()
+	_, request := admitRunTestRequest(t)
+	reservation, err := r.reserve(request, func() {})
+	require.NoError(t, err)
+	require.NoError(t, r.track(reservation, &stoppableRun{plugin: "another", connection: "c", label: title, stopOpening: func() {}}))
+	return func() { r.release(reservation) }
+}
+
+func TestOneYesIsAboutEveryRunThatStartedDuringTheQuestion(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window := newEndWindow()
+	endings := NewEndings(f.hub, window)
+	done := prepareEnd(t, endings, quitting(), nil)
+	receiveConsentTest(t, window.shown)
+	var ends []func()
+	for count := 2; count < 12; count++ {
+		ends = append(ends, addEndRun(t, f.hub.runs, "Upgrade"))
+		require.Contains(t, receiveConsentTest(t, window.changes).Title, " running operations?")
+	}
+	ends[0]()
+	require.Equal(t, "Quit and stop 10 running operations?", receiveConsentTest(t, window.changes).Title, "the count follows a run that ends")
+
+	window.answer <- true
+	require.True(t, receiveConsentTest(t, window.shown).Stopping, "asked a second time")
+	receiveConsentTest(t, f.stopped)
+	for _, end := range ends[1:] {
+		end()
+	}
+	close(f.finish)
+	require.NoError(t, receiveConsentTest(t, done).err)
+	require.Empty(t, window.shown)
+}
+
+func TestAnAllowedRestartIsNotAskedAboutAgainAtTheQuit(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window := newEndWindow()
+	endings := NewEndings(f.hub, window)
+	restart := prepareEnd(t, endings, Ending{Scope: quitting().Scope, Verb: "Restart", Do: "restart", Certain: false}, nil)
+	receiveConsentTest(t, window.shown)
+	window.answer <- true
+	receiveConsentTest(t, window.shown)
+	window.answer <- true
+	resume := receiveConsentTest(t, restart)
+	require.NoError(t, resume.err)
+
+	require.NoError(t, receiveConsentTest(t, prepareEnd(t, endings, quitting(), nil)).err, "the plugin has not stopped, and was waited for once")
+	require.Empty(t, window.shown)
+
+	resume.release()
+	prepareEnd(t, endings, quitting(), nil)
+	receiveConsentTest(t, window.shown) // A restart that failed decides nothing about the next quit.
+	window.answer <- false
+}
+
+func TestTheEndOfTheContextEndsTheQuestionAndTheWait(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window := newEndWindow()
+	endings := NewEndings(f.hub, window)
+	for _, waits := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			_, err := endings.Prepare(ctx, quitting(), nil)
+			done <- err
+		}()
+		receiveConsentTest(t, window.shown)
+		if waits {
+			window.answer <- true
+			require.True(t, receiveConsentTest(t, window.shown).Stopping)
+		}
+		cancel()
+		require.Equal(t, waits, receiveConsentTest(t, done) == nil)
+	}
+}
+
+func TestARunOnALentConnectionCountsForBothPlugins(t *testing.T) {
+	run := &stoppableRun{plugin: "borrower", owner: "lender", connection: "c", label: "Upgrade", stopOpening: func() {}}
+	for _, scope := range []EndScope{{}, {"borrower", ""}, {"borrower", "c"}, {"lender", ""}, {"lender", "c"}} {
+		require.True(t, scope.cuts(run), "%+v", scope)
+	}
+	for _, scope := range []EndScope{{"lender", "another"}, {"another", "c"}} {
+		require.False(t, scope.cuts(run), "%+v", scope)
+	}
+	r := newRuns(nil)
+	r.holdScope(EndScope{"lender", "c"})
+	require.Error(t, r.refuses("borrower", "lender", "c"))
+	require.NoError(t, r.refuses("borrower", "", "c"))
 }

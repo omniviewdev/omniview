@@ -1257,6 +1257,9 @@ func main() {
 	// An uninstall releases the plugin's cached store and data roots, so that a
 	// plugin installed again under the same ID gets roots on its new directories.
 	pluginManager.SetPluginStateReleaser(stateDir.ReleasePluginRoots)
+	pluginManager.SetPrepareReplace(func(ctx context.Context, id string) (func(), error) {
+		return endings.PreparePlugin(ctx, id, "Update plugin", "update")
+	})
 	// After a crash loop the person may have asked for one launch with no plugins (plans/05 section 2.5).
 	plugin.SetSafeStart(pluginManager, crashsend.ConsumeSafeStart(stateDir.RootDir().ResolvePath("telemetry")))
 	pluginManager.SetVisualPacks(visualEngine)
@@ -1623,6 +1626,7 @@ func main() {
 			}
 		}
 		desktopQuit.resume = app.Quit
+		desktopQuit.listen()
 	}
 
 	// Register controllers before bootstrap: bootstrap loads plugins and their
