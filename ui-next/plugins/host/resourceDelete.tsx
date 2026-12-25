@@ -543,7 +543,7 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
   return { bind, ask: connection === undefined || connections === undefined || !offered ? undefined : ask };
 }
 
-type ListDeleteOptions<TRow> = Pick<ListSelectionOptions<TRow>, 'rowItems' | 'rowItemsRevision' | 'subscribe' | 'capture'> & {
+type ListDeleteOptions<TRow> = Pick<ListSelectionOptions<TRow>, 'rowItems' | 'rowItemsRevision' | 'rowButtons' | 'subscribe' | 'capture'> & {
   readonly action: ListSelectionAction<TRow>;
 };
 
@@ -618,6 +618,8 @@ export function listDeleteActions<TRow>(
     subscribe: deletes.subscribeReceipts,
     // What the row item says of Delete is the entry's: an open menu is dismissed when the host declares it differently.
     rowItemsRevision: JSON.stringify([entry.id, entry.label, entry.icon, entry.effect]),
+    // A person can add it to the rows as a button: pressed, it is the row's own menu item, with the host's question.
+    rowButtons: [{ id: 'host:delete', item: entry.id, label: entry.label, ...(isIconName(entry.icon) ? { icon: entry.icon } : {}), ...(entry.effect === 'destructive' ? { destructive: true as const } : {}) }],
     rowItems(row, { rowKeys, clear, current, witnessFor }) {
       const pinned = witnessFor(rowKeys[0]);
       let target: SnapshotTarget | undefined;

@@ -969,7 +969,8 @@ function ListCollection<TRow>({
   const rowMenu = useMenu(menuOf, rowMenuRevision);
 
   // Nothing of the buttons is loaded or made for a list whose person added none.
-  const offered = useMemo(() => [...pageButtons(definition.rowActions), ...offeredRowButtons ?? []], [definition.rowActions, offeredRowButtons]);
+  const hostButtons = options?.rowButtons;
+  const offered = useMemo(() => [...pageButtons(definition.rowActions), ...offeredRowButtons ?? [], ...hostButtons ?? []], [definition.rowActions, offeredRowButtons, hostButtons]);
   const chosen = offered.length === 0 || layout?.rowButtons === undefined || layout.rowButtons.length === 0 ? undefined : layout.rowButtons;
   const [rowButtons, setRowButtons] = useState<DataTableRowButtons<TRow>>();
 
