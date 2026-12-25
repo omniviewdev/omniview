@@ -19,7 +19,7 @@ export type RunActionOptions = CallActionOptions;
  * - `denied`: the action did not run because it was not approved. The person declined the confirmation, or let it expire, or the host's rules refused the request before it was sent (an action that is not
  *   of the page's own plugin, an action of the host other than the apply, an apply of a record the page on screen does not show, a target that is not a resource, a permission the host refused), or the
  *   window withdrew an apply because the page on screen changed while it waited. That last one has `withdrawn`: nobody declined anything, and a page says so. The others it cannot tell apart, and is not meant
- *   to. A decline is remembered for a short time: the same request is `denied` again without asking the person, and so is every request of the action after three of them were declined.
+ *   to. A decline is remembered for a short time: the same request is `denied` again without asking the person, and so is every request of the action after three of them were declined, or of the plugin after six.
  *   Such an answer has `code: 'PAUSED'` and `retryAfterSeconds`: show `Paused` with the time that is left, since the press looks dead otherwise.
  */
 export type ActionOutcome =

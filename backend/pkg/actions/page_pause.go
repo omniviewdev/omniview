@@ -19,12 +19,20 @@ import (
 // answers only the request it was given for, so without the limit a page that changes its input could ask without end.
 const pageDeclineLimit = 3
 
-// pageAsk is what one call of a page puts to the person: the request, and the action whatever its target and input. The broker reads it when the question's turn
+// pagePluginDeclineLimit is the same for all actions of a plugin together, so that one with many actions asks no more for it.
+const pagePluginDeclineLimit = 2 * pageDeclineLimit
+
+// questionHeldBack is the detail of a run whose question was not put to the person, because they refused the like of it while it waited.
+const questionHeldBack = "Not asked: refused a moment ago."
+
+// pageAsk is what one call of a page puts to the person: the request, and the action and the plugin whatever the target and input. The broker reads it when the question's turn
 // comes, so that questions that were in the line already are held too, and tells it a no before the next one's turn.
 type pageAsk struct {
-	hub          *Hub
-	same, action pageDeclineKey
-	once         sync.Once
+	hub                  *Hub
+	same, action, plugin pageDeclineKey
+	once                 sync.Once
+	// shown is set when the question is put to the person.
+	shown atomic.Bool
 	// held is how long the page is to wait, set when the broker did not ask.
 	held atomic.Int64
 }
@@ -46,14 +54,19 @@ func pageAskOf(ctx context.Context, pluginID string, request resourcev2.ActionRe
 	if err != nil {
 		return nil, false
 	}
-	place, err := json.Marshal([]any{pluginID, request.Action})
+	action, err := json.Marshal([]any{pluginID, request.Action})
+	if err != nil {
+		return nil, false
+	}
+	plugin, err := json.Marshal([]any{pluginID})
 	if err != nil {
 		return nil, false
 	}
 	same.edit = sha256.Sum256(input)
 	return &pageAsk{
-		hub: nil, same: same, action: pageDeclineKey{principal: same.principal, place: string(place), edit: [sha256.Size]byte{}},
-		once: sync.Once{}, held: atomic.Int64{},
+		hub: nil, same: same, action: pageDeclineKey{principal: same.principal, place: string(action), edit: [sha256.Size]byte{}},
+		plugin: pageDeclineKey{principal: same.principal, place: string(plugin), edit: [sha256.Size]byte{}},
+		once:   sync.Once{}, shown: atomic.Bool{}, held: atomic.Int64{},
 	}, true
 }
 
@@ -67,44 +80,75 @@ func (a *pageAsk) paused() bool {
 	return left > 0
 }
 
-// answered remembers a no, and a question that nobody answered in time, once.
-func (a *pageAsk) answered(reason string) {
-	if a == nil || a.hub == nil || (reason != confirmationDenied && reason != confirmationTimedOut) {
-		return
+// asking is paused for a question whose turn came: one that is not held is put to the person now.
+func (a *pageAsk) asking() bool {
+	if a.paused() {
+		return false
 	}
-	a.once.Do(func() { a.hub.pageDeclines.decline(a, a.hub.registry.now()) })
+	if a != nil {
+		a.shown.Store(true)
+	}
+	return true
 }
 
-// pause is how long the page is answered without a question: the rest of the memory of the same request's no, or until fewer than pageDeclineLimit of the action's are held.
+// answered remembers, once, a no, a question that nobody answered in time, and one that was taken back after the person had seen it.
+func (a *pageAsk) answered(reason string) {
+	if a == nil || a.hub == nil {
+		return
+	}
+	switch reason {
+	case confirmationDenied, confirmationTimedOut:
+	case confirmationCancelled:
+		if !a.shown.Load() {
+			return
+		}
+	default:
+		return
+	}
+	a.once.Do(func() { a.hub.pageDeclines.answered(a, a.hub.registry.now(), reason) })
+}
+
+// pause is how long the page is answered without a question: the rest of the memory of the same request's no, or until fewer refused questions of the action
+// and of the plugin than their limits are held.
 func (d *pageDeclines) pause(ask *pageAsk, now time.Time) time.Duration {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	left := d.held[ask.same].until.Sub(now)
-	if refused := d.ofAction[ask.action]; len(refused) == pageDeclineLimit {
+	if refused := d.refusals[ask.action]; len(refused) == pageDeclineLimit {
+		left = max(left, refused[0].Sub(now))
+	}
+	if refused := d.refusals[ask.plugin]; len(refused) == pagePluginDeclineLimit {
 		left = max(left, refused[0].Sub(now))
 	}
 	return max(left, 0)
 }
 
-// decline remembers the no to a request, and counts it for its action.
-func (d *pageDeclines) decline(ask *pageAsk, now time.Time) {
-	d.remember(ask.same, now, nil)
+// answered counts a question that was not approved, for its action and its plugin, and remembers a no to its request. One that was taken back is no answer to the request.
+func (d *pageDeclines) answered(ask *pageAsk, now time.Time, reason string) {
+	if reason != confirmationCancelled {
+		d.remember(ask.same, now, nil)
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for key, refused := range d.ofAction {
+	for key, refused := range d.refusals {
 		if !now.Before(refused[len(refused)-1]) {
-			delete(d.ofAction, key)
+			delete(d.refusals, key)
 		}
 	}
-	refused, known := d.ofAction[ask.action]
-	if !known && len(d.ofAction) >= maxPageDeclines {
+	d.countLocked(ask.plugin, now, pagePluginDeclineLimit)
+	d.countLocked(ask.action, now, pageDeclineLimit)
+}
+
+func (d *pageDeclines) countLocked(key pageDeclineKey, now time.Time, limit int) {
+	refused, known := d.refusals[key]
+	if !known && len(d.refusals) >= maxPageDeclines {
 		return
 	}
-	if d.ofAction == nil {
-		d.ofAction = make(map[pageDeclineKey][]time.Time)
+	if d.refusals == nil {
+		d.refusals = make(map[pageDeclineKey][]time.Time)
 	}
 	refused = append(refused, now.Add(pageDeclineMemory))
-	d.ofAction[ask.action] = refused[max(len(refused)-pageDeclineLimit, 0):]
+	d.refusals[key] = refused[max(len(refused)-limit, 0):]
 }
 
 // askingPage starts what a page's call may put to the person, or answers it at once while it is held. The request that cannot be named is held against no one.

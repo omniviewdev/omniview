@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -211,7 +212,7 @@ func TestTheLimitOfRefusalsIsOfTheActionOnEveryTarget(t *testing.T) {
 		ask, named := pageAskOf(page, pipelineGuardPlugin, request)
 		require.True(t, named)
 		require.Zero(t, declines.pause(ask, at), i)
-		declines.decline(ask, at)
+		declines.answered(ask, at, confirmationDenied)
 	}
 	object := request
 	object.TypeTarget, object.Reference = nil, resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "p", Authority: "a", Type: "t", ID: "one"}}
@@ -235,4 +236,79 @@ func TestAnObjectNeverGetsThePluginsName(t *testing.T) {
 		require.NoError(t, hub.cleanSubject(&question))
 		require.Equal(t, "acme", question.Subject.Name)
 	}
+}
+
+// A plugin with many actions gets no more questions for it: its pages are held after pagePluginDeclineLimit refused ones in a window, whatever the action.
+func TestAPluginWithManyActionsIsPausedToo(t *testing.T) {
+	request := resourcev2.ActionRequest{Input: resourcev2.Value{Kind: "null"}}
+	var declines pageDeclines
+	at := time.Unix(1, 0)
+	page := pageRunContext(t.Context())
+	askOf := func(ctx context.Context, plugin string, action int) *pageAsk {
+		request.Action = fmt.Sprintf("action-%d", action)
+		ask, named := pageAskOf(ctx, plugin, request)
+		require.True(t, named)
+		return ask
+	}
+	asked := 0
+	for action := range 20 {
+		if ask := askOf(page, "acme", action); declines.pause(ask, at) == 0 {
+			asked++
+			declines.answered(ask, at, confirmationDenied)
+		}
+	}
+	require.Equal(t, pagePluginDeclineLimit, asked)
+	require.Zero(t, declines.pause(askOf(page, "other", 1), at), "another plugin has its own")
+	require.Zero(t, declines.pause(askOf(pageRunContext(t.Context()), "acme", 1), at), "and so has another window")
+	require.Zero(t, declines.pause(askOf(page, "acme", 1), at.Add(pageDeclineMemory)))
+}
+
+// A page that takes its question back once the person has seen it counts as refused, so that it cannot show one after another. The same request is not held by that alone.
+func TestAQuestionThatThePageTakesBackCounts(t *testing.T) {
+	hub, provider, ctx, request, _ := pagePluginFixture(t, sdkaction.EffectDestructive, true)
+	usePipelineGuardRecorder(t, hub)
+	shown := make(chan struct{}, 1)
+	var asked atomic.Int32
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(ctx context.Context, _ access.Confirmation) (bool, error) {
+		if asked.Add(1) > pageDeclineLimit {
+			return false, nil
+		}
+		shown <- struct{}{}
+		<-ctx.Done()
+		return false, ctx.Err()
+	})))
+	page := pageRunContext(ctx)
+	for range pageDeclineLimit {
+		aborted, abort := context.WithCancel(page)
+		go func() { <-shown; abort() }()
+		_, _, err := hub.RunPageAction(aborted, pipelineGuardPlugin, request)
+		requirePipelineCode(t, err, "CANCELLED")
+	}
+	_, _, err := hub.RunPageAction(page, pipelineGuardPlugin, request)
+	require.Positive(t, pausedFor(t, err))
+	require.EqualValues(t, pageDeclineLimit, asked.Load())
+	require.Zero(t, provider.dispatches.Load())
+}
+
+// A run that was held back in the line is recorded as one that nobody was asked about, and one that the person refused is not.
+func TestARunHeldBackInTheLineIsNotRecordedAsARefusal(t *testing.T) {
+	hub, _, ctx, request, _ := pagePluginFixture(t, sdkaction.EffectDestructive, true)
+	records := usePipelineGuardRecorder(t, hub)
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return false, nil })))
+	page := pageRunContext(ctx)
+	ask, named := pageAskOf(page, pipelineGuardPlugin, request)
+	require.True(t, named)
+	ask.hub = hub
+	_, err := hub.Action(ctx, pipelineGuardPlugin, request)
+	requirePipelineCode(t, err, "DECLINED")
+	// The no came while this one waited: it was let in before, and its turn comes after.
+	hub.pageDeclines.answered(ask, hub.registry.now(), confirmationDenied)
+	_, _, err = hub.action(context.WithValue(page, pageAskKey{}, ask), pipelineGuardPlugin, request)
+	requirePipelineCode(t, err, "DECLINED")
+	details := []string{}
+	for _, record := range records.Snapshot().Records {
+		require.Equal(t, string(sdkaction.OutcomeDenied), record.Task.State)
+		details = append(details, record.Presentation.Details)
+	}
+	require.ElementsMatch(t, []string{"", questionHeldBack}, details)
 }

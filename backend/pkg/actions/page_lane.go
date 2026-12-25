@@ -37,7 +37,7 @@ const laneRead = "read"
 const actionPageRunQuota = 4
 
 // pageDeclineMemory is how long a page's call that the person declined (or let expire) is answered as a denial without asking again. Without it a page that loops
-// on `runAction` or on a confirming `callAction` would put up a prompt for each pass. The key is the window, plugin, action, target and input, not the lane, and pageDeclineLimit bounds the questions of one action whatever its input (page_pause.go). The person's own
+// on `runAction` or on a confirming `callAction` would put up a prompt for each pass. The key is the window, plugin, action, target and input, not the lane, and pageDeclineLimit and pagePluginDeclineLimit bound the questions of one action and of one plugin whatever their input (page_pause.go). The person's own
 // press is never held back by it: only a call of a page lane is.
 const pageDeclineMemory = 30 * time.Second
 
@@ -232,8 +232,8 @@ func nullValue() resourcev2.Value {
 type pageDeclines struct {
 	mu   sync.Mutex
 	held map[pageDeclineKey]pageMemory
-	// ofAction holds, for each window and action, until when its last refused questions count, the oldest first and at most pageDeclineLimit.
-	ofAction map[pageDeclineKey][]time.Time
+	// refusals holds, for each window and action and for each window and plugin, until when the last refused questions count, the oldest first and at most as many as the limit.
+	refusals map[pageDeclineKey][]time.Time
 }
 
 type pageMemory struct {

@@ -341,11 +341,19 @@ type expiredConfirmationError struct{ error }
 
 func (e expiredConfirmationError) Unwrap() error { return e.error }
 
+// heldBackConfirmationError is the error of a page's question that was not put to the person (confirmationPaused). It is a DECLINED to every caller that reads only
+// the class; the record says that nobody was asked.
+type heldBackConfirmationError struct{ error }
+
+func (e heldBackConfirmationError) Unwrap() error { return e.error }
+
 // consentRefusal is the error a question that was not approved ends its run with, by the reason the broker gives.
 func consentRefusal(reason string) error {
 	switch reason {
-	case confirmationDenied, confirmationPaused:
+	case confirmationDenied:
 		return resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
+	case confirmationPaused:
+		return heldBackConfirmationError{resourcev2.NewError(actionDeclinedCode, "The request was not approved.")}
 	case confirmationCancelled:
 		return context.Canceled
 	case confirmationTimedOut:
@@ -873,6 +881,13 @@ func recordPredispatchFailure(ctx context.Context, recording Recording, err erro
 	var expired expiredConfirmationError
 	if run, agent := recording.(*AgentRun); agent && errors.As(err, &expired) {
 		denyRecording(run, nil)
+		return
+	}
+	var heldBack heldBackConfirmationError
+	if errors.As(err, &heldBack) {
+		presentation := recording.Current().Presentation
+		presentation.Details = questionHeldBack
+		denyRecording(recording, &presentation)
 		return
 	}
 	request, _ := invocation.FromContext(ctx)

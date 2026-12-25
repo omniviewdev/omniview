@@ -307,7 +307,7 @@ func (l *lane) present(ctx, presentCtx context.Context, req *access.Confirmation
 		return stop
 	}
 	// The person refused the like of it while it waited: they are not asked again so soon.
-	if pageAskIn(ctx).paused() {
+	if !pageAskIn(ctx).asking() {
 		return confirmationPaused
 	}
 	req.ID = uuid.NewString()
