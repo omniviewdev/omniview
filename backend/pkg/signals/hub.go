@@ -32,6 +32,17 @@ type Config struct {
 	// Approver asks a person before an operation on datasource settings that sends a credential or changes where one is sent. It is optional: a hub without it does
 	// none of those.
 	Approver ConfigApprover
+	// Refuses is what a plugin that is built into the host says of a datasource that it would try nothing of, so that no question is put about one: a test of it, and nil
+	// for one that it would try. It is optional, and nil for every other plugin, which says so only after the question.
+	Refuses func(plugin string, source signals.Datasource) *signals.TestResult
+}
+
+// refusal is what a built-in refuses of a datasource before anything is asked or sent, and nil for none.
+func (h *Hub) refusal(plugin string, source signals.Datasource) *signals.TestResult {
+	if h.refuses == nil {
+		return nil
+	}
+	return h.refuses(plugin, source)
 }
 
 // Hub is the one reader of signals. Every call names the principal it is made for, and the hub asks the rules of package access what that principal may read before it
@@ -42,6 +53,7 @@ type Config struct {
 // A Hub is safe for use by many goroutines.
 type Hub struct {
 	providers   Providers
+	refuses     func(string, signals.Datasource) *signals.TestResult
 	policy      Policy
 	preferences Preferences
 	sources     func(access.Key) []access.Key
@@ -122,6 +134,7 @@ func New(config Config) (*Hub, error) {
 	}
 	h := new(Hub)
 	h.providers, h.policy, h.preferences, h.sources, h.saved = config.Providers, config.Policy, preferences, sources, config.Saved
+	h.refuses = config.Refuses
 	h.bindings = bindings
 	h.readers = make(map[*reader]bool)
 	h.shares = make(map[principalKey]*share)

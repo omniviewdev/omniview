@@ -1,0 +1,9 @@
+[
+  {"call":"TestDatasource","request":{"pluginId":"alpha","connection":"default","datasource":{"id":"ds-1","name":"","credentialSlot":"","settings":[],"type":""}}},
+  {"call":"SaveDatasource","request":{"pluginId":"alpha","connection":"default","datasource":{"id":"ds-1","name":"Main","type":"metrics","credentialSlot":"token","settings":[{"name":"url","value":"https://a.example"}]}}},
+  {"call":"AddBinding","request":{"about":{"pluginId":"beta","connection":"b-1"},"provider":{"pluginId":"alpha","connection":"default"},"datasource":"ds-1"}},
+  {"call":"SetPreference","request":{"about":{"pluginId":"beta","connection":"b-1"},"signal":"cpu","source":{"pluginId":"alpha","connection":"default"},"datasource":"ds-1"}},
+  {"call":"DeleteDatasource","request":{"pluginId":"alpha","connection":"default","id":"ds-1"}},
+  {"call":"TrySource","request":{"pluginId":"alpha","connection":"default","datasource":{"id":"","name":"Metrics server","type":"metrics","credentialSlot":"token","settings":[{"name":"url","value":"https://metrics.example"}]},"signIn":{"credential":"cr-a"}}},
+  {"call":"SetUpSource","request":{"pluginId":"alpha","connection":"default","datasource":{"id":"","name":"Metrics server","type":"metrics","credentialSlot":"token","settings":[{"name":"url","value":"https://metrics.example"}]},"signIn":{"credential":"cr-a"},"share":[{"about":{"pluginId":"beta","connection":"b-1"},"values":[]}]}}
+]

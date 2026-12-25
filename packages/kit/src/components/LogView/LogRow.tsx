@@ -38,6 +38,8 @@ export type LogRowProps = {
   readonly pattern: RegExp | undefined;
   /** The log has a source column (it has more than one source): every row has a cell for it, and a marker spans one more column. Without one a row is what it was before the column existed. */
   readonly sourceColumn: boolean;
+  /** The log has a level column: every log but an excerpt in which no line has a level. */
+  readonly levelColumn: boolean;
   /** The source of the line, drawn in its cell; undefined for a line that names none. The same object for a source until its label changes, so it widens the memo's comparison without adding a render (HLT-2). */
   readonly source: SourceTag | undefined;
   /** The clock the row shows: the viewer's own, or UTC with a Z after it. A choice of the view, the same for every row, so a change draws the rows that are mounted and no other work. */
@@ -76,11 +78,11 @@ export function Text({ text, runs, current, pattern }: { readonly text: string; 
  * otherwise the tip only while the name is cut. The clock is `HH:MM:SS.mmm` in the viewer's time, or `HH:MM:SS.mmmZ`
  * in UTC; its tip is the line's own timestamp (the source's text: the date, the zone and every digit of the fraction), an attribute the one tooltip of the window reads, so a row adds no element and no handler for it.
  */
-export const LogRow = memo(function LogRow({ entry, id, position, selected, current, pattern, sourceColumn, source, timestamps }: LogRowProps) {
+export const LogRow = memo(function LogRow({ entry, id, position, selected, current, pattern, sourceColumn, levelColumn, source, timestamps }: LogRowProps) {
   if (entry.kind !== 'line') {
     return (
       <div role="row" id={id} aria-rowindex={position} aria-selected={selected ? 'true' : undefined} className={styles.marker} data-n={entry.n} data-ov-kind={entry.kind}>
-        <span role="gridcell" aria-colspan={sourceColumn ? 4 : 3} className={styles.markerCell}>
+        <span role="gridcell" aria-colspan={2 + Number(levelColumn) + Number(sourceColumn)} className={styles.markerCell}>
           <Icon name="status-info" />
           {entry.kind === 'gap' ? `${NUMBER.format(entry.dropped)} ${entry.dropped === 1 ? 'line' : 'lines'} dropped` : entry.text}
         </span>
@@ -104,16 +106,18 @@ export const LogRow = memo(function LogRow({ entry, id, position, selected, curr
       <span role="gridcell" className={styles.time} data-ov-tip={clock === '' ? undefined : timeText(entry)}>
         {clock}
       </span>
-      <span role="gridcell" className={styles.level}>
-        {level === undefined ? (
-          <MissingValue name="No level" />
-        ) : (
-          <>
-            <Icon name={level.glyph} />
-            {level.word}
-          </>
-        )}
-      </span>
+      {levelColumn ? (
+        <span role="gridcell" className={styles.level}>
+          {level === undefined ? (
+            <MissingValue name="No level" />
+          ) : (
+            <>
+              <Icon name={level.glyph} />
+              {level.word}
+            </>
+          )}
+        </span>
+      ) : null}
       {sourceColumn ? (
         <span role="gridcell" className={styles.source}>
           {source === undefined ? null : (
