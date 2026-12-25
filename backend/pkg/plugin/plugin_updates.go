@@ -152,6 +152,8 @@ func pluginUpdateMessage(err error) string {
 		return "The registry did not answer in time."
 	case errors.Is(err, registry.ErrRegistryChanged):
 		return "The registry changed while the update was being checked."
+	case errors.Is(err, errPluginNeverIdle):
+		return "It was in use each time. The next start tries again."
 	case errors.As(err, &problem):
 		// The host's own words; the title says which release is needed.
 		if problem.Type == apperror.TypePluginNeedsNewerOmniview {

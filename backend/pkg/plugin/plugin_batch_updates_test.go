@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -304,7 +306,7 @@ func (*oldOwnerController) OnPluginStart(id string, meta config.PluginMeta, _ pl
 
 // The automatic pass takes an owner before its borrower: the borrower's new version needs the owner to run.
 func TestHostChannelSyncUpdatesAnOwnerBeforeItsBorrower(t *testing.T) {
-	pm := ownerAndBorrowerUpdates(t, "1.0.1-feature-abc.1.1")
+	pm, _ := ownerAndBorrowerUpdates(t, "1.0.1-feature-abc.1.1")
 	pm.syncHostChannelPlugins(t.Context())
 	pm.borrowerStarts.Wait()
 
@@ -342,7 +344,7 @@ func (u *inUse) look(id string) (func(), int, <-chan struct{}) {
 
 func TestAnAutomaticUpdateAsksNobodyAndWaitsForWhatRuns(t *testing.T) {
 	const next = "1.0.1-feature-abc.1.1"
-	pm := ownerAndBorrowerUpdates(t, next)
+	pm, asked := ownerAndBorrowerUpdates(t, next)
 	owner := &inUse{running: 2, changed: make(chan struct{})}
 	pm.SetPrepareReplace(func(context.Context, string) (func(), error) {
 		t.Error("an update that nobody asked for asked a person")
@@ -383,11 +385,39 @@ func TestAnAutomaticUpdateAsksNobodyAndWaitsForWhatRuns(t *testing.T) {
 	pm.borrowerStarts.Wait()
 	require.Equal(t, [2]string{next, next}, versions(), "%v", pm.syncResults.failed)
 	require.Empty(t, pm.syncResults.waiting)
+	require.EqualValues(t, 2, asked.downloads.Load(), "each package is downloaded once, however often its plugin is in use")
 }
 
+// Short operations that come again and again leave the plugin idle for a moment only: never long enough to replace it.
+func TestAnAutomaticUpdateOfAPluginThatIsNeverIdleGivesUp(t *testing.T) {
+	pm, asked := ownerAndBorrowerUpdates(t, "1.0.1-feature-abc.1.1")
+	ended := make(chan struct{})
+	close(ended)
+	pm.SetPrepareReplace(func(context.Context, string) (func(), error) { return nil, errors.New("asked") }, func(string) (func(), int, <-chan struct{}) {
+		// One runs whenever the package is unpacked, and has ended when it is looked at again.
+		if stages, _ := filepath.Glob(pm.pluginsRoot.ResolvePath(archiveStagePrefix + "owner-*")); len(stages) != 0 {
+			return nil, 1, ended
+		}
+		return func() {}, 0, ended
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	pm.syncHostChannelPlugins(ctx)
+	require.NoError(t, ctx.Err(), "it tried again and again")
+	require.LessOrEqual(t, asked.downloads.Load(), int32(2))
+	require.LessOrEqual(t, asked.checks.Load(), int32(2))
+	require.Equal(t, "1.0.0", pm.records["owner"].Metadata.Version)
+	require.Contains(t, pm.syncResults.failed["owner"].Message, "next start")
+	require.Empty(t, pm.syncResults.waiting)
+}
+
+// registryCounts is how often a registry was asked for updates and for packages.
+type registryCounts struct{ checks, downloads atomic.Int32 }
+
 // ownerAndBorrowerUpdates is a manager with an owner and its borrower, whose registry offers both in the version next.
-func ownerAndBorrowerUpdates(t *testing.T, next string) *pluginManager {
+func ownerAndBorrowerUpdates(t *testing.T, next string) (*pluginManager, *registryCounts) {
 	t.Helper()
+	asked := new(registryCounts)
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	type artifact struct {
@@ -409,6 +439,7 @@ func ownerAndBorrowerUpdates(t *testing.T, next string) *pluginManager {
 			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": body}))
 		}
 		if r.URL.Path == "/v1/plugins/updates" {
+			asked.checks.Add(1)
 			var body struct {
 				Plugins []regclient.InstalledPlugin `json:"plugins"`
 			}
@@ -423,6 +454,9 @@ func ownerAndBorrowerUpdates(t *testing.T, next string) *pluginManager {
 			return
 		}
 		if id, ok := strings.CutPrefix(r.URL.Path, "/artifact/"); ok {
+			if strings.HasPrefix(r.Header.Get("Range"), "bytes=0-") || r.Header.Get("Range") == "" {
+				asked.downloads.Add(1)
+			}
 			http.ServeContent(w, r, "artifact.tar.gz", time.Time{}, bytes.NewReader(artifacts[id].data))
 			return
 		}
@@ -445,7 +479,7 @@ func ownerAndBorrowerUpdates(t *testing.T, next string) *pluginManager {
 		_, loadErr := pm.LoadPlugin(id, nil)
 		require.Error(t, loadErr, "the owner needs its update, and the borrower waits for it")
 	}
-	return pm
+	return pm, asked
 }
 
 func TestPluginUpdatesSendTheInstalledVersionWithoutItsPrefix(t *testing.T) {
