@@ -147,28 +147,32 @@ func (d *applyDiff) change(at patchPlace, change resourcev2.FieldChange) {
 func diffPatch(patch []resourcev2.FieldChange, scope ApplyScope, sensitive bool) applyDiff {
 	var diff applyDiff
 	diff.sensitive = sensitive
+	diff.patch(patch, scope)
+	return diff
+}
+
+func (d *applyDiff) patch(patch []resourcev2.FieldChange, scope ApplyScope) {
 	listed := map[string]bool{}
 	for _, change := range patch {
-		if diff.full() {
-			diff.omitted++
+		if d.full() {
+			d.omitted++
 			continue
 		}
-		at, ok := diff.place(scope, change.Path)
+		at, ok := d.place(scope, change.Path)
 		if !ok {
-			diff.unshown++
+			d.unshown++
 			continue
 		}
 		if at.beneath {
 			// A patch is in path order, so the changes beneath one field follow one another.
 			if listed[at.path] {
-				diff.merged++
+				d.merged++
 				continue
 			}
 			listed[at.path] = true
 		}
-		diff.change(at, change)
+		d.change(at, change)
 	}
-	return diff
 }
 
 // dryRunApply asks the plugin, once, what the write would store, and answers that object with what the server owns set aside. It writes nothing.

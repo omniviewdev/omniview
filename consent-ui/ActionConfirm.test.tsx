@@ -2110,11 +2110,28 @@ describe('the next window for an apply', () => {
     expect(why.getByText('Not checked by server')).toHaveAttribute('data-ov-role', 'attention');
     expect(why.queryByText('Previewed')).toBeNull();
     const [replace, add] = within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem');
-    expect(replace).toHaveTextContent('Replace/spec/replicasBefore1After3');
+    expect(replace).toHaveTextContent('Replacespec › replicas1is now3');
     // A character a person would not see is shown as what it is, not obeyed.
     expect(add.textContent).not.toContain('\u202e');
     expect(why.queryByText('Check', { selector: 'dt' })).toBeNull();
     expect(prompt.getByRole('button', { name: 'Apply' })).toBeVisible();
+  });
+
+  it('shows the first changes, and the rest and what is sent under Details', async () => {
+    const changes = Array.from({ length: 12 }, (_, at) => ({ path: `/spec/containers/app/env/E${String(at)}`, op: 'replace', before: 'db', after: 'db2' }));
+    const written = [{ path: '/spec/containers', op: 'replace', before: '[1]', after: '[2]' }];
+    const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, changes, written } });
+    const why = within(prompt.getByRole('region', { name: 'Changes' }));
+    expect(why.getByRole('heading', { level: 3, name: 'Changes (12)' })).toBeVisible();
+    const first = within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem');
+    expect(first).toHaveLength(8);
+    expect(first[0]).toHaveTextContent('Replacespec › containers › app › env › E0dbis nowdb2');
+    expect(why.getByText('+4 more in Details')).toBeVisible();
+    expect(prompt.queryByRole('list', { name: 'More changes' })).toBeNull();
+    fireEvent.click(prompt.getByRole('button', { name: 'Details' }));
+    expect(within(prompt.getByRole('list', { name: 'More changes' })).getAllByRole('listitem')).toHaveLength(4);
+    // What is sent stands as it is, by the paths that address it.
+    expect(within(prompt.getByRole('list', { name: 'As sent' })).getByRole('listitem')).toHaveTextContent('Replace/spec/containers[1]is now[2]');
   });
 
   it('says when a page of a plugin asked, names the plugin as text, and keeps the window\'s own apply as it was', async () => {
@@ -2146,10 +2163,10 @@ describe('the next window for an apply', () => {
     const why = within(prompt.getByRole('region', { name: 'Changes' }));
     expect(why.getByRole('heading', { level: 3, name: 'Server differences (3)' })).toBeVisible();
     const [also, dropped, instead] = within(why.getByRole('list', { name: 'Server differences' })).getAllByRole('listitem');
-    expect(also).toHaveTextContent('Also adds/spec/injectedWould store');
+    expect(also).toHaveTextContent('Also addsspec › injected"x');
     expect(also.textContent).not.toContain('\u202e');
-    expect(dropped).toHaveTextContent('Would not keep/spec/droppedAsked"kept"');
-    expect(instead).toHaveTextContent('Stores instead/spec/replicasAsked3Would store1');
+    expect(dropped).toHaveTextContent('Would not keepspec › dropped"kept"');
+    expect(instead).toHaveTextContent('Stores insteadspec › replicas3would store1');
     // What was asked for stays a list of its own.
     expect(within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem')).toHaveLength(2);
   });
@@ -2219,11 +2236,11 @@ describe('the next window for a fix that says why', () => {
     const why = within(prompt.getByRole('region', { name: 'Why' }));
     expect(why.getByRole('heading', { level: 3, name: 'Changes (5)' })).toBeVisible();
     const [replace, add, remove] = within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem');
-    expect(replace).toHaveTextContent('Replace/spec/replicasBefore3After5');
-    expect(add).toHaveTextContent('Add/metadata/annotations/noteAfter"scaled"');
-    expect(remove).toHaveTextContent('Remove/spec/pausedBeforetrue');
-    expect(within(add).queryByText('Before')).toBeNull();
-    expect(within(remove).queryByText('After')).toBeNull();
+    expect(replace).toHaveTextContent('Replacespec › replicas3is now5');
+    expect(add).toHaveTextContent('Addmetadata › annotations › note"scaled"');
+    expect(remove).toHaveTextContent('Removespec › pausedtrue');
+    expect(within(add).queryByText('is now')).toBeNull();
+    expect(within(remove).queryByText('is now')).toBeNull();
     expect(why.getByText('+2 more not shown')).toBeVisible();
   });
 
@@ -2415,6 +2432,7 @@ describe('the next window for text from a check, a plugin or a cluster', () => {
       verification: strings.verification.raw,
       evidence: [{ label: strings.label.raw, value: strings.value.raw }],
       changes: [{ path: strings.path.raw, op: 'replace', before: strings.before.raw, after: strings.after.raw }],
+      written: [{ path: strings.path.raw, op: 'replace', before: strings.before.raw, after: strings.after.raw }],
     },
   };
 

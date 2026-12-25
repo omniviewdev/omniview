@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -206,6 +207,8 @@ type applyDiff struct {
 	sensitive bool
 	// server says that this is the list of the server's differences from the edit, in which a list of objects put in another order is one change.
 	server bool
+	// readable says that this is the list the question draws (see [applyWrite.words]).
+	readable bool
 	// scopes and encodes count the diff's work: the scopes it asked for and the values it encoded.
 	scopes, encodes int
 }
@@ -442,6 +445,7 @@ func reviewDryRun(ctx context.Context, plan ApplyPlan, write applyWrite, draft r
 		return err
 	}
 	review.server, review.checked = plan.serverDiff(draft, would), true
+	review.asked, review.would = draft, would
 	return nil
 }
 
@@ -501,10 +505,21 @@ func (h *Hub) askApply(pending *pendingConsent, recording Recording, place *seat
 	confirmation.Subject = resourceSubject(target, plan.DisplayName, 1)
 	SetPlainTitle(&confirmation, applyTitle, text.Title, confirmation.Subject.Name)
 	confirmation.PageOf = pageOf(plan.Context, target)
+	words, server := write.words(plan), review.server
+	// The change list goes beside the words wherever they say it otherwise, or not all of it.
+	var whole []access.Change
+	if words.unlisted() > 0 || !slices.Equal(words.changes, review.sent.changes) {
+		whole = applyRows(review.sent.changes)
+	}
+	if len(server.changes) > 0 {
+		if named := plan.serverWords(review.asked, review.would); named.unlisted() == 0 {
+			server = named
+		}
+	}
 	reason := access.RunContext{
 		CheckID: "", CheckTitle: "", Message: "", Evidence: nil, Verification: "",
-		Changes: applyRows(review.sent.changes), OmittedChanges: 0, PreviewedAt: new(time.Now().UTC()), Unchecked: !review.checked,
-		ServerChanges: applyRows(review.server.changes), OmittedServerChanges: review.server.unlisted(),
+		Changes: applyRows(words.changes), OmittedChanges: words.unlisted(), Written: whole, PreviewedAt: new(time.Now().UTC()), Unchecked: !review.checked,
+		ServerChanges: applyRows(server.changes), OmittedServerChanges: server.unlisted(),
 	}
 	confirmation.Context = &reason
 	err = h.askSeated(askingAbout(pending.ctx, recording), place, confirmation)
@@ -776,6 +791,10 @@ func (d *applyDiff) walkMap(path string, scope ApplyScope, before, after map[str
 }
 
 func (d *applyDiff) walkList(path string, scope ApplyScope, before, after []resourcev2.Value) {
+	if d.readable {
+		d.walkItems(path, scope, before, after)
+		return
+	}
 	shared := min(len(before), len(after))
 	element := func(i int, b, a resourcev2.Value, stored, kept bool) {
 		if d.full() {
@@ -910,6 +929,10 @@ func (d *applyDiff) countElement(parentLen, index int, before, after resourcev2.
 // replace lists a value replaced whole. Two sides that would read the same while the values differ (a number of another kind, a timestamp for a string)
 // are both withheld: no change shows two sides that read alike.
 func (d *applyDiff) replace(path string, scope ApplyScope, before, after resourcev2.Value) {
+	if d.readable && before.Kind == after.Kind && isContainer(before) {
+		d.walk(path, scope, before, after)
+		return
+	}
 	shownBefore, shownAfter := d.sides(scope, before, after)
 	d.list(sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: shownBefore, After: shownAfter}, scope, before, after)
 }
@@ -1044,20 +1067,34 @@ func (d *applyDiff) shown(scope ApplyScope, value resourcev2.Value) string {
 		return ""
 	}
 	d.encodes++
-	native, err := resourcev2.NativeFromValue(value)
-	if err != nil {
+	text, ok := d.written(value)
+	if !ok {
 		return ""
 	}
-	encoded, err := json.Marshal(native)
-	if err != nil {
-		return ""
-	}
-	text := escapedText(encoded)
 	probe := sdkaction.Preview{Changes: []sdkaction.Change{{Path: "", Op: sdkaction.ChangeReplace, Before: text, After: ""}}, Warnings: nil, Blockers: nil}
 	if len(text) > sdkaction.MaxPreviewValueBytes || probe.Validate() != nil || agentout.Redact(text) != text {
 		return ""
 	}
+	// In the list the question draws, a string that no other value's text could be read as is itself.
+	if d.readable && value.Kind == applyStringKind && plainKey(value.String) && !json.Valid([]byte(value.String)) {
+		return value.String
+	}
 	return text
+}
+
+// written is a value as its JSON text.
+func (d *applyDiff) written(value resourcev2.Value) (string, bool) {
+	native, err := resourcev2.NativeFromValue(value)
+	if err != nil {
+		return "", false
+	}
+	var encoded bytes.Buffer
+	encoder := json.NewEncoder(&encoded)
+	encoder.SetEscapeHTML(!d.readable)
+	if err := encoder.Encode(native); err != nil {
+		return "", false
+	}
+	return escapedText(bytes.TrimSuffix(encoded.Bytes(), []byte("\n"))), true
 }
 
 // hiddenWithin says whether a value about to be shown holds a member that is never shown. It is asked only of a value within the display bound.

@@ -16,7 +16,7 @@ const requestFields = [
 // The members of access.Subject, access.Origin, access.RunContext, access.EvidenceRow and access.Change, as Go encodes them.
 const subjectFields = ['name', 'kind', 'meta'] as const;
 const originFields = ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID', 'evidenceHash', 'ofRun'] as const;
-const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'notes', 'warnings'] as const;
+const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'written', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'notes', 'warnings'] as const;
 const noteFields = ['text', 'source'] as const;
 // The host's bounds of a fix run's notes, and the SDK's of a preview's warnings.
 const MAX_NOTES = 4;
@@ -88,6 +88,8 @@ export type RunContext = {
   readonly changes?: readonly Change[];
   /** How many changes the preview found beyond the ones listed. */
   readonly omittedChanges?: number;
+  /** The change list as it is sent, by paths that address and with whole values, where `changes` says it otherwise or not all of it. */
+  readonly written?: readonly Change[];
   /** When the preview was taken, in milliseconds since the epoch. Absent: no preview was taken. */
   readonly previewedAt?: number;
   /** Where what the server's dry run would store differs from the edit: `before` is what was asked for, `after` what the server would store. Only with a checked preview. */
@@ -303,14 +305,15 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, unchecked, serverChanges, omittedServerChanges, notes, warnings } = value;
+  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, written, unchecked, serverChanges, omittedServerChanges, notes, warnings } = value;
   const rows = evidence === undefined ? undefined : decodeEvidence(evidence);
   const listed = changes === undefined ? undefined : decodeChanges(changes);
+  const whole = written === undefined ? undefined : decodeChanges(written);
   const stored = serverChanges === undefined ? undefined : decodeChanges(serverChanges);
   const previewedAt = isText(value.previewedAt) ? readInstant(value.previewedAt) : undefined;
   if (!isText(checkID) || !isOptionalText(checkTitle) || !isOptionalText(message) || !isOptionalText(verification)
     || !isOptionalCount(omittedChanges) || !isOptionalCount(omittedServerChanges)
-    || (evidence !== undefined && rows === undefined) || (changes !== undefined && listed === undefined)
+    || (evidence !== undefined && rows === undefined) || (changes !== undefined && listed === undefined) || (written !== undefined && whole === undefined)
     || (value.previewedAt !== undefined && previewedAt === undefined)
     || (notes !== undefined && !isNotes(notes))
     || (warnings !== undefined && !isWarnings(warnings))
@@ -323,11 +326,11 @@ function decodeContext(value: unknown): RunContext | undefined {
   }
 
   // The host takes the changes from its own preview. Without a preview there are none, and a question that lists some is not one the mark "No preview" could stand beside.
-  if (previewedAt === undefined && ((listed?.length ?? 0) > 0 || (omittedChanges ?? 0) > 0)) {
+  if (previewedAt === undefined && ((listed?.length ?? 0) > 0 || (whole?.length ?? 0) > 0 || (omittedChanges ?? 0) > 0)) {
     return undefined;
   }
 
-  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges, notes, warnings };
+  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, written: whole, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges, notes, warnings };
 }
 
 function decodePrompt(value: unknown): Prompt | undefined {

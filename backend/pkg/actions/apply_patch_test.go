@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/resourcetest"
 )
@@ -72,4 +73,30 @@ func TestApplyWriteIsTheWholeObjectWhenNoPatchCarriesTheEdit(t *testing.T) {
 			require.True(t, write.previews, "the dry run is the whole object's")
 		})
 	}
+}
+
+// Where no name tells the items apart they stand by their places, each with all of itself, and what the words do not list they count.
+func TestApplyWordsLeaveNothingOut(t *testing.T) {
+	env := func(name, value string) resourcev2.Value {
+		return applyTestMap(map[string]resourcev2.Value{"name": applyTestString(name), "value": applyTestString(value)})
+	}
+	object := func(items ...resourcev2.Value) resourcev2.Value {
+		return applyTestMap(map[string]resourcev2.Value{"env": applyTestList(items...)})
+	}
+	plan := ApplyPlan{Stored: object(env("A", "1"), env("A", "2"))}
+	words := applyWrite{sent: resourcev2.MutationRequest{Input: object(env("B", "1"), env("A", "3"))}}.words(plan)
+	require.Equal(t, []sdkaction.Change{
+		{Path: "/env/item 1/name", Op: sdkaction.ChangeReplace, Before: "A", After: "B"},
+		{Path: "/env/item 2/value", Op: sdkaction.ChangeReplace, Before: `"2"`, After: `"3"`},
+	}, words.changes)
+
+	before, after := []resourcev2.Value{}, []resourcev2.Value{}
+	for i := range maxApplyChanges + 5 {
+		before = append(before, env("E"+strconv.Itoa(i), "old"))
+		after = append(after, env("E"+strconv.Itoa(i), "new"))
+	}
+	plan = ApplyPlan{Stored: object(before...)}
+	words = applyWrite{sent: resourcev2.MutationRequest{Input: object(after...)}}.words(plan)
+	require.Len(t, words.changes, maxApplyChanges)
+	require.Equal(t, 5, words.unlisted())
 }

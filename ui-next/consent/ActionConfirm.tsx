@@ -16,6 +16,8 @@ const VALUE_LIMIT = 300;
 const NAME_LIMIT = 100;
 // What divides the host's own message: each line ahead of it stays in the open, and what follows it explains.
 const EXPLAINS = '\n\n';
+// How many changes a question lists in the open. The rest are in Details.
+const FIRST_CHANGES = 8;
 // How many types or scopes a fact names beside its number, and how many parts of a scope have a row. The details name them all.
 const NAMED_LIMIT = 2;
 const SCOPE_LIMIT = 3;
@@ -128,28 +130,66 @@ function Value({ text }: { readonly text: string | undefined }) {
 }
 
 // The words of a change the run sends, and of a difference of the server's from it, whose two sides are what was asked for and what would be stored.
-const sentWords = { ...opWord, before: 'Before', after: 'After' } as const;
-const serverWords = { add: 'Also adds', replace: 'Stores instead', remove: 'Would not keep', before: 'Asked', after: 'Would store' } as const;
+const sentWords = { ...opWord, to: 'is now' } as const;
+const serverWords = { add: 'Also adds', replace: 'Stores instead', remove: 'Would not keep', to: 'would store' } as const;
 const SERVER_CHANGES = 'Server differences';
 
-function ChangeItem({ change: { path, op, before, after }, words }: { readonly change: Change; readonly words: typeof sentWords | typeof serverWords }) {
+/** A path as words, one after the other: the list's own words name an item of a list by its name. */
+function Path({ path }: { readonly path: string }) {
+  if (path === '') {
+    return <span className={styles.words}>Whole object</span>;
+  }
+
+  return (
+    <span className={styles.words}>
+      {path.split('/').slice(1).map((segment, at) => (
+        <Fragment key={at}>
+          {at > 0 && ' \u203a '}
+          <bdi>{visibleText(segment.replaceAll('~1', '/').replaceAll('~0', '~'))}</bdi>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/** One change. One that is as it is sent says its path as it addresses. */
+function ChangeItem({ change: { path, op, before, after }, words, exact }: { readonly change: Change; readonly words: typeof sentWords | typeof serverWords; readonly exact?: boolean }) {
   return (
     <li className={styles.change}>
       <div className={styles.target}>
         <Text variant="caption" tone="muted">{words[op]}</Text>
-        <code className={styles.path}><bdi>{visibleText(path)}</bdi></code>
+        {exact === true ? <code className={styles.path}><bdi>{visibleText(path)}</bdi></code> : <Path path={path} />}
       </div>
-      <dl className={styles.values}>
-        {op !== 'add' && <>
-          <dt>{words.before}</dt>
-          <dd><Value text={before} /></dd>
-        </>}
-        {op !== 'remove' && <>
-          <dt>{words.after}</dt>
-          <dd><Value text={after} /></dd>
-        </>}
-      </dl>
+      <div className={styles.sides}>
+        {op !== 'add' && <Value text={before} />}
+        {op === 'replace' && <><Icon name="arrow-right" /><span className={styles.said}>{words.to}</span></>}
+        {op !== 'remove' && <Value text={after} />}
+      </div>
     </li>
+  );
+}
+
+function ChangeList({ label, changes, words, exact }: { readonly label: string; readonly changes: readonly Change[]; readonly words: typeof sentWords | typeof serverWords; readonly exact?: boolean }) {
+  return (
+    <ol className={styles.changeList} aria-label={label}>
+      {changes.map((change, index) => <ChangeItem key={index} change={change} words={words} exact={exact} />)}
+    </ol>
+  );
+}
+
+/** What the question holds of its changes beyond the first: the rest, and, where it is said otherwise, the list as it is sent. */
+function MoreChanges({ context: { changes = [], written } }: { readonly context: RunContext }) {
+  return (
+    <>
+      {changes.length > FIRST_CHANGES && <div className={styles.changes}>
+        <Text as="h3" variant="title">More changes</Text>
+        <ChangeList label="More changes" changes={changes.slice(FIRST_CHANGES)} words={sentWords} />
+      </div>}
+      {written !== undefined && <div className={styles.changes}>
+        <Text as="h3" variant="title">As sent</Text>
+        <ChangeList label="As sent" changes={written} words={sentWords} exact />
+      </div>}
+    </>
   );
 }
 
@@ -157,11 +197,13 @@ function ChangeItem({ change: { path, op, before, after }, words }: { readonly c
 // the host's own preview, and they are what the check's sentences, which follow, must not push out of the window. Every string of the check is quoted, never the page's own words, and each long
 // one scrolls in a box of its own. A mark says whether the changes were previewed, and the words of the page do not say it again.
 function Why({ context }: { readonly context: RunContext }) {
-  const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt, unchecked, serverChanges = [], omittedServerChanges = 0, notes = [], warnings = [] } = context;
+  const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, written, previewedAt, unchecked, serverChanges = [], omittedServerChanges = 0, notes = [], warnings = [] } = context;
   const hasTitle = checkTitle !== undefined && checkTitle !== '';
   const hasID = checkID !== '';
   // An apply has no reason to give: its changes then head the section themselves.
   const hasReason = hasTitle || hasID || Boolean(message) || Boolean(verification) || evidence.length > 0;
+  // What the list as it is sent holds is in Details too, so what is not listed here is there.
+  const inDetails = Math.max(0, changes.length - FIRST_CHANGES) + (written === undefined ? 0 : omittedChanges);
   return (
     <section className={styles.why} aria-label={hasReason ? 'Why' : 'Changes'}>
       {hasReason && <Text as="h2" variant="title">Why</Text>}
@@ -175,16 +217,13 @@ function Why({ context }: { readonly context: RunContext }) {
             </span>
           )}
         </div>
-        {changes.length > 0 && <ol className={styles.changeList} aria-label="Changes">
-          {changes.map((change, index) => <ChangeItem key={index} change={change} words={sentWords} />)}
-        </ol>}
-        {omittedChanges > 0 && <Text variant="caption" tone="muted">{`+${String(omittedChanges)} more not shown`}</Text>}
+        {changes.length > 0 && <ChangeList label="Changes" changes={changes.slice(0, FIRST_CHANGES)} words={sentWords} />}
+        {inDetails > 0 && <Text variant="caption" tone="muted">{`+${String(inDetails)} more in Details`}</Text>}
+        {omittedChanges > 0 && written === undefined && <Text variant="caption" tone="muted">{`+${String(omittedChanges)} more not shown`}</Text>}
       </div>
       {serverChanges.length + omittedServerChanges > 0 && <div className={styles.changes}>
         <Text as="h3" variant="title">{`${SERVER_CHANGES} (${String(serverChanges.length + omittedServerChanges)})`}</Text>
-        {serverChanges.length > 0 && <ol className={styles.changeList} aria-label={SERVER_CHANGES}>
-          {serverChanges.map((change, index) => <ChangeItem key={index} change={change} words={serverWords} />)}
-        </ol>}
+        {serverChanges.length > 0 && <ChangeList label={SERVER_CHANGES} changes={serverChanges} words={serverWords} />}
         {omittedServerChanges > 0 && <Text variant="caption" tone="muted">{`+${String(omittedServerChanges)} more not shown`}</Text>}
       </div>}
       {warnings.length > 0 && <div className={styles.changes}>
@@ -618,6 +657,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
         {context !== undefined && <Why context={context} />}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>
+            {context !== undefined && <MoreChanges context={context} />}
             <ConsentDetails request={request} />
           </div>
         </Disclosure>

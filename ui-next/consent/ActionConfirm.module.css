@@ -306,25 +306,40 @@
 
   .facts,
   .evidence,
-  .values {
-    display: grid;
-    grid-template-columns: fit-content(30%) minmax(0, 1fr);
+  /* What a field was and what it is, on one line where they fit. */
+  .sides {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
     gap: var(--ov-spacing-4) var(--ov-spacing-8);
-    margin: 0;
+    min-inline-size: 0;
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
+    overflow-wrap: anywhere;
   }
+
+  .sides > * {
+    min-inline-size: 0;
+  }
+
+  /* The word of the change keeps its line, and the path takes what is left. */
+  .target > :first-child {
+    flex: none;
+  }
+
+  .words {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
 
   .facts > dt {
     font-weight: 600;
   }
 
   .evidence > dt,
-  .values > dt {
-    color: var(--ov-fg-muted);
-  }
-
   .facts dd,
-  .evidence dd,
-  .values dd {
+  .evidence dd {
     min-inline-size: 0;
     margin: 0;
   }
@@ -393,8 +408,7 @@
     min-inline-size: 0;
   }
 
-  .path,
-  .values dd {
+  .path {
     font-family: var(--ov-font-code);
     font-variant-ligatures: none;
   }

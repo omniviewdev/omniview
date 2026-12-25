@@ -115,7 +115,9 @@ type RunContext struct {
 	Verification   string        `json:"verification,omitempty"`
 	Changes        []Change      `json:"changes,omitempty"`
 	OmittedChanges int           `json:"omittedChanges,omitempty"`
-	PreviewedAt    *time.Time    `json:"previewedAt,omitempty"`
+	// Written is the change list as it is sent, by paths that address and with whole values, where Changes says it otherwise or not all of it.
+	Written     []Change   `json:"written,omitempty"`
+	PreviewedAt *time.Time `json:"previewedAt,omitempty"`
 	// Unchecked says the host computed the changes itself, from the stored object and an edited copy, with no answer from the plugin's server.
 	// It is set only with PreviewedAt, and absent from every other question.
 	Unchecked bool `json:"unchecked,omitempty"`

@@ -136,6 +136,8 @@ func (f refusedField) spelled(scope ApplyScope) resourcev2.FieldPath {
 type applyReview struct {
 	sent, server applyDiff
 	checked      bool
+	// asked and would are what the server's differences are between.
+	asked, would resourcev2.Value
 }
 
 // refusal says why a list that does not show every change cannot be approved, or nothing.

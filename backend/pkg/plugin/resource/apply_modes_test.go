@@ -249,7 +249,7 @@ func TestApplyShowsWhatTheServerWouldStoreInstead(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []access.Change{{Path: "/replicas", Op: "replace", Before: "1", After: "3"}}, f.asked[0].Context.Changes)
 	require.Equal(t, []access.Change{
-		{Path: "/injected", Op: "add", After: `"sidecar"`},
+		{Path: "/injected", Op: "add", After: "sidecar"},
 		{Path: "/password", Op: "add"},
 		{Path: "/replicas", Op: "replace", Before: "3", After: "1"},
 	}, f.asked[0].Context.ServerChanges)
@@ -741,7 +741,7 @@ func patchEdit(f *applyFixture, t *testing.T) actions.ApplyRequest {
 }
 
 // A plugin that takes a patch is sent the fields that differ, each with what the person saw: the value or its absence. A change under a segment no patch
-// path can name moves up to its map, and a list is set whole. The question lists exactly the changes that are sent.
+// path can name moves up to its map, and a list is set whole. The question carries exactly the changes that are sent, and says each field they change.
 func TestApplySendsAPatchOfExactlyWhatTheQuestionShows(t *testing.T) {
 	f := newApplyFixture(t)
 	provider := f.withModes(t, applyModes{patch: true})
@@ -768,13 +768,21 @@ func TestApplySendsAPatchOfExactlyWhatTheQuestionShows(t *testing.T) {
 	require.NoError(t, resourcev2.ValidateMutationRequest(sent))
 
 	require.Equal(t, []access.Change{
+		{Path: "/extra", Op: "add", After: "new"},
+		{Path: "/ids/7", Op: "replace", Before: "x", After: "y"},
+		{Path: "/labels/app", Op: "replace", Before: "a", After: "b"},
+		{Path: "/labels/tier", Op: "remove", Before: "web"},
+		{Path: "/ports/item 2", Op: "replace", Before: "81", After: "82"},
+		{Path: "/replicas", Op: "replace", Before: "1", After: "3"},
+	}, f.asked[0].Context.Changes)
+	require.Equal(t, []access.Change{
 		{Path: "/extra", Op: "add", After: `"new"`},
 		{Path: "/ids", Op: "replace", Before: `{"7":"x","keep":"k"}`, After: `{"7":"y","keep":"k"}`},
 		{Path: "/labels/app", Op: "replace", Before: `"a"`, After: `"b"`},
 		{Path: "/labels/tier", Op: "remove", Before: `"web"`},
 		{Path: "/ports", Op: "replace", Before: `[80,81]`, After: `[80,82]`},
 		{Path: "/replicas", Op: "replace", Before: "1", After: "3"},
-	}, f.asked[0].Context.Changes)
+	}, f.asked[0].Context.Written)
 	require.Equal(t, "Changes only the listed fields.\n\n"+cannotPreview, f.asked[0].Message)
 	require.Contains(t, f.asked[0].ArgumentsJSON, `"patch":{"sha256":"`)
 	require.NotContains(t, f.asked[0].ArgumentsJSON, `"object"`)
@@ -951,4 +959,33 @@ func TestAPageApplyInTheModesIsAskedAndCanBeWithdrawn(t *testing.T) {
 	require.True(t, problem.NotDispatched)
 	require.Empty(t, provider.patches)
 	require.Empty(t, f.mutations)
+}
+
+// The question names each field that a write of a list set whole changes, its items by their names, and leaves nothing out.
+func TestApplyQuestionNamesWhatAListSetWholeChanges(t *testing.T) {
+	env := func(name, value string) resourcev2.Value {
+		return obj(map[string]resourcev2.Value{"name": str(name), "value": str(value)})
+	}
+	containers := func(arg, password string, envs ...resourcev2.Value) resourcev2.Value {
+		return arr(obj(map[string]resourcev2.Value{"name": str("app"), "args": arr(str("-v"), str(arg)), "env": arr(envs...), "password": str(password)}))
+	}
+	f := newApplyFixture(t)
+	f.withModes(t, applyModes{patch: true})
+	f.stored.Body.Map["containers"] = containers("old", applySecret, env("DB_HOST", "db"), env("PORT", "5432"), env("OLD", "x"))
+	input := f.request(t, "r1", map[string]resourcev2.Value{
+		"containers": containers("new", applySecretNew, env("PORT", "5432"), env("DB_HOST", "db2"), env("DEBUG", "true")), "replicas": num("1"),
+	})
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.NoError(t, err)
+	require.Equal(t, []access.Change{
+		{Path: "/containers/app/args/item 2", Op: "replace", Before: "old", After: "new"},
+		{Path: "/containers/app/env", Op: "replace", Before: "DB_HOST, PORT", After: "PORT, DB_HOST"},
+		{Path: "/containers/app/env/OLD", Op: "remove", Before: "x"},
+		{Path: "/containers/app/env/DB_HOST", Op: "replace", Before: "db", After: "db2"},
+		{Path: "/containers/app/env/DEBUG", Op: "add", After: `"true"`},
+		{Path: "/containers/app/password", Op: "replace"},
+	}, f.asked[0].Context.Changes)
+	// What is sent is one list set whole, and the question carries it as it is beside what it says of it.
+	require.Equal(t, "/containers", f.asked[0].Context.Written[0].Path)
+	requireNoSecret(t, f, f.asked[0].Context)
 }
