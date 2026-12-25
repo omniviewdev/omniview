@@ -39,8 +39,11 @@ func (s *Schema) WithholdsHints() bool { return s.Document.hintsWithheld }
 
 // WithholdsNames says that the values a type declares are not to be named: somewhere in the type's own schema a value is marked sensitive, or a keyword attaches what the host does not see. The hint gate above judges a whole
 // document, which holds every type of a group and serves hints for values nobody named. This judges what one type's schema leads to: another type's secrets say nothing of it, and a part that is only free (see unseen) declares
-// nothing, so a walk to a declared value passes it by.
+// nothing, so a walk to a declared value passes it by. A mark that no node holds is judged as the places of values judge it (missesMarks), which looks at the whole document: an odd mark of another type withholds here too.
 func (s *Schema) WithholdsNames() bool {
+	if s.missesMarks() {
+		return true
+	}
 	seen := make([]bool, len(s.Document.Nodes))
 	pending := []NodeID{s.Root}
 	for len(pending) > 0 {
