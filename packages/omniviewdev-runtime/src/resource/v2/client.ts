@@ -144,6 +144,9 @@ export const ResetConnectionProfile = (pluginID: string, id: string) =>
 /** Stops a connection that operations run on, once the host has asked about them. False: none run, and nothing was asked or done. */
 export const StopConnectionInUse = (pluginID: string, id: string) =>
   invoke<boolean>('StopConnectionInUse', pluginID, id);
+/** What else a disconnect of the connection ends, in the host's words, empty where that is nothing. */
+export const ConnectionAlsoEnds = (pluginID: string, id: string) =>
+  invoke<string>('ConnectionAlsoEnds', pluginID, id);
 /** A person's Connect: it ends the hold of their Disconnect, and starts the connection. */
 export const ConnectConnection = (pluginID: string, id: string) =>
   invoke<ConnectionStatus>('ConnectConnection', pluginID, id);

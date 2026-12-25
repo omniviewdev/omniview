@@ -17,7 +17,17 @@ func (c *controller) HoldConnection(pluginID, connectionID string) func() {
 	if _, before := c.held.LoadOrStore(key, struct{}{}); before {
 		return func() {}
 	}
-	return func() { c.held.Delete(key) }
+	c.emitHeld(key, true)
+	return func() {
+		c.held.Delete(key)
+		c.emitHeld(key, false)
+	}
+}
+
+// emitHeld tells every window of a hold, at once and before what a disconnect stops: a window hides the pages of the connection before
+// anything they read ends. A release needs no word of its own: what follows it is told as a status.
+func (c *controller) emitHeld(key heldConnection, held bool) {
+	c.emitter.Emit(EventConnectionHeld, ConnectionHeldPayload{PluginID: key.plugin, ConnectionID: key.connection, Held: held})
 }
 
 // ReleaseConnection lets the connection be started again.
@@ -28,6 +38,15 @@ func (c *controller) ReleaseConnection(pluginID, connectionID string) {
 func (c *controller) connectionHeld(pluginID, connectionID string) bool {
 	_, held := c.held.Load(heldConnection{pluginID, connectionID})
 	return held
+}
+
+// ConnectionAlsoEnds words what else a disconnect of the connection ends, in every window: its terminals and port forwards, empty where
+// that is nothing. A window's question names them.
+func (s *ServiceWrapper) ConnectionAlsoEnds(_ context.Context, pluginID string, connectionID string) (string, error) {
+	if s.AlsoEnds == nil {
+		return "", nil
+	}
+	return s.AlsoEnds(pluginID, connectionID), nil
 }
 
 // DisconnectConnection is a person's Disconnect: a stop, and the hold. With inUseOnly it is as StopConnectionInUse: it disconnects only a
@@ -54,4 +73,11 @@ func (s *ServiceWrapper) DisconnectConnection(ctx context.Context, pluginID stri
 func (s *ServiceWrapper) ConnectConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
 	s.Ctrl.ReleaseConnection(pluginID, connectionID)
 	return s.Ctrl.StartConnection(s.realmContext(ctx), pluginID, connectionID)
+}
+
+// ConnectionHeldPayload is EventConnectionHeld's: whether the host holds the connection.
+type ConnectionHeldPayload struct {
+	PluginID     string `json:"pluginID"`
+	ConnectionID string `json:"connectionID"`
+	Held         bool   `json:"held"`
 }

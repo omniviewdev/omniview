@@ -1662,6 +1662,7 @@ func main() {
 			Realm:           resourceUIRealm,
 			MutationWindows: authenticatedWindows,
 			PrepareEnd:      endings.PrepareConnection,
+			AlsoEnds:        endsWithConnection(execController, networkerController),
 		}),
 		application.NewService(viewData),
 		application.NewService(signals.service),

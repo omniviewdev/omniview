@@ -57,120 +57,122 @@ import * as networker$0 from "../../../../omniviewdev/plugin-sdk/pkg/v1/networke
 
 function configure() {
     Object.freeze(Object.assign($Create.Events, {
-        "connection/status": $$createType0,
-        "core/networker/portforward/closed": $$createType2,
-        "core/networker/portforward/created": $$createType2,
-        "crash/notice": $$createType3,
-        "credential/binding_changed": $$createType4,
-        "credential/changed": $$createType5,
-        "credential/lease_changed": $$createType6,
-        "credential/revocation_changed": $$createType7,
-        "credential/store_status_changed": $$createType8,
-        "mcp/status": $$createType9,
-        "plugin/crash": $$createType10,
-        "plugin/crash_recovery_failed": $$createType10,
-        "plugin/deprecated_protocol": $$createType11,
-        "plugin/dev_install_complete": $$createType13,
-        "plugin/dev_install_error": $$createType13,
-        "plugin/dev_install_start": $$createType13,
-        "plugin/dev_reload_complete": $$createType13,
-        "plugin/dev_reload_error": $$createType14,
-        "plugin/dev_reload_start": $$createType13,
-        "plugin/devserver/log": $$createType16,
-        "plugin/devserver/problems": $$createType17,
-        "plugin/devserver/status": $$createType18,
-        "plugin/devtools/changed": $$createType19,
-        "plugin/install_error": $$createType13,
-        "plugin/install_finished": $$createType13,
-        "plugin/install_started": $$createType13,
-        "plugin/inventory_changed": $$createType20,
-        "plugin/process/log": $$createType21,
-        "plugin/recovered": $$createType10,
-        "plugin/state_change": $$createType22,
-        "plugin/state_write_error": $$createType23,
-        "plugin/unloaded": $$createType24,
-        "plugin/update_complete": $$createType25,
-        "plugin/update_error": $$createType26,
-        "plugin/update_started": $$createType25,
-        "report/launch": $$createType27,
-        "resource-visuals": $$createType28,
-        "resource/catalog/presentation": $$createType29,
-        "resource/catalog/revision": $$createType30,
-        "resource/connection/metadata": $$createType31,
-        "resource/graph-watch/changed": $$createType32,
-        "resource/linked/changed": $$createType33,
-        "resource/scope-values/changed": $$createType34,
-        "resource/shown/changed": $$createType35,
-        "settings/changed": $$createType36,
-        "settings/state": $$createType37,
-        "source/STATE": $$createType38,
-        "telemetry/level": $$createType39,
-        "telemetry/ping": $$createType40,
-        "update/open": $$createType41,
-        "update/status_changed": $$createType42,
-        "viewdata/batch": $$createType43,
-        "webview/notice": $$createType44,
-        "windows/changed": $$createType45,
-        "windows/closed": $$createType46,
-        "windows/drag/begin": $$createType47,
-        "windows/drag/drop": $$createType48,
-        "windows/drag/end": $$createType49,
-        "windows/drag/hover": $$createType48,
-        "windows/drag/leave": $$createType50,
+        "connection/held": $$createType0,
+        "connection/status": $$createType1,
+        "core/networker/portforward/closed": $$createType3,
+        "core/networker/portforward/created": $$createType3,
+        "crash/notice": $$createType4,
+        "credential/binding_changed": $$createType5,
+        "credential/changed": $$createType6,
+        "credential/lease_changed": $$createType7,
+        "credential/revocation_changed": $$createType8,
+        "credential/store_status_changed": $$createType9,
+        "mcp/status": $$createType10,
+        "plugin/crash": $$createType11,
+        "plugin/crash_recovery_failed": $$createType11,
+        "plugin/deprecated_protocol": $$createType12,
+        "plugin/dev_install_complete": $$createType14,
+        "plugin/dev_install_error": $$createType14,
+        "plugin/dev_install_start": $$createType14,
+        "plugin/dev_reload_complete": $$createType14,
+        "plugin/dev_reload_error": $$createType15,
+        "plugin/dev_reload_start": $$createType14,
+        "plugin/devserver/log": $$createType17,
+        "plugin/devserver/problems": $$createType18,
+        "plugin/devserver/status": $$createType19,
+        "plugin/devtools/changed": $$createType20,
+        "plugin/install_error": $$createType14,
+        "plugin/install_finished": $$createType14,
+        "plugin/install_started": $$createType14,
+        "plugin/inventory_changed": $$createType21,
+        "plugin/process/log": $$createType22,
+        "plugin/recovered": $$createType11,
+        "plugin/state_change": $$createType23,
+        "plugin/state_write_error": $$createType24,
+        "plugin/unloaded": $$createType25,
+        "plugin/update_complete": $$createType26,
+        "plugin/update_error": $$createType27,
+        "plugin/update_started": $$createType26,
+        "report/launch": $$createType28,
+        "resource-visuals": $$createType29,
+        "resource/catalog/presentation": $$createType30,
+        "resource/catalog/revision": $$createType31,
+        "resource/connection/metadata": $$createType32,
+        "resource/graph-watch/changed": $$createType33,
+        "resource/linked/changed": $$createType34,
+        "resource/scope-values/changed": $$createType35,
+        "resource/shown/changed": $$createType36,
+        "settings/changed": $$createType37,
+        "settings/state": $$createType38,
+        "source/STATE": $$createType39,
+        "telemetry/level": $$createType40,
+        "telemetry/ping": $$createType41,
+        "update/open": $$createType42,
+        "update/status_changed": $$createType43,
+        "viewdata/batch": $$createType44,
+        "webview/notice": $$createType45,
+        "windows/changed": $$createType46,
+        "windows/closed": $$createType47,
+        "windows/drag/begin": $$createType48,
+        "windows/drag/drop": $$createType49,
+        "windows/drag/end": $$createType50,
+        "windows/drag/hover": $$createType49,
+        "windows/drag/leave": $$createType51,
     }));
 }
 
 // Private type creation functions
-const $$createType0 = resource$0.ConnectionStatusPayload.createFrom;
-const $$createType1 = networker$0.PortForwardSession.createFrom;
-const $$createType2 = $Create.Nullable($$createType1);
-const $$createType3 = crashsend$0.Notice.createFrom;
-const $$createType4 = plugin$0.CredentialBindingChangedPayload.createFrom;
-const $$createType5 = plugin$0.CredentialChangedPayload.createFrom;
-const $$createType6 = plugin$0.CredentialLeaseChangedPayload.createFrom;
-const $$createType7 = plugin$0.CredentialRevocationChangedPayload.createFrom;
-const $$createType8 = plugin$0.CredentialStoreStatus.createFrom;
-const $$createType9 = mcprelay$0.Status.createFrom;
-const $$createType10 = plugin$0.PluginErrorPayload.createFrom;
-const $$createType11 = plugin$0.DeprecatedProtocolPayload.createFrom;
-const $$createType12 = config$0.PluginMeta.createFrom;
-const $$createType13 = $Create.Nullable($$createType12);
-const $$createType14 = $Create.Array($Create.Any);
-const $$createType15 = devserver$0.LogEntry.createFrom;
-const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = devserver$0.DevServerProblemsPayload.createFrom;
-const $$createType18 = devserver$0.DevServerState.createFrom;
-const $$createType19 = devtools$0.Snapshot.createFrom;
-const $$createType20 = plugin$0.InventoryChangedPayload.createFrom;
-const $$createType21 = pluginlog$0.LogEntry.createFrom;
-const $$createType22 = plugin$0.StateChangePayload.createFrom;
-const $$createType23 = plugin$0.StateWriteErrorPayload.createFrom;
-const $$createType24 = plugin$0.UnloadedPayload.createFrom;
-const $$createType25 = plugin$0.UpdatePayload.createFrom;
-const $$createType26 = plugin$0.UpdateErrorPayload.createFrom;
-const $$createType27 = window$0.ReportLaunch.createFrom;
-const $$createType28 = derived$0.VisualsEvent.createFrom;
-const $$createType29 = resource$0.CatalogPresentationChange.createFrom;
-const $$createType30 = resource$0.CatalogRevisionChange.createFrom;
-const $$createType31 = resource$0.HostConnectionMetadata.createFrom;
-const $$createType32 = graphquery$0.Nudge.createFrom;
-const $$createType33 = resource$0.LinkedChangedPayload.createFrom;
-const $$createType34 = resource$0.ScopeValuesChangedPayload.createFrom;
-const $$createType35 = resource$0.ShownChange.createFrom;
-const $$createType36 = settings$0.Change.createFrom;
-const $$createType37 = window$0.SettingsState.createFrom;
-const $$createType38 = resource$0.HostSourceStateEvent.createFrom;
-const $$createType39 = telemetry$0.LevelState.createFrom;
-const $$createType40 = telemetry$0.Ping.createFrom;
-const $$createType41 = main$0.UpdateOpenRequest.createFrom;
-const $$createType42 = main$0.UpdateStatus.createFrom;
-const $$createType43 = viewdata$0.Batch.createFrom;
-const $$createType44 = telemetry$0.WebviewNotice.createFrom;
-const $$createType45 = window$0.WindowsChangedEvent.createFrom;
-const $$createType46 = window$0.WindowClosedEvent.createFrom;
-const $$createType47 = window$0.DragBeginEvent.createFrom;
-const $$createType48 = window$0.DragPointerEvent.createFrom;
-const $$createType49 = window$0.DragEndEvent.createFrom;
-const $$createType50 = window$0.DragLeaveEvent.createFrom;
+const $$createType0 = resource$0.ConnectionHeldPayload.createFrom;
+const $$createType1 = resource$0.ConnectionStatusPayload.createFrom;
+const $$createType2 = networker$0.PortForwardSession.createFrom;
+const $$createType3 = $Create.Nullable($$createType2);
+const $$createType4 = crashsend$0.Notice.createFrom;
+const $$createType5 = plugin$0.CredentialBindingChangedPayload.createFrom;
+const $$createType6 = plugin$0.CredentialChangedPayload.createFrom;
+const $$createType7 = plugin$0.CredentialLeaseChangedPayload.createFrom;
+const $$createType8 = plugin$0.CredentialRevocationChangedPayload.createFrom;
+const $$createType9 = plugin$0.CredentialStoreStatus.createFrom;
+const $$createType10 = mcprelay$0.Status.createFrom;
+const $$createType11 = plugin$0.PluginErrorPayload.createFrom;
+const $$createType12 = plugin$0.DeprecatedProtocolPayload.createFrom;
+const $$createType13 = config$0.PluginMeta.createFrom;
+const $$createType14 = $Create.Nullable($$createType13);
+const $$createType15 = $Create.Array($Create.Any);
+const $$createType16 = devserver$0.LogEntry.createFrom;
+const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = devserver$0.DevServerProblemsPayload.createFrom;
+const $$createType19 = devserver$0.DevServerState.createFrom;
+const $$createType20 = devtools$0.Snapshot.createFrom;
+const $$createType21 = plugin$0.InventoryChangedPayload.createFrom;
+const $$createType22 = pluginlog$0.LogEntry.createFrom;
+const $$createType23 = plugin$0.StateChangePayload.createFrom;
+const $$createType24 = plugin$0.StateWriteErrorPayload.createFrom;
+const $$createType25 = plugin$0.UnloadedPayload.createFrom;
+const $$createType26 = plugin$0.UpdatePayload.createFrom;
+const $$createType27 = plugin$0.UpdateErrorPayload.createFrom;
+const $$createType28 = window$0.ReportLaunch.createFrom;
+const $$createType29 = derived$0.VisualsEvent.createFrom;
+const $$createType30 = resource$0.CatalogPresentationChange.createFrom;
+const $$createType31 = resource$0.CatalogRevisionChange.createFrom;
+const $$createType32 = resource$0.HostConnectionMetadata.createFrom;
+const $$createType33 = graphquery$0.Nudge.createFrom;
+const $$createType34 = resource$0.LinkedChangedPayload.createFrom;
+const $$createType35 = resource$0.ScopeValuesChangedPayload.createFrom;
+const $$createType36 = resource$0.ShownChange.createFrom;
+const $$createType37 = settings$0.Change.createFrom;
+const $$createType38 = window$0.SettingsState.createFrom;
+const $$createType39 = resource$0.HostSourceStateEvent.createFrom;
+const $$createType40 = telemetry$0.LevelState.createFrom;
+const $$createType41 = telemetry$0.Ping.createFrom;
+const $$createType42 = main$0.UpdateOpenRequest.createFrom;
+const $$createType43 = main$0.UpdateStatus.createFrom;
+const $$createType44 = viewdata$0.Batch.createFrom;
+const $$createType45 = telemetry$0.WebviewNotice.createFrom;
+const $$createType46 = window$0.WindowsChangedEvent.createFrom;
+const $$createType47 = window$0.WindowClosedEvent.createFrom;
+const $$createType48 = window$0.DragBeginEvent.createFrom;
+const $$createType49 = window$0.DragPointerEvent.createFrom;
+const $$createType50 = window$0.DragEndEvent.createFrom;
+const $$createType51 = window$0.DragLeaveEvent.createFrom;
 
 configure();
