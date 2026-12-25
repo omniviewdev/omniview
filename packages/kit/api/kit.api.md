@@ -3524,9 +3524,18 @@ export type MeterProps = {
     readonly end?: 'closed' | 'open' | 'none' | undefined;
     readonly cap?: 'reserved' | 'error' | 'neutral' | undefined;
     readonly size?: 'micro' | 'standard' | 'tall' | undefined;
+    readonly valuePlace?: 'end' | 'above' | undefined;
+    readonly age?: string | undefined;
     readonly valueText?: string | undefined;
     readonly valueWidth?: 4 | 10 | 18 | undefined;
 } & DataAttributes;
+
+// @public
+export type MeterReference = {
+    readonly role: 'ceiling' | 'target';
+    readonly name: string;
+    readonly value: number;
+};
 
 // @public
 export const MICROS: {
@@ -6262,24 +6271,7 @@ export const UNITS: readonly [{
 }];
 
 // @public
-export function UsageMeter(input: UsageMeterProps): JSX.Element;
-
-// @public (undocumented)
-export type UsageMeterProps = {
-    readonly label: string;
-    readonly value?: number | undefined;
-    readonly missing?: string | undefined;
-    readonly format: (value: number) => string;
-    readonly references?: readonly UsageReference[] | undefined;
-    readonly age?: string | undefined;
-} & DataAttributes;
-
-// @public
-export type UsageReference = {
-    readonly role: 'ceiling' | 'target';
-    readonly name: string;
-    readonly value: number;
-};
+export function usageScale(value: number | undefined, references: readonly MeterReference[], format: (value: number) => string): Pick<MeterProps, 'max' | 'parts' | 'marks' | 'end' | 'cap'>;
 
 // @public
 export function useAge(value: string | number | Date | null | undefined, formatter: AgeFormatter): string;

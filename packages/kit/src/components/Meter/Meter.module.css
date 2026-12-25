@@ -294,4 +294,48 @@
   .value[data-ov-width='18'] {
     min-inline-size: 18ch;
   }
+
+  /* The value over its bar: the two lines of a table row, 20 px with a micro bar. The width is the cell's, so a value never changes it. */
+  .root[data-ov-value='above'] {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .root[data-ov-value='above'] > .value {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    block-size: var(--ov-lh-16);
+    overflow: hidden;
+    text-align: start;
+    color: inherit;
+    font-size: inherit;
+  }
+
+  .root[data-ov-value='above'] > .track {
+    flex: none;
+  }
+
+  /* While it is read: a block where the value will stand. */
+  .reading {
+    inline-size: 48px;
+    block-size: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-progress-track);
+  }
+
+  .root[data-ov-cap='error'] > .value {
+    color: var(--ov-error-fg);
+  }
+
+  /* An old value is muted, and its bar with it: never drawn as a live one. */
+  .root[data-ov-old] > .value {
+    color: var(--ov-fg-muted);
+  }
+
+  .root[data-ov-old] > .track {
+    opacity: 0.5;
+  }
+
 }
