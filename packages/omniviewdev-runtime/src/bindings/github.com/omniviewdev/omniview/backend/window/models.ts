@@ -430,6 +430,34 @@ export class SettingsState {
 }
 
 /**
+ * UnsavedTab is a tab of a window that holds unsaved changes: the id the window knows it by, and its title.
+ */
+export class UnsavedTab {
+    "id": string;
+    "title": string;
+
+    /** Creates a new UnsavedTab instance. */
+    constructor($$source: Partial<UnsavedTab> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UnsavedTab instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UnsavedTab {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new UnsavedTab($$parsedSource as Partial<UnsavedTab>);
+    }
+}
+
+/**
  * WindowClosedEvent is the payload of EventWindowClosed. States holds the
  * closed window's last saved slots (slot -> JSON).
  */

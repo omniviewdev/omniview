@@ -1,6 +1,6 @@
 import { Button } from '@omniviewdev/base-ui';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, KEEP_RUNNING, sourceOf, visibleText } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, KEEP_EDITING, KEEP_RUNNING, sourceOf, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
 import styles from './ActionConfirm.module.css';
 
@@ -57,7 +57,7 @@ export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
       <footer className={styles.actions}>
         {ending?.stopping !== true && <Button ref={deny} type="button" tabIndex={0} variant="outline" onClick={() => {
           onDecision(false); 
-        }}>{ending === undefined ? 'Deny' : KEEP_RUNNING}</Button>}
+        }}>{ending === undefined ? 'Deny' : ending.unsaved ? KEEP_EDITING : KEEP_RUNNING}</Button>}
         <Button type="button" tabIndex={0} variant="solid" color="danger" disabled={!isArmed} onClick={() => {
           onDecision(true); 
         }}>{ending?.label ?? CONSENT_ALLOW}</Button>

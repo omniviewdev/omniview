@@ -66,6 +66,8 @@ type fakeNativeWindow struct {
 	position    *screenPosition
 	bounds      Bounds
 	visible     bool
+	// closed, when set, is closed once the window has closed.
+	closed chan struct{}
 }
 
 // activated is the number of activations so far, read while others may be running.
@@ -82,9 +84,15 @@ func (w *fakeNativeWindow) Activate() {
 	w.visible = true
 }
 
-// Close mirrors Wails: the OS close is reported back through the sink.
+// Close mirrors Wails: the close can be held, and the OS close is reported back through the sink.
 func (w *fakeNativeWindow) Close() {
+	if w.sink.holdClose(w.name) {
+		return
+	}
 	w.sink.windowClosed(w.name)
+	if w.closed != nil {
+		close(w.closed)
+	}
 }
 
 // cover puts another window over this one: macOS then reads it as not visible and says it is hidden, as for a window that was hidden.

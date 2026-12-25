@@ -1624,6 +1624,7 @@ func main() {
 	relayService := &mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}
 	if desktopQuit != nil {
 		desktopQuit.guard(endings)
+		desktopQuit.declined = updateService.abandonRestart
 		// The shell of this build keeps its web views working through the drain; AppKit needs it.
 		if themeBootEnabled && runtime.GOOS == "darwin" {
 			desktopQuit.drain = func() {
@@ -1885,6 +1886,21 @@ func main() {
 			go visibility.run(app.Context())
 		},
 	})
+	// A window with unsaved changes asks before it closes, and so does the end of the host, in the one question it has.
+	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
+		drafts := make([]actions.Draft, len(tabs))
+		for i, tab := range tabs {
+			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title}
+		}
+		return drafts
+	}
+	unsaved := window.GuardUnsaved(windowService, func(name string, held func() []window.UnsavedTab) bool {
+		return endings.ConfirmDiscard(app.Context(), name, func() []actions.Draft { return draftsOf(held()) })
+	})
+	endings.Unsaved = func() []actions.Draft { return draftsOf(unsaved()) }
+	endings.Warn = func(message string) {
+		log.Warnw(context.Background(), message)
+	}
 	// A page that loads says nothing of what the one before it showed.
 	window.Observe(windowService, pageView.Changed, pageEvents.PageLoaded)
 	audit.verifyAuditPolicy(windowService)

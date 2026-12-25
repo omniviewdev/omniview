@@ -1,6 +1,6 @@
 import { FormActions, ListRows, Status, Text, TooltipHost } from '@omniviewdev/kit';
 import { useEffect, useId, useRef } from 'react';
-import { KEEP_RUNNING, sourceOf, visibleText } from '../../consent-ui/ConsentDetails';
+import { KEEP_EDITING, KEEP_RUNNING, sourceOf, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
 import styles from './ActionConfirm.module.css';
 import { useArmed } from './armed';
@@ -9,7 +9,7 @@ import { useContentHeight } from './contentHeight';
 type Props = Omit<ActionConfirmProps, 'request'> & { readonly request: Extract<ActionConfirmProps['request'], { readonly stage: 'end-operations' }> };
 
 /** The question before an end of the app, a plugin or a connection cuts off running operations, and then the wait for them to stop. */
-export function EndOperations({ request: { title, label = '', operations, stopping, alsoEnds }, onDecision, onContentHeight }: Props) {
+export function EndOperations({ request: { title, label = '', operations, stopping, alsoEnds, unsaved }, onDecision, onContentHeight }: Props) {
   const titleId = useId();
   const root = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
@@ -42,16 +42,16 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
         <div id={titleId} className={styles.title}><Text as="h1" variant="heading">{visibleText(title)}</Text></div>
       </header>
       <div ref={scroller} className={styles.scroll} role="region" aria-label="Operations" data-ov-scroll-region="" tabIndex={0}>
-        <ListRows label="Running operations" rows={operations.map((operation, index) => {
+        {operations.length > 0 && <ListRows label="Running operations" rows={operations.map((operation, index) => {
           const name = visibleText(operation.title);
           const source = sourceOf(operation);
           return { id: String(index), title: <bdi>{name}</bdi>, detail: <bdi>{source}</bdi>, tip: `${name}, ${source}`, meta: <Status role="progress">{operation.state}</Status> };
-        })} />
+        })} />}
         {alsoEnds !== '' && <div className={styles.also}><Text as="p" tone="muted">Also ends: {alsoEnds}</Text></div>}
       </div>
       <footer className={styles.footer}>
         <FormActions
-          cancel={stopping ? undefined : { label: KEEP_RUNNING, onSelect: () => {
+          cancel={stopping ? undefined : { label: unsaved ? KEEP_EDITING : KEEP_RUNNING, onSelect: () => {
             onDecision(false);
           } }}
           primary={{

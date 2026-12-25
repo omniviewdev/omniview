@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"math"
 	"os"
@@ -68,8 +69,11 @@ type UpdateService struct {
 	// discard is a downloaded file to delete when the app quits.
 	discard string
 	// freeSpace replaces diskspace.Available in tests.
-	freeSpace         func(path string) (uint64, error)
-	restarting        bool
+	freeSpace  func(path string) (uint64, error)
+	restarting bool
+	// helper says that a swap helper is running for the restart under way, and resumeRestart takes back what that restart holds.
+	helper            bool
+	resumeRestart     func()
 	switchTarget      string
 	operationCancel   context.CancelFunc
 	canceled          bool
@@ -766,14 +770,26 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 		return wailsupdater.ErrNotReady
 	}
 	resume := func() {}
-	if s.prepareEnd != nil {
-		// Before the swap helper starts: it waits only so long for this process to end.
-		allowed, endErr := s.prepareEnd(context.Background())
+	// allow has the person asked about what the restart would cut off or lose. Each yes holds until resume.
+	allow := func(ctx context.Context) error {
+		if s.prepareEnd == nil {
+			return nil
+		}
+		allowed, endErr := s.prepareEnd(ctx)
 		if endErr != nil {
 			return apperror.ForResource(endErr, "")
 		}
-		resume = allowed
+		before := resume
+		resume = func() { allowed(); before() }
+		return nil
 	}
+	// Before the unpacking, so that a no costs nothing, and again before the swap helper starts: the windows stay in use in between.
+	if err := allow(context.Background()); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.resumeRestart = func() { resume() }
+	s.mu.Unlock()
 	path := s.cachePath(release)
 	// A channel switch starts another profile, which never reads the restart record.
 	target, discard := release.Version, ""
@@ -787,10 +803,10 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 	ctx, finish := s.beginOperation(context.Background())
 	defer finish()
 	s.setPhase(wailsupdater.StateInstalling)
-	err := s.unpackAndRestart(ctx, release, target)
+	err := s.unpackAndRestart(ctx, release, target, allow)
 	s.mu.Lock()
-	// The window stays in "installing" until this process exits.
-	s.restarting = err == nil
+	// The window stays in "installing" until this process exits, or the quit is declined (abandonRestart).
+	s.restarting = err == nil && s.helper
 	if err != nil {
 		s.discard = ""
 	}
@@ -902,4 +918,23 @@ func removeProfileContents(root *os.Root) error {
 		}
 	}
 	return nil
+}
+
+// abandonRestart gives up a restart whose swap helper is running and whose quit the person declined: the helper waits only so long for this
+// process to end, so the app goes on as before, what the restart held runs again, and the update can be tried again.
+func (s *UpdateService) abandonRestart() {
+	s.mu.Lock()
+	if !s.helper {
+		s.mu.Unlock()
+		return
+	}
+	s.helper, s.restarting, s.discard = false, false, ""
+	resume := s.resumeRestart
+	s.mu.Unlock()
+	// It was declined, and did not fail to start.
+	if err := os.Remove(filepath.Join(s.root, restartTargetFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Printf("remove update restart record: %v", err)
+	}
+	resume()
+	s.setPhase(wailsupdater.StateReady)
 }

@@ -892,7 +892,7 @@ describe('observed resources through the host palette', () => {
 
     const { tabs } = mount({ search: async () => searchAnswer([item]), resolve }, true, [nativeEntry], undefined, {
       name: async () => 'main', list: async () => [{ name: 'main', kind: 'workspace' }], open, on: () => () => undefined,
-      viewport: async () => undefined, close: unused, focus: unused, place: unused, beginDrag: unused, moveDrag: unused, endDrag: unused, cancelDrag: unused, respondDrop: unused, emit: unused,
+      viewport: async () => undefined, unsaved: async () => undefined, close: unused, focus: unused, place: unused, beginDrag: unused, moveDrag: unused, endDrag: unused, cancelDrag: unused, respondDrop: unused, emit: unused,
     });
     const before = tabs.getSnapshot();
     show();

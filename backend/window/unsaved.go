@@ -1,0 +1,111 @@
+package window
+
+import (
+	"context"
+	"slices"
+	"strings"
+)
+
+// A window says which of its tabs hold unsaved changes. A close of a window that holds some is held until the person has said yes to losing
+// them, and the end of the host asks about those of every window.
+
+// UnsavedTab is a tab of a window that holds unsaved changes: the id the window knows it by, and its title.
+type UnsavedTab struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// A window's word is held with so many titles, each so long: a question names two and counts the rest.
+const (
+	maxUnsavedTitles = 64
+	maxUnsavedTitle  = 256
+)
+
+// GuardUnsaved has a window that holds unsaved changes ask before it closes. It returns what every window holds, which the end of the host would
+// lose. ask is one attempt at a close: it reads what the window holds, as often as it needs, and says whether the window may close. It is called
+// from a goroutine of its own.
+func GuardUnsaved(s *Service, ask func(window string, unsaved func() []UnsavedTab) bool) func() []UnsavedTab {
+	s.mu.Lock()
+	s.askDiscard = ask
+	s.mu.Unlock()
+	return s.unsaved
+}
+
+// SetUnsaved says which tabs of the named window hold unsaved changes, by their titles. An empty list says that none does.
+func (s *Service) SetUnsaved(ctx context.Context, name string, tabs []UnsavedTab) error {
+	name, err := stateWindow(ctx, name, browserWindow)
+	if err != nil {
+		return err
+	}
+	held := slices.Clone(tabs[:min(len(tabs), maxUnsavedTitles)])
+	for i, tab := range held {
+		if len(tab.Title) > maxUnsavedTitle {
+			held[i].Title = strings.ToValidUTF8(tab.Title[:maxUnsavedTitle], "")
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.registry.get(name)
+	if !ok {
+		return nil // It closed while it said so.
+	}
+	// A tab that the yes to the close was not about: the close is asked about again.
+	if entry.leaving && slices.ContainsFunc(held, func(tab UnsavedTab) bool {
+		return !slices.ContainsFunc(entry.unsaved, func(known UnsavedTab) bool { return known.ID == tab.ID })
+	}) {
+		entry.leaving = false
+	}
+	entry.unsaved = held
+	return nil
+}
+
+// unsaved is what every window holds, each tab's id made one of the host by the name of its window.
+func (s *Service) unsaved() []UnsavedTab {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var tabs []UnsavedTab
+	for _, name := range s.registry.creationOrder {
+		for _, tab := range s.registry.entries[name].unsaved {
+			tabs = append(tabs, UnsavedTab{ID: name + "/" + tab.ID, Title: tab.Title})
+		}
+	}
+	return tabs
+}
+
+// keeps says whether a close of the window would be held. It asks nothing.
+func (s *Service) keeps(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.registry.get(name)
+	return ok && s.keptLocked(entry)
+}
+
+func (s *Service) keptLocked(entry *windowEntry) bool {
+	return !s.shuttingDown && s.askDiscard != nil && !entry.leaving && len(entry.unsaved) != 0
+}
+
+// holdClose says that a close of the window is held, for the person is asked about it. It is called on the UI thread, so it asks from a goroutine.
+func (s *Service) holdClose(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.registry.get(name)
+	if !ok || !s.keptLocked(entry) {
+		return false
+	}
+	ask, native := s.askDiscard, entry.native
+	read := func() []UnsavedTab {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return slices.Clone(entry.unsaved)
+	}
+	go func() {
+		if !ask(name, read) {
+			return
+		}
+		s.mu.Lock()
+		entry.leaving = true
+		s.mu.Unlock()
+		native.Close()
+	}()
+	return true
+}

@@ -232,6 +232,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   1961134659: '_activity_frontendservice.BeginTask',
   1965627858: '_logsv2_servicewrapper.AckLines',
   1972321638: '_crashsend_binding.Pending',
+  1994747509: 'WindowClient.SetUnsaved',
   2004740384: 'PluginManager.InstallPluginVersion',
   2031876003: 'PluginManager.MoveRailEntry',
   2037329938: '_resource_servicewrapper.LoadConnections',

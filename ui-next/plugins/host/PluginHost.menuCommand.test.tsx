@@ -65,7 +65,7 @@ function service() {
       set.delete(listener);
     };
   });
-  const windows = { name: async () => 'main', viewport: async () => undefined, list: async () => [], on } as unknown as WindowService;
+  const windows = { name: async () => 'main', viewport: async () => undefined, unsaved: async () => undefined, list: async () => [], on } as unknown as WindowService;
   return {
     windows,
     on,

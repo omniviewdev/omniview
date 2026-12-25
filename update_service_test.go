@@ -707,3 +707,57 @@ func TestRestartAsksAboutRunningOperationsBeforeItReplacesAnything(t *testing.T)
 		t.Fatal("a restart that the person took back left the updater busy")
 	}
 }
+
+// The windows stay in use while the update is unpacked: what a yes did not cover is asked about before the app is replaced.
+func TestRestartAsksAgainBeforeTheSwapAndKeepsRunningOnNo(t *testing.T) {
+	asked, resumed := 0, 0
+	s, _, _ := newCachedTestService(t)
+	restarted := false
+	s.restartApp = func(context.Context) error {
+		restarted = true
+		return nil
+	}
+	s.prepareEnd = func(context.Context) (func(), error) {
+		if asked++; asked > 1 {
+			return nil, resourcev2.NewError(apperror.CodeDeclined, "")
+		}
+		return func() { resumed++ }, nil
+	}
+	var problem *apperror.AppError
+	if err := s.Restart(true); !errors.As(err, &problem) || problem.Code != apperror.CodeDeclined {
+		t.Fatalf("a restart taken back after the unpacking: %v", err)
+	}
+	if asked != 2 || restarted || resumed != 1 || s.restarting {
+		t.Fatalf("asked %d times, restarted %v, resumed %d, restarting %v", asked, restarted, resumed, s.restarting)
+	}
+}
+
+// The quit that the restart makes can be declined, when it asks about an edit typed after the last question. The helper gives up after a while, so
+// the restart is given up: what it held runs again, and the update can be tried again.
+func TestAQuitThatIsDeclinedGivesUpTheRestart(t *testing.T) {
+	for _, when := range []string{"before the restart call returns", "after it"} {
+		t.Run(when, func(t *testing.T) {
+			s, _, _ := newCachedTestService(t)
+			resumed := 0
+			s.prepareEnd = func(context.Context) (func(), error) { return func() { resumed++ }, nil }
+			s.restartApp = func(context.Context) error {
+				if when == "before the restart call returns" {
+					s.abandonRestart()
+				}
+				return nil
+			}
+			if err := s.Restart(true); err != nil {
+				t.Fatal(err)
+			}
+			if when == "after it" {
+				s.abandonRestart()
+			}
+			if status := s.Status(); resumed != 2 || s.restarting || status.State != string(wailsupdater.StateReady) {
+				t.Fatalf("resumed %d, restarting %v, %s", resumed, s.restarting, status.State)
+			}
+			if _, err := os.Stat(filepath.Join(s.root, restartTargetFile)); !os.IsNotExist(err) {
+				t.Fatalf("the restart that was given up would count as a failed start: %v", err)
+			}
+		})
+	}
+}

@@ -14,8 +14,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-// keepRunning is the safe answer of the question about an end, as the page words it.
-const keepRunning = "Keep running"
+// keepRunning is the safe answer of the question about an end, and keepEditing that of one that would lose unsaved changes, as the page words them.
+const (
+	keepRunning = "Keep running"
+	keepEditing = "Keep editing"
+)
 
 // runSystemChild asks the question of an end in the system's own dialog. It is for a window whose web view shows nothing, so it has none.
 func runSystemChild() int {
@@ -60,7 +63,11 @@ func (d *dialog) askSystem(app *application.App) {
 		question.SetTitle("Omniview").SetMessage(strings.TrimSpace(d.prompt.Request.Title + "\n" + also))
 	}
 	question.AddButton(d.prompt.Request.Label).OnClick(func() { d.choose(true) })
-	keep := question.AddButton(keepRunning).OnClick(func() { d.choose(false) })
+	safe := keepRunning
+	if d.prompt.Request.Unsaved {
+		safe = keepEditing
+	}
+	keep := question.AddButton(safe).OnClick(func() { d.choose(false) })
 	question.SetDefaultButton(keep).SetCancelButton(keep)
 	go func() {
 		signs := time.NewTicker(aliveInterval / 4) //nolint:mnd // Often enough for the first to come soon.
