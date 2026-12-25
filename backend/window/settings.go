@@ -251,7 +251,10 @@ func (s *Service) finishSettingsNativeOperation(visible bool) {
 
 // Native events can arrive after a later hide/show operation. Read actual
 // visibility outside mu and fence the result against concurrent operations.
-func (s *Service) reconcileSettingsVisibility(focused bool) {
+// A window that another one covers reads as not visible too (macOS occlusion),
+// so the page is told it is hidden only where the window was put away: it would
+// stop drawing, and stay blank in Mission Control and in captures.
+func (s *Service) reconcileSettingsVisibility(focused, putAway bool) {
 	s.mu.Lock()
 	entry, ok := s.registry.get(SettingsWindowName)
 	if !ok || entry.native == nil || s.settingsNativeBusy || s.shuttingDown {
@@ -267,7 +270,7 @@ func (s *Service) reconcileSettingsVisibility(focused bool) {
 		return
 	}
 	entry.hidden = !visible
-	if s.settingsState.Visible != visible {
+	if s.settingsState.Visible != visible && (visible || putAway) {
 		s.settingsState.Visible = visible
 		s.emitter.emit(EventSettingsState, s.settingsState)
 	}
