@@ -371,6 +371,7 @@ func TestGraphWatchTicksSlowInitialSnapshotIsNotAPumpRead(t *testing.T) {
 		r := newTickService(t)
 		first := r.follow(r.ctx)
 		open := r.open(t)
+		synctest.Wait()
 		r.clock.advance(6 * time.Second)
 		synctest.Wait()
 		require.Empty(t, first)
