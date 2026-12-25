@@ -315,7 +315,10 @@ describe('MiddleEllipsis while it is cut', () => {
       }
     });
     // The mark is written in the next frame: the frame here is now.
-    vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => { frame(0); return 0; });
+    vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => {
+      frame(0);
+      return 0;
+    });
     const { container, rerender } = render(<MiddleEllipsis>payments-reconciliation-worker</MiddleEllipsis>);
     const root = container.firstElementChild!;
     const size = (scroll: number) => {
