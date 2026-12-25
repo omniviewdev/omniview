@@ -1259,7 +1259,7 @@ func main() {
 	pluginManager.SetPluginStateReleaser(stateDir.ReleasePluginRoots)
 	pluginManager.SetPrepareReplace(func(ctx context.Context, id string) (func(), error) {
 		return endings.PreparePlugin(ctx, id, "Update plugin", "update")
-	})
+	}, endings.EndPluginIdle)
 	// After a crash loop the person may have asked for one launch with no plugins (plans/05 section 2.5).
 	plugin.SetSafeStart(pluginManager, crashsend.ConsumeSafeStart(stateDir.RootDir().ResolvePath("telemetry")))
 	pluginManager.SetVisualPacks(visualEngine)

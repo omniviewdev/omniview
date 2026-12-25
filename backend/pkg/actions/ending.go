@@ -473,6 +473,20 @@ func (e *Endings) PreparePlugin(ctx context.Context, pluginID, verb, do string) 
 	return e.prepareCall(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: ""}, Verb: verb, Do: do, Certain: false})
 }
 
+// EndPluginIdle admits no run of a plugin until release, if nothing runs that the end of its process would cut off. Otherwise release is
+// nil, and it says how much runs, and the channel closes when that may have changed. It asks nobody.
+func (e *Endings) EndPluginIdle(pluginID string) (func(), int, <-chan struct{}) {
+	scope := EndScope{PluginID: pluginID, ConnectionID: ""}
+	runs, changed := e.runs.stoppable(scope)
+	if len(runs) != 0 {
+		return nil, len(runs), changed
+	}
+	if hold := e.runs.holdIdle(scope); hold != nil {
+		return e.runs.unhold(hold), 0, changed
+	}
+	return nil, 1, changed // It started in between, so changed is closed.
+}
+
 // PrepareConnection is Prepare for a connection of a plugin.
 func (e *Endings) PrepareConnection(ctx context.Context, pluginID, connectionID, verb, do string) (func(), error) {
 	return e.prepareCall(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: connectionID}, Verb: verb, Do: do, Certain: false})

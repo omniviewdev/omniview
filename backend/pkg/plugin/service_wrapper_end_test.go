@@ -46,7 +46,7 @@ func TestAPackageAsksOnlyOnceItIsChecked(t *testing.T) {
 	pm.SetPrepareReplace(func(_ context.Context, id string) (func(), error) {
 		asked = append(asked, id)
 		return nil, kept
-	})
+	}, nil)
 	_, err = pm.InstallPluginVersion(themeOwner, "2.0.0") // Signed with a key that is not trusted.
 	require.Error(t, err)
 	require.Empty(t, asked)

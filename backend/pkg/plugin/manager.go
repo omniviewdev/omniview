@@ -178,7 +178,7 @@ type Manager interface {
 	SetDevServerManager(mgr *devserver.DevServerManager)
 	SetPluginLogManager(mgr *pluginlog.Manager)
 	SetPluginStateReleaser(release func(pluginID string))
-	SetPrepareReplace(prepare func(ctx context.Context, pluginID string) (func(), error))
+	SetPrepareReplace(prepare func(ctx context.Context, pluginID string) (func(), error), whenIdle func(pluginID string) (func(), int, <-chan struct{}))
 	AddUninstallObserver(observer UninstallObserver)
 	// SetVisualPacks loads every running plugin's declared visual packs into the derived store. Native composition only.
 	SetVisualPacks(engine *derived.Engine)
@@ -279,6 +279,7 @@ func NewManager(
 		pluginLogMgr:       nil, // set by SetPluginLogManager
 		pluginStateRelease: nil, // set by SetPluginStateReleaser
 		prepareReplace:     nil, // set by SetPrepareReplace
+		replaceWhenIdle:    nil, // set by SetPrepareReplace
 		startupEraseBudget: 0,   // zero: defaultStartupUninstallBudget
 		uninstallObservers: nil, // set by AddUninstallObserver
 		boundSecretChanged: nil, // set by OnBoundSecretChange
@@ -369,6 +370,7 @@ type pluginManager struct {
 	stderrRings        sync.Map              // plugin id -> *stderrRing of its running process (stderr_ring.go)
 	pluginStateRelease func(pluginID string) // set by SetPluginStateReleaser
 	prepareReplace     func(ctx context.Context, pluginID string) (func(), error)
+	replaceWhenIdle    func(pluginID string) (func(), int, <-chan struct{})
 	startupEraseBudget time.Duration // zero: defaultStartupUninstallBudget; tests shorten it
 	uninstallObservers []UninstallObserver
 	// boundSecretChanged is told of each place whose bound secret is another now; see OnBoundSecretChange.
@@ -817,10 +819,13 @@ func (pm *pluginManager) SetPluginStateReleaser(release func(pluginID string)) {
 }
 
 // SetPrepareReplace sets the function that asks, once a checked package is about to replace a running plugin, about the operations that this
-// cuts off, and stops them. An error means that the plugin must stay; the returned function follows the replacement. It must be set before
-// plugin operations begin.
-func (pm *pluginManager) SetPrepareReplace(prepare func(ctx context.Context, pluginID string) (func(), error)) {
-	pm.prepareReplace = prepare
+// cuts off, and stops them. An error means that the plugin must stay; the returned function follows the replacement. An automatic update,
+// which nobody asked for, asks nobody: whenIdle gives that function only while no such operation runs, and else how many do and a channel
+// that closes when that may have changed. It must be called before plugin operations begin.
+func (pm *pluginManager) SetPrepareReplace(
+	prepare func(ctx context.Context, pluginID string) (func(), error), whenIdle func(pluginID string) (func(), int, <-chan struct{}),
+) {
+	pm.prepareReplace, pm.replaceWhenIdle = prepare, whenIdle
 }
 
 // AddUninstallObserver registers an observer of plugin uninstalls that is not a controller: something that keeps

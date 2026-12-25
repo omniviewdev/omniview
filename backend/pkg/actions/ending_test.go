@@ -310,3 +310,19 @@ func TestARunOnALentConnectionCountsForBothPlugins(t *testing.T) {
 	require.Error(t, r.refuses("borrower", "lender", "c"))
 	require.NoError(t, r.refuses("borrower", "", "c"))
 }
+
+func TestAnAutomaticUpdateHoldsAPluginOnlyWhileNothingRunsThere(t *testing.T) {
+	r := newRuns(nil)
+	e := &Endings{runs: r, ask: nil}
+	end := addEndRun(t, r, "Upgrade")
+	release, running, changed := e.EndPluginIdle("another")
+	require.Nil(t, release)
+	require.Equal(t, 1, running)
+	end()
+	receiveConsentTest(t, changed)
+	release, running, _ = e.EndPluginIdle("another")
+	require.Zero(t, running)
+	require.Error(t, r.refuses("another", "", "c"))
+	release()
+	require.NoError(t, r.refuses("another", "", "c"))
+}

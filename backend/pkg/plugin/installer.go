@@ -410,6 +410,8 @@ type RegistryRelease struct {
 	PinChannel       bool    `json:"pinChannel"`
 	// Unreviewed is set on a release that no one chose in a review: it gives no process to a plugin that has none.
 	Unreviewed bool `json:"unreviewed,omitempty"`
+	// automatic is set on a release that the host installs by itself.
+	automatic bool
 }
 
 // checkInstalled holds the selection to the installation it was made for, and, once the downloaded manifest is known, to
@@ -467,6 +469,7 @@ type archiveVerification struct {
 	digest          string
 	registry        Registry
 	requireDataOnly bool // No consent to install code, whether reviewed as data or updated automatically.
+	automatic       bool // Nobody asked for it: it never asks, and waits for what runs in the plugin.
 }
 
 func (v archiveVerification) provenance() plugintypes.ArchiveProvenance {
@@ -553,7 +556,7 @@ func (pm *pluginManager) downloadRegistryArchive(ctx context.Context, id, versio
 		return "", archiveVerification{}, apperror.New(apperror.TypePluginSelectionChanged, http.StatusConflict,
 			"Registry package changed", "Refresh and review the newly published package before installing it.")
 	}
-	return path, archiveVerification{digest: digest, registry: origin, requireDataOnly: selection != nil && selection.RequireDataOnly}, nil
+	return path, archiveVerification{digest: digest, registry: origin, requireDataOnly: selection != nil && selection.RequireDataOnly, automatic: selection != nil && selection.automatic}, nil
 }
 
 // installPluginVersionLocked requires the plugin's installation lock. person is the one who asked for the install, or no one.
@@ -599,7 +602,9 @@ func (pm *pluginManager) installPluginVersionLocked(
 	pm.installLogger().Debugw(ctx, "installing plugin from downloaded archive", "pluginID", pluginID, "version", version)
 	meta, err = pm.installPluginArchive(ctx, tmpPath, pluginID, version, channel, verification, check)
 	if err != nil {
-		pm.emitter.Emit(EventUpdateError, UpdateErrorPayload{PluginID: pluginID, Error: err.Error()})
+		if !errors.Is(err, errPluginInUse) {
+			pm.emitter.Emit(EventUpdateError, UpdateErrorPayload{PluginID: pluginID, Error: err.Error()})
+		}
 		return meta, err
 	}
 

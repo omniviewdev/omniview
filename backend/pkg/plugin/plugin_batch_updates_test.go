@@ -2,10 +2,12 @@ package plugin
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -302,7 +304,90 @@ func (*oldOwnerController) OnPluginStart(id string, meta config.PluginMeta, _ pl
 
 // The automatic pass takes an owner before its borrower: the borrower's new version needs the owner to run.
 func TestHostChannelSyncUpdatesAnOwnerBeforeItsBorrower(t *testing.T) {
+	pm := ownerAndBorrowerUpdates(t, "1.0.1-feature-abc.1.1")
+	pm.syncHostChannelPlugins(t.Context())
+	pm.borrowerStarts.Wait()
+
+	require.Equal(t, "1.0.1-feature-abc.1.1", pm.records["owner"].Metadata.Version)
+	require.Equal(t, "1.0.1-feature-abc.1.1", pm.records[borrowerID].Metadata.Version, "%v", pm.syncResults.failed)
+}
+
+// inUse is what runs in the owner: how many operations, and from which look at it on.
+type inUse struct {
+	mu      sync.Mutex
+	running int
+	after   int // This many looks still find nothing.
+	changed chan struct{}
+}
+
+func (u *inUse) set(running, after int) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.running, u.after = running, after
+	close(u.changed)
+	u.changed = make(chan struct{})
+}
+
+func (u *inUse) look(id string) (func(), int, <-chan struct{}) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if id != "owner" || u.running == 0 || u.after > 0 {
+		if id == "owner" {
+			u.after--
+		}
+		return func() {}, 0, u.changed
+	}
+	return nil, u.running, u.changed
+}
+
+func TestAnAutomaticUpdateAsksNobodyAndWaitsForWhatRuns(t *testing.T) {
 	const next = "1.0.1-feature-abc.1.1"
+	pm := ownerAndBorrowerUpdates(t, next)
+	owner := &inUse{running: 2, changed: make(chan struct{})}
+	pm.SetPrepareReplace(func(context.Context, string) (func(), error) {
+		t.Error("an update that nobody asked for asked a person")
+		return nil, errors.New("asked")
+	}, owner.look)
+	versions := func() [2]string {
+		pm.recordsMu.RLock()
+		defer pm.recordsMu.RUnlock()
+		return [2]string{pm.records["owner"].Metadata.Version, pm.records[borrowerID].Metadata.Version}
+	}
+	waits := func(want int) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			pm.syncResults.mu.Lock()
+			defer pm.syncResults.mu.Unlock()
+			return pm.syncResults.waiting["owner"] == want
+		}, time.Minute, 5*time.Millisecond)
+	}
+
+	done := make(chan struct{})
+	go func() { defer close(done); pm.syncHostChannelPlugins(t.Context()) }()
+	waits(2)
+	listed := map[string]int{}
+	for _, update := range pm.ListPluginUpdates(t.Context()).Available {
+		listed[update.PluginID] = update.WaitsFor
+	}
+	require.Equal(t, map[string]int{"owner": 2, borrowerID: 0}, listed)
+	owner.set(1, 0)
+	waits(1)
+	// Nothing runs when the download starts, and three operations do when the package is to be replaced.
+	owner.set(3, 2)
+	waits(3)
+	require.Equal(t, [2]string{"1.0.0", "1.0.0"}, versions(), "the borrower waits for its owner")
+	require.Empty(t, pm.syncResults.failed, "a wait is no failure")
+
+	owner.set(0, 0)
+	<-done
+	pm.borrowerStarts.Wait()
+	require.Equal(t, [2]string{next, next}, versions(), "%v", pm.syncResults.failed)
+	require.Empty(t, pm.syncResults.waiting)
+}
+
+// ownerAndBorrowerUpdates is a manager with an owner and its borrower, whose registry offers both in the version next.
+func ownerAndBorrowerUpdates(t *testing.T, next string) *pluginManager {
+	t.Helper()
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	type artifact struct {
@@ -350,7 +435,7 @@ func TestHostChannelSyncUpdatesAnOwnerBeforeItsBorrower(t *testing.T) {
 			regclient.CurrentPlatform(): map[string]string{"checksum": artifacts[id].checksum, "signature": artifacts[id].signature},
 		}})
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
 	pm := borrowingManager(t, "supported", map[string]bool{})
 	pm.connfullControllers[capability.Resource] = &oldOwnerController{}
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
@@ -360,12 +445,7 @@ func TestHostChannelSyncUpdatesAnOwnerBeforeItsBorrower(t *testing.T) {
 		_, loadErr := pm.LoadPlugin(id, nil)
 		require.Error(t, loadErr, "the owner needs its update, and the borrower waits for it")
 	}
-
-	pm.syncHostChannelPlugins(t.Context())
-	pm.borrowerStarts.Wait()
-
-	require.Equal(t, next, pm.records["owner"].Metadata.Version)
-	require.Equal(t, next, pm.records[borrowerID].Metadata.Version, "%v", pm.syncResults.failed)
+	return pm
 }
 
 func TestPluginUpdatesSendTheInstalledVersionWithoutItsPrefix(t *testing.T) {

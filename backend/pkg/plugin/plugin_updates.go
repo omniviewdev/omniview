@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -40,6 +41,8 @@ type PluginUpdate struct {
 	// Release is what InstallRegistryRelease takes to install exactly this, and only over the installation it was
 	// offered for.
 	Release RegistryRelease `json:"release"`
+	// WaitsFor is how many operations the automatic update of the plugin waits for. Zero: it does not wait.
+	WaitsFor int `json:"waitsFor,omitempty"`
 }
 
 // PluginAutoUpdate is an update the start-up sync installed.
@@ -84,7 +87,8 @@ type pluginSyncResults struct {
 	mu      sync.Mutex
 	applied map[string]PluginAutoUpdate
 	failed  map[string]PluginUpdateFailure
-	changed bool // since the last takeChanged
+	waiting map[string]int // How many operations each waiting update waits for.
+	changed bool           // since the last takeChanged
 }
 
 func (r *pluginSyncResults) recordApplied(update PluginAutoUpdate) {
@@ -106,6 +110,13 @@ func (r *pluginSyncResults) recordFailed(failure PluginUpdateFailure) {
 	}
 	r.failed[failure.PluginID] = failure
 	r.changed = true
+}
+
+func (r *pluginSyncResults) recordWaiting(waiting map[string]int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.changed = r.changed || !maps.Equal(r.waiting, waiting)
+	r.waiting = waiting
 }
 
 func (r *pluginSyncResults) takeChanged() bool {
@@ -338,6 +349,11 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 	for id, failure := range pm.syncResults.failed {
 		if _, installed := names[id]; installed {
 			failed[id] = failure
+		}
+	}
+	if pm.installsUpdatesAutomatically() {
+		for i := range result.Available {
+			result.Available[i].WaitsFor = pm.syncResults.waiting[result.Available[i].PluginID]
 		}
 	}
 	pm.syncResults.mu.Unlock()
