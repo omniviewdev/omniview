@@ -1,6 +1,7 @@
 import { parseAppError } from '../../../../packages/omniviewdev-runtime/src/errors/parseAppError';
 import type { HostConnection } from '../../../plugins/host/connections';
 import { givesOf, keyOf, makerOf, nameOf, standingOf, typeOf, type Standing } from '../model';
+import { DELAYS, patient } from '../patient';
 import type { Binding, Datasource, DatasourcesClient, Form, Health, Provider, Target } from '../types';
 
 // What a chart that needs a source says to the connection it is read in: that one can be added, or a saved one used, how the one it has fails, or nothing. It asks the host only what it must, and each connection once. A need that cannot be read is
@@ -15,28 +16,6 @@ export type Need =
   | { readonly kind: 'unwell'; readonly name: string; readonly standing: Standing; readonly target: Target; readonly id: string };
 
 const NOTHING: Need = { kind: 'none' };
-
-/** How long each asking waits again for a connection that runs another operation, or a host that was asked too much. */
-export const DELAYS: readonly number[] = [200, 600, 1800];
-
-async function patient<T>(delays: readonly number[], call: () => Promise<T>): Promise<T> {
-  for (const delay of delays) {
-    try {
-      return await call();
-    } catch (error) {
-      const { status } = parseAppError(error);
-      if (status !== 503 && status !== 429) {
-        throw error;
-      }
-
-      await new Promise((resolve) => {
-        setTimeout(resolve, delay);
-      });
-    }
-  }
-
-  return call();
-}
 
 /** Whether a source of these kinds draws a history of numbers. */
 const gives = (kinds: readonly string[]): boolean => givesOf(kinds).some(({ label }) => label === 'Metrics');

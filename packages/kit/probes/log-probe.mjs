@@ -660,9 +660,9 @@ const fail = (where, message) => {
 async function load(context, url, errors) {
   const page = await context.newPage();
   page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-  // A file that is not there is named by its address (the console's "Failed to load resource" does not say which); the favicon and the Wails runtime are not the page's.
+  // A file that is not there is named by its address (the console's "Failed to load resource" does not say which); the favicon and the Wails runtime are not the page's, and /missing/plugin-icon.svg is asked for on purpose by the PluginIcon example of an image that fails.
   page.on('response', (response) => {
-    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico') && !response.url().includes('/wails/')) errors.push(`${response.status()} ${response.url()}`);
+    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico') && !response.url().includes('/wails/') && !response.url().endsWith('/missing/plugin-icon.svg')) errors.push(`${response.status()} ${response.url()}`);
   });
   page.on('console', (message) => {
     if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) errors.push(message.text().slice(0, 200));

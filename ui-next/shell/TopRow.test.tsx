@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makePalette } from './core/palette/testing';
@@ -128,6 +128,52 @@ describe('the top row', () => {
     await user.click(within(actions).getByRole('button', { name: 'Plugins' }));
     await user.click(within(actions).getByRole('button', { name: 'Home' }));
     expect(run.mock.calls).toEqual([['host.plugins'], ['host.home']]);
+  });
+
+  it('says on a button how many things of its page need the person, with a dot, for as long as it says so, and a press leads there', async () => {
+    let tell: (count: number, show?: () => void) => void = () => undefined;
+    const stop = vi.fn();
+    const pressed: string[] = [];
+    const run = vi.fn(() => {
+      pressed.push('run');
+    });
+    const row = mount({
+      windowCommands: {
+        items: [{ id: 'host.data-sources', title: 'Data sources', icon: 'cable', needs: (next) => {
+          tell = next;
+          return stop;
+        } }],
+        run,
+      },
+    });
+    const actions = within(row).getByRole('group', { name: 'Window actions' });
+    const button = () => actions.querySelector<HTMLElement>('[data-shell-part="data-sourcesButton"]')!;
+    const dot = () => button().querySelector('[data-shell-part="needsDot"][data-on]');
+
+    expect(button()).toHaveAttribute('aria-label', 'Data sources');
+    expect(dot()).toBeNull();
+    act(() => {
+      tell(1, () => {
+        pressed.push('show');
+      });
+    });
+    expect(button()).toHaveAttribute('aria-label', 'Data sources, 1 needs you');
+    expect(button().getAttribute('data-ov-tip')?.split('\n')[0]).toBe('Data sources, 1 needs you');
+    expect(dot()).not.toBeNull();
+    // What needs the person is asked for before the page is shown.
+    await userEvent.setup().click(button());
+    expect(pressed).toEqual(['show', 'run']);
+    act(() => {
+      tell(2);
+    });
+    expect(button()).toHaveAttribute('aria-label', 'Data sources, 2 need you');
+    act(() => {
+      tell(0);
+    });
+    expect(button()).toHaveAttribute('aria-label', 'Data sources');
+    expect(dot()).toBeNull();
+    cleanup();
+    expect(stop).toHaveBeenCalledOnce();
   });
 
   it('draws no Home or Plugins button for a window whose host names no such command', () => {

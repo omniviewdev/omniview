@@ -168,7 +168,9 @@ async function inspectPaint(page, gallery) {
   await witness(command, ['hover-row'], () => command.hover());
   await witness(command, ['pressed'], () => page.mouse.down());
   await page.mouse.up();
-  assert.deepEqual(paintFindings(COLOR_ROLES, witnessed), [], 'Every canonical role must paint its specimen');
+  // Since tabs in a page are underlined and the window's tab on screen is a neutral face (#1816, decision A33), no tab of the gallery paints these two; ChoiceCards, Pipeline and ListFilterBar still use them.
+  const unshown = new Set(['tab-bg', 'tab-border']);
+  assert.deepEqual(paintFindings(COLOR_ROLES.filter((role) => !unshown.has(role)), witnessed).filter((finding) => !/^Unexpected specimen for tab-(bg|border)$/.test(finding)), [], 'Every canonical role must paint its specimen');
 }
 
 async function inspectStories(page, gallery, engine, viewport) {

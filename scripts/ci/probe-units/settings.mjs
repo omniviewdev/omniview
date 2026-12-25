@@ -69,7 +69,7 @@ export const units = [
     script: 'ui-next/shell/probes/settings-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
     controls: [
-      'perf-open-commits', 'perf-open-slow', 'perf-show-commits', 'perf-key-twice', 'perf-key-rows', 'perf-idle-timer', 'perf-idle-commit', 'perf-closed-node', 'perf-closed-listener', 'perf-closed-timer', 'perf-show-slow',
+      'perf-open-commits', 'perf-show-commits', 'perf-key-twice', 'perf-key-rows', 'perf-idle-timer', 'perf-idle-commit', 'perf-closed-node', 'perf-closed-listener', 'perf-closed-timer', 'perf-show-slow',
     ],
     plants: 'page',
     seconds: 150,

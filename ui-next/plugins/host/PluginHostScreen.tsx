@@ -47,6 +47,7 @@ import type { WindowService } from './windows';
 import { createScopeValues, productionReader, productionWatcher } from './scopes';
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
 import { ServesGate } from './ServesGate';
+import { followSources } from './followSources';
 
 /**
  * Hands what the runtime's activity provider holds to the feed the Problems and Operations tools read (`shell/panel/activity.ts`): its records, and its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -404,6 +405,7 @@ export function PluginHostScreen() {
                   pageSharing={pageSharing}
                   rail={rail}
                   updates={hostUpdateClient}
+                  sourceNeeds={followSources}
                 />
               </PluginRoleProvider>
             )}

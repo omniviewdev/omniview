@@ -42,6 +42,7 @@ import {
   type TabsStore,
 } from '../../shell';
 import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
+import type { WindowCommand } from '../../shell/palette/host';
 import type { AcceptedAction, KeymapBindings } from '../../shell/chords/bindings';
 import { chordGlyphs } from '@omniviewdev/kit';
 import { shortcutText } from '../../shell/core/keymap/shortcuts';
@@ -75,6 +76,7 @@ import { failedOf, fallbackGlyphOf, inRailOrder, railOf } from './rail';
 import { graphIdentifierSource, IDENTIFIER_REF, type GraphIdentifierHost } from './graphIdentifierSource';
 import { observedResourceSource, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
 import type { TabNavigation } from './useViewNavigation';
+import { DATA_SOURCES_PAGE } from '../../shell/data-sources-page/route';
 
 /** What a person reports from the palette and the Help menu: a problem, or slowness (`shell/report`). */
 export type ReportCategory = 'bug' | 'slow';
@@ -132,6 +134,8 @@ export type HostPaletteDeps = {
   readonly platform: 'mac' | 'other';
   /** The layouts chosen for pages (`layout/pageLayouts.ts`): a command for each layout that is not on. Absent: the window has nothing to keep a choice in, and offers none. */
   readonly pageLayouts?: PageLayoutStore | undefined;
+  /** What the top row's Data sources button follows (`WindowCommand.needs`). Absent: the button says nothing of the sources. */
+  readonly sourceNeeds?: WindowCommand['needs'];
   /** Closes the window, where the app has one of its own. */
   readonly onCloseWindow: (() => void) | undefined;
   /** Opens Settings (the shell's control: `shell/settings/host.ts`). Absent: the window has none, and the command is not offered. */
@@ -518,7 +522,7 @@ type HostCommand = {
 };
 
 /** The host pages the top row draws a button for, in its order. */
-const WINDOW_PAGES: readonly string[] = [HOME_PAGE_ID, 'plugins'];
+const WINDOW_PAGES: readonly string[] = [HOME_PAGE_ID, 'plugins', DATA_SOURCES_PAGE];
 
 const PAGE_SEARCH = 'host.page.search';
 
@@ -843,7 +847,7 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
     });
   }
 
-  // The host's own pages. Home and Plugins (`WINDOW_PAGES`, the top row's buttons too) show the page's own tab where it is open and else open one of their own (`openHostPage`, `'new'`): they never replace another page's tab.
+  // The host's own pages. Home, Plugins and Data sources (`WINDOW_PAGES`, the top row's buttons too) show the page's own tab where it is open and else open one of their own (`openHostPage`, `'new'`): they never replace another page's tab.
   // A page the window does not offer (`HostPageDefinition.unavailable`) is left out.
   for (const page of allHostPages().filter((candidate) => candidate.unavailable?.() === undefined)) {
     commands.push({
@@ -1418,10 +1422,10 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     };
   };
 
-  // The top row's Home and Plugins buttons run these two commands through `run`, as the palette's rows do: one path. A page the window does not offer has no button.
+  // The top row's buttons of the host's pages run these commands through `run`, as the palette's rows do: one path. A page the window does not offer has no button.
   const windowCommands = WINDOW_PAGES.flatMap((id) => {
     const page = allHostPages().find((candidate) => candidate.id === id && candidate.unavailable?.() === undefined);
-    return page === undefined ? [] : [{ id: `host.${id}`, title: page.title, icon: page.icon }];
+    return page === undefined ? [] : [{ id: `host.${id}`, title: page.title, icon: page.icon, needs: id === DATA_SOURCES_PAGE ? deps.sourceNeeds : undefined }];
   });
   return {
     store, announcer, opening, attach, run,

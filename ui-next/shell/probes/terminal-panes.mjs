@@ -265,17 +265,14 @@ export const PANES_CONTROLS = {
     stage: 'full',
     after: (page) => page.evaluate(() => document.querySelectorAll('[data-terminal-tool="split"]').forEach((button) => button.removeAttribute('aria-disabled'))),
   },
-  // Every WebGL context is lost 100 ms after it was made, so the next showing makes another: a context for each showing.
+  // A context for each showing: what a pane that asked the GPU anew every time it came back would do. (A lost context is no longer asked for again, so losing them plants nothing.)
   'panes-gl-every-show': {
     assertion: 'panes.gl',
     section: 'panes-gl',
     init: () => {
-      const getContext = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
-        const context = getContext.call(this, kind, ...rest);
-        if (context !== null && (kind === 'webgl' || kind === 'webgl2')) setTimeout(() => context.getExtension('WEBGL_lose_context')?.loseContext(), 100);
-        return context;
-      };
+      document.addEventListener('click', (event) => {
+        if (event.target.closest?.('[data-shell-part="panelToggle"]') !== null) document.createElement('canvas').getContext('webgl2');
+      }, true);
     },
   },
   // A violation that exists only in the panes: an image with no text alternative.
