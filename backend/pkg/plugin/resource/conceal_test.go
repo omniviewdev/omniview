@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
