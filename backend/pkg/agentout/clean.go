@@ -129,6 +129,10 @@ func keptASCII(c byte) bool {
 // droppedRune reports whether r is a character that is left out of the text: a control
 // character, a directional control or a tag character.
 func droppedRune(r rune) bool {
+	// Printable ASCII is none of these, and is told so without a table.
+	if r >= ' ' && r < del {
+		return false
+	}
 	return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || tagCharsFirst <= r && r <= tagCharsLast
 }
 

@@ -1021,12 +1021,32 @@ func (r *Relay) tellContextWantsLocked() {
 // over a plugin's own tools. It is the only code that gives a tool the conflict
 // status.
 func finalizeCatalog(catalog []ToolInfo) {
-	sort.SliceStable(catalog, func(i, j int) bool {
-		if catalog[i].MCPName != catalog[j].MCPName {
-			return catalog[i].MCPName < catalog[j].MCPName
+	// The order is found on the entries' places and the entries are moved to it once: an entry is large, and a stable sort of the entries themselves moves each of them many times. The place decides a tie, as a stable sort does.
+	order := make([]int, len(catalog))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(a, b int) int {
+		if c := strings.Compare(catalog[a].MCPName, catalog[b].MCPName); c != 0 {
+			return c
 		}
-		return catalog[i].PluginID < catalog[j].PluginID
+		if c := strings.Compare(catalog[a].PluginID, catalog[b].PluginID); c != 0 {
+			return c
+		}
+		return a - b
 	})
+	for i := range order {
+		if order[i] == i {
+			continue
+		}
+		// One cycle of the order: each place takes its entry from the place that the order names, and is marked as done.
+		held, to := catalog[i], i
+		for from := order[to]; from != i; from = order[to] {
+			catalog[to], order[to] = catalog[from], to
+			to = from
+		}
+		catalog[to], order[to] = held, to
+	}
 	for first := 0; first < len(catalog); {
 		end := first + 1
 		for end < len(catalog) && catalog[end].MCPName == catalog[first].MCPName {
