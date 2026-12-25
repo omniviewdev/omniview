@@ -57,7 +57,7 @@ func TestAFullPreviewQuestionOfAnotherPluginFits(t *testing.T) {
 	_, message, fits := configQuestionText(fullPreviewQuestion())
 
 	require.True(t, fits)
-	assert.LessOrEqual(t, strings.Count(message, "\n")+1, maxQuestionLines)
+	assert.LessOrEqual(t, questionSize(message), maxQuestionLines)
 }
 
 const eksCluster = "arn:aws:eks:us-east-1:123456789012:cluster/platform-production-use1"
@@ -111,18 +111,18 @@ func TestOrdinaryPreviewsOfAnotherPluginFitWithRoomToSpare(t *testing.T) {
 			_, message, fits := configQuestionText(c.question)
 
 			require.True(t, fits)
-			assert.LessOrEqual(t, strings.Count(message, "\n")+1, c.most)
-			t.Logf("%d lines", strings.Count(message, "\n")+1)
+			assert.LessOrEqual(t, questionSize(message), c.most)
+			t.Logf("%d lines", questionSize(message))
 		})
 	}
 }
 
-// unwrapped is the message with its wrapped lines joined and without the marks around quoted text.
+// unwrapped is the message of a question that is shown, as it reads.
 func unwrapped(t *testing.T, q hubsignals.ConfigQuestion) string {
 	t.Helper()
 	_, message, fits := configQuestionText(q)
 	require.True(t, fits)
-	return strings.NewReplacer("\n"+continuation, "", isolate, "", isolateEnd, "", string(hardSpace), " ").Replace(message)
+	return plain(message)
 }
 
 func TestAPreviewOfAnotherPluginShortensWithoutHidingWhichOneIsMeant(t *testing.T) {
@@ -164,7 +164,7 @@ func TestAnExpressionIsCutNoFurtherThanItMustBe(t *testing.T) {
 	_, message, fits := configQuestionText(withExpression(fullPreviewQuestion(), long))
 
 	require.True(t, fits)
-	lines := strings.Count(message, "\n") + 1
+	lines := questionSize(message)
 	assert.LessOrEqual(t, lines, maxQuestionLines-spareQuestionLines)
 	assert.GreaterOrEqual(t, lines, maxQuestionLines-spareQuestionLines-1, "the room is used")
 }
@@ -306,41 +306,29 @@ func TestAReplacedBindingsValuesAreShownAsChangedAndRemoved(t *testing.T) {
 	}
 }
 
-func TestEachOriginIsOnItsOwnLineAndBrokenOnlyAfterADot(t *testing.T) {
+// An origin is a line of its own, so that no text beside it reads as a part of the host's name.
+func TestEachOriginIsOnItsOwnLine(t *testing.T) {
 	const long = "https://metrics.example.com.abcdefghijklmnop.evil.example:443"
 	q := saveQuestion()
 	q.Settings[0].Value, q.Settings[0].URLOrigins = long, []string{long, "https://second.example:443"}
 	q.Origins = []string{long, "https://third.example:443"}
+
 	got := lines(t, q)
-	var parts []string
-	for i, line := range got {
-		if !strings.HasPrefix(line, "  https://metrics.") {
-			continue
-		}
-		origin := strings.TrimPrefix(line, "  ")
-		for _, next := range got[i+1:] {
-			if !strings.HasSuffix(origin, ".") {
-				break
-			}
-			origin += strings.TrimPrefix(next, continuation)
-		}
-		parts = append(parts, origin)
+
+	for _, origin := range []string{long, "https://second.example:443", "https://third.example:443"} {
+		assert.Contains(t, got, origin)
 	}
-	assert.Equal(t, []string{long, long}, parts, "%s", strings.Join(got, "\n"))
-	assert.Contains(t, got, "  https://second.example:443")
-	assert.Contains(t, got, "  https://third.example:443")
 }
 
-func TestASettingThatMayAlsoNameAnAddressIsSaidAtTheTop(t *testing.T) {
+// A setting with no address that was read may still name one.
+func TestASettingThatMayAlsoNameAnAddressIsSaid(t *testing.T) {
 	q := saveQuestion()
 	q.Settings = []hubsignals.QuestionSetting{
 		{Name: "host", Value: "elsewhere.example"},
 		{Name: "note", Value: "see https://docs.example", URL: true, URLOrigins: []string{"https://docs.example:443"}},
 	}
-	got := text(t, q)
-	said := strings.Index(got, "Other settings may also name an address.")
-	require.GreaterOrEqual(t, said, 0, got)
-	assert.Less(t, said, strings.Index(got, "Plugin: "))
+	facts, _, _ := strings.Cut(text(t, q), "\n\n")
+	assert.Contains(t, facts, `May also name an address: "host"`)
 
 	all := saveQuestion()
 	all.Settings = all.Settings[:1]
@@ -348,8 +336,5 @@ func TestASettingThatMayAlsoNameAnAddressIsSaidAtTheTop(t *testing.T) {
 }
 
 func TestTheWindowOfAQuestionIsTheHostsText(t *testing.T) {
-	_, message, fits := configQuestionText(previewQuestion())
-	require.True(t, fits)
-	joined := strings.ReplaceAll(message, "\n"+continuation, "")
-	assert.Contains(t, joined, "Window: rows since no limit until no limit, newest first, at most 5")
+	assert.Contains(t, unwrapped(t, previewQuestion()), "Window: rows since no limit until no limit, newest first, at most 5")
 }

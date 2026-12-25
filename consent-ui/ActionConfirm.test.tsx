@@ -1151,6 +1151,28 @@ describe('next consent window', () => {
     expect(whole.prompt.queryByRole('img', { name: 'About this request' })).toBeNull();
   });
 
+  it('draws what a question of the host quotes between isolates as a text of its own direction, and marks them in anyone else\'s', async () => {
+    const quoted = '\u2068\u05d0\u05d1\u2069';
+    const asked = { stage: 'settings', title: `Send "${quoted}" to metrics.example?`, message: `Saved datasource: "${quoted}"`, providerDeclared: false } as const;
+    const { prompt } = await show(asked);
+    expect(prompt.getByRole('heading', { level: 1 })).toHaveTextContent('Send "\u05d0\u05d1" to metrics.example?');
+    expect(prompt.getByRole('heading', { level: 1 }).textContent).not.toContain('U+2068');
+    const isolates = prompt.getAllByText('\u05d0\u05d1', { selector: 'bdi' });
+    expect(isolates).toHaveLength(2);
+    cleanup();
+
+    const plugin = await show({ message: `Says ${quoted}`, providerDeclared: true });
+    expect(plugin.prompt.getByText(/U\+2068/)).toBeVisible();
+  });
+
+  it('never cuts the title of a question about settings, and lets an address break after its dots', async () => {
+    const address = 'https://metrics.corp.example.com.evil.example:443';
+    const { prompt } = await show({ stage: 'settings', title: 'Send "token" to metrics.corp.example.com.evil.example:443?', message: `Sends to:\n${address}`, providerDeclared: false });
+    expect(prompt.getByRole('heading', { level: 1 }).parentElement).toHaveAttribute('data-whole');
+    const line = prompt.getByText((_, element) => element?.tagName === 'BDI' && element.textContent === address);
+    expect(line.querySelectorAll('wbr')).toHaveLength(5);
+  });
+
   it('never lets a label of a plugin with more spaces in it pass for one of the host\'s own', async () => {
     const scope = [{ dimension: 'asked  by', value: 'IDE window' }, { dimension: 'connection   id', value: 'c1' }];
     const { prompt } = await show({ target: { ...userRequest.target, Scope: { 'resource-scope': JSON.stringify(scope) } } });

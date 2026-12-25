@@ -345,7 +345,7 @@ func sourceQuestion(
 	return ConfigQuestion{
 		Operation: operation, Plugin: key.Plugin, Connection: key.Connection, DatasourceID: "", Datasource: source.Name, Type: productOf(form, source.Type),
 		Settings: named.settings, CredentialSlot: source.CredentialSlot, Origins: named.origins, Replaces: nil, Details: nil, Binding: nil,
-		PluginName: plugin, SignIn: signIn, SendsTo: origin, Shares: nil, Subject: nil, Receiver: nil,
+		PluginName: plugin, SignIn: signIn, SendsTo: origin, Shares: nil, Subject: nil, Receiver: nil, Session: "", Fields: form.Fields,
 	}, nil
 }
 

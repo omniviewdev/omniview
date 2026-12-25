@@ -127,6 +127,14 @@ func (s *seat) release() {
 	}
 }
 
+type shownKey struct{}
+
+// OnShown returns ctx with shown to be called when the question asked with it is put to the approver: one that is refused, or that still waits for its turn when it
+// ends, was never seen.
+func OnShown(ctx context.Context, shown func()) context.Context {
+	return context.WithValue(ctx, shownKey{}, shown)
+}
+
 // Ask waits for consent. Its deadline includes time waiting for the approver.
 // A full queue or an unavailable approver fails closed, and a question that does
 // not match the caller it was admitted for is refused as an internal error.
@@ -290,6 +298,9 @@ func (l *lane) present(ctx, presentCtx context.Context, req *access.Confirmation
 		return stop
 	}
 	req.ID = uuid.NewString()
+	if shown, ok := presentCtx.Value(shownKey{}).(func()); ok {
+		shown()
+	}
 	approved, err := l.approver.Approve(presentCtx, *req)
 	if err != nil {
 		return confirmationUnavailable

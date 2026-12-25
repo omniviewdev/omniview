@@ -189,8 +189,14 @@
     white-space: pre-wrap;
   }
 
+  /* A line of the host's that wraps is indented, so that no name that wraps starts a line that reads as one of the host's. */
+  .message[data-lines] > p {
+    padding-inline-start: var(--ov-spacing-12);
+    text-indent: calc(-1 * var(--ov-spacing-12));
+  }
+
   /* A title with values is never clipped: what it says of the last one is as much a part of the question as the first. */
-  .title:not([data-parts]) > *,
+  .title:not([data-parts], [data-whole]) > *,
   .clip {
     display: -webkit-box;
     overflow: hidden;

@@ -57,7 +57,7 @@ export function Setup({ page, onSaved }: { readonly page: Page; readonly onSaved
         })}
       </Scroller>
       <div className={styles.foot}>
-        <Button onClick={adding.cancel} disabledReason={draft.saving ? 'Working' : undefined}>Cancel</Button>
+        <Button onClick={adding.cancel} disabledReason={draft.saving && !page.asking ? 'Working' : undefined}>Cancel</Button>
       </div>
     </div>
   );

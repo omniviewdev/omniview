@@ -218,17 +218,6 @@ func (a *dialogApprover) take(pair grantPair) (func(), error) {
 	return a.turn(), nil
 }
 
-// takeTurn gives the caller the one dialog's turn, and is false while a dialog stands. The questions of datasource settings share it (signals_confirm.go).
-func (a *dialogApprover) takeTurn() (func(), bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.standing {
-		return nil, false
-	}
-	a.standing = true
-	return a.turn(), true
-}
-
 // turn gives back the turn that was just taken, once: a second call could end the turn of a later question.
 func (a *dialogApprover) turn() func() {
 	return sync.OnceFunc(func() {
