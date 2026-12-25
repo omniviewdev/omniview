@@ -167,7 +167,8 @@ export type CodeEditorProps = {
   /** One of the kit's languages, or one the caller defines (`EditorLanguageDefinition`): how the text is read, coloured and completed. Give the same definition each time: it is registered by its name. */
   readonly language: EditorLanguage | EditorLanguageDefinition;
   readonly value: string;
-  readonly onChange?: ((value: string) => void) | undefined;
+  /** Told of each change the person makes, never of a new `value`. `history` is true when the change is the editor's Undo or Redo, not something typed or pasted. */
+  readonly onChange?: ((value: string, change: { readonly history: boolean }) => void) | undefined;
   readonly accessibleLabel: string;
   readonly readOnly?: boolean | undefined;
   /** Optional local JSON Schema. External references are not loaded. Diagnostics are editing assistance, not submission validation. */

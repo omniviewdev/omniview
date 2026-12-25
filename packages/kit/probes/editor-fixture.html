@@ -40,7 +40,7 @@
   <body>
     <div class="scrollport"><main id="root"></main></div>
     <script type="module">
-      import { createElement } from 'react';
+      import { createElement, useState } from 'react';
       import { createRoot } from 'react-dom/client';
       import { CodeEditor, ThemeProvider } from '@omniviewdev/kit';
       import '@omniviewdev/kit/styles.css';
@@ -86,11 +86,25 @@ ${Array.from({ length: 25 }, (_, i) => `        - name: SETTING_${i}\n          
       };
       const container = { items: { properties: { ports, imagePullPolicy: { enum: ['Always', 'IfNotPresent', 'Never'] } } } };
       const schema = { properties: { spec: { properties: { containers: container } } } };
-      createRoot(document.getElementById('root')).render(createElement(ThemeProvider, null,
-        createElement(CodeEditor, {
-          uri: 'editor-probe.yaml', accessibleLabel: 'Editor fixture', language: 'yaml', value, schema,
-        }),
-      ));
+      // `?update`: a document whose text the probe replaces from outside, as a watched object's does. `&read-only` shows it without a way to write it.
+      const params = new URLSearchParams(location.search);
+      function Updating() {
+        const [text, setText] = useState(value);
+        const [history, setHistory] = useState([]);
+        window.editorUpdate = { value: text, set: setText, history };
+        return createElement(CodeEditor, {
+          uri: 'editor-update.yaml', accessibleLabel: 'Editor fixture', language: 'yaml', value: text,
+          onChange: params.has('read-only') ? undefined : (next, change) => {
+            setText(next);
+            setHistory((all) => [...all, change.history]);
+          },
+          readOnly: params.has('read-only'),
+        });
+      }
+
+      createRoot(document.getElementById('root')).render(createElement(ThemeProvider, null, params.has('update')
+        ? createElement(Updating)
+        : createElement(CodeEditor, { uri: 'editor-probe.yaml', accessibleLabel: 'Editor fixture', language: 'yaml', value, schema })));
     </script>
   </body>
 </html>
