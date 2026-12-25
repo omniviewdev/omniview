@@ -19,6 +19,9 @@ const MOST_FIELDS = 256;
 const MOST_CURRENT = 4096;
 const MOST_UNIT = 32;
 const MOST_SET_BY = 253;
+/** A unit and a setBy are one printable line, as the SDK takes them: no space but the plain one, none at either end, no angle bracket. */
+const LINE = /^(?! )[\p{L}\p{M}\p{N}\p{P}\p{S} ]+(?<! )$/u;
+const bytes = (text: string): number => new TextEncoder().encode(text).length;
 /** The most characters of a current value that the form's line says. */
 const SAID_CURRENT = 80;
 /** Characters that draw nothing, turn text around or break a line: a line of plain words holds none. */
@@ -40,7 +43,7 @@ function currentOf(value: Value, type: SchemaProperty['type']): string | boolean
     case 'boolean':
       return value.kind === 'bool' ? value.value : undefined;
     case 'string':
-      return value.kind === 'string' && value.value.length <= MOST_CURRENT ? value.value : undefined;
+      return value.kind === 'string' && bytes(value.value) <= MOST_CURRENT ? value.value : undefined;
     case 'integer':
       return numberOf(value, true);
     case 'number':
@@ -52,7 +55,10 @@ function currentOf(value: Value, type: SchemaProperty['type']): string | boolean
 }
 
 const lineOf = (value: Value, most: number): string | undefined =>
-  value.kind === 'string' && value.value !== '' && value.value.length <= most && !UNPLAIN.test(value.value) ? value.value : undefined;
+  value.kind === 'string' && LINE.test(value.value) && !/[<>]/.test(value.value) && bytes(value.value) <= most ? value.value : undefined;
+
+/** Whole numbers are compared whole: two past a double's reach are still told apart. */
+const above = (minimum: string, maximum: string, whole: boolean): boolean => (whole ? BigInt(minimum) > BigInt(maximum) : Number(minimum) > Number(maximum));
 
 /** One field's entry, or nothing for one that the property cannot show. */
 function fieldOf(entry: Value, type: SchemaProperty['type']): FieldState | undefined {
@@ -89,7 +95,7 @@ function fieldOf(entry: Value, type: SchemaProperty['type']): FieldState | undef
     }
   }
 
-  return read.minimum !== undefined && read.maximum !== undefined && Number(read.minimum) > Number(read.maximum) ? undefined : read;
+  return read.minimum !== undefined && read.maximum !== undefined && above(read.minimum, read.maximum, type === 'integer') ? undefined : read;
 }
 
 /** The read's result against the action's parameters; nothing for a result that is not form state. A field the schema does not declare is left out. */
