@@ -86,7 +86,6 @@ describe('the pages', () => {
     expect(screen.getByRole('region', { name: 'Appearance' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: 'Appearance' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual(['Theme', 'Layout & Text', 'Window Material', 'Opacity', 'Accessibility']);
-    expect(screen.getByText('Customize the look and feel of the application')).toBeInTheDocument();
     expect(screen.queryByText(/Only backgrounds change|Active (here|in this window)/i)).toBeNull();
   });
 

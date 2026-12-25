@@ -18,7 +18,7 @@ describe('the pages', () => {
   });
 
   it('say what the host says: its label, its description and its glyph name', () => {
-    expect(model.pages.find((page) => page.id === 'developer')).toMatchObject({ title: 'Advanced', description: 'Settings for developing or writing plugins within Omniview', icon: 'LuBeaker' });
+    expect(model.pages.find((page) => page.id === 'developer')).toMatchObject({ title: 'Advanced', description: '', icon: 'LuBeaker' });
   });
 
   it('sort pages of equal order by label, and carry the parent, keywords and custom page a category declares', () => {

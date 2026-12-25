@@ -11,7 +11,7 @@ const defaultPprofPort = 6060
 var Developer = settings.Category{
 	ID:          "developer",
 	Label:       "Advanced",
-	Description: "Settings for developing or writing plugins within Omniview",
+	Description: "",
 	Icon:        "LuBeaker",
 	Order:       orderDeveloper,
 	Groups:      developerGroups(),
@@ -19,7 +19,7 @@ var Developer = settings.Category{
 		"show_feature_channels": {
 			ID:          "show_feature_channels",
 			Label:       "Show feature channels",
-			Description: "List feature branch release channels for the app and plugins.",
+			Description: "",
 			Type:        settings.Toggle,
 			Default:     false,
 		},
@@ -77,7 +77,7 @@ var Developer = settings.Category{
 		"gopath": {
 			ID:          "gopath",
 			Label:       "Go",
-			Description: "Path to the Go executable.",
+			Description: "",
 			Type:        settings.Text,
 			Default:     "",
 			Validator:   validateGoExecutable,
@@ -108,7 +108,7 @@ var Developer = settings.Category{
 		"nodepath": {
 			ID:          "nodepath",
 			Label:       "Node",
-			Description: "Path to the Node executable.",
+			Description: "",
 			Type:        settings.Text,
 			Default:     "",
 			FileSelection: &settings.SettingFileSelection{
