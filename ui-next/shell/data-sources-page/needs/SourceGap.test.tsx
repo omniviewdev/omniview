@@ -165,7 +165,7 @@ describe('the way in from a chart', () => {
     await gap({ saved: [KEPT], providers: [foreign, NATIVE] }, { listed: [EAST, connection('gamma', 'g-1', 'North')] });
     await settle();
 
-    expect(screen.getByRole('button', { name: 'Use Prod metrics from \u2068Gamma\u2069' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Use Prod metrics from the plugin \u2068Gamma\u2069' })).toBeTruthy();
   });
 
   it('asks again of a connection that was busy with another operation', async () => {
