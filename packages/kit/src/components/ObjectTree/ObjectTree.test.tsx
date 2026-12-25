@@ -753,6 +753,12 @@ describe('ObjectTree names', () => {
     expect(copied[0]?.path).toEqual(['dnsNames']);
   });
 
+  it('counts no match for the name of the tree itself, which is no row', () => {
+    render(<Harness value={{ size: 1 }} labelOf={() => undefined} />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Widget' } });
+    expect(screen.queryByText(/^1 match/)).toBeNull();
+  });
+
   it('finds a member by the words on screen and by its own name', () => {
     render(<Harness value={{ dnsNames: 'a.example', other: 'b' }} labelOf={(at) => (at.join() === 'dnsNames' ? 'DNS names' : undefined)} />);
     for (const query of ['dns names', 'dnsNames']) {

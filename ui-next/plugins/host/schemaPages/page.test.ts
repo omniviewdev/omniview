@@ -30,7 +30,7 @@ describe('the overview of an object of a type nobody knows in advance', () => {
   });
 
   it('draws what a person writes first and the bookkeeping last, without what the server keeps for itself', () => {
-    const fields = treeFields(body, presentation, [], ['alpha']);
+    const fields = treeFields(body, presentation, [], [['name', 'alpha']]);
     expect(fields.map(({ name, aside }) => [name, aside])).toEqual([['spec', false], ['fields', false], ['state', false], ['meta', true]]);
     const meta = fields.at(-1)!.value;
     expect(meta.kind === 'map' && Object.keys(meta.value)).toEqual(['made', 'tags']);
@@ -50,7 +50,7 @@ describe('the overview of an object of a type nobody knows in advance', () => {
   });
 
   it('keeps a covered value wherever it lies, so that it can be revealed', () => {
-    const meta = treeFields(body, presentation, [['meta', 'journal', '0']], ['alpha']).at(-1)!.value;
+    const meta = treeFields(body, presentation, [['meta', 'journal', '0']], [['name', 'alpha']]).at(-1)!.value;
     expect(meta.kind === 'map' && Object.keys(meta.value)).toContain('journal');
   });
 
@@ -68,6 +68,14 @@ describe('the overview of an object of a type nobody knows in advance', () => {
     const ids = (body: Value) => overviewSections(address, 'beta', body, typed)[0];
     expect(JSON.stringify(ids(map({ config: map({ link: text('plain') }) })))).toContain('field:link');
     expect(JSON.stringify(ids(map({ config: map({ link: COVERED }) })))).not.toContain('field:link');
+  });
+
+  it('keeps a value in its tree that no cell can draw, and one that only reads like the name', () => {
+    const typed: TypePresentation = { ...presentation, columns: [{ id: 'next', title: 'Next', path: ['config', 'next'], cell: 'time', priority: 0 }] };
+    const [config] = treeFields(map({ config: map({ next: text('Never') }) }), typed);
+    expect(config?.value).toEqual(map({ next: text('Never') }));
+    const meta = treeFields(map({ meta: map({ made: text('2026-12-20T00:00:00Z'), note: text('alpha'), name: text('alpha') }) }), presentation, [], [['name', 'alpha']]).at(-1)!.value;
+    expect(meta.kind === 'map' && Object.keys(meta.value)).toEqual(['made', 'note']);
   });
 
   it('says a name in words, with its abbreviations in capitals', () => {

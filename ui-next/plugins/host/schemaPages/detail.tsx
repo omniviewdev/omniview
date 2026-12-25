@@ -163,7 +163,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
     [target, type, object, displayName, overview],
   );
   // The words the identity says, which the object's bookkeeping does not say again.
-  const identified = useMemo(() => [object.id, ...object.scope.map(({ value }) => value)], [object]);
+  const identified = useMemo(() => [['name', object.id] as const, ...object.scope.map(({ dimension, value }) => [dimension, value] as const)], [object]);
   const facts = [
     { text: title },
     // The line holds four facts, and the age is kept.

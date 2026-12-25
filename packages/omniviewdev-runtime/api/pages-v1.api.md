@@ -353,6 +353,7 @@ export type DetailSectionBase = {
 export type DetailSource = {
     readonly state: DetailState;
     readonly view: DetailView | undefined;
+    readonly readAt?: number | undefined;
     readonly refreshing: boolean;
     readonly refresh: () => Promise<void>;
 };

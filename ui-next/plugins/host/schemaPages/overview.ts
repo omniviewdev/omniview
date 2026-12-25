@@ -5,7 +5,7 @@ import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/con
 import { clipText } from '../../../page/sectionClip';
 import { COVERED } from './conceal';
 import { nameWords } from './words';
-import { cellAt, conditionRole, hasStatus, own, scalarText, statusCell, valueAt } from './cells';
+import { cellAt, conditionRole, conditionWord, hasStatus, own, scalarText, statusCell, valueAt } from './cells';
 
 // What the Overview of the host's page of one object holds: the sections of cells, which are those of every detail page, and the fields that each get a tree. The members of a record that the page names are those the type's presentation names, which the
 // host serves only while it can tell that their values are not secret.
@@ -32,7 +32,9 @@ function identity(address: ResourceAddress, displayName: string | undefined, bod
   }
 
   // What the type's list shows of an object is what a person asks of it first. A column the rows above already say is not said twice.
-  const said = [presentation?.createdField, presentation?.statusField].filter((path) => path !== undefined).map((path) => JSON.stringify(path));
+  // The status field is said by the status only where no condition's word stands for it.
+  const stated = body !== undefined && conditionWord((path) => valueAt(body, path), presentation) === undefined ? presentation?.statusField : undefined;
+  const said = [presentation?.createdField, stated].filter((path) => path !== undefined).map((path) => JSON.stringify(path));
   for (const { id, title, path, cell, priority } of body === undefined ? [] : presentation?.columns ?? []) {
     // A covered value is said once, in its tree, which is where it can be revealed.
     if (priority === 0 && !said.includes(JSON.stringify(path)) && scalarText(valueAt(body, path)) !== COVERED.value) {

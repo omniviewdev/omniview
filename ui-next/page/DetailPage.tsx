@@ -427,6 +427,8 @@ function useReadOnReturn(readAt: number | undefined, read: () => Promise<void>):
   useLayoutEffect(() => {
     reader.current = read;
   });
+  // One read at a time: coming back says so twice, as a window that is seen and then focused does.
+  const reading = useRef(false);
   // A new time of reading is the only new fact: an answer that leaves it where it was is not asked for again and again.
   useEffect(() => {
     if (readAt === undefined) {
@@ -434,8 +436,13 @@ function useReadOnReturn(readAt: number | undefined, read: () => Promise<void>):
     }
 
     const back = () => {
-      if (document.visibilityState === 'visible' && Date.now() - readAt > READ_STALE_MS) {
-        reader.current().catch(() => undefined);
+      if (!reading.current && document.visibilityState === 'visible' && Date.now() - readAt > READ_STALE_MS) {
+        reading.current = true;
+        const done = () => {
+          reading.current = false;
+        };
+
+        reader.current().then(done, done);
       }
     };
 

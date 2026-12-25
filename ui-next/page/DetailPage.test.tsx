@@ -385,4 +385,15 @@ describe('a page that nothing keeps current', () => {
     rerender(page(source({ kind: 'ready' }, view, { readAt: NOW - 30_000, refresh })));
     expect(refresh).toHaveBeenCalledTimes(1);
   });
+
+  it('asks once for one return, however many times the window says it', () => {
+    const refresh = vi.fn(async () => new Promise<void>(() => undefined));
+    render(page(source({ kind: 'ready' }, view, { readAt: NOW - 30_000, refresh })));
+    vi.setSystemTime(NOW + 31_000);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 });

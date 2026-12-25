@@ -7,7 +7,7 @@ import { SECTION_LIMITS } from '../../../page/sectionLimits';
 import { copyToClipboard } from '../../../shell';
 import { useMaybeNotices } from '../../../shell/notices/context';
 import { coveredJSON, declaredKey, type Covered } from './conceal';
-import { treeFields } from './fields';
+import { treeFields, type Said } from './fields';
 import { nameWords } from './words';
 import styles from './trees.module.css';
 
@@ -32,7 +32,7 @@ function openRows(value: unknown): number {
 }
 
 /**
- * One tree for each top-level field of the body that no section of cells draws, as many as a view draws sections. The values at `covered` are drawn as a mask until the person reveals one. `said` is the words the identity section has said of
+ * One tree for each top-level field of the body that no section of cells draws, as many as a view draws sections. The values at `covered` are drawn as a mask until the person reveals one. `said` is what the identity section has said of
  * the object.
  */
 export function ObjectSections({ body, covered, declared, incarnation, presentation, said }: {
@@ -42,7 +42,7 @@ export function ObjectSections({ body, covered, declared, incarnation, presentat
   readonly declared: ReadonlySet<string>;
   readonly incarnation: string;
   readonly presentation: TypePresentation | undefined;
-  readonly said: readonly string[];
+  readonly said: readonly Said[];
 }) {
   const say = useMaybeNotices()?.announcer.polite.announce;
   const { fields, hidden } = useMemo(() => {
@@ -79,7 +79,7 @@ export function ObjectSections({ body, covered, declared, incarnation, presentat
         };
 
         const rows = openRows(value);
-        const tall = !aside && rows > TALL_ROWS;
+        const tall = rows > TALL_ROWS;
         return (
           <SectionCard key={name} title={title} data-detail-section={`field:${clipText(name, CELL_LIMITS.word)}`}>
             <div className={tall ? styles.tall : undefined}>

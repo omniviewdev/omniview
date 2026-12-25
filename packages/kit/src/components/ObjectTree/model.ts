@@ -896,7 +896,7 @@ export function searchOf(snapshot: Snapshot, matcher: Matcher, view?: View): Fou
   let hits = 0;
   for (const entry of snapshot.entries) {
     const group = isGroup(entry);
-    const self = (typeof entry.segment === 'string' && matcher.test(entry.segment)) || (view?.words !== undefined && matcher.test(labelOf(view, entry))) || (!group && matcher.test(entry.text));
+    const self = (typeof entry.segment === 'string' && matcher.test(entry.segment)) || (view?.words !== undefined && entry.parent !== undefined && matcher.test(labelOf(view, entry))) || (!group && matcher.test(entry.text));
     if (!self) {
       continue;
     }
