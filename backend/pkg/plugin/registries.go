@@ -289,6 +289,17 @@ func indexOfRegistrySource(entries []configuredRegistry, source string) int {
 	})
 }
 
+// askForToken reads the token of the client before any request is made, where a person may be asked for it: the prompt has a
+// time of its own (registryPromptTimeout), and that of the request does not begin until it is answered.
+func (pm *pluginManager) askForToken(ctx context.Context, client *registry.Client) error {
+	if pm.registries == nil || !keycustody.PromptsAllowed(keycustody.RegistryReadContext(ctx, pm.registries.tokens)) {
+		return nil
+	}
+	prompt, cancel := context.WithTimeout(ctx, registryPromptTimeout)
+	defer cancel()
+	return client.ReadTokenAhead(prompt)
+}
+
 func (pm *pluginManager) primaryRegistry() Registry {
 	pm.syncRegistryURL()
 	source, endpoint := pm.registryClient.SourceSnapshot()

@@ -119,7 +119,14 @@ func (s *RegistryService) client(ctx context.Context, source string) (*registry.
 		return nil, ctx, registry.ErrRegistryChanged
 	}
 	client, _, err := s.set.pm.registryClientForSource(ctx, source)
-	return client, keycustody.ByAPerson().Context(ctx), err
+	if err != nil {
+		return nil, ctx, err
+	}
+	person := keycustody.ByAPerson().Context(ctx)
+	if err = s.set.pm.askForToken(person, client); err != nil {
+		return nil, ctx, registryReadError(err)
+	}
+	return client, person, nil
 }
 
 // Registry and HTTP client errors can include response bodies or signed URLs.

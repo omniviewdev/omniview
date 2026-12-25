@@ -51,6 +51,9 @@ func (pm *pluginManager) PreviewRegistryTheme(ctx context.Context, pluginID stri
 	if err != nil {
 		return nil, themePreviewDownloadError(err)
 	}
+	if err = pm.askForToken(ctx, client); err != nil {
+		return nil, themePreviewDownloadError(err)
+	}
 	archive, digest, err := client.DownloadPluginFromSourceBounded(ctx, pluginID, selection.Version, selection.RegistrySource, maxRegistryThemeArchive)
 	if archive != "" {
 		defer os.Remove(archive)

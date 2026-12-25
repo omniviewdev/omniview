@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
@@ -196,10 +197,15 @@ type gate struct {
 	unanswered *atomic.Uint64
 	// dismissed counts the prompts that a person dismissed (see Person).
 	dismissed *atomic.Uint64
+	// prompt says whether a prompt is on the screen.
+	prompt *promptMark
 }
 
 func newGate() gate {
-	return gate{turn: make(chan struct{}, 1), unanswered: new(atomic.Uint64), dismissed: new(atomic.Uint64)}
+	return gate{
+		turn: make(chan struct{}, 1), unanswered: new(atomic.Uint64), dismissed: new(atomic.Uint64),
+		prompt: &promptMark{mu: sync.Mutex{}, up: make(chan struct{})},
+	}
 }
 
 // processGate is the gate that every custody of the process goes through: on macOS whether the keychain may wait for a person is
@@ -207,10 +213,51 @@ func newGate() gate {
 // one gate serves them all.
 var processGate = newGate() //nolint:gochecknoglobals // The setting that a call may not prompt is the process's, and so is the gate that keeps calls apart.
 
+// promptMark is whether a prompt is on the screen: up is closed while one is. The gate lets one call in at a time, so there is at
+// most one.
+type promptMark struct {
+	mu sync.Mutex
+	up chan struct{}
+}
+
+func (p *promptMark) shown() <-chan struct{} {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.up
+}
+
+func (p *promptMark) show() func() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	close(p.up)
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.up = make(chan struct{})
+	}
+}
+
+// gateKey is where the context of a call into the keystore has the gate that let it in.
+type gateKey struct{}
+
+// asking says that the call that ctx is of has a prompt on the screen, until the function that it returns is called.
+func asking(ctx context.Context) func() {
+	if g, ok := ctx.Value(gateKey{}).(gate); ok {
+		return g.prompt.show()
+	}
+	return func() {}
+}
+
 // enter waits for the gate, or for the end of the context, whichever is first. A context that has ended never gets in: with a
 // free gate both cases of the select are ready and select takes either at random, so the context is looked at again once the gate
 // is taken, and a call that is let in goes on to make its call into the keychain after its caller was given the context's error.
 func (g gate) enter(ctx context.Context) error {
+	// A call that may not ask a person waits for none of the time that one takes: with a prompt up it is told at once that the
+	// keystore is locked, whether it came while the prompt was up or was waiting already.
+	var prompt <-chan struct{}
+	if !PromptsAllowed(ctx) {
+		prompt = g.prompt.shown()
+	}
 	select {
 	case g.turn <- struct{}{}:
 		if err := ctx.Err(); err != nil {
@@ -220,6 +267,8 @@ func (g gate) enter(ctx context.Context) error {
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-prompt:
+		return errPromptUp
 	}
 }
 
@@ -303,7 +352,7 @@ func (o outcome) wipe() { clear(o.data) }
 // answers the context's error and fn runs on, and whatever it comes back with is wiped by the goroutine that ran it: no one is
 // waiting for it any more. The gate stays held until the outcome is handed over or wiped, so that a call that gets in after a
 // call that was given up on finds nothing of it left.
-func (k *keychain) call(ctx context.Context, fn func() outcome) (outcome, error) {
+func (k *keychain) call(ctx context.Context, fn func(context.Context) outcome) (outcome, error) {
 	unanswered := k.gate.unanswered.Load()
 	if err := k.gate.enter(ctx); err != nil {
 		return outcome{status: errSecSuccess, data: nil, length: 0}, err
@@ -315,7 +364,7 @@ func (k *keychain) call(ctx context.Context, fn func() outcome) (outcome, error)
 	finished := make(chan outcome)
 	abandoned := make(chan struct{})
 	go func() {
-		result := fn()
+		result := fn(context.WithValue(ctx, gateKey{}, k.gate))
 		// A caller whose own context ended says nothing of the keystore.
 		if k.noAnswer != 0 && result.status == k.noAnswer && ctx.Err() == nil {
 			k.gate.unanswered.Add(1)
@@ -349,7 +398,7 @@ func (k *keychain) Open(ctx context.Context, scope KeyID) (Key, error) {
 	// One byte more than a key: a longer item is not a key.
 	buffer := make([]byte, KeySize+1)
 	item, interactive := k.item(scope), PromptsAllowed(ctx)
-	result, err := k.call(ctx, func() outcome {
+	result, err := k.call(ctx, func(ctx context.Context) outcome {
 		length, status := k.api.read(ctx, item, buffer, interactive)
 		return outcome{status: status, data: buffer, length: length}
 	})
@@ -376,7 +425,7 @@ func (k *keychain) Create(ctx context.Context, scope KeyID) (Key, error) {
 	item, interactive := k.item(scope), PromptsAllowed(ctx)
 	// The key is made once the call is let in: a call that is refused makes no key bytes, and those of a call that the context
 	// gave up on are wiped by the goroutine that made them.
-	result, err := k.call(ctx, func() outcome {
+	result, err := k.call(ctx, func(ctx context.Context) outcome {
 		material := make([]byte, KeySize)
 		_, _ = rand.Read(material) // Read never fails.
 		return outcome{status: k.api.add(ctx, item, material, interactive), data: material, length: KeySize}
@@ -397,7 +446,7 @@ func (k *keychain) Delete(ctx context.Context, scope KeyID) error {
 		return err
 	}
 	item, interactive := k.item(scope), PromptsAllowed(ctx)
-	result, err := k.call(ctx, func() outcome {
+	result, err := k.call(ctx, func(ctx context.Context) outcome {
 		return outcome{status: k.api.remove(ctx, item, interactive), data: nil, length: 0}
 	})
 	if err != nil {

@@ -212,6 +212,10 @@ type scriptedService struct {
 	dismissed chan struct{}
 	// alias is the alias that a new collection was asked for under.
 	alias string
+	// garbled says that the service offers the encrypted session and answers values that cannot be decrypted, and sessions is
+	// how many it was asked to open.
+	garbled  bool
+	sessions int
 }
 
 const scriptedItem, scriptedPrompt = dbus.ObjectPath("/item"), dbus.ObjectPath("/prompt")
@@ -339,6 +343,12 @@ func forgeDismissal(from *dbus.Conn, caller string) error {
 
 // open offers the "plain" algorithm alone, as a service that has no other does.
 func (s *scriptedService) open(algorithm string, _ dbus.Variant) (dbus.Variant, dbus.ObjectPath, *dbus.Error) {
+	if s.garbled {
+		s.mu.Lock()
+		s.sessions++
+		s.mu.Unlock()
+		return dbus.MakeVariant([]byte{2}), "/session", nil
+	}
 	if algorithm != "plain" {
 		return dbus.MakeVariant(""), noObject, dbus.NewError("org.freedesktop.DBus.Error.NotSupported", nil)
 	}
@@ -346,6 +356,9 @@ func (s *scriptedService) open(algorithm string, _ dbus.Variant) (dbus.Variant, 
 }
 
 func (s *scriptedService) get(session dbus.ObjectPath) (sessionSecret, *dbus.Error) {
+	if s.garbled {
+		return sessionSecret{Session: session, Parameters: make([]byte, 16), Value: make([]byte, 17), ContentType: ""}, nil
+	}
 	value := make([]byte, KeySize)
 	value[0] = 1
 	return sessionSecret{Session: session, Parameters: nil, Value: value, ContentType: "application/octet-stream"}, nil
@@ -405,10 +418,9 @@ func TestACallerThatGivesUpOnAPromptIsLetGoAndSoIsTheNext(t *testing.T) {
 	_, err := custody.Open(ctx, NewKeyID())
 
 	require.ErrorIs(t, err, context.Canceled)
+	<-service.dismissed // The prompt that was given up on is taken back.
 	_, err = custody.Open(WithoutPrompts(t.Context()), NewKeyID())
 	require.ErrorIs(t, err, ErrLocked, "the abandoned prompt holds nothing")
-	// The call above waited for the abandoned one to end, so its prompt is off the screen by now.
-	assert.Len(t, service.dismissed, 1, "and it was taken back")
 }
 
 func TestAPromptWhoseKeyringApplicationGoesAwayEnds(t *testing.T) {
@@ -546,4 +558,42 @@ func TestANewUsersSaveAsksGNOMEKeyringForADefaultKeyring(t *testing.T) {
 	require.ErrorIs(t, err, ErrUnavailable)
 	require.ErrorIs(t, err, ErrNotSeen)
 	assert.Equal(t, errNoDefaultKeyring.sentence, Advice(err))
+}
+
+// A value that cannot be decrypted says that the two sides do not have one session: the next call opens another.
+func TestASessionWhoseValuesCannotBeDecryptedIsNotKept(t *testing.T) {
+	requireSecretServiceTest(t)
+	service := &scriptedService{garbled: true}
+	startScripted(t, service)
+	custody := secretCustody(t)
+
+	for range 2 {
+		_, err := custody.Open(t.Context(), NewKeyID())
+		require.ErrorIs(t, err, ErrUnavailable)
+	}
+
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	assert.Equal(t, 2, service.sessions)
+}
+
+// gnome-keyring lists the keyring that lasts as long as the session beside those that are kept, and it is not one of them.
+func TestTheKeyringOfTheSessionIsNotOneThatIsKept(t *testing.T) {
+	requireSecretServiceTest(t)
+	kept := func() []string {
+		session, status := dialSessionBus(t.Context(), replyLimit, connectSessionBus)
+		require.Equal(t, secretOK, status)
+		defer session.close()
+		keyrings, status := session.keyrings(t.Context())
+		require.Equal(t, secretOK, status)
+		return keyrings
+	}
+	t.Run("a new user", func(t *testing.T) {
+		startBus(t, "--session")
+		assert.Empty(t, kept())
+	})
+	t.Run("a user with a login keyring", func(t *testing.T) {
+		startKeyring(t)
+		assert.Equal(t, []string{"/org/freedesktop/secrets/collection/login"}, kept())
+	})
 }

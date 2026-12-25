@@ -31,6 +31,11 @@ type fakeSecrets struct {
 	// askFirst says that every item is shut until a person allows it, whatever its keyring, as KeePassXC has it with access
 	// confirmation on.
 	askFirst bool
+	// others is the keyrings that there are beside the one that the alias names.
+	others []string
+	// answer, when it is set, is what a prompt waits for once it is on the screen. asked is told that a call wants one, show is
+	// what it waits for before it is on the screen, and shown is told once it is.
+	asked, show, shown, answer chan struct{}
 }
 
 type fakeSecret struct {
@@ -44,7 +49,7 @@ const loginKeyring, otherKeyring = "/collection/login", "/collection/other"
 func newFakeSecrets() *fakeSecrets {
 	return &fakeSecrets{
 		mu: sync.Mutex{}, items: map[string]fakeSecret{}, next: 0, alias: loginKeyring, locked: map[string]bool{}, hides: false,
-		answers: false, prompts: 0, askFirst: false,
+		answers: false, prompts: 0, askFirst: false, others: nil, asked: nil, show: nil, shown: nil, answer: nil,
 	}
 }
 
@@ -60,6 +65,12 @@ func (f *fakeSecrets) defaultKeyring(context.Context) (string, int32) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.alias, secretOK
+}
+
+func (f *fakeSecrets) keyrings(context.Context) ([]string, int32) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.others, secretOK
 }
 
 // createKeyring makes the default keyring once the person agrees.
@@ -99,7 +110,14 @@ func (f *fakeSecrets) search(_ context.Context, attributes map[string]string) ([
 }
 
 // unlock takes keyrings and items, as the service does.
-func (f *fakeSecrets) unlock(_ context.Context, objects []string, interactive bool) int32 {
+func (f *fakeSecrets) unlock(ctx context.Context, objects []string, interactive bool) int32 {
+	if interactive && f.answer != nil {
+		f.asked <- struct{}{}
+		<-f.show
+		defer asking(ctx)()
+		f.shown <- struct{}{}
+		<-f.answer
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var shut []string
@@ -522,4 +540,58 @@ func TestAPersonsSaveMakesTheDefaultKeyringThatIsNotThere(t *testing.T) {
 	require.NoError(t, err)
 	key.Destroy()
 	assert.Equal(t, loginKeyring, fake.alias)
+}
+
+// A prompt can be on the screen for as long as a person takes. What may not ask them waits for none of it: it is told that the
+// keyring is locked, whether it comes while the prompt is up or was waiting already.
+func TestACallThatMayNotPromptIsAnsweredAtOnceWhileAPromptIsUp(t *testing.T) {
+	for name, queuedFirst := range map[string]bool{"a call that comes while it is up": false, "a call that waited already": true} {
+		t.Run(name, func(t *testing.T) {
+			store, fake := lockedTokens(t)
+			fake.answers = true
+			fake.asked, fake.show = make(chan struct{}, 1), make(chan struct{})
+			fake.shown, fake.answer = make(chan struct{}), make(chan struct{})
+			person := make(chan error, 1)
+			go func() {
+				_, err := read(ByAPerson().Context(context.Background()), store)
+				person <- err
+			}()
+			<-fake.asked // The person's call has its turn.
+			quiet := &waitingContext{Context: context.Background(), waits: make(chan struct{})}
+			answered := make(chan error, 1)
+			ask := func() {
+				_, err := store.Get(WithoutPrompts(quiet), "account")
+				answered <- err
+			}
+			if queuedFirst {
+				go ask()
+				<-quiet.waits
+				close(fake.show)
+				<-fake.shown
+			} else {
+				close(fake.show)
+				<-fake.shown
+				go ask()
+			}
+
+			err := <-answered
+
+			require.ErrorIs(t, err, ErrLocked)
+			assert.Contains(t, Advice(err), "prompt")
+			close(fake.answer)
+			require.NoError(t, <-person)
+		})
+	}
+}
+
+// A keyring that is not the default one may be the person's own: no second one is made beside it.
+func TestNoKeyringIsMadeWhereThereIsOne(t *testing.T) {
+	custody, fake := newTestSecretCustody(t)
+	fake.alias, fake.others, fake.answers = "", []string{otherKeyring}, true
+
+	_, err := custody.Create(context.Background(), NewKeyID())
+
+	require.ErrorIs(t, err, ErrUnavailable)
+	assert.Equal(t, errNoDefaultKeyring.sentence, Advice(err))
+	assert.Zero(t, fake.prompts)
 }

@@ -42,7 +42,7 @@ func (k *registryTokens) item(account string) keychainItem {
 
 func (k *registryTokens) Get(ctx context.Context, account string) (string, error) {
 	item := k.item(account)
-	result, err := k.call(ctx, func() outcome {
+	result, err := k.call(ctx, func(ctx context.Context) outcome {
 		// Looked at once the call is let in: a prompt may have been dismissed while it waited.
 		interactive := PromptsAllowed(ctx)
 		if since, person := ctx.Value(personKey{}).(uint64); person && since != k.gate.dismissed.Load() {
@@ -67,7 +67,7 @@ func (k *registryTokens) Get(ctx context.Context, account string) (string, error
 
 func (k *registryTokens) Set(ctx context.Context, account, token string) error {
 	item := k.item(account)
-	result, err := k.call(ctx, func() outcome {
+	result, err := k.call(ctx, func(ctx context.Context) outcome {
 		secret := []byte(token)
 		defer clear(secret)
 		return outcome{status: k.adapter.replace(ctx, item, secret, PromptsAllowed(ctx)), data: nil, length: 0}
@@ -80,7 +80,7 @@ func (k *registryTokens) Set(ctx context.Context, account, token string) error {
 
 func (k *registryTokens) Delete(ctx context.Context, account string) error {
 	item := k.item(account)
-	result, err := k.call(ctx, func() outcome {
+	result, err := k.call(ctx, func(ctx context.Context) outcome {
 		return outcome{status: k.api.remove(ctx, item, PromptsAllowed(ctx)), data: nil, length: 0}
 	})
 	if err != nil {

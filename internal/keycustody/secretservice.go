@@ -32,8 +32,8 @@ var (
 	errNoSecretService = &cause{is: ErrUnavailable, sentence: "No Secret Service is running, so credentials cannot be read or " +
 		"saved. Install and start GNOME Keyring, KWallet or KeePassXC, then try again."}
 	errNoDefaultKeyring = &cause{is: fmt.Errorf("%w: %w", ErrUnavailable, ErrNotSeen), sentence: "The Secret Service has no " +
-		"default keyring, so credentials cannot be read or saved. Save again and create one when asked, or create a default keyring " +
-		"in your keyring application."}
+		"default keyring, so credentials cannot be read or saved. Set one of your keyrings as the default, or create one, in your " +
+		"keyring application, then try again."}
 	errKeyringLocked = &cause{is: ErrLocked, sentence: "The keyring is locked, so credentials cannot be read or saved. Unlock it, " +
 		"then try again."}
 	errKeyringOtherLocked = &cause{is: fmt.Errorf("%w: %w", ErrLocked, ErrNotSeen), sentence: "A keyring other than the default one is locked, so Omniview cannot " +
@@ -43,6 +43,8 @@ var (
 	errKeyNotHere = &cause{is: ErrNoKey, sentence: "The keyring application that is running now has no key for these " +
 		"credentials. If you changed desktop or keyring application, start the earlier one before you reset the credential store, " +
 		"which erases every stored credential."}
+	errPromptUp = &cause{is: ErrLocked, sentence: "A prompt of your keyring is waiting for an answer, so credentials cannot be " +
+		"read or saved yet. Answer it, then try again."}
 	errKeyringDismissed = &cause{is: ErrLocked, sentence: "The keyring was not unlocked: its password prompt was dismissed, or " +
 		"this desktop cannot show it, so credentials cannot be read or saved. Try again, or unlock it in your keyring application."}
 	errSecretServiceSilent = &cause{is: ErrUnavailable, sentence: "The Secret Service did not answer, so credentials cannot be " +
@@ -89,6 +91,8 @@ func classifySecret(operation keychainOperation, status int32) error {
 type secretSession interface {
 	// defaultKeyring is the collection that the alias "default" names, or "" when there is none.
 	defaultKeyring(ctx context.Context) (string, int32)
+	// keyrings is the collections that are kept: not the one that lasts only as long as the session.
+	keyrings(ctx context.Context) ([]string, int32)
 	// createKeyring makes the default keyring, which the service asks the person about with a prompt of its own.
 	createKeyring(ctx context.Context) int32
 	// lockedKeyrings is the collections that are locked.
@@ -200,6 +204,23 @@ func setFound(ctx context.Context, session secretSession, item keychainItem, sec
 	return len(open)+len(shut) > 0, secretOK
 }
 
+// firstKeyring makes the default keyring of a person who has no keyring at all, and answers its path. Where there is one that is
+// not the default, it may be the person's own, which a second beside it would leave unused: nothing is made, and the answer is "".
+func firstKeyring(ctx context.Context, session secretSession) (string, int32) {
+	kept, status := session.keyrings(ctx)
+	if status != secretOK || len(kept) > 0 {
+		return "", status
+	}
+	switch status = session.createKeyring(ctx); status {
+	case secretOK:
+		return session.defaultKeyring(ctx)
+	case secretDismissed:
+		return "", secretNoKeyring
+	default:
+		return "", status
+	}
+}
+
 // put makes an item in the default keyring, which it unlocks first. With replace, an item of the name that is there takes the
 // secret instead (setFound).
 func put(ctx context.Context, session secretSession, item keychainItem, secret []byte, replace, interactive bool) int32 {
@@ -211,12 +232,7 @@ func put(ctx context.Context, session secretSession, item keychainItem, secret [
 	keyring, status := session.defaultKeyring(ctx)
 	if status == secretOK && keyring == "" && interactive {
 		// A new user has none: this is the person's own save, which is what may ask for one.
-		switch status = session.createKeyring(ctx); status {
-		case secretOK:
-			keyring, status = session.defaultKeyring(ctx)
-		case secretDismissed:
-			status = secretNoKeyring
-		}
+		keyring, status = firstKeyring(ctx, session)
 	}
 	if status != secretOK {
 		return status

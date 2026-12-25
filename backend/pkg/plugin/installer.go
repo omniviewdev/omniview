@@ -541,6 +541,9 @@ func (pm *pluginManager) downloadRegistryArchive(ctx context.Context, id, versio
 				"Installed plugin belongs to another registry", "Choose a release from the registry shown in the installed plugin’s details.")
 		}
 	}
+	if err = pm.askForToken(ctx, client); err != nil {
+		return "", archiveVerification{}, registryDownloadError(err)
+	}
 	path, digest, err := client.DownloadPluginFromSource(ctx, id, version, source)
 	if err != nil {
 		return "", archiveVerification{}, registryDownloadError(err)

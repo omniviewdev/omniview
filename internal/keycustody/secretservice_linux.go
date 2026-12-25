@@ -13,6 +13,7 @@ import (
 	"errors"
 	"math/big"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -252,6 +253,19 @@ func (s *busSession) defaultKeyring(ctx context.Context) (string, int32) {
 	return string(keyring), secretOK
 }
 
+// keyrings reads the collections of the service, without the one that the alias "session" names.
+func (s *busSession) keyrings(ctx context.Context) ([]string, int32) {
+	var all []dbus.ObjectPath
+	if status := s.property(ctx, secretBusPath, secretServiceName, "Collections", &all); status != secretOK {
+		return nil, status
+	}
+	var session dbus.ObjectPath
+	if status := s.call(ctx, secretBusPath, secretServiceName+".ReadAlias", []any{"session"}, &session); status != secretOK {
+		return nil, status
+	}
+	return pathNames(slices.DeleteFunc(all, func(keyring dbus.ObjectPath) bool { return keyring == session })), secretOK
+}
+
 // createKeyring asks the service for a collection that the alias "default" names, which it makes once the person has answered
 // its prompt. The path of the new collection is read from the alias afterwards.
 func (s *busSession) createKeyring(ctx context.Context) int32 {
@@ -442,7 +456,9 @@ func (s *busSession) secret(ctx context.Context, item string) ([]byte, int32) {
 	if status = s.call(ctx, dbus.ObjectPath(item), secretItemName+".GetSecret", []any{session.session}, &secret); status != secretOK {
 		return nil, s.renew(status)
 	}
-	return session.unseal(secret)
+	value, status := session.unseal(secret)
+	// A value that cannot be decrypted says that the two sides do not have one session.
+	return value, s.renew(status)
 }
 
 // renew drops the session after a call that used it failed with an error that says nothing more: a service may have closed it,
@@ -500,6 +516,7 @@ func (s *busSession) prompt(ctx context.Context, path dbus.ObjectPath, interacti
 	if !interactive {
 		return secretLocked
 	}
+	defer asking(ctx)()
 	signals := make(chan *dbus.Signal, signalBuffer)
 	s.conn.Signal(signals)
 	defer s.conn.RemoveSignal(signals)
