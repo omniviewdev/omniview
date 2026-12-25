@@ -4787,6 +4787,7 @@ export function ScopePicker(input: ScopePickerProps): JSX.Element;
 
 // @public (undocumented)
 export type ScopePickerControl = {
+    readonly show: (anchor: HTMLButtonElement) => void;
     readonly triggerProps: {
         readonly 'aria-haspopup': 'listbox';
         readonly 'aria-expanded': boolean;
