@@ -576,6 +576,27 @@ it('gets a state from an object that changes faster than the read answers, one r
   expect(read).toHaveBeenCalledTimes(3);
 });
 
+it('keeps the last answer when a later read fails, says what follows from a number outside the bounds, and calls nothing current once nothing can be sent', async () => {
+  const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValueOnce(standing('3')).mockRejectedValue(new Error('gone'));
+  const action = counts();
+  const form = (version: string, blocked?: string) => <ActionParameters item={action} state={{ version, read }} blocked={blocked} onSubmit={() => undefined} onCancel={() => undefined} />;
+  const view = render(form('1'));
+  await waitFor(() => {
+    expect(typed('Replicas')).toHaveProperty('value', '3');
+  });
+  await act(async () => {
+    view.rerender(form('2'));
+  });
+  expect(typed('Replicas')).toHaveProperty('value', '3');
+  expect(screen.getByText(/3 replicas when read · 2 to 8 · Set by web-hpa/)).toBeDefined();
+  text('Replicas', '20');
+  expect(screen.getByText(/2 to 8 · web-hpa sets it back to 8/)).toBeDefined();
+  text('Replicas', '1');
+  expect(screen.getByText(/2 to 8 · web-hpa sets it back to 2/)).toBeDefined();
+  view.rerender(form('2', 'This resource was deleted.'));
+  expect(screen.queryByText(/replicas/)).toBeNull();
+});
+
 it('keeps the form without state for an answer it cannot hold to the schema', async () => {
   const action = item({ type: 'object', additionalProperties: false, required: ['replicas'], properties: { replicas: { type: 'integer' } } });
   const bad: Value = { kind: 'map', value: { fields: { kind: 'map', value: { replicas: { kind: 'map', value: { current: { kind: 'string', value: 'three' } } } } } } };
