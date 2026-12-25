@@ -242,7 +242,7 @@ it('asks the provider of an action its header draws, and again for a new version
   native.startResourceAction.mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel: async () => undefined }));
   native.withHostActionConnectionReady.mockImplementation(async (_plugin, _route, run: () => unknown) => run());
   native.watchHostActionReadiness.mockReturnValue(() => undefined);
-  const page = setup({ ...inspect, id: 'restart', label: 'Restart', scope: 'instance', effect: 'write', availability: { provider: { operation: 'restart', resource: 'items' } } }, undefined, object, asked);
+  const page = setup({ ...inspect, id: 'restart', label: 'Restart', scope: 'instance', effect: 'write', availability: { reason: 'Not permitted.', provider: { operations: ['items:restart'] } } }, undefined, object, asked);
   const restart = async () => {
     fireEvent.click(await screen.findByRole('button', { name: 'More actions for Item' }));
     return screen.findByRole('menuitem', { name: 'Restart' });
@@ -254,7 +254,8 @@ it('asks the provider of an action its header draws, and again for a new version
   });
   expect(asked).toHaveBeenCalledOnce();
   fireEvent.keyDown(item, { key: 'Escape' });
-  page.show({ ...object, record: { sourceRevision: '2' } as never });
+  const revised: ActionTargetV1['record'] = { reference: object.reference!, sourceRevision: '2' } as ActionTargetV1['record'];
+  page.show({ ...object, record: revised });
   const newer = await restart();
   await waitFor(() => {
     expect(newer.getAttribute('aria-disabled')).toBeNull();
