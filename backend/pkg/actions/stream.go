@@ -515,6 +515,9 @@ func checkStreamReady(ctx, producerCtx context.Context, event actionStreamEvent,
 		}
 		return nil, true, event.Error
 	}
+	if safe.Run != nil && safe.Activity != nil {
+		safe.Activity.Run = safe.Run // The copy of the event is private; splitRun takes it out again.
+	}
 	return safe.Activity, false, nil
 }
 
@@ -604,6 +607,14 @@ func compileActionEventValidators(descriptor *sdkaction.Descriptor) (actionEvent
 	return validators, nil
 }
 
+// splitRun takes the run out of a presentation: it has its own bounds, and takes no part in the budget of a snapshot.
+func splitRun(activity *resourcev2.ActivityPresentation) (*resourcev2.ActivityPresentation, *resourcev2.ActivityRun) {
+	if activity == nil || activity.Run == nil {
+		return activity, nil
+	}
+	return new(activity.WithoutRun()), activity.Run
+}
+
 // actionEvent validates the event before bounding its snapshot. A nonempty DTO
 // with an error preserves a valid ready or terminal event without its payload.
 func actionEvent(event actionStreamEvent, validators actionEventValidators, requestID string) (ActionEventDTO, error) {
@@ -617,11 +628,13 @@ func actionEvent(event actionStreamEvent, validators actionEventValidators, requ
 		}
 	}
 	if event.Activity != nil {
+		event.Activity = new(event.Activity.WithReceivedRun()) // A run is only shown: nothing in it ends the action.
 		if validationErr := resourcev2.ValidateActivityPresentation(*event.Activity); validationErr != nil {
 			return ActionEventDTO{}, actionProtocolError("The provider sent invalid activity presentation.")
 		}
 	}
-	safe := ActionEventDTO{Type: event.Type, Data: event.Data, Error: nil, Activity: event.Activity}
+	activity, run := splitRun(event.Activity)
+	safe := ActionEventDTO{Type: event.Type, Data: event.Data, Error: nil, Activity: activity, Run: run}
 	if event.Error != nil {
 		safe.Error = apperror.ForResource(event.Error, requestID)
 		safe.Error.Err = nil
@@ -640,12 +653,13 @@ func actionEvent(event actionStreamEvent, validators actionEventValidators, requ
 		if event.Type == sdkaction.EventProgress {
 			return ActionEventDTO{}, limitErr
 		}
-		return ActionEventDTO{Type: safe.Type, Data: nil, Error: safe.Error, Activity: nil}, limitErr
+		return ActionEventDTO{Type: safe.Type, Data: nil, Error: safe.Error, Activity: nil, Run: safe.Run}, limitErr
 	}
 	var snapshot ActionSnapshot
 	if err = json.Unmarshal(encoded, &snapshot); err != nil {
 		return ActionEventDTO{}, err
 	}
+	snapshot.Event.Run = safe.Run
 	return snapshot.Event, nil
 }
 

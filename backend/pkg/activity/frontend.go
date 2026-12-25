@@ -45,7 +45,8 @@ type Record struct {
 	BatchChild      bool                         `json:"batchChild,omitempty"`
 	BatchSkipped    bool                         `json:"batchSkipped,omitempty"`
 	// Unanswered says that the run never began, because nobody answered its question in time. Its saved state is "failed".
-	Unanswered bool `json:"unanswered,omitempty"`
+	Unanswered bool        `json:"unanswered,omitempty"`
+	Run        *RunSummary `json:"run,omitempty"`
 }
 
 type Snapshot struct {

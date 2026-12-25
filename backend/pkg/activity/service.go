@@ -141,6 +141,14 @@ type Service struct {
 	// alertsChanged is told of each change of an alert, see [Service.OnAlertsChange]. It is read under mu.
 	alertsChanged func()
 
+	// runs are the details of activities by record ID, held apart from the records: see takeRunLocked. runsWrite orders the writes of
+	// their file and is taken before mu.
+	runs        map[string]heldRun
+	runBytes    int
+	runRevision uint64
+	runsTimer   *time.Timer
+	runsWrite   sync.Mutex
+
 	actionProgress        map[string]*pendingActionProgress
 	afterActionProgress   func(time.Duration, func()) actionProgressTimer
 	onActionProgressError func(owner, id string, err error)
@@ -185,6 +193,8 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 		subscriptions: map[string]subscription{},
 		producers:     map[string]bool{},
 		cancellations: map[string]taskCancellation{},
+		runs:          map[string]heldRun{},
+		runRevision:   uint64(time.Now().UnixMicro()), // Above that of every earlier host.
 		emit:          emit,
 		afterActionProgress: func(delay time.Duration, flush func()) actionProgressTimer {
 			return time.AfterFunc(delay, flush)
@@ -195,6 +205,11 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 	}
 	if err := s.restore(root); err != nil {
 		return nil, err
+	}
+	for id, v := range s.state.Records {
+		// An earlier host kept the text of a plugin as it came. What is cleaned here is written below.
+		v.Record.Presentation = storedPresentation(v.Record.Presentation)
+		s.state.Records[id] = v
 	}
 	recoveredAt := time.Now().UTC()
 	recoveredTimestamp := recoveredAt.Format(time.RFC3339Nano)
@@ -229,6 +244,9 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 	if _, err := s.persistFittedLocked(""); err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadRuns()
 	return s, nil
 }
 
@@ -354,7 +372,8 @@ func (s *Service) writeCheckpoint(timer **time.Timer) {
 		return // Another write took the progress with it.
 	}
 	s.checkpoint = nil
-	_, err := s.persistFittedLocked("")
+	removed, err := s.persistFittedLocked("")
+	s.dropRunsLocked(removed)
 	if err != nil {
 		// The progress was published, so nothing is rolled back.
 		s.armCheckpointLocked()
@@ -421,12 +440,17 @@ func (s *Service) persistenceUsage(size, nodes int) (int, int) {
 }
 
 func (s *Service) persistLocked(data []byte) error {
+	return replaceFile(s.root, historyFile, data)
+}
+
+// replaceFile puts data in the place of a file of the root, whole or not at all.
+func replaceFile(root activityStore, target string, data []byte) error {
 	name := "activities-" + newID() + ".tmp"
-	f, err := s.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateFileMode)
 	if err != nil {
 		return err
 	}
-	defer s.root.Remove(name)
+	defer func() { _ = root.Remove(name) }()
 	if _, err = f.Write(data); err != nil {
 		f.Close()
 		return err
@@ -438,7 +462,7 @@ func (s *Service) persistLocked(data []byte) error {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return s.root.Rename(name, historyFile)
+	return root.Rename(name, target)
 }
 
 type activityTimeOrder struct {
@@ -496,6 +520,7 @@ func (s *Service) pruneLocked() []string {
 }
 
 func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
+	s.dropRunsLocked(removed)
 	if s.alertsChanged != nil && (len(removed) > 0 || slices.ContainsFunc(records, func(v *storedRecord) bool { return v.Record.Alert != nil })) {
 		s.alertsChanged()
 	}
@@ -769,7 +794,7 @@ func (s *Service) specLocked(owner string, spec sdk.Spec, createdAt string) (sdk
 	record.Source = source
 	record.Severity = severity
 	record.CreatedAt = createdAt
-	record.Presentation = clonePresentation(spec.Presentation)
+	record.Presentation = storedPresentation(spec.Presentation)
 	record.ParentID = spec.ParentID
 	return record, nil
 }
@@ -812,7 +837,12 @@ func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 	if err != nil {
 		return r, err
 	}
+	id := r.ID
+	s.takeRunLocked(id, owner, &spec.Presentation)
 	r, err = s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: actor, Origin: cloneOrigin(origin), PreImage: nil, NativeAction: nil})
+	if err != nil {
+		s.dropRunLocked(id)
+	}
 	if err == nil && cancel != nil {
 		s.cancellations[r.ID] = taskCancellation{run: cancel, caller: invocation.Principal{}, actionState: ""}
 	}
@@ -820,6 +850,7 @@ func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 }
 
 func (s *Service) taskLocked(owner string, spec sdk.Spec, createdAt string, cancellable bool) (sdk.Record, error) {
+	spec.Presentation = spec.Presentation.WithReceivedRun()
 	r, err := s.specLocked(owner, spec, createdAt)
 	if err != nil {
 		return r, err
@@ -867,6 +898,7 @@ func (s *Service) prepareTaskReportLocked(owner string, req *sdk.ReportTaskReque
 	if req.State != "" && req.State != stateRunning && req.State != statePaused {
 		return storedRecord{}, false, errors.New("invalid task state")
 	}
+	req.Presentation = req.Presentation.WithReceivedRun()
 	if err = validateTaskPresentation(req.Presentation, owner); err != nil {
 		return storedRecord{}, false, err
 	}
@@ -888,7 +920,8 @@ func (s *Service) prepareTaskReportLocked(owner string, req *sdk.ReportTaskReque
 	if req.State == "" {
 		req.State = stateRunning
 	}
-	req.Presentation = clonePresentation(req.Presentation)
+	s.takeRunLocked(req.ID, owner, &req.Presentation)
+	req.Presentation = storedPresentation(req.Presentation)
 	return v, true, nil
 }
 
@@ -965,10 +998,12 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	}
 	v = detach(v)
 	if req.Presentation != nil {
-		if err = validateTaskPresentation(*req.Presentation, owner); err != nil {
+		presentation := req.Presentation.WithReceivedRun()
+		if err = validateTaskPresentation(presentation, owner); err != nil {
 			return sdk.Record{}, err
 		}
-		v.Record.Presentation = clonePresentation(*req.Presentation)
+		s.takeRunLocked(req.ID, owner, &presentation)
+		v.Record.Presentation = storedPresentation(presentation)
 	}
 	v.Record.Task.State = req.State
 	switch req.State {
@@ -977,8 +1012,13 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	case stateUnknown:
 		markObservationLost(v.Record.Task)
 	}
+	open, held := s.runs[req.ID]
+	s.endRunLocked(req.ID, owner, req.State == stateUnknown)
 	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil)
 	if err != nil {
+		if held {
+			s.holdRunLocked(req.ID, owner, open.run) // It has not ended.
+		}
 		if v.isNativeStreamingAttempt() {
 			durable := s.state.Records[req.ID]
 			s.withdrawActionStopLocked(&durable)

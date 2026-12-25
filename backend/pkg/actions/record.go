@@ -473,7 +473,9 @@ func (r *nativeRecording) observe(snapshot ActionSnapshot) (bool, error) {
 		if update == nil && r.running {
 			return false, nil // Data-only progress does not affect activity presentation.
 		}
-		return r.progress(mergeActivityPresentation(r.presentation, r.titled(update), r.contextual))
+		presentation := mergeActivityPresentation(r.presentation, r.titled(update), r.contextual)
+		presentation.Run = snapshot.Event.Run
+		return r.progress(presentation)
 	}
 
 	// Without a terminal presentation change, let the store fold in queued progress.
@@ -481,6 +483,7 @@ func (r *nativeRecording) observe(snapshot ActionSnapshot) (bool, error) {
 		return r.finish(r.outcome, nil)
 	}
 	presentation := mergeActivityPresentation(r.presentation, r.titled(update), r.contextual)
+	presentation.Run = snapshot.Event.Run
 	if snapshot.Event.Error != nil {
 		// Hub snapshots already carry only public-safe error details.
 		presentation.Details = snapshot.Event.Error.Detail
@@ -539,7 +542,7 @@ func (r *nativeRecording) progress(presentation resourcev2.ActivityPresentation)
 	}
 	_, err := r.service.ReportActionProgress(r.owner, report)
 	if err == nil {
-		r.presentation = presentation
+		r.presentation = presentation.WithoutRun()
 		r.running = true
 		return false, nil
 	}

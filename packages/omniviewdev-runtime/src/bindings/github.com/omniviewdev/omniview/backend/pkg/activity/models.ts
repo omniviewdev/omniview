@@ -76,6 +76,7 @@ export class Record {
      * Unanswered says that the run never began, because nobody answered its question in time. Its saved state is "failed".
      */
     "unanswered"?: boolean;
+    "run"?: RunSummary | null;
 
     /** Creates a new Record instance. */
     constructor($$source: Partial<Record> = {}) {
@@ -123,6 +124,7 @@ export class Record {
         const $$createField16_0 = $$createType10;
         const $$createField17_0 = $$createType12;
         const $$createField22_0 = $$createType14;
+        const $$createField27_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField2_0($$parsedSource["source"]);
@@ -151,7 +153,86 @@ export class Record {
         if ("typeTarget" in $$parsedSource) {
             $$parsedSource["typeTarget"] = $$createField22_0($$parsedSource["typeTarget"]);
         }
+        if ("run" in $$parsedSource) {
+            $$parsedSource["run"] = $$createField27_0($$parsedSource["run"]);
+        }
         return new Record($$parsedSource as Partial<Record>);
+    }
+}
+
+/**
+ * RunDetail is a run as the page of one activity reads it. Run is nil when the activity has none.
+ */
+export class RunDetail {
+    "revision": number;
+    "run"?: resourcev2$0.ActivityRun | null;
+
+    /** Creates a new RunDetail instance. */
+    constructor($$source: Partial<RunDetail> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RunDetail instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RunDetail {
+        const $$createField1_0 = $$createType18;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("run" in $$parsedSource) {
+            $$parsedSource["run"] = $$createField1_0($$parsedSource["run"]);
+        }
+        return new RunDetail($$parsedSource as Partial<RunDetail>);
+    }
+}
+
+/**
+ * RunSummary says in a record that there is a run to read, and what a list shows of it.
+ */
+export class RunSummary {
+    /**
+     * Revision changes with every new run of the record, also over a restart of the host.
+     */
+    "revision": number;
+
+    /**
+     * Phase is the title of the phase the work is in.
+     */
+    "phase"?: string;
+
+    /**
+     * Failed counts what failed so far: the items, or the groups or phases where no item says it.
+     */
+    "failed"?: number;
+
+    /**
+     * Blocked says that a part of the run waits for something that does not come by itself.
+     */
+    "blocked"?: boolean;
+
+    /**
+     * Unknown says that a part of the run got no answer.
+     */
+    "unknown"?: boolean;
+
+    /** Creates a new RunSummary instance. */
+    constructor($$source: Partial<RunSummary> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RunSummary instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RunSummary {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RunSummary($$parsedSource as Partial<RunSummary>);
     }
 }
 
@@ -175,7 +256,7 @@ export class Snapshot {
      * Creates a new Snapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): Snapshot {
-        const $$createField1_0 = $$createType16;
+        const $$createField1_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField1_0($$parsedSource["records"]);
@@ -204,7 +285,7 @@ export class Subscription {
      * Creates a new Subscription instance from a string or object.
      */
     static createFrom($$source: any = {}): Subscription {
-        const $$createField1_0 = $$createType17;
+        const $$createField1_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("snapshot" in $$parsedSource) {
             $$parsedSource["snapshot"] = $$createField1_0($$parsedSource["snapshot"]);
@@ -229,6 +310,10 @@ const $$createType11 = access$0.Origin.createFrom;
 const $$createType12 = $Create.Nullable($$createType11);
 const $$createType13 = resourcev2$0.TypeActionTarget.createFrom;
 const $$createType14 = $Create.Nullable($$createType13);
-const $$createType15 = Record.createFrom;
-const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = Snapshot.createFrom;
+const $$createType15 = RunSummary.createFrom;
+const $$createType16 = $Create.Nullable($$createType15);
+const $$createType17 = resourcev2$0.ActivityRun.createFrom;
+const $$createType18 = $Create.Nullable($$createType17);
+const $$createType19 = Record.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = Snapshot.createFrom;

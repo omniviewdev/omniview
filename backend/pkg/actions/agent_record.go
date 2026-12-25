@@ -149,7 +149,8 @@ func agentOperationTitleVia(title string, lent recordedOwner) string {
 }
 
 // AgentRun is one native operation row, whether the hub or relay sees the
-// terminal outcome first. It never retains a provider presentation or result.
+// terminal outcome first. It never retains a provider presentation or result,
+// and so has no phases or items either (ActivityPresentation.Run): the page of an agent's run shows its state only.
 type AgentRun struct {
 	ownedRecording
 	history          RunHistory

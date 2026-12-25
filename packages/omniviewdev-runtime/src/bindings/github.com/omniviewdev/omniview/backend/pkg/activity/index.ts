@@ -9,6 +9,8 @@ export {
 export {
     Actor,
     Record,
+    RunDetail,
+    RunSummary,
     Snapshot,
     Subscription
 } from "./models.js";
