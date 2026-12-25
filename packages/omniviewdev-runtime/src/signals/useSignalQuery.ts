@@ -3,7 +3,7 @@
  * series that did not change keeps its object.
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SignalStatus, UnitId } from '@omniviewdev/kit';
 import { Query } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
 import { parseAppError } from '../errors/parseAppError';
@@ -76,7 +76,7 @@ export interface AskedSignals {
   readonly signals: readonly string[];
   readonly window: SignalRange | undefined;
   readonly intervalMs: number | undefined;
-  /** Of a read made once while live values are off: which asking it answers, so that each is a read of its own. */
+  /** Of a read made once while live values are off: which asking it answers, so that each is a read of its own. `intervalMs` then says how long what it reads is current. */
   readonly once?: string | undefined;
 }
 
@@ -253,9 +253,9 @@ function keep({ subjects, signals, window, intervalMs, once }: AskedSignals, dat
       if (result?.status === 'denied') {
         forget((other) => other.connection === owner.connection && other.signal === signal);
       }
-      // As long as two reads apart, a value is what the source says now. A single read says nothing of how long, and only takes away, but one a person asked for while live values are off: it is old at once.
-      if (intervalMs !== undefined || once !== undefined || result?.status !== 'ok') {
-        remember(key, owner, result, 2 * (intervalMs ?? 0));
+      // As long as two reads apart, a value is what the source says now. A single read says nothing of how long, and only takes away.
+      if (intervalMs !== undefined || result?.status !== 'ok') {
+        remember(key, owner, result, 2 * (intervalMs ?? 0), once !== undefined);
       }
     }
   }
@@ -389,7 +389,7 @@ const keyPrefix = 'query ';
 /** The key holds the admitted request whole. */
 function openQuery(key: string, publish: (snapshot: QuerySnapshot) => void): Running {
   const asked = JSON.parse(key.slice(keyPrefix.length)) as AskedSignals;
-  return asked.intervalMs === undefined ? querySignals(asked, publish) : watchSignals(asked, publish);
+  return asked.intervalMs === undefined || asked.once !== undefined ? querySignals(asked, publish) : watchSignals(asked, publish);
 }
 
 /** What was last read of one pair, by a subject as a caller gives it: nothing of one that cannot be asked. */
@@ -402,10 +402,10 @@ export function lastSignal(subject: SignalSubjectRequest, owner: string | undefi
 }
 
 /**
- * `lastOf` of one query: another function after each answer, so that what draws it draws again. While live values are off, what is read for it is all that changes; the answers are a parameter for that alone, which the compiler's
- * memoisation then keeps.
+ * `lastOf` of one query: another function after each answer, so that what draws it draws again, and once more when a value a person asked for has grown old. While live values are off that is all that changes; the two are parameters
+ * for that alone, which the compiler's memoisation then keeps.
  */
-function lastReader(owner: string | undefined, off: boolean, _answers: Results | undefined): SignalQuery['lastOf'] {
+function lastReader(owner: string | undefined, off: boolean, _answers: Results | undefined, _aged: Results | undefined): SignalQuery['lastOf'] {
   return (subject, signal) => lastSignal(subject, owner, signal, off);
 }
 
@@ -446,15 +446,15 @@ export function useHeardSignalQuery(options: SignalQueryOptions, heard?: (snapsh
   const repeats = readable && asked?.intervalMs !== undefined;
   const { cadence, asked: askings } = useLiveSignals(repeats);
   const off = repeats && cadence === 'off';
-  // Off, a read is made once for each time a person asks: of what was asked then. A reader that comes later, or asks for other rows, reads nothing.
-  const base = off ? JSON.stringify(asked) : undefined;
+  // Off, a read is made once for each time a person asks: of the current values asked then, never of a range. A reader that comes later, or asks for other rows, reads nothing, also when it asks for the first rows again.
+  const base = off && asked?.window === undefined ? JSON.stringify(asked) : undefined;
   const [once, setOnce] = useState(() => ({ askings, own: 0, of: undefined as string | undefined }));
-  if (once.askings !== askings || (!off && once.of !== undefined)) {
-    setOnce({ askings, own: once.own, of: base });
+  if (once.askings !== askings || (once.of !== undefined && once.of !== base)) {
+    setOnce({ askings, own: once.own, of: once.askings === askings ? undefined : base });
   }
-  const read = off && once.of === base ? `${String(once.askings)}.${String(once.own)}` : undefined;
+  const read = base !== undefined && once.of === base ? `${String(once.askings)}.${String(once.own)}` : undefined;
   if (read !== undefined) {
-    asked = { ...(asked as AskedSignals), intervalMs: undefined, once: read };
+    asked = { ...(asked as AskedSignals), once: read };
   } else if (repeats && !off) {
     asked = { ...(asked as AskedSignals), intervalMs: paced((asked as AskedSignals).intervalMs as number, cadence) };
   }
@@ -476,15 +476,30 @@ export function useHeardSignalQuery(options: SignalQueryOptions, heard?: (snapsh
     }
   }, [data, owner, off]);
 
-  const lastOf = useMemo(() => lastReader(owner, off || cadence === 'off', data), [owner, off, cadence, data]);
+  // What a person asked for is current for two intervals: what drew it draws again when that has passed, and nothing else would tell it.
+  const [held, setHeld] = useState<{ readonly data: Results; readonly liveMs: number }>();
+  if (read !== undefined && data !== undefined && held?.data !== data) {
+    setHeld({ data, liveMs: 2 * (asked?.intervalMs as number) });
+  }
+  const [aged, setAged] = useState<Results>();
+  useEffect(() => {
+    if (held === undefined) {
+      return undefined;
+    }
+    const due = setTimeout(() => { setAged(held.data); }, held.liveMs + 1);
+    return () => { clearTimeout(due); };
+  }, [held]);
+
+  const lastOf = useMemo(() => lastReader(owner, cadence === 'off', data, aged), [owner, cadence, data, aged]);
 
   return useMemo(() => ({
     lastOf,
     answeredAt: snapshot.answeredAt,
     tookMs: snapshot.tookMs,
-    phase: refused === undefined ? snapshot.phase : 'error',
-    error: refused ?? snapshot.error,
-    stale: refused === undefined && snapshot.stale,
+    // Off stays idle, also once a person's asking has been read: what was read is `lastOf`'s to say.
+    phase: refused !== undefined ? 'error' : off ? 'idle' : snapshot.phase,
+    error: refused ?? (off ? undefined : snapshot.error),
+    stale: refused === undefined && !off && snapshot.stale,
     off,
     resultOf,
     refresh,
