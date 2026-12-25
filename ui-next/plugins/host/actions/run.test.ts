@@ -57,18 +57,18 @@ function item(overrides: Partial<ActionDescriptor> = {}): ActionItemV1 {
 function setup() {
   const listeners = new Set<() => void>();
   const current = vi.fn(() => true);
-  const items = vi.fn<ActionStore['items']>(() => []);
+  const typeCatalog = vi.fn<ActionStore['typeCatalog']>(() => ({ state: 'unread', declared: new Map() }));
   const store: ActionStore = {
     current, retain: vi.fn(), invalidate: vi.fn(), refreshAfterReset: vi.fn(), retryFailedDiscovery: vi.fn(), catalogToken: () => undefined,
-    items, snapshot: vi.fn(), dispose: vi.fn(),
-    instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
+    items: vi.fn(), snapshot: vi.fn(), dispose: vi.fn(),
+    instanceDescriptors: () => [], typeCatalog, typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
     requestAccess: () => () => undefined,
     subscribe: listener => {
       listeners.add(listener); return () => listeners.delete(listener); 
     },
   };
   const runner = createActionRunner(store);
-  return { runner, current, items, changed: () => {
+  return { runner, current, typeCatalog, changed: () => {
     for (const listener of listeners) {
       listener();
     } 
@@ -337,9 +337,10 @@ describe('window action runner', () => {
     const schema = { type: 'object', additionalProperties: false, properties: { size: { type: 'integer' } } } as const;
     const change = item({ id: 'resize', effect: 'write', formState: 'peek', paramsSchema: schema });
     const peek = item({ id: 'peek' });
+    // The read is a hidden one, which the items of a menu do not hold: it is found in what the type declares.
     for (const [reads, read] of [[[peek], true], [[item({ id: 'peek', effect: 'write' })], false], [[item({ id: 'peek', streaming: true })], false], [[], false]] as const) {
-      const { runner, items } = setup();
-      items.mockReturnValue(reads);
+      const { runner, typeCatalog } = setup();
+      typeCatalog.mockReturnValue({ state: 'ready', declared: new Map(reads.map(({ descriptor }) => [descriptor.id, { ...descriptor, hidden: true }])) });
       const run = runner.runAction(change);
       const dialog = runner.getSnapshot();
       expect(dialog?.kind).toBe('parameters');

@@ -272,22 +272,23 @@ const versionOf = (item: ActionItemV1): string | undefined => recordRevisionOf(i
  * nothing of what stands.
  */
 function formStateOf(store: ActionStore, item: ActionItemV1): FormStateSource | undefined {
-  const { formState } = item.descriptor;
-  if (formState === undefined) {
+  const { descriptor: { formState, scope }, ref: { target } } = item;
+  const type = target.reference?.address.type;
+  if (formState === undefined || type === undefined) {
     return undefined;
   }
 
-  const read = store.items(item.ref.target).find(({ descriptor }) => descriptor.id === formState);
-  const { effect, streaming, confirmation, paramsSchema } = read?.descriptor ?? {};
-  if (read === undefined || read.disabledReason !== undefined || effect !== 'read' || streaming === true || confirmation !== undefined ||
-      (paramsSchema?.required?.length ?? 0) > 0) {
+  // What the type declares, and not what its menus offer: the read that fills a form is hidden from them.
+  const descriptor = store.typeCatalog(target.pluginID, target.route.connection, type).declared.get(formState);
+  if (descriptor === undefined || descriptor.scope !== scope || descriptor.effect !== 'read' || descriptor.streaming ||
+      descriptor.confirmation !== undefined || (descriptor.paramsSchema?.required?.length ?? 0) > 0) {
     return undefined;
   }
 
-  const { pluginID } = read.ref.target;
+  const read: ActionItemV1 = { ref: { action: formState, target }, descriptor };
   return {
     version: versionOf(item),
-    read: async (signal) => callHostAction({ pluginID, request: requestFor(read, emptyParameters(read.descriptor)), signal }),
+    read: async (signal) => callHostAction({ pluginID: target.pluginID, request: requestFor(read, emptyParameters(descriptor)), signal }),
   };
 }
 
