@@ -55,6 +55,9 @@ func (d *dialog) askSystem(app *application.App) {
 	if ends := d.prompt.Request.AlsoEnds; ends != "" {
 		also = "Also ends: " + ends
 	}
+	if discards := d.prompt.Request.Discards; len(discards) != 0 {
+		also = strings.TrimSpace("Unsaved changes in: " + strings.Join(discards, ", ") + "\n" + also)
+	}
 	question := app.Dialog.Question()
 	// macOS draws the title as the question; the other systems draw it in the title bar.
 	if runtime.GOOS == "darwin" {

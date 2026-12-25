@@ -17,10 +17,19 @@ export type TabNavigation = {
   readonly subscribe: (listener: () => void) => () => void;
 };
 
-/** All user entry points share one question and the exact affected visits. */
-export function createTabNavigation(tabs: TabsStore): TabNavigation {
+/** The app's own question about these tabs, in its question window: whether their changes may be lost. */
+export type AskApp = (tabs: ReadonlyArray<{ readonly id: string; readonly title: string }>) => Promise<boolean>;
+
+/**
+ * All user entry points share one question and the exact affected visits. A close asks in the app's question window where it has one, as a close of the window does; every other question, and every one where there
+ * is no such window, is asked over the page.
+ */
+export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNavigation {
   let currentQuestion: DiscardQuestion | null = null;
   const listeners = new Set<() => void>();
+  // The question that the app's window shows, and the tabs it names: no dialog of the page is drawn for it.
+  let elsewhere: DiscardQuestion | null = null;
+  let shown: Parameters<AskApp>[0] = [];
   const publish = (next: DiscardQuestion | null) => {
     currentQuestion = next;
     for (const listener of listeners) {
@@ -29,6 +38,14 @@ export function createTabNavigation(tabs: TabsStore): TabNavigation {
   };
 
   const ask: AskDiscard = (result, run, declined) => {
+    // While the app's window asks, that question stays the one that is answered: asking the host for it again brings its window to the front, and what
+    // was asked for now is not done. Replacing it here would leave a yes in that window with nothing to do.
+    if (askApp !== undefined && elsewhere !== null && currentQuestion === elsewhere) {
+      askApp(shown).catch(() => undefined);
+      declined?.();
+      return;
+    }
+
     currentQuestion?.cancel();
     const before = tabs.getSnapshot();
     const visits = result.tabs.map(id => before.tabs[id]);
@@ -63,6 +80,22 @@ export function createTabNavigation(tabs: TabsStore): TabNavigation {
         declined?.();
       },
     };
+    if (askApp !== undefined && result.action === 'close') {
+      publish(null);
+      elsewhere = currentQuestion = question;
+      shown = result.tabs.flatMap(id => (before.tabs[id] ? [{ id, title: before.tabs[id].face.title }] : []));
+      askApp(shown).then(yes => {
+        (yes ? question.accept : question.cancel)();
+      }, () => {
+        // The host could open no window for it: it is asked over the page.
+        if (currentQuestion === question) {
+          elsewhere = null;
+          publish(question);
+        }
+      });
+      return;
+    }
+
     publish(question);
   };
 
@@ -141,7 +174,7 @@ export function createTabNavigation(tabs: TabsStore): TabNavigation {
     tabs: userTabs,
     ask,
     answered: (result): Promise<TabAction | undefined> | undefined => pending.get(result),
-    getSnapshot: () => currentQuestion,
+    getSnapshot: () => (currentQuestion === elsewhere ? null : currentQuestion),
     subscribe: listener => {
       listeners.add(listener);
       return () => {

@@ -179,6 +179,7 @@ const windowService: WindowService = {
   place: async (name, x, y) => WindowClient.MoveToPointer(name, x, y),
   viewport: async (name, width, height) => WindowClient.ReportViewport(name, width, height),
   unsaved: async (name, tabs) => WindowClient.SetUnsaved(name, [...tabs]),
+  confirmDiscard: async (name, tabs) => WindowClient.ConfirmDiscard(name, [...tabs]),
   beginDrag: async (drag) => WindowClient.BeginDrag(drag),
   moveDrag: async (session, x, y) => WindowClient.MoveDrag(session, x, y),
   endDrag: async (session, x, y) => WindowClient.EndDrag(session, x, y),

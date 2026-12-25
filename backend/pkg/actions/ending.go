@@ -363,8 +363,8 @@ func (e *Endings) EndIdle() bool {
 
 // ConfirmDiscard asks before a window is closed with unsaved changes in it, and says whether it may close. One call is one attempt: unsaved
 // reads what the window holds, again after each answer. The question takes the one window of the questions about an end: a quit takes its place,
-// and asks about these changes with the rest. No answer keeps the window.
-func (e *Endings) ConfirmDiscard(ctx context.Context, window string, unsaved func() []Draft) bool {
+// and asks about these changes with the rest. No answer keeps the window; a question that no window could show is an error.
+func (e *Endings) ConfirmDiscard(ctx context.Context, window string, unsaved func() []Draft) (bool, error) {
 	// The end of one window: no run is in this scope.
 	ending := Ending{Scope: EndScope{PluginID: "", ConnectionID: "window:" + window}, Verb: "Close", Do: "close", Certain: false}
 	var place *waitingEnd
@@ -372,42 +372,42 @@ func (e *Endings) ConfirmDiscard(ctx context.Context, window string, unsaved fun
 	for {
 		var everything EndScope
 		if decided, _ := e.runs.decided(everything); decided {
-			return false // The host ends, with its windows: the person was asked about that.
+			return false, nil // The host ends, with its windows: the person was asked about that.
 		}
 		now, waits, err := e.next(ending, place)
 		place = waits
 		switch {
 		case err != nil:
-			return false
+			return false, nil // A close that found no place in the line is not made, as after a no.
 		case now.joined != nil:
 			join(ctx, now.joined) // It was asked again. The one that asked first closes the window.
-			return false
+			return false, nil
 		case now.over != nil:
 			if place.wait(ctx, now.over) != nil {
-				return false
+				return false, nil
 			}
 		default:
-			closed := e.askToClose(ctx, now.open, unsaved)
+			closed, unasked := e.askToClose(ctx, now.open, unsaved)
 			e.rise(now.open, endDeclined()) // Those who joined close nothing.
-			return closed
+			return closed, unasked
 		}
 	}
 }
 
 // askToClose asks about the drafts of one window until the attempt is free to close it, or ends with no yes.
-func (e *Endings) askToClose(ctx context.Context, open *openEnd, unsaved func() []Draft) bool {
+func (e *Endings) askToClose(ctx context.Context, open *openEnd, unsaved func() []Draft) (bool, error) {
 	var attempt discarding
 	for {
 		named := unsaved()
 		if attempt.free(named) {
-			return true
+			return true, nil
 		}
 		wholesale := attempt.wholesale()
 		asked, cancel := context.WithTimeout(ctx, endQuestionLimit)
 		answer := e.present(asked, open, nil, func() bool { return false }, func(c *access.Confirmation, _ []RunningOperation) {
 			c.Title = "Discard " + discards(named, wholesale) + "?"
 			c.Label = "Discard"
-			c.Unsaved = true
+			c.Unsaved, c.Discards = true, listedNames(named)
 		})
 		cancel()
 		switch answer {
@@ -417,9 +417,9 @@ func (e *Endings) askToClose(ctx context.Context, open *openEnd, unsaved func() 
 			if e.Warn != nil {
 				e.Warn("no window could ask about unsaved changes: the window stays open")
 			}
-			return false
+			return false, apperror.ConfirmationUnavailable()
 		case endDenied, endRestate:
-			return false
+			return false, nil
 		}
 	}
 }
@@ -447,23 +447,36 @@ func (e *Endings) uncovered(scope EndScope) bool {
 	return len(drafts) != 0 && !e.runs.freeToDiscard(scope, drafts)
 }
 
-// namedTabs is how many tabs a question names before it counts them.
-const namedTabs = 2
-
-// namesOf words the tabs of a question: by their names, quoted as a plugin chose them, or more than namedTabs by their number.
+// namesOf words the tabs of a question in its title: one by its name, quoted as a plugin chose it, and more by their number. Their names are
+// then listed in the body (listedNames): a title is cut after two lines.
 func namesOf(titles []string) string {
-	if len(titles) > namedTabs {
-		return countOfTabs(len(titles))
-	}
-	names := make([]string, len(titles))
-	for i, title := range titles {
-		name := consentText(unquoted(title), pluginNameRunes)
-		if name == "" {
-			return countOfTabs(len(titles))
+	if len(titles) == 1 {
+		if name := consentText(unquoted(titles[0]), pluginNameRunes); name != "" {
+			return "“" + name + "”"
 		}
-		names[i] = "“" + name + "”"
 	}
-	return strings.Join(names, " and ")
+	return countOfTabs(len(titles))
+}
+
+// maxListedDrafts is the most names that the body of a question lists: the rest are counted.
+const maxListedDrafts = 64
+
+// listedNames is the names that the body of a question lists: of more than one tab.
+func listedNames(drafts []Draft) []string {
+	if len(drafts) < 2 { //nolint:mnd // One is named by the title.
+		return nil
+	}
+	listed := min(len(drafts), maxListedDrafts)
+	names := make([]string, listed, listed+1)
+	for i := range names {
+		if names[i] = consentText(drafts[i].Title, pluginNameRunes); names[i] == "" {
+			names[i] = "A tab with no title"
+		}
+	}
+	if more := len(drafts) - listed; more > 0 {
+		names = append(names, "and "+strconv.Itoa(more)+" more")
+	}
+	return names
 }
 
 // unquoted takes the quotation marks out of a name: they would end the quotation that it stands in.
@@ -857,7 +870,7 @@ func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan stru
 		}
 		return restate
 	}, func(c *access.Confirmation, running []RunningOperation) {
-		c.AlsoEnds, c.Unsaved = also, len(named) != 0
+		c.AlsoEnds, c.Unsaved, c.Discards = also, len(named) != 0, listedNames(named)
 		stops := "stop " + countOf(running, "running operation")
 		switch loses := "discard " + discards(named, wholesale); {
 		case len(named) == 0:

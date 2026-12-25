@@ -125,7 +125,7 @@ type Confirmation = BaseConfirmation & (
   | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' | 'plugin-install' }
   | { readonly stage: NativeStage; readonly details: NativeDetails }
   /** What an end of the app, a plugin or a connection would cut off. `stopping`: they were asked to stop, and the window shows the wait. */
-  | { readonly stage: 'end-operations'; readonly operations: readonly EndedOperation[]; readonly stopping: boolean; /** What else ends, in the host's words. */ readonly alsoEnds: string; /** A yes loses unsaved changes, which the title says. */ readonly unsaved: boolean }
+  | { readonly stage: 'end-operations'; readonly operations: readonly EndedOperation[]; readonly stopping: boolean; /** What else ends, in the host's words. */ readonly alsoEnds: string; /** A yes loses unsaved changes, which the title says. */ readonly unsaved: boolean; /** The tabs whose changes are lost, where the title counts them. */ readonly discards: readonly string[] }
 );
 
 /** The title is a plugin's text, the state the host's word; `plugin` and `where` name the plugin that runs it, from the host's records, and the connection. */
@@ -314,7 +314,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     return undefined;
   }
 
-  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly operations?: unknown; readonly stopping?: unknown; readonly alsoEnds?: unknown; readonly unsaved?: unknown };
+  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly operations?: unknown; readonly stopping?: unknown; readonly alsoEnds?: unknown; readonly unsaved?: unknown; readonly discards?: unknown };
   const { stage } = data;
   if ((data.kind !== 'window' && data.kind !== 'agent')
     || typeof data.providerDeclared !== 'boolean'
@@ -355,11 +355,11 @@ function decodePrompt(value: unknown): Prompt | undefined {
   }
 
   if (stage === 'end-operations') {
-    const { stopping, alsoEnds = '', unsaved, operations = [] } = data;
+    const { stopping, alsoEnds = '', unsaved, operations = [], discards = [] } = data;
     // A question about unsaved changes may have no operation: every other has one.
     return request.kind === 'window' && areEndedOperations(operations) && (operations.length > 0 || unsaved === true) && (stopping === undefined || stopping === true)
-      && (unsaved === undefined || unsaved === true) && isText(alsoEnds)
-      ? { challenge, request: { ...request, stage, operations, stopping: stopping === true, alsoEnds, unsaved: unsaved === true } } : undefined;
+      && (unsaved === undefined || unsaved === true) && isText(alsoEnds) && Array.isArray(discards) && discards.every(isText)
+      ? { challenge, request: { ...request, stage, operations, stopping: stopping === true, alsoEnds, unsaved: unsaved === true, discards } } : undefined;
   }
 
   if ((stage !== 'action-batch' && stage !== 'resource-delete' && stage !== 'command')

@@ -752,8 +752,13 @@ func TestAQuitThatIsDeclinedGivesUpTheRestart(t *testing.T) {
 			if when == "after it" {
 				s.abandonRestart()
 			}
-			if status := s.Status(); resumed != 2 || s.restarting || status.State != string(wailsupdater.StateReady) {
+			status := s.Status()
+			if resumed != 2 || s.restarting || status.State != string(wailsupdater.StateReady) {
 				t.Fatalf("resumed %d, restarting %v, %s", resumed, s.restarting, status.State)
+			}
+			// The updater cannot start a second restart in this process, so it is not offered as one that could be tried again.
+			if again := s.Restart(true); status.Error != restartGivenUp || again == nil || again.Error() != restartGivenUp {
+				t.Fatalf("says %q, then %v", status.Error, again)
 			}
 			if _, err := os.Stat(filepath.Join(s.root, restartTargetFile)); !os.IsNotExist(err) {
 				t.Fatalf("the restart that was given up would count as a failed start: %v", err)

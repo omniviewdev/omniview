@@ -2,6 +2,8 @@ package window
 
 import (
 	"context"
+	"errors"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -10,14 +12,14 @@ import (
 func TestAWindowWithUnsavedChangesClosesOnlyOnAYes(t *testing.T) {
 	h := newTestHarness(t, "", 0)
 	asked, answer, answered := make(chan []string, 4), make(chan bool), make(chan struct{}, 4)
-	unsaved := GuardUnsaved(h.service, func(name string, held func() []UnsavedTab) bool {
+	unsaved := GuardUnsaved(h.service, func(name string, held func() []UnsavedTab) (bool, error) {
 		question := []string{name}
 		for _, tab := range held() {
 			question = append(question, tab.Title)
 		}
 		asked <- question
 		defer func() { answered <- struct{}{} }()
-		return <-answer
+		return <-answer, nil
 	})
 	first, second := h.open(t, KindWorkspace, nil), h.open(t, KindWorkspace, nil)
 	listed := func() []string {
@@ -63,10 +65,10 @@ func TestAWindowWithUnsavedChangesClosesOnlyOnAYes(t *testing.T) {
 func TestAfterKeepEditingTheWindowIsAskedAboutAgain(t *testing.T) {
 	h := newTestHarness(t, "", 0)
 	asked, answer, answered := make(chan []UnsavedTab, 4), make(chan bool), make(chan struct{}, 4)
-	GuardUnsaved(h.service, func(_ string, held func() []UnsavedTab) bool {
+	GuardUnsaved(h.service, func(_ string, held func() []UnsavedTab) (bool, error) {
 		asked <- held()
 		defer func() { answered <- struct{}{} }()
-		return <-answer
+		return <-answer, nil
 	})
 	name := h.open(t, KindWorkspace, nil)
 	holds := func(ids ...string) {
@@ -91,4 +93,48 @@ func TestAfterKeepEditingTheWindowIsAskedAboutAgain(t *testing.T) {
 	case <-closed:
 		t.Fatal("web was discarded on a yes of a close that ended with Keep editing")
 	}
+}
+
+// A tab closed in the page is asked about in the same question as a window: only a yes there says it may go.
+func TestATabCloseAsksInTheAppsQuestion(t *testing.T) {
+	h := newTestHarness(t, "", 0)
+	var asked []UnsavedTab
+	answer := false
+	var failure error
+	GuardUnsaved(h.service, func(_ string, held func() []UnsavedTab) (bool, error) {
+		asked = held()
+		return answer, failure
+	})
+	name := h.open(t, KindWorkspace, nil)
+	tabs := []UnsavedTab{{ID: "t1", Title: "web"}}
+
+	answer = true
+	yes, err := h.service.ConfirmDiscard(context.Background(), name, tabs)
+	require.NoError(t, err)
+	require.True(t, yes)
+	require.Equal(t, tabs, asked)
+
+	answer = false
+	yes, err = h.service.ConfirmDiscard(context.Background(), name, tabs)
+	require.NoError(t, err)
+	require.False(t, yes)
+
+	// A question that no window could show is not a no: the page is told, and asks itself.
+	failure = errors.New("no window")
+	yes, err = h.service.ConfirmDiscard(context.Background(), name, tabs)
+	require.ErrorIs(t, err, failure)
+	require.False(t, yes)
+}
+
+// A question counts every tab it discards, however few of their titles it keeps.
+func TestEveryUnsavedTabIsCounted(t *testing.T) {
+	h := newTestHarness(t, "", 0)
+	unsaved := GuardUnsaved(h.service, func(string, func() []UnsavedTab) (bool, error) { return false, nil })
+	name := h.open(t, KindWorkspace, nil)
+	tabs := make([]UnsavedTab, maxUnsavedTitles+6)
+	for i := range tabs {
+		tabs[i] = UnsavedTab{ID: strconv.Itoa(i), Title: "web"}
+	}
+	require.NoError(t, h.service.SetUnsaved(context.Background(), name, tabs))
+	require.Len(t, unsaved(), len(tabs))
 }
