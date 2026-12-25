@@ -3,6 +3,7 @@ import { useLayoutEffect } from 'react';
 import { useReportSettled, type Route } from '../../shell';
 import type { PageFrames } from './frameLifetime';
 import { SelectionCleared } from './pageSelection';
+import { askForConnectionPicker } from './connections/picker';
 import { routeKey } from './contributions';
 import { useRouteGeneration } from './useRouteGeneration';
 
@@ -30,9 +31,7 @@ export default function NothingChosen({ frames, route, pluginName, title, icon, 
     <>
       <SelectionCleared />
       <ViewFrame label={title} header={<PageHeader title={title} />}>
-        <EmptyState icon="server" title="Choose a connection" hint={gone ? 'This connection is not in the list any more.' : undefined} action={{ label: 'Choose connection', onSelect: () => {
-          document.querySelector<HTMLElement>('[data-shell-part="scopeFace"][aria-haspopup="listbox"][data-scope-face="Connection"]')?.click();
-        } }} />
+        <EmptyState icon="server" title="Choose a connection" hint={gone ? 'This connection is not in the list any more.' : undefined} action={{ label: 'Choose connection', onSelect: askForConnectionPicker }} />
       </ViewFrame>
     </>
   );

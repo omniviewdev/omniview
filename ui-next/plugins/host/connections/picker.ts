@@ -26,6 +26,20 @@ export type PickerInput = {
 
 const TITLE = 'Connections';
 
+const requests = new Set<() => void>();
+
+/** Opens the picker of the connection face that the window draws: what a page that has no connection offers. */
+export const askForConnectionPicker = (): void => {
+  for (const show of requests) show();
+};
+
+const asked = (show: () => void): (() => void) => {
+  requests.add(show);
+  return () => {
+    requests.delete(show);
+  };
+};
+
 const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
 /** Why a connection is in the state it is, and for a connection that stopped answering, since when, first so that the clipped row still says it ("Since 14:32 · The source is unavailable."). */
@@ -58,5 +72,5 @@ export function pickerOf({ plugin, connections, named, text, icon, onOpen, onCho
   const byName = text === undefined ? [] : mine.filter((connection) => connection.name === text);
   // The route's own key when it names one; only a route that names none is read by the name its face says (and only when one connection has it).
   const current = named !== undefined ? (mine.some((connection) => connection.key === named) ? named : undefined) : byName.length === 1 ? byName[0]?.key : undefined;
-  return { title: TITLE, placeholder: 'Search connections', empty: 'None to choose from', icon, options, current, onOpen, onChoose };
+  return { title: TITLE, placeholder: 'Search connections', empty: 'None to choose from', icon, options, current, onOpen, onChoose, asked };
 }

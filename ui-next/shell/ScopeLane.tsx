@@ -1,5 +1,5 @@
 import { Icon, ScopePicker, StatusMark, Text, tip, useScopePicker } from '@omniviewdev/kit';
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ShellLaneFace, ShellScopePicker } from './registration';
 import { restoreFocus } from './palette/focus';
@@ -42,7 +42,12 @@ function focusAfterPicker(anchor: HTMLElement): void {
 
 /** A native button with the scope value and the glyph of its status, opening the shared picker. The word of the status is in the button's name, its tip and the live region, and is never drawn: the lane has no room for it. */
 function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; readonly picker: ShellScopePicker; readonly cueId: string | undefined }) {
-  const { triggerProps, popupProps } = useScopePicker(picker, picker.onOpen);
+  const { triggerProps, popupProps, show } = useScopePicker(picker, picker.onOpen);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const { asked } = picker;
+  useEffect(() => asked?.(() => {
+    if (trigger.current) show(trigger.current);
+  }), [asked, show]);
 
   // The state of the choice the face says, when it is not a good one: a connection that does not answer is said where the person looks, not only in the list behind the chevron. A good state says nothing, as a tab with nothing to report does.
   const shown = picker.options.find((option) => option.id === picker.current && option.state.role !== 'healthy' && option.state.role !== 'info' && option.state.role !== 'running');
@@ -51,6 +56,7 @@ function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; rea
   return (
     <>
       <button
+        ref={trigger}
         type="button"
         tabIndex={0}
         className={styles.control}
