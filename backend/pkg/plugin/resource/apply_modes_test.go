@@ -18,7 +18,7 @@ import (
 const (
 	cannotPreview = "This plugin cannot preview a write."
 	notChecked    = "The server has not checked this change."
-	storesOther   = "The server's dry run stores something other than these changes."
+	storesOther   = "The server would store something else too."
 )
 
 // modeProvider is a plugin that has handlers for a dry run and for a field patch. It keeps each kind of call apart from the fixture's writes.
@@ -253,7 +253,8 @@ func TestApplyShowsWhatTheServerWouldStoreInstead(t *testing.T) {
 		{Path: "/password", Op: "add"},
 		{Path: "/replicas", Op: "replace", Before: "3", After: "1"},
 	}, f.asked[0].Context.ServerChanges)
-	require.Contains(t, f.asked[0].Message, storesOther)
+	open, _, _ := strings.Cut(f.asked[0].Message, "\n\n")
+	require.Contains(t, open, storesOther, "what the server would store instead is said in the open")
 	requireNoSecret(t, f, preview)
 }
 

@@ -19,6 +19,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
@@ -762,8 +763,17 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 			"confirmation before": overrideSetting(old.Confirm, "ask", "do not ask"),
 			"confirmation after":  overrideSetting(override.Confirm, "ask", "do not ask"),
 		}
+		// What the override takes from the person's say is a line each, with the tool's name.
+		tool := apperror.CleanDisplayText(mcpName)
+		var takes []string
+		if overrideWidens(old.Confirm, override.Confirm, false) {
+			takes = append(takes, tool+": "+overrideSetting(old.Confirm, "asks", "does not ask")+" → "+overrideSetting(override.Confirm, "asks", "does not ask")+".")
+		}
+		if overrideWidens(old.Enabled, override.Enabled, true) {
+			takes = append(takes, tool+": "+overrideSetting(old.Enabled, "enabled", "disabled")+" → "+overrideSetting(override.Enabled, "enabled", "disabled")+".")
+		}
 		return settingsConfirmation("tool-override", "Change agent tool permissions",
-			"This override can grant access or reduce confirmation."+explains+"Mandatory confirmations still apply.",
+			strings.Join(takes, "\n")+explains+"Mandatory confirmations still apply.",
 			"Allow override", scope, details), nil
 	})
 }
@@ -821,8 +831,8 @@ func (s *ServiceWrapper) LiftInheritedNone(ctx context.Context, pluginID, connec
 			return settingsWithoutConfirmation(liftErr)
 		}
 		return settingsConfirmation("connection-none-lift", "Use the default preset again",
-			"Agents may then use the tools of the default preset on this connection."+explains+
-				"Lifts the preset None that it has from an earlier id. What the earlier rule and your tool choices turn off stays off, now and as the default changes.",
+			"Agents may then use the tools of the default preset on this connection, also when it changes."+explains+
+				"Lifts the preset None that it has from an earlier id. What the earlier rule and your tool choices turn off stays off.",
 			"Use the default", scope, map[string]string{
 				settingsScopeKey: label, settingsBeforeKey: currentPreset(before, scope), settingsAfterKey: currentPreset(next, scope),
 			}), nil

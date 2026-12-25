@@ -1,11 +1,12 @@
 import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CONSENT_ALLOW, CONSENT_TITLE, ConsentDetails, cut, dependentsFact, dependentsRollup, linkedFact, linkedRollup, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
 
-// A parameter's value and name are cut where they are long, and the cut is said. The whole text is in Details.
+// A plugin's message, and a parameter's value and name, are cut where they are long, and the cut is said. The whole text is in Details.
+const MESSAGE_LIMIT = 300;
 const VALUE_LIMIT = 300;
 const NAME_LIMIT = 100;
 // What divides the host's own message: each line ahead of it stays in the open, and what follows it explains.
@@ -322,31 +323,13 @@ function Given({ parameters }: { readonly parameters: Parameters }) {
   );
 }
 
-/**
- * A plugin's message, short in place: two lines, and the rest behind More. Whether it is longer than that is measured, and measured again once the fonts are in.
- */
-function Clamped({ text, isOpen, isCut, onCut, onToggle }: { readonly text: string; readonly isOpen: boolean; readonly isCut: boolean; readonly onCut: () => void; readonly onToggle: () => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    let isCurrent = true;
-    const measure = () => {
-      const drawn = box.current?.firstElementChild;
-      if (isCurrent && drawn && drawn.scrollHeight > drawn.clientHeight) {
-        onCut();
-      }
-    };
-
-    measure();
-    void document.fonts?.ready.then(measure);
-    return () => {
-      isCurrent = false;
-    };
-  }, [text, onCut]);
-
+/** A plugin's message, whole up to MESSAGE_LIMIT characters: it names its dangers, and they are read before the answer. A longer one is cut there, and whole behind More. */
+function PluginMessage({ text, isOpen, onToggle }: { readonly text: string; readonly isOpen: boolean; readonly onToggle: () => void }) {
+  const head = cut(text, MESSAGE_LIMIT);
   return (
     <>
-      <div ref={box} className={isOpen ? undefined : styles.two}><Text as="p"><bdi>{text}</bdi></Text></div>
-      {isCut && <Button variant="ghost" size="compact" aria-expanded={isOpen} onClick={onToggle}>{isOpen ? 'Less' : 'More'}</Button>}
+      <Text as="p"><bdi>{visibleText(isOpen || head.hidden === 0 ? text : `${head.text}…`)}</bdi></Text>
+      {head.hidden > 0 && <Button variant="ghost" size="compact" aria-expanded={isOpen} onClick={onToggle}>{isOpen ? 'Less' : 'More'}</Button>}
     </>
   );
 }
@@ -372,12 +355,8 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const reachId = useId();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
-  // A plugin's message that two lines do not hold has More, and is open or not.
-  const [isCut, setCut] = useState(false);
+  // A long message of a plugin is whole or cut.
   const [isMore, setMore] = useState(false);
-  const onCut = useCallback(() => {
-    setCut(true);
-  }, []);
   const root = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -412,7 +391,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
     return () => {
       isCurrent = false;
     };
-  }, [open, isCut, isMore, onContentHeight]);
+  }, [open, isMore, onContentHeight]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -460,7 +439,8 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const target = subject?.name ?? (isBound ? request.target.Object || typeName : '');
   // An agent's object is called by its type too: by its id, as the question binds no name for it.
   const targetKind = subject?.kind ?? (!isBound ? '' : request.typeTarget !== undefined ? 'Type' : request.target.Object === '' ? '' : request.target.ResourceType);
-  const typeID = request.typeTarget?.id;
+  // An id that stands under a name: of a type that shares its name, and of a plugin that a file brings, which may call itself anything.
+  const hostID = request.typeTarget?.id ?? (request.stage === 'plugin-install' ? request.target.Object : '');
   const connection = subject?.meta ?? (isBound ? request.connectionName || request.target.Connection : '');
   const connectionID = request.showConnectionID === true ? request.target.Connection : '';
   const scope = subject?.scopeUnknown === true ? undefined : subject?.scope !== undefined ? joined([subject.scope])
@@ -496,7 +476,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
             <Row icon="box" label="Target">
               <Text variant="title"><Named text={target} /></Text>
               {targetKind !== '' && <span className={styles.line}><Text variant="caption" tone="muted"><bdi>{visibleText(targetKind)}</bdi></Text></span>}
-              {typeID !== undefined && <HostId id={typeID} />}
+              {hostID !== '' && <HostId id={hostID} />}
             </Row>
           )}
           {connection !== '' && (
@@ -525,7 +505,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
         </dl>}
         {/* It follows the facts, so that no message, whoever writes it, ever pushes one of them out of view. */}
         {message !== '' && <div id={messageId} className={styles.message}>
-          {request.providerDeclared ? <Clamped text={visibleText(message)} isOpen={isMore} isCut={isCut} onCut={onCut} onToggle={() => {
+          {request.providerDeclared ? <PluginMessage text={message} isOpen={isMore} onToggle={() => {
             setMore(!isMore);
           }} />
             // What changed since a deletion was asked names what a plugin named: no line of it is the host's to give away.

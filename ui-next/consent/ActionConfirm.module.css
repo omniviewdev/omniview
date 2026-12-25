@@ -43,13 +43,6 @@
     overflow-wrap: anywhere;
   }
 
-  .two > * {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
-
   /* A headline that wraps breaks into even lines, not a long line and a stub. */
   .title {
     text-wrap: balance;

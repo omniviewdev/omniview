@@ -442,6 +442,15 @@ func TestAgentConsentForADestructiveActionWithNoQuestionIsTheHosts(t *testing.T)
 	require.Equal(t, "Run", req.Label)
 }
 
+// The object that an agent names stands in a tool's own question as one line of it: it cannot end the lines that the window keeps in the open.
+func TestAnAgentsObjectIsOneLineOfAToolsQuestion(t *testing.T) {
+	tool := ToolInfo{MCPName: "remove", Title: "Remove", confirmation: &sdkaction.Confirmation{Title: "Remove {name}?", Message: "Removes {name}.\nIt cannot be undone.", Label: "Remove"}}
+	req := access.Confirmation{Target: invocation.Target{Object: "a\n\n\u2028b"}}
+	setConsentText(&req, tool)
+	require.Equal(t, "Remove a b?", req.Title)
+	require.Equal(t, "Removes a b.\nIt cannot be undone.", req.Message)
+}
+
 func TestExactConsentCannotOutliveProviderGeneration(t *testing.T) {
 	descriptor := groupChangeDescriptor()
 	h, provider, stop := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}}, nil)

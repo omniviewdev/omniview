@@ -1072,22 +1072,24 @@ describe('next consent window', () => {
     expect(details).toHaveAttribute('tabindex', '0');
   });
 
-  it('holds a plugin\'s message to two lines, whole behind More, and offers no More for one that fits', async () => {
-    // jsdom lays nothing out: the paragraph of the message says that it holds more than it shows.
-    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function scrollHeight(this: Element) {
-      return this.localName === 'p' && this.textContent?.startsWith('Long') ? 80 : 0;
-    });
-    const message = `Long ${'and longer '.repeat(60)}end.`;
+  it('shows a plugin\'s message whole up to 300 characters, so that no danger it names waits behind More', async () => {
+    const message = `It cannot be removed: it stays in the Pod until the Pod ends. ${'x'.repeat(238)}`;
     const { prompt } = await show({ message });
+    expect(message).toHaveLength(300);
     expect(prompt.getByText(message)).toBeVisible();
+    expect(prompt.queryByRole('button', { name: 'More' })).toBeNull();
+  });
+
+  it('cuts a longer message of a plugin, and shows it whole behind More', async () => {
+    const message = `${'m'.repeat(299)}😀${'n'.repeat(200)}`;
+    const { prompt } = await show({ message });
+    // A cut at 300 would leave the first half of the pair: the pair stays out.
+    expect(prompt.getByText(`${'m'.repeat(299)}…`)).toBeVisible();
     const more = prompt.getByRole('button', { name: 'More' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
     await userEvent.setup().click(more);
+    expect(prompt.getByText(message)).toBeVisible();
     expect(prompt.getByRole('button', { name: 'Less' })).toHaveAttribute('aria-expanded', 'true');
-    cleanup();
-
-    const short = await show();
-    expect(short.prompt.queryByRole('button', { name: 'More' })).toBeNull();
   });
 
   it('keeps each consequence of the host\'s own message on a line in the open, and what explains them behind a help glyph and in Details', async () => {
@@ -1245,10 +1247,9 @@ describe('a question with none of the new members', () => {
                 "IDE window"
         div aria-label="Question details" class="_scroll" data-ov-scroll-region="" role="region" tabindex="0"
           div class="_message" id="id-2"
-            div class="_two"
-              p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
-                bdi
-                  "The pods of this deployment restart one by one."
+            p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
+              bdi
+                "The pods of this deployment restart one by one."
           div class="Disclosure-module_root" data-ov-part="disclosure"
             div class="Disclosure-module_bar" data-ov-part="bar"
               h3 class="Disclosure-module_heading" data-ov-part="heading"
@@ -1313,10 +1314,9 @@ describe('a question with none of the new members', () => {
                     "External agent"
         div aria-label="Question details" class="_scroll" data-ov-scroll-region="" role="region" tabindex="0"
           div class="_message" id="id-2"
-            div class="_two"
-              p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
-                bdi
-                  "This is only a preliminary request to start the connection."
+            p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
+              bdi
+                "This is only a preliminary request to start the connection."
           div class="Disclosure-module_root" data-ov-open="true" data-ov-part="disclosure"
             div class="Disclosure-module_bar" data-ov-part="bar"
               h3 class="Disclosure-module_heading" data-ov-part="heading"
@@ -1650,6 +1650,16 @@ describe('the next window for a question that names its subject', () => {
     expect(dialog.getByText('Origin', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Fix');
     expect(dialog.getByText('Subject', { selector: 'dt' }).nextElementSibling).toHaveTextContent('grafana');
     expect(dialog.queryByText('Why')).toBeNull();
+  });
+});
+
+describe('the next window for an install from a file', () => {
+  it('says the id of the plugin under its name, whatever the file calls it', async () => {
+    const { prompt } = await showWire({
+      ...request, kind: 'window', stage: 'plugin-install', providerDeclared: false, effect: 'write', title: 'Install Kubernetes 1.0.0?', label: 'Install',
+      message: 'Not signed: it runs code with your permissions.', target: { ...request.target, Object: 'not-kubernetes' }, subject: { name: 'Kubernetes', kind: 'Plugin package', meta: 'k.tar.gz' },
+    });
+    expect(within(factOf(prompt, 'Target')).getByText('not-kubernetes', { selector: 'code bdi' })).toBeVisible();
   });
 });
 
@@ -2249,14 +2259,15 @@ describe('the next window for a question that is long', () => {
     return prompt;
   }
 
-  it('keeps what a plugin wrote whole, in the page and in the details, however long it is', async () => {
+  it('cuts a plugin\'s long message in the page, and keeps all of what it wrote in the details', async () => {
     const title = `${'t'.repeat(120)}${'u'.repeat(30)}`;
     const message = `${'m'.repeat(300)}${'n'.repeat(500)}`;
     const subject = { name: 'grafana', kind: 'k'.repeat(60), meta: 'c'.repeat(80) };
     const prompt = await opening({ ...fixRun, title, message, subject });
-    // The title, the facts and the message are whole in the page, which clips each at two lines.
+    // The title and the facts are whole in the page, which clips each at two lines; a long message is cut, with More.
     expect(prompt.getByRole('heading', { level: 1 })).toHaveTextContent(title);
-    expect(prompt.getByText(message)).toBeVisible();
+    expect(prompt.getByText(`${'m'.repeat(300)}…`)).toBeVisible();
+    expect(prompt.getByRole('button', { name: 'More' })).toBeVisible();
     expect(factOf(prompt, 'Target')).toHaveTextContent(`grafana${'k'.repeat(60)}`);
     expect(factOf(prompt, 'Connection')).toHaveTextContent('c'.repeat(80));
 
