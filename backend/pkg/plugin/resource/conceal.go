@@ -189,7 +189,7 @@ func readsAsSecret(text string) bool {
 
 // hasSecretShape says that a text, as it is, may be secret.
 func hasSecretShape(text string) bool {
-	return serializedObject(text) || strings.Contains(text, "PRIVATE KEY-----") || agentout.PasswordInAddress(text) || agentout.Redact(text) != text
+	return serializedObject(text) || strings.Contains(text, "PRIVATE KEY-----") || agentout.Redact(text) != text
 }
 
 // carriesSecretQuery says that a query of a link holds a credential, by the name of a key or the shape of a value.

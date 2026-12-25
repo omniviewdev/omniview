@@ -3,7 +3,6 @@ package agentout
 import (
 	"bytes"
 	"encoding/json"
-	"regexp"
 	"strings"
 
 	"github.com/omniviewdev/omniview/internal/devdiag"
@@ -86,7 +85,6 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 			continue
 		}
 		after := redactString(text, nested)
-		after = addressWithPassword.ReplaceAllString(after, "${1}"+Redacted+"${2}")
 		if i == afterFlag {
 			after = Redacted
 		}
@@ -121,12 +119,6 @@ func NamesPairValue(label string) bool {
 func FlagNamesNext(arg string) bool {
 	return strings.HasPrefix(arg, "-") && !strings.Contains(arg, "=") && NamesPairValue(strings.TrimLeft(arg, "-"))
 }
-
-// addressWithPassword is the address of a database as some drivers write it: user:password@tcp(host)/database.
-var addressWithPassword = regexp.MustCompile(`([^\s:/@"]+:)[^\s"](?:[^"\n]*[^\s"])?(@(?:tcp|udp|unix)\()`)
-
-// PasswordInAddress says that a text holds a password in an address of that form, which [Redact] does not read.
-func PasswordInAddress(text string) bool { return addressWithPassword.MatchString(text) }
 
 // maxPairDepth is how deep in a document the entries that name their value are looked for: each level reads what it
 // holds again.
