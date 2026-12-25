@@ -25,6 +25,24 @@ type TabProps = {
 /** A plugin's glyph name is data from outside: a name the kit does not have draws the generic one rather than throwing in the strip. */
 const FALLBACK_GLYPH = 'box';
 
+/** A title in two parts: the head gives way with an ellipsis, and the tail keeps its end. */
+function TitleParts({ head, tail }: { readonly head: string; readonly tail: string }) {
+  return (
+    <>
+      <span className={styles.head}>
+        <Text>{head}</Text>
+      </span>
+      {tail === '' ? null : (
+        <span className={styles.tail}>
+          <span>
+            <Text>{tail}</Text>
+          </span>
+        </span>
+      )}
+    </>
+  );
+}
+
 /**
  * One tab of the strip: a face (32 px, equal width with its neighbours), the page's glyph, its title cut in the middle when it does not fit, the qualifier that tells it from a twin,
  * and a close control that is always there (ch16 S17, S17b). It subscribes to its own slice of the model and renders when that changes: a title changing in another tab does not
@@ -44,7 +62,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
 
   const { identity } = item;
   const title = labels === 'short' ? identity.shortTitle : identity.title;
-  // A title that says "{name} · {Kind}" of the tab's resource: the name is cut keeping its end, which tells it from its siblings, and the kind, which the glyph says too, gives way before it.
+  // A title that says "{name} · {Kind}" of the tab's resource: the name is cut keeping its end, which tells it from its siblings, and the kind, which the glyph says too, is drawn whole beside a whole name or not at all.
   const kind = title !== identity.shortTitle && title.startsWith(`${identity.shortTitle} · `) ? title.slice(identity.shortTitle.length) : '';
   const [head, tail] = kind === '' ? splitTitle(title) : splitTitle(identity.shortTitle, SESSION_RULE);
   const glyph = isIconName(item.icon) ? item.icon : FALLBACK_GLYPH;
@@ -116,20 +134,15 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         {labels === 'icon' ? null : (
           <span className={styles.content}>
             <span className={styles.title} dir="auto">
-              <span className={styles.head}>
-                <Text>{head}</Text>
-              </span>
-              {tail === '' ? null : (
-                <span className={styles.tail}>
-                  <span>
-                    <Text>{tail}</Text>
+              {kind === '' ? <TitleParts head={head} tail={tail} /> : (
+                <>
+                  <span className={styles.name}>
+                    <TitleParts head={head} tail={tail} />
                   </span>
-                </span>
-              )}
-              {kind === '' ? null : (
-                <span className={styles.kind}>
-                  <Text>{kind}</Text>
-                </span>
+                  <span className={styles.kind}>
+                    <Text>{kind}</Text>
+                  </span>
+                </>
               )}
             </span>
             {identity.qualifier === '' ? null : (

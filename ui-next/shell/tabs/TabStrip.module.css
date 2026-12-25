@@ -204,18 +204,28 @@
     flex: 0 0 auto;
   }
 
-  /* Where a kind follows, the end of the name gives way to nothing but the room itself: the head and the kind give way first. */
-  .title:has(> .kind) > .tail {
+  /* A resource's title, `{name} · {Kind}`: the kind is drawn whole beside a whole name, or not at all. Where the two do not fit one line it wraps to a second, which the title's one line of height clips, and the name has all the room.
+     The name is cut in its middle, and its end stays whole. */
+  .title:has(> .kind) {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    block-size: 1lh;
+  }
+
+  .name {
+    display: flex;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+  }
+
+  .name > .tail {
     flex-shrink: 0;
   }
 
-  /* The kind after a resource's name gives way before the name's head does. */
   .kind {
-    flex: 0 100000 auto;
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex: 0 0 auto;
   }
+
 
   /* The qualifier that tells twin tabs apart: it gives way first, and from a content width of 64 px keeps room for about five characters. Those five are characters of ITS type, 12 px as the mock's `.tab__scope` has it
      (`font-size: 12px`): measured in the face's 13 px they were 36.1 px against the mock's 33.4, which took 2.8 px from the title of a tab that has a twin (S3, the strip probe's `twins` section). */

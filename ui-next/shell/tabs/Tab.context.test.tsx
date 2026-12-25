@@ -78,7 +78,8 @@ describe('the title of a tab about a resource', () => {
     render(<StaticShell registration={{ plugin: { name: 'Acme' } }} tabs={staticTabs([{ title: `${name} · Worker`, icon: 'box', path: ['Acme', name], context: { ...CONTEXT, resource: { kind: 'Worker', name } } }])} />);
     const tab = screen.getByRole('tab');
     expect(tab.textContent).toBe(`${name} · Worker`);
-    const parts = Array.from(tab.querySelectorAll('[dir="auto"] > *'), (part) => part.textContent);
-    expect(parts).toEqual(['orders-worker-7d9f8b6c5', '-x2kqp', ' · Worker']);
+    const [ofName, ofKind] = tab.querySelectorAll('[dir="auto"] > *');
+    expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual(['orders-worker-7d9f8b6c5', '-x2kqp']);
+    expect(ofKind?.textContent).toBe(' · Worker');
   });
 });
