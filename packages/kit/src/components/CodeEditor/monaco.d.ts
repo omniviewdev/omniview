@@ -35,6 +35,10 @@ declare module 'monaco-editor/esm/vs/platform/undoRedo/common/undoRedo.js' {
   // eslint-disable-next-line @typescript-eslint/naming-convention -- the engine's name of its service
   export const IUndoRedoService: ServiceId<{ removeElements(resource: Uri): void }>;
 }
+declare module 'monaco-editor/esm/vs/editor/browser/stableEditorScroll.js' {
+  import type { editor } from 'monaco-editor';
+  export const StableEditorScrollState: { capture(widget: editor.ICodeEditor): { restore(widget: editor.ICodeEditor): void } };
+}
 declare module 'monaco-editor/esm/vs/editor/contrib/folding/browser/foldingRanges.js' {
   import type { FoldingRegions as Regions } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js';
   export const FoldingRegions: { fromFoldRanges(ranges: readonly never[]): Regions };
@@ -50,7 +54,6 @@ declare module 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js' 
   export type FoldingModel = {
     readonly regions: FoldingRegions;
     update(regions: FoldingRegions): void;
-    removeManualRanges(ranges: ReadonlyArray<{ readonly startLineNumber: number; readonly endLineNumber: number }>): void;
     getRegionAtLine(lineNumber: number): FoldingRegion | null;
     toggleCollapseState(regions: FoldingRegion[]): void;
     getMemento(): readonly FoldingRegion[] | undefined;

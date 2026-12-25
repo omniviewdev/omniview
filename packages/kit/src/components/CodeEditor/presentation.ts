@@ -1,4 +1,5 @@
 import { editor, type IDisposable, type IRange } from 'monaco-editor/esm/vs/editor/editor.api.js';
+import { StableEditorScrollState } from 'monaco-editor/esm/vs/editor/browser/stableEditorScroll.js';
 import { CommonFindController } from 'monaco-editor/esm/vs/editor/contrib/find/browser/findController.js';
 import { FoldingController, type FoldingModel, type FoldingRegion } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js';
 import { FoldingRegions } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/foldingRanges.js';
@@ -254,10 +255,12 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
       }
 
       if (folding.getMemento()?.some((region) => region.isCollapsed && region.startLineNumber === start && region.endLineNumber !== end)) {
-        // The ranges are read again when the language has parsed the text: brought to where their lines are now, the stale one can be replaced before anything of it is drawn.
+        // What is in view stays there: lines above it that are hidden again take their height out from under it.
+        const view = StableEditorScrollState.capture(widget);
+        // The ranges are read again only once the language has parsed the text: brought to where their lines are now, the collapsed one takes the new end without ever being opened.
         folding.update(FoldingRegions.fromFoldRanges([]));
-        folding.removeManualRanges([fold]);
         controller.restoreViewState({ collapsedRegions: [{ startLineNumber: start, endLineNumber: end, source: 1 }] });
+        view.restore(widget);
         tracked.set(id, fold);
       }
     }
