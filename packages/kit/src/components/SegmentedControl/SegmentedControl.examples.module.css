@@ -1,6 +1,7 @@
-/* The box the narrow example sits in: 120 px, narrower than its options, so the strip scrolls. */
+/* The box a narrow example sits in: 120 px, narrower than its options. It is a size container, as the page of a `LayoutSwitch` is. */
 @layer ov.components {
   .narrow {
+    container-type: inline-size;
     width: 120px;
     max-width: 100%;
   }

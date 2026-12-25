@@ -109,6 +109,7 @@
     grid-column: 1;
     grid-row: 1;
     align-self: start;
+    min-width: 20px;
     margin-block-start: var(--ov-spacing-4);
   }
 
@@ -116,6 +117,7 @@
   .row[data-ov-tile='tall'] > [data-ov-header-tile] {
     grid-row: 1 / span 2;
     align-self: center;
+    min-width: 32px;
     margin-block-start: 0;
   }
 

@@ -13,6 +13,13 @@
     border-radius: var(--ov-radius-control);
   }
 
+  /* A layout switch on a narrow page draws its glyphs alone (LayoutSwitch): each button's name is its own, so the word is not missed. */
+  @container (width < 620px) {
+    .root[data-ov-layout-switch] [data-ov-part='label'] {
+      display: none;
+    }
+  }
+
   .option {
     position: relative;
     display: inline-flex;
