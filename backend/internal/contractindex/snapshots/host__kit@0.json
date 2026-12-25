@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:ce22e948b380287ebc8e2497c8c14d7ed58a4a58f11233fbe287220ac46312a9",
+  "digest": "sha256:b041e666ef47fb6ef4d0eb5a7d9449406cf339cae2a133cbb15a726b687819ad",
   "items": [
     {
       "key": "export:AccessChip",
@@ -384,6 +384,10 @@
     {
       "key": "export:CompiledThemeDefinition",
       "since": 0
+    },
+    {
+      "key": "export:ConcealedValue",
+      "since": 21
     },
     {
       "key": "export:ConfirmDialog",
@@ -3446,6 +3450,10 @@
       "since": 0
     },
     {
+      "key": "export:concealedValue",
+      "since": 21
+    },
+    {
       "key": "export:createLogViewControls",
       "since": 0
     },
@@ -5260,6 +5268,14 @@
     {
       "key": "member:CompiledThemeDefinition.parent",
       "since": 0
+    },
+    {
+      "key": "member:ConcealedValue.resetKey",
+      "since": 21
+    },
+    {
+      "key": "member:ConcealedValue.reveal",
+      "since": 21
     },
     {
       "key": "member:ConfirmDialogProps.subject",
@@ -11302,10 +11318,6 @@
       "since": 0
     },
     {
-      "key": "member:NumberInputProps.onEnter",
-      "since": 21
-    },
-    {
       "key": "member:NumberInputProps.onRevert",
       "since": 0
     },
@@ -11320,10 +11332,6 @@
     {
       "key": "member:NumberInputProps.readOnly",
       "since": 0
-    },
-    {
-      "key": "member:NumberInputProps.start",
-      "since": 21
     },
     {
       "key": "member:NumberInputProps.step",
@@ -11348,6 +11356,10 @@
     {
       "key": "member:OBJECT_TREE_BUDGETS.text",
       "since": 0
+    },
+    {
+      "key": "member:ObjectCopy.hidden",
+      "since": 21
     },
     {
       "key": "member:ObjectCopy.kind",
@@ -13494,14 +13506,6 @@
       "since": 0
     },
     {
-      "key": "member:SchemaFormField.maximum",
-      "since": 21
-    },
-    {
-      "key": "member:SchemaFormField.minimum",
-      "since": 21
-    },
-    {
       "key": "member:SchemaFormField.name",
       "since": 0
     },
@@ -13566,14 +13570,6 @@
       "since": 0
     },
     {
-      "key": "member:SchemaFormItem.maximum",
-      "since": 21
-    },
-    {
-      "key": "member:SchemaFormItem.minimum",
-      "since": 21
-    },
-    {
       "key": "member:SchemaFormItem.readOnly",
       "since": 0
     },
@@ -13620,10 +13616,6 @@
     {
       "key": "member:SchemaFormProps.submit",
       "since": 0
-    },
-    {
-      "key": "member:SchemaFormProps.unsetLabel",
-      "since": 21
     },
     {
       "key": "member:SchemaFormProps.value",
@@ -13996,6 +13988,10 @@
     {
       "key": "member:SensitiveValueProps.mono",
       "since": 0
+    },
+    {
+      "key": "member:SensitiveValueProps.onShownChange",
+      "since": 21
     },
     {
       "key": "member:SensitiveValueProps.resetKey",

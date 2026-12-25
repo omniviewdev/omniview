@@ -4,6 +4,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { isTyping, TYPING_MS, type Typed } from '../../shared/typeahead';
 import { createMatcher, Highlight, type Matcher } from '../Highlight';
 import { Icon } from '../Icon';
+import { SensitiveValue } from '../SensitiveValue';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
 import { SearchField } from '../SearchField';
 import { tip } from '../TooltipHost';
@@ -16,6 +17,7 @@ import {
   columnsOf,
   fieldOf,
   flattenRows,
+  hiddenIn,
   isGroup,
   labelOf,
   leafLine,
@@ -41,7 +43,8 @@ import {
 } from './model';
 import styles from './ObjectTree.module.css';
 
-export type { ObjectCopy, ObjectField, ObjectKind, ObjectPath, ObjectTreeBudgets } from './model';
+export { concealedValue } from './model';
+export type { ConcealedValue, ObjectCopy, ObjectField, ObjectKind, ObjectPath, ObjectTreeBudgets } from './model';
 
 export type ObjectTreeProps = {
   /** What the object is ("Container settings"): the tree's name to a reader, and the name of a top-level array that is drawn as a table. */
@@ -103,7 +106,7 @@ type RowProps = {
 const shownText = (entry: ObjectEntry): string => (isGroup(entry) ? summaryText(entry) : leafLine(entry).line);
 
 /** What a screen reader says of a row: the name, then what the row shows of the value, then each fact it has about the field. */
-function nameOf(entry: ObjectEntry, view: View, expanded: boolean): string {
+function nameOf(entry: ObjectEntry, view: View, expanded: boolean, shown: boolean): string {
   const field = fieldOf(view, entry);
   const cells = cellsOf(view, entry);
   let words: string;
@@ -112,7 +115,7 @@ function nameOf(entry: ObjectEntry, view: View, expanded: boolean): string {
     words = cells.flatMap((cell, index) => (cell === undefined ? [] : [`${columns[index] ?? ''}: ${shownText(cell)}`])).join(', ');
   } else {
     const columns = expanded ? columnsOf(view, entry) : undefined;
-    words = columns === undefined ? shownText(entry) : `${summaryText(entry)}, columns ${columns.join(', ')}`;
+    words = entry.kind === 'concealed' ? (shown ? 'shown' : 'hidden') : columns === undefined ? shownText(entry) : `${summaryText(entry)}, columns ${columns.join(', ')}`;
   }
 
   const facts = [
@@ -137,7 +140,9 @@ function cellTip(view: View, cell: ObjectEntry): string | undefined {
 }
 
 /** The value of a row, in the part of the row that lines up from row to row. */
-function ValueArea({ entry, view, expanded, matcher }: { readonly entry: ObjectEntry; readonly view: View; readonly expanded: boolean; readonly matcher: Matcher | undefined }): ReactElement {
+type ValueAreaProps = { readonly entry: ObjectEntry; readonly view: View; readonly expanded: boolean; readonly matcher: Matcher | undefined; readonly onShownChange: (shown: boolean) => void };
+
+function ValueArea({ entry, view, expanded, matcher, onShownChange }: ValueAreaProps): ReactElement {
   const cells = cellsOf(view, entry);
   if (cells !== undefined) {
     return (
@@ -176,6 +181,15 @@ function ValueArea({ entry, view, expanded, matcher }: { readonly entry: ObjectE
     );
   }
 
+  const { secret } = entry;
+  if (secret !== undefined) {
+    return (
+      <span className={styles.secret} data-ov-part="value" data-ov-kind={entry.kind}>
+        <SensitiveValue label={labelOf(view, entry)} reveal={secret.reveal} resetKey={secret.resetKey} onShownChange={onShownChange} mono />
+      </span>
+    );
+  }
+
   if (!isGroup(entry)) {
     const { line, cut } = leafLine(entry);
     return (
@@ -201,6 +215,7 @@ const Row = memo(function Row({ entry, view, level, expandable, expanded, setSiz
   const field = fieldOf(view, entry);
   const type = typeText(field);
   const note = tipText(field);
+  const [shown, setShown] = useState(false);
   return (
     <div
       {...menuTrigger(menu, entry.id, 'context')}
@@ -210,7 +225,7 @@ const Row = memo(function Row({ entry, view, level, expandable, expanded, setSiz
       aria-setsize={setSize}
       aria-posinset={position}
       aria-expanded={expandable ? expanded : undefined}
-      aria-label={nameOf(entry, view, expanded)}
+      aria-label={nameOf(entry, view, expanded, shown)}
       tabIndex={stop ? 0 : -1}
       data-ov-part="row"
       data-ov-entry={entry.id}
@@ -231,7 +246,7 @@ const Row = memo(function Row({ entry, view, level, expandable, expanded, setSiz
           *
         </span>
       ) : null}
-      <ValueArea entry={entry} view={view} expanded={expanded} matcher={matcher} />
+      <ValueArea entry={entry} view={view} expanded={expanded} matcher={matcher} onShownChange={setShown} />
       {type === undefined ? null : (
         <span className={styles.type} data-ov-part="type" aria-hidden="true">
           {type}
@@ -354,17 +369,20 @@ export function ObjectTree({ label, value, field, onCopy, expandDepth = 1, searc
           onCopy({ kind: 'path', text: pointerOf(path), path });
         },
       },
-      {
-        kind: 'action',
-        id: 'copy-value',
-        label: 'Copy value',
-        icon: 'copy',
-        onSelect: () => {
-          onCopy({ kind: 'value', text: valueText(entry), path });
-        },
-      },
     ];
-    return items;
+    if (entry.kind === 'concealed') {
+      return items;
+    }
+
+    return [...items, {
+      kind: 'action' as const,
+      id: 'copy-value',
+      label: 'Copy value',
+      icon: 'copy' as const,
+      onSelect: () => {
+        onCopy({ kind: 'value', text: valueText(entry), path, hidden: hiddenIn(entry) });
+      },
+    }];
   });
 
   // The row height is the density's token; it changes when the document's density does. The view's height changes with its place.
@@ -526,7 +544,7 @@ export function ObjectTree({ label, value, field, onCopy, expandDepth = 1, searc
     const row = hit?.own === true ? rowById(hit.id) : undefined;
     if (row !== undefined && window.getSelection()?.isCollapsed !== false) {
       event.preventDefault();
-      onCopy({ kind: 'value', text: valueText(row.node), path: pathOf(row.node) });
+      onCopy({ kind: 'value', text: valueText(row.node), path: pathOf(row.node), hidden: hiddenIn(row.node) });
     }
   };
 
