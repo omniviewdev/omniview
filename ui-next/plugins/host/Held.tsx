@@ -1,5 +1,5 @@
 import { EmptyState, PageHeader, ViewFrame, type IconName } from '@omniviewdev/kit';
-import type { ScopeDimensionV1, ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ContributionV1, PageV1, ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
 import { useLayoutEffect } from 'react';
 import { useReportSettled, type Route, type TabsStore } from '../../shell';
 import type { ConnectionsStore } from './connections/store';
@@ -16,15 +16,12 @@ export type HeldHeader = {
   readonly route: Route;
   readonly tabs: TabsStore;
   readonly tabId: string;
-  readonly kind: string | undefined;
-  /** The dimensions a custom page follows. */
-  readonly dimensions: readonly string[] | undefined;
-  /** The dimensions the plugin declared (SC1). */
-  readonly scopes: readonly ScopeDimensionV1[] | undefined;
+  readonly found: PageV1 | undefined;
+  readonly contribution: ContributionV1;
 };
 
 /** That header: the connection, as the control it is on every page, and the plugin's dimensions where the page would have them (a detail page reads one object and has none). It draws nothing. */
-function Header({ name, header: { frames, route, tabs, tabId, kind, dimensions, scopes = [] } }: { readonly name: string; readonly header: HeldHeader }) {
+function Header({ name, header: { frames, route, tabs, tabId, found, contribution } }: { readonly name: string; readonly header: HeldHeader }) {
   const generation = useRouteGeneration(frames, route);
   useLayoutEffect(() => {
     const face = tabs.getSnapshot().tabs[tabId]?.face;
@@ -33,10 +30,11 @@ function Header({ name, header: { frames, route, tabs, tabId, kind, dimensions, 
       return;
     }
 
-    const followed = kind === 'detail' ? [] : kind === 'custom' ? scopes.filter(({ dimension }) => dimensions?.includes(dimension)) : scopes;
+    const scopes = contribution.scopes ?? [];
+    const followed = found?.kind === 'detail' ? [] : found?.kind === 'custom' ? scopes.filter(({ dimension }) => found.dimensions?.includes(dimension)) : scopes;
     const scope: ShellScopeFace[] = [{ label: 'Connection', icon: 'server', text: name, role: 'connection' }, ...followed.map((one) => ({ label: one.label, icon: one.icon, text: one.words.all, dimension: one.dimension }))];
     frames.publish(routeKey(route), { tab: { title: face.title, icon: face.icon as IconName }, path: face.path.map((crumb) => crumb.label), scope });
-  }, [name, frames, route, tabs, tabId, kind, dimensions, scopes, generation]);
+  }, [name, frames, route, tabs, tabId, found, contribution, generation]);
   return null;
 }
 

@@ -1,4 +1,4 @@
-import { Activity, useEffect, useReducer, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Activity, useEffect, useReducer, useSyncExternalStore, type ReactNode } from 'react';
 import type { HostConnections } from './connections';
 import type HeldView from './Held';
 import type { HeldHeader } from './Held';
@@ -23,24 +23,18 @@ export function HeldPage({ connections, plugin, connection, header, children }: 
   'use no memo'; // One read and one comparison: the compiler's cache is more of the entry bundle than it saves.
   const entry = useSyncExternalStore(connections?.store.subscribe ?? NEVER, () => connections?.store.getSnapshot().connections.find((candidate) => candidate.plugin === plugin && candidate.key === connection));
   const held = entry?.held === true ? entry : undefined;
-  // A page that was held from the start is not drawn at all.
-  const [ran, setRan] = useState(false);
-  if (held === undefined && !ran) {
-    setRan(true);
-  }
-
   const [, fetched] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
-    if (connection !== undefined && Held === undefined) {
+    if (Held === undefined) {
       import('./Held').then((module) => {
         Held = module.default;
         fetched();
       }).catch(() => undefined);
     }
-  }, [connection]);
+  }, []);
   return (
     <>
-      {ran ? <Activity mode={held === undefined ? 'visible' : 'hidden'}>{children}</Activity> : null}
+      <Activity mode={held === undefined ? 'visible' : 'hidden'}>{children}</Activity>
       {held === undefined || Held === undefined ? null : <Held entry={held} store={connections?.store} header={header} />}
     </>
   );

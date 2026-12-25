@@ -164,8 +164,6 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   const attempts = new Map<string, Promise<ConnectOutcome>>();
   // The verbs that hold a connection while they run (`hold`), by connection: what each is doing to it. A start is not one of them: it is a mark and an attempt.
   const holds = new Map<string, Exclude<ConnectionBusy, 'connecting'>>();
-  // What the host said of a hold ahead of its list (`onHeld`), by connection, with the version it was said at: it stands until a read that began after it has landed.
-  const told = new Map<string, { readonly held: boolean; readonly at: number }>();
   // The loads of a plugin's connections that are running (`reload`), by plugin, and the promise each answers by.
   const reloads = new Map<string, Promise<void>>();
 
@@ -196,10 +194,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
   /** The host's list with the starts of this window that are running shown as connecting, and each connection that a verb holds shown with what the verb is doing (`busy`). Nothing else is laid over what the host said. */
   const overlay = (): readonly HostConnection[] =>
-    host.map((read): HostConnection => {
-      const id = idOf(read.plugin, read.key);
-      const word = told.get(id);
-      const entry: HostConnection = word === undefined ? read : word.held ? { ...read, held: true, state: 'disconnected', reason: undefined } : { ...read, held: undefined };
+    host.map((entry): HostConnection => {
+      const id = idOf(entry.plugin, entry.key);
       if (marks.has(id)) {
         return { ...entry, state: 'connecting', reason: undefined, busy: 'connecting' };
       }
@@ -219,24 +215,19 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   };
 
   /** Takes the answer of a read: the list it said, or that it failed (which keeps the list). */
-  const apply = (answer: readonly HostConnection[] | undefined, at: number): void => {
+  const apply = (answer: readonly HostConnection[] | undefined): void => {
     hasLoaded = true;
     if (answer === undefined) {
       didFail = true;
     } else {
       didFail = false;
       host = answer;
-      for (const [id, word] of told) {
-        if (word.at <= at) {
-          told.delete(id);
-        }
-      }
     }
 
     publish();
   };
 
-  const settle = async (generation: number, at: number): Promise<void> => {
+  const settle = async (generation: number): Promise<void> => {
     let answer: readonly HostConnection[] | undefined;
     try {
       answer = flatten(await api.states());
@@ -246,7 +237,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
     if (generation > newest) {
       newest = generation;
-      apply(answer, at);
+      apply(answer);
     }
 
     // The plugins may have changed since the list was last read: follow the ones that are there now. A window that was detached meanwhile follows nothing.
@@ -259,7 +250,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     }
 
     started += 1;
-    const mine: Read = { version, done: settle(started, version) };
+    const mine: Read = { version, done: settle(started) };
     shared = mine;
     try {
       await mine.done;
@@ -325,9 +316,11 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     const stopStatus = api.onStatus(onEvent);
     // Drawn at once, not after the next read: the pages of a held connection are hidden before anything they read ends.
     const stopHeld = api.onHeld?.((plugin, key, held) => {
-      onEvent();
-      told.set(idOf(plugin, key), { held, at: version });
+      // No read begun before the word is taken: it would undo it.
+      newest = started;
+      host = host.map((entry): HostConnection => (entry.plugin === plugin && entry.key === key ? { ...entry, held: held || undefined } : entry));
       publish();
+      onEvent();
     });
     sync(true);
     const stopPlugins = options.onPlugins?.(() => {

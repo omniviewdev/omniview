@@ -1084,7 +1084,7 @@ describe('a form belongs to the object, not to one version of it', () => {
       formOf(runner).submit(input);
     }
 
-    const said = 'The connection changed, and nothing was sent. Close this form and open the action again.';
+    const said = 'The connection changed. Open the action again.';
     expect(formOf(runner)).toMatchObject({ id, blocked: said });
     formOf(runner).submit(input);
     expect(formOf(runner)).toMatchObject({ id, blocked: said });

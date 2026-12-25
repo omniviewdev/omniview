@@ -164,11 +164,11 @@ describe('a hold the host says ahead of its list', () => {
     const before = world.store.refresh();
 
     say('acme', 'north', true);
-    expect(connection(world, 'acme', 'north')).toMatchObject({ held: true, state: 'disconnected' });
+    expect(connection(world, 'acme', 'north')?.held).toBe(true);
 
     world.reads[world.reads.length - 1].resolve({ acme: [record('north', 'North')] });
     await before;
-    expect(connection(world, 'acme', 'north')).toMatchObject({ held: true, state: 'disconnected' });
+    expect(connection(world, 'acme', 'north')?.held).toBe(true);
 
     await loadedWith(world, { acme: [record('north', 'North')] });
     expect(connection(world, 'acme', 'north')?.held).toBeUndefined();

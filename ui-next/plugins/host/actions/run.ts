@@ -96,7 +96,7 @@ export type ActionRunner = {
 };
 
 const stale = 'This action is no longer available for the current target.';
-const remade = 'The connection changed, and nothing was sent. Close this form and open the action again.';
+const remade = 'The connection changed. Open the action again.';
 const lapses = {
   gone: 'This resource is no longer here. It was deleted, or it left this view.',
   replaced: 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.',
@@ -760,10 +760,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         if (!current()) {
           show(null);
         }
-      } else if (!signal.aborted) {
-        if (written === undefined && dialog?.kind === 'parameters' && dialog.id === id && interrupted?.()) {
-          show({ ...dialog, blocked: remade });
-        } else if (!current()) {
+        // A form has nothing on its way, so a connection made again fails nothing: it stays.
+      } else if (!signal.aborted && !interrupted?.()) {
+        if (!current()) {
           // A write handed to the host is withdrawn: what is said of it depends on whether the host had a question to hold it at.
           withdraw(new RunIssue(written === undefined ? stale : withdrawnCall(moved, written.asked)));
         } else if (intent !== undefined) {
@@ -918,6 +917,16 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     const available = () => hasEvidence && item.disabledReason === undefined && (follow !== undefined || store.current(item));
     // The connection as the action found it (of another plugin than the action's own, where it borrows one).
     const opened = pinActionReadiness(item.descriptor.connectionOwner ?? item.ref.target.pluginID, item.ref.target.route);
+    /** Says on the open form that its connection is no longer the one it was opened in. */
+    const keptForm = () => {
+      if (dialog?.kind !== 'parameters' || !opened.madeAgain()) {
+        return false;
+      }
+
+      show({ ...dialog, blocked: remade });
+      return true;
+    };
+
     return invoke(available, options, async intent => {
       const { ref: { action, target: { pluginID } } } = item;
       const { id, signal, check, current, sent } = intent;
@@ -980,8 +989,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
        * again for each version, so a press can fall in between: it is held, and taken as soon as the object can be told.
        */
       const admit = (value: Value): boolean => {
-        if (opened.madeAgain() && dialog?.kind === 'parameters') {
-          show({ ...dialog, blocked: remade });
+        if (keptForm()) {
           return false;
         }
 
@@ -1087,7 +1095,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       catalogItem: item,
       about: { items: [item], subject: options?.subject },
       revise: follow === undefined ? undefined : revise,
-      interrupted: opened.madeAgain,
+      interrupted: keptForm,
       currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,
       release: options?.release,
     });

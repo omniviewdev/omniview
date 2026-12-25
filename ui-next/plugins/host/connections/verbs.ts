@@ -68,7 +68,7 @@ function disconnectQuestion(entry: HostConnection, { tabs, sessions, also }: Rea
     icon: 'unplug',
     tone: 'danger',
     subject: subjectOf(entry),
-    message: reached.length === 0 ? `Stops browsing ${entry.name}.` : `${reached.length === 1 ? reached[0] : `${reached.slice(0, -1).join(', ')} and ${reached.at(-1) ?? ''}`} of ${entry.name} will lose the connection.`,
+    message: reached.length === 0 ? `Stops browsing ${entry.name}.` : `${reached.join(', ').replace(/, (?=[^,]*$)/, ' and ')} of ${entry.name} will lose the connection.`,
     confirmLabel: 'Disconnect',
   };
 }
