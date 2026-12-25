@@ -114,7 +114,7 @@ export function SourceGap({ about: { plugin, connection }, client, connections, 
                   <>
                     {offered === undefined ? null : <Button variant="primary" busy={using} onClick={() => {
                       use(offered);
-                    }}>{`Use ${offered.name}`}</Button>}
+                    }}>{offered.maker === undefined ? `Use ${offered.name}` : `Use ${offered.name} ${offered.maker}`}</Button>}
                     <Button variant={offered === undefined ? 'primary' : undefined} icon="plus" onClick={() => {
                       go({ kind: 'add', about: { plugin, connection }, back: () => {
                         tabs.activate(tabId);

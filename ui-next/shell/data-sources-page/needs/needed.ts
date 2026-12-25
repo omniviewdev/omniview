@@ -1,13 +1,13 @@
 import { parseAppError } from '../../../../packages/omniviewdev-runtime/src/errors/parseAppError';
 import type { HostConnection } from '../../../plugins/host/connections';
-import { givesOf, keyOf, nameOf, standingOf, typeOf, type Standing } from '../model';
-import type { Binding, Datasource, DatasourcesClient, Form, Provider, Target } from '../types';
+import { givesOf, keyOf, makerOf, nameOf, standingOf, typeOf, type Standing } from '../model';
+import type { Binding, Datasource, DatasourcesClient, Form, Health, Provider, Target } from '../types';
 
 // What a chart that needs a source says to the connection it is read in: that one can be added, or a saved one used, how the one it has fails, or nothing. It asks the host only what it must, and each connection once. A need that cannot be read is
 // thrown, and never taken for nothing to say.
 
-/** A source that is saved and that the connection does not read from yet. */
-export type Offer = { readonly name: string; readonly target: Target; readonly id: string };
+/** A source that is saved and that the connection does not read from yet. `maker` says which plugin it is from, as the page does of one that is not built in. */
+export type Offer = { readonly name: string; readonly maker: string | undefined; readonly target: Target; readonly id: string };
 
 export type Need =
   | { readonly kind: 'none' }
@@ -47,13 +47,26 @@ const draws = (form: Form, datasource: Datasource): boolean => {
   return type === undefined || gives(type.kinds);
 };
 
-type Keeper = { readonly target: Target; readonly provider: Provider };
+type Keeper = { readonly target: Target; readonly provider: Provider; readonly fixed: boolean };
+
+type Held = { readonly keeper: Keeper; readonly datasource: Datasource };
+
+/** How a source stands by what the host has heard of it, which is all that a chart knows. */
+const standingIn = (health: readonly Health[], { keeper, datasource }: Held): Standing => standingOf({
+  health: health.find((each) => each.pluginId === keeper.target.plugin && each.connection === keeper.target.connection && each.datasource === datasource.id),
+  signsIn: datasource.credentialSlot !== '',
+  tested: undefined,
+  savedUntested: false,
+  signInMissing: false,
+});
+
+const fails = ({ role }: Standing): boolean => role === 'error' || role === 'attention';
 
 const keepersOf = (providers: readonly Provider[], connections: readonly HostConnection[], about: Target): readonly Keeper[] => providers
   .filter((provider) => provider.pluginId !== about.plugin)
   .flatMap((provider): Keeper[] => (provider.connections.length > 0
-    ? provider.connections.map(({ connection }) => ({ target: { plugin: provider.pluginId, connection }, provider }))
-    : connections.filter((each) => each.plugin === provider.pluginId).map((each) => ({ target: { plugin: each.plugin, connection: each.key }, provider }))));
+    ? provider.connections.map(({ connection }) => ({ target: { plugin: provider.pluginId, connection }, provider, fixed: true }))
+    : connections.filter((each) => each.plugin === provider.pluginId).map((each) => ({ target: { plugin: each.plugin, connection: each.key }, provider, fixed: false }))));
 
 const boundTo = (keeper: Keeper, binding: Binding): boolean => keeper.target.plugin === binding.provider.pluginId && keeper.target.connection === binding.provider.connection;
 
@@ -121,24 +134,15 @@ export async function needOf(client: DatasourcesClient, connections: readonly Ho
       const form = formOf.get(keyOf(keeper.target));
       return form?.types === undefined ? [] : (await listed(keeper)).filter((datasource) => typeOf(form, datasource) !== undefined && draws(form, datasource)).map((datasource) => ({ keeper, datasource }));
     }));
-    const [first] = saved.flat();
-    return { kind: 'add', use: first === undefined ? undefined : { name: nameOf(first.datasource.name), target: first.keeper.target, id: first.datasource.id } };
+    // One that reads, else one that was not read yet; never one that fails.
+    const health = saved.flat().length === 0 ? [] : await ask(async () => client.health());
+    const usable = saved.flat().map((each) => ({ ...each, standing: standingIn(health, each) })).filter(({ standing }) => !fails(standing));
+    const best = usable.find(({ standing }) => standing.role === 'healthy') ?? usable[0];
+    return { kind: 'add', use: best === undefined ? undefined : { name: nameOf(best.datasource.name), maker: makerOf({ keeper: { ...best.keeper, name: '', connected: false } }), target: best.keeper.target, id: best.datasource.id } };
   }
 
   const health = await ask(async () => client.health());
-  const stood = held.map(({ keeper, datasource }) => ({
-    keeper,
-    datasource,
-    standing: standingOf({
-      health: health.find((each) => each.pluginId === keeper.target.plugin && each.connection === keeper.target.connection && each.datasource === datasource.id),
-      signsIn: datasource.credentialSlot !== '',
-      tested: undefined,
-      savedUntested: false,
-      signInMissing: false,
-    }),
-  }));
-  const [first] = stood;
-  // While one of them reads, or is not read yet, the chart is its own.
-  const failing = stood.every(({ standing }) => standing.role === 'error' || standing.role === 'attention');
-  return first !== undefined && failing ? { kind: 'unwell', name: nameOf(first.datasource.name), standing: first.standing, target: first.keeper.target, id: first.datasource.id } : NOTHING;
+  // The chart says that it needs a source because a read failed, and the host asks only the source that was chosen: the others may not have been read. So the first that fails is the one to say.
+  const failing = held.map((each) => ({ ...each, standing: standingIn(health, each) })).find(({ standing }) => fails(standing));
+  return failing === undefined ? NOTHING : { kind: 'unwell', name: nameOf(failing.datasource.name), standing: failing.standing, target: failing.keeper.target, id: failing.datasource.id };
 }

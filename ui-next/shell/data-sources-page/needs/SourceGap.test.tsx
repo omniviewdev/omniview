@@ -5,7 +5,7 @@ import { connection, fakeConnections } from '../../credentials-page/testing';
 import type { TabsStore } from '../../../shell';
 import { takeAsk } from './ask';
 import { NATIVE, source, TYPED, world, type World } from '../testing';
-import type { DatasourcesClient, Health, Target } from '../types';
+import type { DatasourcesClient, Health, Provider, Target } from '../types';
 import { SourceGap } from './SourceGap';
 
 afterEach(() => {
@@ -118,6 +118,42 @@ describe('the way in from a chart', () => {
 
     expect(asked.filter((each) => each === 'list alpha/default')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Open source' })).toBeTruthy();
+  });
+
+  it('shows the shared source that fails where the other was not read, which is what the host leaves of the one it did not ask', async () => {
+    const two = { 'beta/b-1': [...BOUND['beta/b-1'], { provider: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-2', values: [] }] };
+    await gap({ saved: [KEPT, source('ds-2', 'Second')], bindings: two, health: [health({ datasource: 'ds-2', since: 5, class: 'denied' })] });
+    await settle();
+
+    expect(screen.getByText('Second')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open source' })).toBeTruthy();
+  });
+
+  it('offers a saved source that reads, rather than one not read yet, and never one that fails', async () => {
+    const saved = [source('ds-1', 'Broken'), source('ds-2', 'Unread'), source('ds-3', 'Reading')];
+    await gap({ saved, health: [health({ datasource: 'ds-1', since: 5, class: 'unavailable' }), health({ datasource: 'ds-3', lastGood: 9 })] });
+    await flush();
+
+    expect(screen.getByRole('button', { name: 'Use Reading' })).toBeTruthy();
+    cleanup();
+
+    await gap({ saved: saved.slice(0, 2), health: [health({ datasource: 'ds-1', since: 5, class: 'unavailable' })] });
+    await flush();
+    expect(screen.getByRole('button', { name: 'Use Unread' })).toBeTruthy();
+    cleanup();
+
+    await gap({ saved: saved.slice(0, 1), health: [health({ datasource: 'ds-1', since: 5, class: 'unavailable' })] });
+    await flush();
+    expect(screen.queryByRole('button', { name: /^Use / })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add source' })).toBeTruthy();
+  });
+
+  it('says which plugin a source of a connection of its own is from', async () => {
+    const foreign: Provider = { pluginId: 'gamma', name: 'Gamma', connections: [] };
+    await gap({ saved: [KEPT], providers: [foreign, NATIVE] }, { listed: [EAST, connection('gamma', 'g-1', 'North')] });
+    await settle();
+
+    expect(screen.getByRole('button', { name: 'Use Prod metrics from \u2068Gamma\u2069' })).toBeTruthy();
   });
 
   it('asks again of a connection that was busy with another operation', async () => {
