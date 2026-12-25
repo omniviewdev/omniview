@@ -448,8 +448,8 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           </> : target !== '' && (
             <Row icon="box" label="Target">
               <Text variant="title"><Named text={target} /></Text>
-              {typeID !== undefined && <HostId id={typeID} />}
               {targetKind !== '' && <span className={styles.line}><Text variant="caption" tone="muted"><bdi>{visibleText(targetKind)}</bdi></Text></span>}
+              {typeID !== undefined && <HostId id={typeID} />}
             </Row>
           )}
           {connection !== '' && (

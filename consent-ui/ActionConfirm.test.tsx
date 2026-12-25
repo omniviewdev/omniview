@@ -1103,7 +1103,7 @@ describe('next consent window', () => {
     const { prompt } = await show({ kind: 'agent', target, typeTarget: { name: 'Widget', id: 'acme:widgets\u202E' } });
     const line = factOf(prompt, 'Target');
     expect(within(line).getByText('acme:widgets⟦U+202E⟧', { selector: 'code bdi' })).toBeVisible();
-    expect(line).toHaveTextContent(/^Widgetacme:widgets⟦U\+202E⟧Type$/);
+    expect(line).toHaveTextContent(/^WidgetTypeacme:widgets⟦U\+202E⟧$/);
   });
 
   it('has no close control, no inner modal and no card', async () => {
