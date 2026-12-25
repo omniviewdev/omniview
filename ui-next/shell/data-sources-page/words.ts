@@ -28,9 +28,10 @@ const REASONS = new Map([
 export function verdictOf(form: Form, result: TestResult): string | undefined {
   const state = (step: string): string | undefined => result.checks?.find((check) => check.step === step)?.result;
   // The reason of a step that passed explains nothing that failed.
-  const reason = result.checks?.map((check) => (check.result === 'passed' ? undefined : REASONS.get(check.reason ?? ''))).find((words) => words !== undefined);
-  if (reason !== undefined) {
-    return reason;
+  const because = result.checks?.find((check) => check.result !== 'passed' && REASONS.has(check.reason ?? ''))?.reason;
+  if (because !== undefined) {
+    // A permission may be lacking with no sign-in at all, as of a file.
+    return because === 'noPermission' && state('signedIn') !== 'passed' ? 'It may not be read: a permission is missing.' : REASONS.get(because);
   }
 
   if (result.ok) {

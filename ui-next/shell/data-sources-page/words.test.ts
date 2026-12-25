@@ -29,12 +29,23 @@ describe('what a test found, in words', () => {
     ['serverError', 'The server answered with an error.'],
     ['unexpectedAnswer', 'Something else answered at this address, such as a proxy or its sign-in page.'],
     ['notOffered', 'The server does not offer what Omniview asks for. It may be an older version.'],
-    ['noPermission', 'The sign-in is accepted, but it may not read the data. It lacks a permission.'],
+    ['noPermission', 'It may not be read: a permission is missing.'],
     ['addressNotFound', 'The name in this address cannot be found. Check its spelling, and the network or VPN that it needs.'],
     ['connectionRefused', 'The machine at this address refused the connection. Check the port, and that the server is running.'],
     ['limitReached', 'The server says that a limit is reached. Try again later.'],
   ])('says the reason %s', (reason, words) => {
     expect(verdictOf(FORM, because(reason))).toBe(words);
+  });
+
+  it('says that the sign-in is accepted only where its step passed', () => {
+    const lacking = (signedIn: string): TestResult => ({
+      ok: false,
+      issues: [{ field: '', code: 'unauthorized' }],
+      checks: [{ step: 'signedIn', result: signedIn }, { step: 'hasData', result: 'failed', reason: 'noPermission' }],
+    });
+
+    expect(verdictOf(FORM, lacking('passed'))).toBe('The sign-in is accepted, but it may not read the data. It lacks a permission.');
+    expect(verdictOf(FORM, lacking('skipped'))).toBe('It may not be read: a permission is missing.');
   });
 
   it('says nothing of the reason of a step that passed', () => {

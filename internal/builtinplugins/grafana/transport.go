@@ -53,6 +53,9 @@ var (
 	errLimited = fmt.Errorf("grafana: the metrics server takes no more requests for now: %w", errFailed)
 )
 
+// errWSAConnectionRefused is the number of a refused connection on Windows, where syscall.ECONNREFUSED is another.
+const errWSAConnectionRefused = syscall.Errno(10061)
+
 // unconnected says why no connection was made, where that is the name or the machine of the address, and nil for an
 // error of another kind, as one of a proxy of the environment is.
 func unconnected(err error) error {
@@ -63,7 +66,7 @@ func unconnected(err error) error {
 		return nil
 	case errors.As(err, &name) && name.IsNotFound:
 		return errNoName
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, errWSAConnectionRefused):
 		return errConnectRefused
 	}
 	return nil
@@ -265,6 +268,10 @@ func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, er
 	case err != nil && caller.Err() == nil:
 		if refused := untrusted(err); refused != nil {
 			return nil, refused
+		}
+		// A server that speaks plain HTTP at an https address did answer, and not as the address says.
+		if errors.Is(err, http.ErrSchemeMismatch) {
+			return nil, errNotAPI
 		}
 		if refused := unconnected(err); refused != nil {
 			return nil, refused

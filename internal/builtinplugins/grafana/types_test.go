@@ -500,6 +500,10 @@ func TestANameThatIsNotThereAndAPortThatNothingListensOnAreSaid(t *testing.T) {
 	}{
 		"no such name": {failing{&net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", IsNotFound: true}}}, signals.ReasonAddressNotFound},
 		"refused":      {&http.Transport{}, signals.ReasonConnectionRefused},
+		// Windows has a number of its own for it.
+		"refused on Windows": {
+			failing{&net.OpError{Op: "dial", Err: os.NewSyscallError("connectex", syscall.Errno(10061))}}, signals.ReasonConnectionRefused,
+		},
 		// A proxy of the environment that refuses says nothing of the address.
 		"a proxy that refuses": {failing{&net.OpError{Op: "proxyconnect", Err: syscall.ECONNREFUSED}}, ""},
 	} {
@@ -514,6 +518,15 @@ func TestANameThatIsNotThereAndAPortThatNothingListensOnAreSaid(t *testing.T) {
 type failing struct{ err error }
 
 func (f failing) RoundTrip(*http.Request) (*http.Response, error) { return nil, f.err }
+
+// A server that speaks plain HTTP at an https address did answer, and not as the address says.
+func TestAPlainAnswerToAnHTTPSAddressIsNotNothing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	got := triedOver(t, &http.Transport{}, typed("prometheus", settingURL, strings.Replace(server.URL, "http://", "https://", 1)))
+	assert.Equal(t, "answered passed, signedIn skipped, hasData failed (unexpectedAnswer)", results(got.Checks))
+	assert.Equal(t, []signals.SettingIssue{{Field: settingURL, Code: signals.IssueFailed}}, got.Issues)
+}
 
 // With no sign-in there is none that was accepted: a read that is refused says that one is wanted.
 func TestARefusedReadOfATestWithNoSignInSaysThatOneIsWanted(t *testing.T) {
