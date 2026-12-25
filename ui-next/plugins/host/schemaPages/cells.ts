@@ -111,12 +111,21 @@ export function conditionWord(read: ReadAt, presentation: TypePresentation | und
 }
 
 /**
- * The role one condition is drawn with: the one the type declares for its word, `True` or `False` in any case of letters. A type that declares none for it is `info`, whatever the status: which way is good is never guessed from a name.
+ * The role one condition is drawn with: the one the type declares for its word, `True` or `False` in any case of letters; a declared type that says neither needs a look. A type that is not declared is `info`, whatever the status: which way is
+ * good is never guessed from a name.
  */
 export function conditionRole(presentation: TypePresentation, type: string, status: string | undefined): StatusRole {
   const entry = presentation.statusConditions?.find((listed) => listed.type === type);
+  if (entry === undefined) {
+    return 'info';
+  }
+
   const said = status?.toLowerCase();
-  const word = said === 'true' ? entry?.true : said === 'false' ? entry?.false : undefined;
+  if (said !== 'true' && said !== 'false') {
+    return 'attention';
+  }
+
+  const word = said === 'true' ? entry.true : entry.false;
   const role = word === undefined ? undefined : own(presentation.statusRoles, word);
   return typeof role === 'string' && isStatusRole(role) ? role : 'info';
 }

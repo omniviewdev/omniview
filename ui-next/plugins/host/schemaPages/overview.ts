@@ -46,14 +46,18 @@ function conditions(body: Value, presentation: TypePresentation, hint: Condition
     return { id: 'conditions', kind: 'kv', title: 'Conditions', rows: [{ label: 'Conditions', cell: DASH }] };
   }
 
-  const rows = (items as readonly unknown[]).map((item, at): DetailListRow => {
+  // A row is named by its type and by how many of that type came before it, so that a condition that comes or goes renames no other: what a person has open stays about the same one.
+  const seen = new Map<string, number>();
+  const rows = (items as readonly unknown[]).map((item): DetailListRow => {
     const read = (member: string | undefined) => (member === undefined ? '' : scalarText(valueAt(item, [member])) ?? '');
     const type = read(hint.type);
     const status = read(hint.status);
     const message = read(hint.message);
+    const nth = seen.get(type) ?? 0;
+    seen.set(type, nth + 1);
     const time = hint.time === undefined ? undefined : cellAt(valueAt(item, [hint.time]), 'age');
     return {
-      id: String(at),
+      id: `${String(nth)}:${type}`,
       lead: { kind: 'status', label: type || '\u2014', role: conditionRole(presentation, type, status) },
       title: textCell([status, read(hint.reason)].filter(Boolean).join(' \u00b7 ')),
       ...(time === undefined ? {} : { meta: time }),

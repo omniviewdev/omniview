@@ -28,15 +28,27 @@ describe('the conditions of an object of a type nobody knows in advance', () => 
     }
 
     expect(section(broken).rows[0]).toEqual({
-      id: '0', lead: { kind: 'status', label: 'Settled', role: 'attention' }, title: { kind: 'text', text: 'False \u00b7 Stuck' },
+      id: '0:Settled', lead: { kind: 'status', label: 'Settled', role: 'attention' }, title: { kind: 'text', text: 'False \u00b7 Stuck' },
       meta: { kind: 'age', at: Date.parse('2026-11-17T02:09:00Z') }, tip: 'the valve does not answer',
     });
-    expect(section(settled).rows[0]).toMatchObject({ id: '0', lead: { role: 'healthy' }, title: { text: 'True' } });
+    expect(section(settled).rows[0]).toMatchObject({ id: '0:Settled', lead: { role: 'healthy' }, title: { text: 'True' } });
   });
 
   it('say which way is good only where the type declares it', () => {
-    const rows = section(map({ name: text('Pressure'), ok: text('True') }), map({ name: text('Ready'), ok: text('False') }), map({ name: text('Settled'), ok: text('Unknown') })).rows;
-    expect(rows.map((row) => row.lead?.kind === 'status' ? row.lead.role : undefined)).toEqual(['info', 'info', 'info']);
+    const rows = section(map({ name: text('Pressure'), ok: text('True') }), map({ name: text('Ready'), ok: text('False') })).rows;
+    expect(rows.map((row) => row.lead?.kind === 'status' ? row.lead.role : undefined)).toEqual(['info', 'info']);
+  });
+
+  it('are named by their type, so that one that comes in front changes no other row', () => {
+    const check = (name: string) => map({ name: text(name), ok: text('True') });
+    const ids = (...names: string[]) => section(...names.map(check)).rows.map((row) => row.id);
+    expect(ids('Settled', 'Synced', 'Settled')).toEqual(['0:Settled', '0:Synced', '1:Settled']);
+    expect(ids('New', 'Settled', 'Synced', 'Settled').slice(1)).toEqual(ids('Settled', 'Synced', 'Settled'));
+  });
+
+  it('need a look when a declared one says it does not know', () => {
+    expect(section(map({ name: text('Settled'), ok: text('Unknown') })).rows[0]?.lead).toMatchObject({ role: 'attention' });
+    expect(section(map({ name: text('Other'), ok: text('Unknown') })).rows[0]?.lead).toMatchObject({ role: 'info' });
   });
 
   it('say nothing for what a record does not state', () => {
