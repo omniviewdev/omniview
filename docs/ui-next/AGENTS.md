@@ -125,6 +125,15 @@ The development workspace supervisor builds and serves the new UI with one comma
     The nightly (`Go build cache primer` in `pr.yml`, on the `ci-main-red` list) and a plain `task check:go-test` run every test, uncached; before you push a change to a package, run its tests without `-short`.
     A test that guards the shipped IDE and is slow only because it waits on a real clock (a drain cap, a shutdown wait, a discovery timeout) gets a fake clock or an injected short wait, not a skip.
 
+## Text and surfaces
+
+The owner's rule, 2026-12-25.
+
+- **UI text names things and states facts. It does not explain itself.** What a person needs only sometimes goes behind a help tooltip or into the docs. Only a consequence that cannot be undone stands in the open, in one short line.
+- **A safety fact never disappears** when text is cut: what, where (scope and connection), how many, that it cannot be undone, and who asks when that is a plugin or an agent. A value that is not known shows as not known, never as zero or as no.
+- **A dialog is one of four kinds.** Confirm: yes or no (`ConfirmDialog`, or the native window). Form: input, then one verb (`Sheet`, the form parts). Progress: what runs after the verb. Look-up: read only, a page panel first.
+- **One anatomy.** The title is the action and what it runs on, never "Action …". Where it runs is said as chips. The footer is Cancel, then the action's own verb, never "Continue" or "OK". An error stays where the person pressed. An explanation is never a dialog.
+
 ## The kit
 
 - **Tokens.** One manifest (`packages/kit/tokens/manifest.ts`, `themes.ts`: 85 colour roles x 9 themes, the closed scales) generates `src/generated/tokens.css` and `tokenNames.ts`; both are committed and CI fails when they are stale. Names: colours `--ov-<mock role>` (`--int-bg-island` is `--ov-bg-island`), spacing `--ov-spacing-<px>` (never `--ov-space-N`: the old library used that with other values), radii `--ov-radius-<role>`, type `--ov-fs-N` and `--ov-lh-N`. TypeScript refers to a token only through `tokenVar('--ov-…')`, which type-checks the name. Theme ids are the nine the host persists (`high-contrast-dark`, not the mock's `hc-dark`).
