@@ -898,9 +898,11 @@ func main() {
 	actionTraceFilter := telemetrySvc.TraceExportFilter()
 	resourceController.SetTraceStageFilter(actionTraceFilter)
 	var pluginManager plugin.Manager
-	broker := actions.NewBroker(consent.NewPresenter(app, func() consent.Theme {
+	presenter := consent.NewPresenter(app, func() consent.Theme {
 		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), pluginManager.BuiltinTheme)
-	}))
+	})
+	broker := actions.NewBroker(presenter)
+	endings := resourceController.Endings(presenter)
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)
 	windowLog := invocation.WithLogger(log.Named("window-realm"))
@@ -1409,7 +1411,10 @@ func main() {
 	updateService := newUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode
-	}, activeWorkLister(execController, logsController, networkerController, activityService))
+	}, activeWorkLister(execController, logsController, networkerController, activityService, endings))
+	updateService.prepareEnd = func(ctx context.Context) (func(), error) {
+		return endings.Prepare(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: ""}, Verb: "Restart", Do: "restart", Certain: false}, nil)
+	}
 	updateService.checkInterval = func() time.Duration { return checkIntervalOf(coreSettings.CategoryValues("general")) }
 	updateService.focusMain = raiseMainWindow
 
@@ -1445,6 +1450,7 @@ func main() {
 	pluginManagerSvc := &plugin.ServiceWrapper{
 		Mgr: pluginManager, AuthorizePrivateRegistry: nil, AuthorizeLocalInstall: nil,
 		ApproveInstall: pluginInstallApproval(authenticatedWindows, broker), AuthorizeMainWindow: window.FromMainWindow,
+		PrepareEnd: endings.PreparePlugin,
 	}
 	// A plugin page's telemetry is accepted only under the names its running plugin's manifest declares.
 	telemetryBinding := telemetry.NewTelemetryBinding(telemetrySvc)
@@ -1609,8 +1615,12 @@ func main() {
 
 	relayService := &mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}
 	if desktopQuit != nil {
-		desktopQuit.drain = func() {
-			bootstrap.DrainPlugins(bootstrapSvc, relayService.ServiceShutdown)
+		desktopQuit.guard(endings)
+		// The shell of this build keeps its web views working through the drain; AppKit needs it.
+		if themeBootEnabled && runtime.GOOS == "darwin" {
+			desktopQuit.drain = func() {
+				bootstrap.DrainPlugins(bootstrapSvc, relayService.ServiceShutdown)
+			}
 		}
 		desktopQuit.resume = app.Quit
 	}
@@ -1641,6 +1651,7 @@ func main() {
 			Ctrl:            resourceController,
 			Realm:           resourceUIRealm,
 			MutationWindows: authenticatedWindows,
+			PrepareEnd:      endings.PrepareConnection,
 		}),
 		application.NewService(viewData),
 		application.NewService(signals.service),

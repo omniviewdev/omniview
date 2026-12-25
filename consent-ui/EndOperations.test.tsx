@@ -1,0 +1,82 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ActionConfirm as CurrentConfirm } from '../ui/consent/ActionConfirm';
+import { ActionConfirm as NextConfirm } from '../ui-next/consent/ActionConfirm';
+import { ConsentPage } from './ConsentPage';
+
+HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.setAttribute('open', '');
+};
+
+const question = {
+  id: 'r', title: 'Quit and stop 2 running operations?', label: 'Stop and quit', message: '', effect: 'write', sessionID: 'r', credentialID: '', mcpName: '', pluginName: '', connectionName: '',
+  argumentsJSON: '', incarnation: '', kind: 'window', providerDeclared: false, stage: 'end-operations',
+  target: { Provider: '', Connection: '', ResourceType: '', Object: '', Action: 'end', Scope: null },
+  operations: [{ title: 'Upgrade web', state: 'Running' }, { title: 'Drain \u202enode-1', state: 'Starting' }],
+};
+
+const answers: boolean[] = [];
+function ask(Confirm: typeof NextConfirm, request: Record<string, unknown>) {
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+    if (path.endsWith('/answer')) {
+      answers.push((JSON.parse(init!.body as string) as { approved: boolean }).approved);
+    }
+
+    return path.endsWith('/request') ? Response.json({ request, challenge: 'c' }) : new Response(null, { status: 204 });
+  }));
+  render(<ConsentPage Confirm={Confirm} />);
+}
+
+afterEach(() => {
+  cleanup();
+  answers.length = 0;
+  vi.unstubAllGlobals();
+});
+
+describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('the question before an end in the %s window', (_, Confirm) => {
+  it('names the operations and starts on Keep running', async () => {
+    ask(Confirm, question);
+    expect(await screen.findByRole('heading', { name: question.title })).toBeVisible();
+    expect(screen.getByText('Upgrade web')).toBeVisible();
+    // A sign that would turn the text of the row is shown as what it is.
+    expect(screen.getByText('Drain ⟦U+202E⟧node-1')).toBeVisible();
+    const keep = screen.getByRole('button', { name: 'Keep running' });
+    await waitFor(() => {
+      expect(keep).toHaveFocus();
+    });
+    fireEvent.click(keep);
+    await screen.findByText('Decision sent.');
+    expect(answers).toEqual([false]);
+  });
+
+  it('stops only by its command', async () => {
+    ask(Confirm, question);
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop and quit' }));
+    await screen.findByText('Decision sent.');
+    expect(answers).toEqual([true]);
+  });
+
+  it('offers no way back while the operations stop', async () => {
+    ask(Confirm, { ...question, title: 'Stopping 2 operations', label: 'Quit now', stopping: true });
+    await screen.findByRole('button', { name: 'Quit now' });
+    expect(screen.queryByRole('button', { name: 'Keep running' })).toBeNull();
+  });
+
+  it.each([[], undefined, [{ title: 'x' }], [{ title: 'x', state: 'Running', more: 1 }]])('shows no question whose operations it cannot read: %j', async (operations) => {
+    ask(Confirm, { ...question, operations });
+    expect(await screen.findByRole('alert')).toBeVisible();
+  });
+});
+
+it('keeps everything running on Escape, and does nothing on it while the operations stop', async () => {
+  ask(NextConfirm, { ...question, stopping: true, label: 'Quit now' });
+  await screen.findByRole('button', { name: 'Quit now' });
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(answers).toEqual([]);
+  cleanup();
+  ask(NextConfirm, question);
+  await screen.findByRole('button', { name: 'Keep running' });
+  fireEvent.keyDown(window, { key: 'Escape' });
+  await screen.findByText('Decision sent.');
+  expect(answers).toEqual([false]);
+});

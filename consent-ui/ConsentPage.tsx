@@ -123,7 +123,12 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
 type Confirmation = BaseConfirmation & (
   | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' | 'plugin-install' }
   | { readonly stage: NativeStage; readonly details: NativeDetails }
+  /** What an end of the app, a plugin or a connection would cut off. `stopping`: they were asked to stop, and the window shows the wait. */
+  | { readonly stage: 'end-operations'; readonly operations: readonly EndedOperation[]; readonly stopping: boolean }
 );
+
+/** The title is a plugin's text, the state the host's word. */
+export type EndedOperation = { readonly title: string; readonly state: string };
 
 export type TitlePart = { readonly text: string; readonly value?: true; readonly name?: string };
 
@@ -182,6 +187,8 @@ function decodeSubject(value: unknown): Subject | undefined {
 
 const isTitlePart = (part: unknown) => isJsonObject(part) && hasOnly(part, ['text', 'value', 'name']) && isText(part.text) && part.text !== ''
   && (part.value === undefined || part.value === true) && isOptionalText(part.name);
+
+const isEndedOperation = (value: unknown): value is EndedOperation => isJsonObject(value) && hasOnly(value, ['title', 'state']) && isText(value.title) && isText(value.state) && value.state !== '';
 
 const isTypeTarget = (value: unknown) => isJsonObject(value) && hasOnly(value, ['name', 'id', 'idDimension']) && isText(value.name) && isOptionalText(value.id) && isOptionalText(value.idDimension);
 
@@ -305,7 +312,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     return undefined;
   }
 
-  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown };
+  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly operations?: unknown; readonly stopping?: unknown };
   const { stage } = data;
   if ((data.kind !== 'window' && data.kind !== 'agent')
     || typeof data.providerDeclared !== 'boolean'
@@ -343,6 +350,12 @@ function decodePrompt(value: unknown): Prompt | undefined {
   const { challenge } = value;
   if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential' || stage === 'plugin-install') {
     return { challenge, request: { ...request, stage } };
+  }
+
+  if (stage === 'end-operations') {
+    const { operations, stopping } = data;
+    return request.kind === 'window' && Array.isArray(operations) && operations.length > 0 && operations.every(isEndedOperation) && (stopping === undefined || stopping === true)
+      ? { challenge, request: { ...request, stage, operations, stopping: stopping === true } } : undefined;
   }
 
   if ((stage !== 'action-batch' && stage !== 'resource-delete' && stage !== 'command')

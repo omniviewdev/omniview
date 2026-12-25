@@ -688,3 +688,17 @@ func TestCheckIntervalFallsBackToTheDefault(t *testing.T) {
 		}
 	}
 }
+
+func TestRestartAsksAboutRunningOperationsBeforeItReplacesAnything(t *testing.T) {
+	s := &UpdateService{
+		prepareEnd: func(context.Context) (func(), error) { return nil, context.Canceled },
+		restartApp: func(context.Context) error { t.Error("the app was restarted"); return nil },
+		ready:      true,
+	}
+	if err := s.Restart(true); !errors.Is(err, errRestartDeclined) {
+		t.Fatalf("a restart that the person took back: %v", err)
+	}
+	if s.phase != "" || s.restarting {
+		t.Fatal("a restart that the person took back left the updater busy")
+	}
+}

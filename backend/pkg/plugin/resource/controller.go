@@ -26,6 +26,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
@@ -108,6 +109,8 @@ type Controller interface {
 	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
 	// SetBroker installs the consent broker during native composition.
 	SetBroker(*actions.Broker)
+	// Endings asks, with the approver, about the runs that the end of the host, a plugin or a connection would cut off.
+	Endings(access.Approver) *actions.Endings
 	// SetChangeListConsent says whether the consent window of this build draws an apply's change list; without it every apply is refused.
 	SetChangeListConsent(bool)
 	// SetTraceStageFilter configures action stage tracing during native composition.
@@ -1022,6 +1025,10 @@ func (c *controller) startConnection(
 
 	return c.displayedStatus(pluginID, conn), nil
 
+}
+
+func (c *controller) Endings(ask access.Approver) *actions.Endings {
+	return actions.NewEndings(c.Hub, ask)
 }
 
 func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID string) (_result types.Connection, retErr error) {

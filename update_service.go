@@ -28,17 +28,21 @@ import (
 var (
 	errActiveWorkBlocksRestart = errors.New("active work would be lost; confirm restart")
 	errUpdateOperationRunning  = errors.New("another update operation is running")
+	errRestartDeclined         = errors.New("Omniview keeps running.") //nolint:revive,staticcheck // Shown as it is.
 )
 
 type UpdateService struct {
-	updater           *wailsupdater.Updater
-	provider          *feed.Provider
-	channel           string
-	root              string
-	configured        bool
-	updateMode        func() string
-	checkInterval     func() time.Duration
-	listActiveWork    func() []ActiveWork
+	updater        *wailsupdater.Updater
+	provider       *feed.Provider
+	channel        string
+	root           string
+	configured     bool
+	updateMode     func() string
+	checkInterval  func() time.Duration
+	listActiveWork func() []ActiveWork
+	// prepareEnd asks about the operations that a restart would cut off and stops them. An error means that the app must go on running; the
+	// returned function admits operations again when the restart did not happen.
+	prepareEnd        func(context.Context) (func(), error)
 	modeChanged       chan struct{}
 	stopSubscriptions []func()
 	// emit and focusMain reach the windows.
@@ -761,6 +765,15 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 	if !ready {
 		return wailsupdater.ErrNotReady
 	}
+	resume := func() {}
+	if s.prepareEnd != nil {
+		// Before the swap helper starts: it waits only so long for this process to end.
+		allowed, endErr := s.prepareEnd(context.Background())
+		if endErr != nil {
+			return errRestartDeclined
+		}
+		resume = allowed
+	}
 	path := s.cachePath(release)
 	// A channel switch starts another profile, which never reads the restart record.
 	target, discard := release.Version, ""
@@ -785,6 +798,7 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 	if err == nil {
 		return nil
 	}
+	resume()
 	err = operationResult(ctx, err)
 	if verifyDownload(path, release) != nil {
 		_ = os.Remove(path)

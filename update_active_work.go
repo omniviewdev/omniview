@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	pluginlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
@@ -26,13 +27,14 @@ func activeWorkLister(
 	logsController pluginlogs.Controller,
 	networkerController networker.Controller,
 	activityService *activity.Service,
+	endings *actions.Endings,
 ) func() []ActiveWork {
 	return func() []ActiveWork {
 		work := []ActiveWork{}
 		work = append(work, activeTerminals(execController)...)
 		work = append(work, activeLogStreams(logsController)...)
 		work = append(work, activePortForwards(networkerController)...)
-		return append(work, activeTasks(activityService)...)
+		return append(work, activeTasks(activityService, endings)...)
 	}
 }
 
@@ -80,10 +82,15 @@ func activePortForwards(controller networker.Controller) []ActiveWork {
 	return work
 }
 
-func activeTasks(service *activity.Service) []ActiveWork {
+// activeTasks leaves out the operations that the host asks about itself before a restart (UpdateService.Restart).
+func activeTasks(service *activity.Service, endings *actions.Endings) []ActiveWork {
+	asked := make(map[string]bool)
+	for _, op := range endings.Running(actions.EndScope{PluginID: "", ConnectionID: ""}) {
+		asked[op.ID] = true
+	}
 	var work []ActiveWork
 	for _, record := range service.Snapshot().Records {
-		if record.Task == nil {
+		if record.Task == nil || asked[record.ID] {
 			continue
 		}
 		switch record.Task.State {

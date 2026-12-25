@@ -1,6 +1,6 @@
 import { Button } from '@omniviewdev/base-ui';
 import { useId, useLayoutEffect, useRef } from 'react';
-import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, KEEP_RUNNING, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
 import styles from './ActionConfirm.module.css';
 
@@ -9,6 +9,7 @@ export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
   const messageId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const deny = useRef<HTMLElement>(null);
+  const ending = request.stage === 'end-operations' ? request : undefined;
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -28,18 +29,22 @@ export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
         event.preventDefault();
         onDecision(false);
       }}>
-      <h1 id={titleId} className={styles.title}>{CONSENT_TITLE}</h1>
+      <h1 id={titleId} className={styles.title}>{ending?.title ?? CONSENT_TITLE}</h1>
       <section className={styles.details} aria-label="Request details" tabIndex={0}>
-        <p id={messageId}>{CONSENT_MESSAGE}</p>
-        <ConsentDetails request={request} />
+        {ending !== undefined ? (
+          <ul id={messageId}>{ending.operations.map(({ title, state }, index) => <li key={index}><bdi>{visibleText(title)}</bdi> · {state}</li>)}</ul>
+        ) : <>
+          <p id={messageId}>{CONSENT_MESSAGE}</p>
+          <ConsentDetails request={request} />
+        </>}
       </section>
       <footer className={styles.actions}>
-        <Button ref={deny} type="button" tabIndex={0} variant="outline" onClick={() => {
+        {ending?.stopping !== true && <Button ref={deny} type="button" tabIndex={0} variant="outline" onClick={() => {
           onDecision(false); 
-        }}>Deny</Button>
+        }}>{ending === undefined ? 'Deny' : KEEP_RUNNING}</Button>}
         <Button type="button" tabIndex={0} variant="solid" color="danger" onClick={() => {
           onDecision(true); 
-        }}>{CONSENT_ALLOW}</Button>
+        }}>{ending?.label ?? CONSENT_ALLOW}</Button>
       </footer>
     </dialog>
   );

@@ -106,6 +106,8 @@ type bulkStreamAdmission struct {
 
 //nolint:funlen // The reservation, its deferred release and the producer's start share one scope.
 func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, observer func(ActionSnapshot), publication streamPublication, batch *bulkStreamAdmission) (string, Recording, error) {
+	ctx, stopOpening := context.WithCancel(ctx)
+	defer stopOpening()
 	validators, err := compileActionEventValidators(action.Request.ExpectedDescriptor)
 	if err != nil {
 		return "", nil, err
@@ -156,6 +158,15 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 			opening.stopNative()
 		}
 	}()
+
+	if descriptor := action.Request.ExpectedDescriptor; endsWithHost(descriptor) {
+		if err = h.runs.track(reservation, &stoppableRun{
+			plugin: reservation.provider, connection: request.Target().Connection, label: descriptor.Label,
+			recording: recording, stopOpening: stopOpening, order: 0,
+		}); err != nil {
+			return "", recording, err
+		}
+	}
 
 	observationCtx, producerDiagnostic := h.startActionDiagnostic(producerBase, "resource.StreamAction", actionDiagnosticFromContext(ctx).target)
 	producerDiagnostic.observationDone = make(chan struct{})

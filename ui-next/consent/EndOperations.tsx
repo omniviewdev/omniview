@@ -1,0 +1,63 @@
+import { FormActions, ListRows, Status, Text, TooltipHost } from '@omniviewdev/kit';
+import { useEffect, useId, useRef } from 'react';
+import { KEEP_RUNNING, visibleText } from '../../consent-ui/ConsentDetails';
+import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
+import styles from './ActionConfirm.module.css';
+import { useContentHeight } from './contentHeight';
+
+type Props = Omit<ActionConfirmProps, 'request'> & { readonly request: Extract<ActionConfirmProps['request'], { readonly stage: 'end-operations' }> };
+
+/** The question before an end of the app, a plugin or a connection cuts off running operations, and then the wait for them to stop. */
+export function EndOperations({ request: { title, label = '', operations, stopping }, onDecision, onContentHeight }: Props) {
+  const titleId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  useContentHeight({ root, header, scroller }, '', onContentHeight);
+
+  // The wait has no answer that takes it back.
+  useEffect(() => {
+    if (stopping) {
+      return undefined;
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        onDecision(false);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [stopping, onDecision]);
+
+  return (
+    <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId}>
+      <header ref={header} className={styles.header}>
+        <div id={titleId} className={styles.title}><Text as="h1" variant="heading">{title}</Text></div>
+      </header>
+      <div ref={scroller} className={styles.scroll} role="region" aria-label="Operations" data-ov-scroll-region="" tabIndex={0}>
+        <ListRows label="Running operations" rows={operations.map((operation, index) => {
+          const name = visibleText(operation.title);
+          return { id: String(index), title: <bdi>{name}</bdi>, tip: name, meta: <Status role="progress">{operation.state}</Status> };
+        })} />
+      </div>
+      <footer className={styles.footer}>
+        <FormActions
+          cancel={stopping ? undefined : { label: KEEP_RUNNING, onSelect: () => {
+            onDecision(false);
+          } }}
+          primary={{ label, onSelect: () => {
+            onDecision(true);
+          } }}
+          tone="danger"
+          autoFocus={stopping ? undefined : 'cancel'}
+        />
+      </footer>
+      <TooltipHost />
+    </div>
+  );
+}

@@ -24,6 +24,16 @@ type ServiceWrapper struct {
 
 	// Mutations cannot use the read-only gateway's fallback window; neither can the private pull of a page's views (viewdata.Service.Pull).
 	MutationWindows invocation.AuthenticatedWindows
+	// PrepareEnd asks the person about the operations that the end of a connection would cut off, and stops them. An error means that the
+	// connection must stay; the returned function follows the end. Nil asks nothing.
+	PrepareEnd func(ctx context.Context, pluginID, connectionID, verb, do string) (func(), error)
+}
+
+func (s *ServiceWrapper) prepareEnd(ctx context.Context, pluginID, connectionID, verb, do string) (func(), error) {
+	if s.PrepareEnd == nil {
+		return func() {}, nil
+	}
+	return s.PrepareEnd(ctx, pluginID, connectionID, verb, do)
 }
 
 func (s *ServiceWrapper) realmContext(ctx context.Context) context.Context {
@@ -126,6 +136,11 @@ func (s *ServiceWrapper) StartConnection(ctx context.Context, pluginID string, c
 	return s.Ctrl.StartConnection(s.realmContext(ctx), pluginID, connectionID)
 }
 func (s *ServiceWrapper) StopConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error) {
+	release, err := s.prepareEnd(ctx, pluginID, connectionID, "Disconnect", "disconnect")
+	if err != nil {
+		return types.Connection{}, err
+	}
+	defer release()
 	return s.Ctrl.StopConnection(s.realmContext(ctx), pluginID, connectionID)
 }
 func (s *ServiceWrapper) CheckConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
@@ -179,6 +194,11 @@ func (s *ServiceWrapper) ResetConnectionProfile(ctx context.Context, pluginID st
 	return s.Ctrl.ResetConnectionProfile(s.realmContext(ctx), pluginID, connectionID)
 }
 func (s *ServiceWrapper) RemoveConnection(ctx context.Context, pluginID string, connectionID string) error {
+	release, err := s.prepareEnd(ctx, pluginID, connectionID, "Remove connection", "remove")
+	if err != nil {
+		return err
+	}
+	defer release()
 	return s.Ctrl.RemoveConnection(s.realmContext(ctx), pluginID, connectionID)
 }
 func (s *ServiceWrapper) RenameConnection(ctx context.Context, pluginID string, connectionID string, name string) error {
