@@ -6,7 +6,7 @@ import type { PageFacts } from './context';
 export type PageApplyWindow = {
   readonly facts: () => PageFacts | undefined;
   readonly record: () => AppliedRecord | undefined;
-  /** Tells the person that the window took an open question back, and whether because another object of the same name stands there. */
+  /** Tells the person that the window took an apply back before they approved it, and whether because another object of the same name stands there. */
   readonly closed: (replaced: boolean) => void;
   readonly subscribe: (listener: () => void) => () => void;
 };

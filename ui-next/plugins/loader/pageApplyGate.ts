@@ -29,7 +29,7 @@ export type PageApplyAsk = {
 
 /**
  * The window's admission of a page's apply: the request it built (frozen, from its own record), whether the page that asked is still the page on screen with that object (`current`, whatever version of it),
- * whether another object of the same name stands there (`replaced`), what tells the person that an open question was taken back (`closed`), and a way to be told when `current` may have changed (`subscribe`).
+ * whether another object of the same name stands there (`replaced`), what tells the person that the window took the apply back (`closed`), and a way to be told when `current` may have changed (`subscribe`).
  */
 export type PageApplyAdmission = {
   readonly request: ActionRequest;
@@ -261,8 +261,8 @@ function admitRequest(pluginID: string, request: unknown): { readonly run: Actio
  * while the page that asked is the page on screen with that record.
  *
  * What the page is told is what the host knows. Only a move of the page (another tab, page, connection or object) takes the apply back, never a newer version of the object: that is the host's to judge, after
- * the person's answer. A move before the send means nothing is sent. After it, the window asks the host to withdraw the question; where the host did, before the person's yes, nothing was written and the person
- * is told, and after the yes the page reads the apply's real outcome. What was taken back reads `denied` with `withdrawn`, and for another object of the same name, a `CONFLICT` that says so.
+ * the person's answer. A move before the send means nothing is sent. After it, the window asks the host to withdraw the question; where the host did, before the person's yes, nothing was written, and after the
+ * yes the page reads the apply's real outcome. Of what was not sent, or was taken back, the window tells the person. What was taken back reads `denied` with `withdrawn`, and for another object of the same name, a `CONFLICT` that says so.
  */
 export async function runPageRequest(pluginID: string, request: unknown, signal: AbortSignal, transport: PageRunTransport): Promise<ActionOutcome> {
   const admitted = admitRequest(pluginID, request);
@@ -275,7 +275,12 @@ export async function runPageRequest(pluginID: string, request: unknown, signal:
   }
 
   const admission = admitted.apply;
-  const takenBack = (replaced: boolean): ActionOutcome => replaced ? objectChanged : withdrawnByWindow;
+  // The window says it in either case: a page that predates `withdrawn` would leave the person with a decline they never gave.
+  const takenBack = (replaced: boolean): ActionOutcome => {
+    admission.closed(replaced);
+    return replaced ? objectChanged : withdrawnByWindow;
+  };
+
   if (!admission.current()) {
     return takenBack(admission.replaced());
   }
@@ -337,7 +342,6 @@ export async function runPageRequest(pluginID: string, request: unknown, signal:
 
     // Only the host knows whether its denial is the person's answer or the withdrawal.
     if (outcome.status === 'denied' && await withdrawal === true) {
-      admission.closed(replaced);
       return takenBack(replaced);
     }
 

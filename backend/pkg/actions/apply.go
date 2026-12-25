@@ -371,9 +371,10 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	if err != nil {
 		return record, err
 	}
+	asked := write
 	err = h.askApply(pending, seat, plan, write, &review)
 	if err == nil {
-		write, err = settleApply(pending.ctx, plan, write, request.Input, &review)
+		write, err = settleApply(pending.ctx, plan, asked, request.Input, &review)
 	}
 	if err == nil {
 		err = plan.Recheck(pending.ctx, write.sent)
@@ -388,14 +389,15 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 		recordPredispatchFailure(pending.ctx, recording, err)
 		return recording.Current(), err
 	}
-	sent = true
 	markDispatched(recording)
-	_, err = plan.Dispatch(plan.Context, write.sent)
+	sent, err = h.dispatchApply(pluginID, plan, asked, write, request.Input, &review)
 	event := ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
 	if err != nil {
-		// A failed reply does not say whether the plugin wrote: the outcome is unknown.
 		caller, _ := invocation.FromContext(ctx)
-		event = unobservedActionEvent(err, caller.ID())
+		// A failed reply does not say whether the plugin wrote: the outcome is unknown. A write given up after a conflict is known not to be made.
+		if event = unobservedActionEvent(err, caller.ID()); !sent {
+			event = failedActionEvent(err, caller.ID())
+		}
 	}
 	recordActionSnapshot(recording, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false})
 	return recording.Current(), err

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"strconv"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/require"
 
@@ -332,6 +334,83 @@ func TestApplyWritesOntoTheNewestVersionWhereWhatThePersonSawStillHolds(t *testi
 	require.Equal(t, resourcev2.Value{Kind: "int64", Int: "3"}, f.mutations[0].Input.Map["replicas"])
 	require.Equal(t, resourcev2.Value{Kind: "int64", Int: "2"}, f.mutations[0].Input.Map["ready"])
 	requireNoSecret(t, f)
+}
+
+// A cluster can write between the second read and the write itself. The plugin then writes nothing and answers a conflict: the whole comparison is made again
+// on the newest version, a few times over.
+func TestApplySettlesAgainWhenTheObjectMovesUnderTheWrite(t *testing.T) {
+	for name, test := range map[string]struct {
+		moves, writes int
+		last          map[string]resourcev2.Value
+		detail        string
+	}{
+		"once":                           {moves: 1, writes: 2, last: nil, detail: ""},
+		"three times":                    {moves: 3, writes: 4, last: nil, detail: ""},
+		"more often than it is retried":  {moves: 4, writes: 4, last: nil, detail: "The resource changed since it was read."},
+		"then where the question looked": {moves: 1, writes: 1, last: map[string]resourcev2.Value{"replicas": num("7")}, detail: "The object changed. Review again."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			write := f.provider.MutateFunc
+			moves, revision := test.moves, 1
+			f.provider.MutateFunc = func(ctx context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+				if moves > 0 {
+					moves--
+					revision++
+					f.restore(fmt.Sprintf("r%d", revision), func(body map[string]resourcev2.Value) {
+						body["ready"] = num(strconv.Itoa(revision))
+						maps.Copy(body, test.last)
+					})
+				}
+				return write(ctx, request)
+			}
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+			require.Len(t, f.asked, 1)
+			require.Len(t, f.mutations, test.writes)
+			if test.detail != "" {
+				problem := requireAppError(t, err)
+				require.Equal(t, "CONFLICT", problem.Code)
+				require.Equal(t, test.detail, problem.Detail)
+				// Where the comparison stopped it, the last write the plugin answered wrote nothing and no other was sent.
+				require.Equal(t, test.last != nil, problem.NotDispatched)
+				requireNoSecret(t, f, problem.Error(), problem)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, new(fmt.Sprintf("r%d", revision)), f.mutations[test.writes-1].ExpectedRevision)
+			require.Equal(t, num(strconv.Itoa(revision)), f.mutations[test.writes-1].Input.Map["ready"])
+		})
+	}
+}
+
+// A conflict of an object that stands at the revision that was sent is not one of the version, and is answered as it is.
+func TestApplyDoesNotSendAgainAConflictOfAnObjectThatDidNotMove(t *testing.T) {
+	f := newApplyFixture(t)
+	f.provider.MutateFunc = func(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+		f.mutations = append(f.mutations, request)
+		return resourcev2.Record{}, resourcev2.NewError("CONFLICT", "another owner")
+	}
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	require.Equal(t, "CONFLICT", requireAppError(t, err).Code)
+	require.Len(t, f.mutations, 1)
+}
+
+// A connection that died while the person was asked does not hold the yes: the second read has the bound of a dry run.
+func TestApplyDoesNotWaitForEverForTheSecondRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newApplyFixture(t)
+		read := f.provider.GetFunc
+		f.provider.GetFunc = func(ctx context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+			if f.gets > 0 {
+				<-ctx.Done()
+				return resourcev2.Record{}, ctx.Err()
+			}
+			return read(ctx, request)
+		}
+		_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+		require.True(t, requireAppError(t, err).NotDispatched)
+		require.Empty(t, f.mutations)
+	})
 }
 
 // The plugin's server is asked again about the newest version, and the yes holds only where it would store what the question showed.

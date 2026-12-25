@@ -2505,7 +2505,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       closed: (replaced) => {
         host.notices.store.notify({
           title: 'Couldn’t apply changes', severity: 'error', initiator: 'user',
-          detail: replaced ? 'The object changed. Review again. Nothing was changed.' : 'The page or connection changed while the question was open, so it was closed. Nothing was changed.',
+          detail: replaced ? 'The object changed. Review again. Nothing was changed.' : 'The page or connection changed before you approved the change. Nothing was changed.',
         });
       },
       subscribe: (listener) => {

@@ -909,7 +909,7 @@ it('refuses a page that is not on screen', async () => {
 
 it('denies an apply whose page moved before it was sent, and sends nothing', async () => {
   for (const navigate of ['another tab', 'another record'] as const) {
-    const { actions, open, record, apply, send, sent, host, withdrawals } = applyWindow();
+    const { actions, open, record, apply, send, sent, host, withdrawals, closed } = applyWindow();
     const place = open('north');
     const slot = {};
     actions.publish(slot, place, { instance: record('a'), current: () => true });
@@ -924,6 +924,8 @@ it('denies an apply whose page moved before it was sent, and sends nothing', asy
 
     readied();
     await expect(outcome).resolves.toEqual({ status: 'denied', withdrawn: true });
+    // A page that predates `withdrawn` reads a decline, so the window says it too.
+    expect(closed).toEqual([false]);
     expect(sent).toEqual([]);
     expect(withdrawals).toEqual([]);
     for (const stop of stops.splice(0).reverse()) {
