@@ -25,6 +25,15 @@ const native = vi.hoisted(() => ({
   retryAction: vi.fn(),
 }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
+/** The generation of the connection a run is read in: `undefined` while nothing has seen it ready. */
+const generation = vi.hoisted(() => vi.fn<() => number | undefined>());
+vi.mock('../../../../packages/omniviewdev-runtime/src/connection/connectionReadiness', async original => ({
+  ...await original<Record<string, unknown>>(),
+  captureConnectionReadiness: () => {
+    const captured = generation();
+    return captured === undefined ? undefined : { generation: captured, current: () => generation() === captured };
+  },
+}));
 const byName = vi.hoisted(() => vi.fn());
 vi.mock('@wailsio/runtime', async original => {
   const actual = await original<{ Call: Record<string, unknown> }>();
@@ -1048,6 +1057,41 @@ describe('a form belongs to the object, not to one version of it', () => {
       },
     };
   }
+
+  it.each([
+    ['the page says so', true],
+    ['the form is submitted', false],
+  ] as const)('keeps the form and sends nothing when its connection was made again, noticed when %s', async (_name, told) => {
+    generation.mockReturnValue(1);
+    const action = item(taint);
+    const { runner } = setup();
+    let notify = () => {};
+    // The page of the row is of the connection as it was: a connection made again ends it.
+    const run = runner.runAction(action, {
+      current: () => generation() === 1,
+      follow: () => action,
+      watch: (changed) => {
+        notify = changed;
+        return () => {};
+      },
+    });
+    const id = formOf(runner).id;
+
+    generation.mockReturnValue(2);
+    if (told) {
+      notify();
+    } else {
+      formOf(runner).submit(input);
+    }
+
+    const said = 'The connection changed, and nothing was sent. Close this form and open the action again.';
+    expect(formOf(runner)).toMatchObject({ id, blocked: said });
+    formOf(runner).submit(input);
+    expect(formOf(runner)).toMatchObject({ id, blocked: said });
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    formOf(runner).dismiss();
+    await expect(run).rejects.toThrow('The action was cancelled.');
+  });
 
   it('keeps the form through many versions and sends the descriptor of the newest one', async () => {
     const action = item(taint);
