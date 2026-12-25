@@ -264,6 +264,11 @@ export class ConnectionState {
     "readiness": types$0.ConnectionStatusCode;
 
     /**
+     * Held: a person disconnected it, and the host starts it for no one until a window asks with ConnectConnection (connection_held.go).
+     */
+    "held"?: boolean;
+
+    /**
      * Why the connection is not ready. For a connection whose last start failed it is the error of
      * that start, in the public form every provider error is given to a user (the class's own words,
      * and the provider's sentence only after it was cleaned); for a start that ended without an error
@@ -334,21 +339,21 @@ export class ConnectionState {
      */
     static createFrom($$source: any = {}): ConnectionState {
         const $$createField0_0 = $$createType1;
-        const $$createField3_0 = $$createType5;
-        const $$createField5_0 = $$createType6;
-        const $$createField6_0 = $$createType8;
+        const $$createField4_0 = $$createType5;
+        const $$createField6_0 = $$createType6;
+        const $$createField7_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField0_0($$parsedSource["connection"]);
         }
         if ("readinessError" in $$parsedSource) {
-            $$parsedSource["readinessError"] = $$createField3_0($$parsedSource["readinessError"]);
+            $$parsedSource["readinessError"] = $$createField4_0($$parsedSource["readinessError"]);
         }
         if ("resources" in $$parsedSource) {
-            $$parsedSource["resources"] = $$createField5_0($$parsedSource["resources"]);
+            $$parsedSource["resources"] = $$createField6_0($$parsedSource["resources"]);
         }
         if ("resourceCounts" in $$parsedSource) {
-            $$parsedSource["resourceCounts"] = $$createField6_0($$parsedSource["resourceCounts"]);
+            $$parsedSource["resourceCounts"] = $$createField7_0($$parsedSource["resourceCounts"]);
         }
         return new ConnectionState($$parsedSource as Partial<ConnectionState>);
     }

@@ -42,7 +42,7 @@ export type ConnectionVerbsDeps = {
   /** The host's own calls. */
   readonly api: Pick<ConnectionsApi, 'check' | 'stop' | 'stopInUse' | 'remove' | 'removeInUse' | 'rename' | 'history'>;
   /** What a stop would reach, asked when the question is made. */
-  readonly reach: (plugin: string, key: string) => Reach;
+  readonly reach: (plugin: string, key: string) => Reach | Promise<Reach>;
 };
 
 const OK: ConnectionVerbResultV1 = Object.freeze({ ok: true });
@@ -156,7 +156,9 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
         return answered;
       }
 
-      return questions.ask(disconnectQuestion(entry, reach(plugin, key)), async () => confirmed(plugin, key, 'disconnecting', async () => api.stop(plugin, key), STOP_FAILED));
+      const reached = reach(plugin, key);
+      // Only an answer that has to be waited for is: a window alone asks in the same turn.
+      return questions.ask(disconnectQuestion(entry, reached instanceof Promise ? await reached : reached), async () => confirmed(plugin, key, 'disconnecting', async () => api.stop(plugin, key), STOP_FAILED));
     },
     remove: async (plugin, key) => {
       const entry = askable(plugin, key);

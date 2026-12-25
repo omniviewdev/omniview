@@ -112,7 +112,7 @@ function flatten(answer: Readonly<Record<string, readonly StateRecord[]>>): Host
       const source = nameText(record.sourceName);
       const found = record.readinessSince === undefined ? Number.NaN : Date.parse(record.readinessSince);
       const since = state === 'connected' || Number.isNaN(found) ? undefined : found;
-      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), ...(source === undefined ? {} : { sourceName: source }), ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, reason, ...(code === undefined ? {} : { code }), ...(since === undefined ? {} : { since }) });
+      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), ...(source === undefined ? {} : { sourceName: source }), ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, ...(record.held ? { held: true as const } : {}), reason, ...(code === undefined ? {} : { code }), ...(since === undefined ? {} : { since }) });
     }
   }
 
@@ -128,7 +128,7 @@ function reuse(previous: readonly HostConnection[], next: readonly HostConnectio
 
   const kept = next.map((entry) => {
     const before = held.get(idOf(entry.plugin, entry.key));
-    return before?.name === entry.name && before.sourceName === entry.sourceName && before.unnamed === entry.unnamed && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.reason === entry.reason && before.code === entry.code && before.since === entry.since && before.busy === entry.busy ? before : entry;
+    return before?.name === entry.name && before.sourceName === entry.sourceName && before.unnamed === entry.unnamed && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.held === entry.held && before.reason === entry.reason && before.code === entry.code && before.since === entry.since && before.busy === entry.busy ? before : entry;
   });
   return kept.length === previous.length && kept.every((entry, index) => entry === previous[index]) ? previous : kept;
 }
