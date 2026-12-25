@@ -2352,7 +2352,7 @@ describe('write-only values on the host pages of one object', () => {
     await later({ ...changed, record: { ...changed.record, sourceRevision: '42' } });
     await press(user, 'Review');
     const at = await screen.findByRole('group', { name: 'label changed underneath' }, LONG);
-    expect(at.closest('[data-ov-at]')).toBe(label.closest('[data-ov-at]'));
+    expect(at.closest('[data-ov-at]')?.getAttribute('data-ov-at')).toBe(label.closest('[data-ov-at]')?.getAttribute('data-ov-at'));
     expect(screen.queryByRole('list', { name: 'Changed underneath' })).toBeNull();
     await press(user, '1 conflict');
     expect(within(at).getByRole('button', { name: 'Keep my value' })).toHaveFocus();

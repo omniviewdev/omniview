@@ -30,17 +30,16 @@
     border-radius: var(--ov-radius-control);
   }
 
+  /* A group's name and its Unset: the line is as high as the command in every group, so that one that comes or goes moves nothing. */
   .legend {
     padding: 0 var(--ov-spacing-4);
     font-weight: 600;
+    line-height: var(--ov-lh-24);
   }
 
-  /* The name of a group and its Unset, as high as the command in every group. */
-  .heading {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ov-spacing-4);
-    min-height: 24px;
+  .legend > button {
+    margin-inline-start: var(--ov-spacing-4);
+    vertical-align: middle;
   }
 
   .aside {
@@ -92,21 +91,36 @@
   }
 
   /* The command is seen where the person is: the pointer or the focus on its field or its group. It is a Tab stop all the while, and a pointer that cannot hover sees it always. */
-  .fieldActions {
+  .fieldActions,
+  .legend > button {
     opacity: 0;
   }
 
   .at:hover > .fieldActions,
   .at:focus-within > .fieldActions,
-  .group:hover > .legend .fieldActions,
-  .group:focus-within > .legend .fieldActions {
+  .group:hover > .legend > button,
+  .group:focus-within > .legend > button {
     opacity: 1;
   }
 
   @media (hover: none) {
-    .fieldActions {
+    .fieldActions,
+    .legend > button {
       opacity: 1;
     }
+  }
+
+  /* What the caller says at a field stands in the track of its control, as the field's own message does. */
+  .note {
+    display: grid;
+    grid-template-columns: minmax(96px, 140px) minmax(0, 1fr);
+    column-gap: var(--ov-spacing-6);
+    min-width: 0;
+  }
+
+  .note > * {
+    grid-column: 2;
+    min-width: 0;
   }
 
   .numeral {

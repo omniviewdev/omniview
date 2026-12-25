@@ -155,14 +155,12 @@ type ConflictProps = {
   readonly waiting: boolean;
   /** Taking theirs writes the draft's text anew. */
   readonly rewrites: boolean;
-  /** Its place is said above it: not where it stands at its field. */
-  readonly titled?: boolean | undefined;
   readonly onKeep: (conflict: Conflict) => void;
   readonly onTake: (conflict: Conflict) => void;
 };
 
 /** A place that changed underneath, with what the person typed beside what is there now. */
-function Conflicted({ conflict, mine, theirs, waiting, rewrites, titled, onKeep, onTake }: ConflictProps) {
+function Conflicted({ conflict, mine, theirs, waiting, rewrites, onKeep, onTake }: ConflictProps) {
   const [open, setOpen] = useState(false);
   const typed = sideOf(mine, conflict.path, conflict.mine);
   const there = sideOf(theirs, conflict.path, conflict.current);
@@ -180,12 +178,11 @@ function Conflicted({ conflict, mine, theirs, waiting, rewrites, titled, onKeep,
   return (
     <div role="group" aria-label={`${path} changed underneath`} data-conflict="">
       <Stack gap={4} align="stretch">
-        {titled === true || conflict.orphaned ? (
-          <div className={styles.value}>
-            {titled === true ? <Text as="p" selectable>{path}</Text> : null}
-            {conflict.orphaned ? <Status role="attention">Parent removed</Status> : null}
-          </div>
-        ) : null}
+        {/* Its place is not said again where it stands at its field (the form's `data-ov-at`). */}
+        <div className={styles.value}>
+          <div className={styles.place}><Text as="p" selectable>{path}</Text></div>
+          {conflict.orphaned ? <Status role="attention">Parent removed</Status> : null}
+        </div>
         <KeyValue labelWidth={96} rows={[sideRow('Mine', typed, from), sideRow('Theirs', there, from)]} />
         {open && cut ? (
           <div className={styles.wholes}>
@@ -220,7 +217,7 @@ function Conflicts({ conflicts, ...each }: ConflictsProps) {
     <ul className={styles.conflicts} aria-label="Changed underneath">
       {conflicts.slice(0, NAMED).map((conflict) => (
         <li key={conflict.pointer}>
-          <Conflicted {...each} titled conflict={conflict} />
+          <Conflicted {...each} conflict={conflict} />
         </li>
       ))}
       {conflicts.length > NAMED ? <li><Text tone="muted">{`${String(conflicts.length - NAMED)} more places changed underneath`}</Text></li> : null}

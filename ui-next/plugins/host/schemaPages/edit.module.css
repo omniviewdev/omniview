@@ -17,6 +17,10 @@
     gap: var(--ov-spacing-8);
   }
 
+  [data-ov-at] .place {
+    display: none;
+  }
+
   .state {
     color: var(--ov-fg-muted);
     font-style: italic;

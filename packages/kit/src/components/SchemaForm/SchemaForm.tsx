@@ -1,4 +1,4 @@
-import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
 import { Field, type FieldMessage } from '../Field';
@@ -95,12 +95,8 @@ const fieldOf = (at: EventTarget | null): string | undefined => (at instanceof E
 
 const Live = createContext<Readonly<Record<string, SchemaFormLive>> | undefined>(undefined);
 
-/** What the caller says at fields (`notes`), and the one of the field being drawn. */
+/** What the caller says at fields (`notes`). */
 const Notes = createContext<Readonly<Record<string, ReactNode>> | undefined>(undefined);
-const Note = createContext<ReactNode>(undefined);
-
-/** A pointer as a person is shown it: its names one after the other. */
-const namedPath = (pointer: string): string => clipText(pointer.split('/').slice(1).map((name) => name.replaceAll('~1', '/').replaceAll('~0', '~')).join(' \u203a '), 120);
 
 export type SchemaFormSubmit = {
   /** The label of the command that reports the draft: a verb in sentence case ("Save", "Run"). */
@@ -150,8 +146,8 @@ export type SchemaFormProps = {
    */
   readonly errors?: Readonly<Record<string, string>> | undefined;
   /**
-   * What the caller says at fields, by JSON Pointer: drawn under the field's control (what stands against its value, with the commands that answer it). One whose field is not drawn stands above the form, under its path.
-   * Pass the same object until it changes.
+   * What the caller says at fields, by JSON Pointer: drawn under the field's control (what stands against its value, with the commands that answer it), inside an element with `data-ov-at`. One whose field is not drawn
+   * stands above the form, outside any such element, so it names its place itself. Pass the same object until it changes.
    */
   readonly notes?: Readonly<Record<string, ReactNode>> | undefined;
   /**
@@ -406,7 +402,6 @@ type SlotProps = {
 /** The field around a control: its label, its description and its lane. */
 function Slot({ node, label, message, secret, status, children }: SlotProps) {
   const { help: description, info } = describedBy(node);
-  const note = useContext(Note);
   const help = status === undefined || description === undefined ? status ?? description : `${status}. ${description}`;
   return (
     <Field
@@ -420,7 +415,6 @@ function Slot({ node, label, message, secret, status, children }: SlotProps) {
       mark={secret === true ? { icon: 'lock', label: 'Secret', detail: 'Its value is never shown.' } : undefined}
     >
       {children}
-      {note}
     </Field>
   );
 }
@@ -533,8 +527,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
   const unset = !node.required && !element && value !== undefined ? (
     <div className={styles.fieldActions} data-ov-part="field-actions">
       <IconButton
-        size="row"
-        variant="ghost"
+        size="row" variant="ghost"
         icon="close"
         label={`Unset ${label}`}
         onClick={() => {
@@ -572,8 +565,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
             <div className={styles.fieldActions} data-ov-part="field-actions">
               {state === 'cleared' ? (
                 <IconButton
-                  size="row"
-                  variant="ghost"
+                  size="row" variant="ghost"
                   icon="undo"
                   label={`Keep saved ${label}`}
                   onClick={() => {
@@ -582,8 +574,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
                 />
               ) : (
                 <IconButton
-                  size="row"
-                  variant="ghost"
+                  size="row" variant="ghost"
                   icon="eraser"
                   label={`Clear saved ${label}`}
                   onClick={() => {
@@ -701,7 +692,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
 
 type UnsupportedProps = { readonly label: string; readonly reason: string; readonly required: boolean; readonly message: string | undefined };
 
-function Unsupported({ label, reason, required, message, note }: UnsupportedProps & { readonly note: ReactNode }) {
+function Unsupported({ label, reason, required, message }: UnsupportedProps) {
   return (
     <div className={styles.unsupported} role="group" aria-label={label} data-ov-part="unsupported">
       <span className={styles.name}>
@@ -714,13 +705,11 @@ function Unsupported({ label, reason, required, message, note }: UnsupportedProp
           {`Error: ${message}`}
         </span>
       )}
-      {note}
     </div>
   );
 }
 
 type FrameProps = {
-  readonly note: ReactNode;
   readonly node: FieldNode;
   readonly label: string;
   readonly children: ReactNode;
@@ -729,27 +718,17 @@ type FrameProps = {
   readonly onUnset?: (() => void) | undefined;
 };
 
-function Frame({ node, label, children, message, onUnset, note }: FrameProps) {
+function Frame({ node, label, children, message, onUnset }: FrameProps) {
   const { help, info } = describedBy(node);
   const text = help ?? info;
-  const title = useId();
   return (
-    <fieldset className={styles.group} data-ov-part="group" aria-labelledby={title}>
+    <fieldset className={styles.group} data-ov-part="group" aria-label={label}>
       <legend className={styles.legend}>
-        <span className={styles.heading}>
-          <span id={title}>
-            {label}
-            {node.required ? <span aria-hidden="true"> *</span> : null}
-            {node.deprecated ? <span className={styles.aside}> deprecated</span> : null}
-          </span>
-          {onUnset === undefined ? null : (
-            <span className={styles.fieldActions} data-ov-part="field-actions">
-              <IconButton size="row" variant="ghost" icon="close" label={`Unset ${label}`} onClick={onUnset} />
-            </span>
-          )}
-        </span>
+        {label}
+        {node.required ? <span aria-hidden="true"> *</span> : null}
+        {node.deprecated ? <span className={styles.aside}> deprecated</span> : null}
+        {onUnset === undefined ? null : <IconButton size="row" variant="ghost" icon="close" label={`Unset ${label}`} onClick={onUnset} />}
       </legend>
-      {note}
       {text === undefined ? null : <p className={styles.help}>{text}</p>}
       {message === undefined ? null : (
         <p className={styles.message} role="alert">
@@ -820,8 +799,7 @@ function MemberRows({ row: shared, path, label, named, extra, value, original }:
               )}
             </div>
             <IconButton
-              size="row"
-              variant="ghost"
+              size="row" variant="ghost"
               icon="trash"
               label={`Remove ${name}`}
               onClick={() => {
@@ -846,29 +824,26 @@ function MemberRows({ row: shared, path, label, named, extra, value, original }:
   );
 }
 
-const Row = memo(function Row(props: RowProps) {
+/** The field, group or list of a row. */
+function drawn(props: RowProps, path: FormPath, pointer: string) {
   const { node, value, original, hidden, problems, errors } = props;
-  const notes = useContext(Notes);
-  const path = useMemo(() => [...props.parent, props.segment], [props.parent, props.segment]);
-  const pointer = pointerOf(path);
   const sentence = problems.get(pointer) ?? errors.get(pointer);
   const element = typeof props.segment === 'number' || props.member === true;
-  const note = notes?.[pointer];
   // An optional object or list that is there can be taken away; a required one is always sent.
   const unset = !node.required && !element && value !== undefined ? () => {
     props.actions.unset(path);
   } : undefined;
   if (node.control === 'unsupported') {
-    return <Unsupported label={props.label} reason={node.reason ?? 'It is not one the form can edit.'} required={node.required} message={sentence} note={note} />;
+    return <Unsupported label={props.label} reason={node.reason ?? 'It is not one the form can edit.'} required={node.required} message={sentence} />;
   }
 
   if (!fitsNode(node, value)) {
-    return <Unsupported label={props.label} reason="Its current value is not what the schema says it is." required={node.required} message={sentence} note={note} />;
+    return <Unsupported label={props.label} reason="Its current value is not what the schema says it is." required={node.required} message={sentence} />;
   }
 
   if (node.control === 'group') {
     return (
-      <Frame node={node} label={props.label} message={sentence} onUnset={unset} note={note}>
+      <Frame node={node} label={props.label} message={sentence} onUnset={unset}>
         {node.kids
           .filter((kid) => !hidden.has(kid.id))
           .map((kid) => (
@@ -900,26 +875,38 @@ const Row = memo(function Row(props: RowProps) {
   }
 
   if (node.control === 'list' && node.item !== undefined) {
-    return <ListRow row={props} path={path} item={node.item} message={sentence} onUnset={unset} note={note} />;
+    return <ListRow row={props} path={path} item={node.item} message={sentence} onUnset={unset} />;
   }
 
   return (
     <div className={styles.at} data-ov-at={pointer}>
-      <Note.Provider value={note}>
-        <Leaf
-          node={node}
-          label={props.label}
-          path={path}
-          value={value}
-          original={original}
-          element={element}
-          sentence={sentence}
-          held={props.pending.get(pointer)}
-          state={props.secrets.get(pointer)}
-          actions={props.actions}
-        />
-      </Note.Provider>
+      <Leaf
+        node={node}
+        label={props.label}
+        path={path}
+        value={value}
+        original={original}
+        element={element}
+        sentence={sentence}
+        held={props.pending.get(pointer)}
+        state={props.secrets.get(pointer)}
+        actions={props.actions}
+      />
     </div>
+  );
+}
+
+const Row = memo(function Row(props: RowProps) {
+  const path = useMemo(() => [...props.parent, props.segment], [props.parent, props.segment]);
+  const pointer = pointerOf(path);
+  const said = useContext(Notes)?.[pointer];
+  const row = drawn(props, path, pointer);
+  // What the caller says of it stands under it, in the track of its control.
+  return said === undefined ? row : (
+    <>
+      {row}
+      <div className={styles.note} data-ov-at={pointer}>{said}</div>
+    </>
   );
 });
 
@@ -929,17 +916,16 @@ type ListProps = {
   readonly item: FieldNode;
   readonly message: string | undefined;
   readonly onUnset: (() => void) | undefined;
-  readonly note: ReactNode;
 };
 
-function ListRow({ row: shared, path, item, message, onUnset, note }: ListProps) {
+function ListRow({ row: shared, path, item, message, onUnset }: ListProps) {
   const { node, label, value, original } = shared;
   const elements = Array.isArray(value) ? (value as readonly SchemaFormValue[]) : EMPTY_LIST;
   const originals = Array.isArray(original) ? (original as readonly SchemaFormValue[]) : EMPTY_LIST;
   const ids = idsOf(shared.rows, pointerOf(path), elements.length);
   const { actions } = shared;
   return (
-    <Frame node={node} label={label} message={message} onUnset={onUnset} note={note}>
+    <Frame node={node} label={label} message={message} onUnset={onUnset}>
       {elements.map((element, index) => {
         const name = item.label === '' ? `${label} ${String(index + 1)}` : `${item.label} ${String(index + 1)}`;
         return (
@@ -966,8 +952,7 @@ function ListRow({ row: shared, path, item, message, onUnset, note }: ListProps)
               />
             </div>
             <IconButton
-              size="row"
-              variant="ghost"
+              size="row" variant="ghost"
               icon="trash"
               label={`Remove ${name}`}
               onClick={() => {
@@ -1082,10 +1067,9 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
   const over = count > SCHEMA_FORM_BUDGETS.controls;
   // Before a submit was tried, and with no number text held, the required marks say all there is to say: the problems are not made again for each change.
   const watched = tried || pending.size > 0 ? draft : EMPTY_OBJECT;
-  const noted = notes !== undefined && Object.keys(notes).length > 0;
   const placed = useMemo(
-    () => (over || (local.errors.size === 0 && local.members.size === 0 && !noted) ? undefined : placedOf(model, draft, hidden)),
-    [over, local.errors, local.members, noted, model, draft, hidden],
+    () => (over || (local.errors.size === 0 && local.members.size === 0 && notes === undefined) ? undefined : placedOf(model, draft, hidden)),
+    [over, local.errors, local.members, notes, model, draft, hidden],
   );
   const problems = useMemo(() => {
     if (over) {
@@ -1102,7 +1086,6 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
   const names = useMemo(() => (local.members.size === 0 ? NO_PROBLEMS : namesOf(local.members, placed, tried)), [local.members, placed, tried]);
   const unplaced = useMemo(() => (placed === undefined ? [] : [...local.errors].filter(([pointer]) => !placed.has(pointer))), [local.errors, placed]);
 
-  const loosed = placed === undefined ? [] : Object.entries(notes ?? {}).filter(([pointer]) => !placed.has(pointer));
   const latest = useRef({ draft, local, onValueChange, onSubmit, submit, model, hidden });
   useLayoutEffect(() => {
     latest.current = { draft, local, onValueChange, onSubmit, submit, model, hidden };
@@ -1421,12 +1404,7 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
           {sentence}
         </Notice>
       ))}
-      {loosed.map(([pointer, note]) => (
-        <div key={pointer} role="group" aria-label={namedPath(pointer)}>
-          <span className={styles.name}>{namedPath(pointer)}</span>
-          {note}
-        </div>
-      ))}
+      {placed === undefined ? null : Object.entries(notes ?? {}).map(([pointer, said]) => (placed.has(pointer) ? null : <div key={pointer}>{said}</div>))}
       {errors.omitted === 0 ? null : (
         <Notice tone="warning" live="status">{`${String(errors.omitted)} ${errors.omitted === 1 ? 'error' : 'errors'} could not be shown.`}</Notice>
       )}
