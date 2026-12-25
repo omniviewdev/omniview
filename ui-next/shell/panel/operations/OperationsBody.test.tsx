@@ -560,6 +560,14 @@ describe('the run beside the list', () => {
     expect(shown('Restart 6')).toHaveTextContent('2 more');
   });
 
+  it('has the text that a member of a batch came in one press away', async () => {
+    const { user } = mount([{ ...task('p', { title: 'Restart 1', state: 'failed' }), batchSize: 1 }, { ...onObject('m', 'web-1', { state: 'failed', message: 'context deadline exceeded' }), parentId: 'p', batchChild: true }]);
+    await user.click(screen.getByRole('button', { name: 'Restart 1' }));
+    expect(shown('Restart 1')).toHaveTextContent('No answer in time');
+    await user.click(within(shown('Restart 1')).getByRole('button', { name: 'Details' }));
+    expect(shown('Restart 1')).toHaveTextContent('web-1: context deadline exceeded');
+  });
+
   it('opens a member of a batch, and the search finds the batch by it', async () => {
     const { user, open } = mount([{ ...task('p', { title: 'Restart 2' }), batchSize: 2 }, { ...onObject('m', 'web-1'), parentId: 'p', batchChild: true }, task('x', { title: 'Sync' })]);
     await user.type(screen.getByRole('searchbox'), 'web-1');
@@ -590,6 +598,27 @@ describe('what a person can do', () => {
     await user.click(screen.getByRole('button', { name: 'Stop…' }));
     expect(fireEvent.keyDown(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }), { key: 'Escape' }), 'the key is the question\'s').toBe(true);
     expect(screen.getByRole('region', { name: 'Restart web' })).toBeInTheDocument();
+  });
+
+  it.each(['{Escape}', '{Tab}{Enter}'])('is to come back from the question of Stop to the run it was about: %s', async (keys) => {
+    const { user, push } = mount([onObject('a', 'web', { cancellation: 'available', at: 1 }), onObject('b', 'api', { cancellation: 'available', at: 2 })]);
+    await user.click(screen.getByRole('button', { name: 'Restart web' }));
+    const detail = screen.getByRole('region', { name: 'Restart web' });
+    act(() => {
+      within(detail).getByRole('button', { name: 'Stop…' }).focus();
+    });
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('dialog', { name: 'Stop Restart web?' })).toContainElement(document.activeElement as HTMLElement);
+    if (keys === '{Escape}') {
+      // jsdom has no close request of its own.
+      fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+    } else {
+      await user.keyboard(keys);
+    }
+
+    push([onObject('a', 'web', { cancellation: 'requested', at: 1 }), onObject('b', 'api', { cancellation: 'available', at: 2 })]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(detail).toContainElement(document.activeElement as HTMLElement);
   });
 
   it('is nothing more once the run ended while Stop asked', async () => {

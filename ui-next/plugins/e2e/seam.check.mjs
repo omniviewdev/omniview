@@ -5942,6 +5942,13 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       await page.keyboard.press('Enter');
       const question = page.getByRole('dialog', { name: 'Stop Copying orders-api?' });
       await question.waitFor({ timeout: 5000 });
+      await page.keyboard.press('Escape');
+      await question.waitFor({ state: 'detached', timeout: 5000 });
+      await afterFrames(page);
+      assert.equal(await stopOf(), 'Stop…', `${engine}: Escape in the question gives the focus back to the operation it was about`);
+      assert.equal(await page.getByRole('region', { name: 'Copying orders-api' }).count(), 1, `${engine}: which is still shown`);
+      await page.keyboard.press('Enter');
+      await question.waitFor({ timeout: 5000 });
       await page.keyboard.press(nextControl);
       await page.keyboard.press('Enter');
       await waitUntil('the operation that was shown to be canceled', async () => (await operationRows()).find((row) => row.title === 'Copying orders-api')?.state === 'Canceled', 15_000);

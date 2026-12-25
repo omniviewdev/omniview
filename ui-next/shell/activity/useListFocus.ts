@@ -10,6 +10,9 @@ function focusRun(view: HTMLElement | null, id: string | undefined, listed: Read
   to?.focus({ preventScroll: own === null });
 }
 
+/** A question over the view: React tells the view of its events, and the focus in it is not the person's place in the view, which waits for them. */
+const inQuestion = (target: EventTarget | null): boolean => target instanceof Element && target.closest('dialog') !== null;
+
 export type ListFocus = {
   /** A person is in the list: with the pointer, or with the focus from the keys. A press of the pointer leaves the focus there too, which holds nothing once the pointer has gone. */
   readonly busy: boolean;
@@ -31,6 +34,10 @@ export function useListFocus(view: HTMLElement | null, listed: ReadonlySet<strin
   const had = useRef<{ readonly element: HTMLElement; readonly run: string | undefined } | null>(null);
   useEffect(() => {
     const press = ({ target }: PointerEvent) => {
+      if (inQuestion(target)) {
+        return;
+      }
+
       byPointer.current = true;
       had.current = null;
       // The way to put the list right is pressed before the list changes.
@@ -41,7 +48,7 @@ export function useListFocus(view: HTMLElement | null, listed: ReadonlySet<strin
 
     const key = (event: globalThis.KeyboardEvent) => {
       byPointer.current = false;
-      if (event.key === 'Tab') {
+      if (event.key === 'Tab' && !inQuestion(event.target)) {
         had.current = null;
       }
     };
@@ -97,11 +104,15 @@ export function useListFocus(view: HTMLElement | null, listed: ReadonlySet<strin
     },
     view: {
       onFocus: ({ target }) => {
+        if (inQuestion(target)) {
+          return;
+        }
+
         had.current = { element: target, run: target.closest('tr')?.querySelector<HTMLElement>('[data-run]')?.dataset.run ?? target.closest<HTMLElement>('[data-run-shown]')?.dataset.runShown };
       },
       onBlur: ({ relatedTarget }) => {
         // Nothing takes the focus when what had it is removed: then it is still the view's to give. What takes it says so itself, and a draw may come between the two.
-        if (relatedTarget instanceof Node) {
+        if (relatedTarget instanceof Node && !inQuestion(relatedTarget)) {
           had.current = null;
         }
       },

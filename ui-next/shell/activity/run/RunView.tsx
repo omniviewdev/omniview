@@ -57,6 +57,8 @@ export function RunView({ row, run, commands, onClose }: RunViewProps) {
 
   const track = trackOf(row);
   const reached = reachedOf(row);
+  // What was said in other words: of the run itself, and of the members of a batch.
+  const raw = [row.raw, ...(run?.items ?? []).map((item) => (item.raw === undefined ? undefined : `${item.title}: ${item.raw}`))].filter((text) => text !== undefined).join('\n');
   const facts = [placeOf(row), row.source.name, row.actorLabel ?? '', row.attempt !== undefined && row.attempt.number > 1 ? `Attempt ${String(row.attempt.number)}` : ''].filter((fact) => fact !== '');
   return (
     <section className={styles.root} aria-label={name} data-run-shown={row.id}>
@@ -85,7 +87,7 @@ export function RunView({ row, run, commands, onClose }: RunViewProps) {
       </header>
       {row.message === undefined || row.asks ? null : <p className={styles.cause} data-tone={row.state === 'failed' ? 'bad' : undefined}>{row.message}</p>}
       {reached === undefined || reached === row.message ? null : <p className={styles.reached}>{reached}</p>}
-      {row.raw === undefined || row.asks ? null : <Disclosure title="Details"><pre className={styles.raw} data-ov-selectable="">{row.raw}</pre></Disclosure>}
+      {raw === '' || row.asks ? null : <Disclosure title="Details"><pre className={styles.raw} data-ov-selectable="">{raw}</pre></Disclosure>}
       {track === undefined || row.asks ? null : <div className={styles.progress}><ActivityTrack label={name} total={track.total} parts={track.parts} valueText={track.text} />{track.text === undefined ? null : <span>{track.text}</span>}</div>}
       {run === undefined || run.items.length === 0 ? null : <ul className={styles.items} aria-label="Items">{run.items.map((item) => <Item key={item.id} item={item} commands={commands} />)}</ul>}
       {run === undefined || run.moreItems === 0 ? null : <p className={styles.more}>{`${String(run.moreItems)} more`}</p>}
