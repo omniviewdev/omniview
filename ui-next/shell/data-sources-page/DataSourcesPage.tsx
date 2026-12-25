@@ -13,16 +13,17 @@ import { Wizard } from './cards/Wizard';
 import styles from './cards/Cards.module.css';
 import { Overview } from './cards/Overview';
 import { SourceView } from './cards/SourceView';
-import { addressOf, keyOf, nameOf, productsOf, slotOf, standingOf, typeOf, type Product, type Source } from './model';
+import { addressOf, keyOf, nameOf, productsOf, slotOf, sourceKey, standingOf, typeOf, type Product, type Source } from './model';
 import { oneAtATime } from './oneAtATime';
-import type { Page } from './page';
+import type { Page, Way } from './page';
 import { draftOf } from './parts/adding';
 import { Scroller } from './parts/Scroller';
 import { Workbench } from './workbench/Workbench';
 import { bindingOf, readersOf, type UsedByActions } from './parts/UsedBy';
 import { createReader } from './reader';
+import { onAsk, takeAsk } from './needs/ask';
 import { DATA_SOURCES_PAGE } from './route';
-import { createPageStore, forgetSecrets, type PageStore } from './state';
+import { createPageStore, forgetSecrets, NEW_DRAFT, type PageStore } from './state';
 import type { Datasource, DatasourcesClient, Form, Target } from './types';
 import { sentenceOf } from './words';
 
@@ -68,7 +69,24 @@ function destinations(form: Form, source: Source): readonly string[] {
   return [`Sent to ${plain(url.origin, BOUNDS.label)}${url.protocol === 'http:' ? ' over plain HTTP: it is not encrypted on the way.' : '.'}`];
 }
 
-function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { readonly deps: DataSourcesPageDeps; readonly store: PageStore; readonly watch: (tabs: TabsStore) => void; readonly connections: HostPageProps['connections']; readonly plugins: HostPageProps['plugins'] | undefined; readonly tabs: TabsStore }) {
+function createWay(): Way {
+  let held: (() => void) | undefined;
+  return {
+    keep: (back) => {
+      held = back;
+    },
+    leave: () => {
+      const back = held;
+      held = undefined;
+      back?.();
+    },
+    forget: () => {
+      held = undefined;
+    },
+  };
+}
+
+function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }: { readonly deps: DataSourcesPageDeps; readonly store: PageStore; readonly way: Way; readonly watch: (tabs: TabsStore) => void; readonly connections: HostPageProps['connections']; readonly plugins: HostPageProps['plugins'] | undefined; readonly tabs: TabsStore }) {
   const [client] = useState(() => oneAtATime(deps.client));
   const [reader] = useState(() => createReader(client));
   const source = connections?.store ?? NO_CONNECTIONS;
@@ -88,7 +106,7 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
   const [turn, setTurn] = useState(0);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | undefined>(undefined);
-  const [binding, setBinding] = useState<Source | undefined>(undefined);
+  const [binding, setBinding] = useState<(Source & { readonly leaves?: boolean }) | undefined>(undefined);
   const running = useRef<AbortController | undefined>(undefined);
 
   // Read again when a connection starts, stops, appears or goes, and when the person asks for everything again.
@@ -97,6 +115,22 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
     void reader.load(source.getSnapshot().connections);
   }, [reader, source, shape, turn]);
   useEffect(() => reader.follow(), [reader]);
+  // What a page elsewhere in the window asked of this one (`askDataSources`): a chart with no history, for its connection.
+  useEffect(() => {
+    const heed = (): void => {
+      const ask = takeAsk();
+      if (ask?.kind === 'open') {
+        store.set(() => ({ view: { kind: 'source', key: sourceKey(ask.target, ask.id) } }));
+      } else if (ask !== undefined) {
+        way.keep(ask.back);
+        store.set(({ draft }) => ({ view: { kind: 'wizard' }, draft: { ...(draft ?? NEW_DRAFT), share: new Set([...draft?.share ?? [], keyOf(ask.about)]) } }));
+      }
+    };
+
+    heed();
+    return onAsk(heed);
+  }, [store, way]);
+
   // A host or a plugin that does not answer keeps the page loading for good: after a time the page says so, and can ask again.
   const [late, setLate] = useState<number | undefined>(undefined);
   const loading = snapshot.phase === 'loading';
@@ -207,6 +241,7 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
     boundCredential: (of) => heldBy(of)?.id,
     signInMissing,
     usersOf,
+    way,
     busy,
     act,
     stop,
@@ -279,7 +314,9 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
   const onSaved = (made: Datasource, product: Product): void => {
     // A plugin that tries no sign-in before a save gets it bound now.
     if (product.type?.triesSignIn !== true && slotOf(product.form, product.type) !== '') {
-      setBinding({ key: '', keeper: product.keeper, form: product.form, datasource: made });
+      setBinding({ key: '', keeper: product.keeper, form: product.form, datasource: made, leaves: true });
+    } else {
+      way.leave();
     }
   };
 
@@ -335,6 +372,9 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
     );
     sheet = <BindSheet mode={mode} rows={held.rows} connectionsOf={held.connectionsOf} store={credentials} onClose={() => {
       setBinding(undefined);
+      if (binding.leaves === true) {
+        way.leave();
+      }
     }} note={note} builtIn={keeper.fixed} />;
   }
 
@@ -362,6 +402,7 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
 export function createDataSourcesPage(deps: DataSourcesPageDeps): HostPageDefinition {
   // One for the window: what a person typed is still there when the tab is shown again.
   const store = createPageStore();
+  const way = createWay();
   const watched = new WeakSet<TabsStore>();
   const watch = (tabs: TabsStore): void => {
     if (watched.has(tabs)) {
@@ -386,6 +427,6 @@ export function createDataSourcesPage(deps: DataSourcesPageDeps): HostPageDefini
     title: 'Data sources',
     icon: 'cable',
     layout: 'frame',
-    Page: ({ connections, plugins, tabs }) => <DataSourcesView deps={deps} store={store} watch={watch} connections={connections} plugins={plugins} tabs={tabs} />,
+    Page: ({ connections, plugins, tabs }) => <DataSourcesView deps={deps} store={store} way={way} watch={watch} connections={connections} plugins={plugins} tabs={tabs} />,
   };
 }

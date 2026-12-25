@@ -249,6 +249,17 @@ export type DetailChartSection = DetailSectionBase & {
   readonly thresholds?: readonly LineChartThreshold[] | undefined;
   /** Of the plot: 120, 160 (the default) or 200 px. */
   readonly height?: LineChartHeight | undefined;
+  /**
+   * The chart has nothing to draw because of a source of this kind: the connection has none to read its history from, or the one it has refused or did not answer. Say it only once the answer is in: not while reading, and not of a failure
+   * that is not the source's. Give the chart with the series, the thresholds and the height it has when drawn, with no points. While it has no reading the host draws over it, at its height, the way to add a source, or the state of the source that fails; where no installed plugin can fill it, or a
+   * source reads well, the chart is as given. A host that does not know the member draws the chart as given.
+   */
+  readonly needsSource?: 'metrics' | undefined;
+  /**
+   * The chart's readings are on their way. Give it with the series, the thresholds and the height it has when drawn, with no points: the host shows its loading placeholder in the plot's place, at that height. A host that does not know the
+   * member draws the chart as given.
+   */
+  readonly loading?: boolean | undefined;
 };
 
 /**

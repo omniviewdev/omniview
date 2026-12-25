@@ -130,6 +130,7 @@ import { pluginOf } from './extensionDeclarations';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
 import { homePage } from './homePage';
+import { sourceGapOf } from './sourceGap';
 import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type RailBadge, type RailBadges } from './hostPages';
 import { createLinkHandler } from './links';
 import { createResourceLinks, resourceRoute } from './resources';
@@ -1668,6 +1669,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
         hostSections={found}
         relationships={relationships}
         layout={layout}
+        gap={sourceGapOf(entry.id, readIn, connections, tabs, tabId)}
       />
     </>
   );

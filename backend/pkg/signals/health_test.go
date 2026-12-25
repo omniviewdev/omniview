@@ -680,3 +680,49 @@ func TestTheStoppedConnectionsAreBounded(t *testing.T) {
 		assert.Len(t, all[0].Stopped, hub.MaxStoppedConnections-1)
 	})
 }
+
+// A source that failed and then passes a test is read again at once by what watches it, and not at its next interval: its
+// chart would show nothing until then. A test of one that did not fail ends nothing.
+func TestAPassedTestReadsAgainWhatWatchesAFailingSource(t *testing.T) {
+	for name, failed := range map[string]bool{"after a failure": true, "with no failure": false} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// The source is the stored datasource ds-1, which a test by its id is of.
+				from := sourceOf("cpu")
+				from.DatasourceUID = "ds-1"
+				one := descriptor(hubtest.Alpha, "cpu")
+				one.Source = from
+				h := newHealth(t)
+				var catalog signals.Catalog
+				catalog.Descriptors = append(catalog.Descriptors, one)
+				h.alpha.SetCatalog(catalog)
+				h.alpha.OnQuery(func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+					if failed {
+						return failing(codes.Unavailable)(context.Background(), request)
+					}
+
+					return rowsOf(from, request, signals.StatusOK)
+				})
+				h.read(t, "a", "cpu")
+				watch, err := h.hub.Observe(window(), hub.ObserveRequest{QueryRequest: ofThing("cpu")}, func(context.Context, hub.Answer) {})
+				require.NoError(t, err)
+				advance(hub.DispatchInterval)
+				got, _ := h.of(t, "ds-1")
+				require.Equal(t, failed, !got.Since.IsZero())
+
+				_, err = h.do(t, signals.ConfigureRequest{Test: &signals.Datasource{ID: "ds-1", Name: "", Values: nil, CredentialSlot: ""}})
+				require.NoError(t, err)
+				synctest.Wait()
+
+				select {
+				case <-watch.Done():
+					assert.True(t, failed)
+					assert.Equal(t, hub.EndReconfigured, watch.Cause())
+				default:
+					assert.False(t, failed, "the watch waits for its next interval")
+				}
+				watch.Close()
+			})
+		})
+	}
+}
