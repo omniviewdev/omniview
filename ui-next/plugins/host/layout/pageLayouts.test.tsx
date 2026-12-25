@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ColumnLayoutsContext, createColumnLayouts, FIRST_READ_MS, SAVE_DELAY_MS, type ColumnLayouts } from '../../../page/columnLayout';
 import { createHostDocument } from '../../../shell/settings/hostDocument';
 import { LAYOUT_DOCUMENT } from '../../../shell/settings/layoutReset';
-import { usePageLayout, type PageWithLayouts } from './pageLayouts';
+import type { PageWithLayouts } from './pageLayouts';
 import { memoryLayoutHost, type MemoryLayoutHost } from './testing';
+import { usePageLayout } from './usePageLayout';
 
 const PAGE: PageWithLayouts = { page: 'host/widgets', title: 'Widgets', layouts: [{ id: 'cards', label: 'Cards', icon: 'layout-grid' }, { id: 'table', label: 'Table', icon: 'columns' }] };
 

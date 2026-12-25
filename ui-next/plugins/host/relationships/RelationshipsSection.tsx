@@ -2,7 +2,8 @@ import { Badge, Button, CellView, Count, ErrorBody, GraphViewToggle, Icon, IconB
 import type { GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { NotLiveMark } from '../../../shell/core/history/NotLive';
-import { RELATIONSHIPS_LAYOUTS, usePageLayout } from '../layout/pageLayouts';
+import { RELATIONSHIPS_LAYOUTS } from '../layout/pageLayouts';
+import { usePageLayout } from '../layout/usePageLayout';
 import { useLinkedActions } from './LinkedActions';
 import type { Group, Relationships, Row, RowLink } from './model';
 import type { RelationshipsPort } from './port';

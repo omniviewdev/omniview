@@ -858,28 +858,15 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
     });
   }
 
-  // A page with several layouts has one command for each that is not on. It takes effect when the page is drawn, open now or not.
-  if (pageLayouts !== undefined) {
-    for (const page of PAGES_WITH_LAYOUTS) {
-      const kept = pageLayouts.snapshot(page.page);
-      if (!kept.writable) {
-        continue;
-      }
-
-      const on = layoutOn(page, kept.layout);
-      for (const layout of page.layouts) {
-        if (layout.id !== on) {
-          commands.push({
-            id: `host.layout.${page.page}.${layout.id}`,
-            title: `${page.title}: show as ${layout.label}`,
-            context: 'Layout',
-            icon: layout.icon,
-            run: () => {
-              pageLayouts.write(page.page, layout.id);
-              return true;
-            },
-          });
-        }
+  // A page with several layouts has one command for each that is not on, while the choice can be kept. It takes effect when the page is drawn, open now or not.
+  for (const page of PAGES_WITH_LAYOUTS) {
+    const kept = pageLayouts?.snapshot(page.page);
+    for (const layout of kept?.writable === true ? page.layouts : []) {
+      if (layout.id !== layoutOn(page, kept?.layout)) {
+        commands.push({ id: `host.layout.${page.page}.${layout.id}`, title: `${page.title}: show as ${layout.label}`, context: 'Layout', icon: layout.icon, run: () => {
+          pageLayouts?.write(page.page, layout.id);
+          return true;
+        } });
       }
     }
   }

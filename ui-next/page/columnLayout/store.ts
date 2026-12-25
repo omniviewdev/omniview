@@ -1,6 +1,6 @@
 import type { DataTableLayout } from '@omniviewdev/kit';
 import {
-  CHROME_KEY, detailKey, entryFrom, entryOf, fitsLimit, isScope, layoutOf, listKey, listOf, MAX_COLUMNS, pageEntry, pageKey, readDocument, sameEntry, sidebarKey, writeDocument,
+  CHROME_KEY, detailKey, entryFrom, entryOf, fitsLimit, isScope, layoutOf, listKey, listOf, MAX_COLUMNS, pageKey, readDocument, sameEntry, sidebarKey, writeDocument,
   type ArrangedItem, type StoredDocument, type StoredEntry, type StoredItem,
 } from './document';
 
@@ -460,7 +460,7 @@ export function createColumnLayoutStore({ backend, lifecycle, report = warn }: C
     },
     page: (name) => project(pageKey(name), (entry, writable): PageLayoutSnapshot => ({ layout: entry?.layout?.[0]?.id, writable })),
     writePage: (name, layout) => {
-      write(pageKey(name), name, pageEntry(layout));
+      write(pageKey(name), name, entryFrom({ layout: layout === undefined ? [] : [{ id: layout }] }));
     },
     chrome: () => project(CHROME_KEY, (entry, writable): ChromeLayoutSnapshot => ({ statusBar: entry?.statusBar ?? NO_ITEMS, topBar: entry?.topBar ?? NO_ITEMS, writable })),
     waiting: () => waits,

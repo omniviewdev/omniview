@@ -81,8 +81,11 @@ export const detailKey = (name: string): string => `${DETAILS}${name}`;
 export const sidebarKey = (plugin: string): string => `${SIDEBARS}${plugin}`;
 export const pageKey = (name: string): string => `${PAGES}${name}`;
 
-/** A page's choice as the store holds an entry; `undefined` for a text that is no layout's id. */
-export const pageEntry = (layout: unknown): StoredEntry | undefined => (typeof layout === 'string' && layout !== '' && layout.length <= MAX_ID ? { layout: [{ id: layout }] } : undefined);
+/** The section and the name of a key made by `listKey`, `detailKey`, `sidebarKey` or `pageKey`: the section is what stands before the first slash. */
+function placeOf(key: string): readonly ['lists' | 'details' | 'sidebars' | 'pages', string] {
+  const slash = key.indexOf('/');
+  return [key.slice(0, slash) as 'lists', key.slice(slash + 1)];
+}
 
 const NO_LISTS: ReadonlyMap<string, StoredList> = new Map();
 const NO_DETAILS: ReadonlyMap<string, StoredEntry> = new Map();
@@ -166,8 +169,10 @@ export function readDocument(value: unknown): StoredDocument {
   const lists = new Map<string, StoredList>();
   const details = new Map<string, StoredEntry>();
   const sidebars = new Map<string, StoredEntry>();
+  const pages = new Map<string, StoredEntry>();
+  const maps = { lists, details, sidebars, pages };
   let dropped = 0;
-  for (const section of ['lists', 'details', 'sidebars'] as const) {
+  for (const section of ['lists', 'details', 'sidebars', 'pages'] as const) {
     const held = value[section];
     if (held === undefined) {
       continue;
@@ -184,33 +189,12 @@ export function readDocument(value: unknown): StoredDocument {
         continue;
       }
 
-      const read = readEntry(section, stored);
+      // A page's choice is stored as the id itself, and held as a group of that one item.
+      const read = readEntry(section, section === 'pages' && isPlainObject(stored) ? { layout: [{ id: stored.layout }] } : stored);
       dropped += read.dropped;
-      if (read.entry === undefined) {
-        continue;
+      if (read.entry !== undefined) {
+        (maps[section] as Map<string, StoredEntry>).set(name, read.entry);
       }
-
-      if (section === 'lists') {
-        lists.set(name, read.entry as StoredList);
-      } else {
-        (section === 'details' ? details : sidebars).set(name, read.entry);
-      }
-    }
-  }
-
-  const pages = new Map<string, StoredEntry>();
-  if (value.pages !== undefined) {
-    if (isPlainObject(value.pages)) {
-      for (const [name, stored] of Object.entries(value.pages)) {
-        const entry = name !== '' && name.length <= MAX_KEY && isPlainObject(stored) ? pageEntry(stored.layout) : undefined;
-        if (entry === undefined) {
-          dropped += 1;
-        } else {
-          pages.set(name, entry);
-        }
-      }
-    } else {
-      dropped += 1;
     }
   }
 
@@ -230,15 +214,8 @@ export function entryOf(document: StoredDocument, key: string): StoredEntry | un
     return document.chrome;
   }
 
-  if (key.startsWith(SIDEBARS)) {
-    return document.sidebars.get(key.slice(SIDEBARS.length));
-  }
-
-  if (key.startsWith(PAGES)) {
-    return document.pages.get(key.slice(PAGES.length));
-  }
-
-  return key.startsWith(LISTS) ? document.lists.get(key.slice(LISTS.length)) : document.details.get(key.slice(DETAILS.length));
+  const [section, name] = placeOf(key);
+  return document[section].get(name);
 }
 
 /** The layout the kit's table takes for what is stored: the order is the document's, and `hidden` and `widths` are left out when nothing is hidden or sized. `undefined` for a scope with no list. */
@@ -381,7 +358,8 @@ function encodeEntry(held: unknown, entry: StoredEntry, section: Section): Recor
   for (const group of owned) {
     const items = entry[group];
     if (items !== undefined && items.length > 0) {
-      next[group] = items;
+      // A page's choice is stored as the id itself.
+      next[group] = section === 'pages' ? items[0]?.id : items;
     }
   }
 
@@ -405,15 +383,10 @@ export function writeDocument(stored: unknown, changes: ReadonlyMap<string, Stor
       continue;
     }
 
-    const section = key.startsWith(LISTS) ? 'lists' : key.startsWith(SIDEBARS) ? 'sidebars' : key.startsWith(PAGES) ? 'pages' : 'details';
-    const name = key.slice(section.length + 1);
+    const [section, name] = placeOf(key);
     written.add(section);
     if (entry === null) {
       sections[section].delete(name);
-    } else if (section === 'pages') {
-      // A page's choice is stored as the id itself; what else the entry holds stays.
-      const stored = sections.pages.get(name);
-      sections.pages.set(name, { ...(isPlainObject(stored) ? stored : {}), layout: entry.layout?.[0]?.id });
     } else {
       sections[section].set(name, encodeEntry(sections[section].get(name), entry, section));
     }
