@@ -640,32 +640,41 @@ func (h *held) Save(name string, document []byte) error {
 	return h.documents.Save(name, document)
 }
 
-// A deleted source takes what named it: its bindings and the choices of it, also those that an earlier delete left behind. What names every source stays.
-func TestADeletedSourceTakesItsBindingsAndChoicesWithIt(t *testing.T) {
+// A deleted source takes what named it, and only that: what a list after the delete happens not to name stays, so that a plugin that lists wrongly loses nothing.
+func TestADeletedSourceTakesItsOwnBindingsAndChoicesAlone(t *testing.T) {
 	second := stored()
 	second.ID, second.Name = "ds-2", "second"
-	r := newRouted(t, newDocuments())
-	fake := hubtest.NewConfigFake(settingsForm(), stored(), second)
-	r.providers[beta] = settingsProvider{r.other, fake}
-	r.names[access.Key{Plugin: hubtest.Alpha, Connection: "other"}] = [2]string{"Alpha", "other"}
-	require.NoError(t, r.bind(t, bound()))
-	left := hub.Binding{Subject: access.Key{Plugin: hubtest.Alpha, Connection: "other"}, Provider: told(), Datasource: "ds-2"}
-	require.NoError(t, r.bind(t, left))
-	require.NoError(t, r.hub.SetPreference(t.Context(), window(), hub.Preference{Subject: about(), Signal: "cpu", Source: told(), Datasource: "ds-1"}))
-	r.names[access.Key{Plugin: hubtest.Alpha, Connection: "third"}] = [2]string{"Alpha", "third"}
-	every := hub.Binding{Subject: access.Key{Plugin: hubtest.Alpha, Connection: "third"}, Provider: told(), Datasource: ""}
-	require.NoError(t, r.bind(t, every))
-	// An earlier delete that the hub did not see: its plugin lists ds-2 no more.
-	fake.Datasources(stored())
+	for name, listedAfter := range map[string][]signals.Datasource{"an empty list": nil, "a list without a live source": {stored()}} {
+		t.Run(name, func(t *testing.T) {
+			r := newRouted(t, newDocuments())
+			fake := hubtest.NewConfigFake(settingsForm(), stored(), second)
+			r.providers[beta] = settingsProvider{r.other, fake}
+			other, third := access.Key{Plugin: hubtest.Alpha, Connection: "other"}, access.Key{Plugin: hubtest.Alpha, Connection: "third"}
+			r.names[other], r.names[third] = [2]string{"Alpha", "other"}, [2]string{"Alpha", "third"}
+			require.NoError(t, r.bind(t, bound()))
+			live := hub.Binding{Subject: other, Provider: told(), Datasource: "ds-2"}
+			require.NoError(t, r.bind(t, live))
+			every := hub.Binding{Subject: third, Provider: told(), Datasource: ""}
+			require.NoError(t, r.bind(t, every))
+			require.NoError(t, r.hub.SetPreference(t.Context(), window(), hub.Preference{Subject: about(), Signal: "cpu", Source: told(), Datasource: "ds-1"}))
+			// The host reads the list before the delete, to name what it asks about: the list goes wrong with the delete.
+			fake.OnConfigure(func(_ context.Context, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+				var unscripted signals.ConfigureResponse
+				if request.Delete != nil {
+					fake.Datasources(listedAfter...)
+				}
+				return unscripted, nil
+			})
 
-	_, err := r.hub.Configure(t.Context(), window(), hub.ConfigCall{
-		Plugin: beta, Request: signals.ConfigureRequest{Connection: "b1", Delete: &signals.DeleteDatasource{ID: "ds-1"}}, Current: stillThere,
-	})
-	require.NoError(t, err)
+			_, err := r.hub.Configure(t.Context(), window(), hub.ConfigCall{
+				Plugin: beta, Request: signals.ConfigureRequest{Connection: "b1", Delete: &signals.DeleteDatasource{ID: "ds-1"}}, Current: stillThere,
+			})
+			require.NoError(t, err)
 
-	bindings, preferences, err := r.hub.ListSaved(window())
-	require.NoError(t, err)
-	require.Len(t, bindings, 1)
-	assert.Equal(t, every.Subject, bindings[0].Subject, "what names every source stays")
-	assert.Empty(t, preferences)
+			bindings, preferences, err := r.hub.ListSaved(window())
+			require.NoError(t, err)
+			assert.ElementsMatch(t, []hub.Binding{live, every}, bindings)
+			assert.Empty(t, preferences)
+		})
+	}
 }

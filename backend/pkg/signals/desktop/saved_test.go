@@ -268,8 +268,8 @@ func TestAWindowAsksWhatIsRefusedOfASource(t *testing.T) {
 	require.NoError(t, err)
 	ctx, _ := windows.window(t)
 	asked := func(name string) string {
-		answer, err := service.Refusal(ctx, `{`+onConnection+`,"datasource":{"name":"`+name+`","type":"","settings":[]}}`)
-		return answered(t, answer, err)
+		answer, refusal := service.Refusal(ctx, `{`+onConnection+`,"datasource":{"name":"`+name+`","type":"","settings":[]}}`)
+		return answered(t, answer, refusal)
 	}
 	assert.JSONEq(t, `{"ok":false,"issues":[{"field":"url","code":"invalid"}],"checks":[],"sample":null,"choices":null}`, asked("plain"))
 	assert.Equal(t, "null", asked("fine"))

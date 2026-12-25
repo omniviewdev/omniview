@@ -52,15 +52,19 @@ const AT_ONCE = 6;
 /** How often a catalogue that the host or the plugin had no room for is asked. */
 const TRIES = 3;
 
-/** At most so many of the calls run at once; the rest wait their turn. */
+/** At most so many of the calls run at once; the rest wait their turn, and one that is `first` waits ahead of them. */
 function inTurn(room: number) {
   const waiting: Array<() => void> = [];
   let running = 0;
-  return async function turnOf<T>(call: () => Promise<T>): Promise<T> {
+  return async function turnOf<T>(call: () => Promise<T>, first = false): Promise<T> {
     if (running === room) {
       // Whoever ends hands its place on.
       await new Promise<void>((turn) => {
-        waiting.push(turn);
+        if (first) {
+          waiting.unshift(turn);
+        } else {
+          waiting.push(turn);
+        }
       });
     } else {
       running += 1;
@@ -194,7 +198,7 @@ export function createReader(client: DatasourcesClient): Reader {
     }
   };
 
-  const recatalogue = async (target: Target): Promise<void> => {
+  const recatalogue = async (target: Target, touched = false): Promise<void> => {
     const key = keyOf(target);
     const mine = (asked.get(key) ?? 0) + 1;
     asked.set(key, mine);
@@ -210,7 +214,8 @@ export function createReader(client: DatasourcesClient): Reader {
         } catch (error) {
           return { signals: [], unread: sentenceOf(error), again: passing(error) };
         }
-      });
+        // What the person just changed is read before what only waits; one that was refused goes to the back.
+      }, touched && tried === 1);
       if (answer === undefined || asked.get(key) !== mine) {
         return;
       }
@@ -228,7 +233,7 @@ export function createReader(client: DatasourcesClient): Reader {
   };
 
   const recatalogueAll = (targets: readonly Target[]): void => {
-    void Promise.all(targets.map(recatalogue));
+    void Promise.all(targets.map(async (target) => recatalogue(target)));
   };
 
   return {
@@ -283,7 +288,11 @@ export function createReader(client: DatasourcesClient): Reader {
     },
     reroute: async (target) => {
       await resave();
-      recatalogueAll(target === undefined ? readers : [target]);
+      if (target === undefined) {
+        recatalogueAll(readers);
+      } else {
+        void recatalogue(target, true);
+      }
     },
     follow: () => client.onHealth(() => {
       void heed();

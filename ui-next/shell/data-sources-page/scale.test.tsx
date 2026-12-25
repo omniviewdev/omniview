@@ -136,6 +136,25 @@ describe('many connections', () => {
     expect(screen.getByRole('combobox', { name: 'Cluster 1 reads from' })).toBeTruthy();
   });
 
+  it('reads the catalogue of a connection that was just changed before those that wait', async () => {
+    const asked: string[] = [];
+    const waiting: Array<() => void> = [];
+    await open({ catalogue: async (about) => {
+      asked.push(about.connection);
+      await new Promise<void>((answer) => {
+        waiting.push(answer);
+      });
+      return [];
+    } }, many(40));
+    await click('Main');
+    const running = asked.length;
+    fireEvent.click(within(screen.getByRole('group', { name: 'Cluster 30' })).getByRole('checkbox'));
+    await flush();
+    waiting.shift()!();
+    await flush();
+    expect(asked[running]).toBe('b-30');
+  });
+
   it('shows who reads a source before any catalogue has answered', async () => {
     const slow = held();
     slow.hold();

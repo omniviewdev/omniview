@@ -851,23 +851,24 @@ func (s *Saved) remove(binding Binding) (bool, error) {
 	return true, nil
 }
 
-// prune takes out what names a datasource of the provider's connection that is gone. It answers the subjects whose bindings it took, and whether it took anything.
-func (s *Saved) prune(provider access.Key, gone func(datasource string) bool) (subjects []access.Key, dropped bool) {
+// prune takes out what names one datasource of the provider's connection. It answers the subjects whose bindings it took, and whether it took anything.
+func (s *Saved) prune(provider access.Key, datasource string) ([]access.Key, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.damaged {
 		return nil, false
 	}
+	var subjects []access.Key
 	next := s.set.clone()
 	next.bindings = slices.DeleteFunc(next.bindings, func(b Binding) bool {
-		out := b.Provider == provider && b.Datasource != "" && gone(b.Datasource)
+		out := b.Provider == provider && b.Datasource == datasource
 		if out {
 			subjects = append(subjects, b.Subject)
 		}
 		return out
 	})
 	next.preferences = slices.DeleteFunc(next.preferences, func(p Preference) bool {
-		return p.Source == provider && p.Datasource != "" && gone(p.Datasource)
+		return p.Source == provider && p.Datasource == datasource
 	})
 	if len(next.bindings) == len(s.set.bindings) && len(next.preferences) == len(s.set.preferences) {
 		return nil, false
