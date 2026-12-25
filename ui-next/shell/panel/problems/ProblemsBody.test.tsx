@@ -264,12 +264,12 @@ describe('with no condition', () => {
       problems.say('p', [ERROR]);
     });
     expect(rows()).toHaveLength(1);
-    expect(screen.queryByText('No problems')).not.toBeInTheDocument();
+    expect(screen.queryByText('No problems found')).not.toBeInTheDocument();
     act(() => {
       problems.say('p', []);
     });
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.getByText('No problems')).toBeInTheDocument();
+    expect(screen.getByText('No problems found')).toBeInTheDocument();
   });
 });
 
@@ -413,7 +413,7 @@ describe('searching the list', () => {
     act(() => {
       problems.answer({ loaded: false });
     });
-    expect(screen.queryByText('No problems')).not.toBeInTheDocument();
+    expect(screen.queryByText('No problems found')).not.toBeInTheDocument();
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
   });
 
@@ -438,14 +438,14 @@ describe('searching the list', () => {
     act(() => {
       problems.answer({ query: '', answered: 'zz' });
     });
-    expect(screen.queryByText('No problems')).not.toBeInTheDocument();
+    expect(screen.queryByText('No problems found')).not.toBeInTheDocument();
     expect(screen.queryByText('No problem matches')).not.toBeInTheDocument();
     expect(field).toHaveFocus();
 
     act(() => {
       problems.answer({ answered: '' });
     });
-    expect(screen.getByText('No problems')).toBeInTheDocument();
+    expect(screen.getByText('No problems found')).toBeInTheDocument();
     expect(field).toHaveFocus();
   });
 
@@ -491,7 +491,7 @@ describe('searching the list', () => {
     act(() => {
       problems.answer({ failed: true });
     });
-    expect(screen.queryByText('No problems')).not.toBeInTheDocument();
+    expect(screen.queryByText('No problems found')).not.toBeInTheDocument();
     expect(screen.getByText('Couldn\'t read the list of problems')).toBeInTheDocument();
   });
 
@@ -723,7 +723,7 @@ describe('what was not evaluated', () => {
     });
 
     expect(await screen.findByText('Couldn\'t evaluate (1)')).toBeInTheDocument();
-    expect(screen.queryByText('No problems')).toBeNull();
+    expect(screen.queryByText('No problems found')).toBeNull();
   });
 });
 

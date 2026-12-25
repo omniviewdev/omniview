@@ -21,5 +21,5 @@ export const OPEN_ICON: IconName = 'external-link';
 /** What the panel registers for it: the mock's words, glyph and place (Terminal 10, Logs 20, Problems 30, Operations 40). */
 export const PROBLEMS_TOOL: ToolInput = { id: PROBLEMS_TOOL_ID, label: 'Problems', icon: PROBLEMS_ICON, order: 30 };
 
-/** What the tool says when no condition is true, in the mock's words (shell-panel.js 2223). */
-export const PROBLEMS_EMPTY = { title: 'No problems', hint: 'Plugins and connections are healthy.' } as const;
+/** What the tool says when the list holds nothing. It claims no health: what no check reports, or not yet, is not known. */
+export const PROBLEMS_EMPTY = 'No problems found';

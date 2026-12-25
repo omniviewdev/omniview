@@ -41,6 +41,8 @@ export type HostProblems = {
   readonly nameOfPlugin: (plugin: string) => string;
   /** What the window calls a connection, or nothing where it has no name for it. */
   readonly nameOfConnection: (plugin: string, connection: string) => string | undefined;
+  /** Whether more than one connection is connected, so that a row has to say which one it is of. */
+  readonly severalConnections: () => boolean;
   readonly offered: () => ReadonlyMap<string, Fixes>;
   /** Calls `changed` when the host's list may be another, and `made` when only what the window adds to its rows is. */
   readonly follow: (changed: () => void, made: () => void) => () => void;
@@ -83,7 +85,7 @@ export function publication(source: WindowSource, rows: readonly Published[]): s
 }
 
 /** With no `api` the window has no problems service: nothing is read or told, and the tool says nothing. */
-export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (plugin: string) => string, nameOfConnection: HostProblems['nameOfConnection']): HostProblems {
+export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (plugin: string) => string, nameOfConnection: HostProblems['nameOfConnection'], severalConnections: HostProblems['severalConnections'] = () => false): HostProblems {
   const listeners = new Set<() => void>();
   const followers = new Set<{ readonly changed: () => void; readonly made: () => void }>();
   let snapshot: { readonly badge: ToolBadge | undefined } = { badge: undefined };
@@ -203,6 +205,7 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
     api,
     nameOfPlugin,
     nameOfConnection,
+    severalConnections,
     offered: () => offered,
     follow: (onChanged, onMade) => {
       const follower = { changed: onChanged, made: onMade };

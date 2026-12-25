@@ -30,11 +30,13 @@ export function createProblemsList(host: HostProblems): Problems {
   /** What each row was made from and as, by its id, and by its place under a group. */
   let made = new Map<string, { readonly said: string; readonly fixes: Fixes | undefined; readonly condition: Condition }>();
 
-  function conditionOf(row: Row, next: typeof made, member = false): Condition {
+  function conditionOf(row: Row, next: typeof made, several: boolean, member = false): Condition {
     const name = sourceNameOf(host, row);
+    const { plugin = '', connection: key = '' } = row.subject;
+    const connection = several && key !== '' ? host.nameOfConnection(plugin, key) : undefined;
     const opened = !member && row.group !== undefined && open.has(row.group);
     const said = JSON.stringify([
-      row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key, row.group, row.members, row.typeName, row.labels?.owner, opened,
+      row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key, row.group, row.members, row.typeName, row.labels?.owner, opened, connection,
     ]);
     const fixes = row.source === 'alerts' && row.key.startsWith('alert:') ? host.offered().get(row.key.slice('alert:'.length)) : undefined;
     const id = member ? `member:${row.id}` : row.id;
@@ -44,7 +46,7 @@ export function createProblemsList(host: HostProblems): Problems {
       return held.condition;
     }
 
-    const one = conditionOfRow(row, name, fixes, opened);
+    const one = conditionOfRow(row, name, fixes, opened, connection);
     const condition = member ? { ...one, member } : one;
     next.set(id, { said, fixes, condition });
     return condition;
@@ -58,18 +60,19 @@ export function createProblemsList(host: HostProblems): Problems {
   /** Makes the snapshot again from the last answer, and tells the listeners when it says another thing. */
   function show(): void {
     const next: typeof made = new Map();
+    const several = host.severalConnections();
     const rows: Condition[] = [];
     const unsure: Condition[] = [];
     for (const row of answer?.rows ?? []) {
       const doubted = isUnsure(row);
       const into = doubted ? unsure : rows;
-      const condition = conditionOf(row, next);
+      const condition = conditionOf(row, next, several);
       into.push(condition);
       if (condition.group?.open === true) {
         // Those of the members that stand where their row does.
         for (const one of members.get(condition.group.id) ?? []) {
           if (isUnsure(one) === doubted) {
-            into.push(conditionOf(one, next, true));
+            into.push(conditionOf(one, next, several, true));
           }
         }
       }

@@ -34,8 +34,12 @@ export const NO_PAGE = 'This problem has no page of its own';
 /** The kit's role of each severity: the glyph of the Condition cell is the role's, and the word beside it is the condition's own. A warning is `attention`: it needs a look, and nothing is broken. */
 export const ROLE_OF: Readonly<Record<Severity, StatusRole>> = { fatal: 'error', error: 'error', warning: 'attention', info: 'info' };
 
+/** The connection of a row, where it names one, after what the row is about. */
+const of = (object: string, connection: string | undefined): string => (connection === undefined ? object : `${object}, ${connection}`);
+const within = (connection: string | undefined): string => (connection === undefined ? '' : ` (${connection})`);
+
 /** The name of the button of a folded row, which is pressed while its members are listed. */
-export const membersLabel = (group: NonNullable<Condition['group']>): string => `List the ${String(group.count)} ${group.things} of ${group.owner}`;
+export const membersLabel = (group: NonNullable<Condition['group']>, connection?: string): string => `List the ${String(group.count)} ${group.things} of ${group.owner}${within(connection)}`;
 
 /** How many problems rows stand for: a folded row for all of its members, which are not counted again where they are listed. */
 export const problemCount = (rows: readonly Condition[]): number => rows.reduce((count, row) => (row.member === true ? count : count + (row.group?.count ?? 1)), 0);
@@ -43,7 +47,7 @@ export const problemCount = (rows: readonly Condition[]): number => rows.reduce(
 export const DETAILS_ICON = 'info';
 
 /** The name of the button that opens a finding's sheet: what is wrong, and with what. */
-export const detailsLabel = (condition: Condition): string => `Details of ${condition.label} (${condition.target ?? condition.source.name})`;
+export const detailsLabel = (condition: Condition): string => `Details of ${condition.label} (${of(condition.target ?? condition.source.name, condition.connection)})`;
 
 /** The name of a row's open button: the action and its object (`Open north`), the object being what the row is about, else the plugin it is from. */
-export const openLabel = (condition: Condition): string => `Open ${condition.target ?? condition.source.name}`;
+export const openLabel = (condition: Condition): string => `Open ${condition.target ?? condition.source.name}${within(condition.connection)}`;

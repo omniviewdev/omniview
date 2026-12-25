@@ -56,8 +56,8 @@ function manyOf(one: string): string {
   return /[^aeiou]y$/i.test(one) ? `${one.slice(0, -1)}ies` : `${one}${/(?:s|x|z|ch|sh)$/i.test(one) ? 'es' : 's'}`;
 }
 
-/** A row of the list; `open` says of one that stands for several that they are listed under it. */
-export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | undefined, open = false): Condition {
+/** A row of the list; `open` says of one that stands for several that they are listed under it, and `connection` is the name of its connection where the row is to say it. */
+export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | undefined, open = false, connection?: string): Condition {
   const plugin = row.subject.plugin ?? '';
   const shared = {
     severity: row.severity as Severity,
@@ -74,17 +74,20 @@ export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | unde
       key: `group:${row.group}${row.stale === true || row.unknown === true ? ':unsure' : ''}`,
       title: `${shared.label}: ${String(row.members)} ${things} of ${owner}`,
       target: `${owner} \u00b7 ${String(row.members)} ${things}`,
+      ...(connection === undefined ? {} : { connection }),
       subject: undefined,
       group: { id: row.group, count: row.members, owner, things, open },
     };
   }
 
   const finding = findingOf(row);
+  const target = row.targetName === undefined || row.targetName === '' ? undefined : row.targetName;
   return {
     ...shared,
     key: row.id,
     title: row.title,
-    target: row.targetName === undefined || row.targetName === '' ? undefined : row.targetName,
+    target: target ?? connection,
+    ...(connection === undefined || target === undefined || target === connection ? {} : { connection }),
     subject: subjectOf(row),
     ...(fixes === undefined ? {} : { fixes }),
     ...(finding === undefined ? {} : { finding }),

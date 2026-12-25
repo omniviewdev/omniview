@@ -142,7 +142,7 @@ describe('the Columns command of the Problems tool', () => {
   it('stays where the tool has no problem to list: the empty state is beside it, and the table is not drawn', () => {
     mount([], { document: stored(HIDING) });
     expect(trigger()).toBeInTheDocument();
-    expect(screen.getByText('No problems')).toBeInTheDocument();
+    expect(screen.getByText('No problems found')).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
   });
 

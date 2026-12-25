@@ -80,7 +80,7 @@ function GroupButton({ condition, group }: { readonly condition: Condition; read
   return (
     <IconButton
       icon={group.open ? 'chevron-down' : 'chevron-right'}
-      label={membersLabel(group)}
+      label={membersLabel(group, condition.connection)}
       variant="ghost"
       size="row"
       pressed={group.open}
@@ -191,7 +191,7 @@ function Unsure({ rows, total }: { readonly rows: readonly Condition[]; readonly
       <ul aria-label={UNSURE_LABEL}>
         {rows.map((row) => (
           <li key={row.key}>
-            <span className={row.member === true ? styles.member : undefined}>{row.title}</span>
+            <span className={row.member === true ? styles.member : undefined}>{row.connection === undefined ? row.title : `${row.title} (${row.connection})`}</span>
             <span className={styles.actions}>
               <FirstButton condition={row} />
               <DetailsButton condition={row} />
@@ -225,7 +225,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
     header: 'Target',
     fit: 'fixed',
     width: 200,
-    cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={row.subject} />),
+    cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} connection={row.connection} subject={row.subject} />),
   },
   { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 48, cell: (row) => <FirstButton condition={row} /> },
 ];
@@ -369,7 +369,7 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
 
     return failed
       ? <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={READ_FAILED} />
-      : <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY.title} hint={PROBLEMS_EMPTY.hint} />;
+      : <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY} />;
   };
 
   // While the host's first read of the person's choices is out (at most `FIRST_READ_MS`) the table is not drawn: it is never drawn with the columns it declares and then moved.
