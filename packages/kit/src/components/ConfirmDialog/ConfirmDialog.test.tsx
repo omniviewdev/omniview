@@ -175,7 +175,10 @@ describe('ConfirmDialog: a question of a title and a verb', () => {
 
   it('asks for a text to be typed where one is given, apart from any subject, and confirms on Enter once it matches', () => {
     const { onConfirm, button } = ask({ typedName: 'payments' });
-    const field = screen.getByRole('textbox', { name: 'Type payments to confirm' });
+    // The grey verb says that it waits; no line under the field repeats it. A reader hears why from the verb's own description.
+    const field = screen.getByRole('textbox', { name: 'Type payments to restart' });
+    expect(screen.getByRole('dialog').textContent).not.toContain('stays off');
+    expect(screen.getByRole('button', { name: 'Restart', description: 'Type payments to enable Restart' })).toBe(button);
     expect(document.activeElement).toBe(field);
     fireEvent.click(button);
     fireEvent.keyDown(field, { key: 'Enter' });

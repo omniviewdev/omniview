@@ -76,7 +76,7 @@ it('asks for the name only where the host says so', () => {
   const { answer, verb } = show({ question: { id: 'q-1', title: 'Delete payments?', label: 'Delete', destructive: true, typedName: 'payments' } });
   fireEvent.click(verb);
   expect(answer).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Type payments to confirm' }), { target: { value: 'payments' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Type payments to delete' }), { target: { value: 'payments' } });
   fireEvent.click(verb);
   expect(answer).toHaveBeenCalledExactlyOnceWith(true);
 });
