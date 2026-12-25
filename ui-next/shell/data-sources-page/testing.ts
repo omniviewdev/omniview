@@ -45,8 +45,11 @@ export type World = {
   health?: Health[];
   droppedValues?: number;
   bindings?: Record<string, Binding[]>;
-  preferences?: Preference[];
+  preferences?: Record<string, Preference[]>;
   signals?: CatalogSignal[];
+  /** The catalogue of one connection, where it takes its time or fails. */
+  catalogue?: (about: Target) => Promise<readonly CatalogSignal[]>;
+  refusal?: (datasource: Datasource) => TestResult | null;
   tried?: (datasource: Datasource, signIn: SignIn | null) => Promise<TestResult>;
   setUp?: (datasource: Datasource) => Promise<void>;
   save?: (datasource: Datasource) => Promise<void>;
@@ -60,6 +63,10 @@ export function world(over: World = {}) {
   const bindings = new Map(Object.entries(over.bindings ?? {}));
   const keyOf = (target: Target) => `${target.plugin}/${target.connection}`;
   const calls: string[] = [];
+  const aboutOf = (key: string) => {
+    const [pluginId, connection] = key.split('/') as [string, string];
+    return { pluginId, connection };
+  };
   const client = {
     providers: async () => over.providers ?? [FIXED, NATIVE],
     notRunning: async () => over.notRunning ?? [],
@@ -100,9 +107,13 @@ export function world(over: World = {}) {
     removeBinding: vi.fn(async (about: Target, _provider: Target, datasource: string) => {
       bindings.set(keyOf(about), (bindings.get(keyOf(about)) ?? []).filter((each) => each.datasource !== datasource));
     }),
-    preferences: async () => over.preferences ?? [],
+    saved: async () => ({
+      bindings: [...bindings].flatMap(([key, list]) => list.map((each) => ({ ...each, about: aboutOf(key) }))),
+      preferences: Object.entries(over.preferences ?? {}).flatMap(([key, list]) => list.map((each) => ({ ...each, about: aboutOf(key) }))),
+    }),
+    refusal: async (_target: Target, datasource: Datasource) => over.refusal?.(datasource) ?? null,
     setPreference: vi.fn(async () => undefined),
-    signals: async () => over.signals ?? [],
+    signals: async (about: Target) => (over.catalogue === undefined ? over.signals ?? [] : over.catalogue(about)),
     health: async () => health,
     onHealth: (listener: () => void) => {
       listening.add(listener);

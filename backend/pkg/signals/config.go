@@ -170,7 +170,35 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if cross != nil {
 		cross.restore(response.Preview)
 	}
+	if request.Delete != nil {
+		h.dropDeleted(target, request.Delete.ID)
+	}
 	return response, nil
+}
+
+// dropDeleted takes out what named the datasource that was deleted, and what named one of the same connection that its plugin no longer lists: an earlier delete left
+// it. Only a delete that was done does this, never a list: a plugin that lists nothing for a fault of its own loses nothing. The delete stands where the list or the
+// store fails.
+func (h *Hub) dropDeleted(target configTarget, id string) {
+	if h.saved == nil {
+		return
+	}
+	var ask signals.ConfigureRequest
+	ask.List = &signals.ListDatasources{}
+	held, err := h.lookUp(target, ask)
+	listed := err == nil && held.List != nil
+	subjects, dropped := h.saved.prune(target.op.key, func(datasource string) bool {
+		return datasource == id || listed && !slices.ContainsFunc(held.List.Datasources, func(d signals.Datasource) bool { return d.ID == datasource })
+	})
+	if !dropped {
+		return
+	}
+	// Before the store is written, which may be slow or fail.
+	for _, subject := range subjects {
+		h.Retire(subject.Plugin, subject.Connection)
+	}
+	// A store that cannot be written keeps the change, and writes it at the next one.
+	_ = h.saved.persist()
 }
 
 // namedDatasource is the datasource that a request names, and empty for none.

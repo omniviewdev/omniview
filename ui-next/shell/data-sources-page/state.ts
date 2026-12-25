@@ -1,5 +1,6 @@
 import type { SignIn, TestResult } from './types';
 import { holdsUser, type Asked } from './model';
+import type { Refused } from './parts/refusal';
 
 // What a person has open and has typed, above the layout: it stays while the page is not drawn (another tab is on screen), for as long as the window lives. A typed secret is held here and nowhere else, and is dropped with its draft.
 
@@ -24,6 +25,8 @@ export type Draft = {
   /** The fields of a sign-in that is typed now. */
   readonly material: ReadonlyMap<string, string>;
   readonly tried?: Tried | undefined;
+  readonly precheck?: Refused | undefined;
+  readonly precheck?: Refused | undefined;
   /** The connections that will read the source, by their keys. */
   readonly share: ReadonlySet<string>;
   readonly saving: boolean;
@@ -34,7 +37,7 @@ export type Draft = {
 export const NEW_DRAFT: Draft = { product: '', step: 'type', name: '', values: new Map(), signIn: '', material: new Map(), share: new Set(), saving: false };
 
 /** A change of a saved source that is not saved yet. */
-export type Edit = { readonly key: string; readonly name: string; readonly values: ReadonlyMap<string, string>; readonly slot: string; readonly tried?: Tried | undefined };
+export type Edit = { readonly key: string; readonly name: string; readonly values: ReadonlyMap<string, string>; readonly slot: string; readonly tried?: Tried | undefined; readonly precheck?: Refused | undefined };
 
 export type PageState = {
   readonly view: View;

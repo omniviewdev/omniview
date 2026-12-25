@@ -605,7 +605,7 @@ describe('the Data sources page', () => {
     const foreign = { pluginId: 'gamma', name: 'Gamma \u202eTools', connections: [] };
     const { client } = world({ providers: [FIXED, foreign], form: claim, formOf: { alpha: TYPED }, saved: [] });
     await open(client, { listed: [connection('gamma', 'g-1', 'Lab')] });
-    const from = 'from \u2068Gamma Tools\u2069';
+    const from = 'from the plugin \u2068Gamma Tools\u2069';
     expect(describedBy(screen.getByRole('button', { name: 'Grafana Cloud' }))[0]).toBe(from);
     expect(describedBy(screen.getByRole('button', { name: 'Metrics server' }))[0]).toBe('A metrics server you run.');
     await click('Grafana Cloud');

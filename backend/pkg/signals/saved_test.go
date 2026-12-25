@@ -270,7 +270,7 @@ func TestABindingNeedsBothConnectionsPermitted(t *testing.T) {
 		_, err := r.hub.ListBindings(caller, about())
 		require.Equal(t, hub.ClassDenied, hub.ClassOf(err), kind)
 		require.Equal(t, hub.ClassDenied, hub.ClassOf(r.hub.SetPreference(t.Context(), caller, preferred())), kind)
-		_, err = r.hub.ListPreferences(caller, about())
+		_, _, err = r.hub.ListSaved(caller)
 		require.Equal(t, hub.ClassDenied, hub.ClassOf(err), kind)
 	}
 	assert.Empty(t, r.person.got)
@@ -414,7 +414,7 @@ func TestAPreferenceForAnAbsentSourceFallsBack(t *testing.T) {
 		cleared := preferred()
 		cleared.Source = access.Key{}
 		require.NoError(t, r.hub.SetPreference(t.Context(), window(), cleared))
-		saved, err := r.hub.ListPreferences(window(), about())
+		_, saved, err := r.hub.ListSaved(window())
 		require.NoError(t, err)
 		assert.Empty(t, saved)
 	})
@@ -428,20 +428,32 @@ func TestAListHoldsOnlyWhatItsCallerMayRead(t *testing.T) {
 	bindings, err := r.hub.ListBindings(caller, about())
 	require.NoError(t, err)
 	assert.Equal(t, []hub.Binding{bound()}, bindings)
-	preferences, err := r.hub.ListPreferences(caller, about())
+	all, preferences, err := r.hub.ListSaved(caller)
 	require.NoError(t, err)
+	assert.Equal(t, []hub.Binding{bound()}, all)
 	assert.Equal(t, []hub.Preference{preferred()}, preferences)
 
 	r.policy.refused = map[invocation.Principal]map[access.Key]bool{caller: {told(): true}}
 	bindings, err = r.hub.ListBindings(caller, about())
 	require.NoError(t, err)
 	assert.Empty(t, bindings)
-	preferences, err = r.hub.ListPreferences(caller, about())
+	all, preferences, err = r.hub.ListSaved(caller)
 	require.NoError(t, err)
+	assert.Empty(t, all)
 	assert.Empty(t, preferences)
 	r.policy.refused = map[invocation.Principal]map[access.Key]bool{caller: {about(): true}}
 	_, err = r.hub.ListBindings(caller, about())
 	assert.Equal(t, hub.ClassDenied, hub.ClassOf(err))
+	// A connection that may not be read is left out of the list of all of them.
+	all, preferences, err = r.hub.ListSaved(caller)
+	require.NoError(t, err)
+	assert.Empty(t, all)
+	assert.Empty(t, preferences)
+	// And nothing of the store was changed by what was left out.
+	all, preferences, err = r.hub.ListSaved(window())
+	require.NoError(t, err)
+	assert.Len(t, all, 1)
+	assert.Len(t, preferences, 1)
 }
 
 func TestUninstallErasesBothSides(t *testing.T) {
@@ -626,4 +638,34 @@ func (h *held) Save(name string, document []byte) error {
 	h.entered <- struct{}{}
 	<-h.release
 	return h.documents.Save(name, document)
+}
+
+// A deleted source takes what named it: its bindings and the choices of it, also those that an earlier delete left behind. What names every source stays.
+func TestADeletedSourceTakesItsBindingsAndChoicesWithIt(t *testing.T) {
+	second := stored()
+	second.ID, second.Name = "ds-2", "second"
+	r := newRouted(t, newDocuments())
+	fake := hubtest.NewConfigFake(settingsForm(), stored(), second)
+	r.providers[beta] = settingsProvider{r.other, fake}
+	r.names[access.Key{Plugin: hubtest.Alpha, Connection: "other"}] = [2]string{"Alpha", "other"}
+	require.NoError(t, r.bind(t, bound()))
+	left := hub.Binding{Subject: access.Key{Plugin: hubtest.Alpha, Connection: "other"}, Provider: told(), Datasource: "ds-2"}
+	require.NoError(t, r.bind(t, left))
+	require.NoError(t, r.hub.SetPreference(t.Context(), window(), hub.Preference{Subject: about(), Signal: "cpu", Source: told(), Datasource: "ds-1"}))
+	r.names[access.Key{Plugin: hubtest.Alpha, Connection: "third"}] = [2]string{"Alpha", "third"}
+	every := hub.Binding{Subject: access.Key{Plugin: hubtest.Alpha, Connection: "third"}, Provider: told(), Datasource: ""}
+	require.NoError(t, r.bind(t, every))
+	// An earlier delete that the hub did not see: its plugin lists ds-2 no more.
+	fake.Datasources(stored())
+
+	_, err := r.hub.Configure(t.Context(), window(), hub.ConfigCall{
+		Plugin: beta, Request: signals.ConfigureRequest{Connection: "b1", Delete: &signals.DeleteDatasource{ID: "ds-1"}}, Current: stillThere,
+	})
+	require.NoError(t, err)
+
+	bindings, preferences, err := r.hub.ListSaved(window())
+	require.NoError(t, err)
+	require.Len(t, bindings, 1)
+	assert.Equal(t, every.Subject, bindings[0].Subject, "what names every source stays")
+	assert.Empty(t, preferences)
 }

@@ -164,11 +164,8 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
   const reread = async (target: Target): Promise<readonly Source[] | undefined> => {
     // A plugin may have forgotten a sign-in with the change, and says so to nobody.
     credentials.retry(target.plugin);
-    const after = await reader.relist(target);
-    await Promise.all([...snapshot.routes.keys()].map(async (key) => {
-      const [plugin, connection] = key.split('\n') as [string, string];
-      await reader.reroute({ plugin, connection });
-    }));
+    // The catalogues of every connection are read behind: a change is shown as soon as its own list and what is saved say it.
+    const [after] = await Promise.all([reader.relist(target), reader.reroute()]);
     return after;
   };
 
