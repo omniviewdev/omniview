@@ -58,7 +58,9 @@ function lostOf(type: ResourceType, base: HostRecord, latest: HostRecord | undef
   }
 
   const { reference, representation } = latest.record;
-  if (reference.incarnation !== base.record.reference.incarnation || reference.address.authority !== base.record.reference.address.authority) {
+  const began = base.record.reference;
+  // The host gives the address a new authority at every connect, so an object is told by its own identity where it has one. The connection is the draft's own: the page and the draft go together.
+  if (reference.incarnation !== began.incarnation || (began.incarnation === undefined && reference.address.authority !== began.address.authority)) {
     return 'The object was replaced since you started editing, so this draft cannot be saved.';
   }
 
