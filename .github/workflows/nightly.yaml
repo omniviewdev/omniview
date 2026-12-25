@@ -78,6 +78,7 @@ jobs:
       channel: nightly
       development: ${{ 'true' }}
       state-dir: ~/.omniview-nightly
+      ui: next
       inject-registry-key: false
       artifact-prefix: nightly-
 

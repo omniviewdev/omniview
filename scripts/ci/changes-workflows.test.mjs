@@ -573,3 +573,10 @@ test('nightly UI timings fail closed when a passing Vitest run omitted a probe o
   assert.ok(skippedProjections.status > 0, skippedProjections.output);
   assert.ok(skippedProjections.output.includes('non-menu action projection timing test did not pass'), skippedProjections.output);
 });
+
+// Nightly ships the new UI a week before stable does, on its own state folder.
+test('the nightly build asks the desktop build for the new UI', () => {
+  const { jobs } = parse(readFileSync(path.join(repo, '.github/workflows/nightly.yaml'), 'utf8'));
+  const desktop = parse(readFileSync(path.join(repo, '.github/workflows/desktop-build.yml'), 'utf8'));
+  assert.equal(jobs.build.with.ui ?? desktop.on.workflow_call.inputs.ui.default, 'next');
+});
