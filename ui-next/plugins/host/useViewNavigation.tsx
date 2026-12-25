@@ -27,8 +27,9 @@ export type AskApp = (tabs: ReadonlyArray<{ readonly id: string; readonly title:
 export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNavigation {
   let currentQuestion: DiscardQuestion | null = null;
   const listeners = new Set<() => void>();
-  // The question that the app's window shows: no dialog of the page is drawn for it.
+  // The question that the app's window shows, and the tabs it names: no dialog of the page is drawn for it.
   let elsewhere: DiscardQuestion | null = null;
+  let shown: Parameters<AskApp>[0] = [];
   const publish = (next: DiscardQuestion | null) => {
     currentQuestion = next;
     for (const listener of listeners) {
@@ -37,6 +38,14 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
   };
 
   const ask: AskDiscard = (result, run, declined) => {
+    // While the app's window asks, that question stays the one that is answered: asking the host for it again brings its window to the front, and what
+    // was asked for now is not done. Replacing it here would leave a yes in that window with nothing to do.
+    if (askApp !== undefined && elsewhere !== null && currentQuestion === elsewhere) {
+      askApp(shown).catch(() => undefined);
+      declined?.();
+      return;
+    }
+
     currentQuestion?.cancel();
     const before = tabs.getSnapshot();
     const visits = result.tabs.map(id => before.tabs[id]);
@@ -74,12 +83,16 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
     if (askApp !== undefined && result.action === 'close') {
       publish(null);
       elsewhere = currentQuestion = question;
-      askApp(result.tabs.flatMap(id => (before.tabs[id] ? [{ id, title: before.tabs[id].face.title }] : [])))
-        .then(yes => {
-          (yes ? question.accept : question.cancel)();
-        }, () => {
-          question.cancel();
-        });
+      shown = result.tabs.flatMap(id => (before.tabs[id] ? [{ id, title: before.tabs[id].face.title }] : []));
+      askApp(shown).then(yes => {
+        (yes ? question.accept : question.cancel)();
+      }, () => {
+        // The host could open no window for it: it is asked over the page.
+        if (currentQuestion === question) {
+          elsewhere = null;
+          publish(question);
+        }
+      });
       return;
     }
 

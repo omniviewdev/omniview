@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -175,7 +176,9 @@ func TestClosingAWindowWithUnsavedChangesAsksAndAQuitTakesItsPlace(t *testing.T)
 	closing := func() <-chan bool {
 		answered := make(chan bool, 1)
 		go func() {
-			answered <- endings.ConfirmDiscard(t.Context(), "win-2", func() []Draft { return []Draft{{Key: "web", Title: "web"}} })
+			closed, err := endings.ConfirmDiscard(t.Context(), "win-2", func() []Draft { return []Draft{{Key: "web", Title: "web"}} })
+			assert.NoError(t, err)
+			answered <- closed
 		}()
 		return answered
 	}
@@ -207,7 +210,9 @@ func TestNoCloseIsAskedAboutAfterAYesToQuit(t *testing.T) {
 	receiveConsentTest(t, window.shown)
 	answered := make(chan bool, 1)
 	go func() {
-		answered <- endings.ConfirmDiscard(t.Context(), "win-2", func() []Draft { return []Draft{{Key: "web", Title: "web"}} })
+		closed, err := endings.ConfirmDiscard(t.Context(), "win-2", func() []Draft { return []Draft{{Key: "web", Title: "web"}} })
+		assert.NoError(t, err)
+		answered <- closed
 	}()
 	for lined(endings) != 1 { // Until the close waits behind the quit.
 		runtime.Gosched()
@@ -306,4 +311,24 @@ func TestAfterKeepEditingNothingIsCovered(t *testing.T) {
 	require.Equal(t, "Quit and discard the changes in “web”?", receiveConsentTest(t, window.shown).Title)
 	window.answer <- false
 	require.Error(t, receiveConsentTest(t, done).err)
+}
+
+func TestAQuestionNamesSoManyTabsAndCountsThemAll(t *testing.T) {
+	drafts := make([]Draft, maxListedDrafts+6)
+	for i := range drafts {
+		drafts[i] = Draft{Key: strconv.Itoa(i), Title: "web"}
+	}
+	names := listedNames(drafts)
+	require.Len(t, names, maxListedDrafts+1)
+	require.Equal(t, "and 6 more", names[maxListedDrafts])
+	require.Equal(t, "the changes in 70 tabs", discards(drafts, false))
+}
+
+func TestACloseThatNoWindowCanAskAboutSaysSo(t *testing.T) {
+	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+	window := newEndWindow()
+	window.broken = errors.New("no window")
+	closed, err := NewEndings(f.hub, window).ConfirmDiscard(t.Context(), "win-2", func() []Draft { return []Draft{{Key: "web", Title: "web"}} })
+	require.Error(t, err)
+	require.False(t, closed)
 }

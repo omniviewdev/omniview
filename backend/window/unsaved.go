@@ -15,8 +15,9 @@ type UnsavedTab struct {
 	Title string `json:"title"`
 }
 
-// A window's word is held with so many titles, each so long: a question names two and counts the rest.
+// A window's word is held with so many tabs, so many of them with their titles, each so long: a question names the titled ones and counts the rest.
 const (
+	maxUnsavedTabs   = 4096
 	maxUnsavedTitles = 64
 	maxUnsavedTitle  = 256
 )
@@ -24,7 +25,7 @@ const (
 // GuardUnsaved has a window that holds unsaved changes ask before it closes. It returns what every window holds, which the end of the host would
 // lose. ask is one attempt at a close: it reads what the window holds, as often as it needs, and says whether the window may close. It is called
 // from a goroutine of its own.
-func GuardUnsaved(s *Service, ask func(window string, unsaved func() []UnsavedTab) bool) func() []UnsavedTab {
+func GuardUnsaved(s *Service, ask func(window string, unsaved func() []UnsavedTab) (bool, error)) func() []UnsavedTab {
 	s.mu.Lock()
 	s.askDiscard = ask
 	s.mu.Unlock()
@@ -33,9 +34,12 @@ func GuardUnsaved(s *Service, ask func(window string, unsaved func() []UnsavedTa
 
 // bounded is a copy of what a window says, no longer than a question takes.
 func bounded(tabs []UnsavedTab) []UnsavedTab {
-	held := slices.Clone(tabs[:min(len(tabs), maxUnsavedTitles)])
+	held := slices.Clone(tabs[:min(len(tabs), maxUnsavedTabs)])
 	for i, tab := range held {
-		if len(tab.Title) > maxUnsavedTitle {
+		switch {
+		case i >= maxUnsavedTitles:
+			held[i].Title = ""
+		case len(tab.Title) > maxUnsavedTitle:
 			held[i].Title = strings.ToValidUTF8(tab.Title[:maxUnsavedTitle], "")
 		}
 	}
@@ -65,9 +69,9 @@ func (s *Service) SetUnsaved(ctx context.Context, name string, tabs []UnsavedTab
 	return nil
 }
 
-// unsaved is what every window holds, each tab's id made one of the host by the name of its window.
 // ConfirmDiscard asks in the app's question window whether the unsaved changes of these tabs of the named window may be lost, for a close of them
-// in the page: the same question as a close of the window. A host that cannot ask says no.
+// in the page: the same question as a close of the window. A host that has no window to ask in says no; one whose window could not be opened says so
+// with an error, and the page asks itself.
 func (s *Service) ConfirmDiscard(ctx context.Context, name string, tabs []UnsavedTab) (bool, error) {
 	name, err := stateWindow(ctx, name, browserWindow)
 	if err != nil {
@@ -81,9 +85,10 @@ func (s *Service) ConfirmDiscard(ctx context.Context, name string, tabs []Unsave
 		return false, nil
 	}
 	held := bounded(tabs)
-	return ask(name, func() []UnsavedTab { return held }), nil
+	return ask(name, func() []UnsavedTab { return held })
 }
 
+// unsaved is what every window holds, each tab's id made one of the host by the name of its window.
 func (s *Service) unsaved() []UnsavedTab {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -123,7 +128,8 @@ func (s *Service) holdClose(name string) bool {
 		return slices.Clone(entry.unsaved)
 	}
 	go func() {
-		if !ask(name, read) {
+		// A window that could not be asked about stays open.
+		if yes, err := ask(name, read); err != nil || !yes {
 			return
 		}
 		s.mu.Lock()

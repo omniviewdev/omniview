@@ -1894,7 +1894,7 @@ func main() {
 		}
 		return drafts
 	}
-	unsaved := window.GuardUnsaved(windowService, func(name string, held func() []window.UnsavedTab) bool {
+	unsaved := window.GuardUnsaved(windowService, func(name string, held func() []window.UnsavedTab) (bool, error) {
 		return endings.ConfirmDiscard(app.Context(), name, func() []actions.Draft { return draftsOf(held()) })
 	})
 	endings.Unsaved = func() []actions.Draft { return draftsOf(unsaved()) }

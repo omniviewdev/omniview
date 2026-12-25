@@ -28,3 +28,47 @@ describe('closing a tab with unsaved changes where the app has a question window
     }
   });
 });
+
+const two = {
+  t1: tab,
+  t2: { id: 't2', location: {}, flags: { unsaved: true }, face: { title: 'db' } },
+};
+const both = { getSnapshot: () => ({ tabs: two }) } as unknown as TabsStore;
+
+describe('while the app\'s question about a close is open', () => {
+  it('keeps it: a further close, of this tab or another, only brings it to the front and is declined, and the yes still closes what was asked', async () => {
+    const answer = Promise.withResolvers<boolean>();
+    const app = vi.fn().mockReturnValueOnce(answer.promise).mockResolvedValue(false);
+    const navigation = createTabNavigation(both, app);
+    const first = vi.fn();
+    const again = vi.fn();
+    const declined = vi.fn();
+    navigation.ask({ status: 'confirm', action: 'close', tabs: ['t1'] }, first);
+    navigation.ask({ status: 'confirm', action: 'close', tabs: ['t1'] }, again, declined);
+    navigation.ask({ status: 'confirm', action: 'close', tabs: ['t2'] }, again, declined);
+    navigation.ask({ status: 'confirm', action: 'navigate', tabs: ['t2'] }, again, declined);
+    // Each further request asks the host for the question that is open, which brings its window to the front; no page dialog is drawn.
+    expect(app.mock.calls.map(([tabs]) => tabs)).toEqual(Array.from({ length: 4 }, () => [{ id: 't1', title: 'web' }]));
+    expect(declined).toHaveBeenCalledTimes(3);
+    expect(navigation.getSnapshot()).toBeNull();
+    answer.resolve(true);
+    await answer.promise;
+    await Promise.resolve();
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(again).not.toHaveBeenCalled();
+  });
+
+  it('asks over the page where the question window could not be opened', async () => {
+    const app = vi.fn().mockRejectedValue(new Error('unavailable'));
+    const navigation = createTabNavigation(tabs, app);
+    const run = vi.fn();
+    const declined = vi.fn();
+    navigation.ask({ status: 'confirm', action: 'close', tabs: ['t1'] }, run, declined);
+    await vi.waitFor(() => {
+      expect(navigation.getSnapshot()).not.toBeNull();
+    });
+    expect(declined).not.toHaveBeenCalled();
+    navigation.getSnapshot()?.accept();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+});

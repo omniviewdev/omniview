@@ -40,9 +40,9 @@ export function Close(name: string): $CancellablePromise<void> {
 }
 
 /**
- * unsaved is what every window holds, each tab's id made one of the host by the name of its window.
  * ConfirmDiscard asks in the app's question window whether the unsaved changes of these tabs of the named window may be lost, for a close of them
- * in the page: the same question as a close of the window. A host that cannot ask says no.
+ * in the page: the same question as a close of the window. A host that has no window to ask in says no; one whose window could not be opened says so
+ * with an error, and the page asks itself.
  */
 export function ConfirmDiscard(name: string, tabs: $models.UnsavedTab[]): $CancellablePromise<boolean> {
     return $Call.ByID(1510100513, name, tabs);
