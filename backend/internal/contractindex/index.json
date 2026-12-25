@@ -2450,13 +2450,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 17,
+      "revision": 18,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:19cd3aa0d65e09571e34fa0d67910bbf8d15c63f68c60c7d7e4144bba83ed1e7",
+      "digest": "sha256:0eede2583ee53931a2bac89189955b572b7dc4332931825396fcf5ec81c8cf12",
       "items": [
         {
           "key": "export:AccessChip",

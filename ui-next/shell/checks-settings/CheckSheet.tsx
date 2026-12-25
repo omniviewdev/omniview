@@ -61,7 +61,7 @@ export function CheckSheet({ check, running, refused, onSave, onClose, openLink 
             <Field label="Severity">
               <Select value={severity} options={SEVERITIES.map((value) => ({ value, label: value === check.declaredSeverity ? `${value} (the check’s own)` : value }))} onValueChange={setSeverity} />
             </Field>
-            {schema === undefined ? null : <SchemaForm label="Values" fields={fields} value={draft} errors={errors} onValueChange={setDraft} onSubmit={() => {
+            {schema === undefined ? null : <SchemaForm label="Values" unsetLabel="Default" fields={fields} value={draft} errors={errors} onValueChange={setDraft} onSubmit={() => {
               void save();
             }} />}
           </>

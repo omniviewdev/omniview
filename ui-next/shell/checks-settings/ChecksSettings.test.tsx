@@ -260,7 +260,7 @@ describe('a change', () => {
 
     await user.click(screen.getByRole('button', { name: 'Change Widget has failed' }));
     const sheet = screen.getByRole('dialog');
-    const limit = within(sheet).getByRole('textbox', { name: 'limit' });
+    const limit = within(sheet).getByRole('spinbutton', { name: 'Limit' });
     await user.clear(limit);
     await user.type(limit, '0');
     await user.click(within(sheet).getByRole('button', { name: 'Save changes' }));
@@ -294,7 +294,7 @@ describe('a change', () => {
     expect(sheet.textContent).toContain('A number, at most 2. Default: 1.');
     expect(sheet.textContent).toContain('A whole number, at least 0.');
 
-    const limit = within(sheet).getByRole('textbox', { name: 'limit' });
+    const limit = within(sheet).getByRole('spinbutton', { name: 'Limit' });
     await user.clear(limit);
     await user.type(limit, '101');
     await user.click(within(sheet).getByRole('button', { name: 'Save changes' }));

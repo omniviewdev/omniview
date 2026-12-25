@@ -996,7 +996,7 @@ it.each(['revised in place', 'redrawn with a new row'] as const)(
     const user = userEvent.setup();
     await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
     const form = screen.getByRole('dialog', { name: 'Report item' });
-    await user.type(within(form).getByRole('textbox', { name: 'note' }), 'kept');
+    await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
     for (let version = 2; version < 6; version++) {
       const next = observedRow(ROWS[0], 'observed-a', 'west', String(version));
       if (change === 'revised in place') {
@@ -1007,7 +1007,7 @@ it.each(['revised in place', 'redrawn with a new row'] as const)(
       }
     }
 
-    expect(within(form).getByRole('textbox', { name: 'note' })).toHaveValue('kept');
+    expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
     await user.click(within(form).getByRole('button', { name: 'Continue' }));
     await screen.findByRole('dialog', { name: 'Action result' });
     expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
@@ -1030,12 +1030,12 @@ it.each([
   const user = userEvent.setup();
   await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
   const form = screen.getByRole('dialog', { name: 'Report item' });
-  await user.type(within(form).getByRole('textbox', { name: 'note' }), 'kept');
+  await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
   const again = observedRow(ROWS[0], 'new-incarnation');
   const rekeyed = { ...again, key: 'alpha-again', record: { ...again.record!, key: 'alpha-again' } };
   set(change === 'replaced' ? [again, observedRow(ROWS[1])] : change === 'removed' ? [observedRow(ROWS[1])] : [rekeyed, observedRow(ROWS[1])]);
   expect(await within(form).findByRole('alert')).toHaveTextContent(message);
-  expect(within(form).getByRole('textbox', { name: 'note' })).toHaveValue('kept');
+  expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
   await user.click(within(form).getByRole('button', { name: 'Continue' }));
   expect(nativeActions.callHostAction).not.toHaveBeenCalled();
 });

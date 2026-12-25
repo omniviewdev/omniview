@@ -3643,6 +3643,7 @@ export type NumberInputProps = {
     readonly value: string;
     readonly onValueChange: (value: string) => void;
     readonly onCommit?: ((value: string) => void) | undefined;
+    readonly onEnter?: (() => void) | undefined;
     readonly onBlur?: (() => void) | undefined;
     readonly onRevert?: (() => void) | undefined;
     readonly dirty?: boolean | undefined;
@@ -4619,6 +4620,8 @@ export type SchemaFormItem = {
     readonly label?: string | undefined;
     readonly types?: readonly FormFieldType[] | undefined;
     readonly format?: string | undefined;
+    readonly minimum?: number | undefined;
+    readonly maximum?: number | undefined;
     readonly enum?: readonly FormScalar[] | undefined;
     readonly required?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
@@ -4649,6 +4652,7 @@ export type SchemaFormProps = {
     readonly onSubmit?: ((submission: SchemaFormSubmission) => void) | undefined;
     readonly submit?: SchemaFormSubmit | undefined;
     readonly cancel?: FormCancel | undefined;
+    readonly unsetLabel?: string | undefined;
 } & DataAttributes;
 
 // @public

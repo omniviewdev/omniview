@@ -70,7 +70,7 @@ it('maps every property of every action input of a first-party plugin to a field
     const drawn = new Set([...container.querySelectorAll('label, legend')].map((element) => element.textContent.replace(/\s*\*$/, '').trim()));
     for (const field of fields) {
       if (field.readOnly !== true) {
-        expect(drawn, `${id}: ${field.name}`).toContain(field.name);
+        expect(drawn, `${id}: ${field.name}`).toContain(field.label ?? field.name);
       }
     }
 

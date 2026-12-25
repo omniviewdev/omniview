@@ -1,6 +1,7 @@
 import { SCHEMA_FORM_BUDGETS, type SchemaFormField, type SchemaFormItem } from '@omniviewdev/kit';
 import type { Schema, SchemaProperty } from '@omniviewdev/runtime/ui/v2';
 import { EXPECTED_SOURCE_REVISION } from './parameters';
+import { worded } from './title';
 
 const NUMBER_HELP = 'Use a decimal point or exponent for a floating-point value.';
 
@@ -15,16 +16,22 @@ function additionalOf(schema: Schema): SchemaFormItem | undefined {
   return schema.additionalProperties === false ? undefined : ANY;
 }
 
+/** A bound as the form's steppers and slider take it, where a number holds it exactly; a bound that would be rounded is left to the run's own check of the exact text. */
+const boundOf = (text: string | undefined): number | undefined => {
+  const bound = text === undefined ? Number.NaN : Number(text);
+  return Number.isSafeInteger(bound) ? bound : undefined;
+};
+
 function itemOf(property: SchemaProperty, depth: number): SchemaFormItem {
   const { description } = property;
   switch (property.type) {
     // A text without choices may hold line breaks (a shell argument, a script): it is several lines, and what is typed is what is sent.
     case 'string':
       return property.enum === undefined ? { types: ['string'], description, format: 'multiline' } : { types: ['string'], description, enum: property.enum };
-    // A number is a text field. The draft of the form holds JavaScript numbers and refuses what they cannot keep exactly, and an action number is read exactly
-    // (signed and unsigned 64-bit, bounds as decimal text): `readParameters` reads the text, so the form never rounds what the person typed.
+    // A number is a text in the draft. The form's own numbers are JavaScript's and refuse what they cannot keep exactly, and an action number is read exactly
+    // (signed and unsigned 64-bit, bounds as decimal text): `readParameters` reads the text, so the form never rounds what the person typed. A whole number has steppers.
     case 'integer':
-      return { types: ['string'], description };
+      return { types: ['string'], description, format: 'integer', minimum: boundOf(property.minimum), maximum: boundOf(property.maximum) };
     case 'number':
       return { types: ['string'], description: description ?? NUMBER_HELP };
     case 'boolean':
@@ -54,12 +61,12 @@ function fieldsOf(schema: Schema, depth: number, bindsRevision: boolean): Schema
     // submit back for it, so it is not marked required for the form. `readParameters` reads the schema's own `required`.
     const container = property.type === 'object' || property.type === 'array';
     const bound = bindsRevision && needed && depth === 0 && name === EXPECTED_SOURCE_REVISION && property.type === 'string';
-    fields.push({ ...itemOf(property, depth), name, required: needed && !container ? true : undefined, readOnly: bound ? true : undefined });
+    fields.push({ ...itemOf(property, depth), name, label: worded(name), required: needed && !container ? true : undefined, readOnly: bound ? true : undefined });
   }
 
   // A name the schema requires and does not describe has no type: the form takes any JSON value for it.
   for (const name of required) {
-    fields.push({ name, required: true });
+    fields.push({ name, label: worded(name), required: true });
   }
 
   return fields;

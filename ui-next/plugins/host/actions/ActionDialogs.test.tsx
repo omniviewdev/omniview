@@ -43,7 +43,7 @@ it('renders caller output as inert text and removes it when dismissed', async ()
   native.callHostAction.mockResolvedValue({ kind: 'map', value: { sample: { kind: 'string', value: payload } } });
   await act(async () => runner.runAction(action));
   const dialog = screen.getByRole('dialog', { name: 'Action result' });
-  expect(within(dialog).getByText(`{"sample":"${payload}"}`)).toBeVisible();
+  expect(within(dialog).getByText(payload)).toBeVisible();
   expect(dialog.querySelector('img')).toBeNull();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -89,4 +89,15 @@ it('shows fixed failure text without an inline retry or provider detail', async 
   act(() => {
     runner.dispose(); 
   });
+});
+
+it('draws a result of plain values as named facts, and an absent one as absent', async () => {
+  const { runner, action } = setup();
+  native.callHostAction.mockResolvedValue({ kind: 'map', value: { currentReplicas: { kind: 'int64', value: '3' }, note: { kind: 'null' } } });
+  await act(async () => runner.runAction(action));
+  const dialog = screen.getByRole('dialog', { name: 'Action result' });
+  expect(within(dialog).getByText('Current replicas')).toBeVisible();
+  expect(within(dialog).getByText('3')).toBeVisible();
+  expect(within(dialog).getByLabelText('No note')).toBeInTheDocument();
+  expect(dialog.querySelector('pre')).toBeNull();
 });

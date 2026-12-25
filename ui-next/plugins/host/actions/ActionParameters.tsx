@@ -8,6 +8,7 @@ import {
 } from './parameters';
 import { placeRefusal, refusalText, type FieldRefusal, type Refused } from './refusal';
 import { schemaAdditional, schemaFields } from './schemaModel';
+import { worded } from './title';
 import type { ActionItemV1 } from './types';
 import styles from './ActionParameters.module.css';
 
@@ -383,7 +384,7 @@ export function ActionParameters({ item, subject, pluginName, blocked, validateI
           )}
           {revision === undefined ? null : (
             <Field
-              label={EXPECTED_SOURCE_REVISION} required layout="stacked" help={revisionHelp}
+              label={worded(EXPECTED_SOURCE_REVISION)} required layout="stacked" help={revisionHelp}
               message={revisionError === undefined ? undefined : { kind: 'error', text: revisionError }}
             >
               <TextArea rows={1} mono readOnly value={revision} onValueChange={() => undefined} />
@@ -393,6 +394,7 @@ export function ActionParameters({ item, subject, pluginName, blocked, validateI
             ? (
               <SchemaForm
                 label="Parameters"
+                unsetLabel="Default"
                 fields={fields}
                 additional={additional}
                 value={draft}

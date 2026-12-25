@@ -377,7 +377,7 @@ describe('window action runner', () => {
     const second = setup().runner;
     native.callHostAction.mockResolvedValue(output);
     await runner.runAction(item({ outputSchema: { type: 'object' } }));
-    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', text: '{"count":18446744073709551615}' });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', facts: [['count', '18446744073709551615']] });
     expect(second.getSnapshot()).toBeNull();
     current.mockReturnValue(false);
     changed();
@@ -400,7 +400,7 @@ describe('window action runner', () => {
         notify = callback; return stop; 
       },
     });
-    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', text: '{\"count\":18446744073709551615}' });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', facts: [['count', '18446744073709551615']] });
     expect(stop).not.toHaveBeenCalled();
     live = false;
     notify?.();
@@ -521,7 +521,7 @@ describe('window action runner', () => {
     receive({ sequence: 2, terminal: true, event: { type: 'complete', data: output } });
     initial.resolve({ sequence: 1, terminal: false, event: { type: 'ready' } });
     await run;
-    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', text: '{"count":18446744073709551615}' });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', facts: [['count', '18446744073709551615']] });
     expect(native.StreamAction).toHaveBeenCalledExactlyOnceWith('fixture', { route, action: 'inspect', input: empty, reference, expectedDescriptor: action.descriptor });
     expect(stop).toHaveBeenCalledTimes(1);
     expect(native.CancelStreamAction).toHaveBeenCalledExactlyOnceWith('owner-handle');
@@ -842,7 +842,7 @@ describe('bound action joins', () => {
     });
     changed();
     const result = runner.getSnapshot();
-    expect(result).toMatchObject({ kind: 'result', text: '{"count":18446744073709551615}' });
+    expect(result).toMatchObject({ kind: 'result', facts: [['count', '18446744073709551615']] });
     expect(release).not.toHaveBeenCalled();
     if (close === 'withdraw') {
       demand.abort();

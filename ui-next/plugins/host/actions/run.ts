@@ -50,6 +50,8 @@ type DeleteOptions = {
   }) => Promise<DeleteBatchResult>;
 };
 type ValidateInput = (input: Value) => void;
+/** The members of a result that is a map of plain values, each with its value in words; `undefined` for a null. */
+export type ResultFacts = ReadonlyArray<readonly [key: string, value: string | undefined]>;
 
 type DialogBase = { readonly id: number };
 type PreviewDialog = { readonly ask: PreviewAsk; readonly auto: boolean };
@@ -68,7 +70,8 @@ type ActionDialog = DialogBase & (
     readonly edit: () => void;
     readonly submit: (input: Value) => void; readonly dismiss: () => void;
   }
-  | { readonly kind: 'result'; readonly label: string; readonly message: string; readonly text: string | undefined; readonly dismiss: () => void }
+  /** `facts`: a result of plain values, by name. Any other shape is `text`. */
+  | { readonly kind: 'result'; readonly label: string; readonly message: string; readonly text: string | undefined; readonly facts?: ResultFacts | undefined; readonly dismiss: () => void }
   | { readonly kind: 'failure'; readonly message: string; readonly dismiss: () => void }
 );
 
@@ -557,16 +560,41 @@ async function streamRead(
   return untilAbort(work, signal);
 }
 
-function displayResult(item: ActionItemV1, value: Value | undefined): { message: string; text: string | undefined } {
+/** The most members a result is drawn as named facts; a longer one is its text. */
+const resultFacts = 24;
+
+function factsOf(value: Value): ResultFacts | undefined {
+  if (value.kind !== 'map') {
+    return undefined;
+  }
+
+  const entries = Object.entries(value.value);
+  if (entries.length === 0 || entries.length > resultFacts || entries.some(([, member]) => member.kind === 'list' || member.kind === 'map')) {
+    return undefined;
+  }
+
+  return entries.map(([key, member]) => {
+    if (member.kind === 'string' || member.kind === 'timestamp') {
+      return [key, member.value];
+    }
+
+    return [key, member.kind === 'null' ? undefined : valueToJSONText(member)];
+  });
+}
+
+function displayResult(item: ActionItemV1, value: Value | undefined): { message: string; text: string | undefined; facts?: ResultFacts | undefined } {
   const { outputSchema, hidden, confirmation } = item.descriptor;
   if (outputSchema === undefined || hidden === true || confirmation !== undefined || value === undefined || value === null) {
     return { message: 'The action finished.', text: undefined };
   }
 
   const text = valueToJSONText(value);
-  return text.length > resultLimit
-    ? { message: 'The action finished. Its result is too large to display.', text: undefined }
-    : { message: 'The action finished.', text };
+  if (text.length > resultLimit) {
+    return { message: 'The action finished. Its result is too large to display.', text: undefined };
+  }
+
+  const facts = factsOf(value);
+  return { message: 'The action finished.', text: facts === undefined ? text : undefined, facts };
 }
 
 type Active = {

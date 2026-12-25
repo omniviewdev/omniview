@@ -12,13 +12,15 @@ it.each<[string, SchemaProperty, Partial<SchemaFormField>]>([
   ['a string with choices', { type: 'string', enum: ['', 'fast'] }, { types: ['string'], enum: ['', 'fast'] }],
   ['a string with a minimum length', { type: 'string', minLength: '3' }, { types: ['string'], format: 'multiline' }],
   // A number is typed as text: the draft of the form holds JavaScript numbers, and an action number is read exactly (signed and unsigned 64-bit, decimal bounds).
-  ['an integer', { type: 'integer', minimum: '1', maximum: '9' }, { types: ['string'] }],
+  ['an integer', { type: 'integer', minimum: '1', maximum: '9' }, { types: ['string'], format: 'integer', minimum: 1, maximum: 9 }],
+  // A bound a number would round is the run's own to check: no stepper claims it.
+  ['an unsigned integer', { type: 'integer', maximum: '18446744073709551615' }, { types: ['string'], format: 'integer' }],
   ['a number', { type: 'number' }, { types: ['string'], description: NUMBER_HELP }],
   ['a described number', { type: 'number', description: 'A ratio.' }, { types: ['string'], description: 'A ratio.' }],
   ['a boolean', { type: 'boolean' }, { types: ['boolean'] }],
 ])('maps %s', (_, property, expected) => {
   const schema: Schema = { type: 'object', additionalProperties: false, properties: { field: property } };
-  expect(schemaFields(schema, false)).toEqual([{ name: 'field', ...expected }]);
+  expect(schemaFields(schema, false)).toEqual([{ name: 'field', label: 'Field', ...expected }]);
 });
 
 it('marks a required scalar required, and no field read-only or write-only', () => {
@@ -40,7 +42,7 @@ it('keeps the order of the properties, then the required names the schema does n
   };
   expect(schemaFields(schema, false).map((field) => field.name)).toEqual(['first', 'second', 'late']);
   // It has no type, so the form takes any JSON value; the host never invents a type.
-  expect(schemaFields(schema, false).at(-1)).toEqual({ name: 'late', required: true });
+  expect(schemaFields(schema, false).at(-1)).toEqual({ name: 'late', label: 'Late', required: true });
 });
 
 it('maps an object to a group and an array to a list, and leaves required to the reader of the draft', () => {
@@ -53,10 +55,10 @@ it('maps an object to a group and an array to a list, and leaves required to the
   // A required object or list is always sent (empty when untouched), so the form must not hold the submit back for it.
   expect(schemaFields(schema, false)).toEqual([
     {
-      name: 'group', types: ['object'], description: 'Inner.', additional: {},
-      children: [{ name: 'x', types: ['string'], required: true }, { name: 'y', types: ['boolean'] }],
+      name: 'group', label: 'Group', types: ['object'], description: 'Inner.', additional: {},
+      children: [{ name: 'x', label: 'X', types: ['string'], format: 'integer', required: true }, { name: 'y', label: 'Y', types: ['boolean'] }],
     },
-    { name: 'list', types: ['array'], items: { label: 'Item', types: ['string'], description: 'One.', format: 'multiline' } },
+    { name: 'list', label: 'List', types: ['array'], items: { label: 'Item', types: ['string'], description: 'One.', format: 'multiline' } },
   ]);
 });
 
@@ -69,9 +71,9 @@ it('takes members by name in an open object, and any JSON value where the schema
     },
   };
   expect(schemaFields(schema, false)).toEqual([
-    { name: 'open', types: ['object'], children: [], additional: {} },
-    { name: 'closed', types: ['object'], children: [] },
-    { name: 'loose', types: ['array'], items: { label: 'Item' } },
+    { name: 'open', label: 'Open', types: ['object'], children: [], additional: {} },
+    { name: 'closed', label: 'Closed', types: ['object'], children: [] },
+    { name: 'loose', label: 'Loose', types: ['array'], items: { label: 'Item' } },
   ]);
   expect(schemaAdditional(schema)).toEqual({});
   expect(schemaAdditional({ ...schema, additionalProperties: false })).toBeUndefined();
@@ -109,5 +111,12 @@ it('reads a property named __proto__ as a field like any other', () => {
   const properties: Record<string, SchemaProperty> = {};
   Object.defineProperty(properties, '__proto__', { value: { type: 'string' }, enumerable: true });
   const [field] = schemaFields({ type: 'object', properties }, false);
-  expect(field).toEqual({ name: '__proto__', types: ['string'], format: 'multiline' });
+  expect(field).toEqual({ name: '__proto__', label: '__proto__', types: ['string'], format: 'multiline' });
+});
+
+it('says a key as words, and leaves a key that is not one word of code as it is', () => {
+  const properties = Object.fromEntries(['gracePeriodSeconds', 'set_values', 'dryRun', 'useHTTPProxy', 'CPU', 'app.example/note', 'two words'].map((key) => [key, { type: 'string' } as const]));
+  expect(schemaFields({ type: 'object', properties }, false).map((field) => field.label)).toEqual([
+    'Grace period seconds', 'Set values', 'Dry run', 'Use HTTP proxy', 'CPU', 'app.example/note', 'two words',
+  ]);
 });

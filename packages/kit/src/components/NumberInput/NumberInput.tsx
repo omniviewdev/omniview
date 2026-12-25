@@ -17,6 +17,8 @@ export type NumberInputProps = {
   readonly onValueChange: (value: string) => void;
   /** Enter, or a step by the arrows, Page Up, Page Down or a stepper: apply the text (design S125). Called with the text it applies. */
   readonly onCommit?: ((value: string) => void) | undefined;
+  /** Enter was pressed in the field: what a form does with Enter in a field. A step is not this. */
+  readonly onEnter?: (() => void) | undefined;
   /** Focus left the control (not for another part of it), and no composition is open. */
   readonly onBlur?: (() => void) | undefined;
   /** Escape while the field has a draft: put the applied value back. With no draft Escape goes on to the dialog or page. */
@@ -60,6 +62,7 @@ export function NumberInput({
   value,
   onValueChange,
   onCommit,
+  onEnter,
   onBlur,
   onRevert,
   dirty,
@@ -141,6 +144,7 @@ export function NumberInput({
     } else if (key === 'Enter') {
       event.preventDefault();
       onCommit?.(value);
+      onEnter?.();
     } else if (key === 'Escape' && dirty === true) {
       event.preventDefault();
       event.stopPropagation();

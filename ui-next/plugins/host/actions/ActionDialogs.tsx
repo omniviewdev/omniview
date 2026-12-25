@@ -1,6 +1,7 @@
-import { FormActions, Notice, Sheet, Stack, Text } from '@omniviewdev/kit';
+import { FormActions, KeyValue, Notice, Sheet, Stack, Text } from '@omniviewdev/kit';
 import { lazy, Suspense, useId, useSyncExternalStore } from 'react';
 import type { ActionRunner } from './run';
+import { drawnText, worded } from './title';
 import styles from './ActionDialogs.module.css';
 
 // The form, its preview and its schema model load when the first form opens.
@@ -54,6 +55,9 @@ export function ActionDialogs({ runner, pluginName }: { readonly runner: ActionR
       <Stack gap={8} align="stretch">
         <div id={messageId} role={dialog.kind === 'failure' ? 'alert' : undefined}><Text>{dialog.message}</Text></div>
         {dialog.kind === 'result' && dialog.text !== undefined ? <pre className={styles.result}>{dialog.text}</pre> : null}
+        {dialog.kind === 'result' && dialog.facts !== undefined
+          ? <KeyValue rows={dialog.facts.map(([key, value]) => ({ id: key, label: worded(key), value: value === undefined ? undefined : drawnText(value) }))} />
+          : null}
       </Stack>
     </Sheet>
   );

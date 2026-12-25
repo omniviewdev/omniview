@@ -183,7 +183,7 @@ function run() {
 
 async function fillForm() {
   const dialog = await screen.findByRole('dialog', { name: 'Restart' });
-  fireEvent.change(within(dialog).getByRole('textbox', { name: 'reason' }), { target: { value: 'Rotate certificates' } });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Rotate certificates' } });
   return within(dialog).getByRole('button', { name: 'Continue' });
 }
 
@@ -445,7 +445,7 @@ describe('list bulk actions', () => {
     const proceed = await fillForm();
 
     connection.expireIdle();
-    expect(screen.getByRole('textbox', { name: 'reason' })).toHaveValue('Rotate certificates');
+    expect(screen.getByRole('textbox', { name: 'Reason' })).toHaveValue('Rotate certificates');
     fireEvent.click(proceed);
 
     await waitFor(() => {

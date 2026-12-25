@@ -128,7 +128,7 @@ it('refuses a form submission when the list evidence changes before the header r
   });
   fireEvent.click(await screen.findByRole('button', { name: 'Inspect collection' }));
   const form = within(await screen.findByRole('dialog', { name: 'Inspect collection' }));
-  fireEvent.change(form.getByRole('textbox', { name: 'mode' }), { target: { value: 'summary' } });
+  fireEvent.change(form.getByRole('textbox', { name: 'Mode' }), { target: { value: 'summary' } });
 
   mounted.capture.live = false;
   fireEvent.click(form.getByRole('button', { name: 'Continue' }));
@@ -153,13 +153,13 @@ it('keeps the form of a detail page through many versions of its object, and say
   }, undefined, at('1'));
   fireEvent.click(await screen.findByRole('button', { name: 'Tag item' }));
   const form = within(await screen.findByRole('dialog', { name: 'Tag item' }));
-  fireEvent.change(form.getByRole('textbox', { name: 'tag' }), { target: { value: 'kept' } });
+  fireEvent.change(form.getByRole('textbox', { name: 'Tag' }), { target: { value: 'kept' } });
   for (let version = 2; version < 6; version++) {
     mounted.show(at(String(version)));
   }
 
   expect(form.queryByRole('alert')).toBeNull();
-  expect(form.getByRole('textbox', { name: 'tag' })).toHaveValue('kept');
+  expect(form.getByRole('textbox', { name: 'Tag' })).toHaveValue('kept');
   await act(async () => {
     fireEvent.click(form.getByRole('button', { name: 'Continue' }));
   });
