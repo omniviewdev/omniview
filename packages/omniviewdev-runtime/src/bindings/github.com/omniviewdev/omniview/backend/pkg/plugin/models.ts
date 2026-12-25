@@ -2721,9 +2721,11 @@ export class PluginUpdate {
     "release": RegistryRelease;
 
     /**
-     * WaitsFor is how many running operations and tabs with unsaved changes the automatic update of the plugin waits for. Zero: it does not wait.
+     * WaitsFor is how many running operations the automatic update of the plugin waits for, and WaitsForTabs how many tabs with unsaved
+     * changes. Both zero: it does not wait.
      */
     "waitsFor"?: number;
+    "waitsForTabs"?: number;
 
     /** Creates a new PluginUpdate instance. */
     constructor($$source: Partial<PluginUpdate> = {}) {

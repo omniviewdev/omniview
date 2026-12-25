@@ -58,7 +58,7 @@ function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial =
   const runner = createActionRunner(store);
   const publications = new Set<() => void>();
   const host: ActionHost = {
-    store, runner, snapshot: store.snapshot, current: store.current, active: () => store.items(shown), evidence: () => undefined, applyRecord: () => undefined, pin: () => () => true, gone: () => false, markGone: () => undefined,
+    store, runner, snapshot: store.snapshot, current: store.current, active: () => store.items(shown), evidence: () => undefined, applyRecord: () => undefined, pin: () => () => true, stays: () => () => true, gone: () => false, markGone: () => undefined,
     subscribe(listener) {
       publications.add(listener);
       const unwatch = store.subscribe(listener);
@@ -136,9 +136,24 @@ it('refuses a form submission when the list evidence changes before the header r
 
   mounted.capture.live = false;
   fireEvent.click(form.getByRole('button', { name: /^(Inspect collection|Tag item|Update item)$/ }));
-  const failure = await screen.findByRole('dialog', { name: / failed$/ });
-  expect(within(failure).getByRole('alert')).toHaveTextContent('This action is no longer available for the current target.');
+  // Nothing was sent, so nothing failed: the form stays with what was typed.
+  expect(await form.findByRole('alert')).toHaveTextContent('This page changed.');
+  expect(form.getByRole('textbox', { name: 'Mode' })).toHaveValue('summary');
+  expect(screen.queryByRole('dialog', { name: / failed$/ })).toBeNull();
   expect(native.callHostAction).not.toHaveBeenCalled();
+
+  mounted.capture.live = true;
+  fireEvent.click(form.getByRole('button', { name: 'Open again' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Inspect collection' })).toBeVisible();
+  });
+  const again = within(screen.getByRole('dialog', { name: 'Inspect collection' }));
+  expect(again.getByRole('textbox', { name: 'Mode' })).toHaveValue('summary');
+  fireEvent.click(again.getByRole('button', { name: /^(Inspect collection|Tag item|Update item)$/ }));
+  await waitFor(() => {
+    expect(native.callHostAction).toHaveBeenCalledOnce();
+  });
   act(mounted.dispose);
 });
 

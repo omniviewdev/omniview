@@ -1,7 +1,7 @@
 import { GRAPH_PAGE, requestOf } from '../../../graph/route';
 import type { PanelStore, TabsStore } from '../../../shell';
 import type { TabRoute } from '../../../shell/core/tabs';
-import { readSession } from '../../../shell/session/document';
+import { savedRoutes } from '../../../shell/session/savedRoutes';
 import { SESSION_SLOT } from '../../../shell/session/window';
 import { connectionOf } from '../contributions';
 import { HOST_PLUGIN } from '../hostPages';
@@ -27,15 +27,6 @@ function readsIn(route: TabRoute, plugin: string, key: string): boolean {
   return request.plugin === plugin && request.connection === key;
 }
 
-/** The tabs of a saved session that are read in the connection. What of it cannot be read counts nothing: another window of this build saved it, a moment ago. */
-function savedTabs(text: string | undefined, plugin: string, key: string): number {
-  const session = readSession(text);
-  const list = session.kind === 'saved' ? (session.tabs as { readonly tabs?: unknown } | undefined)?.tabs : undefined;
-  return Array.isArray(list)
-    ? list.filter((tab: { readonly route?: TabRoute } | null) => typeof tab?.route?.plugin === 'string' && (tab.route.kind === 'extension-view' || typeof tab.route.params === 'object') && readsIn(tab.route, plugin, key)).length
-    : 0;
-}
-
 /**
  * What a connection's disconnect reaches, counted from what the window already holds and no more (KL4): the tabs whose route names the connection (a plugin's page, and the Graph page of the connection), and the sessions of the bottom panel that are starting or running and whose
  * resource (their route) is in it. A session that ended is not reached, and nothing is asked of the plugin for it, so the count is exact only for what a route can say: a session that names no resource is not counted. A disconnect holds in every window, so the tabs of the
@@ -52,7 +43,7 @@ export function reachOf(tabs: TabsStore, panel: PanelStore, windows?: Pick<Windo
     }
 
     const elsewhere = windows?.states === undefined ? Promise.resolve(0) : Promise.all([windows.name(), windows.states()]).then(
-      ([name, saved]) => Object.entries(saved).reduce((count, [other, slots]) => (other === name ? count : count + savedTabs(slots?.[SESSION_SLOT], plugin, key)), 0),
+      ([name, saved]) => Object.entries(saved).reduce((count, [other, slots]) => (other === name ? count : count + savedRoutes(slots?.[SESSION_SLOT]).filter((route) => readsIn(route, plugin, key)).length), 0),
       () => 0,
     );
     // The host counts the terminals of every window: where it says them, this window's are not counted a second time.

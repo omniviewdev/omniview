@@ -330,23 +330,23 @@ func (u *inUse) set(running, after int) {
 	u.changed = make(chan struct{})
 }
 
-func (u *inUse) look(id string) (func(), int, <-chan struct{}) {
+func (u *inUse) look(id string) (func(), int, int, <-chan struct{}) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if id != "owner" || u.running == 0 || u.after > 0 {
 		if id == "owner" {
 			u.after--
 		}
-		return func() {}, 0, u.changed
+		return func() {}, 0, 0, u.changed
 	}
-	return nil, u.running, u.changed
+	return nil, u.running, 0, u.changed
 }
 
 func TestAnAutomaticUpdateAsksNobodyAndWaitsForWhatRuns(t *testing.T) {
 	const next = "1.0.1-feature-abc.1.1"
 	pm, asked := ownerAndBorrowerUpdates(t, next)
 	owner := &inUse{running: 2, changed: make(chan struct{})}
-	pm.SetPrepareReplace(func(context.Context, string) (func(), error) {
+	pm.SetPrepareReplace(func(context.Context, string, string, string) (func(), error) {
 		t.Error("an update that nobody asked for asked a person")
 		return nil, errors.New("asked")
 	}, owner.look)
@@ -360,7 +360,7 @@ func TestAnAutomaticUpdateAsksNobodyAndWaitsForWhatRuns(t *testing.T) {
 		require.Eventually(t, func() bool {
 			pm.syncResults.mu.Lock()
 			defer pm.syncResults.mu.Unlock()
-			return pm.syncResults.waiting["owner"] == want
+			return pm.syncResults.waiting["owner"].operations == want
 		}, time.Minute, 5*time.Millisecond)
 	}
 
@@ -393,12 +393,12 @@ func TestAnAutomaticUpdateOfAPluginThatIsNeverIdleGivesUp(t *testing.T) {
 	pm, asked := ownerAndBorrowerUpdates(t, "1.0.1-feature-abc.1.1")
 	ended := make(chan struct{})
 	close(ended)
-	pm.SetPrepareReplace(func(context.Context, string) (func(), error) { return nil, errors.New("asked") }, func(string) (func(), int, <-chan struct{}) {
+	pm.SetPrepareReplace(func(context.Context, string, string, string) (func(), error) { return nil, errors.New("asked") }, func(string) (func(), int, int, <-chan struct{}) {
 		// One runs whenever the package is unpacked, and has ended when it is looked at again.
 		if stages, _ := filepath.Glob(pm.pluginsRoot.ResolvePath(archiveStagePrefix + "owner-*")); len(stages) != 0 {
-			return nil, 1, ended
+			return nil, 1, 0, ended
 		}
-		return func() {}, 0, ended
+		return func() {}, 0, 0, ended
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()

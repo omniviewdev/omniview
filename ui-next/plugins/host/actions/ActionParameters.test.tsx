@@ -542,6 +542,14 @@ it('shows what stands now, sends the required field with it and leaves an option
   expect(read.mock.calls[0]?.[0].aborted).toBe(true);
 });
 
+// The object was changed by somebody else meanwhile: the person's number stays in the field, and what stands is said beside it.
+it('keeps the number of a form opened anew, and says the one that stands now', async () => {
+  const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValue(standing('9', '12'));
+  render(<ActionParameters item={counts()} typed={{ replicas: '5' }} state={{ version: '1', read }} onSubmit={vi.fn()} onCancel={() => undefined} />);
+  expect(await screen.findByText(/Now 9 replicas/)).toBeDefined();
+  expect(typed('Replicas')).toHaveProperty('value', '5');
+});
+
 it('gets a state from an object that changes faster than the read answers, one read at a time, and calls nothing current that is older than the object', async () => {
   const answers = [Promise.withResolvers<Value>(), Promise.withResolvers<Value>(), Promise.withResolvers<Value>()];
   const read = vi.fn<(signal: AbortSignal) => Promise<Value>>();

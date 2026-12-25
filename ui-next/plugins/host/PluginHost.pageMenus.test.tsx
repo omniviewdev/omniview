@@ -196,11 +196,21 @@ function expectWarmRowCatalog() {
   ]);
 }
 
+/** The authority the host gives the types of a connection: a new one at every connect, so what is read after a reconnect names its objects anew. */
+let named = itemType;
+const connectAnew = () => {
+  named = { ...itemType, authority: `local:${crypto.randomUUID()}` };
+};
+
+afterEach(() => {
+  named = itemType;
+});
+
 function observedRow(
   row: Row, incarnation = `observed-${row.key}`, connection = 'west', sourceRevision = '1',
   scope: HostRecord['record']['reference']['address']['scope'] = [],
 ): Row {
-  const { provider, authority, type } = itemType;
+  const { provider, authority, type } = named;
   return { ...row, record: {
     key: row.key, addressKey: row.key, targetId: 'items-receipt', route: { connection },
     record: { reference: { address: { provider, authority, type, scope, id: row.name }, incarnation },
@@ -421,7 +431,7 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
     return {
       frame: { tab: { title: 'Items', icon: 'box' }, path: ['Owner', 'Items'] }, source,
       ...(header ? { headerMenuOutlet: HEADER_OUTLET } : {}),
-      ...(record === undefined ? {} : { record, typeTarget }),
+      ...(record === undefined ? {} : { record, typeTarget: typeTarget === itemType ? named : typeTarget }),
     };
   };
 
@@ -529,14 +539,55 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
 
   const states = async () => {
     reads += 1;
-    return { owner: [listed, ...also].map((id) => ({ connection: { id, name: id }, readiness: connected ? 'CONNECTED' : 'DISCONNECTED' })) };
+    return { owner: [listed, ...also].map((id) => ({ connection: { id, name: id }, readiness: connected && !held ? 'CONNECTED' : 'DISCONNECTED', held, ...move })) };
+  };
+
+  // The host's word that a connection came to reach another system: waiting for a person, or answered by one in another window.
+  let move: { readonly moveID?: string; readonly moved?: boolean } = {};
+  const moveConnection = async (waiting: boolean) => {
+    move = { moveID: 'move-1', moved: waiting };
+    await relisted(listed);
+  };
+
+  // A person disconnected the connection, in another window, or connected it again.
+  let held = false;
+  const holding = new Set<(plugin: string, key: string, held: boolean) => void>();
+  /** The host's word of a hold, or of its end: the word of a hold comes before its list says anything else, and before this window hears of the connection. */
+  const hold = async (next: boolean) => {
+    held = next;
+    act(() => {
+      for (const listener of holding) {
+        listener('owner', 'west', next);
+      }
+    });
+    if (!next) {
+      await relisted(listed);
+    }
+  };
+
+  /** The plugin's process ends and is started again: a new load of it, under a new generation. */
+  const restart = async () => {
+    const [first, ...rest] = plugins.getSnapshot();
+    act(() => {
+      plugins.set([{ id: first.id, name: first.name, phase: 'loading' }, ...rest]);
+    });
+    await act(async () => authority.replaceSources([peer, { ...owner, generation: 'owner-again' }]));
+    act(() => {
+      plugins.set([{ ...first, generation: 'owner-again' }, ...rest]);
+    });
+    await act(async () => undefined);
   };
 
   const tree = <MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()}
     terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} session={captured} activity={activity}
     graph={sources ? { ...sources.source, recorded: { getSnapshot: () => recorded, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => false } : undefined}
     connections={{ ...unusedVerbs, states,
-      start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: (notify) => {
+      start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onHeld: (listener) => {
+        holding.add(listener);
+        return () => {
+          holding.delete(listener);
+        };
+      }, onStatus: (notify) => {
         statuses.add(notify);
         return () => {
           statuses.delete(notify);
@@ -547,7 +598,7 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
     baseline.windowCommits += 1;
   }}>{root}</Profiler>);
   await (kind === 'list' ? screen.findByRole('button', { name: 'alpha' }) : screen.findByRole('button', { name: kind === 'item' ? 'Attach' : 'Card a' }));
-  return { authority, set, relist, relisted, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
+  return { authority, set, relist, relisted, hold, moveConnection, restart, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
 }
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
@@ -1043,6 +1094,223 @@ it.each([
   expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
   await user.click(within(form).getByRole('button', { name: 'Report item' }));
   expect(nativeActions.callHostAction).not.toHaveBeenCalled();
+});
+
+it('opens a row action form again with what was typed once its connection is there again', async () => {
+  const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
+  serveRowActions([descriptor]);
+  const original = observedRow(ROWS[0]);
+  const { set, hold } = await mount('list', { rows: [original], record: row => row.record, menu: false, outlet: false });
+  await act(async () => undefined);
+  vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+  await act(async () => {
+    await requireConnectionReady('owner', 'west');
+  });
+  openRow('alpha');
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
+  const form = await screen.findByRole('dialog', { name: /^Report item/ });
+  await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
+
+  // Another window disconnects the connection and connects it again: what the form was opened in is over.
+  await hold(true);
+  await act(async () => {
+    invalidateConnectionReadiness('owner', 'west');
+    await requireConnectionReady('owner', 'west');
+  });
+  await hold(false);
+  // The list reads the object again after it: the same object with the same incarnation, under the authority of the new connection and another row key.
+  connectAnew();
+  const reread = observedRow(ROWS[0]);
+  set([]);
+  set([{ ...reread, key: 'alpha-reread', record: { ...reread.record!, key: 'alpha-reread' } }]);
+
+  expect(within(form).getByRole('alert')).toHaveTextContent('The connection changed. Open the action again.');
+  await user.click(within(form).getByRole('button', { name: 'Open again' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: /^Report item/ })).toBeVisible();
+  });
+  const again = screen.getByRole('dialog', { name: /^Report item/ });
+  expect(within(again).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+  await user.click(within(again).getByRole('button', { name: 'Report item' }));
+  expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
+});
+
+/** A form of an object, opened from its row or from its own page, whose connection another window then disconnected and connected again. */
+async function lapsedForm(kind: 'list' | 'item', options: Options = {}) {
+  const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
+  serveRowActions([descriptor]);
+  const mounted = await mount(kind, { ...options, ...(kind === 'list' ? { rows: [observedRow(ROWS[0])], record: (row: Row) => row.record, menu: false, outlet: false } : {}) });
+  await act(async () => undefined);
+  vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+  await act(async () => {
+    await requireConnectionReady('owner', 'west');
+  });
+  const user = userEvent.setup();
+  if (kind === 'list') {
+    openRow('alpha');
+  } else {
+    await user.click(await screen.findByRole('button', { name: 'More actions for alpha' }));
+  }
+
+  await user.click(await screen.findByRole('menuitem', { name: 'Report item' }));
+  const form = await screen.findByRole('dialog', { name: /^Report item/ });
+  await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
+  await mounted.hold(true);
+  await act(async () => {
+    invalidateConnectionReadiness('owner', 'west');
+    await requireConnectionReady('owner', 'west');
+  });
+  await mounted.hold(false);
+  connectAnew();
+  if (kind === 'list') {
+    mounted.set([observedRow(ROWS[0])]);
+  } else {
+    change();
+  }
+
+  await waitFor(() => {
+    expect(within(form).getByRole('button', { name: 'Open again' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+  return { ...mounted, form };
+}
+
+it.each(['list', 'item'] as const)('still offers to open a lapsed form of a %s page once the person has been on another tab and come back', async (kind) => {
+  const { tabs, form } = await lapsedForm(kind, { two: true });
+
+  act(() => {
+    tabs().activate('U');
+  });
+  act(() => {
+    tabs().activate('T');
+  });
+
+  await waitFor(() => {
+    expect(within(form).getByRole('button', { name: 'Open again' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
+it.each(['list', 'item'] as const)('says that the object of a lapsed form of a %s page is gone, where the page can tell', async (kind) => {
+  const { set, form } = await lapsedForm(kind);
+
+  // Somebody deletes the object meanwhile.
+  if (kind === 'list') {
+    set([]);
+  } else {
+    change({ gone: true });
+  }
+
+  await waitFor(() => {
+    expect(within(form).getByRole('alert')).toHaveTextContent('This resource is no longer here. It was deleted, or it left this view.');
+  });
+  expect(within(form).queryByRole('button', { name: 'Open again' })).toBeNull();
+  expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+});
+
+// Another cluster may hold objects under the same names and identities, as a copy of one does: what was typed was for the system the form was opened on.
+it.each([['list', false], ['item', false], ['list', true], ['item', true]] as const)('ends a lapsed form of a %s page whose connection came to reach another system (waiting for a person: %s)', async (kind, waiting) => {
+  const { moveConnection } = await lapsedForm(kind);
+
+  await moveConnection(waiting);
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: /^Report item/ })).toBeNull();
+  });
+  expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull();
+  expect(screen.queryByRole('dialog', { name: / failed$/ })).toBeNull();
+  expect(nativeActions.callHostAction).not.toHaveBeenCalled();
+});
+
+// A plugin whose process ends is loaded anew: its pages are new ones, and the form has to find the object on the one that is on screen then.
+it.each(['list', 'item'] as const)('opens a form of a %s page again with what was typed after its plugin was started again', async (kind) => {
+  const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
+  serveRowActions([descriptor]);
+  const { restart, set } = await mount(kind, kind === 'list' ? { rows: [observedRow(ROWS[0])], record: row => row.record, menu: false, outlet: false } : {});
+  await act(async () => undefined);
+  vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+  await act(async () => {
+    await requireConnectionReady('owner', 'west');
+  });
+  const user = userEvent.setup();
+  if (kind === 'list') {
+    openRow('alpha');
+  } else {
+    await user.click(await screen.findByRole('button', { name: 'More actions for alpha' }));
+  }
+
+  await user.click(await screen.findByRole('menuitem', { name: 'Report item' }));
+  const form = await screen.findByRole('dialog', { name: /^Report item/ });
+  await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
+
+  // The process connects anew, and what its pages read names the object under the new connection's authority.
+  connectAnew();
+  if (kind === 'list') {
+    set([observedRow(ROWS[0])]);
+  } else {
+    change();
+  }
+
+  await restart();
+  expect(screen.queryByRole('dialog', { name: / failed$/ })).toBeNull();
+  expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+
+  await waitFor(() => {
+    expect(within(form).getByRole('button', { name: 'Open again' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+  await user.click(within(form).getByRole('button', { name: 'Open again' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: /^Report item/ })).toBeVisible();
+  });
+  const again = screen.getByRole('dialog', { name: /^Report item/ });
+  expect(within(again).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+  await user.click(within(again).getByRole('button', { name: 'Report item' }));
+  expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
+});
+
+// The object's own page is not run while its connection is held, and its form has to outlast that.
+it('keeps a detail page’s form through a disconnect, and opens it again with what was typed once the connection is back', async () => {
+  const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
+  serveRowActions([descriptor]);
+  const { hold } = await mount('item');
+  await act(async () => undefined);
+  vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+  await act(async () => {
+    await requireConnectionReady('owner', 'west');
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'More actions for alpha' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Report item' }));
+  const form = await screen.findByRole('dialog', { name: /^Report item/ });
+  await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
+
+  await hold(true);
+  // The page is not run while the connection is held.
+  expect(screen.queryByRole('button', { name: 'More actions for alpha' })).toBeNull();
+  await act(async () => {
+    invalidateConnectionReadiness('owner', 'west');
+    await requireConnectionReady('owner', 'west');
+  });
+  expect(screen.queryByRole('dialog', { name: / failed$/ })).toBeNull();
+  expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+
+  await hold(false);
+  // The page reads the object again, under the authority of the new connection.
+  connectAnew();
+  change();
+  await waitFor(() => {
+    expect(within(form).getByRole('button', { name: 'Open again' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+  await user.click(within(form).getByRole('button', { name: 'Open again' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: /^Report item/ })).toBeVisible();
+  });
+  const again = screen.getByRole('dialog', { name: /^Report item/ });
+  expect(within(again).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+  await user.click(within(again).getByRole('button', { name: 'Report item' }));
+  expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
 });
 
 it('closes an opened action form on a retired visit', async () => {

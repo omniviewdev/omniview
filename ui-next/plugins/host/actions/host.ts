@@ -11,7 +11,7 @@ import type { ExtensionActionProvider, ExtensionAuthority } from '../extensionAu
 import { sameLoad, type PluginEntry } from '../pluginStore';
 import { instanceSubjectOf, typeSubjectOf } from './evidence';
 import { createActionRunner, type ActionRunner } from './run';
-import { sameReference } from './availability';
+import { sameObject, sameReference } from './availability';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_CATALOG_CHANGED, type ActionItemV1, type ActionTargetV1 } from './types';
 
@@ -47,6 +47,8 @@ export type ActionHost = {
   applyRecord(): AppliedRecord | undefined;
   /** A pin of the page on screen as it is now: true while the same tab, visit, plugin load and connection are on screen. It says nothing of the object. */
   pin(): () => boolean;
+  /** Whether the person is where they are now: the same tab and place on screen. Unlike `pin`, it holds while the page there is not run, as one of a held connection, and again once they come back to it. */
+  stays(): () => boolean;
   /** A page says an object it showed is not there (`true`: the object the page is of), or takes that back (`undefined`), under the slot that says it. */
   markGone(slot: Record<string, unknown>, tabId: TabId, what: ResourceReference | true | undefined): void;
   /** Whether the page of the tab on screen says the item's object is not there. */
@@ -259,7 +261,20 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       accessActions(pluginID, route.connection, { ...(reference === undefined ? undefined : { reference }), ...(typeTarget === undefined ? undefined : { typeTarget }), actions }, signal));
     // The window forwards catalog changes and also withdraws visits without
     // dropping their plugin and connection catalogs.
-    return { store, runner: createActionRunner({ ...store, subscribe }) };
+    return { store, runner: createActionRunner({ ...store, subscribe }, movesOf) };
+  }
+
+  /** The host marks a connection that moved with the id of its last move: another id than the one a form found, or a move that waits for a person, is another system. */
+  function movesOf(pluginID: string, connection: string) {
+    const listed = () => connections?.getSnapshot().connections.find((one) => one.plugin === pluginID && one.key === connection);
+    const found = listed()?.latest;
+    return {
+      moved: () => {
+        const now = listed();
+        return now !== undefined && (now.moved !== undefined || now.latest !== found);
+      },
+      watch: (notify: () => void) => connections?.subscribe(notify) ?? (() => undefined),
+    };
   }
 
   let runtime = services();
@@ -671,6 +686,14 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     return () => pinned !== undefined && readForeground() === pinned;
   }
 
+  function stays() {
+    const at = facts()?.active;
+    return () => {
+      const now = facts()?.active;
+      return at !== undefined && now?.tabId === at.tabId && now.location === at.location;
+    };
+  }
+
   function binding(slot: Record<string, unknown>, scope: PageScope): PageActionBinding | undefined {
     if (publication?.slot !== slot || foreground === undefined || readForeground() !== foreground) {
       return undefined;
@@ -738,6 +761,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     },
     visit: livePage,
     pin,
+    stays,
     markGone(slot, tabId, what) {
       if (what === undefined) {
         absent.delete(slot);
@@ -754,7 +778,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       }
 
       for (const { tabId, what } of absent.values()) {
-        if (tabId === foreground.tabId && (what === true || sameReference(what, reference))) {
+        if (tabId === foreground.tabId && (what === true || sameObject(what, reference))) {
           return true;
         }
       }

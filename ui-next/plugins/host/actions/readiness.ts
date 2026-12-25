@@ -8,6 +8,8 @@ export function pinActionReadiness(pluginID: string, { connection }: AccessRoute
   current(): boolean;
   /** Whether the pin is over though its connection is still there: it was made again, or is interrupted. */
   madeAgain(): boolean;
+  /** Whether the connection was removed. */
+  removed(): boolean;
   watch(notify: () => void): () => void;
 } {
   const initial = captureConnectionReadiness(pluginID, connection);
@@ -51,9 +53,14 @@ export function pinActionReadiness(pluginID: string, { connection }: AccessRoute
     return !revoked;
   }
 
+  function removed(): boolean {
+    return connectionReadinessStore(pluginID, connection).getSnapshot().phase === 'not-found';
+  }
+
   return {
     current,
-    madeAgain: () => !current() && connectionReadinessStore(pluginID, connection).getSnapshot().phase !== 'not-found',
+    madeAgain: () => !current() && !removed(),
+    removed,
     watch(notify) {
       if (!current()) {
         notify();
