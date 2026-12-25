@@ -130,3 +130,7 @@ it('keeps an initialism in the plural whole, and a version of the protocol', () 
 it('says a key as it is written where two keys would read alike', () => {
   expect(labelled('fooBar', 'foo_bar', 'FooBar', 'other')).toEqual(['fooBar', 'foo_bar', 'FooBar', 'Other']);
 });
+
+it('keeps a version in a word whole', () => {
+  expect(labelled('W3cVersion', 'v1beta1Field', 'targetS3Bucket', 'sha256Sum')).toEqual(['W3c version', 'V1beta1 field', 'Target S3 bucket', 'Sha256 sum']);
+});

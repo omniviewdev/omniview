@@ -13,7 +13,7 @@ export type ActionDialogProps = { readonly dialog: Dialog; readonly pluginName?:
 function factValue(value: string) {
   return value === ''
     ? <Text as="span" tone="muted">Empty</Text>
-    : <span className={styles.lines}>{value.split(/\r?\n/).map(drawnText).join('\n')}</span>;
+    : <span className={styles.lines}>{value.split(/\r?\n/).map((line) => drawnText(line.replaceAll('\t', ' '))).join('\n')}</span>;
 }
 
 function factRows(facts: ResultFacts) {

@@ -43,9 +43,33 @@ func (s *Schema) WithholdsHints() bool { return s.Document.hintsWithheld }
 // declared value passes it by. A mark that no node holds is judged as the places of values judge it (missesMarks), which looks at the whole document: an odd mark of another type withholds here too. A value that is only encoded
 // (a byte or binary format) withholds no type: Marked judges it at the values it reaches.
 func (s *Schema) WithholdsNames() bool {
-	if s.missesMarks() {
-		return true
+	return s.missesMarks() || s.reaches(func(node *Node) bool { return node.Unseen || node.Secret })
+}
+
+// Covered lists the places of a record of this type that a screen covers: those its schema marks secret, encoded ones
+// among them. It judges what the type's own schema leads to, as WithholdsNames does, and says Everything on the same
+// grounds: another type of the document that only leaves a part free says nothing of this one. It also says Everything
+// when the places cannot all be listed. Sensitive judges the whole document, for what is sent or stored.
+func (s *Schema) Covered(ctx context.Context) WriteOnly {
+	everything := WriteOnly{Everything: true, Paths: nil}
+	if s.missesMarks() || s.reaches(func(node *Node) bool { return node.Unseen }) {
+		return everything
 	}
+	if !s.Document.marksSensitive {
+		return WriteOnly{Everything: false, Paths: nil}
+	}
+	walk := writeOnlyWalk{
+		ctx: ctx, doc: s.Document, marks: (*Node).sensitive, above: map[NodeID]int{}, listed: map[string]bool{},
+		paths: nil, visits: 0, excepted: 0, expanded: map[walkedAt]bool{}, positions: 0,
+	}
+	if !walk.node(s.Root, nil, 0) {
+		return everything
+	}
+	return WriteOnly{Everything: false, Paths: walk.paths}
+}
+
+// reaches says that a node the type's schema leads to is one that found says.
+func (s *Schema) reaches(found func(*Node) bool) bool {
 	seen := make([]bool, len(s.Document.Nodes))
 	pending := []NodeID{s.Root}
 	for len(pending) > 0 {
@@ -56,7 +80,7 @@ func (s *Schema) WithholdsNames() bool {
 		}
 		seen[id] = true
 		node := &s.Document.Nodes[id]
-		if node.Unseen || node.Secret {
+		if found(node) {
 			return true
 		}
 		pending = append(append(append(append(pending, node.Ref, node.AdditionalOf, node.Items), node.AllOf...), node.AnyOf...), node.OneOf...)

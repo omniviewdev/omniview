@@ -11,8 +11,8 @@ const NOTHING = /[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 /** What an action is called: its label as it can be drawn, or its id where the label draws nothing. */
 const actionName = ({ descriptor: { label, id } }: ActionItemV1): string => drawnText(label.replaceAll(NOTHING, '') === '' ? id : label.trim());
 
-/** The words of a key of code: an initialism stays one word in the plural too (`URLs`, `CIDRs`), and so does a version of the protocol (`IPv4`). */
-const WORD = /IPv\d|[A-Z]{2,}s(?![a-z])|[A-Z]+(?![a-z])\d*|[A-Z]?[a-z]+\d*|\d+/g;
+/** The words of a key of code: an initialism stays one word in the plural too (`URLs`, `CIDRs`), and so does a word with a version in it (`IPv4`, `W3c`, `v1beta1`). */
+const WORD = /IPv\d|[A-Z]{2,}s(?![a-z])|[A-Z]+\d+[a-z]*(?:\d+[a-z]*)*|[A-Z]+(?![a-z])|[A-Z]?[a-z]+(?:\d+[a-z]*)*|\d+[a-z]*/g;
 /** A word that keeps its capitals. */
 const INITIALISM = /^(?:IPv\d|[A-Z][A-Z0-9]+|[A-Z]{2,}s)$/;
 

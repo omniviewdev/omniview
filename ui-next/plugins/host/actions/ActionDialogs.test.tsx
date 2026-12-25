@@ -146,3 +146,10 @@ it('keeps the lines of a text in a result, says an empty one is empty, and keys 
   expect(within(dialog).getByText('a_b')).toBeVisible();
   expect(within(dialog).getByText('aB')).toBeVisible();
 });
+
+it('draws a tab in a result as the space it stands for', async () => {
+  const { runner, action } = setup();
+  native.callHostAction.mockResolvedValue({ kind: 'map', value: { row: { kind: 'string', value: 'a\tb' } } });
+  await act(async () => runner.runAction(action));
+  expect(within(screen.getByRole('dialog', { name: 'Preview' })).getByText('a b')).toBeVisible();
+});

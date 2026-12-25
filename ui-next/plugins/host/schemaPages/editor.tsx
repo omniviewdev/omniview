@@ -2,7 +2,7 @@ import type { HostRecord, ResourceType } from '@omniviewdev/runtime/ui/v2';
 import { FormActions, LoadingRegion, Notice, Sheet } from '@omniviewdev/kit';
 import { createContext, lazy, Suspense, useContext, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
-import { reloadWindow } from '../actions/reload';
+import { lazyPart } from '../lazyPart';
 import type { EditSheetProps } from './edit';
 
 // The edit of the object of one page, held above everything that the page is drawn through: the plugin's state, its catalog, the connection's target and the object's own read. A plugin that recovers or a connection that drops takes the page away
@@ -53,16 +53,19 @@ export function useObjectEditor(): ObjectEditor {
   return editor;
 }
 
+/** `retry` forgets an editor that did not load, so that it is asked for again. */
+type PartProps = EditSheetProps & { readonly retry: () => void };
+
 /** The editor that did not load says so; nothing was changed. */
-function Unloaded({ name, onClose }: EditSheetProps) {
+function Unloaded({ name, onClose, retry }: PartProps) {
   const close = () => {
     // The next edit asks for the editor again.
-    EditSheet = editPart();
+    retry();
     onClose(false);
   };
 
   return (
-    <Sheet title="Editor not opened" size="narrow" onClose={close} footer={<FormActions cancel={{ label: 'Close editor', onSelect: close }} primary={{ label: 'Reload window', onSelect: reloadWindow }} autoFocus="cancel" />}>
+    <Sheet title="Editor not opened" size="narrow" onClose={close} footer={<FormActions cancel={{ label: 'Close editor', onSelect: close }} primary={{ label: 'Try again', onSelect: retry }} autoFocus="cancel" />}>
       <Notice tone="error" live="alert">{`${name} cannot be edited now.`}</Notice>
     </Sheet>
   );
@@ -78,8 +81,9 @@ function Coming({ onClose }: { readonly onClose: () => void }) {
 }
 
 // The editor, its draft and its form load with the first edit: nothing of a dialog is in the entry but what opens it.
-const editPart = () => lazy<ComponentType<EditSheetProps>>(async () => import('./edit').then((module) => ({ default: module.EditSheet })).catch(() => ({ default: Unloaded })));
-let EditSheet = editPart();
+const loadEditor = lazyPart(async () => import('./edit'));
+const editPart = () => lazy<ComponentType<PartProps>>(async () => loadEditor().then((module) => ({ default: module.EditSheet })).catch(() => ({ default: Unloaded })));
+let shared = editPart();
 
 export function ObjectEditorHold({ children }: { readonly children: ReactNode }) {
   const [live, setLive] = useState<LiveObject>();
@@ -88,6 +92,8 @@ export function ObjectEditorHold({ children }: { readonly children: ReactNode })
   const [editing, setEditing] = useState<EditTarget>();
   const [came, setCame] = useState<Came>();
   const [released, setReleased] = useState(false);
+  // The editor's part is the module's, held in state so that a new one is drawn.
+  const [EditSheet, setEditSheet] = useState(() => shared);
   // Only a read at another revision is of the object with the write in it: the write was fenced, so nothing else is between the two.
   const fresh = came?.kind === 'saved' && live?.record !== undefined && live.record.record.sourceRevision !== came.from;
   const held = came?.kind === 'saved' && !fresh && !released;
@@ -122,6 +128,10 @@ export function ObjectEditorHold({ children }: { readonly children: ReactNode })
             setEditing(undefined);
           }} />}>
             <EditSheet
+              retry={() => {
+                shared = editPart();
+                setEditSheet(() => shared);
+              }}
               key={editing.base.record.reference.incarnation}
               plugin={editing.plugin}
               connection={editing.connection}

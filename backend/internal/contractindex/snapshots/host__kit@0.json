@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 21,
+  "revision": 22,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:ce22e948b380287ebc8e2497c8c14d7ed58a4a58f11233fbe287220ac46312a9",
+  "digest": "sha256:6d5fd6ced254a4f0f8a7d08841ebb97fc32ff66de4b312c324a04f8208e87883",
   "items": [
     {
       "key": "export:AccessChip",
@@ -384,6 +384,10 @@
     {
       "key": "export:CompiledThemeDefinition",
       "since": 0
+    },
+    {
+      "key": "export:ConcealedValue",
+      "since": 21
     },
     {
       "key": "export:ConfirmDialog",
@@ -3446,6 +3450,10 @@
       "since": 0
     },
     {
+      "key": "export:concealedValue",
+      "since": 21
+    },
+    {
       "key": "export:createLogViewControls",
       "since": 0
     },
@@ -5260,6 +5268,14 @@
     {
       "key": "member:CompiledThemeDefinition.parent",
       "since": 0
+    },
+    {
+      "key": "member:ConcealedValue.resetKey",
+      "since": 21
+    },
+    {
+      "key": "member:ConcealedValue.reveal",
+      "since": 21
     },
     {
       "key": "member:ConfirmDialogProps.subject",
@@ -11303,7 +11319,7 @@
     },
     {
       "key": "member:NumberInputProps.onEnter",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:NumberInputProps.onRevert",
@@ -11323,7 +11339,7 @@
     },
     {
       "key": "member:NumberInputProps.start",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:NumberInputProps.step",
@@ -11348,6 +11364,10 @@
     {
       "key": "member:OBJECT_TREE_BUDGETS.text",
       "since": 0
+    },
+    {
+      "key": "member:ObjectCopy.hidden",
+      "since": 21
     },
     {
       "key": "member:ObjectCopy.kind",
@@ -13495,11 +13515,11 @@
     },
     {
       "key": "member:SchemaFormField.maximum",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:SchemaFormField.minimum",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:SchemaFormField.name",
@@ -13567,11 +13587,11 @@
     },
     {
       "key": "member:SchemaFormItem.maximum",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:SchemaFormItem.minimum",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:SchemaFormItem.readOnly",
@@ -13623,7 +13643,7 @@
     },
     {
       "key": "member:SchemaFormProps.unsetLabel",
-      "since": 21
+      "since": 22
     },
     {
       "key": "member:SchemaFormProps.value",
@@ -13996,6 +14016,10 @@
     {
       "key": "member:SensitiveValueProps.mono",
       "since": 0
+    },
+    {
+      "key": "member:SensitiveValueProps.onShownChange",
+      "since": 21
     },
     {
       "key": "member:SensitiveValueProps.resetKey",
