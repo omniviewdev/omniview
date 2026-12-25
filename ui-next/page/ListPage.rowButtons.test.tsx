@@ -76,6 +76,8 @@ describe('ListPage: the buttons a person added to the rows', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Run for beta' }));
 
     const why = screen.getByRole('menuitem', { name: 'Run' });
+    // The reason is read without pointing at anything.
+    expect(screen.getByRole('menu').textContent).toContain('The item is stopped');
     expect([why.getAttribute('aria-disabled'), why.getAttribute('aria-description')]).toEqual(['true', 'The item is stopped']);
     expect(ran).not.toHaveBeenCalled();
   });
