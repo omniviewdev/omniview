@@ -163,8 +163,9 @@ describe('a connection name of a million characters, in the window', () => {
     await settled();
     await user.click(await screen.findByRole('button', { name: `Zone: ${NORMAL}` }));
 
+    // The two connections, and the row that disconnects the one on screen.
     const options = await screen.findAllByRole('option');
-    expect(options).toHaveLength(2);
+    expect(options.map((option) => option.textContent?.startsWith('Disconnect'))).toEqual([false, false, true]);
     expect(options.map((option) => option.textContent?.length).every((length) => (length ?? 0) < ROOM)).toBe(true);
     expect(options.some((option) => option.textContent?.includes(NORMAL))).toBe(true);
     expect(options.some((option) => option.textContent?.includes(`${'n'.repeat(NAME_MAX - 1)}…`))).toBe(true);
