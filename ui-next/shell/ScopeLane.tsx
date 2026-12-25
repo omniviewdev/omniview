@@ -46,7 +46,9 @@ function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; rea
   const trigger = useRef<HTMLButtonElement>(null);
   const { asked } = picker;
   useEffect(() => asked?.(() => {
-    if (trigger.current) show(trigger.current);
+    if (trigger.current) {
+      show(trigger.current);
+    }
   }), [asked, show]);
 
   // The state of the choice the face says, when it is not a good one: a connection that does not answer is said where the person looks, not only in the list behind the chevron. A good state says nothing, as a tab with nothing to report does.

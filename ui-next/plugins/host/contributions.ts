@@ -181,7 +181,7 @@ export type ContributionsDeps = {
 };
 
 /** The glyph of the sidebar entry that opens a page, for a page the host draws in the place of the plugin's. */
-export const iconOfPage = (contribution: ContributionV1, page: string): IconName => (openerOf(skeletonOf(contribution.sidebar), page)?.icon ?? 'box') as IconName;
+export const iconOfPage = (contribution: ContributionV1, page: string): IconName => openerOf(skeletonOf(contribution.sidebar), page)?.icon ?? 'box';
 
 /** The sidebar entry that opens a page: its glyph is the page's own before the page's hook has said another, and its visual the page's. */
 function openerOf(nodes: readonly SidebarNodeV1[], page: string): SidebarNodeV1 | undefined {

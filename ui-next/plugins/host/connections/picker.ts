@@ -30,7 +30,9 @@ const requests = new Set<() => void>();
 
 /** Opens the picker of the connection face that the window draws: what a page that has no connection offers. */
 export const askForConnectionPicker = (): void => {
-  for (const show of requests) show();
+  for (const show of requests) {
+    show();
+  }
 };
 
 const asked = (show: () => void): (() => void) => {
