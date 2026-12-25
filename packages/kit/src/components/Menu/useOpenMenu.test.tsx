@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost, useOpenMenu } from '.';
 
 afterEach(cleanup);
@@ -43,7 +43,7 @@ describe('useOpenMenu', () => {
       }
     };
 
-    let leave = () => {};
+    let leave: () => void = vi.fn();
     function Page() {
       const open = useOpenMenu();
       const [here, setHere] = useState(true);
@@ -51,6 +51,7 @@ describe('useOpenMenu', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Press' }));
         setHere(false);
       };
+
       return here ? <div data-ov-menu-scope="">
         <button type="button" onClick={(event) => {
           open(event.currentTarget, 'why');
