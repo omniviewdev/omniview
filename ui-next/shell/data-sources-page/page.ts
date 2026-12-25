@@ -16,6 +16,8 @@ export type Page = {
   readonly sources: readonly Source[];
   /** The sources as they are listed: what needs a person first. */
   readonly ordered: readonly Source[];
+  /** The key of the source that is beside the list in the Workbench, or open in Cards. */
+  readonly selected: string | undefined;
   readonly products: readonly Product[];
   /** The icon's name of a source or a product, where its product names one. */
   readonly iconOf: (of: Product | Source) => string;

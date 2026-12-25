@@ -2,44 +2,37 @@ import { brandMarkOfIconName, Button, Checkbox, ConfirmDialog, Field, isIconName
 import { useEffect, useRef, useState } from 'react';
 import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, nameOf, problemOf, productName, settingOf, slotOf, startsAnAddress, typeOf, whenOf, type Source } from '../model';
 import type { Page } from '../page';
+import { takeFocus } from '../parts/focus';
 import { GivesStrip } from '../parts/GivesStrip';
 import { sourceMarkImage } from '../parts/marks';
 import { ProblemPanel } from '../parts/ProblemPanel';
 import { TestOutcome } from '../parts/TestOutcome';
 import { TypeField } from '../parts/TypeFields';
 import { UsedBy, type UsedByActions } from '../parts/UsedBy';
-import type { Edit, Tried } from '../state';
-import type { Datasource } from '../types';
+import { changed, differs, unsaved } from '../edits';
+import type { Tried } from '../state';
 import { refusedFields, sentenceOf } from '../words';
 import styles from './Cards.module.css';
 import { healthOf, stoppedNames } from './Overview';
 
-/** The source as it would be saved with what was changed. */
-function changed(source: Source, edit: Edit): Datasource {
-  const type = typeOf(source.form, source.datasource);
-  return {
-    ...source.datasource,
-    name: edit.name.trim(),
-    credentialSlot: edit.slot,
-    settings: fieldsOf(source.form, type).flatMap((field) => {
-      const value = edit.values.get(field.name) ?? '';
-      return value === '' ? [] : [{ name: field.name, value }];
-    }),
-  };
-}
+type Props = {
+  readonly page: Page;
+  readonly source: Source;
+  readonly actions: UsedByActions;
+  /** Takes the focus as it is shown: where it is the page's one view. Beside a list, the list keeps it. */
+  readonly takes?: boolean | undefined;
+  /** Leaving keeps what is not saved, which the list then marks; else it asks first. */
+  readonly keeps?: boolean | undefined;
+};
 
-/** Whether what would be saved is another source than the saved one. */
-const differs = (saved: Datasource, now: Datasource): boolean =>
-  saved.name !== now.name || saved.credentialSlot !== now.credentialSlot || saved.settings.length !== now.settings.length || now.settings.some((setting) => settingOf(saved, setting.name) !== setting.value);
-
-export function SourceView({ page, source, actions }: { readonly page: Page; readonly source: Source; readonly actions: UsedByActions }) {
+export function SourceView({ page, source, actions, takes = true, keeps = false }: Props) {
   const { state, store, client } = page;
   const { datasource, form, keeper } = source;
   const type = typeOf(form, datasource);
   const name = nameOf(datasource.name);
   const icon = page.iconOf(source);
   const health = healthOf(page, source);
-  const edit = state.edit?.key === source.key ? state.edit : undefined;
+  const edit = state.edits.get(source.key);
   const tried = edit?.tried ?? state.tests.get(source.key);
   const signIn = page.signInOf(source);
   const address = addressOf(form, datasource);
@@ -48,8 +41,10 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
   const slot = slotOf(form, type);
   const top = useRef<HTMLElement>(null);
   useEffect(() => {
-    top.current?.focus({ preventScroll: true });
-  }, [source.key]);
+    if (takes) {
+      takeFocus(top.current);
+    }
+  }, [source.key, takes]);
   // The form that opens takes the focus, and the source takes it back when the form goes: what was pressed is no longer there to hold it.
   const editor = useRef<HTMLDivElement>(null);
   const editing = edit !== undefined;
@@ -57,22 +52,24 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
   useEffect(() => {
     if (was.current !== editing) {
       was.current = editing;
-      (editing ? editor.current?.querySelector('input') : top.current)?.focus({ preventScroll: true });
+      takeFocus(editing ? editor.current?.querySelector('input') : top.current);
     }
   }, [editing]);
   const [asking, setAsking] = useState<'leave' | 'delete' | undefined>(undefined);
   const leave = (from = source.key) => {
-    store.set(() => ({ view: { kind: 'overview', from }, edit: undefined }));
-  };
+    if (!keeps) {
+      store.edit(source.key, undefined);
+    }
 
+    store.set(() => ({ view: { kind: 'overview', from } }));
+  };
   const back = () => {
-    if (edit !== undefined && differs(datasource, changed(source, edit))) {
+    if (!keeps && unsaved(source, edit)) {
       setAsking('leave');
     } else {
       leave();
     }
   };
-
   const users = page.usersOf(source);
   const refusal = refusedFields(form, edit?.tried?.result);
   const wrong = edit === undefined ? undefined : fieldsOf(form, type).filter((field) => field.type === 'url').map((field) => addressProblem(edit.values.get(field.name) ?? '')).find((each) => each !== undefined);
@@ -82,9 +79,12 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
     const dirty = edit !== undefined && differs(datasource, now);
     const asked = { host: nameOf(hostOf(addressOf(form, now))), signIn: signIn ?? '', milliseconds: 0 };
     const keep = (outcome: Tried) => {
-      store.set((current) => (dirty
-        ? current.edit?.key === source.key ? { edit: { ...current.edit, tried: outcome } } : {}
-        : { tests: new Map(current.tests).set(source.key, outcome) }));
+      const now = store.getSnapshot().edits.get(source.key);
+      if (!dirty) {
+        store.set((current) => ({ tests: new Map(current.tests).set(source.key, outcome) }));
+      } else if (now !== undefined) {
+        store.edit(source.key, { ...now, tried: outcome });
+      }
     };
 
     page.act(async (signal) => {
@@ -115,10 +115,11 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
         await page.reread(keeper.target);
       }
 
+      store.edit(source.key, undefined);
       store.set(({ tests }) => {
         const left = new Map(tests);
         left.delete(source.key);
-        return { edit: undefined, tests: left };
+        return { tests: left };
       });
     });
   };
@@ -165,7 +166,9 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
             secondary: [
               { id: 'test', label: 'Test', icon: 'play', disabledReason: working ?? wrong, onSelect: test },
               ...(edit === undefined ? [{ id: 'edit', label: 'Edit', icon: 'pencil' as const, disabledReason: working, onSelect: () => {
-                store.set(() => ({ edit: { key: source.key, name: datasource.name, slot: datasource.credentialSlot, values: new Map(datasource.settings.map((setting) => [setting.name, setting.value])) } }));
+                // What is edited is what is open, in either layout.
+                store.set(() => ({ view: { kind: 'source', key: source.key } }));
+                store.edit(source.key, { key: source.key, name: datasource.name, slot: datasource.credentialSlot, values: new Map(datasource.settings.map((setting) => [setting.name, setting.value])) });
               } }] : []),
             ],
             danger: { id: 'delete', label: 'Delete', icon: 'trash', disabledReason: working, onSelect: () => {
@@ -193,20 +196,20 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
               <Stack gap={12}>
                 <Field label="Name" required>
                   <TextInput label="Name" value={edit.name} onValueChange={(value) => {
-                    store.set(() => ({ edit: { ...edit, name: value, tried: undefined } }));
+                    store.edit(source.key, { ...edit, name: value, tried: undefined });
                   }} />
                 </Field>
                 {fieldsOf(form, type).map((field) => {
                   const value = edit.values.get(field.name) ?? '';
                   return (
                     <TypeField key={field.name} field={field} value={value} error={(field.type !== 'url' || startsAnAddress(value) ? undefined : addressProblem(value)) ?? refusal.get(field.name)} onChange={(next) => {
-                      store.set(() => ({ edit: { ...edit, values: new Map(edit.values).set(field.name, next), tried: undefined } }));
+                      store.edit(source.key, { ...edit, values: new Map(edit.values).set(field.name, next), tried: undefined });
                     }} />
                   );
                 })}
                 {slot === '' || type?.signInRequired === true ? null : (
                   <Checkbox label="Send a sign-in" checked={edit.slot !== ''} onCheckedChange={(on) => {
-                    store.set(() => ({ edit: { ...edit, slot: on ? slot : '', tried: undefined } }));
+                    store.edit(source.key, { ...edit, slot: on ? slot : '', tried: undefined });
                   }} />
                 )}
                 {settingOf(datasource, 'url') === (edit.values.get('url') ?? '') ? null : <Text as="p" variant="caption" tone="muted">A new address forgets the sign-in. Change it again after saving.</Text>}
@@ -216,7 +219,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
                       page.stop();
                     }
 
-                    store.set(() => ({ edit: undefined }));
+                    store.edit(source.key, undefined);
                   }}>Cancel</Button>
                   <Button variant="primary" disabledReason={working ?? (edit.name.trim() === '' ? 'Give it a name.' : wrong)} onClick={save}>Save</Button>
                 </div>
@@ -229,7 +232,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
             <Stack gap={12}>
               <SectionCard title="Last test" pad>
                 {tried === undefined ? <Text tone="muted">Not tested since Omniview started.</Text> : <TestOutcome form={form} tried={tried} onChoose={edit === undefined ? undefined : (field, value) => {
-                  store.set(() => ({ edit: { ...edit, values: new Map(edit.values).set(field, value), tried: undefined } }));
+                  store.edit(source.key, { ...edit, values: new Map(edit.values).set(field, value), tried: undefined });
                 }} />}
               </SectionCard>
               <UsedBy snapshot={page.snapshot} provider={keeper.target} datasource={datasource.id} connections={page.connections} busy={page.busy} actions={actions} />

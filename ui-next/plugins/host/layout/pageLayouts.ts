@@ -15,7 +15,13 @@ export const RELATIONSHIPS_LAYOUTS: PageWithLayouts = {
   layouts: [{ id: 'list', label: 'List', icon: 'list-ordered' }, { id: 'graph', label: 'Graph', icon: 'network' }],
 };
 
-export const PAGES_WITH_LAYOUTS: readonly PageWithLayouts[] = [RELATIONSHIPS_LAYOUTS];
+export const DATA_SOURCES_LAYOUTS: PageWithLayouts = {
+  page: 'host/data-sources',
+  title: 'Data sources',
+  layouts: [{ id: 'cards', label: 'Cards', icon: 'layout-grid' }, { id: 'workbench', label: 'Workbench', icon: 'panel-left' }],
+};
+
+export const PAGES_WITH_LAYOUTS: readonly PageWithLayouts[] = [RELATIONSHIPS_LAYOUTS, DATA_SOURCES_LAYOUTS];
 
 /** The layout that is on: the one chosen when this build has it, else the default. What is stored is not touched. */
 export const layoutOn = (page: PageWithLayouts, chosen: string | undefined): string => (page.layouts.some((layout) => layout.id === chosen) ? chosen! : page.layouts[0].id);

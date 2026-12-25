@@ -5,8 +5,8 @@ import { holdsUser, type Asked } from './model';
 
 export type Step = 'type' | 'address' | 'test' | 'use';
 
-/** `from`: the source that was open, or whose card gets the focus back. */
-export type View = { readonly kind: 'overview'; readonly from?: string | undefined } | { readonly kind: 'wizard' } | { readonly kind: 'source'; readonly key: string };
+/** `from`: the source that was open, or whose card or row gets the focus back. `native`: a plugin that takes no source, opened in the Workbench. */
+export type View = { readonly kind: 'overview'; readonly from?: string | undefined } | { readonly kind: 'wizard' } | { readonly kind: 'source'; readonly key: string } | { readonly kind: 'native'; readonly plugin: string };
 
 /** A test that runs or ran: `result` is absent while it runs, and after a refusal, which `refused` says in the host's words. */
 export type Tried = { readonly asked: Asked; readonly running: boolean; readonly result?: TestResult | undefined; readonly refused?: string | undefined };
@@ -39,7 +39,8 @@ export type Edit = { readonly key: string; readonly name: string; readonly value
 export type PageState = {
   readonly view: View;
   readonly draft: Draft | undefined;
-  readonly edit: Edit | undefined;
+  /** The changes of saved sources that are not saved, by their keys: each stays until it is saved or given up. */
+  readonly edits: ReadonlyMap<string, Edit>;
   /** The last test of each saved source made in this window, by its key. */
   readonly tests: ReadonlyMap<string, Tried>;
   /** The ids of sources that were saved after a test that failed. */
@@ -53,10 +54,14 @@ export type PageStore = {
   readonly set: (next: (state: PageState) => Partial<PageState>) => void;
   /** Changes the draft, when there is one. */
   readonly write: (next: (draft: Draft) => Partial<Draft>) => void;
+  /** Changes what is edited of one source; `undefined` gives the changes up. */
+  readonly edit: (key: string, next: Edit | undefined) => void;
+  /** How far each view was scrolled, by what it shows: the same in every layout. Nothing is drawn from it. */
+  readonly scrolls: Map<string, number>;
 };
 
 export function createPageStore(): PageStore {
-  let state: PageState = { view: { kind: 'overview' }, draft: undefined, edit: undefined, tests: new Map(), untested: new Set(), search: '' };
+  let state: PageState = { view: { kind: 'overview' }, draft: undefined, edits: new Map(), tests: new Map(), untested: new Set(), search: '' };
   const listeners = new Set<() => void>();
   const set: PageStore['set'] = (next) => {
     state = { ...state, ...next(state) };
@@ -77,6 +82,19 @@ export function createPageStore(): PageStore {
     write: (next) => {
       set(({ draft }) => (draft === undefined ? {} : { draft: { ...draft, ...next(draft) } }));
     },
+    edit: (key, next) => {
+      set((now) => {
+        const edits = new Map(now.edits);
+        if (next === undefined) {
+          edits.delete(key);
+        } else {
+          edits.set(key, next);
+        }
+
+        return { edits };
+      });
+    },
+    scrolls: new Map(),
   };
 }
 

@@ -1,23 +1,29 @@
-import { Button, EmptyState, ErrorBody, LoadingBody, PageHeader, Stack, Text, ViewFrame } from '@omniviewdev/kit';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Button, EmptyState, ErrorBody, LayoutSwitch, LoadingBody, PageHeader, Stack, Text, ViewFrame } from '@omniviewdev/kit';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
+import { DATA_SOURCES_LAYOUTS } from '../../plugins/host/layout/pageLayouts';
+import { usePageLayout } from '../../plugins/host/layout/usePageLayout';
 import { BindSheet, type BindMode } from '../credentials-page/BindSheet';
 import { boundTo, credentialsFor } from '../credentials-page/core/bindings';
 import { BOUNDS, plain } from '../credentials-page/core/text';
 import type { CredentialsClient } from '../credentials-page/core/types';
 import { createCredentialsStore, type ConnectionSource } from '../credentials-page/store';
 import { useMaybeNotices } from '../notices/context';
-import { draftOf, Wizard } from './cards/Wizard';
+import { Wizard } from './cards/Wizard';
+import styles from './cards/Cards.module.css';
 import { Overview } from './cards/Overview';
 import { SourceView } from './cards/SourceView';
 import { addressOf, keyOf, nameOf, productsOf, slotOf, standingOf, typeOf, type Product, type Source } from './model';
 import { oneAtATime } from './oneAtATime';
 import type { Page } from './page';
+import { draftOf } from './parts/adding';
+import { Scroller } from './parts/Scroller';
+import { Workbench } from './workbench/Workbench';
 import { bindingOf, readersOf, type UsedByActions } from './parts/UsedBy';
 import { createReader } from './reader';
 import { DATA_SOURCES_PAGE } from './route';
 import { createPageStore, forgetSecrets, type PageStore } from './state';
-import type { DatasourcesClient, Form, Target } from './types';
+import type { Datasource, DatasourcesClient, Form, Target } from './types';
 import { sentenceOf } from './words';
 
 // The Data sources page of the host: the sources of every connection of a plugin that serves signals, what needs a person, and the four steps that add one. It is a host page and knows no plugin: what a source takes, what it is called and what it
@@ -47,6 +53,7 @@ const limited = (late: () => void): (() => void) => {
 };
 
 type TabsStore = HostPageProps['tabs'];
+const LAYOUT_OPTIONS = DATA_SOURCES_LAYOUTS.layouts.map(({ id, label, icon }) => ({ value: id, label, icon }));
 const NO_CONNECTIONS_STATE = { loaded: true, failed: false, connections: [] } as const;
 const NO_CONNECTIONS: ConnectionSource = { subscribe: () => () => undefined, getSnapshot: () => NO_CONNECTIONS_STATE, refresh: async () => undefined };
 
@@ -77,6 +84,7 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
   const snapshot = useSyncExternalStore(reader.subscribe, reader.getSnapshot);
   const held = useSyncExternalStore(credentials.subscribe, credentials.getSnapshot);
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { layout, choose } = usePageLayout(DATA_SOURCES_LAYOUTS);
   const [turn, setTurn] = useState(0);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | undefined>(undefined);
@@ -176,6 +184,12 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
     return role === 'error' ? 0 : role === 'attention' ? 1 : 2;
   };
 
+  const ordered = sources.map((of) => ({ of, rank: rank(of) })).sort((a, b) => a.rank - b.rank).map(({ of }) => of);
+  const { view } = state;
+  // What was opened; beside a list there is always one, the first that needs a person where none was.
+  const named = view.kind === 'source' ? view.key : view.kind === 'overview' ? view.from : undefined;
+  const selected = view.kind === 'source' ? view.key : layout === 'workbench' ? (ordered.find((of) => of.key === named) ?? ordered[0])?.key : undefined;
+
   const page: Page = {
     client,
     snapshot,
@@ -184,7 +198,8 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
     credentials: held,
     connections: listed,
     sources,
-    ordered: sources.map((of) => ({ of, rank: rank(of) })).sort((a, b) => a.rank - b.rank).map(({ of }) => of),
+    ordered,
+    selected,
     products,
     iconOf,
     standing,
@@ -262,31 +277,38 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
     }));
   };
 
-  const view = state.view;
   const waited = loading && late === turn;
   const opened = view.kind === 'source' ? sources.find((each) => each.key === view.key) : undefined;
+  const onSaved = (made: Datasource, product: Product): void => {
+    // A plugin that tries no sign-in before a save gets it bound now.
+    if (product.type?.triesSignIn !== true && slotOf(product.form, product.type) !== '') {
+      setBinding({ key: '', keeper: product.keeper, form: product.form, datasource: made });
+    }
+  };
+
+  const adding = view.kind === 'wizard' && state.draft !== undefined;
+  // With nothing to list, both layouts show the same start.
+  const beside = layout === 'workbench' && (sources.length > 0 || adding);
+  /** A view that is a document: it scrolls, and is found where it was left. */
+  const document_ = (at: string, children: ReactNode) => <Scroller store={store} at={at} className={styles.page}>{children}</Scroller>;
   let body;
   if (snapshot.phase === 'failed') {
-    body = <ErrorBody title="Couldn't read data sources" onRetry={page.reload} />;
+    body = document_('failed', <ErrorBody title="Couldn't read data sources" onRetry={page.reload} />);
   } else if (waited && snapshot.providers.length === 0) {
-    body = <ErrorBody title="Omniview has not answered" onRetry={page.reload} />;
-  } else if (loading && !waited && view.kind !== 'wizard') {
-    body = <LoadingBody label="Loading data sources" columns={1} />;
-  } else if (view.kind === 'wizard' && state.draft !== undefined) {
-    body = (
-      <Wizard page={page} onSaved={(made, product) => {
-        // A plugin that tries no sign-in before a save gets it bound now.
-        if (product.type?.triesSignIn !== true && slotOf(product.form, product.type) !== '') {
-          setBinding({ key: '', keeper: product.keeper, form: product.form, datasource: made });
-        }
-      }} />
-    );
+    body = document_('failed', <ErrorBody title="Omniview has not answered" onRetry={page.reload} />);
+    // Neither layout is drawn until the choice is known, so that the other one never flashes.
+  } else if (layout === undefined || loading && !waited && !adding) {
+    body = document_('loading', <LoadingBody label="Loading data sources" columns={1} />);
+  } else if (beside) {
+    body = <Workbench page={page} actionsFor={actionsFor} onAdd={add} onSaved={onSaved} late={waited} />;
+  } else if (adding) {
+    body = <Wizard page={page} onSaved={onSaved} />;
   } else if (opened !== undefined) {
-    body = <SourceView page={page} source={opened} actions={actionsFor(opened.keeper.target, opened.datasource.id)} />;
+    body = document_(`source:${opened.key}`, <SourceView page={page} source={opened} actions={actionsFor(opened.keeper.target, opened.datasource.id)} />);
   } else if (snapshot.providers.length === 0 && snapshot.idle.length === 0) {
-    body = <EmptyState icon="cable" title="No data sources to set up" hint="No connection of a plugin takes one." />;
+    body = document_('overview', <EmptyState icon="cable" title="No data sources to set up" hint="No connection of a plugin takes one." />);
   } else {
-    body = <Overview page={page} actionsFor={actionsFor} onAdd={add} late={waited} />;
+    body = document_('overview', <Overview page={page} actionsFor={actionsFor} onAdd={add} late={waited} />);
   }
 
   let sheet;
@@ -319,22 +341,21 @@ function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { r
     }} note={note} builtIn={keeper.fixed} />;
   }
 
-  // The wizard fills the page, with its buttons at the foot; every other view is a document that scrolls.
-  const fills = view.kind === 'wizard' && state.draft !== undefined && snapshot.phase !== 'failed';
   // No command while it is not known what could be added: a reason printed under the title, and gone a moment later, moves the title.
   const addable = products.length > 0 || snapshot.phase === 'ready';
   // One primary a view: the steps that add a source and an edit have their own, and the page's commands stand aside.
-  const busyWith = fills || view.kind === 'source' && state.edit?.key === view.key;
+  const editing = (beside ? page.selected : opened?.key) ?? '';
+  const busyWith = adding || view.kind !== 'native' && state.edits.has(editing);
   return (
-    <ViewFrame label="Data sources" fill={fills} header={(
-      <PageHeader title="Data sources" tile={{ icon: 'cable' }} commands={busyWith ? undefined : {
+    <ViewFrame label="Data sources" fill header={(
+      <PageHeader title="Data sources" tile={{ icon: 'cable' }} layout={<LayoutSwitch page="Data sources" layouts={LAYOUT_OPTIONS} value={layout ?? ''} onValueChange={choose} />} commands={busyWith ? undefined : {
         primary: addable ? { id: 'add', label: 'Add source', icon: 'plus', disabledReason: products.length === 0 ? 'No installed plugin takes one.' : undefined, onSelect: () => {
           add();
         } } : undefined,
         utility: { id: 'refresh', label: 'Refresh', onSelect: page.reload },
       }} />
     )}>
-      {fills ? body : <Stack pad={12}>{body}</Stack>}
+      {body}
       {sheet}
     </ViewFrame>
   );

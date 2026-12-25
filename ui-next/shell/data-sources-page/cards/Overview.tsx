@@ -3,7 +3,10 @@ import { useEffect, useRef } from 'react';
 import { addressOf, givesOf, hostOf, keyOf, makerOf, nameOf, problemOf, productName, slotOf, typeOf, usersOf, type Source } from '../model';
 import type { Page } from '../page';
 import type { Target } from '../types';
+import { unsaved } from '../edits';
 import { ChoiceCard } from '../parts/ChoiceCard';
+import { takeFocus } from '../parts/focus';
+import { notRunning, Notices } from '../parts/Notices';
 import { GivesStrip } from '../parts/GivesStrip';
 import { ProblemPanel } from '../parts/ProblemPanel';
 import { SourceCard } from '../parts/SourceCard';
@@ -45,12 +48,16 @@ function Problem({ page, source }: { readonly page: Page; readonly source: Sourc
 type ActionsFor = (provider: Target, datasource: string) => UsedByActions;
 
 /** Plugins that serve signals on their own connections and take no datasource: what their connections give, and who reads them. */
-function Native({ page, actionsFor }: { readonly page: Page; readonly actionsFor: ActionsFor }) {
-  const native = page.snapshot.providers.flatMap((provider) => {
-    const kept = [...page.snapshot.kept.values()].filter((each) => each.keeper.provider.pluginId === provider.pluginId);
-    const own = page.connections.filter((each) => each.plugin === provider.pluginId);
-    return own.length === 0 || kept.length === 0 || kept.some((each) => each.kind !== 'none') ? [] : [{ provider, own, kept }];
-  });
+/** The plugins that serve signals on their own connections and take no datasource, each with those connections. */
+export const nativeOf = (page: Page) => page.snapshot.providers.flatMap((provider) => {
+  const kept = [...page.snapshot.kept.values()].filter((each) => each.keeper.provider.pluginId === provider.pluginId);
+  const own = page.connections.filter((each) => each.plugin === provider.pluginId);
+  return own.length === 0 || kept.length === 0 || kept.some((each) => each.kind !== 'none') ? [] : [{ provider, own, kept }];
+});
+
+/** What their connections give, and who reads them: all of them, or the `only` one. */
+export function Native({ page, actionsFor, only }: { readonly page: Page; readonly actionsFor: ActionsFor; readonly only?: string | undefined }) {
+  const native = nativeOf(page).filter((each) => only === undefined || each.provider.pluginId === only);
   if (native.length === 0) {
     return null;
   }
@@ -96,11 +103,10 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
       : [...list.current?.querySelectorAll<HTMLElement>('li[data-source] > button') ?? []].find((card) => card.parentElement?.dataset.source === from);
     if (at !== undefined && at !== null) {
       given.current = true;
-      at.focus();
+      takeFocus(at);
     }
   });
   const kept = [...snapshot.kept.values()];
-  const dropped = kept.reduce((count, each) => count + each.droppedValues, 0);
   const unread = kept.find((each) => each.unread !== undefined);
   const needle = state.search.trim().toLocaleLowerCase();
   const shown = page.ordered
@@ -108,12 +114,9 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
   const draft = state.draft;
   const drafted = products.find((product) => product.key === draft?.product);
   const loading = kept.some((each) => each.kind === 'loading');
-  const off = snapshot.idle.length === 0 ? undefined : `${snapshot.idle.join(' and ')} ${snapshot.idle.length === 1 ? 'is' : 'are'} not running`;
-  // A plugin that does not run cannot say whether it keeps any source.
-  const offHint = `Any sources ${snapshot.idle.length === 1 ? 'it keeps come back when it runs' : 'they keep come back when they run'}.`;
+  const off = notRunning(page);
   const troubled = sources.filter((source) => page.signInMissing(source) || healthOf(page, source)?.since !== 0 && healthOf(page, source) !== undefined);
   const unshown = troubled.slice(PROBLEMS_SHOWN);
-  const plugins = page.openPlugins === undefined ? undefined : <Button onClick={page.openPlugins}>Open Plugins</Button>;
   const cards = (
     <CardGrid
       label="Add a source"
@@ -160,14 +163,7 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
           }}>{`${String(unshown.length)} more ${unshown.length === 1 ? 'source needs' : 'sources need'} you: ${unshown.map((source) => nameOf(source.datasource.name)).join(', ')}`}</Button>
         </div>
       )}
-      {late && loading ? <ProblemPanel tone="warning" title="Some sources are not read yet" actions={<Button onClick={page.reload}>Try again</Button>}>A plugin has not answered.</ProblemPanel> : null}
-      {off === undefined || sources.length === 0 ? null : <ProblemPanel tone="warning" title={off} actions={plugins}>{offHint}</ProblemPanel>}
-      {unread === undefined ? null : (
-        <ProblemPanel name={`${nameOf(unread.keeper.provider.name)} \u00b7 ${unread.keeper.name}`} title="could not be read" actions={<Button disabledReason={page.busy ? 'Working' : undefined} onClick={page.reload}>Try again</Button>}>
-          {unread.unread}
-        </ProblemPanel>
-      )}
-      {dropped === 0 ? null : <Notice tone="warning">{`${String(dropped)} values were left out for reading as secrets.`}</Notice>}
+      <Notices page={page} late={late} />
       {page.refused === undefined ? null : <Notice tone="error" live="alert">{page.refused}</Notice>}
       {sources.length < SEARCH_FROM ? null : (
         <SearchField label="Search sources" placeholder="Name, address or product" value={state.search} count={needle === '' ? undefined : `${String(shown.length)} of ${String(sources.length)}`} onValueChange={(search) => {
@@ -188,7 +184,7 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
                   icon={page.iconOf(source)}
                   standing={page.standing(source)}
                   gives={givesOf(type?.kinds ?? claimed)}
-                  users={usersOf(page.usersOf(source))}
+                  users={unsaved(source, state.edits.get(source.key)) ? 'Changes not saved' : usersOf(page.usersOf(source))}
                   onOpen={() => {
                     store.set(() => ({ view: { kind: 'source', key: source.key } }));
                   }}
@@ -199,7 +195,7 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
         </ul>
       )}
       {sources.length > 0 || loading ? null : off !== undefined && products.length === 0 ? (
-        <EmptyState icon="puzzle" title="Your sources cannot be listed" hint={`${off}. ${offHint}`} action={page.openPlugins === undefined ? undefined : { label: 'Open Plugins', onSelect: page.openPlugins }} />
+        <EmptyState icon="puzzle" title="Your sources cannot be listed" hint={`${off.title}. ${off.hint}`} action={page.openPlugins === undefined ? undefined : { label: 'Open Plugins', onSelect: page.openPlugins }} />
       ) : products.length > 0 ? (
         <Stack gap={4}>
           <h2 ref={first} tabIndex={-1} className={styles.heading}>Connect your first source</h2>
