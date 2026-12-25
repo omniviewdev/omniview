@@ -4,15 +4,13 @@ import {
   exactAt, listSourceStateOf, typeVisualKey, useBinding,
   type BindingProjection, type ColumnHint, type FieldPath, type HostRecord, type ReadTarget, type ResourceType, type TypePresentation, type TypeActionTarget,
 } from '@omniviewdev/runtime/ui/v2';
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useMemo, useState, type ReactElement } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
 import { fitsUtf8 } from '../../../shell/core/tabs/json';
 import { cellAt, hasStatus, readWhole, statusCell } from './cells';
 import { claimsDetail, listedByHost } from './claims';
 import { schemaObjectTarget } from './routes';
-import { COVERED } from './conceal';
-import { useCoveredCells } from './coveredCells';
 import { nameWords } from './words';
 import type { Route } from '../../../shell';
 import type { PageFrames } from '../frameLifetime';
@@ -170,14 +168,12 @@ type ListSpec = {
   readonly path: readonly string[];
   readonly connectionName: string | undefined;
   readonly deletes: boolean;
-  /** Told of the rows the view holds, so that what of them may be drawn is asked for. */
-  readonly ask: (rows: readonly HostRecord[]) => void;
 };
 
 type Narrowed = Extract<ScopeSelectionV1, { readonly match: 'oneOf' }>;
 
 function useSchemaRows(spec: ListSpec, context: ContextV1): ListPageViewV1<HostRecord> {
-  const { plugin, connection, type, title, target, dimension, projection, path, connectionName, deletes, ask } = spec;
+  const { plugin, connection, type, title, target, dimension, projection, path, connectionName, deletes } = spec;
   // Only the dimension the lane shows narrows the list: a choice the page does not say must not take rows away.
   const narrowed = context.scope?.find((one): one is Narrowed => one.match === 'oneOf' && one.dimension === dimension?.dimension);
   const { data, state, refresh } = useBinding({ source: 'resources', plugin, connection, type, ...(narrowed === undefined ? {} : { scope: [narrowed] }) }, projection);
@@ -187,10 +183,6 @@ function useSchemaRows(spec: ListSpec, context: ContextV1): ListPageViewV1<HostR
   if (data.length > 0 && !some && (last?.rows !== data || last.narrowed !== narrowed)) {
     setLast({ narrowed, rows: data });
   }
-
-  useEffect(() => {
-    ask(data);
-  }, [ask, data]);
 
   const source = useMemo<ListSource<HostRecord>>(() => {
     // A refresh that failed is told by the state; the promise of the page's Refresh never rejects.
@@ -237,8 +229,6 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
   }
 
   const title = clipText(type.displayName || type.type, CELL_LIMITS.word);
-  const paths = useMemo(() => visit.hints.map((hint) => hint.path), [visit.hints]);
-  const { ask, privacyOf } = useCoveredCells(plugin, connection, type.type, paths);
   const roles = type.presentation?.statusRoles;
   const definition = useMemo<ListPageV1<HostRecord>['definition']>(() => {
     const { status, created } = visit;
@@ -248,15 +238,7 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
     ];
     const hinted: ReadonlyArray<ValueColumn & { readonly hidden: boolean }> = visit.hints.map(({ id, title: header, path, cell, priority }) => ({
       id: `field:${id}`, title: header, cell, hidden: priority === 1 && !visit.wide,
-      read: (row) => {
-        if (!readWhole(row)) {
-          return undefined;
-        }
-
-        // A text that may be secret is not drawn, copied, searched or sorted by: it is read on the object's page, where a person can reveal it.
-        const privacy = privacyOf(row, path);
-        return privacy === 'shown' ? cellAt(exactAt(row.record, path), cell, roles) : { kind: 'text', text: privacy === 'covered' ? COVERED.value : '' };
-      },
+      read: (row) => (readWhole(row) ? cellAt(exactAt(row.record, path), cell, roles) : undefined),
     }));
     return {
       title,
@@ -282,7 +264,7 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
         ...hinted.map(({ read }) => wordsOf(read(row))),
       ].filter((word) => word !== undefined).join(' ').toLowerCase(),
     };
-  }, [visit, title, roles, plugin, contribution, connection, type, target, privacyOf]);
+  }, [visit, title, roles, plugin, contribution, connection, type, target]);
 
   const page = useMemo<ListPageV1<HostRecord>>(() => {
     const spec: ListSpec = {
@@ -291,10 +273,9 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
       projection: projectionOf(visit),
       path: [contribution.plugin.name, ...(connectionName === undefined ? [] : [connectionName]), title],
       deletes: type.capabilities.some((capability) => capability.operation === 'delete'),
-      ask,
     };
     return { kind: 'list', resourceType: typeVisualKey(target.provider, type.type), definition, usePage: (context) => useSchemaRows(spec, context) };
-  }, [plugin, contribution, connection, connectionName, type, target, title, visit, definition, ask]);
+  }, [plugin, contribution, connection, connectionName, type, target, title, visit, definition]);
 
   return children(page);
 }

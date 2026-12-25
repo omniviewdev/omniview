@@ -83,7 +83,7 @@ const wire = await vi.hoisted(async () => {
   const started = { checked: 'CONNECTED', start: (): { status: string; error: string } => ({ status: 'CONNECTED', error: '' }), after: undefined as (() => void) | undefined };
   // What the host holds of a resource, by address key (`ShownResource`).
   const shown = new Map<string, unknown>();
-  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, covered: (): unknown => [], declared: (body: unknown): string[][] => everyName(body), rows: (bodies: readonly unknown[]): string[][][] => bodies.map(() => []), views: 0, authority: 'a1', unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
+  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, covered: (): unknown => [], declared: (body: unknown): string[][] => everyName(body), views: 0, authority: 'a1', unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
 });
 
 const afterwards = <T,>(given: T): T => {
@@ -135,7 +135,6 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
       return Promise.resolve(wire.covered()).then((covered) => ({ covered, declared: wire.declared(body) }));
     }
 
-    case 'ConcealedRows': return wire.rows((JSON.parse(args[1] as string) as { readonly bodies: unknown[] }).bodies);
     case 'ShownResource': return { labels: (args[5] as unknown[]).map(() => 'yes'), resource: wire.shown.get(args[2] as string) ?? null };
     default: return {};
   }
@@ -343,7 +342,6 @@ beforeEach(() => {
   wire.writeOnly = {};
   wire.covered = () => [];
   wire.declared = everyName;
-  wire.rows = (bodies) => bodies.map(() => []);
   wire.unresolved = false;
   wire.after = undefined;
   wire.checked = 'CONNECTED';
@@ -398,10 +396,7 @@ describe('the schema list of a type no page claims', () => {
     const body = map({ phase: text('Spinning'), made: text('2026-12-20T00:00:00Z') });
     await rows([record('sprockets', 'whole', body), record('sprockets', 'part', body, 'partial')]);
     const region = await table('Sprocket');
-    // The texts of a column are drawn once the host has said which of them may be.
-    await waitFor(() => {
-      expect(cellsOf(region, 'whole').join('|')).toContain('Spinning');
-    }, LONG);
+    expect(cellsOf(region, 'whole').join('|')).toContain('Spinning');
     expect(cellsOf(region, 'part').join('|')).not.toContain('Spinning');
     expect(cellsOf(region, 'part').join('|')).toContain('part|east|');
   });
@@ -433,22 +428,6 @@ describe('the schema list of a type no page claims', () => {
     await waitFor(() => {
       expect(headers(screen.getByRole('region', { name: 'Cog' }))).toEqual(['Name', 'Bay', 'Teeth']);
     }, LONG);
-  });
-
-  it('draws no text of a column that the host covers, and none before the host has said', async () => {
-    wire.types = [typed('cogs', 'Cog', { columns: [{ id: 'link', title: 'Link', path: ['config', 'link'], cell: 'text', priority: 0 }] }), ...TYPES.slice(2)];
-    let answer = (): void => undefined;
-    const said = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-    wire.rows = (bodies) => said.then(() => bodies.map(() => [['config', 'link']])) as unknown as string[][][];
-    show(at('cogs'));
-    await rows([record('cogs', 'beta', map({ config: map({ link: text('postgres://admin:hunter2@db/x') }) }))]);
-    await screen.findByText('beta', undefined, LONG);
-    expect(document.body.textContent).not.toContain('hunter2');
-    answer();
-    expect(await screen.findByText('(hidden: may be secret)', undefined, LONG)).toBeVisible();
-    expect(document.body.textContent).not.toContain('hunter2');
   });
 
   it('takes back the rows it was told of a list that is still read, when the host does', async () => {
@@ -1066,8 +1045,8 @@ describe('an edit on the schema page of one object', () => {
     return opened;
   };
 
-  const fieldNamed = (name: string) => screen.getByRole(name === 'label' ? 'textbox' : 'spinbutton', { name });
-  const numbers = () => screen.getAllByRole('spinbutton', { name: 'number' });
+  const fieldNamed = (name: string) => screen.getByRole(name === 'label' ? 'textbox' : 'spinbutton', { name: `${name.charAt(0).toUpperCase()}${name.slice(1)}` });
+  const numbers = () => screen.getAllByRole('spinbutton', { name: 'Number' });
   const retype = async (user: ReturnType<typeof userEvent.setup>, field: HTMLElement, value: string) => {
     await user.clear(field);
     await user.type(field, value);
@@ -1081,7 +1060,7 @@ describe('an edit on the schema page of one object', () => {
     await retype(user, fieldNamed('size'), '11');
     await retype(user, fieldNamed('label'), 'thirteen char');
     await retype(user, numbers()[1], '70000');
-    await user.click(screen.getByRole('button', { name: 'Add tags' }));
+    await user.click(screen.getByRole('button', { name: 'Add Tags' }));
     await user.type(screen.getByRole('textbox', { name: 'Item 3' }), 'c');
     await retype(user, fieldNamed('depth'), '0');
     await press(user, 'Review');
@@ -1093,7 +1072,7 @@ describe('an edit on the schema page of one object', () => {
     expect(fieldNamed('label')).toHaveAccessibleDescription(expect.stringContaining('At most 12 characters.'));
     expect(numbers()[1]).toHaveAccessibleDescription(expect.stringContaining('At most 65535.'));
     expect(numbers()[0]).not.toHaveAttribute('aria-invalid');
-    expect(screen.getByRole('group', { name: 'tags' })).toHaveTextContent('At most 2 rows.');
+    expect(screen.getByRole('group', { name: 'Tags' })).toHaveTextContent('At most 2 rows.');
     expect(fieldNamed('depth')).toHaveAccessibleDescription(expect.stringContaining('At least 1.'));
 
     await retype(user, fieldNamed('size'), '9');
@@ -1104,7 +1083,7 @@ describe('an edit on the schema page of one object', () => {
   it('goes to a list that is too long, at a row of it', async () => {
     wire.preview = refusedBy();
     const { user } = await openForm();
-    await user.click(screen.getByRole('button', { name: 'Add tags' }));
+    await user.click(screen.getByRole('button', { name: 'Add Tags' }));
     await user.type(screen.getByRole('textbox', { name: 'Item 3' }), 'c');
     await press(user, 'Review');
     await waitFor(() => {
@@ -1446,7 +1425,7 @@ describe('an edit on the schema page of one object', () => {
     const { user } = await openRack();
     await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
     await answerSchema(RACK_SCHEMA);
-    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
     await user.clear(label);
     await user.type(label, 'new');
     await press(user, 'Review');
@@ -1695,7 +1674,7 @@ describe('an edit on the schema page of one object', () => {
     const { user } = await openValve(map({ bore: int('3'), label: text('old'), seal: text('s'), uid: text('u-1') }));
     await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
     await answerSchema(SCHEMA);
-    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
     expect(screen.queryByRole('textbox', { name: /^seal/ })).toBeNull();
     await user.clear(label);
     await user.type(label, 'new');
@@ -2363,7 +2342,7 @@ describe('write-only values on the host pages of one object', () => {
 
   it('puts none of them into the form, offers no YAML, and saves another field with each as it was', async () => {
     await editing();
-    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
     expect(inputs()).not.toMatch(HELD);
     expect(screen.getByRole('dialog').textContent).not.toMatch(HELD);
     expect(screen.getByRole('radio', { name: 'YAML' })).toHaveAttribute('aria-disabled', 'true');
@@ -2376,7 +2355,7 @@ describe('write-only values on the host pages of one object', () => {
 
   it('sends a new value typed into a write-only field', async () => {
     await editing();
-    await user.type(await screen.findByLabelText('token', { selector: 'input' }, LONG), 'typed');
+    await user.type(await screen.findByLabelText('Token', { selector: 'input' }, LONG), 'typed');
     await press(user, 'Review');
     await screen.findByRole('button', { name: 'Continue' }, LONG);
     expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), token: text('typed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
@@ -2384,7 +2363,7 @@ describe('write-only values on the host pages of one object', () => {
 
   it('draws neither side of a write-only value in a conflict, and taking theirs takes the typed one out', async () => {
     const { later } = await editing();
-    const token = await screen.findByLabelText('token', { selector: 'input' }, LONG);
+    const token = await screen.findByLabelText('Token', { selector: 'input' }, LONG);
     await user.type(token, 'typed');
     const changed = safe(map({ label: text('old'), token: text('hush-changed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
     await later({ ...changed, record: { ...changed.record, sourceRevision: '42' } });
@@ -2395,13 +2374,13 @@ describe('write-only values on the host pages of one object', () => {
     }, LONG);
     expect(both.textContent).not.toMatch(/typed|hush/);
     await press(user, 'Take theirs');
-    expect(screen.getByLabelText('token', { selector: 'input' })).toHaveValue('');
+    expect(screen.getByLabelText('Token', { selector: 'input' })).toHaveValue('');
     expect(sent('Preview')).toEqual([]);
   });
 
   it('keeps the stored value when a typed one is cleared again', async () => {
     await editing();
-    const token = await screen.findByLabelText('token', { selector: 'input' }, LONG);
+    const token = await screen.findByLabelText('Token', { selector: 'input' }, LONG);
     await user.type(token, 'x');
     await user.clear(token);
     await press(user, 'Review');
@@ -2411,7 +2390,7 @@ describe('write-only values on the host pages of one object', () => {
 
   it('sends no change that would write over a list which holds one', async () => {
     await editing();
-    const name = await screen.findByRole('textbox', { name: /^name/ }, LONG);
+    const name = await screen.findByRole('textbox', { name: /^Name/ }, LONG);
     await user.clear(name);
     await user.type(name, 'dev');
     await press(user, 'Review');
@@ -2429,7 +2408,7 @@ describe('write-only values on the host pages of one object', () => {
       n2: { type: 'string' },
       n3: { type: 'object', writeOnly: true, properties: { username: { $ref: '#/definitions/n2' }, password: { $ref: '#/definitions/n2' } } },
     } });
-    await user.type(await screen.findByLabelText('password', { selector: 'input' }, LONG), 'typed');
+    await user.type(await screen.findByLabelText('Password', { selector: 'input' }, LONG), 'typed');
     await press(user, 'Review');
     await screen.findByRole('button', { name: 'Continue' }, LONG);
     expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), creds: map({ username: text('hush-user'), password: text('typed') }) }));
@@ -2442,7 +2421,7 @@ describe('write-only values on the host pages of one object', () => {
     ['changes', { paths: [...VERDICT.paths, [field('label')]] }],
   ])('stops drawing an open draft, and sends nothing of it, when what is write-only %s', async (_case, next) => {
     await editing();
-    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
     await user.clear(label);
     await user.type(label, 'typed-here');
 

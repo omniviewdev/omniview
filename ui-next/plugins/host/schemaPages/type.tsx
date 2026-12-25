@@ -153,7 +153,7 @@ export function MissingType({ name, frames, route }: { readonly name: string; re
     <>
       <SelectionCleared />
       <ViewFrame label="Type not found" header={<PageHeader title="Type not found" tile={{ icon: 'box' }} />}>
-        <EmptyState icon="box" title="Nothing to list" hint={`This connection has no type with the ID \u201c${clipText(name, CELL_LIMITS.text)}\u201d. It may have been removed.`} />
+        <EmptyState icon="box" title="This type is gone" hint={`This connection has no type with the ID \u201c${clipText(name, CELL_LIMITS.text)}\u201d. It may have been removed.`} />
       </ViewFrame>
     </>
   );

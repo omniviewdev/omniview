@@ -28,7 +28,6 @@ type Service interface {
 	ResolveTarget(ctx context.Context, pluginID string, request ResolveTargetRequest) (ResolvedTarget, error)
 	ResolveReference(ctx context.Context, pluginID string, request ResolveReferenceRequest) (ResolvedReference, error)
 	ConcealedValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, body resourcev2.Value) (Concealed, error)
-	ConcealedRows(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, bodies []resourcev2.Value) ([][][]string, error)
 	Get(ctx context.Context, pluginID string, request HostGetRequest) (viewdata.HostRecord, error)
 	Enumerate(ctx context.Context, pluginID string, request HostEnumerateRequest) (HostSourcePage, error)
 	NativeQuery(ctx context.Context, pluginID string, request HostNativeQueryRequest) (HostSourcePage, error)

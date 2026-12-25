@@ -3,6 +3,7 @@ import type { DetailKvRow, DetailListRow, DetailSection } from '@omniviewdev/run
 import type { ConditionsHint, ResourceAddress, TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
+import { COVERED } from './conceal';
 import { nameWords } from './words';
 import { cellAt, conditionRole, hasStatus, own, scalarText, statusCell, valueAt } from './cells';
 
@@ -33,7 +34,8 @@ function identity(address: ResourceAddress, displayName: string | undefined, bod
   // What the type's list shows of an object is what a person asks of it first. A column the rows above already say is not said twice.
   const said = [presentation?.createdField, presentation?.statusField].filter((path) => path !== undefined).map((path) => JSON.stringify(path));
   for (const { id, title, path, cell, priority } of body === undefined ? [] : presentation?.columns ?? []) {
-    if (priority === 0 && !said.includes(JSON.stringify(path))) {
+    // A covered value is said once, in its tree, which is where it can be revealed.
+    if (priority === 0 && !said.includes(JSON.stringify(path)) && scalarText(valueAt(body, path)) !== COVERED.value) {
       rows.push({ id: `field:${id}`, label: clipText(title, CELL_LIMITS.word), cell: cellAt(valueAt(body, path), cell, presentation?.statusRoles) ?? DASH });
     }
   }

@@ -192,9 +192,6 @@ export const ConcealedValues = (pluginID: string, route: AccessRoute, type: stri
   invoke<Concealed>('ConcealedValues', pluginID, encodeRequestJSON({ route, type, body }, [pluginID]));
 /** What a page is told of one record: the values it covers, and the members whose name the type's schema declares. Any other name is a key of a value, which is drawn as it is written. */
 export type Concealed = { readonly covered: string[][]; readonly declared: string[][] };
-/** The values to cover of each of several records of one type, or of the parts of them that a list draws, in their order. The host answers for at most 500 at once. */
-export const ConcealedRows = (pluginID: string, route: AccessRoute, type: string, bodies: readonly Value[]) =>
-  invoke<string[][][]>('ConcealedRows', pluginID, encodeRequestJSON({ route, type, bodies }, [pluginID]));
 export const GetResourceEvents = (pluginID: string, request: GetRequest, limit: number) =>
   invoke<ResourceEvent[]>('GetResourceEvents', pluginID, request, limit);
 function captureResourceCatalogRoute({ connection }: AccessRoute, type: string): AccessRoute {

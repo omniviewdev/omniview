@@ -417,7 +417,6 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   3544640645: '_devtools_servicewrapper.Tail',
   3545575747: '_mcprelay_servicewrapper.DeleteUserPreset',
   3553420195: '_plugin_themeservice.ListThemeFamilies',
-  3563317622: '_resource_servicewrapper.ConcealedRows',
   3569043698: '_plugin_credentialservice.CancelSignIn',
   3578989126: '_desktop_service.Close',
   3612068844: 'PluginManager.SetRailEntryHidden',

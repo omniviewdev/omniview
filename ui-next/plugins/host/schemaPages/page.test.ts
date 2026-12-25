@@ -2,6 +2,7 @@ import type { TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 
 import { treeFields } from './fields';
+import { COVERED } from './conceal';
 import { overviewSections } from './overview';
 import { nameWords } from './words';
 
@@ -59,6 +60,14 @@ describe('the overview of an object of a type nobody knows in advance', () => {
     const fields = treeFields(told, typed);
     expect(fields.map(({ name }) => name)).toEqual(['config', 'extra']);
     expect(fields[0]?.value).toEqual(map({ hosts: list([]) }));
+  });
+
+  it('leaves a covered column to its tree, where it can be revealed', () => {
+    const typed: TypePresentation = { ...presentation, columns: [{ id: 'link', title: 'Link', path: ['config', 'link'], cell: 'text', priority: 0 }] };
+    const address = { provider: 'acme', authority: 'a1', type: 'cogs', id: 'beta', scope: [] };
+    const ids = (body: Value) => overviewSections(address, 'beta', body, typed)[0];
+    expect(JSON.stringify(ids(map({ config: map({ link: text('plain') }) })))).toContain('field:link');
+    expect(JSON.stringify(ids(map({ config: map({ link: COVERED }) })))).not.toContain('field:link');
   });
 
   it('says a name in words, with its abbreviations in capitals', () => {

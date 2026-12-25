@@ -60,30 +60,6 @@ func (c *controller) ConcealedValues(ctx context.Context, pluginID string, route
 	return Concealed{Covered: covered, Declared: declared}, ctx.Err()
 }
 
-// ConcealedRows lists the values to cover of each of several records of one type, or of the parts of them that a list
-// draws: an answer for each body, in their order.
-func (c *controller) ConcealedRows(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, bodies []resourcev2.Value) ([][][]string, error) {
-	if len(bodies) > maxConcealedRows {
-		return nil, resourcev2.NewError("RESOURCE_LIMIT", "More records were asked about than the host answers for at once.")
-	}
-	places, _, known := c.sensitivePlaces(pluginID, route.Connection, typ)
-	if !known {
-		return nil, errUnreadSchema()
-	}
-	rows := make([][][]string, len(bodies))
-	for i := range bodies {
-		if err := resourcev2.ValidateValue(bodies[i]); err != nil {
-			return nil, err
-		}
-		covered, err := coveredOf(bodies[i], places)
-		if err != nil {
-			return nil, err
-		}
-		rows[i] = covered
-	}
-	return rows, ctx.Err()
-}
-
 func errUnreadSchema() error {
 	return resourcev2.NewError("UNAVAILABLE", "The host has not read the schema of this type.")
 }
@@ -129,9 +105,6 @@ const (
 
 // maxCovered bounds the answer: past it a page draws nothing of the body.
 const maxCovered = 5000
-
-// maxConcealedRows bounds the records one question of a list is about.
-const maxConcealedRows = 500
 
 // maxNameVisits bounds the reading of a schema for the names of one record.
 const maxNameVisits = 1 << 17

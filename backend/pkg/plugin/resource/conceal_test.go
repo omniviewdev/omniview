@@ -157,20 +157,3 @@ func TestDeclaredNamesAreTheSchemasOwnAndNoKeyOfAValue(t *testing.T) {
 		t.Fatalf("declared %q, want %q", got, want)
 	}
 }
-
-// What a list draws of a custom type is covered by the same rule as its page.
-func TestACredentialInAListColumnIsCovered(t *testing.T) {
-	row := coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{
-		"connection": coveredText("postgres://admin:hunter2@db/x"), "options": coveredText("password=hunter2"), "size": coveredText("small"),
-	})})
-	got, err := coveredOf(row, resourcecatalog.WriteOnly{})
-	require.NoError(t, err)
-	var paths []string
-	for _, path := range got {
-		paths = append(paths, strings.Join(path, "/"))
-	}
-	slices.Sort(paths)
-	if want := []string{"spec/connection", "spec/options"}; !slices.Equal(paths, want) {
-		t.Fatalf("covered %q, want %q", paths, want)
-	}
-}
