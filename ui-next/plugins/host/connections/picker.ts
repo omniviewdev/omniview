@@ -1,5 +1,6 @@
 import type { IconName, ScopePickerOption } from '@omniviewdev/kit';
 import type { ShellScopePicker } from '../../../shell';
+import { sinceText } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
 import type { HostConnection } from './types';
 import { faceOf } from './words';
 
@@ -42,15 +43,13 @@ const asked = (show: () => void): (() => void) => {
   };
 };
 
-const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-
-/** Why a connection is in the state it is, and for a connection that stopped answering, since when, first so that the clipped row still says it ("Since 14:32 · The source is unavailable."). */
+/** Why a connection is in the state it is. One the host lost has since when, first so that the clipped row still says it ("Since 14:32 · The connection needs you to sign in."); the sentence of a silent server says it itself. */
 export function reasonOf(connection: HostConnection): string | undefined {
-  if (connection.since === undefined || connection.reason === undefined) {
+  if (connection.state === 'unreachable' || connection.since === undefined || connection.reason === undefined) {
     return connection.reason;
   }
 
-  return `Since ${clock.format(connection.since)} \u00b7 ${connection.reason}`;
+  return `Since ${sinceText(connection.since)} \u00b7 ${connection.reason}`;
 }
 
 /**

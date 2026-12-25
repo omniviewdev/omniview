@@ -52,6 +52,9 @@ func finishResource(ctx context.Context, err *error) {
 			session, _ := sdkresource.SessionFromContext(ctx)
 			if session.Connection != nil {
 				c.healthShown(session.PluginID, session.Connection.ID)
+				if failure.Class == apperror.ClassOffline { // a person got no answer: the check does not wait for its turn
+					c.healthSuspect(session.PluginID, session.Connection.ID)
+				}
 			}
 		}
 	}

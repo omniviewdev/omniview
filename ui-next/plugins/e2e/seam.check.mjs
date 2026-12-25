@@ -4155,7 +4155,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   const northRows = ['orders-api', 'ledger-sync', 'billing-sync'].map((name) => [name, 'north']);
   const southRows = ['harbor-gate', 'tide-table', 'keel-check'].map((name) => [name, 'south']);
   /** What the window says of a start that the host refused, by the class of the refusal: the word of the state and the one line of the reason (the host's own sentence for the class, never the plugin's text). */
-  const NEEDS_SIGN_IN = { state: 'Needs sign-in', reason: 'The provider requires authentication.' };
+  const NEEDS_SIGN_IN = { state: 'Needs sign-in', reason: 'The connection needs you to sign in.' };
   const NOT_RESPONDING = { state: 'Not responding', reason: 'The server did not answer.' };
   let mac = false;
   let pluginPid;

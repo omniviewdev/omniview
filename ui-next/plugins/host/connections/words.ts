@@ -86,6 +86,11 @@ function classOf(error: AppError): FailedState {
     return 'certificate';
   }
 
+  // A server that answered with an error is sent with a 502 too, and is not a silent one.
+  if (error.code === 'PROVIDER_ERROR') {
+    return 'failed';
+  }
+
   if (
     error.recovery === 'reconnect' ||
     error.type === ErrorTypes.CONNECTION_FAILED ||

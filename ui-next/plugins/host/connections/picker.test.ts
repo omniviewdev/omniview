@@ -28,13 +28,16 @@ describe('the picker of the connection face', () => {
     expect(picker?.options.map((option) => option.state.role)).toEqual(['healthy', 'attention']);
   });
 
-  it('says since when a connection has not answered, before the line the host gave', () => {
-    const lost: HostConnection = { ...connection('acme', 'k1', 'north', 'unreachable', 'The connection was refused.'), since: Date.UTC(2026, 11, 7, 14, 32) };
+  it('says since when a connection the host lost has been so, once: in the sentence of a silent server, else before the line the host gave', () => {
+    const silent: HostConnection = { ...connection('acme', 'k2', 'south', 'unreachable', 'south does not answer since Dec 7, 14:32.'), since: Date.UTC(2026, 11, 7, 14, 32) };
+    expect(pickerOf(input({ connections: [silent] }))?.options[0]?.reason).toBe('south does not answer since Dec 7, 14:32.');
+
+    const lost: HostConnection = { ...connection('acme', 'k1', 'north', 'unauthorized', 'The connection needs you to sign in.'), since: Date.UTC(2026, 11, 7, 14, 32) };
     const [option] = pickerOf(input({ connections: [lost] }))?.options ?? [];
 
-    expect(option.state).toEqual({ role: 'error', word: 'Not responding' });
-    const since = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(lost.since);
-    expect(option.reason).toBe(`Since ${since} \u00b7 The connection was refused.`);
+    expect(option.state.word).toBe('Needs sign-in');
+    // The clock of every "since" is one form: hours of 24, and the date when the day is another.
+    expect(option.reason).toMatch(/^Since (Dec 7, )?\d\d:32 \u00b7 The connection needs you to sign in\.$/);
   });
 
   it('says the plugin\'s secondary text of a connection, and none for a connection the plugin gave none', () => {

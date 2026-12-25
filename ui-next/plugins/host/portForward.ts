@@ -128,7 +128,7 @@ const WORDS: Readonly<Record<PortForwardErrorCodeV1, string>> = {
   INVALID_REQUEST: 'The request is invalid.',
   UNSUPPORTED: 'This operation is not supported.',
   FORBIDDEN: 'The operation is not permitted.',
-  UNAUTHORIZED: 'The provider requires authentication.',
+  UNAUTHORIZED: 'The connection needs you to sign in.',
   NOT_FOUND: 'The requested resource was not found.',
   CONFLICT: 'The operation conflicts with current state.',
   CANCELLED: 'The operation was cancelled.',
