@@ -728,6 +728,22 @@ describe('action attempts and batch outcomes', () => {
     expect(cell('web (zone: shop)', 'operation')).toHaveTextContent('Scale · web (zone: shop)');
   });
 
+  it('does not say the id again where the title names the object, and keeps where it is', () => {
+    const on = (id: string, title: string, scope: ReadonlyArray<{ readonly dimension: string; readonly value: string }>) => task(id + title, { title, source: {
+      pluginID: 'alpha', connectionID: 'c-1', resource: {
+        route: { connection: 'c-1' },
+        reference: { address: { provider: 'alpha', authority: 'authority', type: 'inventory', id, scope: [...scope] } },
+      },
+    } });
+    const shop = [{ dimension: 'zone', value: 'shop' }];
+    mount([on('web', 'Restart web', shop), on('db', 'Restart db', []), on('chat', 'Restart chat-api', shop)]);
+    const said = (title: string) => cell(title, 'operation').textContent;
+    expect(said('Restart web')).toBe('Restart web · zone: shop');
+    expect(said('Restart db')).toBe('Restart db');
+    // A longer name that merely holds the id names another thing.
+    expect(said('Restart chat-api')).toBe('Restart chat-api · chat (zone: shop)');
+  });
+
   it('distinguishes skipped, canceled and missing targets in a partial batch', () => {
     const parent = { ...task('batch', { title: 'Sync selected', state: 'failed' }), batchSize: 6 };
     const child = (zone: string, state: TaskState) => ({
