@@ -32,6 +32,18 @@ describe('the subject of a record (what its row goes to)', () => {
     expect(subjectOf(source, resolver)).toEqual({ kind: 'connection', plugin: 'alpha', connection: 'c-1' });
   });
 
+  it('is what the producer says to go to when the work was on no object, of its own plugin and connection alone', () => {
+    const shows: SourceResolver = { ...resolver, shows: () => true };
+    const address = { provider: 'p', authority: '', type: 'item', id: 'i-2', scope: [] };
+    const go = (pluginID: string, connection: string) => [{ id: 'open', kind: 'navigate-resource', label: 'Look', target: { pluginID, targetId: 'item', route: { connection }, reference: { address }, representation: 'default' } }];
+    const source = { pluginID: 'alpha', connectionID: 'c-1' };
+    const { authority: _authority, ...shown } = address;
+    expect(subjectOf(source, shows, go('alpha', 'c-1'))).toEqual({ kind: 'resource', plugin: 'alpha', connection: 'c-1', address: shown });
+    expect([go('beta', 'c-1'), go('alpha', 'c-2'), [{ kind: 'navigate-resource' }, null]].map((actions) => subjectOf(source, shows, actions)?.kind)).toEqual(['connection', 'connection', 'connection']);
+    const own = { route: { connection: 'c-1' }, reference: { address: { ...address, id: 'i-1' } } };
+    expect(subjectOf({ ...source, resource: own }, shows, go('alpha', 'c-1'))).toMatchObject({ address: { id: 'i-1' } });
+  });
+
   it('is the plugin when the connection is not one the window knows: a row never goes to a key it cannot open', () => {
     expect(subjectOf({ pluginID: 'alpha', connectionID: 'gone' }, resolver)).toEqual({ kind: 'plugin', plugin: 'alpha' });
   });

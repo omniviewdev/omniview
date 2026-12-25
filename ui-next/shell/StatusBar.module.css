@@ -105,7 +105,7 @@
     color: var(--ov-icon);
   }
 
-  .activitySegment:is([data-class='unknown'], [data-class='look'], [data-class='lost']) > svg {
+  .activitySegment:is([data-class='asks'], [data-class='unknown'], [data-class='look'], [data-class='lost']) > svg {
     color: var(--ov-status-attention);
   }
 

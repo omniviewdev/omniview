@@ -125,8 +125,22 @@ export type SourceResolver = {
 /** The id of the host's own work: a record that names no plugin. */
 export const HOST_SOURCE = 'host';
 
-/** Where a record's row goes: the object it is about when a page shows it, else the connection when the window knows it, else its plugin; a record of the host's own work has no page. */
-export function subjectOf(source: ActivityRecordLike['source'], resolve: SourceResolver): Subject | undefined {
+/** What is read of an action that a producer offers with its words. */
+type ProducerAction = { readonly kind?: string; readonly target?: { readonly pluginID: string; readonly route: AccessRoute; readonly reference: ResourceReference } };
+
+/** The object that a producer says to go to, when it is of the record's own plugin and connection. */
+function wayOf(actions: readonly unknown[], plugin: string, connection: string): ResourceReference['address'] | undefined {
+  for (const action of actions as ReadonlyArray<ProducerAction | null>) {
+    if (action?.kind === 'navigate-resource' && action.target?.pluginID === plugin && action.target.route.connection === connection) {
+      return action.target.reference.address;
+    }
+  }
+
+  return undefined;
+}
+
+/** Where a record's row goes: the object it is about, else the one its producer says to go to (`actions`), when a page shows it, else the connection when the window knows it, else its plugin; a record of the host's own work has no page. */
+export function subjectOf(source: ActivityRecordLike['source'], resolve: SourceResolver, actions: readonly unknown[] = []): Subject | undefined {
   const { pluginID, connectionID, resource } = source;
   if (pluginID === undefined || pluginID === '') {
     return undefined;
@@ -136,7 +150,7 @@ export function subjectOf(source: ActivityRecordLike['source'], resolve: SourceR
     return resolve.opens?.(pluginID) === false ? undefined : { kind: 'plugin', plugin: pluginID };
   }
 
-  const address = resource?.reference.address;
+  const address = resource === undefined ? wayOf(actions, pluginID, connectionID) : resource.reference.address;
   if (address !== undefined && resolve.shows?.(pluginID, connectionID, address) === true) {
     const { provider, type, id, scope } = address;
     return { kind: 'resource', plugin: pluginID, connection: connectionID, address: { provider, type, id, scope } };

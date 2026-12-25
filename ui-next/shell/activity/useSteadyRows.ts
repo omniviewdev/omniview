@@ -44,10 +44,21 @@ function kept(before: readonly Row[], now: readonly Row[], all: readonly Operati
   return { rows: rows.every((row, index) => row === before[index]) ? before : rows, fresh: parts.size, moved };
 }
 
-/** While a person is in the list (`busy`) no row moves, comes or goes under them. `reason` is what was asked for: another one is another list. */
-export function useSteadyRows(rows: readonly Row[], all: readonly Operation[], busy: boolean, reason: string): SteadyRows {
+/** A run stands under `Needs an answer` that needs none any more, and the person is not on it. */
+function isAnswered(before: readonly Row[], all: readonly Operation[], on: string | undefined): boolean {
+  const from = before.findIndex((row) => isSection(row) && row.section === 'asks');
+  if (from < 0) {
+    return false;
+  }
+
+  const next = before.findIndex((row, index) => index > from && isSection(row));
+  return before.slice(from + 1, next < 0 ? undefined : next).some((row) => !isSection(row) && row.id !== on && all.find(({ id }) => id === row.id)?.asks !== true);
+}
+
+/** While a person is in the list (`busy`) no row moves, comes or goes under them. `reason` is what was asked for: another one is another list. `on` is the run the keys are on, where they alone hold the list: the answer to another one puts it right. */
+export function useSteadyRows(rows: readonly Row[], all: readonly Operation[], busy: boolean, reason: string, on: string | null | undefined): SteadyRows {
   const [held, setHeld] = useState<Held>();
-  const valid = busy && held?.reason === reason ? held : undefined;
+  const valid = busy && held?.reason === reason && (on === undefined || !isAnswered(held.rows, all, on ?? undefined)) ? held : undefined;
   const steady = useMemo(() => (valid === undefined ? { rows, fresh: 0, moved: false } : kept(valid.rows, rows, all)), [valid, rows, all]);
   if (busy ? held?.reason !== reason || held.rows !== steady.rows : held !== undefined) {
     setHeld(busy ? { reason, rows: steady.rows } : undefined);

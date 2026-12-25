@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 import type { Operation, Operations } from '../../panel/operations/types';
 import type { OpenSubject } from '../../panel/subject';
-import { nameOf } from '../model';
 import { OPERATIONS_PAGE } from '../page/route';
 import type { RunCommands } from './RunView';
 
@@ -21,7 +20,7 @@ export function useRunCommands(operations: Pick<Operations, 'answer' | 'retry' |
       }
     },
     page: (row, event) => {
-      open({ kind: 'host', page: OPERATIONS_PAGE, params: { id: row.id, name: nameOf(row) } }, event);
+      open({ kind: 'host', page: OPERATIONS_PAGE, params: { id: row.id } }, event);
     },
     link: ({ subject }, { address }) => {
       if ((subject?.kind !== 'resource' && subject?.kind !== 'connection') || !operations.shows(subject.plugin, subject.connection, address)) {

@@ -453,8 +453,8 @@ export function cancelFailed(store: NoticesStore, { title, error, running, retry
 export function questionNotShown(store: NoticesStore, title: string, another?: AnotherQuestion): void {
   if (another !== undefined) {
     store.notify({
-      severity: 'info', title: 'Another question is open', initiator: 'user',
-      actions: another.answer === undefined ? [] : [{ id: 'answer', label: `Answer ${another.title}`, primary: true, run: another.answer }],
+      severity: 'info', title: 'Another question is open', detail: another.title === undefined ? undefined : `“${another.title}”`, initiator: 'user',
+      actions: another.answer === undefined ? [] : [{ id: 'answer', label: 'Answer', primary: true, run: another.answer }],
     });
     return;
   }

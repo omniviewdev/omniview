@@ -135,7 +135,7 @@ describe('the words of the bar', () => {
     const done = run('a', { state: 'succeeded', ended: 10 });
     const own = task('c', { state: 'succeeded', at: 90 });
     expect(said(read([done, run('b', { object: 'b', state: 'succeeded', ended: 20 }), own]))).toEqual(['Restart b north succeeded']);
-    expect(said(read([done, run('b', { object: 'b', state: 'cancelled', ended: 20 }), own])), 'a person stopped it').toEqual(['Restart b north canceled']);
+    expect(said(read([done, run('b', { object: 'b', state: 'cancelled', ended: 20 }), own])), 'a person stopped it').toEqual(['Restart b north stopped']);
     expect(said(read([done, run('b', { object: 'b', state: 'failed', read: true, ended: 20 })])), 'a failure that was seen is not named again, and nothing older in its place').toEqual([]);
   });
 
@@ -144,7 +144,7 @@ describe('the words of the bar', () => {
     const window = createActivity();
     window.start('Read the list', 'c-1').finish('done');
     expect(said(read(records, window.getSnapshot()))).toEqual(said(read(records)));
-    expect(said(read(records))).toEqual(['Restart web north canceled']);
+    expect(said(read(records))).toEqual(['Restart web north stopped']);
   });
 
   it('says a name once, and cuts a long one in its middle', () => {

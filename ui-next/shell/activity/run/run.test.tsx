@@ -8,8 +8,9 @@ import { OperationsBody } from '../../panel/operations/OperationsBody';
 import { names, task, units } from '../../panel/operations/testing';
 import type { OpenSubject } from '../../panel/subject';
 import { faceOf, segmentsOf, tally } from '../model';
-import { runNameOf, runOf } from '../page/route';
-import { endedAs, viewOf } from './model';
+import type { Route, TabsState } from '../../core/tabs/types';
+import { followRunNames, runNameOf } from '../page/route';
+import { endedAs, rowsOfPhases, viewOf } from './model';
 import type { RunAnswer, RunDetail, RunPhase } from './types';
 
 afterEach(cleanup);
@@ -52,6 +53,15 @@ describe('the status bar', () => {
 
   const by = (id: string, run: ActivityRecordLike['run']): ActivityRecordLike => ({ ...running(run), id, actor: { kind: 'you' } });
 
+  it('says first that one needs an answer', () => {
+    expect(said(by('a', { revision: 1, failed: 1 }), { ...by('b', undefined), asking: true })).toEqual(['1 needs an answer', '1 failing']);
+  });
+
+  it('says the phase of a run, else its own words, and never what its steps are called', () => {
+    const at = (run: ActivityRecordLike['run']) => ({ ...by('a', run), presentation: { title: 'Update', message: 'Checking', progress: { kind: 'steps' as const, current: '1', total: '8', label: 'Steps' } } });
+    expect([said(at({ revision: 1, phase: 'Ready' })), said(at({ revision: 1 }))]).toEqual([['Update north Ready'], ['Update north Checking']]);
+  });
+
   it('says what the list says of a run that goes on: 1 failing', () => {
     expect(said(by('a', { revision: 1, failed: 1 }))).toEqual(['Update north 1 failing']);
     expect(said(by('a', { revision: 1, failed: 3 }), by('b', { revision: 1, failed: 1 }), by('c', undefined))).toEqual(['2 failing', '1 running']);
@@ -67,8 +77,8 @@ describe('the status bar and its list, once a run has ended', () => {
     operations.attach();
     control.push([{ ...record, finishedAt: '2026-11-24T10:00:40Z', actor: { kind: 'you' }, task: { ...record.task!, state: 'cancelled' } }]);
     const all = tally(operations.getSnapshot(), createActivity().getSnapshot());
-    expect(segmentsOf(all)).toMatchObject([{ class: 'ended', sub: 'canceled' }]);
-    expect(all.ended.map((row) => faceOf(row).word)).toEqual(['Canceled']);
+    expect(segmentsOf(all)).toMatchObject([{ class: 'ended', sub: 'stopped' }]);
+    expect(all.ended.map((row) => faceOf(row).word)).toEqual(['Stopped']);
   });
 });
 
@@ -123,10 +133,10 @@ describe('how a run stands', () => {
     });
 
     it.each([
-      ['failed', ['Done', 'Failed', 'Outcome unknown'], 'Outcome unknown'],
-      ['cancelled', ['Done', 'Stopped', 'Stopped'], 'Stopped'],
-      ['succeeded', ['Done', 'Outcome unknown', 'Outcome unknown'], 'Outcome unknown'],
-      ['unknown', ['Done', 'Outcome unknown', 'Outcome unknown'], 'Outcome unknown'],
+      ['failed', ['Done', 'Failed', 'Not started'], 'Outcome unknown'],
+      ['cancelled', ['Done', 'Stopped', 'Not started'], 'Stopped'],
+      ['succeeded', ['Done', 'Outcome unknown', 'Not started'], 'Outcome unknown'],
+      ['unknown', ['Done', 'Outcome unknown', 'Not started'], 'Outcome unknown'],
     ] as const)('has no part that runs, and its clock stands: %s', async (state, phases, group) => {
       const { user, push } = mount(running({ revision: 1, phase: 'Update' }), async () => ({ revision: 1, run: open }));
       await user.click(screen.getByRole('button', { name: 'Update' }));
@@ -193,10 +203,41 @@ describe('how a run stands', () => {
     await user.click(screen.getByRole('button', { name: 'Update' }));
     await user.click(screen.getByRole('button', { name: 'Open as page' }));
     const subject = open.mock.calls[0]?.[0];
-    expect(subject).toEqual({ kind: 'host', page: 'operations', params: { id: 'a', name: 'Update' } });
-    const route = { plugin: 'host', contribution: 'operations', params: { id: 'a', name: 'Update' } };
-    expect([runOf(route), runNameOf(route), runOf({ ...route, params: {} })]).toEqual(['a', 'Update', undefined]);
+    expect(subject).toEqual({ kind: 'host', page: 'operations', params: { id: 'a' } });
   });
+});
+
+it('what a run left open when it succeeded is not listed as failing', () => {
+  const told: RunDetail = { items: [{ id: '1', title: 'one', state: 'running' }, { id: '2', title: 'two', state: 'failed' }] };
+  const view = viewOf(endedAs(told, 'succeeded'), told);
+  expect([view.trouble, view.left].map((items) => items.map(({ id }) => id))).toEqual([['2'], ['1']]);
+});
+
+it('what never began is no trouble, and stands last', () => {
+  const told: RunDetail = { items: [{ id: '1', title: 'one', state: 'waiting' }, { id: '2', title: 'two', state: 'failed' }, { id: '3', title: 'three', state: 'done' }] };
+  const view = viewOf(endedAs(told, 'failed'), told);
+  expect([view.trouble, view.left, view.rest].map((items) => items.map(({ id }) => id))).toEqual([['2'], [], ['3', '1']]);
+});
+
+it('what follows the phases has a row of its own, and its name once', () => {
+  const phase = (id: string, title: string): RunPhase => ({ id, title, state: 'done' });
+  expect(rowsOfPhases([phase('1', 'Apply'), phase('2', 'Ready'), phase('3', 'Back: Apply'), phase('4', 'Back: Ready')]).map(({ title, phases }) => [title, phases.map((one) => one.title)]))
+    .toEqual([[undefined, ['Apply', 'Ready']], ['Back', ['Apply', 'Ready']]]);
+});
+
+it('the tab of a run is named by its record, and by nothing once that is gone', () => {
+  const route: Route = { plugin: 'host', contribution: 'operations', params: { id: 'a' } };
+  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
+  const operations = createOperations({ feed: control.feed, resolve: names().resolve });
+  operations.attach();
+  const refresh = vi.fn(() => true);
+  const stop = followRunNames(operations, { getSnapshot: () => ({ tabs: { t: { location: { route } } } }) as unknown as TabsState, subscribe: () => () => undefined, refresh });
+  control.push([running(undefined)]);
+  expect(runNameOf(route)).toBe('Update');
+  control.push([]);
+  expect(runNameOf(route)).toBeUndefined();
+  expect(refresh).toHaveBeenCalledTimes(2);
+  stop();
 });
 
 it('an item of a group that was left out is listed all the same', () => {

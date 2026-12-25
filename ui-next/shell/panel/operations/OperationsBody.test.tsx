@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { Profiler, StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { activity } from '../../activity';
 import { createActivityFeed, type ActivityFeed, type ActivityRecordLike, type TaskState } from '../activity';
 import type { OpenSubject } from '../subject';
 import { createOperations } from './model';
@@ -230,7 +231,7 @@ describe('the list', () => {
 
   it.each<readonly [TaskState, string, string, string]>([
     ['starting', 'progress', 'clock', 'Starting'], ['running', 'progress', 'loader-circle', 'Running'], ['paused', 'stopped', 'circle-minus', 'Paused'], ['succeeded', 'healthy', 'status-success', 'Succeeded'],
-    ['failed', 'error', 'status-error', 'Failed'], ['denied', 'stopped', 'circle-minus', 'Denied'], ['cancelled', 'stopped', 'circle-minus', 'Canceled'], ['unknown', 'attention', 'status-warning', 'Outcome unknown'],
+    ['failed', 'error', 'status-error', 'Failed'], ['denied', 'stopped', 'circle-minus', 'Denied'], ['cancelled', 'stopped', 'circle-minus', 'Stopped'], ['unknown', 'attention', 'status-warning', 'Outcome unknown'],
   ])('says a run that is %s with the %s role, the glyph %s and "%s"', (state, role, glyph, word) => {
     mount([task('a', { title: 'The work', state })]);
     expect(stateOf('The work')).toMatchObject({ role, glyph, word });
@@ -470,9 +471,23 @@ describe('a press', () => {
     const region = within(screen.getByRole('region', { name: 'a' }));
     const stop = region.getByRole('button', { name: 'Stop…' });
     push([own('failed')]);
-    expect(region.getByRole('button', { name: 'Stop…' })).toBe(stop);
-    expect(stop).toHaveAccessibleDescription('Ended');
+    // It is not offered, and its place is kept.
+    expect(region.queryByRole('button', { name: 'Stop…' })).toBeNull();
+    expect(stop).not.toBeInTheDocument();
+    expect(region.getByText('Stop…').closest('[aria-hidden="true"]')).not.toBeNull();
     expect(region.getByRole('button', { name: 'Retry' })).toHaveAccessibleDescription('a');
+  });
+});
+
+describe('the count of a run that ended', () => {
+  const ended = (state: TaskState, current: string, more: Partial<ActivityRecordLike> = {}): ActivityRecordLike => {
+    const record = task('a', { title: 'a', state });
+    return { ...record, ...more, presentation: { ...record.presentation, progress: { kind: 'steps', current, total: '16', label: 'Steps' } } };
+  };
+
+  it.each([['failed', '16', undefined, ''], ['cancelled', '16', undefined, ''], ['failed', '3', undefined, '3 of 16'], ['failed', '3', { revision: 1 }, '']] as const)('%s at %s of 16 (its parts: %o) says "%s"', (state, current, parts, said) => {
+    mount([ended(state, current, parts === undefined ? {} : { run: parts })]);
+    expect(cell('a', 'progress').textContent).toBe(said);
   });
 });
 
@@ -492,6 +507,23 @@ describe('the focus in the list', () => {
     expect(titles()).toEqual(['a', 'b']);
     await user.click(screen.getByRole('button', { name: 'Update list' }));
     expect(titles()).toEqual(['b', 'a']);
+  });
+
+  it('does not hold a run that was answered once it is on another one', async () => {
+    const asking = (asks: boolean): ActivityRecordLike => ({ ...run('q', asks ? 'starting' : 'running', 1), asking: asks });
+    const { push, user } = mount([asking(true), run('a', 'running', 3)]);
+    expect(headings()).toEqual(['Needs an answer1', 'Running1']);
+    act(() => {
+      screen.getByRole('button', { name: 'q' }).focus();
+    });
+    await user.keyboard('{Shift}');
+    push([asking(false), run('a', 'running', 3)]);
+    expect(titles()).toEqual(['q', 'a']);
+    expect(headings()[0]).toBe('Needs an answer');
+    await user.keyboard('{ArrowDown}');
+    expect(titles()).toEqual(['a', 'q']);
+    expect(headings()).toEqual(['Running2']);
+    expect(document.activeElement).toHaveAttribute('data-run', 'a');
   });
 
   it('is not lost when the run it was on is hidden by a filter', async () => {
@@ -956,5 +988,25 @@ describe('marking read: what the tool has shown for a second (S81)', () => {
     expect(t.operations.getSnapshot().badge).toBeUndefined();
     advance(10_000);
     expect(t.read).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Last: the window keeps what ended.
+describe('work of the window itself', () => {
+  it('is under Background alone, until it fails', async () => {
+    const own = activity.start('Read the map', 'one');
+    try {
+      const { user } = mount([task('a', { title: 'a' })]);
+      expect(titles()).toEqual(['a']);
+      await user.click(screen.getByRole('radio', { name: 'Background 1' }));
+      expect(titles()).toEqual(['Read the map']);
+      await user.click(screen.getByRole('radio', { name: 'All' }));
+      act(() => {
+        own.finish('failed', 'No answer');
+      });
+      expect(titles()).toContain('Read the map');
+    } finally {
+      own.finish('failed');
+    }
   });
 });

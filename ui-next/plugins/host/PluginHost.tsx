@@ -76,6 +76,7 @@ import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStor
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
+import { followRunNames } from '../../shell/activity/page/route';
 import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
 import type { ProblemsApi } from './problems/api';
@@ -2558,6 +2559,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const resourceLinks = useMemo(() => createResourceLinks({ tabs: userTabs, plugins: { ...plugins, getSnapshot: () => entries }, platform }), [userTabs, entries, plugins, platform]);
   useEffect(() => provideResourceOpener(resourceLinks.open), [resourceLinks]);
   useLayoutEffect(() => watchDraftOwners(plugins, tabs), [plugins, tabs]);
+  useLayoutEffect(() => followRunNames(host.operations, tabs), [host, tabs]);
   useLayoutEffect(() => host.actions.attach(), [host]);
   // A page applies an edit only to the record the window shows it with: the window's facts and the action host's verified record, read when the page runs it and again on every change until it is answered.
   useLayoutEffect(() => {

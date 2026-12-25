@@ -213,7 +213,7 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     dealt,
     cancel: batch?.kind === 'child' ? 'none' : cancelOf(task, active, requested),
     unread: dealt ? undefined : unreadOf(record, state, active),
-    subject: subjectOf(record.source, resolve),
+    subject: subjectOf(record.source, resolve, record.presentation.actions),
     message: cause?.text,
     ...(cause?.raw === undefined ? {} : { raw: cause.raw }),
   };

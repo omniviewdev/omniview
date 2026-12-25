@@ -5952,14 +5952,14 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       await question.waitFor({ timeout: 5000 });
       await page.keyboard.press(nextControl);
       await page.keyboard.press('Enter');
-      await waitUntil('the operation that was shown to be canceled', async () => (await operationRows()).find((row) => row.title === 'Copying orders-api')?.state === 'Canceled', 15_000);
+      await waitUntil('the operation that was shown to be canceled', async () => (await operationRows()).find((row) => row.title === 'Copying orders-api')?.state === 'Stopped', 15_000);
       assert.equal((await operationRows()).find((row) => row.title === 'Copying ledger-sync')?.state, 'Running', `${engine}: and no other one is stopped`);
     }
 
     await page.getByRole('region', { name: 'Copying orders-api' }).getByRole('button', { name: 'Close' }).click();
     await page.getByRole('button', { name: 'Stop Copying ledger-sync' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Stop' }).click();
-    await waitUntil('both copies to be canceled', async () => (await operationRows()).filter((row) => row.state === 'Canceled').length === 2, 15_000);
+    await waitUntil('both copies to be canceled', async () => (await operationRows()).filter((row) => row.state === 'Stopped').length === 2, 15_000);
     await callBound(host.base, RESOURCE_SERVICE, 'StopConnection', CONNECTIONS_ID, NORTH_KEY);
     await select('problems');
     assert.deepEqual(await problemRows(), [quota], `${engine}: choosing a row of Problems does not take the row away: it is true until the plugin says it is not`);

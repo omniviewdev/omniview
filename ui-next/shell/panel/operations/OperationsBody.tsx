@@ -85,7 +85,7 @@ function ProgressCell({ row }: { readonly row: Operation }) {
   return (
     <span className={styles.progress}>
       <span className={styles.bar}><ActivityTrack label={nameOf(row)} total={track.total} parts={track.parts} valueText={track.text} /></span>
-      <Muted>{row.progress === undefined ? (track.text ?? row.run?.phase) : (row.run?.phase ?? track.text)}</Muted>
+      <Muted>{track.text}</Muted>
     </span>
   );
 }
@@ -161,13 +161,16 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
   { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 100, cell: run((row) => <ActionsCell row={row} />) },
 ];
 
+/** What a view with room to spare gives the words that are longest. */
+const wider = (by: Readonly<Record<string, number>>) => COLUMNS.map((column) => (column.width === undefined ? column : { ...column, width: column.width + (by[column.id] ?? 0) }));
+
 const without = (...ids: readonly string[]) => COLUMNS.filter(({ id }) => !ids.includes(id));
 
 /** Beside the run that is shown, which says the rest. */
 const BESIDE = without('progress', 'target', 'source', 'actions');
 
 /** What a view of at least this width has room for, the name included. Under the last one the run that is shown takes the place of the list. */
-const ROOMS = [[1080, COLUMNS], [960, without('source')], [760, without('source', 'target')], [0, without('source', 'target', 'progress')]] as const;
+const ROOMS = [[1320, wider({ progress: 120, target: 72 })], [1200, wider({ progress: 56, target: 40 })], [1080, COLUMNS], [960, without('source')], [760, without('source', 'target')], [0, without('source', 'target', 'progress')]] as const;
 const NARROW = 760;
 
 /** The step of `ROOMS` that the view has, which changes only from step to step. A view that is not laid out has room for all. */
@@ -241,7 +244,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
   const wanted = useMemo(() => rowsOf(left, filters.kind, midnight, unseen), [left, filters.kind, midnight, unseen]);
   const listed = useMemo(() => new Set(wanted.map(keyOf)), [wanted]);
   const focus = useListFocus(view, listed);
-  const { rows, fresh, moved, update } = useSteadyRows(wanted, runs, focus.busy, JSON.stringify([filters.kind, filters.plugin, filters.target, words]));
+  const { rows, fresh, moved, update } = useSteadyRows(wanted, runs, focus.busy, JSON.stringify([filters.kind, filters.plugin, filters.target, words]), focus.on);
   useSeen(operations, view);
   // React writes the attributes of a controlled field again at each draw: the field is drawn when its words change, not at each step of a run.
   const search = useMemo(() => (
@@ -350,7 +353,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
           <div className={styles.line}>
             <SegmentedControl<Kind> label="State" value={filters.kind} onValueChange={(kind) => {
               set({ kind });
-            }} options={[{ value: 'all', label: 'All' }, option('asks', 'Needs an answer'), option('running', 'Running'), option('failed', 'Failed'), option('unknown', 'Unknown'), { value: 'ended', label: 'Ended' }]} />
+            }} options={[{ value: 'all', label: 'All' }, option('asks', 'Needs an answer'), option('running', 'Running'), option('failed', 'Failed'), option('unknown', 'Unknown'), { value: 'ended', label: 'Ended' }, option('background', 'Background')]} />
             {/* Its room is always there: a word that comes must not move the list. Under the pointer the list takes what waits when the pointer leaves it; the keys have to say so. */}
             <span className={styles.waiting}>
               {waiting === undefined ? null : !focus.byKeys ? <span className={styles.muted}>{waiting}</span> : <Button size="compact" variant="ghost" data-fresh="" onClick={() => {
@@ -379,9 +382,9 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
             <ListContext value={context}>
               <DataView<Row>
                 label={OPERATIONS_WORDS.name}
-                state={rows.length > 0 ? { kind: 'ready' } : { kind: 'no-match', title: 'No match' }}
+                state={rows.length > 0 ? { kind: 'ready' } : { kind: 'no-match', title: isFiltered ? 'No match' : OPERATIONS_EMPTY.title }}
                 table={{
-                  rows, getRowKey: keyOf, columns: drawn, layout: columns.layout, onLayoutChange: shown === undefined && room === COLUMNS ? columns.onLayoutChange : undefined, lines: 1, rowsAreImmutable: true,
+                  rows, getRowKey: keyOf, columns: drawn, layout: columns.layout, onLayoutChange: shown === undefined && room.length === COLUMNS.length ? columns.onLayoutChange : undefined, lines: 1, rowsAreImmutable: true,
                   onRowActivate: (row) => {
                     if (!isSection(row)) {
                       context.choose(row.id);

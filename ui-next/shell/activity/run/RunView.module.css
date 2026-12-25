@@ -35,6 +35,12 @@
     min-block-size: 24px;
   }
 
+  /* What is not there any more keeps its place. */
+  .gone {
+    display: inline-flex;
+    visibility: hidden;
+  }
+
   .facts {
     display: flex;
     grid-column: 1 / -1;
@@ -91,8 +97,22 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .phaseRows {
+    display: grid;
+    gap: var(--ov-spacing-6);
+  }
+
+  .phaseRow {
+    display: flex;
+    align-items: end;
+    gap: var(--ov-spacing-8);
+    font-size: var(--ov-fs-12);
+  }
+
   .phases {
     display: flex;
+    flex: 1;
+    min-inline-size: 0;
     gap: var(--ov-spacing-2);
     margin: 0;
     padding: 0;
@@ -305,6 +325,19 @@
   }
 
   /* No room beside the commands: the name of the run has a line of its own. */
+  /* Too narrow for every name: what matters keeps its words, and the rest says them on hover. */
+  @container (max-width: 900px) {
+    .phases[data-many] > li:not([data-state='failed'], [data-state='running'], [data-state='blocked'], [data-state='unknown']) > :is(span, small) {
+      display: none;
+    }
+  }
+
+  @container (max-width: 520px) {
+    .phases > li:not([data-state='failed'], [data-state='running'], [data-state='blocked'], [data-state='unknown']) > :is(span, small) {
+      display: none;
+    }
+  }
+
   @container (max-width: 480px) {
     .head {
       grid-template-columns: minmax(0, 1fr);

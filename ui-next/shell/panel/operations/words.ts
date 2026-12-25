@@ -16,13 +16,13 @@ export const STATE_FACES: Readonly<Record<OperationState, StateFace>> = {
   succeeded: { role: 'healthy', word: 'Succeeded' },
   failed: { role: 'error', word: 'Failed' },
   denied: { role: 'stopped', word: 'Denied' },
-  cancelled: { role: 'stopped', word: 'Canceled' },
+  cancelled: { role: 'stopped', word: 'Stopped' },
   unknown: { role: 'attention', word: 'Outcome unknown' },
 };
 
 /** What became of the members of a batch, in the order they are said. */
 export const BATCH_WORDS = [
-  ['succeeded', 'succeeded'], ['failed', 'failed'], ['denied', 'denied'], ['cancelled', 'canceled'], ['skipped', 'skipped'],
+  ['succeeded', 'succeeded'], ['failed', 'failed'], ['denied', 'denied'], ['cancelled', 'stopped'], ['skipped', 'skipped'],
   ['unknown', 'unknown'], ['running', 'running'], ['paused', 'paused'], ['starting', 'waiting'],
 ] as const;
 
@@ -38,8 +38,7 @@ export const ANSWER = 'Answer';
 export const OPENING_RETRY = 'Opening retry…';
 /** Why the outcome of a run is unknown: nobody was left to say it. */
 export const CONTACT_LOST = 'Contact lost';
-/** Why Stop does nothing on a run that ended while it was shown. */
-export const ENDED = 'Ended';
+export const STOP = 'Stop…';
 
 /** The glyph of Open: the mock's `LuExternalLink`, by name: the kit's registry has it since G3. */
 export const OPEN_ICON: IconName = 'external-link';

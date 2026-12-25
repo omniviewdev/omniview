@@ -1,13 +1,14 @@
 import { ActivityTrack, Button, createPushLogFeed, Disclosure, Icon, IconButton, LogView, MissingValue, PageHeader, tip, useAge, type IconName } from '@omniviewdev/kit';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { cleanText } from '../../core/fields/text';
 import { OPERATIONS_ICON } from '../../panel/operations/tool';
 import type { Operation } from '../../panel/operations/types';
 import type { Subject } from '../../panel/subject';
-import { ANSWER, CANCELING, ENDED, OPEN_ICON, OPENING_RETRY } from '../../panel/operations/words';
+import { ANSWER, CANCELING, OPEN_ICON, OPENING_RETRY, STOP } from '../../panel/operations/words';
 import { endedWhen, nameOf, reachedOf, trackOf } from '../model';
 import { OperationState, stateOf } from '../OperationState';
-import { clock, endedAs, inTrouble, PART_OF, partsOf, RUN_FACES, runningFor, viewOf } from './model';
+import { clock, endedAs, inTrouble, PART_OF, partsOf, rowsOfPhases, RUN_FACES, runningFor, viewOf } from './model';
 import { placeOf } from './StopQuestion';
 import type { RunDetail, RunGroup, RunItem, RunPhase, RunState } from './types';
 import styles from './RunView.module.css';
@@ -26,10 +27,12 @@ export type RunCommands = {
   readonly link: (row: Operation, resource: ResourceReference) => ((event: MouseEvent) => void) | undefined;
 };
 
-/** What Open goes to, by its name. */
-export const openLabel = (row: Operation): string => `Open ${row.subject?.kind === 'resource' ? row.subject.address.id : (row.target ?? row.source.name)}`;
+const NAME = 300;
 
-const GLYPHS: Readonly<Record<RunState, IconName>> = { failed: 'status-error', unknown: 'status-warning', blocked: 'status-warning', done: 'status-success', waiting: 'clock', running: 'loader-circle', skipped: 'circle-minus', stopped: 'circle-minus' };
+/** What Open goes to, by its name. */
+export const openLabel = (row: Operation): string => `Open ${row.subject?.kind === 'resource' ? cleanText(row.subject.address.id, NAME) : (row.target ?? row.source.name)}`;
+
+const GLYPHS: Readonly<Record<RunState, IconName>> = { failed: 'status-error', unknown: 'status-warning', blocked: 'status-warning', done: 'status-success', waiting: 'clock', running: 'loader-circle', skipped: 'circle-minus', stopped: 'circle-minus', unstarted: 'circle-minus' };
 
 const Mark = ({ state }: { readonly state: RunState }) => <span className={styles.mark} role="img" aria-label={RUN_FACES[state].word}><Icon name={GLYPHS[state]} /></span>;
 
@@ -57,20 +60,29 @@ function Took({ phase, runEnded }: { readonly phase: RunPhase; /** When the run 
 }
 
 function Phases({ phases, more, runEnded }: { readonly phases: readonly RunPhase[]; readonly more: number; readonly runEnded: number | undefined }) {
+  const rows = useMemo(() => rowsOfPhases(phases), [phases]);
   return (
-    <ol className={styles.phases} aria-label="Phases">
-      {phases.map((phase) => {
-        const part = PART_OF[phase.state];
-        return (
-          <li key={phase.id} data-state={phase.state} aria-current={phase.state === 'running' || phase.state === 'blocked' ? 'step' : undefined}>
-            <ActivityTrack label={phase.title} total={1} parts={part === undefined ? [] : [{ role: part, count: 1, label: '' }]} valueText={[RUN_FACES[phase.state].word, phase.reason].filter((word) => word !== undefined).join(': ')} />
-            <span data-ov-clip="">{phase.title}</span>
-            <Took phase={phase} runEnded={runEnded} />
-          </li>
-        );
-      })}
-      {more === 0 ? null : <li className={styles.more}>{`${String(more)} more`}</li>}
-    </ol>
+    <div className={styles.phaseRows}>
+      {rows.map(({ title, phases: own }, index) => (
+        <div key={own[0]?.id} className={styles.phaseRow}>
+          {title === undefined ? null : <span className={styles.phaseTitle}>{title}</span>}
+          <ol className={styles.phases} aria-label={title ?? 'Phases'} data-many={own.length > 5 ? '' : undefined}>
+            {own.map((phase) => {
+              const part = PART_OF[phase.state];
+              const said = [RUN_FACES[phase.state].word, phase.reason].filter((word) => word !== undefined).join(': ');
+              return (
+                <li key={phase.id} data-state={phase.state} aria-current={phase.state === 'running' || phase.state === 'blocked' ? 'step' : undefined} {...tip(`${phase.title} · ${said}`)}>
+                  <ActivityTrack label={phase.title} total={1} parts={part === undefined ? [] : [{ role: part, count: 1, label: '' }]} valueText={said} />
+                  <span>{phase.title}</span>
+                  <Took phase={phase} runEnded={runEnded} />
+                </li>
+              );
+            })}
+            {more === 0 || index < rows.length - 1 ? null : <li className={styles.more}>{`${String(more)} more`}</li>}
+          </ol>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -94,7 +106,7 @@ function Group({ row, group, phase, items, commands }: { readonly row: Operation
           setOpen(!open);
         }}><Icon name={open ? 'chevron-down' : 'chevron-right'} /></button>}
         <Mark state={group.state} />
-        <span className={styles.groupName}><Name row={row} title={group.title} resource={group.resource} commands={commands} />{[group.kind, phase].map((said) => (said === undefined ? null : <small key={said}>{said}</small>))}</span>
+        <span className={styles.groupName}><Name row={row} title={group.title} resource={group.resource} commands={commands} />{group.kind === undefined ? null : <small>{group.kind}</small>}{phase === undefined ? null : <small>{phase}</small>}</span>
         <span className={styles.track}><ActivityTrack label={group.title} total={group.total === undefined ? undefined : Math.max(group.total, (group.done ?? 0) + (group.failed ?? 0) + (group.old ?? 0))} parts={partsOf(group)} still={group.total === undefined && !row.active} /></span>
         <span className={styles.count}>{group.total !== undefined ? `${String(group.done ?? 0)} of ${String(group.total)}` : group.done === undefined ? <MissingValue name="No count" /> : `${String(group.done)} done`}</span>
         <span className={styles.reason} data-ov-clip="">{items.some((item) => inTrouble(item) && item.reason === group.reason) ? group.message : [group.reason, group.message].filter((said) => said !== undefined).join(': ')}</span>
@@ -138,7 +150,7 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
   const run = useMemo(() => (told === undefined || row.active ? told : endedAs(told, row.state)), [told, row.active, row.state]);
   const name = nameOf(row);
   const state = stateOf(row);
-  const view = useMemo(() => (run === undefined ? undefined : viewOf(run)), [run]);
+  const view = useMemo(() => (run === undefined ? undefined : viewOf(run, told)), [run, told]);
   const elapsed = useAge(row.active ? row.startedAt : undefined, runningFor);
   const ended = useAge(row.active ? undefined : (row.endedAt ?? row.startedAt), endedWhen);
   // Stop keeps its place when the run ends, so that no other command comes under a pointer that is on its way to it.
@@ -153,7 +165,8 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
   const took = row.active ? elapsed : row.endedAt === undefined ? '' : clock(row.endedAt - row.startedAt);
   const track = row.asks === true || (run !== undefined && row.batch?.kind !== 'parent') ? undefined : trackOf(row);
   const facts = [placeOf(row), row.source.name, row.actorLabel ?? '', row.attempt !== undefined && row.attempt.number > 1 ? `Attempt ${String(row.attempt.number)}` : ''].filter((fact) => fact !== '');
-  const stopping = row.cancel === 'requested' ? CANCELING : row.cancel === 'none' ? ENDED : undefined;
+  const stopping = row.cancel === 'requested' ? CANCELING : undefined;
+  const isStopGone = row.cancel === 'none';
   const opening = row.retry === 'requested' ? OPENING_RETRY : undefined;
   const stop = () => {
     commands.stop(row);
@@ -183,7 +196,7 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
                 commands.open(row, undefined);
               } }]),
             ],
-            danger: !stoppable ? undefined : { id: 'stop', label: 'Stop…', disabledReason: stopping, onSelect: stop },
+            danger: !stoppable ? undefined : { id: 'stop', label: STOP, disabledReason: stopping, gone: isStopGone, onSelect: stop },
           }}
         />
       ) : (
@@ -192,7 +205,7 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
           <span className={styles.commands}>
             {row.asks ? <Button size="compact" variant="primary" description={name} onClick={answer}>{ANSWER}</Button> : null}
             {row.retry === undefined ? null : <Button size="compact" icon="rotate-cw" description={name} disabledReason={opening} onClick={retry}>Retry</Button>}
-            {stoppable ? <Button size="compact" description={name} disabledReason={stopping} onClick={stop}>Stop…</Button> : null}
+            {!stoppable ? null : isStopGone ? <span className={styles.gone} aria-hidden="true"><Button size="compact">{STOP}</Button></span> : <Button size="compact" description={name} disabledReason={stopping} onClick={stop}>{STOP}</Button>}
             {row.subject === undefined ? null : <Button size="compact" icon={OPEN_ICON} onClick={(event) => {
               commands.open(row, event);
             }}>{openLabel(row)}</Button>}
@@ -216,6 +229,7 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
       <div className={styles.body}>
         <div className={styles.main}>
           {view === undefined || view.trouble.length === 0 ? null : <ul className={styles.items} aria-label="Failing">{view.trouble.map((item) => <Item key={item.id} row={row} item={item} commands={commands} />)}</ul>}
+          {view === undefined || view.left.length === 0 ? null : <ul className={styles.items} aria-label="Needs a look">{view.left.map((item) => <Item key={item.id} row={row} item={item} commands={commands} />)}</ul>}
           {view === undefined || view.groups.length === 0 ? null : <ul className={styles.groups} aria-label="Groups">{view.groups.map((group) => <Group key={group.id} row={row} group={group} phase={view.phaseOf(group)} items={view.itemsOf.get(group.id) ?? []} commands={commands} />)}</ul>}
           {(run?.moreGroups ?? 0) === 0 ? null : <p className={styles.more}>{`${String(run?.moreGroups)} more`}</p>}
           {view === undefined || view.rest.length === 0 ? null : <ul className={styles.items} aria-label="Items">{view.rest.map((item) => <Item key={item.id} row={row} item={item} commands={commands} />)}</ul>}
