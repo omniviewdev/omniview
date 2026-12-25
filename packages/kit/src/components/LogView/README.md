@@ -76,7 +76,7 @@ The clock of a row is `HH:MM:SS.mmm` in the viewer's local time, the mock's defa
 
 ## An excerpt
 
-`excerpt={12}` makes the view a part of another page: the last lines of a log, such as why a process ended. It is the same list over the same feed, as high as its lines up to that many rows, and it scrolls from there. It has no find bar, no level filter and no status strip; the heads of its columns are there for a screen reader alone, and the level column comes with the first line that has a level. It starts at the last line and follows the end; a reader who scrolls up stays where they are and follows again from the bottom. Put a way to the whole log beside it.
+`excerpt={12}` makes the view a part of another page: the last lines of a log, such as why a process ended. It is the same list over the same feed, as high as its lines up to that many rows, and it scrolls from there. It has no find bar, no level filter and no status strip; the heads of its columns are there for a screen reader alone, and the time and level columns come with the first line that has a time or a level. It starts at the last line and follows the end; a reader who scrolls up stays where they are and follows again from the bottom. Put a way to the whole log beside it.
 
 ## The controls
 

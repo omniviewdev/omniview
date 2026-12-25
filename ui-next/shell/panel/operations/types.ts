@@ -1,3 +1,4 @@
+import type { RunAnswer } from '../../activity/run/types';
 import type { ActivityFeed, ActivityRecordLike, SourceResolver, TaskState } from '../activity';
 import type { ToolBadge } from '../badge';
 import type { Subject } from '../subject';
@@ -32,12 +33,16 @@ export type Operation = {
   readonly scope?: string;
   /** Nobody answered the question before the run in time, so it never began. Its state is `denied`. */
   readonly unanswered?: boolean;
+  /** The person who started it said no to its question. */
+  readonly declined?: boolean;
   /** A plugin's own work: neither a person nor an agent started it. */
   readonly own: boolean;
   /** The connection of the work, when the window knows it. */
   readonly connection?: Extract<Subject, { readonly kind: 'connection' }> | undefined;
   /** Its question is open: a person has to answer before it begins. */
   readonly asks?: boolean;
+  /** Its producer says how it stands (`Operations.readRun`): the phase it is in, and what is wrong in it. */
+  readonly run?: ActivityRecordLike['run'];
   /** Another attempt can be started explicitly. This never describes a request to cancel work. */
   readonly retry?: 'available' | 'requested';
   readonly title: string;
@@ -113,6 +118,9 @@ export type OperationRetry = {
   readonly run: (record: ActivityRecordLike, retryCurrent: () => boolean, watchActivity: ActivityFeed['subscribe']) => Promise<boolean>;
 };
 
+/** The question that is open while another one was asked for: the operation it is of and the way to it, where it is of one. */
+export type AnotherQuestion = { readonly title: string; readonly answer: () => void } | { readonly title?: undefined; readonly answer?: undefined };
+
 export type OperationsDeps = {
   readonly feed: ActivityFeed;
   readonly resolve: SourceResolver;
@@ -120,7 +128,7 @@ export type OperationsDeps = {
   /** Told once for each cancel that failed. */
   readonly fail?: ((failure: CancelFailure) => void) | undefined;
   /** Told when the question of an operation that still waits could not be brought to the front. */
-  readonly unanswerable?: ((title: string) => void) | undefined;
+  readonly unanswerable?: ((title: string, another?: AnotherQuestion) => void) | undefined;
 };
 
 export type Operations = {
@@ -143,4 +151,8 @@ export type Operations = {
   readonly clear: (ids: readonly string[]) => Promise<readonly string[]>;
   /** Takes `clear` back, in the same way. */
   readonly restore: (ids: readonly string[]) => Promise<readonly string[]>;
+  /** How a run stands now. Never rejects: a failure is logged, and answers `undefined`. */
+  readonly readRun: (id: string) => Promise<RunAnswer | undefined>;
+  /** Whether the window has a page that shows a resource. */
+  readonly shows: NonNullable<SourceResolver['shows']>;
 };

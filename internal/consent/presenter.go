@@ -70,7 +70,8 @@ type presenter struct {
 
 	mu       sync.Mutex
 	warm     *child // started, no prompt yet
-	asking   *child // shows the question of a run
+	asking   *child // shows a question that is not followed
+	question string // the id of that question
 	failures int    // warm children in a row that died unused
 }
 
@@ -92,7 +93,7 @@ func newPresenter(argument string, frame func() (application.Rect, bool)) *prese
 	life, end := context.WithCancel(context.Background())
 	return &presenter{
 		argument: argument, system: "", drawnLimit: drawnLimit, silenceLimit: silenceLimit, frame: frame, theme: nil, life: life, end: end, reaped: sync.WaitGroup{},
-		mu: sync.Mutex{}, warm: nil, asking: nil, failures: 0,
+		mu: sync.Mutex{}, warm: nil, asking: nil, question: "", failures: 0,
 	}
 }
 
@@ -139,7 +140,7 @@ func (p *presenter) ApproveEnd(ctx context.Context, req access.Confirmation, cha
 	}
 	// The system's dialog holds the main thread of its process, which can then not end by itself.
 	defer c.kill()
-	proof, err := p.exchange(ctx, c, false, body, now, systemLimit)
+	proof, err := p.exchange(ctx, c, false, body, "", now, systemLimit)
 	if err != nil {
 		return false, err
 	}
@@ -179,7 +180,7 @@ func (p *presenter) approve(ctx context.Context, req access.Confirmation, now *f
 		if err != nil {
 			return false, err
 		}
-		proof, err := p.exchange(ctx, c, warm, body, now, p.drawnLimit)
+		proof, err := p.exchange(ctx, c, warm, body, req.ID, now, p.drawnLimit)
 		if warm && errors.Is(err, errNotDelivered) {
 			continue
 		}
@@ -195,15 +196,18 @@ func (p *presenter) approve(ctx context.Context, req access.Confirmation, now *f
 	}
 }
 
-func (p *presenter) Front() bool {
+func (p *presenter) Front(question string) (bool, bool) {
 	// The broker asks one question at a time, and nothing but this writes to the child of one that is not followed.
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.asking == nil {
-		return false
+		return false, false
 	}
-	_, err := p.asking.send.Write([]byte{raise})
-	return err == nil
+	if p.question != question {
+		return false, true
+	}
+	_, err := p.asking.send.Write(raiseOf(question))
+	return err == nil, false
 }
 
 func (p *presenter) anchor() *application.Rect {
@@ -359,7 +363,7 @@ func (p *presenter) spawn(argument string) (*child, error) {
 // stays open across the dialog: EOF revokes consent in the child even if the
 // parent disappears without cancelling its context. While the user decides,
 // the next warm child starts.
-func (p *presenter) exchange(ctx context.Context, c *child, warm bool, body []byte, now *followed, drawn time.Duration) (decisionProof, error) {
+func (p *presenter) exchange(ctx context.Context, c *child, warm bool, body []byte, question string, now *followed, drawn time.Duration) (decisionProof, error) {
 	defer context.AfterFunc(ctx, c.stop)()
 	writeErr := writePacket(c.send, body)
 	if writeErr == nil {
@@ -369,11 +373,11 @@ func (p *presenter) exchange(ctx context.Context, c *child, warm bool, body []by
 	}
 	if now == nil && writeErr == nil {
 		p.mu.Lock()
-		p.asking = c
+		p.asking, p.question = c, question
 		p.mu.Unlock()
 		defer func() {
 			p.mu.Lock()
-			p.asking = nil
+			p.asking, p.question = nil, ""
 			p.mu.Unlock()
 		}()
 	}

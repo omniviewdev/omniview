@@ -1214,6 +1214,7 @@ func TestViewSaysThatAQuestionWasNotAnswered(t *testing.T) {
 		require.NoError(t, err)
 		return record.ID
 	}
+	declined, refused := finish(stateDenied, QuestionDeclined), finish(stateDenied, "The credential does not allow it.")
 	expired, failed, done := finish(stateFailed, QuestionExpired), finish(stateFailed, "The operation exceeded its deadline."), finish(stateSucceeded, QuestionExpired)
 
 	reopened, err := NewService(root, nil)
@@ -1222,5 +1223,7 @@ func TestViewSaysThatAQuestionWasNotAnswered(t *testing.T) {
 		require.True(t, nativeActionView(t, service.Snapshot(), expired).Unanswered)
 		require.False(t, nativeActionView(t, service.Snapshot(), failed).Unanswered)
 		require.False(t, nativeActionView(t, service.Snapshot(), done).Unanswered)
+		require.True(t, nativeActionView(t, service.Snapshot(), declined).Declined)
+		require.False(t, nativeActionView(t, service.Snapshot(), refused).Declined)
 	}
 }

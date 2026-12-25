@@ -59,8 +59,8 @@ const VERBS: Readonly<Record<string, string>> = Object.freeze({
 /** A table of the model's own, read by what a person wrote: a word like `constructor` is not an entry. */
 const lookup = (table: Readonly<Record<string, string>>, word: string): string | undefined => (Object.hasOwn(table, word) ? table[word] : undefined);
 
-const STATE_WORD: Readonly<Record<State, string>> = { queued: 'Queued', running: '', paused: 'Paused', succeeded: '', failed: '', cancelled: 'Canceled', unknown: 'Outcome unknown.' };
-const OPERATION_OUTCOME: Readonly<Partial<Record<State, string>>> = { failed: 'failed', succeeded: 'finished', cancelled: 'canceled', unknown: 'ended with an unknown outcome' };
+const STATE_WORD: Readonly<Record<State, string>> = { queued: 'Queued', running: '', paused: 'Paused', succeeded: '', failed: '', cancelled: 'Stopped', unknown: 'Outcome unknown.' };
+const OPERATION_OUTCOME: Readonly<Partial<Record<State, string>>> = { failed: 'failed', succeeded: 'finished', cancelled: 'stopped', unknown: 'ended with an unknown outcome' };
 const MESSAGE_OUTCOME: Readonly<Partial<Record<Severity, string>>> = { error: 'failed', success: 'finished', warning: 'need attention' };
 
 const plural = (noun: string): string => (/(s|x|z|ch|sh)$/.test(noun) ? `${noun}es` : /[^aeiou]y$/.test(noun) ? `${noun.slice(0, -1)}ies` : `${noun}s`);

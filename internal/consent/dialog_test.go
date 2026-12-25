@@ -208,12 +208,12 @@ func TestThePersonCanAskForTheWindowOfAnOpenQuestion(t *testing.T) {
 		body, err := encodePayload(testFrame(), maxPromptBytes)
 		require.NoError(t, err)
 		require.NoError(t, writePacket(parent, body))
-		for range 2 {
-			_, err = parent.Write([]byte{raise})
+		for _, question := range []string{testFrame().Request.ID, "another", testFrame().Request.ID} {
+			_, err = parent.Write(raiseOf(question))
 			require.NoError(t, err)
 		}
 		synctest.Wait()
-		require.Equal(t, 2, raised)
+		require.Equal(t, 2, raised, "for its own question alone")
 		require.NoError(t, d.ctx.Err())
 		require.Equal(t, pending, d.decision, "to be seen answers nothing")
 

@@ -11,6 +11,8 @@ import { openLabel, RunView, type RunCommands } from '../../activity/run/RunView
 import { placeOf, StopQuestion } from '../../activity/run/StopQuestion';
 import { useListFocus } from '../../activity/useListFocus';
 import { useSeen } from '../../activity/useSeen';
+import { useRun } from '../../activity/run/useRun';
+import { useRunCommands } from '../../activity/run/useRunCommands';
 import { useSteadyRows } from '../../activity/useSteadyRows';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
@@ -28,7 +30,13 @@ import { ANSWER, CANCELING, OPEN_ICON, OPENING_RETRY } from './words';
 const TOOLS_LABEL = `${OPERATIONS_WORDS.name} tools`;
 
 /** A cell is a function of its row alone, so what it can do comes down by context. */
-type List = { readonly commands: RunCommands; readonly chosen: string | undefined; readonly choose: (id: string) => void };
+type List = {
+  readonly commands: RunCommands;
+  readonly chosen: string | undefined;
+  readonly choose: (id: string) => void;
+  /** The column that has Answer in it: the first of these three that the list draws. */
+  readonly answerIn: 'progress' | 'actions' | 'state';
+};
 const ListContext = createContext<List | null>(null);
 
 function useList(): List {
@@ -55,12 +63,24 @@ function NameCell({ row }: { readonly row: Operation }) {
   );
 }
 
-function ProgressCell({ row }: { readonly row: Operation }) {
+function AnswerButton({ row }: { readonly row: Operation }) {
   const { commands } = useList();
-  if (row.asks) {
-    return <Button size="compact" description={nameOf(row)} onClick={() => {
+  return (
+    <Button size="compact" description={nameOf(row)} onClick={() => {
       commands.answer(row);
-    }}>{ANSWER}</Button>;
+    }}>{ANSWER}</Button>
+  );
+}
+
+/** Beside the run that is shown there is no other place for Answer, and its heading says the state. */
+function StateCell({ row }: { readonly row: Operation }) {
+  const { answerIn } = useList();
+  return row.asks && answerIn === 'state' ? <AnswerButton row={row} /> : <OperationState row={row} />;
+}
+
+function ProgressCell({ row }: { readonly row: Operation }) {
+  if (row.asks) {
+    return <AnswerButton row={row} />;
   }
 
   const track = trackOf(row);
@@ -108,7 +128,11 @@ function PlaceCell({ row }: { readonly row: Operation }) {
 
 /** Stop, Retry, Open: each has a place of its own, so that none comes under a pointer that was on its way to another. */
 function ActionsCell({ row }: { readonly row: Operation }) {
-  const { commands } = useList();
+  const { commands, answerIn } = useList();
+  if (row.asks && answerIn === 'actions') {
+    return <span className={styles.answer}><AnswerButton row={row} /></span>;
+  }
+
   const name = nameOf(row);
   const stopping = row.cancel === 'requested';
   const opening = row.retry === 'requested';
@@ -135,7 +159,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
     id: 'operation', header: 'Operation', fit: 'id', lead: 12, text: (row) => (isSection(row) ? row.title : `${nameOf(row)}${row.actorLabel === 'You' || row.actorLabel === undefined ? '' : ` ${row.actorLabel}`}`),
     cell: (row) => (isSection(row) ? <span className={styles.section}><strong>{row.title}</strong>{row.count === 0 ? null : <span>{row.count.toLocaleString('en-US')}</span>}</span> : <NameCell row={row} />),
   },
-  { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: run((row) => <OperationState row={row} />) },
+  { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: run((row) => <StateCell row={row} />) },
   { id: 'progress', header: 'Progress', fit: 'fixed', width: 240, cell: run((row) => <ProgressCell row={row} />) },
   { id: 'target', header: 'Connection', fit: 'fixed', width: 176, cell: run((row) => <PlaceCell row={row} />) },
   { id: 'source', header: 'Plugin', fit: 'fixed', width: 128, cell: run(({ source }) => <Muted>{source.name === '' ? 'Omniview' : source.name}</Muted>) },
@@ -143,13 +167,16 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
   { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 100, cell: run((row) => <ActionsCell row={row} />) },
 ];
 
+/** What a view with room to spare gives the words that are longest. */
+const wider = (by: Readonly<Record<string, number>>) => COLUMNS.map((column) => (column.width === undefined ? column : { ...column, width: column.width + (by[column.id] ?? 0) }));
+
 const without = (...ids: readonly string[]) => COLUMNS.filter(({ id }) => !ids.includes(id));
 
 /** Beside the run that is shown, which says the rest. */
 const BESIDE = without('progress', 'target', 'source', 'actions');
 
 /** What a view of at least this width has room for, the name included. Under the last one the run that is shown takes the place of the list. */
-const ROOMS = [[1080, COLUMNS], [960, without('source')], [760, without('source', 'target')], [0, without('source', 'target', 'progress')]] as const;
+const ROOMS = [[1320, wider({ progress: 120, target: 72 })], [1200, wider({ progress: 56, target: 40 })], [1080, COLUMNS], [960, without('source')], [760, without('source', 'target')], [0, without('source', 'target', 'progress')]] as const;
 const NARROW = 760;
 
 /** The step of `ROOMS` that the view has, which changes only from step to step. A view that is not laid out has room for all. */
@@ -223,7 +250,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
   const wanted = useMemo(() => rowsOf(left, filters.kind, midnight, unseen), [left, filters.kind, midnight, unseen]);
   const listed = useMemo(() => new Set(wanted.map(keyOf)), [wanted]);
   const focus = useListFocus(view, listed);
-  const { rows, fresh, moved, update } = useSteadyRows(wanted, runs, focus.busy, JSON.stringify([filters.kind, filters.plugin, filters.target, words]));
+  const { rows, fresh, moved, update } = useSteadyRows(wanted, runs, focus.busy, JSON.stringify([filters.kind, filters.plugin, filters.target, words]), focus.on);
   useSeen(operations, view);
   // React writes the attributes of a controlled field again at each draw: the field is drawn when its words change, not at each step of a run.
   const search = useMemo(() => (
@@ -245,23 +272,14 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
       view.querySelector<HTMLElement>('[data-run-shown] [data-close]')?.focus();
     }
   }, [replaced, view]);
-  const detail = useMemo(() => (shown === undefined ? undefined : runOfBatch(shown, snapshot.rows)), [shown, snapshot.rows]);
+  const told = useRun(operations, shown);
+  const detail = useMemo(() => told ?? (shown === undefined ? undefined : runOfBatch(shown, snapshot.rows)), [told, shown, snapshot.rows]);
 
-  const commands = useMemo<RunCommands>(() => ({
-    stop: setStopping,
-    answer: (row) => {
-      void operations.answer(row.id);
-    },
-    retry: (row) => {
-      void operations.retry(row.id, row.attempt?.id ?? row.id);
-    },
-    open: (row, event) => {
-      if (row.subject !== undefined) {
-        open(row.subject, event);
-      }
-    },
-  }), [operations, open]);
-  const context = useMemo<List>(() => ({ commands, chosen: shown?.id, choose: setChosen }), [commands, shown?.id]);
+  const commands = useRunCommands(operations, open, setStopping);
+  const drawn = shown === undefined || isNarrow ? room : BESIDE;
+  const isDrawn = (column: string) => drawn.some(({ id }) => id === column) && columns.layout?.hidden?.includes(column) !== true;
+  const answerIn = isDrawn('progress') ? 'progress' : isDrawn('actions') ? 'actions' : 'state';
+  const context = useMemo<List>(() => ({ commands, chosen: shown?.id, choose: setChosen, answerIn }), [commands, shown?.id, answerIn]);
 
   const frame = (content: ReactNode): ReactElement => (
     <div className={styles.operations}>
@@ -342,7 +360,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
           <div className={styles.line}>
             <SegmentedControl<Kind> label="State" value={filters.kind} onValueChange={(kind) => {
               set({ kind });
-            }} options={[{ value: 'all', label: 'All' }, option('asks', 'Needs an answer'), option('running', 'Running'), option('failed', 'Failed'), option('unknown', 'Unknown'), { value: 'ended', label: 'Ended' }]} />
+            }} options={[{ value: 'all', label: 'All' }, option('asks', 'Needs an answer'), option('running', 'Running'), option('failed', 'Failed'), option('unknown', 'Unknown'), { value: 'ended', label: 'Ended' }, option('background', 'Background')]} />
             {/* Its room is always there: a word that comes must not move the list. Under the pointer the list takes what waits when the pointer leaves it; the keys have to say so. */}
             <span className={styles.waiting}>
               {waiting === undefined ? null : !focus.byKeys ? <span className={styles.muted}>{waiting}</span> : <Button size="compact" variant="ghost" data-fresh="" onClick={() => {
@@ -371,9 +389,9 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
             <ListContext value={context}>
               <DataView<Row>
                 label={OPERATIONS_WORDS.name}
-                state={rows.length > 0 ? { kind: 'ready' } : { kind: 'no-match', title: 'No match' }}
+                state={rows.length > 0 ? { kind: 'ready' } : { kind: 'no-match', title: isFiltered ? 'No match' : OPERATIONS_EMPTY.title }}
                 table={{
-                  rows, getRowKey: keyOf, columns: shown === undefined || isNarrow ? room : BESIDE, layout: columns.layout, onLayoutChange: shown === undefined && room === COLUMNS ? columns.onLayoutChange : undefined, lines: 1, rowsAreImmutable: true,
+                  rows, getRowKey: keyOf, columns: drawn, layout: columns.layout, onLayoutChange: shown === undefined && room.length === COLUMNS.length ? columns.onLayoutChange : undefined, lines: 1, rowsAreImmutable: true,
                   onRowActivate: (row) => {
                     if (!isSection(row)) {
                       context.choose(row.id);

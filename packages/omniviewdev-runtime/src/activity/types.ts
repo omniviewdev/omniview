@@ -143,6 +143,8 @@ export type ActivityRecord = {
   readonly batchSkipped?: boolean;
   /** The run never began: nobody answered its question in time. */
   readonly unanswered?: boolean;
+  /** The run never began: the person who started it said no to its question. */
+  readonly declined?: boolean;
   readonly run?: ActivityRunSummary;
   /** The run waits for the answer to its question. */
   readonly asking?: boolean;

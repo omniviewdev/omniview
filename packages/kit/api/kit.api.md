@@ -3942,6 +3942,7 @@ export type PageHeaderCommand = {
     readonly icon?: IconName | undefined;
     readonly disabledReason?: string | undefined;
     readonly busy?: boolean | undefined;
+    readonly gone?: boolean | undefined;
     readonly menu?: readonly MenuItem[] | undefined;
 };
 

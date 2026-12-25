@@ -1,9 +1,9 @@
 import type { WindowActivity } from '../activity';
 import type { Operation, OperationsSnapshot } from '../panel/operations/types';
-import { isOpenFailure, listed, nameOf, tally } from './model';
+import { isOpenFailure, listed, nameOf, tally, windowWorkOf } from './model';
 
 /** The kinds of run a person can ask for. */
-export type Kind = 'all' | 'asks' | 'running' | 'failed' | 'unknown' | 'ended';
+export type Kind = 'all' | 'asks' | 'running' | 'failed' | 'unknown' | 'ended' | 'background';
 export type Filters = { readonly kind: Kind; readonly plugin: string; readonly target: string; readonly words: string };
 export const NO_FILTERS: Filters = { kind: 'all', plugin: '', target: '', words: '' };
 
@@ -30,8 +30,17 @@ export function headingOf(section: Section['section'], count: number): Section {
   return made;
 }
 
+/** Work of the window itself, which nobody asked for. */
+const isBackground = (row: Operation): boolean => windowWorkOf(row) !== undefined;
+
 const isKind = (row: Operation, kind: Kind): boolean => {
+  // It is with the person's own only while it needs a look.
+  if (kind !== 'background' && isBackground(row) && !isOpenFailure(row)) {
+    return false;
+  }
+
   switch (kind) {
+    case 'background': return isBackground(row);
     case 'all': return true;
     case 'asks': return row.active && row.asks === true;
     case 'running': return row.active && row.asks !== true;
