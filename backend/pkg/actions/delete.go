@@ -337,6 +337,13 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 		return result, err
 	}
 	parent, children, approval, err := h.confirmBatch(ctx, plan.Lifetime, confirmation, records, nil)
+	if err == nil {
+		// From here on a withdrawal from the window takes nothing back.
+		if err = h.deletions.approve(key); err != nil {
+			finishBatchRefusal(approval.ctx, parent, children, err)
+			approval.end()
+		}
+	}
 	if err != nil {
 		if parent != nil {
 			result.Record = parent.Current()
@@ -345,11 +352,6 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 	}
 	defer approval.end()
 	lost, err := h.settleDelete(approval, plan, requests, cancel)
-	// Provider reads may outlive the displayed evidence. Ask for the echo only
-	// after they finish; the native commit still reauthorizes the operation.
-	if err == nil && approval.ctx.Value(wailsDeleteOriginKey{}) != nil {
-		err = h.deletions.awaitOrigin(approval.ctx, key)
-	}
 	var runCtx context.Context
 	if err == nil {
 		runCtx, err = approval.commit()

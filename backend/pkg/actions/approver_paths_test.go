@@ -140,8 +140,6 @@ type approverRig struct {
 	closeWindow func(window uint)
 	// quit is the application ending: the hub revokes every question that stands.
 	quit func()
-	// settle runs after the person approved the request of window id, for a path whose window must also echo what it was asked.
-	settle func(window uint)
 	// foreign makes one request from each kind of caller that is not a window of the person's, and says how it ended.
 	foreign map[string]func() string
 	// question is the whole question the person must be shown for a request made from window id: written out from the request, not built by
@@ -250,7 +248,6 @@ func openActionRig(t *testing.T, person *scriptedApprover) approverRig {
 		giveUp:      last.giveUp,
 		closeWindow: windows.closeWindow,
 		quit:        hub.StopConsent,
-		settle:      func(uint) {},
 		foreign: map[string]func() string{
 			"automation": func() string { return run(automationCaller(t)) },
 			"plugin":     func() string { return run(invocation.ForPlugin(pipelineGuardPlugin).Context(t.Context())) },
@@ -317,7 +314,6 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 		giveUp:      last.giveUp,
 		closeWindow: windows.closeWindow,
 		quit:        f.hub.StopConsent,
-		settle:      func(uint) {},
 		foreign: map[string]func() string{
 			"automation": func() string { return run(automationCaller(t)) },
 			"host":       func() string { return run(invocation.HostContext(t.Context())) },
@@ -352,13 +348,12 @@ func laneRequestJSON(token string) string {
 }
 
 func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
-	f := newWailsDeleteOriginFixture(t)
+	f := newWailsDeleteFixture(t)
 	controller, ok := f.service.controller.(*wailsLaneController)
 	require.True(t, ok)
 	controller.SetBroker(rigBroker(person))
 	callers := map[uint]context.Context{1: f.caller, 2: f.otherCaller}
 	closers := map[uint]func() context.Context{1: f.replaceCaller, 2: f.replaceOther}
-	awaiting := map[uint][]string{}
 	last := &lastRequest{t: t, end: nil}
 	reference := resourcev2.ResourceReference{
 		Address: resourcev2.ResourceAddress{
@@ -390,7 +385,6 @@ func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
 	return approverRig{
 		ask: func(window uint) <-chan string {
 			token := wailsTestDeleteToken()
-			awaiting[window] = append(awaiting[window], token)
 			ctx := last.context(callers[window])
 			return goOutcome(func() string {
 				result, runErr := f.service.Run(ctx, wailsTestDeletePlugin, laneDelete, laneRequestJSON(token))
@@ -408,14 +402,6 @@ func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
 			closers[window]()
 		},
 		quit: controller.StopConsent,
-		settle: func(window uint) {
-			token := awaiting[window][0]
-			awaiting[window] = awaiting[window][1:]
-			synctest.Wait()
-			challenge := f.current(callers[window], t, wailsTestDeletePlugin, token, "")
-			require.NotEmpty(t, challenge)
-			require.Empty(t, f.current(callers[window], t, wailsTestDeletePlugin, token, challenge))
-		},
 		foreign: map[string]func() string{
 			"host": func() string {
 				_, runErr := f.service.Run(invocation.HostContext(t.Context()), wailsTestDeletePlugin, laneDelete, laneRequestJSON(wailsTestDeleteToken()))
@@ -496,7 +482,6 @@ func openRawDeleteRig(t *testing.T, person *scriptedApprover) approverRig {
 		giveUp:      last.giveUp,
 		closeWindow: windows.closeWindow,
 		quit:        hub.StopConsent,
-		settle:      func(uint) {},
 		foreign: map[string]func() string{
 			"host":       func() string { return <-run(invocation.HostContext(t.Context())) },
 			"automation": func() string { return <-run(automationCaller(t)) },
@@ -569,7 +554,6 @@ func openCommandRig(t *testing.T, person *scriptedApprover) approverRig {
 		giveUp:      last.giveUp,
 		closeWindow: windows.closeWindow,
 		quit:        hub.StopConsent,
-		settle:      func(uint) {},
 		foreign: map[string]func() string{
 			"host":       func() string { return run(invocation.HostContext(t.Context())) },
 			"automation": func() string { return run(automationCaller(t)) },
@@ -620,7 +604,6 @@ func scenarioApproved(t *testing.T, person *scriptedApprover, rig approverRig, w
 	done := rig.ask(1)
 	rig.requireQuestion(t, <-person.asked, 1)
 	person.answer <- true
-	rig.settle(1)
 	require.Equal(t, want.approved, <-done)
 	require.Equal(t, rig.perRequest, rig.effects())
 }
@@ -683,20 +666,17 @@ func scenarioSecondRequest(t *testing.T, person *scriptedApprover, rig approverR
 		require.Equal(t, want.second, <-second)
 		require.Equal(t, recorded, rig.records(), "a second request that is refused at once leaves no run")
 		person.answer <- true
-		rig.settle(1)
 		require.Equal(t, want.first, <-first)
 		require.Equal(t, rig.perRequest, rig.effects(), "only the request that was asked got through")
 		return
 	}
 	person.answer <- true
-	rig.settle(1)
 	require.Equal(t, want.first, <-first)
 	secondQuestion := <-person.asked
 	rig.requireQuestion(t, secondQuestion, 1)
 	require.NotEqual(t, firstQuestion.ID, secondQuestion.ID)
 	require.NotEqual(t, firstQuestion.InvocationID, secondQuestion.InvocationID)
 	person.answer <- true
-	rig.settle(1)
 	require.Equal(t, want.second, <-second)
 	require.Equal(t, 2*rig.perRequest, rig.effects())
 }
@@ -716,7 +696,6 @@ func scenarioOtherWindowAsks(t *testing.T, person *scriptedApprover, rig approve
 	rig.requireQuestion(t, secondQuestion, 2)
 	require.NotEqual(t, firstQuestion.SessionID, secondQuestion.SessionID, "each window is its own caller")
 	person.answer <- true
-	rig.settle(2)
 	require.Equal(t, want.approved, <-second)
 	require.Equal(t, rig.perRequest, rig.effects(), "only the second window's request, which was approved, got through")
 }
@@ -728,7 +707,6 @@ func scenarioOtherWindowCloses(t *testing.T, person *scriptedApprover, rig appro
 	rig.closeWindow(2)
 	synctest.Wait()
 	person.answer <- true
-	rig.settle(1)
 	require.Equal(t, want.approved, <-done)
 	require.Equal(t, rig.perRequest, rig.effects())
 }

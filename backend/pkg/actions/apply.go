@@ -509,6 +509,9 @@ func (h *Hub) askApply(pending *pendingConsent, recording Recording, place *seat
 	confirmation.Context = &reason
 	err = h.askSeated(askingAbout(pending.ctx, recording), place, confirmation)
 	pending.answered(err == nil)
+	if err == nil {
+		keepRunning(pending.ctx)
+	}
 	return err
 }
 

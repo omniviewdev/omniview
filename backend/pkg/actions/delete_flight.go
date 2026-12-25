@@ -35,7 +35,8 @@ type deleteFlightKey struct {
 type deleteFlight struct {
 	pending context.CancelFunc // nil after commit or withdrawal
 	expires time.Time          // nonzero only for a replay refusal marker
-	origin  *deleteOriginChallenge
+	// approved is set by the person's yes: a withdrawal from the window takes nothing back after it.
+	approved bool
 }
 
 // deleteFlights stores no action arguments or results. Markers cover both
@@ -131,7 +132,7 @@ func (d *deleteFlights) begin(ctx context.Context, key deleteFlightKey, cancel c
 	if err := d.reserveLocked(key); err != nil {
 		return err
 	}
-	d.entries[key] = deleteFlight{pending: cancel, expires: time.Time{}, origin: nil}
+	d.entries[key] = deleteFlight{pending: cancel, expires: time.Time{}}
 	return nil
 }
 
@@ -146,9 +147,11 @@ func (d *deleteFlights) withdraw(key deleteFlightKey) error {
 		return err
 	}
 	cancel := entry.pending
+	if entry.approved {
+		cancel = nil
+	}
 	if cancel != nil {
 		entry.pending = nil
-		entry.origin = nil
 		d.entries[key] = entry
 	}
 	d.mu.Unlock()
@@ -170,7 +173,20 @@ func (d *deleteFlights) rememberWithdrawalLocked(key deleteFlightKey, now time.T
 	}
 	// The token is not from the future, so this covers its entire admission
 	// lifetime. Active and finished requests are acknowledged independently.
-	d.entries[key] = deleteFlight{pending: nil, expires: now.Add(deleteTokenRetention), origin: nil}
+	d.entries[key] = deleteFlight{pending: nil, expires: now.Add(deleteTokenRetention)}
+	return nil
+}
+
+// approve records the person's yes to the pending question, unless it was withdrawn first.
+func (d *deleteFlights) approve(key deleteFlightKey) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	entry := d.entries[key]
+	if entry.pending == nil {
+		return context.Canceled
+	}
+	entry.approved = true
+	d.entries[key] = entry
 	return nil
 }
 
@@ -191,7 +207,7 @@ func (d *deleteFlights) commit(ctx context.Context, key deleteFlightKey) error {
 
 func (d *deleteFlights) finish(key deleteFlightKey) {
 	d.mu.Lock()
-	d.entries[key] = deleteFlight{pending: nil, expires: time.Now().Add(deleteTokenRetention), origin: nil}
+	d.entries[key] = deleteFlight{pending: nil, expires: time.Now().Add(deleteTokenRetention)}
 	d.mu.Unlock()
 }
 

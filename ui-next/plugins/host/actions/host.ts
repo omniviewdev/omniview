@@ -362,15 +362,16 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   }
 
   function syncForeground() {
-    const next = readForeground();
-    if (next === foreground) {
-      return;
-    }
-
     // The page is not asked whether it is current: a page says it is not while the document is hidden.
     if (document.hidden && foreground !== undefined && publication?.foreground === foreground && publication.stood) {
       const value = valueOf(publication, foreground);
       covered = value === undefined ? covered : { location: foreground.location, value };
+    }
+
+    // Out of sight is no change of place: what the page holds is kept, so that what runs on it goes on. `readForeground` offers nothing of it meanwhile.
+    const next = readPlace();
+    if (next === foreground) {
+      return;
     }
 
     foreground = next;
@@ -454,7 +455,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       return undefined;
     }
 
-    return readForeground() === current ? current : undefined;
+    // A page out of sight is still the page of its visit, and goes on publishing what it shows.
+    return readPlace() === current ? current : undefined;
   }
 
   function retain(owner: Ready, connection: string): Lease {
@@ -832,8 +834,10 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       }
 
       update(() => {
-        // The page says again what it is: what was kept of it is over.
-        covered = undefined;
+        // The page says again what it is, in sight: what was kept of it is over.
+        if (!document.hidden) {
+          covered = undefined;
+        }
         const previous = publication?.slot === slot ? publication : undefined;
         if (!previous) {
           releasePage();
@@ -918,11 +922,17 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         lifecycle.store.retryFailedDiscovery();
       };
 
-      document.addEventListener('visibilitychange', placeChanged);
+      // Those who held off while the window was out of sight are told when it shows.
+      const sightChanged = () => {
+        placeChanged();
+        changed();
+      };
+
+      document.addEventListener('visibilitychange', sightChanged);
       window.addEventListener('focus', retryCatalogs);
       window.addEventListener('online', retryCatalogs);
       stops.push(() => {
-        document.removeEventListener('visibilitychange', placeChanged);
+        document.removeEventListener('visibilitychange', sightChanged);
         window.removeEventListener('focus', retryCatalogs);
         window.removeEventListener('online', retryCatalogs);
       });

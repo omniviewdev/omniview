@@ -377,6 +377,9 @@ func (s *streamEstablishment) beginDispatch(ctx, producerCtx context.Context, ac
 	if err == nil {
 		err = action.consent.commit()
 	}
+	if err == nil {
+		keepWrite(ctx, action)
+	}
 	if err == nil && proof != nil {
 		err = proof.consume(producerCtx, ctx, action.Request)
 	}

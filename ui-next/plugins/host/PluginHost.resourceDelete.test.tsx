@@ -9,7 +9,7 @@ import type { ActionDescriptor, HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeleteBatchRequest, DeleteBatchResult } from '../../../packages/omniviewdev-runtime/src/action/host';
-import { checkDeleteOrigin, runDeleteBatch, withdrawDeleteBatch } from '../../../packages/omniviewdev-runtime/src/action/hostClient';
+import { runDeleteBatch, withdrawDeleteBatch } from '../../../packages/omniviewdev-runtime/src/action/hostClient';
 import { CheckConnection } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
 import { ConnectionStatus, ConnectionStatusCode } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
@@ -30,7 +30,7 @@ import type { PluginEntry } from './pluginStore';
 import type { HostRoute } from './route';
 
 vi.mock(import('../../../packages/omniviewdev-runtime/src/action/hostClient'), async original => ({
-  ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(), checkDeleteOrigin: vi.fn(),
+  ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(),
 }));
 const hostChanged = vi.hoisted(() => new Set<(event: { data: unknown; sender?: string }) => void>());
 const statusHeard = vi.hoisted(() => new Set<(event: { data: unknown }) => void>());
@@ -66,7 +66,6 @@ vi.mock(import('../../../packages/omniviewdev-runtime/src/bindings/github.com/om
 
 const submit = vi.mocked(runDeleteBatch);
 const withdraw = vi.mocked(withdrawDeleteBatch);
-const checkOrigin = vi.mocked(checkDeleteOrigin);
 const record: ActivityRecord = {
   id: 'delete-1', revision: 1, kind: 'task', severity: 'info', source: { pluginID: 'acme', connectionID: 'north' },
   createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', presentation: { title: 'Delete resources' },
@@ -328,8 +327,6 @@ beforeEach(() => {
   // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
   submit.mockReset().mockImplementation((_plugin, request) => CancellablePromise.resolve(accepted(request)));
   withdraw.mockReset();
-  // oxlint-disable-next-line typescript/promise-function-async -- Retain the binding promise's cancel method.
-  checkOrigin.mockReset().mockImplementation(() => CancellablePromise.resolve(''));
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(4000);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
   const prototype = HTMLDialogElement.prototype;

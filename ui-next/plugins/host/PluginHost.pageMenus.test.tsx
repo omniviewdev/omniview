@@ -987,6 +987,57 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
   }
 });
 
+it.each([
+  ['the action is on its way', 'running'],
+  ['its form is open', 'form'],
+] as const)('takes a window out of sight for no change of place, while %s', async (_case, at) => {
+  const form = at === 'form' ? { paramsSchema: { type: 'object', properties: { replicas: { type: 'integer', default: 2 } } } } : {};
+  serveRowActions([{ ...actionBase, id: 'restart', label: 'Restart item', effect: 'write', ...form } satisfies ActionDescriptor]);
+  const admission = Promise.withResolvers<{ task: { state: string } }>();
+  const cancel = vi.fn(async () => undefined);
+  nativeActions.startResourceAction.mockReturnValue(Object.assign(admission.promise, { cancel }));
+  await mount('list', { rows: [observedRow(ROWS[0])], record: row => row.record, menu: false, outlet: false });
+  await act(async () => undefined);
+  openRow('alpha');
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('menuitem', { name: 'Restart item' }));
+  if (at === 'running') {
+    await waitFor(() => {
+      expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
+    });
+  } else {
+    await screen.findByRole('dialog', { name: /^Restart item/ });
+  }
+
+  // Minimised, asleep or wholly covered: the engine hides the document, and shows it again.
+  const cover = async (hidden: boolean) => {
+    await act(async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+  try {
+    await cover(true);
+    await cover(false);
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+  }
+
+  expect(cancel).not.toHaveBeenCalled();
+  if (at === 'form') {
+    const open = screen.getByRole('dialog', { name: /^Restart item/ });
+    await user.click(within(open).getByRole('button', { name: /^(Restart item|Run)$/ }));
+    await waitFor(() => {
+      expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
+    });
+  }
+
+  await act(async () => {
+    admission.resolve({ task: { state: 'running' } });
+  });
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 it.each([false, true])('keeps idle readiness through the row popup and draft, but still rejects revocation (%s)', async revoke => {
   const report = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object' } } satisfies ActionDescriptor;
   serveRowActions([report]);

@@ -92,8 +92,8 @@ func TestWailsAccessRefusesEveryCallerButAnAuthenticatedWindow(t *testing.T) {
 // caller, and a page of another document, is refused by both with the same class, before the request is read.
 func TestWailsAccessAdmitsExactlyTheCallersRunAdmits(t *testing.T) {
 	controller := &accessController{answer: []resourcev2.ActionAccess{}}
-	nativeService, native, _ := newWailsLaneFixture(t, controller)
 	synctest.Test(t, func(t *testing.T) {
+		nativeService, native, _ := newWailsLaneFixture(t, controller)
 		const sweep = time.Millisecond
 		page := &wailsTestPage{id: 1, client: "browser-document"}
 		var socket atomic.Pointer[wailsTestPage]

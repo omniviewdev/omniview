@@ -777,7 +777,8 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
     const isLive = options?.current;
     let ready = true;
     let preflight = currentBeforeSend;
-    const current = () => ready && available() && (isLive?.() ?? true) && (preflight?.() ?? true);
+    // A window out of sight (minimised, asleep or covered, which is all one to the engine) tells nothing new of its place: it is judged again when it shows.
+    const current = () => ready && (document.hidden || (available() && (isLive?.() ?? true) && (preflight?.() ?? true)));
     const check = () => {
       signal.throwIfAborted();
       if (!current()) {
@@ -917,7 +918,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
         return true;
       }
 
-      const seen = follow();
+      const seen = document.hidden ? undefined : follow();
       if (seen === undefined) {
         return false;
       }

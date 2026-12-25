@@ -430,6 +430,7 @@ func (h *Hub) commitUnaryDispatch(ctx context.Context, pluginID string, action p
 	if err := action.consent.commit(); err != nil {
 		return err
 	}
+	keepWrite(ctx, action)
 	if proof != nil {
 		return proof.consume(ctx, admissionCtx, action.Request)
 	}

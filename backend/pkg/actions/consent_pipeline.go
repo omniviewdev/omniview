@@ -132,6 +132,8 @@ type pendingConsent struct {
 	// refused is set, under the same lock, when the question was answered with anything but a yes (a decline, an expiry, a failure to ask): that answer
 	// stands, with its own class, and nothing withdraws it.
 	refused bool
+	// approved is set by the person's yes: the window takes nothing back after it.
+	approved bool
 }
 
 type consentDispatchKey struct{}
@@ -204,7 +206,7 @@ func (h *Hub) beginConsent(ctx, lifetime context.Context) (*pendingConsent, erro
 	h.consentMu.Unlock()
 
 	wait, unlink := h.consentContext(ctx, lifetime)
-	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, fence: nil, done: sync.Once{}, committed: false, refused: false}, nil
+	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, fence: nil, done: sync.Once{}, committed: false, refused: false, approved: false}, nil
 }
 
 func (h *Hub) consentContext(ctx, lifetime context.Context) (context.Context, func()) {
@@ -270,20 +272,20 @@ func (p *pendingConsent) commit() error {
 	return nil
 }
 
-// answered marks the question answered. Anything but a yes stands as the answer: a withdrawal after it withdraws nothing. A yes can still be withdrawn
-// until the work is committed (during the recheck and the fence), and nothing is written then.
+// answered marks the question answered: the answer stands, and a withdrawal after it withdraws nothing.
 func (p *pendingConsent) answered(yes bool) {
 	p.hub.consentMu.Lock()
 	defer p.hub.consentMu.Unlock()
+	p.approved = p.approved || yes
 	p.refused = p.refused || !yes
 }
 
-// withdraw revokes the question and the work it gates, unless the work was already committed or the question was answered with anything but a yes: it says
-// whether it withdrew. It takes the lock that commit takes, so the work is either committed or withdrawn, never both.
+// withdraw revokes the question and the work it gates, unless it was answered or the work committed: it says whether it withdrew. It takes the lock
+// that commit takes, so the work is either committed or withdrawn, never both.
 func (p *pendingConsent) withdraw() bool {
 	p.hub.consentMu.Lock()
 	defer p.hub.consentMu.Unlock()
-	if p.committed || p.refused {
+	if p.committed || p.refused || p.approved {
 		return false
 	}
 	p.unlink()
@@ -740,6 +742,7 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	if err = h.askApprover(ctx, confirmation); err != nil {
 		return err
 	}
+	keepWrite(ctx, *action)
 	if err = recheckActionPolicy(ctx); err != nil {
 		return err
 	}
@@ -846,6 +849,7 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		approval.end()
 		return parent, children, nil, err
 	}
+	keepRunning(approval.ctx)
 	return parent, children, approval, nil
 }
 
@@ -1055,7 +1059,11 @@ func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, t
 	titleDelete(&confirmation, 1)
 	evidence := h.Evidence(ctx, target.Provider, input.Route, input.Reference)
 	confirmation.DependentCounts, confirmation.LinkedEvidence = &evidence.Counts, evidence.Linked
-	return h.askApprover(ctx, confirmation)
+	err = h.askApprover(ctx, confirmation)
+	if err == nil {
+		keepRunning(ctx)
+	}
+	return err
 }
 
 // Finish records the outcome before releasing an undispatched consent attempt.
