@@ -341,7 +341,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
     setProblem(known);
   };
 
-  const revisionHelp = schema?.properties?.[EXPECTED_SOURCE_REVISION]?.description ?? 'From the displayed resource.';
+  const revisionHelp = schema?.properties?.[EXPECTED_SOURCE_REVISION]?.description;
   const revisionError = problem?.kind === 'refused' ? problem.revision : errors?.[pointerOf([EXPECTED_SOURCE_REVISION])];
   return (
     <ActionSheet
@@ -415,7 +415,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
                 }}
               />
             )
-            : revision === undefined ? <Text as="p" tone="muted">This action has no parameters.</Text> : null}
+            : null}
           {previewable || step.status !== 'idle' ? <ActionPreviewResult step={step} pluginName={pluginName ?? item.ref.target.pluginID} /> : null}
         </Stack>
       </div>

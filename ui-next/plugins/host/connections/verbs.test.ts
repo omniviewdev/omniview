@@ -129,7 +129,7 @@ describe('disconnect', () => {
       confirmLabel: 'Disconnect',
       tone: 'danger',
       subject: { name: 'north', kind: 'Connection', meta: 'north description', status: { label: 'Connected' } },
-      message: '2 open tabs and 1 session of north will lose the connection. You can connect again at any time.',
+      message: '2 open tabs and 1 session of north will lose the connection.',
       busy: false,
     });
     verbs.questions.cancel();
@@ -156,7 +156,7 @@ describe('disconnect', () => {
     api.stop.mockRejectedValueOnce(wails(envelope('The server did not stop in time.'))).mockResolvedValueOnce(undefined).mockRejectedValueOnce(wails(envelope('The server did not stop in time.')));
 
     const retried = verbs.disconnect('acme', 'north');
-    expect(verbs.questions.getSnapshot()?.message).toBe('Stops browsing north. You can connect again at any time.');
+    expect(verbs.questions.getSnapshot()?.message).toBe('Stops browsing north.');
     verbs.questions.confirm();
     await vi.waitFor(() => {
       expect(verbs.questions.getSnapshot()).toMatchObject(failed);
@@ -200,7 +200,7 @@ describe('remove', () => {
     });
 
     const asked = verbs.remove('acme', 'north');
-    expect(verbs.questions.getSnapshot()).toMatchObject({ title: 'Remove connection', confirmLabel: 'Remove', tone: 'danger', message: 'Removes north from your connection list. Nothing it points to is changed.' });
+    expect(verbs.questions.getSnapshot()).toMatchObject({ title: 'Remove connection', confirmLabel: 'Remove', tone: 'danger', message: 'Nothing it points to is changed.' });
     verbs.questions.confirm();
 
     await expect(asked).resolves.toEqual({ ok: true });

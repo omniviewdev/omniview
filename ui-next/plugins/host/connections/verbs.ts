@@ -67,7 +67,7 @@ function disconnectQuestion(entry: HostConnection, { tabs, sessions }: Reach): Q
     icon: 'unplug',
     tone: 'danger',
     subject: subjectOf(entry),
-    message: reached.length === 0 ? `Stops browsing ${entry.name}. You can connect again at any time.` : `${reached.join(' and ')} of ${entry.name} will lose the connection. You can connect again at any time.`,
+    message: reached.length === 0 ? `Stops browsing ${entry.name}.` : `${reached.join(' and ')} of ${entry.name} will lose the connection.`,
     confirmLabel: 'Disconnect',
   };
 }
@@ -79,7 +79,7 @@ function removeQuestion(entry: HostConnection, clearable: boolean): Question {
     icon: 'trash',
     tone: 'danger',
     subject: subjectOf(entry),
-    message: `Removes ${entry.name} from your connection list. Nothing it points to is changed.`,
+    message: 'Nothing it points to is changed.',
     confirmLabel: 'Remove',
     option: clearable ? CLEAR_OPTION : undefined,
   };

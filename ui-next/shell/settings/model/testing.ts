@@ -51,10 +51,10 @@ export const GENERAL = category('general', 'General', 'General settings for the 
 
 export const APPEARANCE = category('appearance', 'Appearance', 'Customize the look and feel of the application', 'LuPaintbrush', [
   setting('themeMode', 'text', 'Theme mode', 'Use one theme, or switch between a dark and a light theme with the system appearance.', 'fixed', { options: opts(['fixed', 'Fixed'], ['system', 'Follow system']), group: 'theme', order: 1, display: 'segmented' }),
-  setting('theme', 'text', 'Color theme', 'The color theme for the application UI', 'void', { group: 'theme', order: 2, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', notEquals: 'system' } }),
+  setting('theme', 'text', 'Color theme', '', 'void', { group: 'theme', order: 2, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', notEquals: 'system' } }),
   setting('themeDark', 'text', 'Dark theme', 'Used while the system appearance is dark.', 'void', { group: 'theme', order: 3, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
   setting('themeLight', 'text', 'Light theme', 'Used while the system appearance is light.', 'light', { group: 'theme', order: 4, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
-  setting('density', 'text', 'Density', 'Choose comfortable spacing or a compact layout.', 'comfortable', { options: opts(['comfortable', 'Comfortable'], ['compact', 'Compact']), group: 'layout-text', order: 5, display: 'segmented' }),
+  setting('density', 'text', 'Density', '', 'comfortable', { options: opts(['comfortable', 'Comfortable'], ['compact', 'Compact']), group: 'layout-text', order: 5, display: 'segmented' }),
   setting('textSize', 'text', 'Text size', 'Scale interface, terminal and code editor text independently of density.', '100', { options: opts(['80', '80%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']), group: 'layout-text', order: 6, display: 'segmented' }),
   setting('tabLabels', 'text', 'Tab labels', 'How much of a tab\'s name its tab shows: the full title, the name of the resource without its kind, or the icon alone. A tab\'s tooltip always says the full name.', 'full', { options: opts(['full', 'Full'], ['short', 'Short'], ['icon', 'Icon only']), group: 'layout-text', order: 7, display: 'segmented' }),
   setting('windowMaterial', 'text', 'Window material', 'Whether the window is solid or lets the desktop show through. The four opacity settings below apply only when it is not Opaque.', 'opaque', { options: opts(['opaque', 'Opaque'], ['translucent', 'Translucent'], ['glass', 'Liquid Glass']), group: 'window-material', order: 8 }),
@@ -90,18 +90,18 @@ export const TERMINAL = category('terminal', 'Terminal', 'Customize the behavior
 ], { order: 50, groups: [{ id: 'shell', label: 'Shell', order: 1 }, { id: 'appearance', label: 'Appearance', order: 2 }, { id: 'cursor', label: 'Cursor', order: 3 }, { id: 'behavior', label: 'Behavior', order: 4 }, { id: 'performance', label: 'Performance', order: 5 }] });
 
 export const EDITOR = category('editor', 'Editor', 'Change settings within the code editor', 'LuCode', [
-  setting('theme', 'text', 'Color scheme', 'The color scheme of the code editor.', 'application', { options: opts(['application', 'Application'], ['brilliance-black', 'Brilliance Black'], ['github-dark', 'GitHub Dark']), group: 'appearance', order: 1 }),
+  setting('theme', 'text', 'Color scheme', '', 'application', { options: opts(['application', 'Application'], ['brilliance-black', 'Brilliance Black'], ['github-dark', 'GitHub Dark']), group: 'appearance', order: 1 }),
   setting('fontSize', 'integer', 'Font size', 'The size of the editor font, in pixels.', 11, { group: 'font', order: 2, unit: 'px' }),
   setting('fontWeight', 'text', 'Font weight', 'The weight of the editor font, such as normal, bold or 500.', 'normal', { group: 'font', order: 3 }),
-  setting('lineHeight', 'integer', 'Line height', 'The height of a line of code.', 1, { group: 'font', order: 4 }),
-  setting('formatOnPaste', 'toggle', 'Format on paste', 'Format pasted code as it goes in.', false, { group: 'code-editing', order: 5 }),
-  setting('formatOnType', 'toggle', 'Format on type', 'Format a line as you type it.', false, { group: 'code-editing', order: 6 }),
-  setting('lineNumbers', 'text', 'Line numbers', 'How line numbers are drawn in the gutter.', 'on', { options: opts(['on', 'On'], ['off', 'Off'], ['relative', 'Relative'], ['interval', 'Interval']), group: 'gutter', order: 7 }),
+  setting('lineHeight', 'integer', 'Line height', '', 1, { group: 'font', order: 4 }),
+  setting('formatOnPaste', 'toggle', 'Format on paste', '', false, { group: 'code-editing', order: 5 }),
+  setting('formatOnType', 'toggle', 'Format on type', '', false, { group: 'code-editing', order: 6 }),
+  setting('lineNumbers', 'text', 'Line numbers', '', 'on', { options: opts(['on', 'On'], ['off', 'Off'], ['relative', 'Relative'], ['interval', 'Interval']), group: 'gutter', order: 7 }),
   setting('lineNumbersMinChars', 'integer', 'Line number width', 'The fewest digits the gutter reserves room for.', 5, { group: 'gutter', order: 8 }),
   setting('folding', 'toggle', 'Code folding', 'Collapse and expand blocks of code from the gutter.', true, { group: 'gutter', order: 9 }),
   setting('foldingHighlight', 'toggle', 'Highlight folded regions', 'Shade the lines of a collapsed block so it stands out.', true, { group: 'gutter', order: 10, enabledWhen: { setting: 'folding' } }),
   setting('minimapEnabled', 'toggle', 'Show minimap', 'Draw a small overview of the file beside the code.', true, { group: 'minimap', order: 11 }),
-  setting('minimapSide', 'text', 'Side', 'Which side of the editor holds the minimap.', 'right', { options: opts(['right', 'Right'], ['left', 'Left']), group: 'minimap', order: 12, display: 'segmented', enabledWhen: { setting: 'minimapEnabled' } }),
+  setting('minimapSide', 'text', 'Side', '', 'right', { options: opts(['right', 'Right'], ['left', 'Left']), group: 'minimap', order: 12, display: 'segmented', enabledWhen: { setting: 'minimapEnabled' } }),
   setting('minimapSize', 'text', 'Size', 'How the minimap is sized against the file.', 'actual', { options: opts(['actual', 'Actual'], ['proportional', 'Proportional'], ['fill', 'Fill'], ['fit', 'Fit']), group: 'minimap', order: 13, enabledWhen: { setting: 'minimapEnabled' } }),
   setting('minimapScale', 'integer', 'Scale', 'Size of the minimap text relative to the editor.', 1, { group: 'minimap', order: 14, enabledWhen: { setting: 'minimapEnabled' } }),
   setting('minimapShowSlider', 'text', 'Show slider', 'When the slider that marks the visible part shows.', 'mouseover', { options: opts(['mouseover', 'Mouseover'], ['always', 'Always']), group: 'minimap', order: 15, display: 'segmented', enabledWhen: { setting: 'minimapEnabled' } }),

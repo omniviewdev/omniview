@@ -162,7 +162,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
   const lane = health !== undefined && state !== undefined ? <StatusLane state={state} working={health.op !== null || working !== undefined} update={notes} /> : (
     <div className={styles.offerLane} data-pl-part="lane" role="status">
       <Text as="p" variant="title">{working ?? (otherSource === undefined && unverified === undefined && recommendation.isPending ? 'Checking releases…' : noInstallation)}</Text>
-      <Text as="p" tone="muted">{otherSource ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : recommended === undefined && !recommendation.isPending ? 'No verified recommendation. Check Versions for published packages.' : 'Review published versions and declared capabilities before installing.')}</Text>
+      <Text as="p" tone="muted">{otherSource ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : recommended === undefined && !recommendation.isPending ? 'No verified recommendation. Check Versions for published packages.' : null)}</Text>
     </div>
   );
   const releaseState = registry === undefined || history.data !== undefined ? undefined : history.isError

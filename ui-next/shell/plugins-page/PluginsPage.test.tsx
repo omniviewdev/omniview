@@ -1344,7 +1344,7 @@ describe('registry', () => {
     });
     expect(toastsOf(notices)[0]?.record).toMatchObject({
       title: 'Automatic update held back',
-      text: 'Alpha: An automatic update was held back because the new release adds plugin code. Choose the release to review it.',
+      text: 'Alpha: Update held back: the new release adds plugin code. Choose it to review.',
     });
     expect(JSON.stringify(toastsOf(notices))).not.toContain(CANARY);
   });
