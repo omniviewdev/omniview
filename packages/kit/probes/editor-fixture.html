@@ -42,7 +42,7 @@
     <script type="module">
       import { createElement, useState } from 'react';
       import { createRoot } from 'react-dom/client';
-      import { CodeEditor, ThemeProvider } from '@omniviewdev/kit';
+      import { Button, CodeEditor, EditorWorkspace, ThemeProvider } from '@omniviewdev/kit';
       import '@omniviewdev/kit/styles.css';
       import '../../../ui-next/global.css';
 
@@ -102,7 +102,12 @@ ${Array.from({ length: 25 }, (_, i) => `        - name: SETTING_${i}\n          
         });
       }
 
-      createRoot(document.getElementById('root')).render(createElement(ThemeProvider, null, params.has('update')
+      // `?commands`: a caller's commands in the lane of a workspace that draws no identity.
+      const commands = () => createElement(EditorWorkspace, {
+        view: 'source', views: [{ value: 'source', label: 'YAML' }], onViewChange: () => undefined, actions: createElement(Button, null, 'Save'),
+      }, createElement(CodeEditor, { uri: 'editor-commands.yaml', accessibleLabel: 'Editor fixture', language: 'yaml', value }));
+
+      createRoot(document.getElementById('root')).render(createElement(ThemeProvider, null, params.has('commands') ? commands() : params.has('update')
         ? createElement(Updating)
         : createElement(CodeEditor, { uri: 'editor-probe.yaml', accessibleLabel: 'Editor fixture', language: 'yaml', value, schema })));
     </script>
