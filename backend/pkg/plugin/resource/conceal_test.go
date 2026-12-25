@@ -110,3 +110,19 @@ func TestPairsOfOtherShapesAreCoveredAndPlainLinksAreNot(t *testing.T) {
 		t.Fatalf("concealed %q, want %q", got, want)
 	}
 }
+
+func TestShapesAreReadWherePasswordsAndNumbersHideThem(t *testing.T) {
+	body := coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{
+		"at":    coveredText("app:hunter@two@tcp(db:3306)/shop"),
+		"words": coveredText("app:two words@tcp(db:3306)/shop"),
+		"next":  coveredText("https://example.com/?next=app%3Ahunter2%40tcp%28db%3A3306%29%2Fshop"),
+		"pem":   coveredText("https://example.com/?k=-----BEGIN+PRIVATE+KEY-----"),
+		"doc":   coveredText(`{"admin":"hunter2","metric":1e400}`),
+		"page":  coveredText("https://example.com/?tab=orders"),
+		"log":   coveredText("dial failed: no route to host@tcp(db)"),
+	})})
+	want := []string{"spec/at", "spec/doc", "spec/next", "spec/pem", "spec/words"}
+	if got := concealedOf(body, resourcecatalog.WriteOnly{}); !slices.Equal(got, want) {
+		t.Fatalf("concealed %q, want %q", got, want)
+	}
+}

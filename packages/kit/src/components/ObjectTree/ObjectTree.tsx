@@ -160,7 +160,11 @@ function ValueArea({ entry, view, expanded, matcher, onShownChange }: ValueAreaP
               data-ov-undescribed={view.describe !== undefined && fieldOf(view, cell) === undefined ? '' : undefined}
               {...dataAttributes(tip(cellTip(view, cell)))}
             >
-              <Highlight text={shownText(cell)} matcher={matcher} />
+              {cell.secret === undefined ? (
+                <Highlight text={shownText(cell)} matcher={matcher} />
+              ) : (
+                <SensitiveValue label={labelOf(view, cell)} reveal={cell.secret.reveal} resetKey={cell.secret.resetKey} mono />
+              )}
             </span>
           ),
         )}

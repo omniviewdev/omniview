@@ -182,16 +182,17 @@
       --_key-col: 16ch;
     }
 
-    .row:has([data-ov-part='sensitive-value'][data-ov-state='revealed']) {
+    /* Only where every row is drawn: a tree that draws the rows in view knows where each is by their one height. */
+    .root[data-ov-height='content'] .row:has([data-ov-part='sensitive-value'][data-ov-state='revealed']) {
       flex-wrap: wrap;
       block-size: auto;
     }
 
-    .row:has([data-ov-part='sensitive-value'][data-ov-state='revealed']) .secret {
+    .root[data-ov-height='content'] .row:has([data-ov-part='sensitive-value'][data-ov-state='revealed']) .secret {
       flex-basis: 100%;
     }
 
-    .secret [data-ov-state='revealed'] [data-ov-part='value'] {
+    .root[data-ov-height='content'] .secret [data-ov-state='revealed'] [data-ov-part='value'] {
       max-block-size: calc(var(--ov-lh-16) * 7);
       overflow: hidden auto;
       white-space: pre-wrap;

@@ -1986,6 +1986,48 @@ describe('values that may be secret on the host page of one object', () => {
     expect(held()).not.toMatch(PLANTED);
   });
 
+  it('lets a covered condition message be revealed, in the field it is of', async () => {
+    wire.covered = () => COVERED;
+    const user = userEvent.setup();
+    await openSafe();
+    await waitFor(() => {
+      expect(sections()).toContain('field:checks');
+    }, LONG);
+    await openEveryGroup(user);
+    await user.click(screen.getByRole('button', { name: 'Reveal note' }));
+    expect(await screen.findByRole('textbox', { name: 'note' })).toHaveTextContent('planted-message');
+  });
+
+  it('draws nothing of the object that was there for one made again at its address', async () => {
+    const answers: Array<PromiseWithResolvers<unknown>> = [];
+    wire.covered = async () => {
+      answers.push(Promise.withResolvers<unknown>());
+
+      return answers.at(-1)!.promise;
+    };
+
+    wire.types = [addressed('safes', 'Safe')];
+    const of = (incarnation: string, body: Value) => {
+      const told = safeOf(body);
+
+      return { ...told, record: { ...told.record, reference: { ...told.record.reference, incarnation } } };
+    };
+
+    const shown = await openValve(SAFE, 'safes', of('one', map({ spec: map({ plain: text('of-the-old') }) })));
+    await waitFor(() => {
+      expect(answers).toHaveLength(1);
+    }, LONG);
+    await act(async () => {
+      answers[0].resolve([]);
+      await answers[0].promise;
+    });
+    await waitFor(() => {
+      expect(sections()).toContain('field:spec');
+    }, LONG);
+    await shown.later(of('two', map({ spec: map({ plain: text('of-the-new') }) })));
+    expect(sections()).not.toContain('field:spec');
+  });
+
   it('writes no covered value to the clipboard with the object that holds it', async () => {
     wire.covered = () => COVERED;
     const user = userEvent.setup();
