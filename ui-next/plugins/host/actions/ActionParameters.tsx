@@ -193,6 +193,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
         setAnswer((last) => ({ stands: last?.stands ?? EMPTY_STATE, of: asked, old: true }));
       }
     };
+
     read(abort.signal).then(
       (value) => {
         const stands = parseFormState(value, schema);

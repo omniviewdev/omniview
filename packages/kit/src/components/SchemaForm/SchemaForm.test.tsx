@@ -973,7 +973,7 @@ describe('SchemaForm with what is true now', () => {
   it('starts over when the caller replaces the draft: what stands is taken again, also into a field that had been edited', () => {
     const fill = { '/replicas': '3' };
     // A caller that keeps the draft the form reports, and starts it over when it is given another.
-    function Caller({ from }: { readonly from: object }): ReactElement {
+    function Caller({ from }: { readonly from: Record<string, unknown> }): ReactElement {
       const [value, setValue] = useState<unknown>(from);
       const [started, setStarted] = useState(from);
       if (started !== from) {
