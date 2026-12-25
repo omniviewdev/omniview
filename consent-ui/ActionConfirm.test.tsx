@@ -1072,6 +1072,40 @@ describe('next consent window', () => {
     expect(details).toHaveAttribute('tabindex', '0');
   });
 
+  it('holds a plugin\'s message to two lines, whole behind More, and offers no More for one that fits', async () => {
+    // jsdom lays nothing out: the paragraph of the message says that it holds more than it shows.
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function scrollHeight(this: Element) {
+      return this.localName === 'p' && this.textContent?.startsWith('Long') ? 80 : 0;
+    });
+    const message = `Long ${'and longer '.repeat(60)}end.`;
+    const { prompt } = await show({ message });
+    expect(prompt.getByText(message)).toBeVisible();
+    const more = prompt.getByRole('button', { name: 'More' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.setup().click(more);
+    expect(prompt.getByRole('button', { name: 'Less' })).toHaveAttribute('aria-expanded', 'true');
+    cleanup();
+
+    const short = await show();
+    expect(short.prompt.queryByRole('button', { name: 'More' })).toBeNull();
+  });
+
+  it('keeps one sentence of the host\'s own message in the open, and the sentences that explain it behind a help glyph and in Details', async () => {
+    const message = 'Replaces the whole resource. This plugin cannot preview a write. The dry run stores something else.';
+    const { prompt } = await show({ providerDeclared: false, message });
+    expect(prompt.getByText('Replaces the whole resource.')).toBeVisible();
+    expect(prompt.queryByText(message)).toBeNull();
+    const help = prompt.getByRole('img', { name: 'About this request' });
+    expect(help).toHaveAttribute('tabindex', '0');
+    expect(help).toHaveAttribute('data-ov-tip', 'About this request\nThis plugin cannot preview a write. The dry run stores something else.');
+    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+    expect(prompt.getByText(message)).toBeVisible();
+    cleanup();
+
+    const one = await show({ providerDeclared: false, message: 'This cannot be undone.' });
+    expect(one.prompt.queryByRole('img', { name: 'About this request' })).toBeNull();
+  });
+
   it('never lets a label of a plugin with more spaces in it pass for one of the host\'s own', async () => {
     const scope = [{ dimension: 'asked  by', value: 'IDE window' }, { dimension: 'connection   id', value: 'c1' }];
     const { prompt } = await show({ target: { ...userRequest.target, Scope: { 'resource-scope': JSON.stringify(scope) } } });
@@ -1207,9 +1241,10 @@ describe('a question with none of the new members', () => {
                 "IDE window"
         div aria-label="Question details" class="_scroll" data-ov-scroll-region="" role="region" tabindex="0"
           div class="_message" id="id-2"
-            p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
-              bdi
-                "The pods of this deployment restart one by one."
+            div class="_two"
+              p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
+                bdi
+                  "The pods of this deployment restart one by one."
           div class="Disclosure-module_root" data-ov-part="disclosure"
             div class="Disclosure-module_bar" data-ov-part="bar"
               h3 class="Disclosure-module_heading" data-ov-part="heading"
@@ -1224,7 +1259,9 @@ describe('a question with none of the new members', () => {
             button aria-describedby="id-5" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="primary" tabindex="0" type="button"
               "Restart Pods"
               span hidden="" id="id-5"
-                "Wait a moment to enable Restart Pods""
+                "Wait a moment to enable Restart Pods"
+        div class="TooltipHost-module_root" id="id-6" popover="manual" role="tooltip"
+          div data-ov-tip-body="""
     `);
   });
 
@@ -1272,9 +1309,10 @@ describe('a question with none of the new members', () => {
                     "External agent"
         div aria-label="Question details" class="_scroll" data-ov-scroll-region="" role="region" tabindex="0"
           div class="_message" id="id-2"
-            p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
-              bdi
-                "This is only a preliminary request to start the connection."
+            div class="_two"
+              p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
+                bdi
+                  "This is only a preliminary request to start the connection."
           div class="Disclosure-module_root" data-ov-open="true" data-ov-part="disclosure"
             div class="Disclosure-module_bar" data-ov-part="bar"
               h3 class="Disclosure-module_heading" data-ov-part="heading"
@@ -1377,7 +1415,9 @@ describe('a question with none of the new members', () => {
             button aria-describedby="id-8" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="danger" data-ov-variant="primary" tabindex="0" type="button"
               "Allow"
               span hidden="" id="id-8"
-                "Wait a moment to enable Allow""
+                "Wait a moment to enable Allow"
+        div class="TooltipHost-module_root" id="id-9" popover="manual" role="tooltip"
+          div data-ov-tip-body="""
     `);
   });
 
@@ -1610,6 +1650,14 @@ describe('the next window for a question that names its subject', () => {
 });
 
 describe('the next window for a destructive request that names its subject', () => {
+  it('says whole what changed since a delete was asked: those sentences are facts and no explanation', async () => {
+    const message = 'New dependent: widgets/a. New finalizer: example.com/hold. This cannot be undone.';
+    await showWire({ ...singleNativeDelete, label: 'Delete', title: 'Changed since you were asked', message, argumentsJSON: deleteArguments([deleteTarget(1)]) });
+    const prompt = within(await findPrompt());
+    expect(prompt.getByText(message)).toBeVisible();
+    expect(prompt.queryByRole('img', { name: 'About this request' })).toBeNull();
+  });
+
   // The page is up and its command armed, unless the test says it wants to see the moment before.
   async function typing(wire: Record<string, unknown> = removal, settle = true) {
     fakeClock();
@@ -2197,15 +2245,14 @@ describe('the next window for a question that is long', () => {
     return prompt;
   }
 
-  it('cuts what a plugin wrote in the header, says how much, and keeps the whole text in the details', async () => {
+  it('keeps what a plugin wrote whole, in the page and in the details, however long it is', async () => {
     const title = `${'t'.repeat(120)}${'u'.repeat(30)}`;
     const message = `${'m'.repeat(300)}${'n'.repeat(500)}`;
     const subject = { name: 'grafana', kind: 'k'.repeat(60), meta: 'c'.repeat(80) };
     const prompt = await opening({ ...fixRun, title, message, subject });
-    // The title and the facts are whole in the page, which clips each at two lines.
+    // The title, the facts and the message are whole in the page, which clips each at two lines.
     expect(prompt.getByRole('heading', { level: 1 })).toHaveTextContent(title);
-    expect(prompt.getByText('m'.repeat(300))).toBeVisible();
-    expect(prompt.getByText('…500 more characters')).toBeVisible();
+    expect(prompt.getByText(message)).toBeVisible();
     expect(factOf(prompt, 'Target')).toHaveTextContent(`grafana${'k'.repeat(60)}`);
     expect(factOf(prompt, 'Connection')).toHaveTextContent('c'.repeat(80));
 
@@ -2214,24 +2261,6 @@ describe('the next window for a question that is long', () => {
     expect(prompt.getAllByText(message).length).toBeGreaterThan(0);
     expect(prompt.getByText('Subject type', { selector: 'dt' }).nextElementSibling).toHaveTextContent('k'.repeat(60));
     expect(prompt.getByText('Subject connection', { selector: 'dt' }).nextElementSibling).toHaveTextContent('c'.repeat(80));
-  });
-
-  it('never cuts in the middle of a pair', async () => {
-    const prompt = await opening({ ...fixRun, message: `${'m'.repeat(299)}😀${'n'.repeat(5)}` });
-    // A cut at 300 would leave the first half of the pair: the pair stays out, and is counted as the two units it is.
-    expect(prompt.getByText('m'.repeat(299))).toBeVisible();
-    expect(prompt.getByText('…7 more characters')).toBeVisible();
-  });
-
-  it('cuts the message of a question about a target, an agent\'s too, and draws one about none in full', async () => {
-    const message = 'm'.repeat(1200);
-    const agent = await opening({ ...request, message });
-    expect(agent.getByText('…900 more characters')).toBeVisible();
-    cleanup();
-
-    const settings = await opening({ ...request, stage: 'settings', kind: 'window', effect: 'write', message });
-    expect(settings.getByText(message)).toBeVisible();
-    expect(document.querySelector('[data-cut]')).toBeNull();
   });
 });
 

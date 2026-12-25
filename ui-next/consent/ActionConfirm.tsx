@@ -1,14 +1,15 @@
-import { Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, formatTime, type IconName } from '@omniviewdev/kit';
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { CONSENT_ALLOW, CONSENT_TITLE, ConsentDetails, cut, dependentsFact, dependentsRollup, linkedFact, linkedRollup, visibleText, type Cut, type Fact } from '../../consent-ui/ConsentDetails';
+import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { CONSENT_ALLOW, CONSENT_TITLE, ConsentDetails, cut, dependentsFact, dependentsRollup, linkedFact, linkedRollup, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
 
-// The header and the footer are the parts of the page that do not scroll, and the command that approves is in the footer. What a plugin writes in the header of a question
-// that names its subject is cut where it would push that command out of the window, and the cut is said. The whole text is in Details.
-const MESSAGE_LIMIT = 300;
+// A parameter's value and name are cut where they are long, and the cut is said. The whole text is in Details.
+const VALUE_LIMIT = 300;
 const NAME_LIMIT = 100;
+// The first sentence of a message, and what follows it.
+const FIRST_SENTENCE = /^(.*?[.!?])\s+(\S.*)$/s;
 // How many types or scopes a fact names beside its number, and how many parts of a scope have a row. The details name them all.
 const NAMED_LIMIT = 2;
 const SCOPE_LIMIT = 3;
@@ -287,7 +288,7 @@ function ParameterList({ label, parameters }: { readonly label: string; readonly
       <ul className={styles.given}>
         {parameters.map(({ name, value }) => {
           const named = cut(name, NAME_LIMIT);
-          const shown = cut(value, MESSAGE_LIMIT);
+          const shown = cut(value, VALUE_LIMIT);
           return (
             <li key={name}>
               <code className={styles.path}><bdi>{visibleText(named.text)}</bdi></code>: <bdi>{visibleText(shown.text)}</bdi>
@@ -321,6 +322,46 @@ function Given({ parameters }: { readonly parameters: Parameters }) {
   );
 }
 
+/**
+ * A plugin's message, short in place: two lines, and the rest behind More. Whether it is longer than that is measured, and measured again once the fonts are in.
+ */
+function Clamped({ text, isOpen, isCut, onCut, onToggle }: { readonly text: string; readonly isOpen: boolean; readonly isCut: boolean; readonly onCut: () => void; readonly onToggle: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    let isCurrent = true;
+    const measure = () => {
+      const drawn = box.current?.firstElementChild;
+      if (isCurrent && drawn && drawn.scrollHeight > drawn.clientHeight) {
+        onCut();
+      }
+    };
+
+    measure();
+    void document.fonts?.ready.then(measure);
+    return () => {
+      isCurrent = false;
+    };
+  }, [text, onCut]);
+
+  return (
+    <>
+      <div ref={box} className={isOpen ? undefined : styles.two}><Text as="p"><bdi>{text}</bdi></Text></div>
+      {isCut && <Button variant="ghost" size="compact" aria-expanded={isOpen} onClick={onToggle}>{isOpen ? 'Less' : 'More'}</Button>}
+    </>
+  );
+}
+
+/** The host's own message: one sentence in the open, and what explains it behind a help glyph, whole in Details. */
+function Said({ text }: { readonly text: string }) {
+  const [, first = text, rest] = FIRST_SENTENCE.exec(text) ?? [];
+  return (
+    <Text as="p">
+      <bdi>{first}</bdi>
+      {rest !== undefined && <>{' '}<Badge icon="circle-help" label="About this request" detail={rest} /></>}
+    </Text>
+  );
+}
+
 // The page is the window: no card, no backdrop, no close control. The native window's own close denies.
 export function ActionConfirm({ request, onDecision, onContentHeight }: ActionConfirmProps) {
   const titleId = useId();
@@ -329,6 +370,12 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const reachId = useId();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
+  // A plugin's message that two lines do not hold has More, and is open or not.
+  const [isCut, setCut] = useState(false);
+  const [isMore, setMore] = useState(false);
+  const onCut = useCallback(() => {
+    setCut(true);
+  }, []);
   const root = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -363,7 +410,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
     return () => {
       isCurrent = false;
     };
-  }, [open, onContentHeight]);
+  }, [open, isCut, isMore, onContentHeight]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -419,9 +466,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
       : batch !== undefined ? joined(batch.targets.map(({ reference }) => reference.address.scope)) : scopeOfTarget(request.target.Scope)
         // An action on a type names no object: that its scope takes any id is not a fact of a target.
         ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);
-  // The message of a question about a target is cut where it is long, and the cut is said: the facts below it stay in view. One about none, a setting's, is drawn in full.
-  const messaged: Cut = target === '' ? { text: request.message.trim(), hidden: 0 } : cut(request.message.trim(), MESSAGE_LIMIT);
-  const message = visibleText(messaged.text);
+  const message = visibleText(request.message.trim());
   // What a person types before a destructive request can be approved: the name of its one subject, when it is short enough to be read and typed and is drawn as it is, with no marker for a hidden character, so that what is read is what is
   // typed. Otherwise it is a word of the host's own, never one that a plugin wrote: a batch has no one name, a name that is cut or marked cannot be typed, and a question with no subject (an agent's) has none to ask for.
   const isBatch = 'details' in request && request.details.kind === 'batch' && request.details.targets.length > 1;
@@ -476,10 +521,13 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           {linkedEvidence !== undefined && <Row icon="link" label="Linked"><Known fact={linkedFact(linkedEvidence)} /></Row>}
           {linkedTogether !== undefined && <Row icon="link" label="Linked"><Known fact={linkedTogether} /></Row>}
         </dl>}
-        {/* A plugin writes it, at any length: it follows the facts, so that it never pushes one of them out of view. */}
+        {/* It follows the facts, so that no message, whoever writes it, ever pushes one of them out of view. */}
         {message !== '' && <div id={messageId} className={styles.message}>
-          <Text as="p"><bdi>{message}</bdi></Text>
-          <Cutoff hidden={messaged.hidden} />
+          {request.providerDeclared ? <Clamped text={message} isOpen={isMore} isCut={isCut} onCut={onCut} onToggle={() => {
+            setMore(!isMore);
+          }} />
+            // What changed since a deletion was asked is a fact of it, each sentence, and none of them explains.
+            : request.stage === 'resource-delete' ? <Text as="p"><bdi>{message}</bdi></Text> : <Said text={message} />}
         </div>}
         {borrowed?.given !== undefined && borrowed.given.length > 0 && <Given parameters={borrowed.given} />}
         {context !== undefined && <Why context={context} />}
@@ -516,6 +564,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           autoFocus={phrase === undefined ? 'cancel' : undefined}
         />
       </footer>
+      <TooltipHost />
     </div>
   );
 }
