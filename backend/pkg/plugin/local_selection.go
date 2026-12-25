@@ -18,6 +18,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
@@ -60,7 +61,8 @@ func (pm *pluginManager) PickNewLocalPlugin() (*LocalPluginPreview, error) {
 func (pm *pluginManager) previewLocalPlugin(path string) (*LocalPluginPreview, error) {
 	selection, err := pm.inspectLocalPlugin(path, true)
 	if errors.Is(err, errInvalidPluginManifest) {
-		pm.logger.Warnw(pm.ctx, "plugin manifest refused", "error", err)
+		pm.logger.Warnw(pm.ctx, "plugin manifest refused", "error.type", telemetryutil.ErrorClass(err))
+		pm.logger.Debugw(pm.ctx, "plugin manifest refused", "error", err)
 		return nil, folderManifestError(err)
 	}
 	// A refusal the host has worded, such as for the release the plugin needs, says what it is.

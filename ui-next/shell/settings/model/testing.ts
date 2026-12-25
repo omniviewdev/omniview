@@ -44,9 +44,10 @@ const file = { enabled: true, allowFolders: false, multiple: false, extensions: 
 export const GENERAL = category('general', 'General', '', 'LuSettings2', [
   setting('language', 'text', 'Language', '', 'en', { options: opts(['en', 'English'], ['es', 'Spanish']), group: 'language-region', order: 1 }),
   setting('restoreSession', 'toggle', 'Reopen tabs on launch', '', true, { group: 'startup', order: 2 }),
-  setting('update_mode', 'text', 'Update mode', '', 'check_only', { options: [{ value: 'automatic', label: 'Automatic', description: 'Download updates in the background and ask to restart' }, { value: 'check_only', label: 'Check only', description: 'Tell you when an update is available. Nothing is downloaded until you ask.' }, { value: 'manual', label: 'Manual', description: 'Check only when you ask' }], group: 'updates', order: 3, display: 'radio' }),
-  setting('check_interval_hours', 'integer', 'Check every', '', 6, { group: 'updates', order: 4, unit: 'h', min: 1, max: 168, enabledWhen: { setting: 'update_mode', notEquals: 'manual' }, disabledReason: 'Choose Automatic or Check only to check in the background.' }),
-], { order: 30, groups: [{ id: 'language-region', label: 'Language & Region', order: 1 }, { id: 'startup', label: 'Startup', order: 2 }, { id: 'updates', label: 'Updates', order: 3 }] });
+  setting('update_mode', 'text', 'Update mode', '', 'check_only', { options: [{ value: 'automatic', label: 'Automatic', description: 'Download updates in the background and ask to restart' }, { value: 'check_only', label: 'Check only', description: 'Tell you when an update is available. Nothing is downloaded until you ask.' }, { value: 'manual', label: 'Manual', description: 'Check only when you ask' }], group: 'updates', order: 4, display: 'radio' }),
+  setting('check_interval_hours', 'integer', 'Check every', '', 6, { group: 'updates', order: 5, unit: 'h', min: 1, max: 168, enabledWhen: { setting: 'update_mode', notEquals: 'manual' }, disabledReason: 'Choose Automatic or Check only to check in the background.' }),
+  setting('live_metrics', 'text', 'Live metrics', 'Slower reads once a minute.', 'normal', { options: opts(['normal', 'Normal'], ['slower', 'Slower'], ['off', 'Off']), group: 'metrics', order: 3, display: 'radio' }),
+], { order: 30, groups: [{ id: 'language-region', label: 'Language & Region', order: 1 }, { id: 'startup', label: 'Startup', order: 2 }, { id: 'updates', label: 'Updates', order: 3 }, { id: 'metrics', label: 'Metrics', order: 4 }] });
 
 
 export const APPEARANCE = category('appearance', 'Appearance', '', 'LuPaintbrush', [
@@ -91,7 +92,7 @@ export const TERMINAL = category('terminal', 'Terminal', '', 'LuSquareTerminal',
 
 export const EDITOR = category('editor', 'Editor', '', 'LuCode', [
   setting('theme', 'text', 'Color scheme', '', 'application', { options: opts(['application', 'Application'], ['brilliance-black', 'Brilliance Black'], ['github-dark', 'GitHub Dark']), group: 'appearance', order: 1 }),
-  setting('fontSize', 'integer', 'Font size', 'The size of the editor font, in pixels.', 11, { group: 'font', order: 2, unit: 'px' }),
+  setting('fontSize', 'integer', 'Font size', '', 11, { group: 'font', order: 2, unit: 'px' }),
   setting('fontWeight', 'text', 'Font weight', 'The weight of the editor font, such as normal, bold or 500.', 'normal', { group: 'font', order: 3 }),
   setting('lineHeight', 'integer', 'Line height', '', 1, { group: 'font', order: 4 }),
   setting('formatOnPaste', 'toggle', 'Format on paste', '', false, { group: 'code-editing', order: 5 }),
@@ -108,16 +109,16 @@ export const EDITOR = category('editor', 'Editor', '', 'LuCode', [
 ], { order: 40, groups: [{ id: 'appearance', label: 'Appearance', order: 1 }, { id: 'font', label: 'Font', order: 2 }, { id: 'code-editing', label: 'Code Editing', order: 3 }, { id: 'gutter', label: 'Gutter', order: 4 }, { id: 'minimap', label: 'Minimap', order: 5 }] });
 
 export const DEVELOPER = category('developer', 'Advanced', '', 'LuBeaker', [
-  setting('show_feature_channels', 'toggle', 'Show feature channels', '', false, { group: 'general', order: 1 }),
+  setting('show_feature_channels', 'toggle', 'Show feature channels', 'Offers releases built from feature branches.', false, { group: 'general', order: 1 }),
   setting('ui_inspection_enabled', 'toggle', 'Web inspector', 'Inspect this app from Safari Develop after restarting. Captures can expose sensitive application data.', false, { requiresRestart: true, group: 'diagnostics', order: 2 }),
   setting('pprof_enabled', 'toggle', 'Host profiling', 'Enable unauthenticated profiling on 127.0.0.1 after restarting Omniview. Captures can expose sensitive process data. Do not forward this endpoint.', false, { requiresRestart: true, group: 'profiling', order: 3 }),
   setting('plugin_pprof_enabled', 'toggle', 'Plugin profiling', 'Enable unauthenticated plugin profiling on 127.0.0.1 after restarting Omniview. Captures can expose sensitive process data. Do not forward these endpoints.', false, { requiresRestart: true, group: 'profiling', order: 4 }),
   setting('pprof_port', 'integer', 'Profiling port', 'Local pprof port after restarting Omniview. Use 0 to select an available port.', 6060, { requiresRestart: true, group: 'profiling', order: 5, enabledWhen: { any: [{ setting: 'pprof_enabled' }, { setting: 'plugin_pprof_enabled' }] }, disabledReason: 'Turn on host or plugin profiling to set a port.' }),
   setting('registry_url', 'text', 'Registry URL', 'Base URL for the plugin registry API. Change this to point to a staging or self-hosted instance.', 'https://mkt.omniview.dev', { group: 'marketplace', order: 6 }),
   setting('registry_public_key', 'text', 'Signing key', 'Hex-encoded Ed25519 public key used to verify plugin artifacts. Leave empty to use the built-in key; set it when the registry URL points to a staging or self-hosted instance that signs with its own key.', '', { group: 'marketplace', order: 7, display: 'mono', advanced: true }),
-  setting('gopath', 'text', 'Go', 'Path to the Go executable.', '', { fileSelection: file, group: 'toolchain', order: 8 }),
+  setting('gopath', 'text', 'Go', '', '', { fileSelection: file, group: 'toolchain', order: 8 }),
   setting('pnpmpath', 'text', 'pnpm', 'PNPM binary for standalone plugin development. Named workspaces require their owned launcher; select native pnpm with OMNIVIEW_PNPM_EXECUTABLE when starting the workspace instead.', '', { fileSelection: file, group: 'toolchain', order: 9 }),
-  setting('nodepath', 'text', 'Node', 'Path to the Node executable.', '', { fileSelection: file, group: 'toolchain', order: 10 }),
+  setting('nodepath', 'text', 'Node', '', '', { fileSelection: file, group: 'toolchain', order: 10 }),
 ], { order: 90, groups: [{ id: 'general', label: 'General', order: 1 }, { id: 'diagnostics', label: 'Diagnostics', order: 2 }, { id: 'profiling', label: 'Profiling', order: 3 }, { id: 'marketplace', label: 'Marketplace', order: 4 }, { id: 'toolchain', label: 'Toolchain Paths', order: 5 }] });
 
 export const TELEMETRY = category('telemetry', 'Privacy & Diagnostics', 'Choose what Omniview shares to help find crashes, errors and slow spots', 'LuActivity', [

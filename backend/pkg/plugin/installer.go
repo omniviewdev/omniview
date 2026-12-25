@@ -76,7 +76,8 @@ func (pm *pluginManager) installDevPluginFromPath(path string, review *localPlug
 			err = apperror.Internal(fmt.Errorf("panic: %v", r), "Install in dev mode failed")
 		}
 		if errors.Is(err, errInvalidPluginManifest) {
-			l.Warnw(pm.ctx, "plugin manifest refused", "error", err)
+			l.Warnw(pm.ctx, "plugin manifest refused", "error.type", telemetryutil.ErrorClass(err))
+			l.Debugw(pm.ctx, "plugin manifest refused", "error", err)
 			err = folderManifestError(err)
 			return
 		}
@@ -691,7 +692,9 @@ func (pm *pluginManager) installPluginArchive(
 		}
 		if errors.Is(err, errInvalidPluginManifest) {
 			log.Warnw(ctx, "plugin package rejected", "reason", "incompatible_manifest", "pluginID", requestedID,
-				"errorClass", telemetryutil.ErrorClass(err), "error", err)
+				"errorClass", telemetryutil.ErrorClass(err))
+			// The line and the key that refused it: of the package's own text, so it stays on this computer.
+			log.Debugw(ctx, "plugin package rejected", "error", err)
 			return nil, incompatibleManifestError(err)
 		}
 		log.Warnw(ctx, "plugin package rejected", "reason", "corrupt_tarball", "pluginID", requestedID,
