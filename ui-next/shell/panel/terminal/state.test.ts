@@ -289,6 +289,12 @@ describe('a terminal this page lost, and one the host closed when no tab took it
       expect(exitLine(lost('taken-over'))).toBe(`[${TAKEN}]`);
     });
 
+    it('says that a shell whose plugin stopped was closed with it, and names no other tab', () => {
+      const stopped = snap('ended', { exit: { closedBy: 'plugin' } });
+      expect(exitLine(stopped)).toBe('[Process closed: its plugin was reloaded or stopped]');
+      expect(laneOf(stopped)).toEqual({ words: 'Closed: its plugin was reloaded or stopped', note: 'Input is off. Its output stays readable here.' });
+    });
+
     it('says that the process was closed when no tab took it back in time', () => {
       expect(exitLine(snap('ended', { exit: { closedBy: 'detach-timeout' } }))).toBe('[Process closed: no tab took it back in time]');
     });

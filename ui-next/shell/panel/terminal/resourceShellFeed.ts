@@ -172,7 +172,8 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
 
         switch (frame.state) {
           case 'ended': finish({ state: 'ended' }, false); return;
-          case 'detached': finish({ state: 'ended', detached: { by: 'taken-over' } }, false); return;
+          // The host no longer holds the shell, which it does when the plugin that ran it stops or starts again. No other tab can take a resource shell, so it was not taken over and does not run on.
+          case 'detached': finish({ state: 'ended', exit: { closedBy: 'plugin' } }, false); return;
           case 'failed': {
             // The host forgot the shell when it sent this final frame: a close now is only answered "Session not found".
             // A reason is the provider's own account of why it ended a shell that never wrote anything: that is a start that failed. Without one, or with nothing usable, the failure is the generic one.

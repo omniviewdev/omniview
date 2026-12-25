@@ -35,6 +35,9 @@ describe('native resource shell feed', () => {
     expect(service.write).not.toHaveBeenCalled(); expect(service.resize).not.toHaveBeenCalled();
     frames[1].resolve({ state: 'detached', data: '' });
     await service.read.mock.results[1].value;
+    // The host no longer holds the shell: its plugin stopped. No other tab can take a resource shell, and it does not run on.
+    expect(feed.getSnapshot()).toMatchObject({ state: 'ended', exit: { closedBy: 'plugin' } });
+    expect(feed.getSnapshot().detached).toBeUndefined();
     expect(await verify()).toBe(false); feed.write('never sent');
     expect(service.write).not.toHaveBeenCalled(); await feed.close(); expect(service.close).not.toHaveBeenCalled();
   });

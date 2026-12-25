@@ -83,6 +83,8 @@ function endedBy(snapshot: TerminalFeedSnapshot): string {
       return 'closed when Omniview quit';
     case 'detach-timeout':
       return 'closed: no tab took it back in time';
+    case 'plugin':
+      return 'closed: its plugin was reloaded or stopped';
     case undefined:
       return '';
   }
