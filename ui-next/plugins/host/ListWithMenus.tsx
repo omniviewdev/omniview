@@ -1,4 +1,3 @@
-import type { MenuItem } from '@omniviewdev/kit';
 import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { preloadDialogPart } from './actions/dialogPart';

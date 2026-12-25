@@ -113,8 +113,7 @@ const development: DevelopmentClient = {
 };
 
 export const productionDeps: PluginsPageDeps = {
-  read, actions, events: Events, seed, registry: primary, development, // Read when an uninstall is asked about.
-  elsewhere: isNativeWindow() ? async () => (await import('./elsewhere')).elsewhere() : undefined,
+  read, actions, events: Events, seed, registry: primary, development,
   kept: {
     read: async () => (await PluginManager.ListKeptPluginFiles()) ?? [],
     remove: async (id) => PluginManager.DeleteKeptPluginFiles(id),

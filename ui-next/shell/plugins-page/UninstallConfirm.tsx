@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { isNativeWindow } from '../core/native';
 import type { TabRoute } from '../core/tabs';
+import { elsewhere as otherWindows } from './elsewhere';
 import { ConfirmUninstall } from './ConfirmUninstall';
 import { uninstallWords } from './core/uninstallWords';
 import { useKeptFiles, type KeptSource } from './keptSource';
@@ -23,7 +25,7 @@ function useTabsElsewhere(id: string, elsewhere: UninstallConfirmProps['elsewher
   const [count, setCount] = useState(0);
   useEffect(() => {
     let gone = false;
-    elsewhere?.().then((routes) => {
+    (elsewhere ?? (isNativeWindow() ? otherWindows : undefined))?.().then((routes) => {
       if (!gone) {
         setCount(routes.filter((route) => route.plugin === id).length);
       }

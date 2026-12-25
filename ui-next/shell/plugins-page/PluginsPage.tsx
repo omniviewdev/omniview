@@ -59,7 +59,7 @@ export type PluginsPageDeps = {
     readonly client: (registry: ConfiguredRegistry) => RegistryClient;
   } | undefined;
   readonly readInstalledReadme?: ((id: string, revision: string) => Promise<string>) | undefined;
-  /** The routes of the tabs that are open in the other windows. Absent: there is one window. */
+  /** The routes of the tabs that are open in the other windows. Absent: the app's windows are asked, where this is one of them. */
   readonly elsewhere?: (() => Promise<readonly TabRoute[]>) | undefined;
   readonly local?: {
     /** The host shows its own file dialog, asks in its own consent window and installs: the page names no file. */

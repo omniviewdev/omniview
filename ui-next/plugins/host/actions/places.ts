@@ -17,9 +17,9 @@ export const places = {
   /** A page stands, or what it shows changed: it can be asked until the returned function is called. */
   stand(find: Find): () => void {
     standing.add(find);
-    for (const notify of watching) {
+    watching.forEach((notify) => {
       notify();
-    }
+    });
 
     return () => {
       standing.delete(find);
