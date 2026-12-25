@@ -59,6 +59,8 @@ type credentialAPI interface {
 	// writeCredential makes the credential, in place of one of the target if there is one.
 	writeCredential(target, comment string, blob []byte) int32
 	deleteCredential(target string) int32
+	// exclusively runs fn while no other process of the user's logon session runs one.
+	exclusively(fn func() int32) int32
 }
 
 // credentialManager is the keychainAPI over Credential Manager. It never asks a person anything, so interactive is not looked at.
@@ -69,20 +71,22 @@ var _ replaceableKeychain = credentialManager{api: nil}
 func targetOf(item keychainItem) string { return item.service + "/" + item.account }
 
 // add makes the credential only if there is none of the target. Credential Manager has no add that refuses a target that is taken,
-// so the look and the write are two calls: the gate keeps the calls of this process apart, and a KeyID, which is random and made
-// for one store, keeps those of another process from the same target.
+// so the look and the write are two calls, which no other process is let in between: two copies of one state root can name one
+// KeyID.
 func (c credentialManager) add(ctx context.Context, item keychainItem, secret []byte, interactive bool) int32 {
 	if len(secret) > maxCredentialBlobSize {
 		return winBlobTooLarge
 	}
-	switch _, status := c.api.readCredential(targetOf(item), nil); status {
-	case winSuccess:
-		return winAlreadyExists
-	case winNotFound:
-		return c.replace(ctx, item, secret, interactive)
-	default:
-		return status
-	}
+	return c.api.exclusively(func() int32 {
+		switch _, status := c.api.readCredential(targetOf(item), nil); status {
+		case winSuccess:
+			return winAlreadyExists
+		case winNotFound:
+			return c.replace(ctx, item, secret, interactive)
+		default:
+			return status
+		}
+	})
 }
 
 func (c credentialManager) replace(_ context.Context, item keychainItem, secret []byte, _ bool) int32 {

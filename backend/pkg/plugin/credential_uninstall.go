@@ -27,6 +27,7 @@ const credentialNotRecorded = "plugin uninstall incomplete; the erasure of its c
 type recordStore interface {
 	EraseOwner(ctx context.Context, owner string) error
 	State() credentialstore.State
+	Advice() string
 	List(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.Summary, error)
 	ListWithDamaged(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.Summary, error)
 	UnauthenticatedIndex(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.IndexEntry, error)

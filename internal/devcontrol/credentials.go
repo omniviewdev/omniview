@@ -176,6 +176,7 @@ type CredentialStoreStatus struct {
 	Usable           bool       `json:"usable"`
 	Reason           string     `json:"reason"`
 	Recovery         string     `json:"recovery"`
+	Advice           string     `json:"advice,omitempty"`
 	Unrevoked        int        `json:"unrevoked,omitempty"`
 	UnrevokedUntil   *time.Time `json:"unrevokedUntil,omitempty"`
 	Unrevocable      int        `json:"unrevocable,omitempty"`

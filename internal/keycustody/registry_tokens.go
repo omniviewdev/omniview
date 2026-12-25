@@ -1,6 +1,9 @@
 package keycustody
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 const (
 	// MaxRegistryTokenSize fits the Windows Credential Manager's generic item.
@@ -78,5 +81,10 @@ func (k *registryTokens) Delete(ctx context.Context, account string) error {
 	if err != nil {
 		return err
 	}
-	return k.classify(operationDelete, result.status)
+	err = k.classify(operationDelete, result.status)
+	// Nothing was found, and what could still hold the token is not to be looked in: the registry can be removed all the same.
+	if errors.Is(err, errKeyringOtherLocked) || errors.Is(err, errNoDefaultKeyring) {
+		return nil
+	}
+	return err
 }

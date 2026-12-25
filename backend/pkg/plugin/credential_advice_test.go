@@ -52,3 +52,17 @@ func TestARefusedSaveSaysWhatTheKeystoreSaysIsMissing(t *testing.T) {
 		assert.Equal(t, keycustody.Advice(row.failure), app.Detail)
 	}
 }
+
+// The panel of the Credentials page is drawn from the status, and says what the keystore says, and not only the reason.
+func TestTheStatusOfAStoreThatCannotBeReadSaysWhatTheKeystoreSaysIsMissing(t *testing.T) {
+	f := newStoredFixture(t, storedPluginA)
+	f.createToken(storedPluginA, "secret-one")
+	f.flaky.fail(advisedError{is: keycustody.ErrNoKey, sentence: "Start the earlier keyring."})
+	f.start()
+
+	status, _, ok := f.records.status(context.Background())
+
+	require.True(t, ok)
+	assert.Equal(t, StoredReasonKeyMissing, status.Reason)
+	assert.Equal(t, "Start the earlier keyring.", status.Advice)
+}

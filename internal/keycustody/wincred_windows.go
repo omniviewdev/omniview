@@ -68,6 +68,35 @@ func statusOf(err error) int32 {
 	return -2 // A failure that has no number is one that the custody does not tell apart.
 }
 
+// createMutex names the mutex that the processes of a logon session make keys under.
+const createMutex = `Local\dev.omniview.credential-key.create`
+
+// mutexWait is how long the mutex is waited for, in milliseconds. What it covers is two local calls: a process that holds it for
+// longer is stuck, or is not Omniview.
+const mutexWait = 10_000
+
+func (advapi) exclusively(fn func() int32) int32 {
+	name, err := windows.UTF16PtrFromString(createMutex)
+	if err != nil {
+		return statusOf(err)
+	}
+	// A mutex belongs to the thread that waited for it.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	// The handle comes with ERROR_ALREADY_EXISTS when another process made the mutex.
+	mutex, err := windows.CreateMutex(nil, false, name)
+	if mutex == 0 {
+		return statusOf(err)
+	}
+	defer func() { _ = windows.CloseHandle(mutex) }()
+	event, err := windows.WaitForSingleObject(mutex, mutexWait)
+	if event != windows.WAIT_OBJECT_0 && event != windows.WAIT_ABANDONED {
+		return statusOf(err)
+	}
+	defer func() { _ = windows.ReleaseMutex(mutex) }()
+	return fn()
+}
+
 func (a advapi) readCredential(target string, buffer []byte) (int, int32) {
 	name, err := windows.UTF16PtrFromString(target)
 	if err != nil {

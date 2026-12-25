@@ -19,15 +19,39 @@ type fakeCredentials struct {
 	// failRead is the status of every read, when it is not 0.
 	failRead int32
 	writes   int
+	// turn is the mutex that two processes share, contended is told when one of them waits for it, and afterRead runs after the
+	// first read.
+	turn      sync.Mutex
+	contended chan struct{}
+	afterRead func()
 }
 
 func newFakeCredentials() *fakeCredentials {
-	return &fakeCredentials{mu: sync.Mutex{}, items: map[string][]byte{}, failRead: winSuccess, writes: 0}
+	return &fakeCredentials{
+		mu: sync.Mutex{}, items: map[string][]byte{}, failRead: winSuccess, writes: 0, turn: sync.Mutex{},
+		contended: make(chan struct{}, 1), afterRead: nil,
+	}
 }
 
 var _ credentialAPI = (*fakeCredentials)(nil)
 
+func (f *fakeCredentials) exclusively(fn func() int32) int32 {
+	if !f.turn.TryLock() {
+		f.contended <- struct{}{}
+		f.turn.Lock()
+	}
+	defer f.turn.Unlock()
+	return fn()
+}
+
 func (f *fakeCredentials) readCredential(target string, buffer []byte) (int, int32) {
+	f.mu.Lock()
+	hook := f.afterRead
+	f.afterRead = nil
+	f.mu.Unlock()
+	if hook != nil {
+		defer hook()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failRead != winSuccess {
@@ -130,4 +154,35 @@ func TestNothingIsWrittenWhenCredentialManagerCannotSayWhatIsThere(t *testing.T)
 			assert.Zero(t, fake.writes)
 		})
 	}
+}
+
+// Two processes over one user's Credential Manager, as two copies of a state root are: the second asks for the target between the
+// first's read and its write. One of them makes the key, and the other is told that it is there.
+func TestTwoProcessesThatMakeTheKeyOfOneScopeMakeOneKey(t *testing.T) {
+	fake := newFakeCredentials()
+	process := func() Custody {
+		custody, err := newKeystoreCustody(windowsKeystore, credentialManager{api: fake}, newProductionMarker(t, "stable"), newGate())
+		require.NoError(t, err)
+		return custody
+	}
+	first, second := process(), process()
+	scope := NewKeyID()
+	answered := make(chan error, 1)
+	fake.afterRead = func() {
+		go func() {
+			_, err := second.Create(context.Background(), scope)
+			answered <- err
+		}()
+		select {
+		case <-fake.contended: // The second waits for the first.
+		case err := <-answered: // It did not wait.
+			answered <- err
+		}
+	}
+
+	_, err := first.Create(context.Background(), scope)
+
+	require.NoError(t, err)
+	require.ErrorIs(t, <-answered, ErrKeyExists)
+	assert.Equal(t, 1, fake.writes)
 }

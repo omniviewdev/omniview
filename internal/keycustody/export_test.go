@@ -22,3 +22,18 @@ func NewKeychainOver(tb testing.TB, marker ProductionMarker, fake *KeychainFake)
 	}
 	return custody
 }
+
+// SecretsFake is the Secret Service in memory of the tests of this package, for the tests of the store over its custody.
+type SecretsFake = fakeSecrets
+
+// NewSecretServiceOverFake returns the Secret Service custody of the production instance that the marker names, over a service
+// in memory.
+func NewSecretServiceOverFake(tb testing.TB, marker ProductionMarker) (Custody, *SecretsFake) {
+	tb.Helper()
+	fake := newFakeSecrets()
+	custody, err := newKeystoreCustody(secretKeystore, fake.service(), marker, newGate())
+	if err != nil {
+		tb.Fatalf("keycustody.NewSecretServiceOverFake: %v", err)
+	}
+	return custody, fake
+}

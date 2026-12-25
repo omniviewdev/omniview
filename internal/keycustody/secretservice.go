@@ -15,6 +15,9 @@ const (
 	secretNoService
 	secretNoKeyring
 	secretLocked
+	// secretOtherLocked says that none was found, and a keyring other than the default one is locked.
+	secretOtherLocked
+	secretNotSupported
 	secretDismissed
 	secretNoAnswer
 	secretFailed
@@ -29,6 +32,11 @@ var (
 		"be read or saved. Create a default keyring in your keyring application, then try again."}
 	errKeyringLocked = &cause{is: ErrLocked, sentence: "The keyring is locked, so credentials cannot be read or saved. Unlock it, " +
 		"then try again."}
+	errKeyringOtherLocked = &cause{is: ErrNotSeen, sentence: "A keyring other than the default one is locked, so Omniview cannot " +
+		"tell whether its key is in it. Unlock your other keyrings, then try again."}
+	errKeyNotHere = &cause{is: ErrNoKey, sentence: "The keyring application that is running now has no key for these " +
+		"credentials. If you changed desktop or keyring application, start the earlier one before you reset the credential store, " +
+		"which erases every stored credential."}
 	errKeyringDismissed = &cause{is: ErrLocked, sentence: "The keyring's password prompt was dismissed, so credentials cannot be " +
 		"read or saved. Try again and unlock the keyring."}
 	errSecretServiceSilent = &cause{is: ErrUnavailable, sentence: "The Secret Service did not answer, so credentials cannot be " +
@@ -45,7 +53,7 @@ func classifySecret(operation keychainOperation, status int32) error {
 	case status == secretOK, status == secretNoItem && operation == operationDelete:
 		return nil
 	case status == secretNoItem && operation == operationOpen:
-		return ErrNoKey
+		return errKeyNotHere
 	case status == secretItemExists && operation == operationCreate:
 		return ErrKeyExists
 	}
@@ -58,6 +66,8 @@ func classifySecret(operation keychainOperation, status int32) error {
 		return errNoDefaultKeyring
 	case secretLocked:
 		return errKeyringLocked
+	case secretOtherLocked:
+		return errKeyringOtherLocked
 	case secretDismissed:
 		return errKeyringDismissed
 	case secretNoAnswer:
@@ -79,6 +89,8 @@ type secretSession interface {
 	unlock(ctx context.Context, objects []string, interactive bool) int32
 	secret(ctx context.Context, item string) ([]byte, int32)
 	create(ctx context.Context, keyring, label string, attributes map[string]string, secret []byte, replace, interactive bool) int32
+	// set puts the secret in an item that is there.
+	set(ctx context.Context, item string, secret []byte) int32
 	delete(ctx context.Context, item string, interactive bool) int32
 	close()
 }
@@ -117,7 +129,10 @@ func find(ctx context.Context, session secretSession, item keychainItem, interac
 			return nil, nil, secretNoItem
 		}
 		// A person is asked for the default keyring, where an item is made, and for no other.
-		if unlocked || !slices.Contains(locked, keyring) {
+		if !slices.Contains(locked, keyring) {
+			return nil, nil, secretOtherLocked
+		}
+		if unlocked {
 			return nil, nil, secretLocked
 		}
 		if status = session.unlock(ctx, []string{keyring}, interactive); status != secretOK {
@@ -136,8 +151,29 @@ func (s secretService) with(ctx context.Context, fn func(secretSession) int32) i
 	return fn(session)
 }
 
-// put makes an item in the default keyring, which it unlocks first.
+// put makes an item in the default keyring, which it unlocks first. With replace, an item of the name that is there takes the
+// secret, in whatever keyring it is: the default may have changed since it was made, and a second item beside it could answer a
+// later read with the old secret.
 func put(ctx context.Context, session secretSession, item keychainItem, secret []byte, replace, interactive bool) int32 {
+	if replace {
+		open, shut, status := session.search(ctx, attributesOf(item))
+		if status != secretOK {
+			return status
+		}
+		if len(shut) > 0 {
+			if status = session.unlock(ctx, shut, interactive); status != secretOK {
+				return status
+			}
+		}
+		for _, found := range append(open, shut...) {
+			if status = session.set(ctx, found, secret); status != secretOK {
+				return status
+			}
+		}
+		if len(open)+len(shut) > 0 {
+			return secretOK
+		}
+	}
 	keyring, status := session.defaultKeyring(ctx)
 	if status != secretOK {
 		return status

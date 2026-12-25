@@ -136,6 +136,18 @@ func (f *fakeSecrets) create(
 	return secretOK
 }
 
+func (f *fakeSecrets) set(_ context.Context, path string, secret []byte) int32 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	item := f.items[path]
+	if f.locked[item.keyring] {
+		return secretLocked
+	}
+	item.value = bytes.Clone(secret)
+	f.items[path] = item
+	return secretOK
+}
+
 func (f *fakeSecrets) delete(_ context.Context, path string, _ bool) int32 {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -174,7 +186,7 @@ func TestAKeyThatCannotBeLookedForIsNotAKeyThatIsGone(t *testing.T) {
 					item.keyring = otherKeyring
 					f.items[path] = item
 				}
-			}, errKeyringLocked,
+			}, errKeyringOtherLocked,
 		},
 		"no default keyring": {
 			func(f *fakeSecrets) { f.alias = ""; clear(f.items) }, errNoDefaultKeyring,
@@ -247,4 +259,83 @@ func TestEveryFailureOfASecretServiceSaysWhatIsMissing(t *testing.T) {
 			assert.Equal(t, want.sentence, Advice(got))
 		}
 	}
+}
+
+// Another keyring that is locked leaves a key unseen, which the default keyring cannot mend: it has its own words, and it is
+// told from the default keyring's lock, so that a first write can go on under another id.
+func TestAnotherKeyringThatIsLockedHasWordsOfItsOwn(t *testing.T) {
+	custody, fake := newTestSecretCustody(t)
+	fake.locked[otherKeyring] = true
+
+	_, err := custody.Open(context.Background(), NewKeyID())
+
+	require.ErrorIs(t, err, ErrLocked)
+	require.ErrorIs(t, err, ErrNotSeen)
+	assert.Equal(t, errKeyringOtherLocked.sentence, Advice(err))
+	assert.Zero(t, fake.prompts, "a person is not asked for a keyring that is not the default one")
+}
+
+func TestARegistryTokenThatIsNotThereIsRemovedWhateverCannotBeLookedIn(t *testing.T) {
+	for name, arrange := range map[string]func(*fakeSecrets){
+		"another keyring is locked": func(f *fakeSecrets) { f.locked[otherKeyring] = true },
+		"no default keyring":        func(f *fakeSecrets) { f.alias = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := newFakeSecrets()
+			arrange(fake)
+			store := newRegistryTokens(secretKeystore, fake.service())
+
+			require.NoError(t, store.Delete(context.Background(), "account"))
+		})
+	}
+}
+
+func TestARegistryTokenThatMayBeBehindTheDefaultLockIsNotSaidToBeRemoved(t *testing.T) {
+	fake := newFakeSecrets()
+	fake.locked[loginKeyring], fake.hides = true, true
+	store := newRegistryTokens(secretKeystore, fake.service())
+
+	require.ErrorIs(t, store.Delete(WithoutPrompts(context.Background()), "account"), ErrLocked)
+}
+
+// The default keyring may have changed since a token was saved. The new token takes the place of the item that was found, and
+// is not put beside it, where a read could still find the old one.
+func TestARegistryTokenTakesThePlaceOfTheOneInAnotherKeyring(t *testing.T) {
+	fake := newFakeSecrets()
+	store := newRegistryTokens(secretKeystore, fake.service())
+	ctx := context.Background()
+	fake.alias = otherKeyring
+	require.NoError(t, store.Set(ctx, "account", "first-token"))
+	fake.alias = loginKeyring
+
+	require.NoError(t, store.Set(ctx, "account", "second-token"))
+
+	require.Len(t, fake.items, 1, "one item holds the account's token")
+	got, err := store.Get(ctx, "account")
+	require.NoError(t, err)
+	assert.Equal(t, "second-token", got)
+}
+
+// The application that runs may not be the one that the key was saved with, so a key that is not there is never only "missing".
+func TestAKeyThatThisKeyringApplicationHasNotSaysToStartTheEarlierOne(t *testing.T) {
+	custody, _ := newTestSecretCustody(t)
+
+	_, err := custody.Open(context.Background(), NewKeyID())
+
+	require.ErrorIs(t, err, ErrNoKey)
+	assert.Equal(t, errKeyNotHere.sentence, Advice(err))
+}
+
+// LockDefaultAndAnother locks the default keyring and the one beside it.
+func (f *fakeSecrets) LockDefaultAndAnother() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.locked[loginKeyring], f.locked[otherKeyring] = true, true
+}
+
+// UnlockWhenAsked makes a person who is asked unlock the keyring.
+func (f *fakeSecrets) UnlockWhenAsked() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answers = true
 }

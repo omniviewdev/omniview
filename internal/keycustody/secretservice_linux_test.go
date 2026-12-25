@@ -200,6 +200,8 @@ type scriptedService struct {
 	conn *dbus.Conn
 	// silent says that a search is never answered, and unfinished that a prompt is never completed.
 	silent, unfinished bool
+	// intruder is another connection, which tells the caller of a prompt that it was dismissed before the service answers.
+	intruder *dbus.Conn
 	// called is told of each search or prompt that has arrived.
 	called  chan struct{}
 	release chan struct{}
@@ -252,7 +254,12 @@ func (s *scriptedService) unlock([]dbus.ObjectPath) ([]dbus.ObjectPath, dbus.Obj
 }
 
 // prompt completes as a person who unlocks the keyring does, unless the prompt is one that nobody sees.
-func (s *scriptedService) prompt(string) *dbus.Error {
+func (s *scriptedService) prompt(caller dbus.Sender, _ string) *dbus.Error {
+	if s.intruder != nil {
+		if err := forgeDismissal(s.intruder, string(caller)); err != nil {
+			return dbus.MakeFailedError(err)
+		}
+	}
 	if s.unfinished {
 		s.called <- struct{}{}
 		return nil
@@ -266,7 +273,30 @@ func (s *scriptedService) prompt(string) *dbus.Error {
 	return nil
 }
 
-func (s *scriptedService) open(string, dbus.Variant) (dbus.Variant, dbus.ObjectPath, *dbus.Error) {
+// forgeDismissal sends the caller the signal of a dismissed prompt from a connection that is not the service's. The call after it
+// returns once the bus has passed the signal on.
+func forgeDismissal(from *dbus.Conn, caller string) error {
+	signal := &dbus.Message{
+		Type: dbus.TypeSignal,
+		Headers: map[dbus.HeaderField]dbus.Variant{
+			dbus.FieldDestination: dbus.MakeVariant(caller), dbus.FieldPath: dbus.MakeVariant(scriptedPrompt),
+			dbus.FieldInterface: dbus.MakeVariant(secretPromptName), dbus.FieldMember: dbus.MakeVariant("Completed"),
+			dbus.FieldSignature: dbus.MakeVariant(dbus.SignatureOf(true, dbus.MakeVariant(""))),
+		},
+		Body: []any{true, dbus.MakeVariant("")},
+	}
+	if call := from.Send(signal, nil); call != nil && call.Err != nil {
+		return call.Err
+	}
+	var id string
+	return from.BusObject().Call("org.freedesktop.DBus.GetId", 0).Store(&id)
+}
+
+// open offers the "plain" algorithm alone, as a service that has no other does.
+func (s *scriptedService) open(algorithm string, _ dbus.Variant) (dbus.Variant, dbus.ObjectPath, *dbus.Error) {
+	if algorithm != "plain" {
+		return dbus.MakeVariant(""), noObject, dbus.NewError("org.freedesktop.DBus.Error.NotSupported", nil)
+	}
 	return dbus.MakeVariant(""), "/session", nil
 }
 
@@ -278,7 +308,7 @@ func (s *scriptedService) get(session dbus.ObjectPath) (sessionSecret, *dbus.Err
 
 func TestAPromptThatAPersonAnswersUnlocksTheKeyring(t *testing.T) {
 	requireSecretServiceTest(t)
-	startScripted(t, &scriptedService{silent: false, unfinished: false})
+	startScripted(t, &scriptedService{})
 
 	key, err := secretCustody(t).Open(t.Context(), NewKeyID())
 
@@ -290,7 +320,7 @@ func TestAPromptThatAPersonAnswersUnlocksTheKeyring(t *testing.T) {
 // is ended by the test, once the service has the call.
 func TestAServiceThatNeverAnswersIsSaidInWords(t *testing.T) {
 	requireSecretServiceTest(t)
-	service := &scriptedService{silent: true, unfinished: false}
+	service := &scriptedService{silent: true}
 	startScripted(t, service)
 	var mu sync.Mutex
 	var cancels []context.CancelFunc
@@ -318,7 +348,7 @@ func TestAServiceThatNeverAnswersIsSaidInWords(t *testing.T) {
 
 func TestACallerThatGivesUpOnAPromptIsLetGoAndSoIsTheNext(t *testing.T) {
 	requireSecretServiceTest(t)
-	service := &scriptedService{silent: false, unfinished: true}
+	service := &scriptedService{unfinished: true}
 	startScripted(t, service)
 	custody := secretCustody(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -332,4 +362,76 @@ func TestACallerThatGivesUpOnAPromptIsLetGoAndSoIsTheNext(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	_, err = custody.Open(WithoutPrompts(t.Context()), NewKeyID())
 	require.ErrorIs(t, err, ErrLocked, "the abandoned prompt holds nothing")
+}
+
+func TestAPromptWhoseKeyringApplicationGoesAwayEnds(t *testing.T) {
+	requireSecretServiceTest(t)
+	service := &scriptedService{unfinished: true}
+	startScripted(t, service)
+	go func() {
+		<-service.called
+		_, _ = service.conn.ReleaseName(secretBusName) // The application quits with its prompt open.
+	}()
+
+	_, err := secretCustody(t).Open(t.Context(), NewKeyID())
+
+	require.ErrorIs(t, err, ErrUnavailable)
+	assert.Equal(t, errSecretServiceSilent.sentence, Advice(err))
+}
+
+func TestOnlyTheServiceCompletesItsPrompt(t *testing.T) {
+	requireSecretServiceTest(t)
+	service := &scriptedService{}
+	startScripted(t, service)
+	intruder, err := dbus.ConnectSessionBus()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = intruder.Close() })
+	service.intruder = intruder
+
+	key, err := secretCustody(t).Open(t.Context(), NewKeyID())
+
+	require.NoError(t, err, "a signal of another process is not the answer of the person")
+	key.Destroy()
+}
+
+// The value crosses the bus encrypted where the service can: gnome-keyring can, and the contract above reads back what it was
+// given through it.
+func TestTheSessionWithGNOMEKeyringIsEncrypted(t *testing.T) {
+	requireSecretServiceTest(t)
+	startKeyring(t)
+	session, status := dialSessionBus(t.Context(), replyLimit, connectSessionBus)
+	require.Equal(t, secretOK, status)
+	defer session.close()
+	bus, ok := session.(*busSession)
+	require.True(t, ok)
+
+	opened, status := bus.open(t.Context())
+
+	require.Equal(t, secretOK, status)
+	assert.NotNil(t, opened.block)
+}
+
+// The connect of the library takes no time limit. The limit here is ended by the test, once the connect is under way.
+func TestAConnectThatNeverReturnsIsGivenUp(t *testing.T) {
+	requireSecretServiceTest(t)
+	connecting, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	var end context.CancelFunc
+	limit := func(ctx context.Context) (context.Context, context.CancelFunc) {
+		var bounded context.Context
+		bounded, end = context.WithCancel(ctx)
+		return bounded, end
+	}
+	go func() {
+		<-connecting
+		end()
+	}()
+
+	_, status := dialSessionBus(t.Context(), limit, func(context.Context) (*dbus.Conn, error) {
+		close(connecting)
+		<-release
+		return nil, context.Canceled
+	})
+
+	assert.Equal(t, secretNoAnswer, status)
 }
