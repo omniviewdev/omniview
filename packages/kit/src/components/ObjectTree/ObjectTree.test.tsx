@@ -745,6 +745,15 @@ describe('ObjectTree at scale', () => {
   });
 });
 
+describe('ObjectTree names', () => {
+  it('says a member by the words the caller gives, and copies it by its name', () => {
+    const copied: ObjectCopy[] = [];
+    render(<Harness value={{ dnsNames: 'a.example' }} labelOf={(at) => (at.join() === 'dnsNames' ? 'Dns names' : undefined)} onCopy={(copy) => copied.push(copy)} />);
+    fireEvent.copy(screen.getByRole('treeitem', { name: /^Dns names/ }));
+    expect(copied[0]?.path).toEqual(['dnsNames']);
+  });
+});
+
 describe('ObjectTree concealed values', () => {
   const secret = (value: string) => concealedValue({ reveal: async () => value, resetKey: value });
   const held = () => document.documentElement.outerHTML;

@@ -157,6 +157,8 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
     () => overviewSections({ provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, overview, type.presentation),
     [target, type, object, displayName, overview],
   );
+  // The words the identity says, which the object's bookkeeping does not say again.
+  const identified = useMemo(() => [object.id, ...object.scope.map(({ value }) => value)], [object]);
   const facts = [
     { text: title },
     // The line holds four facts, and the age is kept.
@@ -286,7 +288,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
             {unsaid === undefined ? null : <Notice>{unsaid}</Notice>}
             {unscreened === undefined ? null : <Notice>{unscreened}</Notice>}
             {uneditable === undefined ? null : <Text as="p" tone="muted">{uneditable}</Text>}
-            {screen?.paths === undefined ? null : <ObjectSections body={screen.body} covered={screen.paths} incarnation={incarnation} presentation={type.presentation} />}
+            {screen?.paths === undefined ? null : <ObjectSections body={screen.body} covered={screen.paths} incarnation={incarnation} presentation={type.presentation} said={identified} />}
           </>
         )}
         relationships={relationships}
@@ -309,7 +311,7 @@ export function SchemaObject({ connection, ...page }: SchemaObjectProps) {
   const object = useMemo(() => (dimensions === undefined ? undefined : schemaObjectOf(textParamsOf(page.route), dimensions)), [page.route, dimensions]);
   const unavailable = <SchemaState title={name} state={{ kind: 'failed', message: 'A detail page for this type is not available.' }} />;
   if (!read.found) {
-    return read.state === undefined ? <MissingType name={name} /> : <SchemaState title={name} state={read.state} />;
+    return read.state === undefined ? <MissingType name={name} frames={page.frames} route={page.route} /> : <SchemaState title={name} state={read.state} />;
   }
 
   const { type, target, reading } = read;

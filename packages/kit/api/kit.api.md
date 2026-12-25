@@ -3781,6 +3781,7 @@ export type ObjectTreeProps = {
     readonly label: string;
     readonly value: unknown;
     readonly field?: ((path: ObjectPath) => ObjectField | undefined) | undefined;
+    readonly labelOf?: ((path: ObjectPath) => string | undefined) | undefined;
     readonly onCopy: (copy: ObjectCopy) => void;
     readonly expandDepth?: number | undefined;
     readonly search?: boolean | undefined;

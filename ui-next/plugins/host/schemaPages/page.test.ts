@@ -1,0 +1,47 @@
+import type { TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
+import { describe, expect, it } from 'vitest';
+
+import { overviewSections, treeFields } from './overview';
+import { pluralOf, nameWords } from './words';
+
+const text = (value: string): Value => ({ kind: 'string', value });
+const map = (value: Record<string, Value>): Value => ({ kind: 'map', value });
+const list = (value: Value[]): Value => ({ kind: 'list', value });
+
+const presentation: TypePresentation = {
+  createdField: ['meta', 'made'],
+  columns: [{ id: 'issuer', title: 'Issuer', path: ['spec', 'issuer'], cell: 'text', priority: 0 }, { id: 'wide', title: 'Wide', path: ['spec', 'wide'], cell: 'text', priority: 1 }],
+  readOnlyPaths: [['api'], ['state'], ['meta', 'journal'], ['meta', 'stamp']],
+};
+const body = map({
+  api: text('acme/v1'),
+  meta: map({ made: text('2026-11-17T02:08:43Z'), name: text('alpha'), journal: list([text('who wrote what')]), stamp: text('472'), tags: map({ tier: text('one') }) }),
+  note: text('plain'),
+  spec: map({ issuer: text('selfsigned'), dnsNames: list([text('a.example')]) }),
+  state: map({ since: text('today') }),
+});
+
+describe('the overview of an object of a type nobody knows in advance', () => {
+  it('says the columns of the type with the identity, and not those shown only wide', () => {
+    const [identity] = overviewSections({ provider: 'acme', authority: 'a1', type: 'pumps', scope: [{ dimension: 'storeRoom', value: 'shop' }], id: 'alpha' }, undefined, body, presentation);
+    expect(identity).toMatchObject({ rows: [{ label: 'Name' }, { label: 'Store room' }, { label: 'Age' }, { label: 'Issuer', cell: { kind: 'text', text: 'selfsigned' } }] });
+  });
+
+  it('draws what a person writes first and the bookkeeping last, without what the server keeps for itself', () => {
+    const fields = treeFields(body, presentation, [], ['alpha']);
+    expect(fields.map(({ name, aside }) => [name, aside])).toEqual([['spec', false], ['fields', false], ['state', false], ['meta', true]]);
+    const meta = fields.at(-1)!.value;
+    expect(meta.kind === 'map' && Object.keys(meta.value)).toEqual(['made', 'tags']);
+    expect(fields[1]?.value).toEqual(map({ note: text('plain') }));
+  });
+
+  it('keeps a covered value wherever it lies, so that it can be revealed', () => {
+    const meta = treeFields(body, presentation, [['meta', 'journal', '0']], ['alpha']).at(-1)!.value;
+    expect(meta.kind === 'map' && Object.keys(meta.value)).toContain('journal');
+  });
+
+  it('says a name in words and a type in the plural', () => {
+    expect(['spec', 'dnsNames', 'caURL', 'example.com/key', 'Kept'].map(nameWords)).toEqual(['Spec', 'Dns names', 'Ca URL', 'example.com/key', 'Kept']);
+    expect(['Valve', 'Address', 'PumpPolicy', 'Gateway', 'Endpoints', 'Batch'].map(pluralOf)).toEqual(['Valves', 'Addresses', 'PumpPolicies', 'Gateways', 'Endpoints', 'Batches']);
+  });
+});

@@ -724,10 +724,12 @@ export type View = {
   readonly cells: WeakMap<ObjectEntry, ReadonlyArray<ObjectEntry | undefined>>;
   readonly rest: WeakMap<ObjectEntry, readonly ObjectEntry[]>;
   readonly labels: WeakMap<ObjectEntry, string>;
+  /** The words the caller says a member by. */
+  readonly words: ((path: ObjectPath) => string | undefined) | undefined;
 };
 
-export function viewOf(describe: Describe, label: string): View {
-  return { describe, label, fields: new WeakMap(), columns: new WeakMap(), cells: new WeakMap(), rest: new WeakMap(), labels: new WeakMap() };
+export function viewOf(describe: Describe, label: string, words?: View['words']): View {
+  return { describe, label, words, fields: new WeakMap(), columns: new WeakMap(), cells: new WeakMap(), rest: new WeakMap(), labels: new WeakMap() };
 }
 
 /** What the field model says of an entry's path, asked once. A `more` mark has no field. */
@@ -846,7 +848,7 @@ export function labelOf(view: View, entry: ObjectEntry): string {
   if (entry.parent === undefined) {
     label = lineText(view.label, KEY_AT);
   } else if (typeof entry.segment === 'string') {
-    label = lineText(entry.segment, KEY_AT);
+    label = lineText(view.words?.(pathOf(entry)) ?? entry.segment, KEY_AT);
   } else if (typeof entry.segment === 'number') {
     const listed = tableOf(view, entry) === undefined
       ? []
