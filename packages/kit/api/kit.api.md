@@ -4826,10 +4826,16 @@ export type ScopePickerModel = {
     readonly many?: undefined;
     readonly current: string | undefined;
     readonly onChoose: (id: string) => void;
+    readonly action?: {
+        readonly label: string;
+        readonly icon: IconName;
+        readonly onSelect: () => void;
+    } | undefined;
 } | {
     readonly many: ScopePickerMany;
     readonly current?: undefined;
     readonly onChoose?: undefined;
+    readonly action?: undefined;
 });
 
 // @public (undocumented)
@@ -5008,6 +5014,9 @@ export type SensitiveValueProps = {
     readonly onShownChange?: ((shown: boolean) => void) | undefined;
     readonly mono?: boolean | undefined;
 } & DataAttributes;
+
+// @public
+export function setEditorAppChords(chords: readonly string[]): void;
 
 // @public
 export function SettingsRow(input: SettingsRowProps): JSX.Element;

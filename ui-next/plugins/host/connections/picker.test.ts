@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { pickerOf, type PickerInput } from './picker';
+import { disconnectLabel, pickerOf, type PickerInput } from './picker';
 import type { HostConnection } from './types';
 
 // The picker of the connection face (HM1): the plugin's own connections, by name, with the state each is in, and the one the face says marked as current.
@@ -85,5 +85,14 @@ describe('the picker of the connection face', () => {
 
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(onChoose).toHaveBeenCalledWith('k2');
+  });
+});
+
+describe('the command that disconnects', () => {
+  it('is called with the name of the connection, a long one cut in the middle', () => {
+    expect(disconnectLabel('north')).toBe('Disconnect north');
+    const long = disconnectLabel('arn:aws:eks:eu-central-1:123456789012:cluster/payments-production');
+    expect(long).toMatch(/^Disconnect arn:aws:eks:.{1,10}\u2026.*-production$/);
+    expect(long.length).toBeLessThan(48);
   });
 });

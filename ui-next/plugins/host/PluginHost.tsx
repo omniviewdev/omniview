@@ -920,7 +920,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     rail: createRailChoice(restored?.rail ?? null),
     contributions,
     opened: new Published<string>(),
-    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, resources, identifiers, actions, bindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, pageLayouts, sourceNeeds, updates, ...(openReportWindow === undefined ? {} : { openReport: (category: ReportCategory) => {
+    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, verbs, resources, identifiers, actions, bindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, pageLayouts, sourceNeeds, updates, ...(openReportWindow === undefined ? {} : { openReport: (category: ReportCategory) => {
       void openReportWindow(category); 
     } }), themePreview, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
     notices,
@@ -2872,6 +2872,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
             }
 
             void hostConnections.actions.switchTab(activeId, key);
+          },
+          onDisconnect: host.verbs === undefined ? undefined : (key) => {
+            void host.verbs?.disconnect(route.plugin, key);
           },
         }),
     hostName,

@@ -60,7 +60,8 @@ import { ACCEPT_PALETTE_ACTION, findPaletteAction, PREVIEW_PALETTE_ACTION, proje
 import { followActive, triggerAction } from './actions/run';
 import type { ActionItemV1 } from './actions/types';
 import { laneNameOf, type ConnectionNames } from './connectionName';
-import type { HostConnections } from './connections';
+import { disconnectLabel } from './connections/picker';
+import type { ConnectionVerbs, HostConnections } from './connections';
 import type { HostConnection } from './connections/types';
 import { faceOf } from './connections/words';
 import { connectionOf, objectOf, routeKey, type PluginSource } from './contributions';
@@ -177,6 +178,8 @@ export type HostPaletteDeps = {
   readonly report?: ((problem: PaletteProblem) => void) | undefined;
   /** What the window knows of the connections of its plugins and what choosing one does (HM1). Absent: the window has none, and no row offers one. */
   readonly connections?: HostConnections | undefined;
+  /** What asks before a connection is disconnected (`connections/verbs.ts`). Absent: nothing here disconnects. */
+  readonly verbs?: ConnectionVerbs | undefined;
   /** The slot overlay's switch, and where what a choice came to is said (EX5b). Absent: the window has no extension slots, and the command is not offered. */
   readonly slots?: { readonly overlay: SlotSwitch; readonly say: (text: string) => void } | undefined;
   readonly resources?: { readonly transport: ObservedResourceTransport; readonly open: NonNullable<PaletteSeam['openDeferred']>; readonly context: ObservedRankingContextSource } | undefined;
@@ -893,6 +896,8 @@ function paletteRoute(route: TabRoute | undefined): Route | undefined {
 
 /** The command a connection's row runs: the plugin and the connection's key are its argument. */
 const GO_CONNECTION = 'host.connection.go';
+/** The command of a connected connection's second row: the question the plugin's page and the picker ask too, and the stop when the person says yes. */
+const DISCONNECT_CONNECTION = 'host.connection.disconnect';
 
 const ACTION_UNAVAILABLE: PaletteCommandOutcome = Object.freeze({ ok: false, reason: 'This action is no longer available for the current target.' });
 const ACTION_BUSY: PaletteCommandOutcome = Object.freeze({ ok: false, reason: 'Another action is already running in this window.' });
@@ -900,21 +905,23 @@ const ACTION_BUSY: PaletteCommandOutcome = Object.freeze({ ok: false, reason: 'A
 /**
  * A row for each connection of each plugin that is ready (HM1): found by its NAME, saying the plugin and the state it is in, and by the words "connection" and "switch". Choosing one runs `host.connection.go`: the tab on screen goes to it when
  * the tab is the plugin's, else a tab opens at the plugin's first page in it, and a connection that is not connected is started first, with the palette saying why when it cannot be. A palette narrowed to one connection lists none: they are
- * what that chip chose from.
+ * what that chip chose from. A connected connection has a second row, which disconnects it: that one is listed for the connection a palette is narrowed to as well.
  */
-function connectionsOf({ plugins, connections }: HostPaletteDeps, scope: PaletteScope): PaletteCandidate[] {
-  if (connections === undefined || scope.scope !== null) {
+function connectionsOf({ plugins, connections, verbs }: HostPaletteDeps, scope: PaletteScope): PaletteCandidate[] {
+  if (connections === undefined) {
     return [];
   }
 
+  const narrowed = scope.scope;
   const rail = new Map(railOf(plugins.getSnapshot()).map((entry) => [entry.id, entry]));
   return connections.store.getSnapshot().connections.flatMap((connection, order): PaletteCandidate[] => {
     const entry = rail.get(connection.plugin);
-    if (entry === undefined || (scope.plugin !== null && scope.plugin !== connection.plugin)) {
+    if (entry === undefined || (scope.plugin !== null && scope.plugin !== connection.plugin) || (narrowed !== null && narrowed.id !== connection.key)) {
       return [];
     }
 
-    return [
+    const arg = { plugin: connection.plugin, connection: connection.key };
+    const rows: PaletteCandidate[] = [
       {
         id: `${connection.plugin}:${connection.key}`,
         kind: 'command',
@@ -925,10 +932,26 @@ function connectionsOf({ plugins, connections }: HostPaletteDeps, scope: Palette
         subject: { visual: connectionVisualKey(connection.plugin, connection.key), fallback: 'server' },
         tone: 'neutral',
         keywords: wordsOf([entry.label, 'connection', 'switch connection', 'go to connection']),
-        command: { id: GO_CONNECTION, arg: { plugin: connection.plugin, connection: connection.key } },
+        command: { id: GO_CONNECTION, arg },
         order,
       },
     ];
+    if (verbs !== undefined && connection.state === 'connected' && connection.busy === undefined) {
+      const [go] = rows;
+      rows.push({
+        ...go,
+        id: `disconnect:${connection.plugin}:${connection.key}`,
+        title: disconnectLabel(connection.name),
+        icon: 'unplug',
+        subject: undefined,
+        // Found by the whole name, whatever the title cuts of it.
+        keywords: wordsOf([entry.label, 'connection', 'disconnect', connection.name]),
+        command: { id: DISCONNECT_CONNECTION, arg },
+      });
+    }
+
+    // What a palette is narrowed to is not listed to be gone to.
+    return narrowed === null ? rows : rows.slice(1);
   });
 }
 
@@ -997,6 +1020,18 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     const found = commandsOf(deps, changeTheme, bars, stacked).find((candidate) => candidate.id === command.id);
     if (found !== undefined) {
       return found.unavailable === undefined ? found.run() : { ok: false, reason: found.unavailable };
+    }
+
+    if (command.id === DISCONNECT_CONNECTION) {
+      const given = typeof command.arg === 'object' && command.arg !== null ? (command.arg as Readonly<Record<string, unknown>>) : undefined;
+      const { plugin, connection } = given ?? {};
+      if (deps.verbs === undefined || typeof plugin !== 'string' || typeof connection !== 'string') {
+        return { ok: false, reason: 'This command is not available.' };
+      }
+
+      // The question is the window's and stands on its own: the palette closes under it.
+      void deps.verbs.disconnect(plugin, connection);
+      return true;
     }
 
     // A connection's row: the host starts the connection when it is not connected and goes to it, and the palette says why when it could not (the row is inert while it runs; a failure leaves the palette open for another choice).

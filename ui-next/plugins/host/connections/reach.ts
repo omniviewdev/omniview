@@ -5,10 +5,10 @@ import { savedRoutes } from '../../../shell/session/savedRoutes';
 import { SESSION_SLOT } from '../../../shell/session/window';
 import { connectionOf } from '../contributions';
 import { HOST_PLUGIN } from '../hostPages';
-import type { WindowService } from '../windows';
+import { UNSAVED_SLOT, type WindowService } from '../windows';
 
 /** What a disconnect would reach, as far as the window knows it: the tabs open on the connection, and the sessions of the bottom panel that are live and belong to it. */
-export type Reach = { readonly tabs: number; readonly sessions: number; /** What else ends with the connection, in the host's words ("2 terminals, 1 port forward"). */ readonly also?: string | undefined };
+export type Reach = { readonly tabs: number; /** How many of those tabs hold unsaved changes. */ readonly unsaved?: number | undefined; readonly sessions: number; /** What else ends with the connection, in the host's words ("2 terminals, 1 port forward"). */ readonly also?: string | undefined };
 
 /**
  * Whether the page a route names is read in the connection `key` of `plugin`. A plugin's page names the connection in its parameters. The Graph page is the host's, so its route's plugin is the host and the plugin whose connection it reads is a parameter of
@@ -27,6 +27,16 @@ function readsIn(route: TabRoute, plugin: string, key: string): boolean {
   return request.plugin === plugin && request.connection === key;
 }
 
+/** The tabs with unsaved changes that another window says are read in the connection. */
+function unsavedTabs(text: string | undefined, plugin: string, key: string): number {
+  try {
+    const routes: unknown = JSON.parse(text ?? '[]');
+    return Array.isArray(routes) ? routes.filter((route: TabRoute | null) => typeof route?.plugin === 'string' && (route.kind === 'extension-view' || typeof route.params === 'object') && readsIn(route, plugin, key)).length : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * What a connection's disconnect reaches, counted from what the window already holds and no more (KL4): the tabs whose route names the connection (a plugin's page, and the Graph page of the connection), and the sessions of the bottom panel that are starting or running and whose
  * resource (their route) is in it. A session that ended is not reached, and nothing is asked of the plugin for it, so the count is exact only for what a route can say: a session that names no resource is not counted. A disconnect holds in every window, so the tabs of the
@@ -37,19 +47,23 @@ export function reachOf(tabs: TabsStore, panel: PanelStore, windows?: Pick<Windo
     const running = Object.values(panel.getSnapshot().sessions).filter(
       (session) => session.plugin === plugin && (session.state === 'starting' || session.state === 'running') && session.route !== undefined && connectionOf(session.route) === key,
     );
-    const own: Reach = { tabs: Object.values(tabs.getSnapshot().tabs).filter(({ location }) => readsIn(location.route, plugin, key)).length, sessions: running.length };
+    const read = Object.values(tabs.getSnapshot().tabs).filter(({ location }) => readsIn(location.route, plugin, key));
+    const drafts = read.filter(({ flags }) => flags.unsaved).length;
+    const own: Reach = { tabs: read.length, ...(drafts === 0 ? {} : { unsaved: drafts }), sessions: running.length };
     if (windows?.states === undefined && ends === undefined) {
       return own;
     }
 
-    const elsewhere = windows?.states === undefined ? Promise.resolve(0) : Promise.all([windows.name(), windows.states()]).then(
-      ([name, saved]) => Object.entries(saved).reduce((count, [other, slots]) => (other === name ? count : count + savedRoutes(slots?.[SESSION_SLOT]).filter((route) => readsIn(route, plugin, key)).length), 0),
-      () => 0,
+    const elsewhere = windows?.states === undefined ? Promise.resolve([0, 0] as const) : Promise.all([windows.name(), windows.states()]).then(
+      ([name, saved]) => Object.entries(saved).reduce<readonly [number, number]>(([count, unsaved], [other, slots]) => (other === name ? [count, unsaved]
+        : [count + savedRoutes(slots?.[SESSION_SLOT]).filter((route) => readsIn(route, plugin, key)).length, unsaved + unsavedTabs(slots?.[UNSAVED_SLOT], plugin, key)]), [0, 0]),
+      () => [0, 0] as const,
     );
     // The host counts the terminals of every window: where it says them, this window's are not counted a second time.
     const also = ends === undefined ? Promise.resolve(undefined) : ends(plugin, key).catch(() => undefined);
-    return Promise.all([elsewhere, also]).then(([more, words]) => ({
+    return Promise.all([elsewhere, also]).then(([[more, moreDrafts], words]) => ({
       tabs: own.tabs + more,
+      ...(drafts + moreDrafts === 0 ? {} : { unsaved: drafts + moreDrafts }),
       ...(words === undefined || words === '' ? { sessions: own.sessions } : { sessions: running.filter((session) => session.tool !== 'terminal').length, also: words }),
     }));
   };

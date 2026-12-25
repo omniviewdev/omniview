@@ -2464,7 +2464,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:8ee4940ca1a5f4cd169fb3935fbd732b02e5802f26356ddd0d91ddd71692ef25",
+      "digest": "sha256:60d1f7c4b0755272548aa41d5e18f927879f5dd4742f685398e3d5d16f2f81b3",
       "items": [
         {
           "key": "export:AccessChip",
@@ -6133,6 +6133,10 @@
         {
           "key": "export:selectionMatchesRow",
           "since": 0
+        },
+        {
+          "key": "export:setEditorAppChords",
+          "since": 32
         },
         {
           "key": "export:shapeGraph",

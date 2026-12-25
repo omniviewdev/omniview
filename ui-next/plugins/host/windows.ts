@@ -5,6 +5,9 @@ import { MAIN_WINDOW } from '../../shell/session/window';
 
 // A window of the app opening another (ch16 S64, S30), over the host's window service. Only where the app has native windows: a browser serves one window, so there the request is refused with a reason.
 
+/** The slot of a window's state that holds the routes of its tabs with unsaved changes. */
+export const UNSAVED_SLOT = 'unsaved';
+
 type Listed = ReadonlyArray<{ readonly name: string; readonly kind: string }>;
 
 /** What the host's window service gives a window (`WindowClient`), as far as this reads it. */
@@ -15,6 +18,8 @@ export type WindowService = {
   readonly close: (name: string) => Promise<unknown>;
   /** What each open window saved, by window name and slot (`ListStates`). Absent: none is asked. */
   readonly states?: (() => Promise<Readonly<Record<string, Readonly<Record<string, string | undefined>> | undefined>>>) | undefined;
+  /** Keeps a text in a slot of the window's state (`SaveState`), which `states` lists. Absent: nothing is kept. */
+  readonly save?: ((name: string, slot: string, text: string) => Promise<unknown>) | undefined;
   /** The windows that are open, in creation order. */
   readonly list: () => Promise<Listed>;
   readonly focus: (name: string) => Promise<unknown>;
@@ -99,6 +104,8 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
       const said = JSON.stringify(unsaved);
       if (said !== held) {
         await service.unsaved(await own(), unsaved);
+        // Which connections they are on is told by their routes, which a question of another window reads (`connections/reach.ts`).
+        await service.save?.(await own(), UNSAVED_SLOT, JSON.stringify(order.flatMap((id) => (open[id]?.flags.unsaved ? [open[id].location.route] : []))));
         held = said;
       }
     }).catch(warn('the unsaved changes could not be told'));
