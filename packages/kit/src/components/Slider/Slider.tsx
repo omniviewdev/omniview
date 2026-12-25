@@ -226,7 +226,7 @@ export function Slider({ value, onValueChange, onCommit, onCancel, min = 0, max 
           }}
         />
       </span>
-      <span className={styles.value} aria-hidden="true">{text}</span>
+      <span className={styles.value} aria-hidden="true" aria-disabled={control.reason === undefined ? undefined : true}>{text}</span>
       {stopLabels ? (
         <span className={styles.stops} data-ov-part="stops" aria-hidden="true">
           {stopLabels.map((stop, index) => <span key={min + index * step}>{stop}</span>)}

@@ -302,9 +302,9 @@ export function ContentColumns() {
 }
 
 const SIBLINGS: readonly MatrixHeader[] = [
-  { id: 'templates', label: 'nightly-report-templates', visual: { fallback: 'file-cog' } },
-  { id: 'datasets', label: 'nightly-report-datasets', visual: { fallback: 'database' } },
-  { id: 'schedule', label: 'nightly-report-schedule', visual: { fallback: 'key-round' } },
+  { id: 'templates', label: 'nightly-compliance-report-templates', visual: { fallback: 'file-cog' } },
+  { id: 'datasets', label: 'nightly-compliance-report-datasets', visual: { fallback: 'database' } },
+  { id: 'schedule', label: 'nightly-compliance-report-schedule', visual: { fallback: 'key-round' } },
 ];
 
 const SIBLING_RELATIONS: Readonly<Record<string, MatrixMark>> = { 'api/templates': FILE, 'worker/datasets': VARIABLE, 'cache/schedule': PULL };

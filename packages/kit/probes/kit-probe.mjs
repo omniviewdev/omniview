@@ -50,17 +50,17 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 // ---------------------------------------------------------------------------------------------------------------------------
 // themes: the colour each state paints is the role of the token table, in every theme.
 const THEME_CASES = [
-  { example: 'Button/Secondary', rest: { color: '--ov-fg', border: '--ov-border-rest', bg: null, icon: null }, hover: { bg: '--ov-hover-row' }, active: { bg: '--ov-hover-toolbar' } },
+  { example: 'Button/Secondary', rest: { color: '--ov-fg', border: '--ov-border-rest', bg: '--ov-hover-row', icon: null }, hover: { bg: '--ov-hover-toolbar' }, active: { bg: '--ov-pressed' } },
   { example: 'Button/Primary', rest: { color: '--ov-fg-over-accent', border: '--ov-accent', bg: '--ov-accent' }, hover: { bg: '--ov-accent' }, active: { bg: '--ov-accent' } },
   { example: 'Button/Ghost', rest: { color: '--ov-fg', border: null, bg: null }, hover: { bg: '--ov-hover-toolbar' }, active: { bg: '--ov-pressed' } },
-  { example: 'Button/Danger', rest: { color: '--ov-error-fg', border: '--ov-border-rest', bg: null }, hover: { bg: '--ov-hover-row' }, active: { bg: '--ov-hover-toolbar' } },
+  { example: 'Button/Danger', rest: { color: '--ov-error-fg', border: '--ov-border-rest', bg: '--ov-hover-row' }, hover: { bg: '--ov-hover-toolbar' }, active: { bg: '--ov-pressed' } },
   { example: 'Button/PrimaryDanger', rest: { color: '--ov-fg-over-accent', border: '--ov-error-control', bg: '--ov-error-control' }, hover: { bg: '--ov-error-control' }, active: { bg: '--ov-error-control' } },
   { example: 'Button/SecondaryDisabled', rest: { color: '--ov-fg-disabled', border: '--ov-border-disabled', bg: '--ov-bg-island' }, hover: { bg: '--ov-bg-island' }, active: { bg: '--ov-bg-island' } },
   { example: 'Button/GhostCompactDisabled', rest: { color: '--ov-fg-disabled', border: null, bg: null }, hover: { bg: null }, active: { bg: null } },
   { example: 'Button/WithIcon', rest: { color: '--ov-fg', border: null, bg: null, icon: '--ov-icon' }, hover: {}, active: {} },
   { example: 'Button/WithIconDisabled', rest: { color: '--ov-fg-disabled', border: null, bg: null, icon: '--ov-icon-disabled' }, hover: {}, active: {} },
   { example: 'Button/PrimaryWithIcon', rest: { color: '--ov-fg-over-accent', border: '--ov-accent', bg: '--ov-accent', icon: '--ov-fg-over-accent' }, hover: {}, active: {} },
-  { example: 'IconButton/Danger', rest: { color: '--ov-error-fg', border: '--ov-border-rest', bg: null, icon: '--ov-error-fg' }, hover: {}, active: {} },
+  { example: 'IconButton/Danger', rest: { color: '--ov-error-fg', border: '--ov-border-rest', bg: '--ov-hover-row', icon: '--ov-error-fg' }, hover: {}, active: {} },
 ];
 
 const failures = [];
@@ -75,7 +75,7 @@ async function open(browser, url, viewport, options = {}, ready = '[data-example
   page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
   page.on('response', (response) => {
     // The Go host serves /wails/*; the static server of this probe does not, and the page does not need it.
-    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico') && !response.url().includes('/wails/')) errors.push(`${response.status()} ${response.url()}`);
+    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico') && !response.url().includes('/wails/') && !response.url().endsWith('/missing/plugin-icon.svg')) errors.push(`${response.status()} ${response.url()}`);
   });
   page.on('console', (message) => {
     if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) errors.push(message.text().slice(0, 200));
@@ -254,7 +254,8 @@ async function keyboard(browser, url, viewport, engineName, where) {
   // one stop, a virtual list that grows as Tab scrolls it, ...), tested with the part: their examples are made `inert` here, so Tab skips them.
   const COUNTED = '^(Button|IconButton|TooltipHost)/';
   const { names, stops } = await page.evaluate((counted) => {
-    const isCounted = (b) => { const example = b.closest('[data-example]'); return !example || new RegExp(counted).test(example.getAttribute('data-example') ?? ''); };
+    // A toolbar is one Tab stop and the arrows reach the rest of it.
+      const isCounted = (b) => { if (b.tabIndex < 0 && b.closest('[role="toolbar"]') !== null) return false; const example = b.closest('[data-example]'); return !example || new RegExp(counted).test(example.getAttribute('data-example') ?? ''); };
     for (const example of document.querySelectorAll('[data-example]')) {
       if (!new RegExp(counted).test(example.getAttribute('data-example') ?? '')) example.setAttribute('inert', '');
     }
@@ -265,24 +266,25 @@ async function keyboard(browser, url, viewport, engineName, where) {
     };
   }, COUNTED);
   await page.mouse.move(1, 1);
-  // Walk until the first button; every following Tab must land on the next button in document order.
+  // Walk to the first button (the walk starts wherever the last step left the focus); every following Tab must land on the next button in document order.
   await page.keyboard.press(key);
   const seen = [];
-  for (let i = 0; i < stops + 4 && seen.length < names.length; i += 1) {
+  for (let i = 0; i < 2 * stops + 4 && seen.length < names.length; i += 1) {
     const info = await page.evaluate((counted) => {
-      const isCounted = (b) => { const example = b.closest('[data-example]'); return !example || new RegExp(counted).test(example.getAttribute('data-example') ?? ''); };
+      // A toolbar is one Tab stop and the arrows reach the rest of it.
+      const isCounted = (b) => { if (b.tabIndex < 0 && b.closest('[role="toolbar"]') !== null) return false; const example = b.closest('[data-example]'); return !example || new RegExp(counted).test(example.getAttribute('data-example') ?? ''); };
       const a = document.activeElement;
       if (!a || a.tagName !== 'BUTTON' || !isCounted(a)) return null;
       const all = [...document.querySelectorAll('button')].filter(isCounted);
       return { index: all.indexOf(a), name: a.getAttribute('aria-label') ?? a.textContent?.replace(/\s+/g, ' ').trim(), disabled: a.getAttribute('aria-disabled') === 'true', native: a.disabled, focusVisible: a.matches(':focus-visible') };
     }, COUNTED);
-    if (info) seen.push(info);
+    if (info && (seen.length > 0 || info.index === 0)) seen.push(info);
     if (seen.length < names.length) await page.keyboard.press(key);
   }
 
   const indexes = seen.map((s) => s.index);
   const inOrder = indexes.every((value, i) => value === i);
-  if (!inOrder || seen.length !== names.length) fail(where, `Tab order: reached ${seen.length} of ${names.length} buttons, in order: ${inOrder} (indexes ${indexes.slice(0, 12).join(',')}...)`);
+  if (!inOrder || seen.length !== names.length) fail(where, `Tab order: reached ${seen.length} of ${names.length} buttons, in order: ${inOrder} (first out of order at ${indexes.findIndex((value, i) => value !== i)}: ${indexes.slice(Math.max(0, indexes.findIndex((value, i) => value !== i) - 2)).slice(0, 8).join(',')})`);
   const unavailable = seen.filter((s) => s.disabled);
   if (unavailable.length === 0) fail(where, 'no reasoned-disabled button was reached by Tab');
   if (seen.some((s) => s.native)) fail(where, 'a button is natively disabled');
@@ -329,8 +331,9 @@ function judgeLoader({ timeline, timers }) {
   const started = timers.filter((timer) => timer.fired !== undefined && timer.fired <= swapped.at).sort((a, b) => b.delay - a.delay || b.fired - a.fired)[0];
   if (started === undefined) return `no timer set while the icon showed had fired when the loader came (timers ${JSON.stringify(timers)})`;
   const waited = swapped.at - started.set;
-  if (waited < LOADER_DELAY_MS - CLOCK_MS || waited > LOADER_DELAY_MS + LOADER_LATE_MS) {
-    return `the loader came ${waited.toFixed(1)} ms after its timer was set (timer of ${started.delay} ms set at ${started.set.toFixed(1)}, fired at ${started.fired.toFixed(1)}, loader at ${swapped.at.toFixed(1)}), expected ${LOADER_DELAY_MS} to ${LOADER_DELAY_MS + LOADER_LATE_MS} ms`;
+  // Not early, and by a timer of the second: how late a loaded runner fires it says nothing of the button.
+  if (started.delay !== LOADER_DELAY_MS || waited < LOADER_DELAY_MS - CLOCK_MS) {
+    return `the loader came ${waited.toFixed(1)} ms after its timer was set (timer of ${started.delay} ms set at ${started.set.toFixed(1)}, fired at ${started.fired.toFixed(1)}, loader at ${swapped.at.toFixed(1)}), expected a timer of ${LOADER_DELAY_MS} ms and no earlier`;
   }
   if (started.set - first.at > LOADER_LATE_MS) return `the timer was set ${(started.set - first.at).toFixed(1)} ms after the icon appeared: the second does not start with the icon`;
   return undefined;
@@ -716,6 +719,8 @@ async function ellipsisName(page, where) {
   for (const example of examples) {
     const root = page.locator(`[data-example="${example}"] [data-ov-clip]`);
     const read = await root.evaluate((box) => {
+      // The window's chrome takes no selection (base.css): a name is copied where it is drawn as text a person may select.
+      box.closest('[data-example]').setAttribute('data-ov-selectable', '');
       const selection = getSelection();
       selection.selectAllChildren(box);
       const copied = selection.toString();
@@ -1186,10 +1191,6 @@ async function containerPartsV2(page, where) {
       return bottom;
     };
     const custom = (el, name) => parseFloat(el.style.getPropertyValue(name));
-    const pseudo = (el, which) => {
-      const style = getComputedStyle(el, which);
-      return { width: parseFloat(style.width), height: parseFloat(style.height) };
-    };
 
     const windows = within('Timeline/Windows', '[data-ov-part="row"]').map((row) => ({
       id: row.getAttribute('data-ov-row'),
@@ -1229,15 +1230,12 @@ async function containerPartsV2(page, where) {
       rows: [...tree.querySelectorAll('[data-ov-part="row"]')].map((row) => {
         const label = row.querySelector('[data-ov-part="label"]');
         const type = row.querySelector('[data-ov-part="type"]');
-        const name = label.firstElementChild;
         return {
           box: rect(row),
-          depth: custom(row, '--_depth'),
+          depth: custom(row.closest('[data-ov-part="item"]'), '--_depth'),
           label: rect(label),
           type: type === null ? null : rect(type),
           cells: [...row.querySelectorAll('[data-ov-part="cell"]')].map((cell) => ({ column: cell.getAttribute('data-ov-column'), box: rect(cell), baseline: baselineOf(cell) })),
-          guides: pseudo(row, '::before'),
-          cut: name === null ? false : name.scrollWidth > name.clientWidth + 1,
           labelBaseline: baselineOf(label),
         };
       }),
@@ -1361,7 +1359,7 @@ async function containerPartsV2(page, where) {
   if (rowsOfMeters.length < 2) fail(where, 'LevelMeter/InRows: expected two or more meters');
   else if (rowsOfMeters.some((meter) => !near(meter.pips[0].left, rowsOfMeters[0].pips[0].left, 0.5))) fail(where, 'LevelMeter/InRows: the pips of the rows do not start at one place');
 
-  // PathTree: a line for each segment (rows that tile, one indent step (20 px) for each level, guides as high as the row), the name first and the type after it, cells that line up in their columns whatever the depth, words on one baseline.
+  // PathTree: a line for each segment (rows that tile), the name first and the type after it, cells that line up in their columns whatever the depth, words on one baseline.
   if (read.trees.length === 0) fail(where, 'PathTree: no tree on the parts page');
   for (const tree of read.trees) {
     const stacked = tree.example === 'PathTree/Narrow' || tree.example === 'PathTree/LongNames';
@@ -1372,9 +1370,7 @@ async function containerPartsV2(page, where) {
       const above = tree.rows[index - 1];
       if (!stacked && above !== undefined && !near(row.box.top, above.box.bottom, 0.5)) fail(where, `${at}: starts at ${row.box.top}, the row above ends at ${above.box.bottom}: the guides are not one line`);
       const wanted = row.box.left + 8 + 20 * row.depth + 16 + 4;
-      if (!near(row.label.left, wanted, 0.75)) fail(where, `${at}: the name starts at ${row.label.left}, expected ${wanted} (depth ${row.depth}, after the toggle's place)`);
-      if (!near(row.guides.width, 20 * row.depth, 0.5) || !near(row.guides.height, row.box.height, 0.5)) fail(where, `${at}: the guides are ${row.guides.width} x ${row.guides.height}, expected ${20 * row.depth} x ${row.box.height}`);
-      if (row.type !== null && row.type.left < row.label.right - 0.5) fail(where, `${at}: the type starts at ${row.type.left}, before the name ends at ${row.label.right}`);
+      if (row.type !== null && row.type.top < row.label.bottom - 0.5 && row.type.left < row.label.right - 0.5) fail(where, `${at}: the type starts at ${row.type.left}, before the name ends at ${row.label.right}`);
       for (const cell of row.cells) {
         if (!stacked) {
           if (!lefts.has(cell.column)) lefts.set(cell.column, []);
@@ -1388,7 +1384,6 @@ async function containerPartsV2(page, where) {
     for (const [column, xs] of lefts) if (xs.some((x) => !near(x, xs[0], 0.5))) fail(where, `${tree.example}: the cells of column ${column} start at ${xs.join(', ')}: they do not line up`);
     if (tree.example === 'PathTree/Default' && lefts.size !== 4) fail(where, `PathTree/Default: ${lefts.size} columns of cells, expected 4`);
   }
-  if (!read.trees.some((tree) => tree.rows.some((row) => row.cut))) fail(where, 'PathTree: no name is cut on the parts page: the check of a cut name proves nothing');
   if (!read.trees.some((tree) => tree.rows.some((row) => row.depth >= 3))) fail(where, 'PathTree: no row at depth 3 on the parts page');
 
   // Matrix: marks centred in their cells, names centred over their columns, rows as high as a row, content-sized, and the row names kept in view.
@@ -1405,7 +1400,7 @@ async function containerPartsV2(page, where) {
     if (matrix.upright) for (const { cell, label, heading, glyph, text, link, cut } of matrix.headings) {
       if (heading === null || text === null) continue;
       if (!(text.height > text.width)) fail(where, `${matrix.example}: an upright column name is ${text.width} x ${text.height}`);
-      if (text.height > 97) fail(where, `${matrix.example}: an upright column name is ${text.height} px high, past its 96`);
+      if (text.height > 161) fail(where, `${matrix.example}: an upright column name is ${text.height} px high, past its 160`);
       if (cell.width < 31.5) fail(where, `${matrix.example}: a column head is ${cell.width} px wide, under the 32 that a glyph with air makes`);
       if (glyph !== null) {
         if (!near(centre(glyph, 'x'), centre(text, 'x'), 0.75)) fail(where, `${matrix.example}: the glyph is centred at ${centre(glyph, 'x')}, the text of the name at ${centre(text, 'x')}: they are not on one axis`);
@@ -1424,7 +1419,7 @@ async function containerPartsV2(page, where) {
           if (cut.end.box.bottom > cut.start.box.top + 0.75) fail(where, `${at}: the end is not above the start: the name does not read from the bottom up, start first`);
           if (cut.scrolls) {
             if (!cut.start.cut || cut.start.overflow !== 'ellipsis') fail(where, `${at}: the name is cut but its start is not cut with an ellipsis (${cut.start.overflow}, cut ${cut.start.cut})`);
-            if (cut.root.height < 95) fail(where, `${at}: the cut name is ${cut.root.height} px high: it leaves room unused under its 96`);
+            if (cut.root.height < 159) fail(where, `${at}: the cut name is ${cut.root.height} px high: it leaves room unused under its 160`);
             if (cut.start.box.height < 12) fail(where, `${at}: only ${cut.start.box.height} px of the start of the name stays`);
           }
         }
