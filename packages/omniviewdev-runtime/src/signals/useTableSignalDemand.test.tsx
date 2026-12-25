@@ -40,6 +40,25 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop
     return { key: '' };
   },
   Ack: async () => undefined,
+  // One read answers every asked subject with the same value.
+  Query: (request: string) => {
+    host.log.push('read');
+    const { subjects, signals } = JSON.parse(request) as Asked;
+    const answer = Promise.resolve({
+      noData: [],
+      frames: signals.map((signal) => JSON.stringify({
+        k: 'numeric', v: [1, 0], r: subjects.length,
+        f: [
+          { n: 'subject', t: 'subject', v: subjects.map((_, n) => n) },
+          { n: signal, t: 'number', u: 'ratio', v: subjects.map(() => 0.7) },
+          { n: 'status', t: 'enum', v: subjects.map(() => 1) },
+          { n: 'observedAt', t: 'time', d: subjects.map(() => 0) },
+        ],
+        m: { status: 'ok', source: { pluginId: 'inventory' }, subjects: subjects.map((subject, n) => ({ n, pluginId: 'inventory', route: subject.route, reference: subject.reference })) },
+      })),
+    });
+    return Object.assign(answer, { cancel: async () => undefined });
+  },
   Close: async () => {
     host.log.push('close');
   },
@@ -724,8 +743,8 @@ describe('useTableSignalDemand', () => {
   });
 
   describe('under the window\'s choice of live metrics', () => {
-    /** A table of a page whose scope holds `choice`, and how many readers of live signals the page has. */
-    const scoped = (choice: { current: LiveCadence }) => {
+    /** A table of a page whose scope holds `choice`, and how many readers of live signals the page has. `asked` is how often a person asked for the values. */
+    const scoped = (choice: { current: LiveCadence }, asked = { current: 0 }) => {
       const reading = { count: 0 };
       const onReading = () => {
         reading.count += 1;
@@ -735,7 +754,7 @@ describe('useTableSignalDemand', () => {
       };
       const view = renderHook((given: UseTableSignalDemandOptions) => useTableSignalDemand(given), {
         initialProps: base,
-        wrapper: ({ children }: { children?: ReactNode }) => <LiveSignalsScope cadence={choice.current} onReading={onReading}>{children}</LiveSignalsScope>,
+        wrapper: ({ children }: { children?: ReactNode }) => <LiveSignalsScope cadence={choice.current} asked={asked.current} onReading={onReading}>{children}</LiveSignalsScope>,
       });
       return { ...view, reading };
     };
@@ -774,6 +793,48 @@ describe('useTableSignalDemand', () => {
       rerender(base);
       await settle();
       expect(host.log).toEqual(['watch', 'close', 'watch']);
+      expect(result.current.off).toBe(false);
+    });
+
+    it('says that it is off, and reads once, of the rows it has then, when a person asks for the values', async () => {
+      const asked = { current: 0 };
+      const { result, rerender } = scoped({ current: 'off' }, asked);
+      await mount(result, first);
+      expect(result.current.off).toBe(true);
+      expect(result.current.isLoadingFor(first, 'cpu')).toBe(false);
+      expect(host.log).toEqual([]);
+
+      const before = result.current.lastOf;
+      asked.current = 1;
+      rerender(base);
+      await settle();
+
+      expect(host.log).toEqual(['read']);
+      expect(cell(result.current, first)).toBe('none');
+      // A cell hears of it: what it asks for the last value is another function.
+      expect(result.current.lastOf).not.toBe(before);
+      expect(result.current.lastOf(first, 'cpu')).toMatchObject({ old: true, result: { series: [{ values: [0.7] }] } });
+
+      // Rows that come into view afterwards were not asked for.
+      await mount(result, second);
+      expect(host.log).toEqual(['read']);
+
+      asked.current = 2;
+      rerender(base);
+      await settle();
+      expect(host.log).toEqual(['read', 'read']);
+    });
+
+    it('reads once at the reader\'s own refresh, and nothing for a reader that comes after the person asked', async () => {
+      const { result } = scoped({ current: 'off' }, { current: 3 });
+      await mount(result, first);
+      expect(host.log).toEqual([]);
+
+      await act(async () => {
+        await result.current.refresh();
+      });
+      await settle();
+      expect(host.log).toEqual(['read']);
     });
   });
 });

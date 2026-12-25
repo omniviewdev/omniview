@@ -1474,6 +1474,19 @@ describe('the choice of how live the page is', () => {
     expect(chosen).toHaveBeenCalledWith('off');
   });
 
+  it('hears of a press of Refresh, which the page reads again for as well', () => {
+    const [pressed, again] = [vi.fn(), vi.fn()];
+    render(<PageLiveProvider choice={{ ...choice, onRefresh: pressed }}>{header({ commands: { utility: { ...refresh.utility!, onSelect: again } } })}</PageLiveProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh machines' }));
+    expect(pressed).toHaveBeenCalledTimes(1);
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays on the title\'s row with Refresh beside it, however narrow the page is', () => {
+    render(withChoice({ commands: refresh }));
+    expect(document.querySelector('[data-ov-lane]')?.getAttribute('data-ov-lane')).toBe('icon-only');
+  });
+
   it('is on no header without a choice to offer, and on no header below the page\'s own', () => {
     const { rerender } = render(header({ commands: refresh }));
     expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
