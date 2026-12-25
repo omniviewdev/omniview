@@ -1044,6 +1044,40 @@ it.each([
   expect(nativeActions.callHostAction).not.toHaveBeenCalled();
 });
 
+it('opens a row action form again with what was typed once its connection is there again', async () => {
+  const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
+  serveRowActions([descriptor]);
+  const original = observedRow(ROWS[0]);
+  await mount('list', { rows: [original], record: row => row.record, menu: false, outlet: false });
+  await act(async () => undefined);
+  vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+  await act(async () => {
+    await requireConnectionReady('owner', 'west');
+  });
+  openRow('alpha');
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
+  const form = await screen.findByRole('dialog', { name: /^Report item/ });
+  await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
+
+  // The connection is made again: what the form was opened in is over.
+  await act(async () => {
+    invalidateConnectionReadiness('owner', 'west');
+    await requireConnectionReady('owner', 'west');
+  });
+
+  expect(within(form).getByRole('alert')).toHaveTextContent('The connection changed. Open the action again.');
+  await user.click(within(form).getByRole('button', { name: 'Open again' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: /^Report item/ })).toBeVisible();
+  });
+  const again = screen.getByRole('dialog', { name: /^Report item/ });
+  expect(within(again).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+  await user.click(within(again).getByRole('button', { name: 'Report item' }));
+  expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
+});
+
 it('closes an opened action form on a retired visit', async () => {
   const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object' } } satisfies ActionDescriptor;
   serveRowActions([descriptor]);

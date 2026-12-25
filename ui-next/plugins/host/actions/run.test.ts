@@ -1093,6 +1093,50 @@ describe('a form belongs to the object, not to one version of it', () => {
     await expect(run).rejects.toThrow('The action was cancelled.');
   });
 
+  it('offers to open a lapsed form again once the action can be, and fills the new one with what was typed', async () => {
+    generation.mockReturnValue(1);
+    const action = item(taint);
+    const { runner } = setup();
+    let notify = (): void => undefined;
+    let ready = false;
+    let live = true;
+    const second: Array<Promise<void>> = [];
+    const run = runner.runAction(action, {
+      current: () => live,
+      watch: (changed) => {
+        notify = changed;
+        return () => undefined;
+      },
+      reopen: {
+        here: () => true,
+        ready: () => ready,
+        take: () => (typed) => {
+          second.push(runner.runAction(action, { draft: typed }));
+        },
+      },
+    });
+    const id = formOf(runner).id;
+
+    live = false;
+    notify();
+    expect(formOf(runner)).toMatchObject({ id, blocked: 'This page changed.', again: null });
+
+    ready = true;
+    notify();
+    const typed = { mode: 'kept' } as never;
+    formOf(runner).again?.(typed);
+
+    await expect(run).rejects.toThrow('The action was cancelled.');
+    await vi.waitFor(() => {
+      expect(formOf(runner).id).not.toBe(id);
+    });
+    expect(formOf(runner)).toMatchObject({ draft: typed, blocked: undefined });
+    expect(formOf(runner).again).toBeUndefined();
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    formOf(runner).dismiss();
+    await expect(second[0]).rejects.toThrow('The action was cancelled.');
+  });
+
   it('keeps the form through many versions and sends the descriptor of the newest one', async () => {
     const action = item(taint);
     const { runner, follow, see } = followed(action);

@@ -108,7 +108,7 @@ const UNDRAWN = 'The parameters cannot be shown.';
 /** What a press of Continue or Preview asks of the one draft the form reports. */
 type Intent = 'continue' | 'preview';
 
-export function ActionParameters({ item, subject, targets = 1, items = [item], names, pluginName, blocked, validateInput, preview, autoPreview = false, refused, keep, onEdit, onSubmit, onCancel }: {
+export function ActionParameters({ item, subject, targets = 1, items = [item], names, pluginName, blocked, validateInput, preview, autoPreview = false, refused, again, typed, keep, onEdit, onSubmit, onCancel }: {
   readonly item: ActionItemV1;
   /** Names what the action runs on, when the form is opened away from the resource's own page. */
   readonly subject?: string | undefined;
@@ -128,6 +128,10 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   readonly autoPreview?: boolean | undefined;
   /** The run of this form's last input, refused by field: the form opens on what was typed. */
   readonly refused?: Refused | undefined;
+  /** In place of the submit of a form that can no longer be sent: opens it anew with what was typed. `null`: not yet. */
+  readonly again?: ((typed: SchemaFormObject) => void) | null | undefined;
+  /** What the form starts with. */
+  readonly typed?: SchemaFormObject | undefined;
   /** Hears every change of the draft. */
   readonly onEdit?: (() => void) | undefined;
   /** Hears the draft that the submitted input was read from. */
@@ -142,7 +146,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   const additional = useMemo(() => schema === undefined ? undefined : schemaAdditional(schema), [schema]);
   // Without a field the person can fill, no form is drawn and the input is the empty one. An open schema takes members by name.
   const editable = additional !== undefined || fields.some((field) => field.readOnly !== true);
-  const [draft, setDraft] = useState(refused?.draft ?? EMPTY);
+  const [draft, setDraft] = useState(refused?.draft ?? typed ?? EMPTY);
   /** The plugin's map against the form that draws `value`. */
   const refusalOf = (map: Refused['fields'], value: SchemaFormObject): SubmissionProblem => ({
     kind: 'refused',
@@ -356,7 +360,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
         <FormActions
           tone={descriptor.effect === 'destructive' ? 'danger' : undefined}
           cancel={{ label: 'Cancel', onSelect: onCancel }}
-          secondary={previewable && step.status !== 'unknown' ? [{
+          secondary={again === undefined && previewable && step.status !== 'unknown' ? [{
             label: 'Preview',
             onSelect: () => {
               request('preview');
@@ -364,12 +368,18 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
             busy: step.status === 'loading',
             disabledReason: blocked ?? (undrawn ? UNDRAWN : undefined),
           }] : undefined}
-          primary={{
+          primary={again === undefined ? {
             label: actionVerb(item, targets, subject),
             onSelect: () => {
               request('continue');
             },
             disabledReason: blocked ?? (undrawn ? UNDRAWN : block),
+          } : {
+            label: 'Open again',
+            onSelect: () => {
+              again?.(draft);
+            },
+            disabledReason: again === null ? 'Not ready yet.' : undefined,
           }}
         />
       )}

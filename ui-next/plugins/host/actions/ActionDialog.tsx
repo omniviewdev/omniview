@@ -65,6 +65,8 @@ export function ActionDialog({ dialog, pluginName, names }: ActionDialogProps) {
       preview={dialog.preview?.ask}
       autoPreview={dialog.preview?.auto}
       blocked={dialog.blocked}
+      again={dialog.again}
+      typed={dialog.draft}
       refused={dialog.refused}
       keep={dialog.keep}
       onEdit={dialog.edit}

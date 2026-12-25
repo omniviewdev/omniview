@@ -1,6 +1,6 @@
 import type { MenuItem } from '@omniviewdev/kit';
 import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
-import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { preloadDialogPart } from './actions/dialogPart';
 import type { ListPageProps } from '../../page';
 import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -9,7 +9,7 @@ import { useActionHost } from './actions/context';
 import { ACCESS_CHECKING } from './actions/availability';
 import { actionButtons, joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { pinActionReadiness } from './actions/readiness';
-import { triggerAction, type Followed } from './actions/run';
+import { triggerAction, type Followed, type Reopen, type Typed } from './actions/run';
 import { addressInActionType } from './actions/target';
 import type { PluginSource } from './contributions';
 import { placeNow, type PlaceHost } from './detailScope';
@@ -192,6 +192,9 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   const wanted = useResourceOffers('host/resource-item') && recordOf !== undefined && readIn !== undefined;
   const [placed, setPlaced] = useState<RowExtension<TRow>>();
   const hosted = wanted ? placed : undefined;
+  // How a row's action is chosen, as the menu last built says, and that builder as it is now: a form that lapsed is opened anew on the row as the list has it then.
+  const chooser = useRef<(id: string, preview: boolean, typed?: Typed) => void>(undefined);
+  const builder = useRef<NonNullable<ListPageProps<TRow>['extendRowMenu']>>(undefined);
   const appendActions = useCallback<NonNullable<ListPageProps<TRow>['extendRowMenu']>>((row: TRow, own: readonly MenuItem[]) => {
     const menu = owned?.(row, own) ?? own;
     const displayed = committed.read();
@@ -312,13 +315,41 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       };
     };
 
-    const choose = (id: string, preview: boolean) => {
+    /** The row of the same object as the list shows it now, where the action is offered on it. */
+    const rowNow = (id: string) => {
+      const latest = committed.read();
+      const now = latest?.visibleRows?.find(candidate => definition.getRowKey(candidate) === rowKey);
+      const found = now === undefined ? undefined : rowEvidence(latest!.recordOf, latest!.typeTarget, now, connection);
+      return found?.addressKey === addressKey && found.record.reference.incarnation === incarnation &&
+        store.items(actionTarget(found)).some(item => item.ref.action === id) ? now : undefined;
+    };
+
+    const reopenOf = (id: string, preview: boolean): Reopen => ({
+      here: () => tabs.getSnapshot().active === tabId && tabs.getSnapshot().activeVisit === place.visit.visit,
+      ready: () => rowNow(id) !== undefined,
+      take: () => {
+        const now = rowNow(id);
+        chooser.current = undefined;
+        if (now !== undefined) {
+          builder.current?.(now, []);
+        }
+
+        const again = chooser.current as typeof choose | undefined;
+        return again && ((typed) => {
+          again(id, preview, typed);
+        });
+      },
+    });
+
+    const choose = (id: string, preview: boolean, typed?: Typed) => {
       const chosen = follow();
       const item = chosen && store.items(actionTarget(chosen)).find(({ descriptor }) => descriptor.id === id);
       if (item !== undefined) {
-        triggerAction(runner, item, { current: here, follow: newestOf(chosen!.row, id), watch: watchRun, ...(preview ? { preview } : {}) });
+        triggerAction(runner, item, { current: here, follow: newestOf(chosen!.row, id), watch: watchRun, draft: typed, reopen: reopenOf(id, preview), ...(preview ? { preview } : {}) });
       }
     };
+
+    chooser.current = choose;
 
     const project = (list: typeof items) => projectRowMenu(list, item => {
       choose(item.descriptor.id, false);
@@ -420,6 +451,9 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       },
     };
   }, [committed, scope, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer]);
+  useLayoutEffect(() => {
+    builder.current = appendActions;
+  }, [appendActions]);
   // The items of the owner's point stand with the owner's own, then the actions, then the host's points', as in the page's menu.
   const listed = actionScope === undefined ? owned : appendActions;
   const extendRowMenu = useMemo<ListPageProps<TRow>['extendRowMenu']>(

@@ -4,7 +4,7 @@ import { preloadDialogPart } from './dialogPart';
 import { useActionHost } from './context';
 import type { ActionHost } from './host';
 import { projectHeader } from './project/header';
-import { actionPendingKey, followActive, triggerAction } from './run';
+import { actionPendingKey, followActive, triggerAction, type Typed } from './run';
 import type { ActionStore } from './store';
 import type { ActionItemV1, ActionTargetV1 } from './types';
 
@@ -29,13 +29,13 @@ function catalogReader(store: ActionStore, target: ActionTargetV1) {
 }
 
 function createHeaderAuthority() {
-  let committed: { host: ActionHost; target: ActionTargetV1 | undefined; lost: boolean } | undefined;
+  let committed: { host: ActionHost; target: ActionTargetV1 | undefined; lost: boolean; capture: Capture } | undefined;
   // The window runner has at most one invocation.
   let observer: (() => void) | undefined;
 
   return {
-    bind(host: ActionHost | undefined, target: ActionTargetV1 | undefined, lost: boolean) {
-      committed = host === undefined ? undefined : { host, target, lost };
+    bind(host: ActionHost | undefined, target: ActionTargetV1 | undefined, lost: boolean, capture: Capture) {
+      committed = host === undefined ? undefined : { host, target, lost, capture };
     },
     unbind() {
       committed = undefined;
@@ -61,7 +61,12 @@ function createHeaderAuthority() {
         return;
       }
 
+      this.run(host, item, stillHere, undefined);
+    },
+    run(host: ActionHost, item: ActionItemV1, stillHere: () => boolean, draft: Typed | undefined) {
       const newest = followActive(host, item);
+      // The same action on the object as the page has it now.
+      const offered = () => committed?.target === undefined ? undefined : committed.host.store.items(committed.target).find((one) => one.ref.action === item.ref.action);
       triggerAction(host.runner, item, {
         current: () => committed?.host === host && stillHere(),
         follow: () => committed?.lost === true ? 'gone' : newest(),
@@ -72,6 +77,19 @@ function createHeaderAuthority() {
             unsubscribe();
             observer = undefined;
           };
+        },
+        draft,
+        reopen: {
+          here: () => committed !== undefined,
+          ready: () => offered() !== undefined,
+          take: () => {
+            const next = offered();
+            const still = next === undefined ? undefined : committed?.capture();
+            const now = committed;
+            return next === undefined || now === undefined || !still?.() ? undefined : (typed) => {
+              this.run(now.host, next, still, typed);
+            };
+          },
         },
       });
     },
@@ -128,8 +146,8 @@ export function useActionHeader(
   const waiting = useSyncExternalStore(runner?.subscribe ?? idle, runner?.getPending ?? noPending);
   const [authority] = useState(createHeaderAuthority);
   useLayoutEffect(() => {
-    authority.bind(host, target, lost);
-  }, [authority, host, target, lost]);
+    authority.bind(host, target, lost, capture);
+  }, [authority, host, target, lost, capture]);
   useLayoutEffect(() => () => {
     authority.unbind();
   }, [authority]);
