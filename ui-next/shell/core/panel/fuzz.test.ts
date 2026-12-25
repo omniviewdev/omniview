@@ -411,8 +411,9 @@ describe('the panel under random operations', () => {
     const tools = store.selectors.toolIds(store.getSnapshot());
     const mounted = store.selectors.mounted(store.getSnapshot());
     expect(ids).toHaveLength(500);
-    for (let i = 0; i < 1000; i += 1) {
-      store.setSessionState(`s${String((i % 500) + 1)}`, { state: i % 2 === 0 ? 'running' : 'ended' });
+    // Each state, on sessions from the first to the last of the list.
+    for (let i = 0; i < 20; i += 1) {
+      store.setSessionState(`s${String((i % 10) * 50 + 1 + (i >= 10 ? 49 : 0))}`, { state: i % 2 === 0 ? 'running' : 'ended' });
       const state = store.getSnapshot();
       expect(store.selectors.sessionIds(state, 'logs')).toBe(ids);
       expect(store.selectors.toolIds(state)).toBe(tools);

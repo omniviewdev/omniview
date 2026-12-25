@@ -16,6 +16,13 @@ const count = (tally: Tally, name: string): void => {
   tally.set(name, (tally.get(name) ?? 0) + 1);
 };
 
+/** A rule checked after every operation is asked in plain code: `expect`, a few hundred thousand times over, costs more than everything else the run does. */
+const holds = (ok: boolean, broken: () => string) => {
+  if (!ok) {
+    expect.unreachable(broken());
+  }
+};
+
 /** The rules of the panes, from their words: every sentence that a state breaks. */
 function paneProblems(state: PanelState): string[] {
   const problems: string[] = [];
@@ -221,11 +228,12 @@ describe('the panes under random operations', () => {
 
         const done = step(store, next, tally);
         const state = store.getSnapshot();
-        const where = `seed ${String(seed)}, operation ${String(operation)} (${done.name})`;
-        expect(paneProblems(state), where).toEqual([]);
-        expect(checkInvariants(state), where).toEqual([]);
+        const where = () => `seed ${String(seed)}, operation ${String(operation)} (${done.name})`;
+        const broken = [...paneProblems(state), ...checkInvariants(state)];
+        holds(broken.length === 0, () => `${where()}: ${broken.join('; ')}`);
         if (done.tool !== undefined && done.extent !== undefined) {
-          expect(minimumProblems(state, done.tool, done.extent), `${where}: the minimum`).toEqual([]);
+          const under = minimumProblems(state, done.tool, done.extent);
+          holds(under.length === 0, () => `${where()}: the minimum: ${under.join('; ')}`);
           if (Object.hasOwn(state.panes, done.tool)) {
             count(tally, 'min:checked');
           }
@@ -235,15 +243,15 @@ describe('the panes under random operations', () => {
         for (const id of store.selectors.toolIds(state)) {
           const layout = store.selectors.paneLayout(state, id);
           if (layout === null) {
-            expect(store.selectors.activeSession(state, id), `${where}: ${id} draws nothing only when it has no session`).toBeNull();
+            holds(store.selectors.activeSession(state, id) === null, () => `${where()}: ${id} draws nothing only when it has no session`);
             continue;
           }
 
-          expect(Math.abs(layout.ratios.reduce((sum, one) => sum + one, 0) - 1), `${where}: the drawn shares of ${id}`).toBeLessThanOrEqual(EPSILON);
-          expect(layout.ratios.length).toBe(layout.panes.length);
-          expect(layout.panes.some((pane) => pane.id === layout.active)).toBe(true);
+          holds(Math.abs(layout.ratios.reduce((sum, one) => sum + one, 0) - 1) <= EPSILON, () => `${where()}: the drawn shares of ${id} are ${layout.ratios.join(', ')}`);
+          holds(layout.ratios.length === layout.panes.length, () => `${where()}: ${id} draws ${String(layout.ratios.length)} shares for ${String(layout.panes.length)} panes`);
+          holds(layout.panes.some((pane) => pane.id === layout.active), () => `${where()}: the active pane of ${id} is not drawn`);
           for (const pane of layout.panes) {
-            expect(store.selectors.session(state, pane.session), `${where}: the drawn pane ${pane.id} of ${id} is a visible session`).toBeDefined();
+            holds(store.selectors.session(state, pane.session) !== undefined, () => `${where()}: the drawn pane ${pane.id} of ${id} is not a visible session`);
           }
 
           if (layout.panes.length > 1) {
@@ -256,7 +264,7 @@ describe('the panes under random operations', () => {
           const on = store.selectors.activeTool(state);
           const layout = on === null ? null : store.selectors.paneLayout(state, on);
           for (const pane of layout?.panes ?? []) {
-            expect(state.mounted, `${where}: the body of ${pane.session} is mounted`).toContain(pane.session);
+            holds(state.mounted.includes(pane.session), () => `${where()}: the body of ${pane.session} is not mounted`);
           }
         }
       }

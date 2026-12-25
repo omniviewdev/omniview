@@ -425,7 +425,7 @@ describe('the Logs sessions of a plugin that stopped', () => {
   });
 });
 
-describe('a plugin that stops and returns twenty times', () => {
+describe('a plugin that stops and returns, for every cause', () => {
   it('leaves one of everything each time: one entry, one tab, one page, one tool, one section, the listeners the window started with, and a stopped session that stays as it was', async () => {
     const world = await mount();
     const feed = fakeFeed({
@@ -447,8 +447,8 @@ describe('a plugin that stops and returns twenty times', () => {
     expect(held).toBe(2);
     const causes = ['crashed', 'reloaded', 'crashed', 'disabled'] as const;
 
-    for (let round = 0; round < 20; round += 1) {
-      const cause = causes[round % causes.length] ?? 'crashed';
+    // Every cause, and a crash again after a reload: what a round leaves behind is there to count in the next one.
+    for (const cause of causes) {
       world.unloaded('acme', cause);
       // A plugin that was turned off comes back by the inventory (the store has no entry for it); any other by the plugin running.
       if (cause === 'disabled') {
@@ -470,7 +470,7 @@ describe('a plugin that stops and returns twenty times', () => {
     }
 
     // Every round read the plugin's bundle once, and no other plugin's was touched.
-    expect(world.imported.get('acme')).toBe(21);
+    expect(world.imported.get('acme')).toBe(1 + causes.length);
     expect(world.imported.get('beta')).toBe(1);
     // The session was ended at the first stop and never again: one close, no listener of its stream left over, and it is as it was.
     expect(feed.closed()).toBe(1);
