@@ -1099,7 +1099,7 @@ it('MNR-T6: opens one row popup and resolves no action targets on list render or
   expect(counts.usePage).toBe(renders);
 });
 
-it.each(['row', 'header'] as const)('opens 100 warm %s menus without Wails calls or list renders', async (surface) => {
+it.each(['row', 'header'] as const)('opens warm %s menus again and again without Wails calls or list renders', async (surface) => {
   serveRowActions(rowActions);
   const baseline = baselineCounts();
   const readRow = vi.fn((row: Row) => row.record);
@@ -1117,7 +1117,8 @@ it.each(['row', 'header'] as const)('opens 100 warm %s menus without Wails calls
   const beforeCalls = wailsCallCounts();
   const beforeRenders = listRenders(baseline);
   const beforeConnections = connectionReads();
-  const openings = 100;
+  // Each row twice: what an opening that is not the first of its row costs.
+  const openings = 2 * rows.length;
   for (let index = 0; index < openings; index += 1) {
     const row = index % rows.length;
     if (surface === 'row') {

@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
-import { generate, repository, type Repository } from './contract-index.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { generate, repository, surfaces, type Repository } from './contract-index.ts';
 import { cssItems } from './css-tokens.ts';
 import type { Snapshot } from './surface.ts';
 
@@ -20,6 +20,12 @@ function withFile(path: string, change: (text: string) => string): Repository {
       return next;
     },
   };
+}
+
+// The other surfaces are read from the API reports and the installed React, which no test here changes, and reading them is most of what `generate` costs: each is read once, with the file.
+for (const surface of surfaces.filter(({ id }) => id !== 'host/css-tokens@1')) {
+  const items = surface.items(repository);
+  vi.spyOn(surface, 'items').mockReturnValue(items);
 }
 
 const sheet = `@layer ov.tokens {
