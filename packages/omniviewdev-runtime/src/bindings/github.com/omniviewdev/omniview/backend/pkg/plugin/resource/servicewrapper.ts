@@ -72,33 +72,58 @@ export function ConcealedValues(pluginID: string, encoded: string): $Cancellable
     });
 }
 
+/**
+ * ConnectConnection is a person's Connect: it ends the hold of their Disconnect, and starts the connection.
+ */
+export function ConnectConnection(pluginID: string, connectionID: string): $CancellablePromise<types$0.ConnectionStatus> {
+    return $Call.ByID(442437189, pluginID, connectionID).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * DisconnectConnection is a person's Disconnect: StopConnection, and the hold.
+ */
+export function DisconnectConnection(pluginID: string, connectionID: string): $CancellablePromise<types$0.Connection> {
+    return $Call.ByID(295529963, pluginID, connectionID).then(($result: any) => {
+        return $$createType5($result);
+    });
+}
+
+/**
+ * DisconnectConnectionInUse is DisconnectConnection as StopConnectionInUse is StopConnection.
+ */
+export function DisconnectConnectionInUse(pluginID: string, connectionID: string): $CancellablePromise<boolean> {
+    return $Call.ByID(2809260331, pluginID, connectionID);
+}
+
 export function Enumerate(pluginID: string, request: $models.HostEnumerateRequest): $CancellablePromise<$models.WindowSourcePage> {
     return $Call.ByID(2187097109, pluginID, request).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType6($result);
     });
 }
 
 export function Features(pluginID: string): $CancellablePromise<resourcev2$0.FeatureSet> {
     return $Call.ByID(1374028314, pluginID).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType7($result);
     });
 }
 
 export function Get(pluginID: string, request: $models.HostGetRequest): $CancellablePromise<viewdata$0.ReadRecord> {
     return $Call.ByID(194970279, pluginID, request).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType8($result);
     });
 }
 
 export function GetAllConnectionStates(): $CancellablePromise<{ [_ in string]?: $models.ConnectionState[] }> {
     return $Call.ByID(4153677080).then(($result: any) => {
-        return $$createType10($result);
+        return $$createType11($result);
     });
 }
 
 export function GetConnection(pluginID: string, connectionID: string): $CancellablePromise<types$0.Connection> {
     return $Call.ByID(950535743, pluginID, connectionID).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType5($result);
     });
 }
 
@@ -204,7 +229,7 @@ export function Mutate(pluginID: string, encoded: string): $CancellablePromise<r
 
 export function NativeQuery(pluginID: string, encoded: string): $CancellablePromise<$models.WindowSourcePage> {
     return $Call.ByID(2037531590, pluginID, encoded).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType6($result);
     });
 }
 
@@ -311,7 +336,7 @@ export function StartConnection(pluginID: string, connectionID: string): $Cancel
 
 export function StopConnection(pluginID: string, connectionID: string): $CancellablePromise<types$0.Connection> {
     return $Call.ByID(794258089, pluginID, connectionID).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType5($result);
     });
 }
 
@@ -333,13 +358,13 @@ const $$createType1 = types$0.ConnectionStatus.createFrom;
 const $$createType2 = resourceauthoring$0.CompletionResponse.createFrom;
 const $$createType3 = $Create.Array($Create.Any);
 const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = $models.WindowSourcePage.createFrom;
-const $$createType6 = resourcev2$0.FeatureSet.createFrom;
-const $$createType7 = viewdata$0.ReadRecord.createFrom;
-const $$createType8 = $models.ConnectionState.createFrom;
-const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = $Create.Map($Create.Any, $$createType9);
-const $$createType11 = types$0.Connection.createFrom;
+const $$createType5 = types$0.Connection.createFrom;
+const $$createType6 = $models.WindowSourcePage.createFrom;
+const $$createType7 = resourcev2$0.FeatureSet.createFrom;
+const $$createType8 = viewdata$0.ReadRecord.createFrom;
+const $$createType9 = $models.ConnectionState.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = $Create.Map($Create.Any, $$createType10);
 const $$createType12 = $models.HostConnectionMetadata.createFrom;
 const $$createType13 = resourcev2$0.ResourceHealth.createFrom;
 const $$createType14 = $Create.Nullable($$createType13);
@@ -354,7 +379,7 @@ const $$createType22 = resourcev2$0.SchemaDocument.createFrom;
 const $$createType23 = $models.SchemaFieldsResult.createFrom;
 const $$createType24 = $models.HostSourceStates.createFrom;
 const $$createType25 = $models.ConnectionProfileResult.createFrom;
-const $$createType26 = $Create.Array($$createType11);
+const $$createType26 = $Create.Array($$createType5);
 const $$createType27 = $Create.Map($Create.Any, $$createType26);
 const $$createType28 = $models.ConnectionProfile.createFrom;
 const $$createType29 = $Create.Array($$createType28);

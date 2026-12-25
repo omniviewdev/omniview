@@ -176,6 +176,7 @@ import { ListWithMenus } from './ListWithMenus';
 import { useListSelectionCommands } from './listSelectionCommands';
 import { useCustomMenus } from './pageMenus';
 import { PlaceholderPage, type PlaceholderPageProps } from './PlaceholderPage';
+import { HeldPage } from './HeldPage';
 import { createPrefetcher, PrefetchHost, routeKeyOf, type IntentSource, type Prefetcher, type ResolvedPrefetch } from './prefetch';
 import { QuickView } from './QuickView';
 import { sameLoad, type PluginEntry } from './pluginStore';
@@ -770,7 +771,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   parts.attach(tabs);
   const pageContext = createPageContext({ tabs, plugins, connections: connections?.store, scopes: scopes?.saved.store, parts, frames, panel: store, actions: () => actions });
   const actions = createActionHost({ plugins, tabs, facts: pageContext.facts, connections: connections?.store, contributors: authority ?? undefined });
-  const verbs = connections === undefined || connectionsApi === undefined ? undefined : createConnectionVerbs({ store: connections.store, api: connectionsApi, reach: reachOf(tabs, store) });
+  const verbs = connections === undefined || connectionsApi === undefined ? undefined : createConnectionVerbs({ store: connections.store, api: connectionsApi, reach: reachOf(tabs, store, windows?.sessions) });
   // A forward's connection is named by what the window knows of its connections, and an address is opened with the window's own way; what a test gives wins.
   const ports = createPorts(store, { openExternal, names: portNamesOf(connections?.store, names), ...portsOptions });
   seedRoutes(tabs, routes);
@@ -2180,28 +2181,30 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   const title = found === undefined ? entry.name : found.kind === 'detail' ? found.definition.kind : found.kind === 'custom' ? found.title : found.definition.title;
   return (
     <LinkProvider handler={handler}>
-      {/* One page id of the host's serves every type, so its boundary starts again for each. */}
-      <PlacementBoundary placement={`${entry.id} page ${page}`} plugin={entry.id} resetKey={isSchemaPage(page) ? `${page}:${textParamsOf(route).type ?? ''}` : page}
-        fallback={(retry) => <FailedPluginPage tabs={tabs} tabId={tabId} location={location} title={title} retry={retry} />}>
-        {page === SCHEMA_LIST_PAGE ? (
-          <SchemaList plugin={entry.id} contribution={contribution} type={textParamsOf(route).type ?? ''} connection={panelConnection} connectionName={connectionName}>
-            {(list) => (
-              <ListContribution entry={entry} list={list} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
-            )}
-          </SchemaList>
-        ) : page === SCHEMA_OBJECT_PAGE ? (
-          <SchemaObjectGate entry={entry} route={route} connection={panelConnection} connectionName={connectionName} frames={frames} graphs={graphs} memory={memory} findings={findings} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} selection={selection} deletes={deletes} plugins={source} />
-        ) : found?.kind === 'detail' ? (
-          <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} findings={findings} />
-        ) : found?.kind === 'overview' ? (
-          <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} memory={memory} selection={selection} readIn={panelConnection} />
-        ) : found?.kind === 'custom' ? (
+      <HeldPage connections={connections} plugin={entry.id} connection={readsNoConnection(found) ? undefined : panelConnection} title={title}>
+        {/* One page id of the host's serves every type, so its boundary starts again for each. */}
+        <PlacementBoundary placement={`${entry.id} page ${page}`} plugin={entry.id} resetKey={isSchemaPage(page) ? `${page}:${textParamsOf(route).type ?? ''}` : page}
+          fallback={(retry) => <FailedPluginPage tabs={tabs} tabId={tabId} location={location} title={title} retry={retry} />}>
+          {page === SCHEMA_LIST_PAGE ? (
+            <SchemaList plugin={entry.id} contribution={contribution} type={textParamsOf(route).type ?? ''} connection={panelConnection} connectionName={connectionName}>
+              {(list) => (
+                <ListContribution entry={entry} list={list} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
+              )}
+            </SchemaList>
+          ) : page === SCHEMA_OBJECT_PAGE ? (
+            <SchemaObjectGate entry={entry} route={route} connection={panelConnection} connectionName={connectionName} frames={frames} graphs={graphs} memory={memory} findings={findings} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} selection={selection} deletes={deletes} plugins={source} />
+          ) : found?.kind === 'detail' ? (
+            <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} findings={findings} />
+          ) : found?.kind === 'overview' ? (
+            <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} memory={memory} selection={selection} readIn={panelConnection} />
+          ) : found?.kind === 'custom' ? (
           // A page read in no connection has no connection-bound panel handle.
-          <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} graphs={graphs} connections={connectionsHosts(entry.id)} connectionSettings={connectionSettings(entry.id)} hostConnections={connections} entries={entries} settings={settings} inspectors={inspectors} selection={selection} readIn={readsNoConnection(found) ? undefined : panelConnection} />
-        ) : (
-          <ListContribution entry={entry} list={found} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} connectionSettings={connectionSettings(entry.id)} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
-        )}
-      </PlacementBoundary>
+            <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} graphs={graphs} connections={connectionsHosts(entry.id)} connectionSettings={connectionSettings(entry.id)} hostConnections={connections} entries={entries} settings={settings} inspectors={inspectors} selection={selection} readIn={readsNoConnection(found) ? undefined : panelConnection} />
+          ) : (
+            <ListContribution entry={entry} list={found} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} connectionSettings={connectionSettings(entry.id)} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
+          )}
+        </PlacementBoundary>
+      </HeldPage>
     </LinkProvider>
   );
 }

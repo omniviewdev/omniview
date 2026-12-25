@@ -22,6 +22,8 @@ export type StateRecord = {
   readonly readinessError?: AppError | undefined;
   /** When the host found a started connection no longer answering (an RFC 3339 time), present only with a `readinessError` that is that loss. */
   readonly readinessSince?: string | undefined;
+  /** A person disconnected it: the host starts it for no one until they connect it (`ConnectConnection`). */
+  readonly held?: boolean | undefined;
 };
 
 /** What a start or a check answered, when it answered. A call that could not run rejects instead, with the host's error. */
@@ -43,13 +45,13 @@ export type ConnectionsApi = SignInSource & {
   readonly signIn?: ((plugin: string, key: string) => Promise<SignInResult>) | undefined;
   /** The connections of every plugin that has any, by plugin id. Rejects when the host cannot answer. */
   readonly states: () => Promise<Readonly<Record<string, readonly StateRecord[]>>>;
-  /** Starts a connection. Resolves with the status the host gave, rejects with its error. */
+  /** Starts a connection for a person, ending the hold of their disconnect (`ConnectConnection`). Resolves with the status the host gave, rejects with its error. */
   readonly start: (plugin: string, key: string) => Promise<StartStatus>;
   /** Asks the plugin whether a connection is healthy (`CheckConnection`). Resolves with the status the plugin gave (a connection that is not started says DISCONNECTED), rejects with the host's error. The host's list does not change for it. */
   readonly check: (plugin: string, key: string) => Promise<StartStatus>;
-  /** Stops a connection (`StopConnection`): resolves when the host has, rejects with its error. A connection that is not started is stopped all the same, and a start that failed is forgotten. */
+  /** Disconnects a connection for a person (`DisconnectConnection`): resolves when the host has, rejects with its error. A connection that is not started is stopped all the same, and a start that failed is forgotten. */
   readonly stop: (plugin: string, key: string) => Promise<unknown>;
-  /** Stops a connection that operations run on (`StopConnectionInUse`): the host asks about them in its own window, and that is the only question. False: none run, and the host asked and did nothing. Absent: the host has no such question. */
+  /** Disconnects a connection that operations run on (`DisconnectConnectionInUse`): the host asks about them in its own window, and that is the only question. False: none run, and the host asked and did nothing. Absent: the host has no such question. */
   readonly stopInUse?: ((plugin: string, key: string) => Promise<boolean>) | undefined;
   /** Removes a connection from the plugin's list (`RemoveConnection`): resolves when the host has, rejects with its error (a plugin that cannot, a connection that is not its own). */
   readonly remove: (plugin: string, key: string) => Promise<void>;
@@ -87,10 +89,10 @@ const onSignIn = (listener: (notice: SignInNotice) => void): (() => void) => {
 /** The runtime's own calls (`ResourceClient`) and events (`Events`: `connection/status`, and `<plugin>/connection/sync` for each plugin). Needs the Wails runtime, so nothing tests it: the store's tests use a fake. */
 export const productionApi: ConnectionsApi = {
   states: async () => ResourceClient.GetAllConnectionStates(),
-  start: async (plugin, key) => ResourceClient.StartConnection(plugin, key),
+  start: async (plugin, key) => ResourceClient.ConnectConnection(plugin, key),
   check: async (plugin, key) => ResourceClient.CheckConnection(plugin, key),
-  stop: async (plugin, key) => ResourceClient.StopConnection(plugin, key),
-  stopInUse: async (plugin, key) => ResourceClient.StopConnectionInUse(plugin, key),
+  stop: async (plugin, key) => ResourceClient.DisconnectConnection(plugin, key),
+  stopInUse: async (plugin, key) => ResourceClient.DisconnectConnectionInUse(plugin, key),
   remove: async (plugin, key) => ResourceClient.RemoveConnection(plugin, key),
   removeInUse: async (plugin, key) => ResourceClient.RemoveConnectionInUse(plugin, key),
   rename: async (plugin, key, name) => ResourceClient.RenameConnection(plugin, key, name),

@@ -13,6 +13,8 @@ export type WindowService = {
   /** Opens a workspace window that starts with this session document; resolves when the window exists. Given a point in the pixels of the window it names, the window opens under it. */
   readonly open: (session: string, at?: WindowPoint & { readonly window: string }) => Promise<unknown>;
   readonly close: (name: string) => Promise<unknown>;
+  /** The sessions the other open windows saved, one text for each. Absent: none is asked. */
+  readonly sessions?: (() => Promise<readonly string[]>) | undefined;
   /** The windows that are open, in creation order. */
   readonly list: () => Promise<Listed>;
   readonly focus: (name: string) => Promise<unknown>;

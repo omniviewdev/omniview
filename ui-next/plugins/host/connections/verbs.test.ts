@@ -150,6 +150,21 @@ describe('disconnect', () => {
     expect(busyOf('north')).toBeUndefined();
   });
 
+  it('asks once the other windows have said their tabs, and counts them', async () => {
+    const { api, store } = await build();
+    const counted = Promise.withResolvers<{ tabs: number; sessions: number }>();
+    const verbs = createConnectionVerbs({ store, api, reach: async () => counted.promise });
+
+    const asked = verbs.disconnect('acme', 'north');
+    expect(verbs.questions.getSnapshot()).toBeNull();
+    counted.resolve({ tabs: 3, sessions: 0 });
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()?.message).toBe('3 open tabs of north will lose the connection.');
+    });
+    verbs.questions.cancel();
+    await expect(asked).resolves.toMatchObject({ ok: false });
+  });
+
   it('keeps the dialog open with the host\'s line when the stop fails: the person tries again and it works, or leaves and the plugin is told what failed, not that they said no', async () => {
     const { api, verbs } = await build();
     const failed = { busy: false, error: 'The server did not stop in time.' };

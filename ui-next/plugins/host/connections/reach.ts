@@ -1,5 +1,6 @@
 import { GRAPH_PAGE, requestOf } from '../../../graph/route';
 import type { PanelStore, TabsStore } from '../../../shell';
+import { readSession } from '../../../shell/session/document';
 import type { TabRoute } from '../../../shell/core/tabs';
 import { connectionOf } from '../contributions';
 import { HOST_PLUGIN } from '../hostPages';
@@ -24,15 +25,31 @@ function readsIn(route: TabRoute, plugin: string, key: string): boolean {
   return request.plugin === plugin && request.connection === key;
 }
 
+/** The tabs of a saved session that are read in the connection. What of it cannot be read counts nothing: the window that saved it may be of a moment ago, never of another build. */
+function savedTabs(text: string, plugin: string, key: string): number {
+  const session = readSession(text);
+  const list = session.kind === 'saved' ? (session.tabs as { readonly tabs?: unknown } | undefined)?.tabs : undefined;
+  return Array.isArray(list)
+    ? list.filter((tab: { readonly route?: TabRoute } | null) => typeof tab?.route?.plugin === 'string' && (tab.route.kind === 'extension-view' || typeof tab.route.params === 'object') && readsIn(tab.route, plugin, key)).length
+    : 0;
+}
+
 /**
  * What a connection's disconnect reaches, counted from what the window already holds and no more (KL4): the tabs whose route names the connection (a plugin's page, and the Graph page of the connection), and the sessions of the bottom panel that are starting or running and whose
- * resource (their route) is in it. A session that ended is not reached, and nothing is asked of the plugin for it, so the count is exact only for what a route can say: a session that names no resource is not counted. The tabs of another window are that window's, and are not counted.
+ * resource (their route) is in it. A session that ended is not reached, and nothing is asked of the plugin for it, so the count is exact only for what a route can say: a session that names no resource is not counted. A disconnect holds in every window, so the tabs of the
+ * other windows count too, as `others` answers their saved sessions; their panel's sessions are not counted. A host that cannot answer it leaves this window's count.
  */
-export function reachOf(tabs: TabsStore, panel: PanelStore): (plugin: string, key: string) => Reach {
-  return (plugin, key) => ({
-    tabs: Object.values(tabs.getSnapshot().tabs).filter(({ location }) => readsIn(location.route, plugin, key)).length,
-    sessions: Object.values(panel.getSnapshot().sessions).filter(
-      (session) => session.plugin === plugin && (session.state === 'starting' || session.state === 'running') && session.route !== undefined && connectionOf(session.route) === key,
-    ).length,
-  });
+export function reachOf(tabs: TabsStore, panel: PanelStore, others?: () => Promise<readonly string[]>): (plugin: string, key: string) => Reach | Promise<Reach> {
+  return (plugin, key): Reach | Promise<Reach> => {
+    const own: Reach = {
+      tabs: Object.values(tabs.getSnapshot().tabs).filter(({ location }) => readsIn(location.route, plugin, key)).length,
+      sessions: Object.values(panel.getSnapshot().sessions).filter(
+        (session) => session.plugin === plugin && (session.state === 'starting' || session.state === 'running') && session.route !== undefined && connectionOf(session.route) === key,
+      ).length,
+    };
+    return others === undefined ? own : others().then(
+      (sessions) => ({ ...own, tabs: sessions.reduce((count, text) => count + savedTabs(text, plugin, key), own.tabs) }),
+      () => own,
+    );
+  };
 }

@@ -6,7 +6,7 @@ import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { MAIN_WINDOW, type WindowState, type WindowStorageOptions } from '../../shell/session/window';
-import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, withoutTabs, type LoadedNotices, type LoadedSession } from '../../shell';
+import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, SESSION_SLOT, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, withoutTabs, type LoadedNotices, type LoadedSession } from '../../shell';
 import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
 import { recordedConnections } from '../../shell/settings/runtime';
@@ -171,6 +171,10 @@ const windowName = async (): Promise<string> => resolveWindowName({ name: async 
 /** The host's window service over the runtime's calls: `WindowClient` and the runtime's events. */
 const windowService: WindowService = {
   name: windowName,
+  sessions: async () => {
+    const [own, windows] = await Promise.all([windowName(), WindowClient.ListStates()]);
+    return Object.entries(windows).flatMap(([name, slots]) => (name === own ? [] : [slots?.[SESSION_SLOT] ?? '']));
+  },
   open: async (session, at) => WindowClient.Open({ kind: windowModels.Kind.KindWorkspace, initialState: { session, [SUPPLIED_SLOT]: 'true' }, anchorWindow: at?.window ?? '', clientX: at?.x ?? 0, clientY: at?.y ?? 0, hasPosition: at !== undefined, width: 0, height: 0 }),
   close: async (name) => WindowClient.Close(name),
   focus: async (name) => WindowClient.Focus(name),
