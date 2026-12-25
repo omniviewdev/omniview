@@ -212,8 +212,9 @@ const READ_TEXT = () => {
 /** The tabs of a case, as the fixture opens them (`?case=titles`): read the same way, in the same font, as the mock's. */
 async function readText(browser, engine, viewport, origin, pages, perturb) {
   const { page, context, errors } = await open(browser, fixtureUrl(origin, `case=titles&pages=${encodeURIComponent(JSON.stringify(pages))}`), viewport);
-  // The shell keeps a track for the scope beside the strip, and 6 px more for its window actions, than the mock does (#1562): both are given back, so the strip has the room the mock's strip was read in. strip-probe.mjs holds the track.
-  await page.addStyleTag({ content: '[data-shell-part="scopeTrack"] { flex: 0 0 0 !important; margin-inline-end: -6px; }' });
+  // The shell keeps a track for the scope beside the strip, and more window actions than the mock's (138 px, #1562): both are given back, whatever the actions are now, so the strip has the room the mock's strip was read with.
+  const more = await page.evaluate(() => document.querySelector('[data-shell-part="actions"]').getBoundingClientRect().width - 138);
+  await page.addStyleTag({ content: `[data-shell-part="scopeTrack"] { flex: 0 0 0 !important; margin-inline-end: -${String(more)}px; }` });
   await normalizeFont(page, { rootVar: '--ov-font-ui' });
   if (perturb !== undefined) await page.evaluate(perturb);
   await sleep(200);
