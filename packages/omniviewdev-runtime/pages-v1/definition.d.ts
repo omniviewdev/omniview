@@ -99,6 +99,11 @@ export type ListPageDefinition<TRow> = {
    */
   readonly rowMenu?: ((row: TRow) => readonly MenuItem[]) | undefined;
   /**
+   * The items of `rowMenu` that a person can add to the rows as buttons: each `id` is the id of an item `rowMenu` gives. The page says them here, without a row, so that the same buttons stand on every row; a press on a row whose menu has
+   * no such item says so. An `icon` the host does not have is drawn as a neutral glyph, with the label as its tip. At most 32.
+   */
+  readonly rowActions?: ReadonlyArray<{ readonly id: string; readonly label: string; readonly icon?: string | undefined }> | undefined;
+  /**
    * The extension point a row's menu has, and the facts of the row for it: the point's local ID and the declared fields as strings, numbers and lists of strings. The host calls it when a row's menu opens, with the row that is already in memory (nothing is read for it), and
    * adds what contributors offer for the point after the page's own items, behind a separator. While the menu is open it is called again when the rows change, so that facts that changed under it are placed again; `undefined`: this row's menu has no point. The scope key of the
    * placement is `getRowKey(row)`.

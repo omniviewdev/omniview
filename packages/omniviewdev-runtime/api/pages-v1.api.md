@@ -531,6 +531,7 @@ export type ListPageDefinition<TRow> = {
     readonly getRowKey: (row: TRow) => string;
     readonly searchText: (row: TRow) => string;
     readonly rowMenu?: ((row: TRow) => readonly MenuItem[]) | undefined;
+    readonly rowActions?: ReadonlyArray<{ readonly id: string; readonly label: string; readonly icon?: string | undefined }> | undefined;
     readonly rowOutlet?: ((row: TRow) => MenuOutlet | undefined) | undefined;
     readonly rowDetail?: ((row: TRow) => RowDetail | undefined) | undefined;
     readonly refreshNotice?: 'updated' | 'none' | undefined;

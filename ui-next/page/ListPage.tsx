@@ -171,6 +171,7 @@ type FilterListProps<TRow> = ListShellProps<TRow> & {
 
 export type ListPageProps<TRow> = LegacyListProps<TRow> | FilterListProps<TRow>;
 
+const NO_BUTTONS: readonly OfferedRowButton[] = [];
 const RowButtonsSeat = lazy(async () => import('./RowButtonsSeat')) as <TRow>(props: RowButtonsSeatProps<TRow>) => ReactElement | null;
 const NO_ITEMS: readonly MenuItem[] = [];
 const NO_SELECTED: ReadonlySet<string> = new Set();
@@ -968,7 +969,7 @@ function ListCollection<TRow>({
   const rowMenu = useMenu(menuOf, rowMenuRevision);
 
   // Nothing of the buttons is loaded or made for a list whose person added none.
-  const chosen = offeredRowButtons === undefined || layout?.rowButtons === undefined || layout.rowButtons.length === 0 ? undefined : layout.rowButtons;
+  const chosen = (offeredRowButtons === undefined && definition.rowActions === undefined) || layout?.rowButtons === undefined || layout.rowButtons.length === 0 ? undefined : layout.rowButtons;
   const [rowButtons, setRowButtons] = useState<DataTableRowButtons<TRow>>();
 
   const headerMenuRevision = menuRevision === undefined ? menuScope : JSON.stringify([menuScope, menuRevision]);
@@ -1021,7 +1022,7 @@ function ListCollection<TRow>({
     />
     {chosen === undefined ? null : (
       <Suspense fallback={null}>
-        <RowButtonsSeat offered={offeredRowButtons!} chosen={chosen} menuOf={menuOf} menuRevision={rowMenuRevision} getRowKey={getRowKey} heldReason={heldReason} publish={setRowButtons}
+        <RowButtonsSeat offered={offeredRowButtons ?? NO_BUTTONS} declared={definition.rowActions} chosen={chosen} menuOf={menuOf} menuRevision={rowMenuRevision} getRowKey={getRowKey} heldReason={heldReason} publish={setRowButtons}
           rowName={(row: TRow) => rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one} />
       </Suspense>
     )}
