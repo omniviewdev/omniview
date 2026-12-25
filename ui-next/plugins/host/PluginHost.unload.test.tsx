@@ -425,7 +425,7 @@ describe('the Logs sessions of a plugin that stopped', () => {
   });
 });
 
-describe('a plugin that stops and returns twenty times', () => {
+describe('a plugin that stops and returns, for every cause', () => {
   it('leaves one of everything each time: one entry, one tab, one page, one tool, one section, the listeners the window started with, and a stopped session that stays as it was', async () => {
     const world = await mount();
     const feed = fakeFeed({
