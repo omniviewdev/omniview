@@ -407,7 +407,7 @@ func (e *Endings) askToClose(ctx context.Context, open *openEnd, unsaved func() 
 		answer := e.present(asked, open, nil, func() bool { return false }, func(c *access.Confirmation, _ []RunningOperation) {
 			c.Title = "Discard " + discards(named, wholesale) + "?"
 			c.Label = "Discard"
-			c.Unsaved = true
+			c.Unsaved, c.Discards = true, listedNames(named)
 		})
 		cancel()
 		switch answer {
@@ -447,23 +447,29 @@ func (e *Endings) uncovered(scope EndScope) bool {
 	return len(drafts) != 0 && !e.runs.freeToDiscard(scope, drafts)
 }
 
-// namedTabs is how many tabs a question names before it counts them.
-const namedTabs = 2
-
-// namesOf words the tabs of a question: by their names, quoted as a plugin chose them, or more than namedTabs by their number.
+// namesOf words the tabs of a question in its title: one by its name, quoted as a plugin chose it, and more by their number. Their names are
+// then listed in the body (listedNames): a title is cut after two lines.
 func namesOf(titles []string) string {
-	if len(titles) > namedTabs {
-		return countOfTabs(len(titles))
-	}
-	names := make([]string, len(titles))
-	for i, title := range titles {
-		name := consentText(unquoted(title), pluginNameRunes)
-		if name == "" {
-			return countOfTabs(len(titles))
+	if len(titles) == 1 {
+		if name := consentText(unquoted(titles[0]), pluginNameRunes); name != "" {
+			return "“" + name + "”"
 		}
-		names[i] = "“" + name + "”"
 	}
-	return strings.Join(names, " and ")
+	return countOfTabs(len(titles))
+}
+
+// listedNames is the names that the body of a question lists: of more than one tab.
+func listedNames(drafts []Draft) []string {
+	if len(drafts) < 2 { //nolint:mnd // One is named by the title.
+		return nil
+	}
+	names := make([]string, len(drafts))
+	for i, draft := range drafts {
+		if names[i] = consentText(draft.Title, pluginNameRunes); names[i] == "" {
+			names[i] = "A tab with no title"
+		}
+	}
+	return names
 }
 
 // unquoted takes the quotation marks out of a name: they would end the quotation that it stands in.
@@ -857,7 +863,7 @@ func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan stru
 		}
 		return restate
 	}, func(c *access.Confirmation, running []RunningOperation) {
-		c.AlsoEnds, c.Unsaved = also, len(named) != 0
+		c.AlsoEnds, c.Unsaved, c.Discards = also, len(named) != 0, listedNames(named)
 		stops := "stop " + countOf(running, "running operation")
 		switch loses := "discard " + discards(named, wholesale); {
 		case len(named) == 0:

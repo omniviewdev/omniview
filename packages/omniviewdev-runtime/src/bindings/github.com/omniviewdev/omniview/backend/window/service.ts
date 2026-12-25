@@ -40,6 +40,15 @@ export function Close(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * unsaved is what every window holds, each tab's id made one of the host by the name of its window.
+ * ConfirmDiscard asks in the app's question window whether the unsaved changes of these tabs of the named window may be lost, for a close of them
+ * in the page: the same question as a close of the window. A host that cannot ask says no.
+ */
+export function ConfirmDiscard(name: string, tabs: $models.UnsavedTab[]): $CancellablePromise<boolean> {
+    return $Call.ByID(1510100513, name, tabs);
+}
+
+/**
  * EndDrag drops the tab on the window under the pointer (given in the source
  * window's client space) and waits for that window's RespondDrop. It returns
  * a not-accepted result when no other window is under the pointer, the

@@ -426,7 +426,7 @@ describe('the owner-hosted sidebar location', () => {
       throw new Error('Unexpected native operation');
     };
 
-    const windows: WindowService = { name: async () => 'main', unsaved: async () => undefined, list: async () => [{ name: 'main', kind: 'workspace' }], open, on: () => () => undefined,
+    const windows: WindowService = { name: async () => 'main', unsaved: async () => undefined, confirmDiscard: async () => false, list: async () => [{ name: 'main', kind: 'workspace' }], open, on: () => () => undefined,
       viewport: async () => undefined, close: unused, focus: unused, place: unused, beginDrag: unused, moveDrag: unused, endDrag: unused, cancelDrag: unused, respondDrop: unused, emit: unused };
     const { tabs, expand } = await workspace({ windows });
     const before = tabs.getSnapshot();

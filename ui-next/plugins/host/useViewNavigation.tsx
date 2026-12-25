@@ -17,10 +17,18 @@ export type TabNavigation = {
   readonly subscribe: (listener: () => void) => () => void;
 };
 
-/** All user entry points share one question and the exact affected visits. */
-export function createTabNavigation(tabs: TabsStore): TabNavigation {
+/** The app's own question about these tabs, in its question window: whether their changes may be lost. */
+export type AskApp = (tabs: ReadonlyArray<{ readonly id: string; readonly title: string }>) => Promise<boolean>;
+
+/**
+ * All user entry points share one question and the exact affected visits. A close asks in the app's question window where it has one, as a close of the window does; every other question, and every one where there
+ * is no such window, is asked over the page.
+ */
+export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNavigation {
   let currentQuestion: DiscardQuestion | null = null;
   const listeners = new Set<() => void>();
+  // The question that the app's window shows: no dialog of the page is drawn for it.
+  let elsewhere: DiscardQuestion | null = null;
   const publish = (next: DiscardQuestion | null) => {
     currentQuestion = next;
     for (const listener of listeners) {
@@ -63,6 +71,18 @@ export function createTabNavigation(tabs: TabsStore): TabNavigation {
         declined?.();
       },
     };
+    if (askApp !== undefined && result.action === 'close') {
+      publish(null);
+      elsewhere = currentQuestion = question;
+      askApp(result.tabs.flatMap(id => (before.tabs[id] ? [{ id, title: before.tabs[id].face.title }] : [])))
+        .then(yes => {
+          (yes ? question.accept : question.cancel)();
+        }, () => {
+          question.cancel();
+        });
+      return;
+    }
+
     publish(question);
   };
 
@@ -141,7 +161,7 @@ export function createTabNavigation(tabs: TabsStore): TabNavigation {
     tabs: userTabs,
     ask,
     answered: (result): Promise<TabAction | undefined> | undefined => pending.get(result),
-    getSnapshot: () => currentQuestion,
+    getSnapshot: () => (currentQuestion === elsewhere ? null : currentQuestion),
     subscribe: listener => {
       listeners.add(listener);
       return () => {

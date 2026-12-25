@@ -31,18 +31,24 @@ func GuardUnsaved(s *Service, ask func(window string, unsaved func() []UnsavedTa
 	return s.unsaved
 }
 
-// SetUnsaved says which tabs of the named window hold unsaved changes, by their titles. An empty list says that none does.
-func (s *Service) SetUnsaved(ctx context.Context, name string, tabs []UnsavedTab) error {
-	name, err := stateWindow(ctx, name, browserWindow)
-	if err != nil {
-		return err
-	}
+// bounded is a copy of what a window says, no longer than a question takes.
+func bounded(tabs []UnsavedTab) []UnsavedTab {
 	held := slices.Clone(tabs[:min(len(tabs), maxUnsavedTitles)])
 	for i, tab := range held {
 		if len(tab.Title) > maxUnsavedTitle {
 			held[i].Title = strings.ToValidUTF8(tab.Title[:maxUnsavedTitle], "")
 		}
 	}
+	return held
+}
+
+// SetUnsaved says which tabs of the named window hold unsaved changes, by their titles. An empty list says that none does.
+func (s *Service) SetUnsaved(ctx context.Context, name string, tabs []UnsavedTab) error {
+	name, err := stateWindow(ctx, name, browserWindow)
+	if err != nil {
+		return err
+	}
+	held := bounded(tabs)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, ok := s.registry.get(name)
@@ -60,6 +66,24 @@ func (s *Service) SetUnsaved(ctx context.Context, name string, tabs []UnsavedTab
 }
 
 // unsaved is what every window holds, each tab's id made one of the host by the name of its window.
+// ConfirmDiscard asks in the app's question window whether the unsaved changes of these tabs of the named window may be lost, for a close of them
+// in the page: the same question as a close of the window. A host that cannot ask says no.
+func (s *Service) ConfirmDiscard(ctx context.Context, name string, tabs []UnsavedTab) (bool, error) {
+	name, err := stateWindow(ctx, name, browserWindow)
+	if err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	ask := s.askDiscard
+	_, open := s.registry.get(name)
+	s.mu.Unlock()
+	if ask == nil || !open || len(tabs) == 0 {
+		return false, nil
+	}
+	held := bounded(tabs)
+	return ask(name, func() []UnsavedTab { return held }), nil
+}
+
 func (s *Service) unsaved() []UnsavedTab {
 	s.mu.Lock()
 	defer s.mu.Unlock()

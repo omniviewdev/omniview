@@ -86,7 +86,7 @@ func TestAYesCoversOnlyTheChangesItsQuestionNamed(t *testing.T) {
 	window.answer <- true
 	select {
 	case question := <-window.shown:
-		require.Equal(t, "Quit and discard the changes in “web” and “api”?", question.Title)
+		require.Equal(t, "Quit and discard the changes in 2 tabs?", question.Title)
 	case <-done:
 		t.Fatal("the yes to “web” discarded “api” too")
 	}
@@ -151,14 +151,15 @@ func TestAQuitSaysTheOperationsAndTheUnsavedChangesInOneQuestion(t *testing.T) {
 	holding(endings, "web", "api")
 	done := prepareEnd(t, endings, quitting(), nil)
 	question := receiveConsentTest(t, window.shown)
-	require.Equal(t, "Quit, stop 1 running operation and discard the changes in “web” and “api”?", question.Title)
+	require.Equal(t, "Quit, stop 1 running operation and discard the changes in 2 tabs?", question.Title)
+	require.Equal(t, []string{"web", "api"}, question.Discards, "the names are listed, not cut off with the title")
 	require.Equal(t, "Stop, discard and quit", question.Label)
 	require.Len(t, question.Operations, 1)
 
 	// The operation ends while the person reads: the changes are still asked about.
 	close(f.finish)
 	change := receiveConsentTest(t, window.changes)
-	require.Equal(t, "Quit and discard the changes in “web” and “api”?", change.Title)
+	require.Equal(t, "Quit and discard the changes in 2 tabs?", change.Title)
 	require.Empty(t, change.Operations)
 
 	window.answer <- true

@@ -176,6 +176,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   1504155525: '_metric_servicewrapper.GetMetricBindings',
   1504295231: '_resource_servicewrapper.ListConnectionProfiles',
   1507504662: '_mcprelay_servicewrapper.SetConnectionAccess',
+  1510100513: 'WindowClient.ConfirmDiscard',
   1513031560: '_desktop_service.ListBindings',
   1523213748: '_resource_graphqueryservice.ActionRuns',
   1547965995: 'WindowClient.SetSettingsLocation',

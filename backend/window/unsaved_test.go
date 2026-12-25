@@ -92,3 +92,27 @@ func TestAfterKeepEditingTheWindowIsAskedAboutAgain(t *testing.T) {
 		t.Fatal("web was discarded on a yes of a close that ended with Keep editing")
 	}
 }
+
+// A tab closed in the page is asked about in the same question as a window: only a yes there says it may go.
+func TestATabCloseAsksInTheAppsQuestion(t *testing.T) {
+	h := newTestHarness(t, "", 0)
+	var asked []UnsavedTab
+	answer := false
+	GuardUnsaved(h.service, func(_ string, held func() []UnsavedTab) bool {
+		asked = held()
+		return answer
+	})
+	name := h.open(t, KindWorkspace, nil)
+	tabs := []UnsavedTab{{ID: "t1", Title: "web"}}
+
+	answer = true
+	yes, err := h.service.ConfirmDiscard(context.Background(), name, tabs)
+	require.NoError(t, err)
+	require.True(t, yes)
+	require.Equal(t, tabs, asked)
+
+	answer = false
+	yes, err = h.service.ConfirmDiscard(context.Background(), name, tabs)
+	require.NoError(t, err)
+	require.False(t, yes)
+}

@@ -305,6 +305,8 @@ type Confirmation struct {
 	AlsoEnds string `json:"alsoEnds,omitempty"`
 	// Unsaved says that a yes loses unsaved changes, which the title says: the safe answer is then to keep editing. Such a question may have no operation.
 	Unsaved bool `json:"unsaved,omitempty"`
+	// Discards is the names of the tabs whose changes a yes loses, where the title only counts them.
+	Discards []string `json:"discards,omitempty"`
 }
 
 // EndedOperation is one running operation of a question about an end. The title is a plugin's text, the state the host's word.

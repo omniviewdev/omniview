@@ -73,6 +73,7 @@ type UpdateService struct {
 	restarting bool
 	// helper says that a swap helper is running for the restart under way, and resumeRestart takes back what that restart holds.
 	helper            bool
+	gaveUp            bool
 	resumeRestart     func()
 	switchTarget      string
 	operationCancel   context.CancelFunc
@@ -762,7 +763,11 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 	defer s.flow.Unlock()
 	s.mu.Lock()
 	restarting, ready, switching, release := s.restarting, s.ready, s.switchTarget != "", s.available.release
+	gaveUp := s.gaveUp
 	s.mu.Unlock()
+	if gaveUp {
+		return errors.New(restartGivenUp)
+	}
 	if restarting {
 		return wailsupdater.ErrRestartPending
 	}
@@ -920,8 +925,11 @@ func removeProfileContents(root *os.Root) error {
 	return nil
 }
 
+// restartGivenUp is what a person is told after a declined restart: the updater starts no second one in this process.
+const restartGivenUp = "Quit and open Omniview to install the update."
+
 // abandonRestart gives up a restart whose swap helper is running and whose quit the person declined: the helper waits only so long for this
-// process to end, so the app goes on as before, what the restart held runs again, and the update can be tried again.
+// process to end, so the app goes on as before and what the restart held runs again. The update is installed after the app is opened again.
 func (s *UpdateService) abandonRestart() {
 	s.mu.Lock()
 	if !s.helper {
@@ -929,6 +937,7 @@ func (s *UpdateService) abandonRestart() {
 		return
 	}
 	s.helper, s.restarting, s.discard = false, false, ""
+	s.gaveUp, s.lastError = true, restartGivenUp
 	resume := s.resumeRestart
 	s.mu.Unlock()
 	// It was declined, and did not fail to start.
