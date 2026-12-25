@@ -481,7 +481,7 @@ func humanConfirmation(target invocation.Target, generation, digest, arguments s
 		ArgumentsJSON: arguments, RequestedAt: time.Time{}, Kind: "", CredentialID: "", SessionID: "", InvocationID: "",
 		Target: target, PolicyRevision: 0, CatalogRevision: revision,
 		Title: text.Title, Message: text.Message, Label: text.Label, Effect: string(effect), DescriptorDigest: digest, Generation: generation,
-		Stage: "exact", ProviderDeclared: false, Incarnation: instance, GrantID: "", Subject: nil, Origin: nil, Context: nil, DependentCounts: nil, LinkedEvidence: nil,
+		Stage: "exact", ProviderDeclared: false, Incarnation: instance, GrantID: "", Subject: nil, Origin: nil, Context: nil, DependentCounts: nil, LinkedEvidence: nil, Parameters: nil,
 	}
 }
 
@@ -523,6 +523,9 @@ func actionConfirmation(action *preparedAction, target invocation.Target, revisi
 		setTitle(&confirmation, title)
 	}
 	confirmation.ProviderDeclared = true
+	if confirmation.Parameters, err = parametersWithDefaults(descriptor, request.Input); err != nil {
+		return access.Confirmation{}, err
+	}
 	return confirmation, nil
 }
 
@@ -634,9 +637,12 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	confirmation.PageOf = pageOf(ctx, request.Target())
 	if lent := loanOf(ctx); lent != nil {
 		confirmation.Borrowed = new(lent.plugins)
-		if confirmation.Borrowed.Given, err = givenParameters(action.Request.Input); err != nil {
-			return err
+		if confirmation.Borrowed.Given = confirmation.Parameters; confirmation.Borrowed.Given == nil {
+			if confirmation.Borrowed.Given, err = givenParameters(action.Request.Input); err != nil {
+				return err
+			}
 		}
+		confirmation.Parameters = nil
 		if chosen := chosenOf(ctx); chosen != nil {
 			confirmation.Borrowed.Object = chosen.object(lent.kind)
 			for i, given := range confirmation.Borrowed.Given {

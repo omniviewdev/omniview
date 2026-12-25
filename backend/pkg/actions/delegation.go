@@ -135,20 +135,27 @@ func givenParameters(input resourcev2.Value) ([]access.Given, error) {
 	}
 	var given []access.Given
 	for _, name := range slices.Sorted(maps.Keys(values)) {
-		value := values[name]
-		text := value.String
-		if value.Kind != applyStringKind || text == "" {
-			var out strings.Builder
-			encoder := json.NewEncoder(&out)
-			encoder.SetEscapeHTML(false)
-			if err := encoder.Encode(plainValue(value)); err != nil {
-				return nil, resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
-			}
-			text = strings.TrimSuffix(out.String(), "\n")
+		text, err := parameterText(values[name])
+		if err != nil {
+			return nil, err
 		}
-		given = append(given, access.Given{Name: name, Value: text, Filled: false})
+		given = append(given, access.Given{Name: name, Value: text, Filled: false, Default: false})
 	}
 	return given, nil
+}
+
+// parameterText is a parameter's value as a question says it: a text as it is, and anything else as JSON writes it.
+func parameterText(value resourcev2.Value) (string, error) {
+	if value.Kind == applyStringKind && value.String != "" {
+		return value.String, nil
+	}
+	var out strings.Builder
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(plainValue(value)); err != nil {
+		return "", resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
+	}
+	return strings.TrimSuffix(out.String(), "\n"), nil
 }
 
 // plainValue is a value without its tags, as JSON writes it. An integer keeps all its digits.
