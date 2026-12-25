@@ -252,7 +252,7 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
         await native.resize(id, attachment, rows, cols);
       }
     } catch {
-      fail('session', 'The resource shell could not resize.');
+      // The size did not reach the shell, which says nothing of it: a shell that has just ended refuses it too, and the read says how it ended. Failing here would close it and drop its last output.
     } finally {
       resizing = false;
     }

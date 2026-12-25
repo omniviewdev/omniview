@@ -58,6 +58,21 @@ describe('native resource shell feed', () => {
     expect(service.read).toHaveBeenCalledTimes(1); expect(service.close).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the last output of a shell that ends while a resize is on its way: the read says how it ended, not the resize', async () => {
+    const { service, open, attach, frames } = transport(); const { feed, ready } = open(); attach(); await ready;
+    const refused = Promise.withResolvers<undefined>();
+    service.resize.mockImplementationOnce(() => refused.promise);
+    feed.resize(80, 24);
+    refused.reject(new Error('The resource shell is no longer available.'));
+    await refused.promise.catch(() => undefined);
+    await Promise.resolve();
+    frames[0].resolve({ state: 'ended', data: btoa('why it ended') });
+    await service.read.mock.results[0].value;
+    expect(feed.getSnapshot()).toMatchObject({ state: 'ended' });
+    expect(feed.read().chunks.map(chunk => String.fromCharCode(...chunk))).toEqual(['before', 'why it ended']);
+    expect(service.close).not.toHaveBeenCalled();
+  });
+
   it('sends no close after the host\'s final failed frame, which forgot the shell with it; a live shell is still closed', async () => {
     const dead = transport(); const { feed, ready } = dead.open(); dead.attach(); await ready;
     dead.frames[0].resolve({ state: 'failed', data: '' });
