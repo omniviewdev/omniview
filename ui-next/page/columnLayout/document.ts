@@ -63,7 +63,7 @@ export type StoredDocument = {
 type Section = 'lists' | 'details' | 'sidebars' | 'pages' | 'chrome';
 
 const GROUPS: Readonly<Record<Section, readonly string[]>> = {
-  lists: ['columns'],
+  lists: ['columns', 'rowButtons'],
   details: ['tabs', 'sections'],
   sidebars: ['trees'],
   pages: ['layout'],
@@ -221,8 +221,9 @@ export function entryOf(document: StoredDocument, key: string): StoredEntry | un
 /** The layout the kit's table takes for what is stored: the order is the document's, and `hidden` and `widths` are left out when nothing is hidden or sized. `undefined` for a scope with no list. */
 export function layoutOf(list: StoredEntry | undefined): DataTableLayout | undefined {
   const columns = list?.columns;
-  if (columns === undefined) {
-    return undefined;
+  const rowButtons = list?.rowButtons?.map(({ id }) => id);
+  if (columns === undefined || columns.length === 0) {
+    return rowButtons === undefined ? undefined : { rowButtons };
   }
 
   const order: string[] = [];
@@ -241,7 +242,7 @@ export function layoutOf(list: StoredEntry | undefined): DataTableLayout | undef
     }
   }
 
-  return { order, ...(hidden.length === 0 ? {} : { hidden }), ...(sized ? { widths } : {}) };
+  return { order, ...(hidden.length === 0 ? {} : { hidden }), ...(sized ? { widths } : {}), ...(rowButtons === undefined ? {} : { rowButtons }) };
 }
 
 /**
@@ -282,11 +283,12 @@ export function listOf(layout: DataTableLayout): StoredList | undefined {
     }
   }
 
-  if (columns.size === 0) {
+  const rowButtons = itemsOf((layout.rowButtons ?? []).map((id) => ({ id })));
+  if (columns.size === 0 && rowButtons.length === 0) {
     return undefined;
   }
 
-  return { columns: Array.from(columns, ([id, { hidden, width }]): StoredColumn => ({ id, ...(hidden ? { hidden: true as const } : {}), ...(width === undefined ? {} : { width }) })) };
+  return { columns: Array.from(columns, ([id, { hidden, width }]): StoredColumn => ({ id, ...(hidden ? { hidden: true as const } : {}), ...(width === undefined ? {} : { width }) })), ...(rowButtons.length === 0 ? {} : { rowButtons }) };
 }
 
 /** The items a person arranged, as an item list stores them: what is not an id is dropped, a repeated id keeps its first place, and `hidden` is kept for `true` only. */
