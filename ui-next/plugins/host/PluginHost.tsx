@@ -2502,6 +2502,12 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     const onScreen: PageApplyWindow = {
       facts: () => host.pageContext.facts(),
       record: () => host.actions.applyRecord(),
+      closed: (replaced) => {
+        host.notices.store.notify({
+          title: 'Couldn’t apply changes', severity: 'error', initiator: 'user',
+          detail: replaced ? 'The object changed. Review again. Nothing was changed.' : 'The page or connection changed before you approved the change. Nothing was changed.',
+        });
+      },
       subscribe: (listener) => {
         const stops = [tabs.subscribe(listener), plugins.subscribe(listener), host.actions.subscribe(listener), host.connections?.store.subscribe(listener)];
         return () => {

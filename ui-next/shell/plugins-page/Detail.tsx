@@ -2,7 +2,7 @@ import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from 
 import { lazy, Suspense, useId, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
 import { waitsSentence, waitsUnavailableSentence } from '../../plugins/loader/failure';
-import { availableRelease, channelOf, isPortableTheme, registryInstallation, otherRegistry, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type RegistryClient, type Release, type Source } from './core/catalog';
+import { availableRelease, channelOf, isPortableTheme, registryInstallation, otherRegistry, unverifiedInstallation, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type RegistryClient, type Release, type Source } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
 import { RUNNING, undeclaredCapabilitiesSentence } from './core/words';
 import styles from './Detail.module.css';
@@ -81,16 +81,18 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
   const registrySource = published?.client.registry;
   const archive = registryInstallation(row, registrySource);
   const installedPackage = archive?.plugin;
-  // Keep the full inventory row for ID ownership checks, not as the public listing's identity.
-  const health = browse ? archive : row;
+  const unverified = unverifiedInstallation(archive);
+  // Keep the full inventory row for ID ownership checks, not as the public listing's identity: a package that no receipt ties to the listing lends it no state.
+  const health = !browse ? row : unverified === undefined ? archive : undefined;
   const unmatched = browse && archive === undefined ? local : undefined;
   const unconfirmed = unmatched?.revision === '';
   const conflictingRegistry = otherRegistry(row, registrySource);
   const otherSource = unmatched === undefined ? undefined : unconfirmed ? 'Wait for the host to report the installed package.'
     : conflictingRegistry !== undefined ? `This plugin is installed from ${conflictingRegistry}. Manage that installation in Installed.`
       : `${unmatched.builtin ? 'A built-in plugin' : 'A development link'} uses this ID. Manage it in Installed.`;
-  const noInstallation = unconfirmed ? 'Installed package not yet confirmed' : otherSource === undefined ? 'Not installed' : 'Registry package not installed';
-  const reviewListing = browse || installedPackage !== undefined ? entry : undefined;
+  const noInstallation = unconfirmed ? 'Installed package not yet confirmed' : otherSource !== undefined ? 'Registry package not installed' : unverified ?? 'Not installed';
+  // A listing speaks of what its registry publishes. An installed package is that only where the host verified the registry's signature on it: a file from disk may name any ID.
+  const reviewListing = browse || installedPackage?.archiveProvenance?.kind === 'registry' ? entry : undefined;
   const reviewCount = reviewListing?.review_count ?? 0;
   const sections = useMemo(() => reviewCount > 0 ? SECTIONS.map((section) => section.id === 'reviews' ? { ...section, count: reviewCount } : section) : SECTIONS, [reviewCount]);
   const installedChannel = installedPackage?.releaseChannel ?? '';
@@ -159,7 +161,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
     : { ...health.state, title: `${health.plugin.name} waits for ${waitsOn}`, sentence: owner === undefined ? waitsUnavailableSentence(waitsOn) : waitsSentence(waitsOn, health.state.needsOmniview) };
   const lane = health !== undefined && state !== undefined ? <StatusLane state={state} working={health.op !== null || working !== undefined} update={notes} /> : (
     <div className={styles.offerLane} data-pl-part="lane" role="status">
-      <Text as="p" variant="title">{working ?? (otherSource === undefined && recommendation.isPending ? 'Checking releases…' : noInstallation)}</Text>
+      <Text as="p" variant="title">{working ?? (otherSource === undefined && unverified === undefined && recommendation.isPending ? 'Checking releases…' : noInstallation)}</Text>
       <Text as="p" tone="muted">{otherSource ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : recommended === undefined && !recommendation.isPending ? 'No verified recommendation. Check Versions for published packages.' : 'Review published versions and declared capabilities before installing.')}</Text>
     </div>
   );
@@ -196,10 +198,11 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
           : <Permissions installed={browse ? undefined : local} release={browse ? currentRelease : update} />;
       break;
     case 'reviews':
-      panel = published === undefined || reviewListing === undefined ? <EmptyBody title="No registry reviews" /> : <Reviews plugin={reviewListing} client={published.client} />;
+      panel = published === undefined || reviewListing === undefined
+        ? <EmptyBody title={entry !== undefined && unverified !== undefined ? 'Reviews of the published plugin are in Registry.' : 'No registry reviews'} /> : <Reviews plugin={reviewListing} client={published.client} />;
       break;
     case 'status':
-      panel = health === undefined ? <EmptyBody title={noInstallation} hint={otherSource ?? 'Plugin health appears here after installation.'} /> : (
+      panel = health === undefined ? <EmptyBody title={noInstallation} hint={otherSource ?? (unverified === undefined ? 'Plugin health appears here after installation.' : 'Its health is in Installed.')} /> : (
         <div className={styles.document}>
           <Text as="h3" variant="title">Health</Text>
           <dl className={styles.health}>

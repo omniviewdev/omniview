@@ -173,9 +173,9 @@ cannot be recovered through their former links.
 This feedback applies only to the canonical application runner. `PR Checks`
 separately runs Go checks, bindings checks and UI build/lint/type checks and its
 C02 transport check. `PR Validation` also builds platform artifacts.
-`render-bench.yml` runs render benchmarks and `app-profile.yml` runs whole-app
-profiling with their own result uploads; they are not this application test
-report. Those runners and their reporting conventions are unchanged.
+`render-bench.yml` runs render benchmarks with its own result upload; that is not
+this application test report. Whole-app profiling (`task perf:app`) runs locally
+only.
 
 See Playwright's official [reporter documentation](https://playwright.dev/docs/test-reporters)
 for multiple reporters and GitHub annotations, and its [CI guide](https://playwright.dev/docs/ci-intro)

@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { LogViewModel } from '../../log/logViewModel';
-import { droppedNote, statText } from '../../log/statText';
+import { droppedNote, sourcesRead, statText } from '../../log/statText';
 import type { LogFeedSource, LogFeedState } from '../../log/types';
 import { Button } from '../Button';
 import styles from './LogView.module.css';
@@ -14,7 +14,7 @@ type StatusStripProps = {
   readonly hostNote?: string | undefined;
   /** What the view says of how it lays its lines out, when the host has said nothing: that a list that wraps shows fewer than 50 rows of a long line (`wrapCapNote`). Absent: nothing to say. */
   readonly wrapNote?: string | undefined;
-  /** The sources the feed lists (`LogFeedSnapshot.sources`): the strip says when every one it follows has ended while the session goes on. */
+  /** The sources the feed lists (`LogFeedSnapshot.sources`): the strip says which of them are not read while the session goes on. */
   readonly sources: readonly LogFeedSource[] | undefined;
   readonly following: boolean;
   /** Lets the feed's lines through again. */
@@ -26,31 +26,32 @@ type StatusStripProps = {
 /** What the strip says of a log that is over: the mock's words. */
 const OVER: Partial<Record<LogFeedState, string>> = { ended: 'Stream ended', failed: 'Session failed' };
 
-/** What the strip says of a session that is not over while every source it follows has ended: a finished batch of work, which a follow leaves open. */
-const ALL_ENDED = 'Every source has ended';
+/** How long a sentence about the sources has stayed before a screen reader is told of it, in ms. */
+const SETTLED_MS = 1000;
 
-/**
- * Whether every source the feed follows has ended: one has at least, and none is still to be opened, being opened, streaming or failed. A source that is only available (in the catalog and not selected) or was removed is not
- * followed, and a source the feed says nothing of is taken to be followed.
- */
-function everySourceEnded(sources: readonly LogFeedSource[] | undefined): boolean {
-  let ended = false;
-  for (const source of sources ?? []) {
-    if (source.state === 'ended') {
-      ended = true;
-    } else if (source.state !== 'available' && source.state !== 'removed') {
-      return false;
+/** `value`, once it has been the same for `ms`: a value that comes and goes faster than that is never given. */
+function useSettled(value: string | undefined, ms: number): string | undefined {
+  const [settled, setSettled] = useState<string>();
+  useEffect(() => {
+    if (settled === value) {
+      return undefined;
     }
-  }
 
-  return ended;
+    const timer = setTimeout(() => {
+      setSettled(value);
+    }, ms);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [value, settled, ms]);
+  return settled;
 }
 
 /**
  * The status strip (the mock's `.ptool__status`, S116): a fixed 28 px lane that says what the session is doing: how many lines, how fast, whether the list
  * follows, what was dropped (one total: the lines the view evicted and the ones the feed never gave it; what it is made of is the tooltip and the accessible description), and the one way back to the live end, which is drawn only while the list is not there (scrolled back, or paused), so it never
- * covers a line. Its note says one sentence, the host's when it has one, else the view's own: that a list that wraps shows fewer than 50 rows of a long line because the log would be too tall for more, else (a session that is not over while every source it follows has ended: a finished batch,
- * which a follow leaves open) that every source has ended, which also says no rate and no Following: nothing is coming, and the view's Follow and Pause are what they were. Its numbers come from their own subscription, told at most four times a second and only when one changed, so a stream does not render it
+ * covers a line. Its note says one sentence, the host's when it has one, else the view's own: that a list that wraps shows fewer than 50 rows of a long line because the log would be too tall for more. With no note, what the sources of a session that is not over
+ * say when not all of them are read (`sourcesRead`) comes after the numbers, so that they do not move while sources come and go, and is told to a screen reader only once it has stayed so for a second. While none is read the strip says no rate and no Following: nothing is coming, and the view's Follow and Pause are what they were. Its numbers come from their own subscription, told at most four times a second and only when one changed, so a stream does not render it
  * once per frame.
  */
 export function StatusStrip({ model, state, paused: flagged, hostNote, wrapNote, sources, following, onResume, onJumpToLatest }: StatusStripProps) {
@@ -60,9 +61,12 @@ export function StatusStrip({ model, state, paused: flagged, hostNote, wrapNote,
   const paused = over === undefined && (flagged || state === 'paused');
   const live = state === 'streaming' || paused;
   const note = droppedNote(stats);
-  const finished = over === undefined && live && everySourceEnded(sources);
+  const read = over === undefined && live ? sourcesRead(sources) : undefined;
+  const quiet = read?.none === true;
   const fromHost = hostNote === undefined || hostNote.trim() === '' ? undefined : hostNote;
-  const said = fromHost ?? wrapNote ?? (finished ? ALL_ENDED : undefined);
+  const said = fromHost ?? wrapNote;
+  const unread = said === undefined ? read?.sentence : undefined;
+  const heard = useSettled(unread, SETTLED_MS);
   return (
     <div className={styles.strip} role="group" aria-label="Session status">
       {over === undefined ? null : <span className={styles.state}>{over}</span>}
@@ -71,7 +75,16 @@ export function StatusStrip({ model, state, paused: flagged, hostNote, wrapNote,
         {said}
       </span>
       <span className={styles.stat} aria-live="off" aria-description={note} data-ov-tip={note}>
-        {statText({ ...stats, live: live && !finished, paused, following })}
+        {statText({ ...stats, live: live && !quiet, paused, following })}
+      </span>
+      {unread === undefined ? null : (
+        <span className={styles.unread} data-ov-part="log-unread" data-ov-tip={unread} aria-hidden="true">
+          {unread}
+        </span>
+      )}
+      {/* The sentence above as a screen reader is told it: in a region that is always there, and only once it has settled. */}
+      <span className={styles.heard} aria-live="polite" aria-atomic="true">
+        {heard}
       </span>
       {paused ? (
         <span className={styles.actions}>

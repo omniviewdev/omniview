@@ -179,6 +179,8 @@ type ApplyPlan struct {
 	Patches, Previews, PreviewsPatches bool
 	// DryRun asks the plugin what a write would store; it writes nothing and is not recorded. It is set only when a preview flag is.
 	DryRun func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error)
+	// Reread reads the whole stored object again, at whatever revision it is by now: what is dispatched afterwards is held against that record.
+	Reread func(context.Context) (resourcev2.Record, error)
 	// Recheck runs after the person's answer and is the last fence before dispatch: it reads the catalog again and checks the caller, the catalog
 	// revision and the connection's epoch after that read, for the request that is sent.
 	Recheck  func(context.Context, resourcev2.MutationRequest) error
@@ -300,8 +302,8 @@ func applyProblem(ctx context.Context, err error, sent bool) error {
 }
 
 // RunNativeApply runs the host's apply for an admitted window: it reads the stored object through prepare, holds the question's place, dry-runs the write
-// where the plugin declares it, asks the person with every change, and sends one update or patch fenced by the revision the object was read at. The run
-// is recorded as an activity operation and an ActionRun. A stale revision is refused by prepare, and an edit of what the server owns or one that cannot
+// where the plugin declares it, asks the person with every change, reads the object again (see settleApply), and sends one update or patch fenced by the
+// revision read then. The run is recorded as an activity operation and an ActionRun. A stale revision is refused by prepare, and an edit of what the server owns or one that cannot
 // all be shown by the host, before anyone is asked; nothing is written without the person's yes.
 func (h *Hub) RunNativeApply(ctx context.Context, pluginID string, input ApplyRequest, prepare func(context.Context, resourcev2.MutationRequest) (ApplyPlan, error)) (sdkactivity.Record, error) {
 	run := func(ctx context.Context) (sdkactivity.Record, error) {
@@ -369,7 +371,11 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	if err != nil {
 		return record, err
 	}
+	asked := write
 	err = h.askApply(pending, seat, plan, write, &review)
+	if err == nil {
+		write, err = settleApply(pending.ctx, plan, asked, request.Input, &review)
+	}
 	if err == nil {
 		err = plan.Recheck(pending.ctx, write.sent)
 	}
@@ -383,14 +389,15 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 		recordPredispatchFailure(pending.ctx, recording, err)
 		return recording.Current(), err
 	}
-	sent = true
 	markDispatched(recording)
-	_, err = plan.Dispatch(plan.Context, write.sent)
+	sent, err = h.dispatchApply(pluginID, plan, asked, write, request.Input, &review)
 	event := ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
 	if err != nil {
-		// A failed reply does not say whether the plugin wrote: the outcome is unknown.
 		caller, _ := invocation.FromContext(ctx)
-		event = unobservedActionEvent(err, caller.ID())
+		// A failed reply does not say whether the plugin wrote: the outcome is unknown. A write given up after a conflict is known not to be made.
+		if event = unobservedActionEvent(err, caller.ID()); !sent {
+			event = failedActionEvent(err, caller.ID())
+		}
 	}
 	recordActionSnapshot(recording, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false})
 	return recording.Current(), err

@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 14,
+  "revision": 16,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:e08b763e9c8a58511804fafeecd84c5de9abe62430373a93714f423af5b84de6",
+  "digest": "sha256:a342a0e5beaca35f2224668217b4f2adfa6c447482d02a5471aff6b17797ac73",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1440,6 +1440,18 @@
     {
       "key": "export:LOG_ORIGINS",
       "since": 0
+    },
+    {
+      "key": "export:LayoutOption",
+      "since": 15
+    },
+    {
+      "key": "export:LayoutSwitch",
+      "since": 15
+    },
+    {
+      "key": "export:LayoutSwitchProps",
+      "since": 15
     },
     {
       "key": "export:Legend",
@@ -4896,6 +4908,10 @@
     {
       "key": "member:CodeEditorProps.onChange",
       "since": 0
+    },
+    {
+      "key": "member:CodeEditorProps.onChange.(1).history",
+      "since": 16
     },
     {
       "key": "member:CodeEditorProps.onDismiss",
@@ -9198,6 +9214,38 @@
       "since": 0
     },
     {
+      "key": "member:LayoutOption.hint",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutOption.icon",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutOption.label",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutOption.value",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutSwitchProps.layouts",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutSwitchProps.onValueChange",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutSwitchProps.page",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutSwitchProps.value",
+      "since": 15
+    },
+    {
       "key": "member:LegendItem.label",
       "since": 0
     },
@@ -11430,8 +11478,16 @@
       "since": 0
     },
     {
+      "key": "member:PageHeaderProps.tile.brand",
+      "since": 15
+    },
+    {
       "key": "member:PageHeaderProps.tile.icon",
       "since": 0
+    },
+    {
+      "key": "member:PageHeaderProps.tile.image",
+      "since": 15
     },
     {
       "key": "member:PageHeaderProps.tile.tone",
@@ -11522,8 +11578,16 @@
       "since": 13
     },
     {
+      "key": "member:PageTileProvider.(0).tile.brand",
+      "since": 15
+    },
+    {
       "key": "member:PageTileProvider.(0).tile.icon",
       "since": 13
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile.image",
+      "since": 15
     },
     {
       "key": "member:PageTileProvider.(0).tile.tone",

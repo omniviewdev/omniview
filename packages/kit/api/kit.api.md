@@ -586,7 +586,9 @@ export type CodeEditorProps = {
     readonly uri: string;
     readonly language: EditorLanguage | EditorLanguageDefinition;
     readonly value: string;
-    readonly onChange?: ((value: string) => void) | undefined;
+    readonly onChange?: ((value: string, change: {
+        readonly history: boolean;
+    }) => void) | undefined;
     readonly accessibleLabel: string;
     readonly readOnly?: boolean | undefined;
     readonly schema?: EditorSchema | undefined;
@@ -2752,6 +2754,25 @@ export type KindTileTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 
 export function latestMenuItems(items: readonly MenuItem[], changed: () => readonly MenuItem[] | undefined, refused: () => void, alike?: (id: string) => string): readonly MenuItem[];
 
 // @public
+export type LayoutOption<Value extends string = string> = {
+    readonly value: Value;
+    readonly label: string;
+    readonly icon: IconName;
+    readonly hint?: string | undefined;
+};
+
+// @public
+export function LayoutSwitch<Value extends string>(input: LayoutSwitchProps<Value>): JSX.Element;
+
+// @public (undocumented)
+export type LayoutSwitchProps<Value extends string = string> = {
+    readonly page: string;
+    readonly layouts: ReadonlyArray<LayoutOption<Value>>;
+    readonly value: Value;
+    readonly onValueChange: (value: Value) => void;
+} & DataAttributes;
+
+// @public
 export function Legend(input: LegendProps): JSX.Element | null;
 
 // @public (undocumented)
@@ -3866,6 +3887,8 @@ export type PageHeaderProps = {
         readonly tone?: KindTileTone | undefined;
         readonly visual?: string | undefined;
         readonly type?: string | undefined;
+        readonly brand?: string | undefined;
+        readonly image?: string | undefined;
     } | undefined;
     readonly state?: PageHeaderState | undefined;
     readonly facts?: readonly PageHeaderFact[] | undefined;

@@ -418,8 +418,8 @@ async function load(context, url, errors) {
   const page = await context.newPage();
   page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
   page.on('response', (response) => {
-    // The Go host serves /wails/*; the static server of this probe does not, and the page does not need it.
-    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico') && !response.url().includes('/wails/')) errors.push(`${response.status()} ${response.url()}`);
+    // The Go host serves /wails/*; the static server of this probe does not, and the page does not need it. /missing/plugin-icon.svg is asked for on purpose: the PluginIcon example of an image that fails.
+    if (response.status() >= 400 && !/\/(?:favicon\.ico|missing\/plugin-icon\.svg)$/.test(response.url()) && !response.url().includes('/wails/')) errors.push(`${response.status()} ${response.url()}`);
   });
   page.on('console', (message) => {
     if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) errors.push(message.text().slice(0, 200));

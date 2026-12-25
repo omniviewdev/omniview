@@ -23,10 +23,10 @@
 // Tolerances: 1 px for a fixed size, 2 px for one that depends on its room or its text; a text box whose words differ from the mock's is compared by x, y
 // and height only. Exit code 1 when anything is outside them.
 import { ENGINES, VIEWPORTS } from '../../../packages/kit/probes/probe-lib.mjs';
-import { Report, buildFixture, diffRect, openCase, readRects, reference, round2, serve, showKeys, sleep } from './lib.mjs';
+import { Report, buildFixture, diffRect, frameAdditions, openCase, readRects, reference, round2, serve, showKeys, sleep } from './lib.mjs';
 import { EPS, HEADER_PARTS, LIST_PARTS, OPERATIONS, frames, installSampler } from './shift.mjs';
 import { SORT_VIEWPORTS, perfStage, sortStage } from './sort.mjs';
-import { ABSENT, CHIP_NAMES, CHROME, compactList, GAPS, PAGE_RISE } from './targets.mjs';
+import { ABSENT, CHIP_NAMES, CHROME, compactList, COUNT_BOX, GAPS, MOCK_RAIL, PAGE_RISE } from './targets.mjs';
 
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
@@ -67,6 +67,7 @@ async function chrome(browser, engine, viewportName, viewport, origin) {
     { name: 'slot', sel: '[data-ov-slot]' },
   ]);
   const rects = Object.fromEntries(CHROME.map((target) => [target.name, target.kind === 'text' ? read[target.name]?.rect : read[target.name]]));
+  const { rail, lane, gap: lineGap } = await page.evaluate(frameAdditions, MOCK_RAIL);
   for (const error of errors) report.fail(`${engine} ${viewportName}`, `page error: ${error}`);
 
   for (const section of ['list', 'listNarrow']) {
@@ -85,8 +86,22 @@ async function chrome(browser, engine, viewportName, viewport, origin) {
         continue;
       }
 
-      const result = diffRect(want, got, target);
-      const adjusted = target.adjust === undefined ? '' : `by construction ${JSON.stringify(target.adjust)}`;
+      // The chips before this one, and this one, are wider by their count boxes.
+      const chip = CHIP_NAMES.indexOf(target.name);
+      const boxes = (names) => names.reduce((sum, name) => sum + COUNT_BOX[record[name].x.split(' ').at(-1).length], 0);
+      const known = { ...target.adjust };
+      const add = (key, value) => { if (value !== 0) known[key] = round2((known[key] ?? 0) + value); };
+      if (target.rail !== undefined) add('x', rail);
+      if (target.rail === 'shrinks') add('w', -rail);
+      if (target.lane) add('w', -lane);
+      if (chip >= 0) { add('x', boxes(CHIP_NAMES.slice(0, chip))); add('w', boxes([target.name])); }
+      if (target.name === 'quick') add('w', boxes(CHIP_NAMES));
+      // The toolbar keeps its 280 px at the row's end until the filters, the header's column gap after them, reach that far: then it starts there.
+      const pushed = Math.max(0, rects.quick[0] + rects.quick[2] + lineGap - refOf(record, 'toolbar')[0]);
+      if (['toolbar', 'search', 'searchIcon'].includes(target.name)) add('x', pushed);
+      if (['toolbar', 'search'].includes(target.name)) add('w', -pushed);
+      const result = diffRect(want, got, { ...target, adjust: known });
+      const adjusted = Object.keys(known).length === 0 ? '' : `by construction ${JSON.stringify(known)}`;
       report.line(where, target.name, showKeys(result.keys, 0), showKeys(result.keys, 1), result.delta, result.ok ? 'ok' : 'FAIL', adjusted);
     }
 
@@ -117,7 +132,7 @@ async function chrome(browser, engine, viewportName, viewport, origin) {
   // The header of a list is the mock's `h-list` (a title and Refresh alone): title and Refresh to the pixel, with the slot declared and at rest.
   const header = reference('header', 'h-list', viewportName, engine);
   const where = `h-list ${viewportName} ${engine}`;
-  const title = diffRect(header.title.r, rects.title, { flex: 'w', adjust: { y: -PAGE_RISE } });
+  const title = diffRect(header.title.r, rects.title, { flex: 'w', adjust: { x: rail, y: -PAGE_RISE, w: -rail } });
   report.line(where, 'title (Refresh alone)', showKeys(title.keys, 0), showKeys(title.keys, 1), title.delta, title.ok ? 'ok' : 'FAIL', 'the slot at rest takes no room beside the title');
   const refresh = diffRect(header.cmd0.r, rects.refresh, { adjust: { y: -PAGE_RISE } });
   report.line(where, 'refresh (alone)', showKeys(refresh.keys, 0), showKeys(refresh.keys, 1), refresh.delta, refresh.ok ? 'ok' : 'FAIL');

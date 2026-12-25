@@ -326,12 +326,14 @@ export function createFilelinksSections({ check, note, runAxe }) {
     await page.keyboard.type(line);
     await page.keyboard.press('Enter');
     const prompted = await until(() => host.log.prompts > before);
+    // Every byte the host handed over is in the emulator. The marker and the last prompt alone are also true of the screen as it was, when the same command ran before.
+    const parsed = prompted && (await waitFor(page, (bytes) => window.__engine.parsed >= bytes, host.log.delivered));
     const marker = DRAWN[line.split(' ')[0]];
     const drawn = marker === undefined || (await waitFor(page, (text) => (document.querySelector('.xterm-rows')?.textContent ?? '').includes(text), marker));
     // The new prompt is on the last row: the rows have stopped moving (a position read before it would be a row too high).
     const settled = await waitFor(page, () => (window.__fl.rows().filter((row) => row !== '').at(-1) ?? '') === 'user@synthetic:~$');
     await frames(page, 2);
-    return prompted && drawn && settled;
+    return parsed && drawn && settled;
   }
 
   const isMac = async (page) => page.evaluate(() => /Mac/.test(navigator.platform));

@@ -49,7 +49,7 @@
     --_gutter: 5px;
   }
 
-  /* The right region (LH4b) is 360 px wide, fixed: no splitter, no saved width. The page narrows by its width and the gutter; a window under 1,024 px does not draw it (useInspectorRoom.ts), so the page keeps 360 px. */
+  /* The right region (LH4b) is 360 px wide, fixed: no splitter, no saved width. The page narrows by its width and the gutter; a window under 1,029 px does not draw it (useInspectorRoom.ts), so the page keeps 360 px. */
   .frame[data-inspector] {
     --_inspector-gutter: 5px;
     --_inspector: 360px;

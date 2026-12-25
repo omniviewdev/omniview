@@ -61,6 +61,49 @@ function bindRegionKeys(container: HTMLElement) {
   };
 }
 
+/** Writes a text that changed outside the view, and leaves the caret, each end of a selection and the first line in view on the line they were on. */
+function keepingPlace(widget: editor.ICodeEditor, model: editor.ITextModel, write: () => void) {
+  const selections = widget.getSelections() ?? [];
+  const scrollTop = widget.getScrollTop();
+  // At the very top nothing is held: what is added there is seen.
+  const first = scrollTop > 0 ? widget.getVisibleRanges()[0]?.startLineNumber : undefined;
+  const lines = selections.flatMap((selection) => [selection.selectionStartLineNumber, selection.positionLineNumber]);
+  if (first !== undefined) {
+    lines.push(first);
+  }
+
+  if (!lines.length) {
+    write();
+    return;
+  }
+
+  const firstTop = first === undefined ? 0 : widget.getTopForLineNumber(first);
+  const held = widget.createDecorationsCollection(lines.map((line) => ({
+    range: { startLineNumber: line, startColumn: 1, endLineNumber: line, endColumn: model.getLineMaxColumn(line) },
+    options: { description: 'ov-held-line', stickiness: editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges },
+  })));
+  write();
+  const now = held.getRanges();
+  held.clear();
+  // A text that was replaced whole holds nothing of what was tracked in it.
+  if (now.length !== lines.length) {
+    return;
+  }
+
+  if (selections.length) {
+    widget.setSelections(selections.map((selection, index) => ({
+      selectionStartLineNumber: now[2 * index]!.startLineNumber,
+      selectionStartColumn: selection.selectionStartColumn,
+      positionLineNumber: now[2 * index + 1]!.startLineNumber,
+      positionColumn: selection.positionColumn,
+    })));
+  }
+
+  if (first !== undefined) {
+    widget.setScrollTop(scrollTop + widget.getTopForLineNumber(now.at(-1)!.startLineNumber) - firstTop, editor.ScrollType.Immediate);
+  }
+}
+
 /** The name the engine knows a language by: a language of the kit is its own name, and a definition is registered first. */
 const nameOf = (language: EditorLanguage | EditorLanguageDefinition): string => (typeof language === 'string' ? language : languageOf(language));
 
@@ -87,6 +130,8 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
   let drawn: readonly CodeEditorMarker[] | undefined;
   let wrapping = false;
   let composing = false;
+  /** A text that arrived while the person composed, which is written once they are done. */
+  let waiting: string | undefined;
   let rejected = false;
   let problems: EditorProblems | undefined;
   let presentation: SourcePresentation | undefined;
@@ -116,6 +161,15 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
 
   function publish() {
     onControls({ run, wrapping, hasChanges: false, composing, problems, hasAnnotations });
+  }
+
+  function bring(value: string) {
+    const current = lease;
+    if (current && value !== current.text()) {
+      keepingPlace(widget, current.model, () => {
+        current.sync(value, !input?.readOnly);
+      });
+    }
   }
 
   /** A range of offsets of the text the editor holds, as the editor's own: one past either end of the text is that end. */
@@ -230,7 +284,14 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
     publish();
   });
   const end = widget.onDidCompositionEnd(() => {
-    composing = false; publish(); 
+    composing = false;
+    if (waiting !== undefined) {
+      const value = waiting;
+      waiting = undefined;
+      bring(value);
+    }
+
+    publish();
   });
   const moved = widget.onDidChangeCursorSelection(reportSelection);
   publish();
@@ -328,9 +389,14 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
           glyph,
         });
         widget.setModel(current.model);
-        content = current.model.onDidChangeContent(() => {
+        content = current.model.onDidChangeContent((event) => {
           if (!current.muted) {
             edited = true;
+            // The caller is told what the person wrote: that is newer than a text that waits.
+            if (input?.onChange) {
+              waiting = undefined;
+            }
+
             // The markers describe the text as it was: the first edit of a person clears them.
             if (drawn !== undefined) {
               drawMarkers(current.model, undefined);
@@ -340,7 +406,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
 
           presentation?.invalidate();
           if (active && !current.muted && !input?.readOnly && input?.onChange) {
-            input.onChange(current.text());
+            input.onChange(current.text(), { history: event.isUndoing || event.isRedoing });
           }
         });
       }
@@ -353,7 +419,14 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
       }
 
       if (next.value !== previous?.value || next.uri !== previous?.uri) {
-        lease.sync(next.value, !next.readOnly);
+        waiting = undefined;
+        if (fresh) {
+          lease.sync(next.value, !next.readOnly);
+        } else if (composing) {
+          waiting = next.value;
+        } else {
+          bring(next.value);
+        }
       }
 
       // A document that is opened has a place of its own, the one the caller says when it does (the focus is not taken): the caller is told it, as it is told each move after it.

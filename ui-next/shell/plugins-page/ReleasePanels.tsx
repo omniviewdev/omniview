@@ -74,7 +74,7 @@ function ReleaseTags({ release, installed, recommended }: { readonly release: Re
   return (
     <span className={styles.releaseTags}>
       <code>{release.version}</code>
-      {release.version === installed?.versionIdentity ? <Chip>Installed</Chip> : null}
+      {release.version === installed?.versionIdentity && installed.archiveProvenance?.kind === 'registry' ? <Chip>Installed</Chip> : null}
       {recommended !== undefined && releaseId(recommended) === releaseId(release) ? <Chip>Recommended</Chip> : null}
       {release.version.split('+', 1)[0]?.includes('-') ? <Chip>Prerelease</Chip> : null}
       {channelOf(release) === 'stable' ? null : <Chip>{channelOf(release)}</Chip>}
@@ -109,7 +109,7 @@ export function Versions({ releases, installed, recommended, actionBlocked, choo
               <tr key={releaseId(release)}>
                 <th scope="row"><ReleaseTags release={release} installed={installed} recommended={recommended} /></th>
                 <td>{dateLabel(release.published_at ?? '') || 'Not reported'}</td>
-                <td>{unavailable ?? 'Compatible'}</td>
+                <td>{unavailable ?? (release.compatibility_reason || 'Compatible')}</td>
                 <td>{release.capabilities?.length ?? 'Not recorded'}</td>
                 <td>{packageSize(release.artifact_size) || 'Not reported'}</td>
                 <td><Button size="row" tone={verb === 'Downgrade' ? 'danger' : undefined} disabledReason={reason} description={`Version ${release.version}`} onClick={() => {

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ import (
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	"github.com/omniviewdev/omniview/internal/version"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	regclient "github.com/omniviewdev/registry"
 )
 
@@ -627,8 +629,13 @@ func (c *Client) GetPluginVersionsPage(ctx context.Context, pluginID, channel st
 
 func projectVersion(v regclient.PluginVersion, source, platform string, discovered, nightly bool) VersionInfo {
 	reason := ""
+	compatible := true
 	if !nightly {
 		reason = compatibilityReason(v.MinIDEVersion, v.MaxIDEVersion)
+		compatible = reason == ""
+		if reason == "" {
+			reason = compatibilityDoubt(v)
+		}
 	}
 	var platformAvailable *bool
 	artifact, available := v.Artifacts[platform]
@@ -651,10 +658,35 @@ func projectVersion(v regclient.PluginVersion, source, platform string, discover
 	return VersionInfo{
 		Version: v.Version, Channel: v.Channel, Description: v.Description, Changelog: v.Changelog,
 		MinIDEVersion: v.MinIDEVersion, MaxIDEVersion: v.MaxIDEVersion, Capabilities: declarations,
-		CreatedAt: v.CreatedAt.Format("2006-01-02T15:04:05Z"), PublishedAt: published, Compatible: reason == "",
+		CreatedAt: v.CreatedAt.Format("2006-01-02T15:04:05Z"), PublishedAt: published, Compatible: compatible,
 		CompatibilityReason: reason, DiscoverySupported: discovered, ArtifactSize: artifact.Size,
 		PlatformAvailable: platformAvailable, ArtifactChecksum: checksum, RegistrySource: source,
 	}
+}
+
+// resourceWireHost is the first Omniview that speaks today's resource wire.
+const resourceWireHost = "v0.37.0"
+
+// runsProcess reports a capability that is more than pages and declarations. A name the SDK no longer has, such as
+// Flux's "tools", was served by a process.
+func runsProcess(name string) bool {
+	return name != string(capability.UI) && !capability.Capability(name).IsData()
+}
+
+// compatibilityDoubt says what is not known of a release whose declared bounds admit this host. It refuses nothing:
+// the registry records no wire version, so only the start of the plugin can. A stable release with a process, published with a
+// minimum before resourceWireHost was likely built for the older wire; unrecorded capabilities are those of an old
+// release. Other channels publish builds of work in progress with older minimums.
+func compatibilityDoubt(v regclient.PluginVersion) string {
+	switch {
+	case v.MinIDEVersion == "" && v.MaxIDEVersion == "":
+		return "No minimum Omniview declared."
+	case (v.Channel == "" || v.Channel == "stable") &&
+		(v.Capabilities == nil || slices.ContainsFunc(v.Capabilities, runsProcess)) &&
+		v.MinIDEVersion != "" && semver.Compare("v"+v.MinIDEVersion, resourceWireHost) < 0:
+		return "Built for an older Omniview. It may not run here."
+	}
+	return ""
 }
 
 // IsArtifactChecksum accepts the canonical SHA-256 string used by signed registry downloads.

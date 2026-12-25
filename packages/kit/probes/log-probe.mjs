@@ -32,7 +32,7 @@
 //   keys       the whole Tab sequence from the field to the first stop outside the log and back (the field, the toggles, the level choice, the list: one stop each, the list named), and in
 //              the list ArrowDown, ArrowUp, PageDown, PageUp, Home, End and the arrow at the last row, as real key presses, against the mock's (which row is active, which rows are in view, whether it follows)
 //   copy       the `copy` event of the list with real keys, with a line selected (each platform's chord: at least one must deliver): it yields the line as plain text (a clock, a level and
-//              the text) and is prevented, with nothing else on the clipboard; with a range (click, Shift+click) it yields rows 96 to 98 exactly, in order; and text the reader dragged over
+//              the text) and is prevented, with nothing else on the clipboard; with a range (click, Shift+click) it yields rows 97 to 99 exactly, in order; and text the reader dragged over
 //              inside a row, while a row is selected, is left to the browser (the event is not prevented and carries no text of the log's)
 //   sources    the Source column of a log that follows several sources (L2), on the `Sources` fixture of the parity examples (three sources: `app`, `sidecar` and one whose id is the name, too long for the cell), staged, against the mock's own
 //              measurement of its Source column (MOCK_SOURCE: 168 px, the chip 10 px in, 3 px down and 18 px high, its name 19 px in, an 8 px swatch with a 2 px radius, a name that does not fit fills the cell), the hue of each
@@ -370,6 +370,7 @@ function installLib() {
     const span = rowOf(4)?.querySelector('[data-ov-hue]');
     const long = rowOf(10);
     return {
+      clientHeight: p.grid.clientHeight,
       head: {
         rect: seen(rel(p.header, o), room),
         position: getComputedStyle(p.header).position,
@@ -473,13 +474,18 @@ function geometryChecks(m, kit, top) {
   checks.push(rect('geometry.regions.filters', L.regions.filters, kit.regions.filters));
   checks.push(rect('geometry.regions.scroll', L.regions.scroll, kit.regions.scroll));
   checks.push(rect('geometry.regions.status', L.regions.status, kit.regions.status));
-  checks.push(equal('geometry.scroll.scrollTop', L.scroll.scrollTop, kit.scroll.scrollTop));
+  // The list keeps the lane of a horizontal scrollbar, which the mock's list, that never scrolls sideways, does not have: where a scrollbar takes room (WebKit; a headless Chromium hides it) the end of the log
+  // stands that much higher.
+  const lane = kit.regions.scroll[3] - kit.scroll.clientHeight;
+  const raised = ([x, y, width, height]) => [x, y - lane, width, height];
+  checks.push(equal('geometry.scroll.lane', true, lane === 0 || lane === 8));
+  checks.push(equal('geometry.scroll.scrollTop', L.scroll.scrollTop + lane, kit.scroll.scrollTop));
   checks.push(equal('geometry.scroll.scrollHeight', L.scroll.scrollHeight, kit.scroll.scrollHeight));
   checks.push(equal('geometry.viewportRows.count', L.viewportRows.count, kit.viewportRows.count));
   checks.push(equal('geometry.viewportRows.firstN', L.viewportRows.firstN, kit.viewportRows.firstN));
   checks.push(equal('geometry.viewportRows.lastN', L.viewportRows.lastN, kit.viewportRows.lastN));
-  checks.push(rect('geometry.viewportRows.first', L.viewportRows.first, kit.viewportRows.first));
-  checks.push(rect('geometry.viewportRows.last', L.viewportRows.last, kit.viewportRows.last));
+  checks.push(rect('geometry.viewportRows.first', raised(L.viewportRows.first), kit.viewportRows.first));
+  checks.push(rect('geometry.viewportRows.last', raised(L.viewportRows.last), kit.viewportRows.last));
   checks.push(equal('geometry.follow', true, kit.following));
 
   // The strip.
@@ -569,6 +575,8 @@ function geometryChecks(m, kit, top) {
   checks.push(rect('geometry.ansi.rect', L.special.ansi.rect, top.ansi?.rect ?? null, TEXT));
   checks.push(equal('geometry.long.chars', L.special.long.chars, top.long?.chars ?? null));
   checks.push(rect('geometry.long.rect', L.special.long.rowRect, top.long?.rect ?? null));
+  // The rows have one height whether or not a long line is mounted: a followed log would otherwise move by the scrollbar's 8 px each time one enters the window and leaves it.
+  checks.push(equal('geometry.long.listHeightKept', kit.scroll.clientHeight, top.clientHeight));
   // A message longer than the list: the mock's table never scrolls sideways (it clips the line); the kit's list does, for as wide as the longest line it mounts.
   checks.push(equal('geometry.long.scrollsSideways', L.special.long.rowRect[2] > L.scroll.clientWidth, top.long === null ? null : top.long.scrollWidth > top.long.clientWidth));
   return checks;
@@ -877,10 +885,10 @@ async function sectionCopy(page, where, m, size) {
   const events = await bothChords();
   checks.push(equal('copy.delivered', true, events.length > 0));
 
-  // A range: click row 96, Shift+click row 98, copy: rows 96, 97 and 98, in that order, a line each, exactly (the escape sequence of line 4 is not in them, and there is no markup).
-  await start(96);
-  const last = await page.evaluate(() => window.__lp.rowPoint(98));
-  if (last === null) throw new Error('row 98 has no part inside the list to press');
+  // A range: click row 97, Shift+click row 99, copy: rows 97, 98 and 99, in that order, a line each, exactly (the escape sequence of line 4 is not in them, and there is no markup).
+  await start(97);
+  const last = await page.evaluate(() => window.__lp.rowPoint(99));
+  if (last === null) throw new Error('row 99 has no part inside the list to press');
   await page.keyboard.down('Shift');
   await page.mouse.click(last.x, last.y);
   await page.keyboard.up('Shift');
@@ -888,7 +896,7 @@ async function sectionCopy(page, where, m, size) {
   const range = (await bothChords()).filter((event) => event.plain !== null);
   checks.push(equal('copy.range.delivered', true, range.length > 0));
   for (const event of range) {
-    checks.push(equal('copy.range.payload', [96, 97, 98].map(copyLine).join('\n'), event.plain));
+    checks.push(equal('copy.range.payload', [97, 98, 99].map(copyLine).join('\n'), event.plain));
     checks.push(equal('copy.range.noEscape', false, event.plain.includes('\u001b')));
     checks.push(equal('copy.range.noMarkup', null, event.html === '' ? null : event.html));
   }

@@ -1401,3 +1401,40 @@ describe('the PageHeader stylesheet', () => {
     expect(css).not.toMatch(/!important/);
   });
 });
+
+describe('the tile of a brand', () => {
+  const tileOf = (tile: PageHeaderProps['tile'], note?: string) => {
+    const { container, unmount } = render(<PageHeader title="Main" tile={tile} note={note} />);
+    const found = container.querySelector('[data-ov-header-tile]')!;
+    return { found, unmount };
+  };
+
+  it('draws the brand\'s mark in the tile\'s place, larger beside two lines than beside the title alone', () => {
+    for (const [note, size] of [['One of one', '24'], [undefined, '16']] as const) {
+      const { found, unmount } = tileOf({ icon: 'cable', brand: 'postgresql' }, note);
+      expect(found.querySelector('[data-ov-brand="postgresql"]')?.getAttribute('aria-hidden')).toBe('true');
+      expect(found.getAttribute('data-ov-size')).toBe(size);
+      unmount();
+    }
+  });
+
+  it('draws the image of a mark the kit does not hold, and the glyph when the image cannot be loaded', () => {
+    const { found, unmount } = tileOf({ icon: 'cable', image: '/assets/mark.svg' });
+    const image = found.querySelector('img')!;
+    expect(image.getAttribute('src')).toBe('/assets/mark.svg');
+    fireEvent.error(image);
+    expect(found.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('cable');
+    unmount();
+  });
+
+  it('draws the glyph for a brand the kit has no mark of', () => {
+    for (const brand of ['unlisted-brand', 'constructor', '__proto__', '']) {
+      const { found, unmount } = tileOf({ icon: 'cable', brand });
+      expect(found.querySelector('img'), brand).toBeNull();
+      expect(found.querySelector('svg')?.getAttribute('data-ov-glyph'), brand).toBe('cable');
+      // The plain tile, with its own box and glyph size.
+      expect(found.getAttribute('data-ov-size'), brand).toBe('20');
+      unmount();
+    }
+  });
+});
