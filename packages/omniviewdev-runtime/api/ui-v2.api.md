@@ -444,12 +444,12 @@ export interface ConditionsHint {
     path: FieldPath;
     // (undocumented)
     reason?: string;
-    // (undocumented)
-    status: string;
+    status?: string;
     // (undocumented)
     time?: string;
     // (undocumented)
     type: string;
+    withoutStatus?: boolean;
 }
 
 // @public

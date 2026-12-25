@@ -59,10 +59,13 @@ function conditions(body: Value, presentation: TypePresentation, hint: Condition
     // What the row may cut and the card holds whole.
     const note = message || reason;
     const time = hint.time === undefined ? undefined : cellAt(valueAt(item, [hint.time]), 'age');
+    // A condition with no status member is listed while it holds: its name is what there is to say, with no verdict and no colour of the host's.
+    const said = hint.withoutStatus === true
+      ? { title: textCell(type), ...(reason === '' ? {} : { detail: clipText(reason, CELL_LIMITS.text) }) }
+      : { lead: { kind: 'status', label: type || '\u2014', role: conditionRole(presentation, type, status) } as const, title: textCell([status, reason].filter(Boolean).join(' \u00b7 ')) };
     return {
       id: `${String(nth)}:${type}`,
-      lead: { kind: 'status', label: type || '\u2014', role: conditionRole(presentation, type, status) },
-      title: textCell([status, reason].filter(Boolean).join(' \u00b7 ')),
+      ...said,
       ...(time === undefined ? {} : { meta: time }),
       ...(message === '' ? {} : { tip: message }),
       ...(note === '' ? {} : { note }),
