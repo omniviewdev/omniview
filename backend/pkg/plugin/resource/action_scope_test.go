@@ -140,12 +140,16 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 			require.Zero(t, dispatches)
 			require.Empty(t, presented)
 
-			out, err := run(owner, request)
+			// A destructive action of a window runs on the person's yes to the window's own dialog, and asks nothing apart.
+			asked, err := run(owner, request)
+			require.NoError(t, err)
+			require.NotNil(t, asked.Question)
+			require.Zero(t, dispatches)
+			out, err := service.RunApproved(owner, plugin, "unary", encodeActionBaselineWails(t, request), asked.Question.ID)
 			require.NoError(t, err)
 			require.Equal(t, actions.RunResult{Value: &result}, out)
 			require.Equal(t, 1, dispatches)
-			require.Len(t, presented, 1)
-			require.Equal(t, invocation.Target{Provider: plugin, Connection: tc.route.Connection, Action: descriptor.ID}, (<-presented).Target)
+			require.Empty(t, presented)
 		})
 	}
 }
