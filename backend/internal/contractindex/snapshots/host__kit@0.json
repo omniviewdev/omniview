@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 22,
+  "revision": 23,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:5c2c391037ecb601d4dbe675bd3c90edbd41dbc952eb020bca505cd8fd75f1e9",
+  "digest": "sha256:f097f0d46d77df058431e907107df40cf3d71b1b5d966d8c05be4dc66fc9f183",
   "items": [
     {
       "key": "export:AccessChip",
@@ -5644,6 +5644,18 @@
     {
       "key": "member:DataTableRowButtons.items",
       "since": 22
+    },
+    {
+      "key": "member:DataTableRowButtons.off",
+      "since": 23
+    },
+    {
+      "key": "member:DataTableRowButtons.off.key",
+      "since": 23
+    },
+    {
+      "key": "member:DataTableRowButtons.off.why",
+      "since": 23
     },
     {
       "key": "member:DataTableRowButtons.onPress",

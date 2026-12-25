@@ -929,6 +929,10 @@ export type DataTableRowButtons<TRow> = {
     readonly items: readonly DataTableRowButton[];
     readonly rowName: (row: TRow) => string;
     readonly onPress: (row: TRow, id: string, button: HTMLElement) => void;
+    readonly off?: {
+        readonly key: string;
+        readonly why: Readonly<Record<string, string>>;
+    } | undefined;
 };
 
 // @public
