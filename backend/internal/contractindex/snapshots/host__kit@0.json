@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 20,
+  "revision": 21,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:100ea3fb565178221df2594fca8c2863892018e26cc92385e1cbadc861ff2a5f",
+  "digest": "sha256:7906179522c4fbde441a41c9149a37dd572f581239a68b36e3392a4508da5c05",
   "items": [
     {
       "key": "export:AccessChip",
@@ -488,6 +488,14 @@
     {
       "key": "export:DataTableProps",
       "since": 0
+    },
+    {
+      "key": "export:DataTableRowButton",
+      "since": 21
+    },
+    {
+      "key": "export:DataTableRowButtons",
+      "since": 21
     },
     {
       "key": "export:DataTableSelection",
@@ -3690,6 +3698,10 @@
       "since": 0
     },
     {
+      "key": "export:useOpenMenu",
+      "since": 21
+    },
+    {
       "key": "export:usePendingVisible",
       "since": 0
     },
@@ -4786,6 +4798,26 @@
       "since": 0
     },
     {
+      "key": "member:ChooserPanelProps.chosen",
+      "since": 21
+    },
+    {
+      "key": "member:ChooserPanelProps.chosen.full",
+      "since": 21
+    },
+    {
+      "key": "member:ChooserPanelProps.chosen.heading",
+      "since": 21
+    },
+    {
+      "key": "member:ChooserPanelProps.chosen.limit",
+      "since": 21
+    },
+    {
+      "key": "member:ChooserPanelProps.chosen.missing",
+      "since": 21
+    },
+    {
       "key": "member:ChooserPanelProps.columns",
       "since": 0
     },
@@ -5190,6 +5222,10 @@
       "since": 0
     },
     {
+      "key": "member:ColumnChooserColumn.icon",
+      "since": 21
+    },
+    {
       "key": "member:ColumnChooserColumn.id",
       "since": 0
     },
@@ -5204,6 +5240,10 @@
     {
       "key": "member:ColumnChooserProps.available",
       "since": 0
+    },
+    {
+      "key": "member:ColumnChooserProps.below",
+      "since": 21
     },
     {
       "key": "member:ColumnChooserProps.columns",
@@ -5458,6 +5498,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableLayout.rowButtons",
+      "since": 21
+    },
+    {
       "key": "member:DataTableLayout.widths",
       "since": 0
     },
@@ -5526,6 +5570,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableProps.rowButtons",
+      "since": 21
+    },
+    {
       "key": "member:DataTableProps.rowGlyph",
       "since": 0
     },
@@ -5552,6 +5600,38 @@
     {
       "key": "member:DataTableProps.sort",
       "since": 0
+    },
+    {
+      "key": "member:DataTableRowButton.destructive",
+      "since": 21
+    },
+    {
+      "key": "member:DataTableRowButton.disabled",
+      "since": 21
+    },
+    {
+      "key": "member:DataTableRowButton.icon",
+      "since": 21
+    },
+    {
+      "key": "member:DataTableRowButton.id",
+      "since": 21
+    },
+    {
+      "key": "member:DataTableRowButton.label",
+      "since": 21
+    },
+    {
+      "key": "member:DataTableRowButtons.items",
+      "since": 21
+    },
+    {
+      "key": "member:DataTableRowButtons.onPress",
+      "since": 21
+    },
+    {
+      "key": "member:DataTableRowButtons.rowName",
+      "since": 21
     },
     {
       "key": "member:DataTableSelection.all",
@@ -5712,6 +5792,10 @@
     {
       "key": "member:DataViewProps.table.pending",
       "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.rowButtons",
+      "since": 21
     },
     {
       "key": "member:DataViewProps.table.rowGlyph",
