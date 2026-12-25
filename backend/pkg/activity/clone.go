@@ -83,7 +83,9 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 		BatchSize: 0, BatchChild: false, BatchSkipped: false,
 		Unanswered: stored.Record.Task != nil && stored.Record.Task.State == stateFailed && stored.Record.Presentation.Details == QuestionExpired &&
 			strings.HasPrefix(stored.Owner, "native:"),
-		Asking: s.asking[stored.Record.ID] && active(stored.Record),
+		Declined: stored.Record.Task != nil && stored.Record.Task.State == stateDenied && stored.Record.Presentation.Details == QuestionDeclined &&
+			stored.Actor != nil && stored.Actor.Kind == actorYou,
+		Asking: s.asking[stored.Record.ID] != "" && active(stored.Record),
 	}
 	if out.Origin != nil {
 		out.Origin.EvidenceHash = ""

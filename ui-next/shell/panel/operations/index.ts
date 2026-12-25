@@ -2,4 +2,4 @@
 // how they fit together.
 export { createOperations } from './model';
 export { OPERATIONS_EMPTY, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS } from './tool';
-export type { CancelFailure, Operation, OperationRetry, OperationState, Operations, OperationsDeps, OperationsSnapshot, ProgressFace } from './types';
+export type { AnotherQuestion, CancelFailure, Operation, OperationRetry, OperationState, Operations, OperationsDeps, OperationsSnapshot, ProgressFace } from './types';

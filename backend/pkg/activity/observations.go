@@ -441,7 +441,9 @@ func (s *Service) retire(owner string) error {
 			notifyActionProgressError(handler, failure.owner, failure.id, failure.err)
 		}
 	}()
+	why := PluginStopped
 	if owner == "" {
+		why = HostStopped
 		s.stopping = true
 		clear(s.producers)
 	} else {
@@ -458,18 +460,19 @@ func (s *Service) retire(owner string) error {
 		if owner != "" && v.Owner != owner {
 			continue
 		}
+		lost := ""
 		switch {
 		case active(v.Record):
+			lost = why
 			v = detach(v)
 			markObservationLost(v.Record.Task)
-			s.endRunLocked(id, v.Owner, true)
 		case v.Record.Alert != nil && v.Record.Alert.State == stateFiring:
 			v = detach(v)
 			v.Record.Alert.State = stateUnknown
 		default:
 			continue
 		}
-		_, progressErr, err := s.commitObservationEndLocked(v, false)
+		_, progressErr, err := s.commitObservationEndLocked(v, false, lost)
 		if err != nil {
 			s.withdrawRetiredActionStopsLocked(owner)
 			return err

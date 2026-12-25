@@ -76,6 +76,7 @@ import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStor
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
+import { followRunNames } from '../../shell/activity/page/route';
 import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
 import type { ProblemsApi } from './problems/api';
@@ -90,6 +91,7 @@ import { UpdatesHost } from '../../shell/updates/UpdatesHost';
 import type { PluginUpdate } from '../../shell/updates/types';
 import { MAIN_WINDOW } from '../../shell/session/window';
 import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
+import { operationsPage } from '../../shell/activity/page';
 import { credentialsPage } from '../../shell/credentials-page';
 import { dataSourcesPage } from '../../shell/data-sources-page';
 import { liveProblems, openable, readNodes } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
@@ -217,6 +219,7 @@ registerHostPage(graphPage);
 registerHostPage(credentialsPage);
 registerHostPage(dataSourcesPage);
 registerHostPage(devPluginsPage);
+registerHostPage(operationsPage);
 
 // The host of contributed pages: given what each installed plugin's interface came to (`PluginStore`), it drives the shell's tab model with them. A tab is a route in a plugin; the model asks
 // the host what a route is called (`contributions.ts`) and the host draws each mounted tab's page, the list page for the plugin's contribution, or the kit's collection state where there
@@ -396,6 +399,8 @@ type Host = {
   readonly problems: HostProblems;
   readonly problemActionOwners: ProblemActionOwners;
   readonly operations: Operations;
+  /** What the host's page of the operations is given: one object for the window. */
+  readonly operationsPage: { readonly model: Operations; readonly open: OpenSubject };
   /** What the status bar reads of them, and what its rows open. */
   readonly activity: ActivityBinding;
   readonly toolBadges: ToolBadges;
@@ -837,8 +842,8 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined }).feed;
   const operations = createOperations({ feed, resolve, retry: createOperationRetry(actions), fail: (failure) => {
     cancelFailed(notices.store, failure);
-  }, unanswerable: (title) => {
-    questionNotShown(notices.store, title);
+  }, unanswerable: (title, another) => {
+    questionNotShown(notices.store, title, another);
   } });
   const settings = createSettingsControl({
     load: async () => import('../../shell/settings/surface'),
@@ -930,6 +935,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     activity: { operations, open: subjectOpener(opening(), 'activity'), clearFailed: (count) => {
       notices.store.notify({ severity: 'error', title: `Couldn't clear ${String(count)} ${count === 1 ? OPERATIONS_WORDS.one : OPERATIONS_WORDS.many}`, initiator: 'user' });
     } },
+    operationsPage: { model: operations, open: subjectOpener(opening(), 'operations') },
     toolBadges: badgesOf(problems, operations),
     railBadges: railBadgesOf({ connections }),
     feed,
@@ -1989,6 +1995,8 @@ type HostPageProps = {
   readonly deletes: ResourceDeletes;
   readonly actions: WindowActionHost;
   readonly activity: ActivityFeed;
+  /** The window's operations, for the host's page of them. */
+  readonly operations: { readonly model: Operations; readonly open: OpenSubject };
   /** Whoever holds `key` is about to open `route` (`createWarmup`): the pointer resting on a link of a page says so, and what the link opens is read ahead. */
   readonly intent: Warmup['intent'];
   /** What the host's own Findings section of a detail page reads the list of problems with, and how what it lists is opened. */
@@ -2150,7 +2158,7 @@ function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPage
  * way (a tab restored from a session is drawn before any plugin is known), says the list could not be read when it could not, and says the plugin is not installed, or is turned off, when the
  * list was read and the plugin is not in it. The tab stays in every case: the plugin may come back, and the tab is the user's.
  */
-function HostPage({ entries, route, tabId, location, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, graphs, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes, actions, activity, intent, findings }: HostPageProps) {
+function HostPage({ entries, route, tabId, location, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, graphs, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes, actions, activity, operations, intent, findings }: HostPageProps) {
   // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
   const panelConnection = usePanelConnection(connections, route);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
@@ -2191,7 +2199,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
       <PlacementBoundary placement={`host page ${hosted.id}`} resetKey={hosted.id} fallback={(retry) => <PlaceholderPage title={hosted.title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />}>
         {/* The links of a page of the host open as those of a plugin's page do: through the tab model, with the address they show. They name a page of the host (`host`) and its parameters. */}
         <LinkProvider handler={handler}>
-          <hosted.Page tabs={tabs} tabId={tabId} plugins={source} onRetry={onRetry} connections={connections} openPlugin={openPlugin} canOpenPlugin={canOpenPlugin} slots={slots} openSettings={settings.open} />
+          <hosted.Page tabs={tabs} tabId={tabId} plugins={source} onRetry={onRetry} connections={connections} openPlugin={openPlugin} canOpenPlugin={canOpenPlugin} slots={slots} runs={operations} openSettings={settings.open} />
         </LinkProvider>
       </PlacementBoundary>
     );
@@ -2551,6 +2559,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const resourceLinks = useMemo(() => createResourceLinks({ tabs: userTabs, plugins: { ...plugins, getSnapshot: () => entries }, platform }), [userTabs, entries, plugins, platform]);
   useEffect(() => provideResourceOpener(resourceLinks.open), [resourceLinks]);
   useLayoutEffect(() => watchDraftOwners(plugins, tabs), [plugins, tabs]);
+  useLayoutEffect(() => followRunNames(host.operations, tabs), [host, tabs]);
   useLayoutEffect(() => host.actions.attach(), [host]);
   // A page applies an edit only to the record the window shows it with: the window's facts and the action host's verified record, read when the page runs it and again on every change until it is answered.
   useLayoutEffect(() => {
@@ -3273,6 +3282,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                       deletes={host.deletes}
                       actions={host.actions}
                       activity={host.feed}
+                      operations={host.operationsPage}
                       intent={host.warmup.intent}
                       findings={host.findings}
                     />

@@ -27,6 +27,7 @@ export type LogWrappedRowProps = {
   /** The pattern to mark matches with. Given only to a line that HAS a match, so a keystroke renders those rows and no other (HLT-12). */
   readonly pattern: RegExp | undefined;
   readonly sourceColumn: boolean;
+  readonly timeColumn: boolean;
   readonly levelColumn: boolean;
   readonly source: SourceTag | undefined;
   readonly timestamps: LogTimestamps;
@@ -50,7 +51,7 @@ export type LogWrappedRowProps = {
  * and Enter on its active line is the key of the control, which the active row says in its description); the list's click handler answers the button, as it answers the row, so a row has no handler of its own (T-07). The text is the same entry, drawn the same way: the
  * colours of its escapes, the marks of a match, the clock and the tip of it. Memoised on what it draws, as `LogRow` is (HLT-2, MNR-L3): what the layout says is a few numbers, so an append draws no row that was there, and the control is the same button when the line is expanded.
  */
-export const LogWrappedRow = memo(function LogWrappedRow({ entry, id, position, selected, current, active, pattern, sourceColumn, levelColumn, source, timestamps, height, rows, control, refused, cut, measure }: LogWrappedRowProps) {
+export const LogWrappedRow = memo(function LogWrappedRow({ entry, id, position, selected, current, active, pattern, sourceColumn, timeColumn, levelColumn, source, timestamps, height, rows, control, refused, cut, measure }: LogWrappedRowProps) {
   const level = entry.level === undefined ? undefined : LEVELS[entry.level];
   const clock = formatStamp(lineInstant(entry), timestamps);
   const text = cut > 0 ? entry.text.slice(0, cut) : entry.text;
@@ -70,9 +71,11 @@ export const LogWrappedRow = memo(function LogWrappedRow({ entry, id, position, 
       data-ov-measure={measure ? 'true' : undefined}
       style={{ '--_h': height, '--_rows': rows }}
     >
-      <span role="gridcell" className={styles.time} data-ov-tip={clock === '' ? undefined : timeText(entry)}>
-        {clock}
-      </span>
+      {timeColumn ? (
+        <span role="gridcell" className={styles.time} data-ov-tip={clock === '' ? undefined : timeText(entry)}>
+          {clock}
+        </span>
+      ) : null}
       {levelColumn ? (
         <span role="gridcell" className={styles.level}>
           {level === undefined ? (

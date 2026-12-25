@@ -1,10 +1,11 @@
-/* One run, beside the list of all. */
+/* One run. Its own width decides: one column beside a list, two where there is room for the log beside what runs. */
 @layer ov.shell {
   .root {
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
+    container-type: inline-size;
     min-inline-size: 0;
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
     font-size: var(--ov-fs-13);
@@ -32,6 +33,12 @@
     align-items: center;
     gap: var(--ov-spacing-4);
     min-block-size: 24px;
+  }
+
+  /* What is not there any more keeps its place. */
+  .gone {
+    display: inline-flex;
+    visibility: hidden;
   }
 
   .facts {
@@ -65,6 +72,13 @@
     overflow-wrap: anywhere;
   }
 
+  /* What a run says while it goes on changes: one line, so that nothing under it moves. */
+  .cause[data-ov-clip] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .cause[data-tone='bad'] {
     color: var(--ov-error-fg);
   }
@@ -83,6 +97,66 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .phaseRows {
+    display: grid;
+    gap: var(--ov-spacing-6);
+  }
+
+  .phaseRow {
+    display: flex;
+    align-items: end;
+    gap: var(--ov-spacing-8);
+    font-size: var(--ov-fs-12);
+  }
+
+  .phases {
+    display: flex;
+    flex: 1;
+    min-inline-size: 0;
+    gap: var(--ov-spacing-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .phases > li {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-columns: minmax(0, max-content) minmax(max-content, 1fr);
+    gap: var(--ov-spacing-4) var(--ov-spacing-6);
+    min-inline-size: 0;
+    white-space: nowrap;
+  }
+
+  .phases > li > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .phases > li > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .phases small {
+    font-size: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .phases > li[aria-current] {
+    color: var(--ov-fg);
+  }
+
+  .phases > li[data-state='failed'] {
+    color: var(--ov-error-fg);
+  }
+
+  .phases > li[data-state='unknown'],
+  .phases > li[data-state='blocked'] {
+    color: var(--ov-warning-fg);
+  }
+
   .progress {
     display: grid;
     grid-template-columns: minmax(0, 240px) auto;
@@ -92,7 +166,26 @@
     color: var(--ov-fg-muted);
   }
 
-  .items {
+  .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ov-spacing-12);
+    min-inline-size: 0;
+  }
+
+  .main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .main:empty {
+    display: none;
+  }
+
+  .items,
+  .groups {
     margin: 0;
     padding: 0;
     list-style: none;
@@ -107,9 +200,76 @@
     white-space: nowrap;
   }
 
+  .groupLine {
+    display: grid;
+    grid-template-columns: 24px 16px minmax(0, 1fr) 120px 72px minmax(0, 0.8fr);
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-block-size: 24px;
+    white-space: nowrap;
+  }
+
+  .group > .items {
+    padding-inline-start: var(--ov-spacing-24);
+  }
+
+  .toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    block-size: 24px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: none;
+    color: var(--ov-icon);
+  }
+
+  .toggle:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .toggle:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .groupName {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .groupName small,
   .message,
-  .more {
+  .more,
+  .count {
     color: var(--ov-fg-muted);
+  }
+
+  /* The name keeps its room: what is said of it gives way first. */
+  .groupName small {
+    flex-shrink: 1000;
+    min-inline-size: 0;
+    overflow: hidden;
+    font-size: var(--ov-fs-12);
+    text-overflow: ellipsis;
+  }
+
+  .count {
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  .name,
+  .link,
+  .message,
+  .reason {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .link {
@@ -134,20 +294,13 @@
     outline-offset: -2px;
   }
 
-  .name,
-  .link,
-  .message,
-  .reason {
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .item[data-state='failed'] > .reason {
+  [data-state='failed'] > .reason,
+  [data-state='failed'] > .groupLine > .reason {
     color: var(--ov-error-fg);
   }
 
-  .item[data-state='blocked'] > .reason {
+  [data-state='blocked'] > .reason,
+  [data-state='blocked'] > .groupLine > .reason {
     color: var(--ov-warning-fg);
   }
 
@@ -159,6 +312,38 @@
   .more {
     margin: 0;
     padding-inline-start: var(--ov-spacing-24);
+  }
+
+  .log {
+    min-inline-size: 0;
+    overflow: hidden;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  /* Room for the log beside what runs. */
+  @container (min-width: 960px) {
+    .body:has(> .log):has(> .main:not(:empty)) {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+      align-items: start;
+    }
+  }
+
+  /* Too narrow for every name: what matters keeps its words, and the rest says them on hover. */
+  @container (max-width: 900px) {
+    .phases[data-many] > li:not([data-state='failed'], [data-state='running'], [data-state='blocked'], [data-state='unknown']) > :is(span, small) {
+      display: none;
+    }
+  }
+
+  @container (max-width: 520px) {
+    .groupLine {
+      grid-template-columns: 24px 16px minmax(0, 2fr) 64px 48px minmax(0, 1fr);
+    }
+
+    .phases > li:not([data-state='failed'], [data-state='running'], [data-state='blocked'], [data-state='unknown']) > :is(span, small) {
+      display: none;
+    }
   }
 
   /* No room beside the commands: the name of the run has a line of its own. */

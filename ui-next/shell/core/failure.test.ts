@@ -18,6 +18,7 @@ describe('the cause a plugin or the host wrote for a person', () => {
     'error reading tls: secret "web-tls" not found',
     'Operation cannot be fulfilled on deployments.apps "web": the object has been modified; please apply your changes to the latest version and try again',
     'exceeded quota: compute, requested: limits.cpu=2, used: limits.cpu=8, limited: limits.cpu=8',
+    'services "web" is forbidden: User "ana" cannot get resource "services" in API group "" in the zone "shop"',
     // How a drain ends.
     'Cannot evict web-1 as it would violate the disruption budget.',
     '3 evicted, 2 left: global timeout reached: 2m0s',
@@ -38,14 +39,25 @@ describe('the raw text of a connection', () => {
   it.each([
     ['context deadline exceeded', 'No answer in time'],
     ['context canceled', 'Canceled'],
-    ['dial tcp 10.0.0.1:443: connect: connection refused', 'Connection lost'],
+    ['dial tcp 10.0.0.1:443: connect: connection refused', 'Connection refused'],
+    ['dial tcp 10.0.0.1:443: connect: no route to host', 'No connection'],
     ['dial tcp: lookup api.example.io: no such host', 'Address not found'],
     ['dial tcp 10.0.0.1:443: i/o timeout', 'No answer in time'],
-    ['connection refused: 10.0.0.1:443', 'Connection lost'],
-    ['10.0.0.1:443: connect: connection refused', 'Connection lost'],
-    ['Get "https://10.0.0.1/list?limit=500": dial tcp 10.0.0.1:443: connect: connection refused', 'Connection lost'],
+    ['connection refused: 10.0.0.1:443', 'Connection refused'],
+    ['10.0.0.1:443: connect: connection refused', 'Connection refused'],
+    ['Get "https://10.0.0.1/list?limit=500": dial tcp 10.0.0.1:443: connect: connection refused', 'Connection refused'],
     ['Post "https://10.0.0.1/check": context deadline exceeded', 'No answer in time'],
-    ['rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing"', 'Connection lost'],
+    ['rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial tcp 10.0.0.1:443: connect: connection refused"', 'Connection refused'],
+    ['rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing"', 'No connection'],
+    ['x509: certificate signed by unknown authority', 'Certificate not accepted'],
+    ['Get "https://10.0.0.1/version": tls: failed to verify certificate: x509: certificate has expired or is not yet valid: current time 2026-12-25T10:00:00Z is after 2026-12-24T10:00:00Z', 'Certificate not accepted'],
+    ['EOF', 'Connection lost'],
+    ['Get "https://10.0.0.1/version": EOF', 'Connection lost'],
+    ['net/http: TLS handshake timeout', 'No answer in time'],
+    ['read tcp 10.0.0.2:51234->10.0.0.1:443: read: connection reset by peer', 'Connection lost'],
+    ['connection reset by peer', 'Connection lost'],
+    ['write tcp 10.0.0.2:51234->10.0.0.1:443: write: broken pipe', 'Connection lost'],
+    ['http2: client connection lost', 'Connection lost'],
     ['rpc error: code = Unavailable desc = error reading from server: EOF', 'Connection lost'],
     ['rpc error: code = DeadlineExceeded desc = context deadline exceeded', 'No answer in time'],
     ['rpc error: code = Canceled desc = context canceled', 'Canceled'],
@@ -62,7 +74,7 @@ describe('the raw text of a connection', () => {
     expect(failureText(said)).toEqual({ text, raw: said });
   });
 
-  it.each(['rpc error: code = Internal desc = ', 'Get "https://10.0.0.1/list": tls: failed to verify certificate'])('is never guessed at: %s', (said) => {
+  it.each(['rpc error: code = Internal desc = ', 'Get "https://10.0.0.1/list": unsupported protocol scheme'])('is never guessed at: %s', (said) => {
     expect(failureText(said)).toEqual({ text: said });
   });
 });

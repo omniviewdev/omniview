@@ -331,7 +331,7 @@ func (l *lane) present(ctx, presentCtx context.Context, req *access.Confirmation
 	}
 	// The run asks from here on, and not while it waits in the line or when it was held back. No person answers for an automation.
 	if req.Kind != string(invocation.KindAutomation) {
-		open.begin(ctx)
+		open.begin(ctx, req.ID)
 	}
 	approved, err := l.approver.Approve(presentCtx, *req)
 	if err != nil {

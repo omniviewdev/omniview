@@ -253,7 +253,7 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
         </div>
       ) : null}
       <div className={styles.main}>
-        <LogList model={model} snapshot={snapshot} label={label} listRef={listRef} timestamps={timestamps} levelColumn={whole || snapshot.leveled} grows={!whole} />
+        <LogList model={model} snapshot={snapshot} label={label} listRef={listRef} timestamps={timestamps} timeColumn={whole || snapshot.timed} levelColumn={whole || snapshot.leveled} grows={!whole} />
         {empty === undefined ? null : (
           <div className={styles.overlay}>
             {failureIsBody ? (

@@ -107,8 +107,8 @@ export const activityClient = {
   clearHistory: () => invoke<void>('ClearHistory'),
   requestCancellation: (id: string) =>
     invoke<ActivityRecord>('RequestCancellation', id).then(projectActivityRecord),
-  /** Brings the question a run waits for to the front. False: there is none to bring. */
-  showQuestion: (id: string) => invoke<boolean>('ShowQuestion', id),
+  /** Brings the question a run waits for to the front. `another`: the one that is open is not of this run, and `other` is the run it is of. */
+  showQuestion: (id: string) => invoke<{ readonly shown: boolean; readonly another: boolean; readonly other?: string }>('ShowQuestion', id),
   startResourceAction: startResourceOnlyAction,
 };
 export type ActivityClient = typeof activityClient;

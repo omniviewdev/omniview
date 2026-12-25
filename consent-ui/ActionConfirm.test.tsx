@@ -1757,10 +1757,27 @@ const follows = (first: Element, second: Element) => (first.compareDocumentPosit
 describe('the next window for a question that names its subject', () => {
   it('names the plugin and no connection where the action is of the plugin itself, with its id, as it may call itself anything', async () => {
     const target = { Provider: 'acme', Connection: '', ResourceType: '', Object: '', Action: 'sources.remove', Scope: null };
-    const { prompt } = await showWire({ ...removal, subject: { name: 'Acme Tools', kind: 'Plugin', meta: '' }, target, connectionName: '', pageOf: 'acme' });
+    const wire = { ...removal, target, connectionName: '' };
+    const person = { ...wire, subject: { name: 'Acme Tools', kind: 'Plugin', meta: '' }, pageOf: 'acme' };
+    // An agent's question names no subject.
+    const agent = { ...wire, subject: undefined, kind: 'agent', sessionID: 's', mcpName: 'acme_sources_remove', pluginName: 'Acme Tools' };
+    for (const asked of [person, agent]) {
+      const { prompt } = await showWire(asked);
+      expect(factOf(prompt, 'Target')).toHaveTextContent(/^Acme ToolsPluginacme$/);
+      expect(factOf(prompt, 'Connection')).toHaveTextContent(/^None$/);
+      await leave();
+    }
 
-    expect(factOf(prompt, 'Target')).toHaveTextContent(/^Acme ToolsPluginacme$/);
-    expect(prompt.queryByText('Connection')).toBeNull();
+    const unnamed = await showWire({ ...agent, pluginName: 'acme' });
+    expect(factOf(unnamed.prompt, 'Target')).toHaveTextContent(/^acmePlugin$/);
+    await leave();
+
+    // One of the host's own is about no plugin, and a question ahead of its connection does not say that it has none.
+    for (const other of [{ providerDeclared: false }, { stage: 'group' }]) {
+      const { prompt } = await showWire({ ...agent, ...other });
+      expect(prompt.queryByText('Connection')).toBeNull();
+      await leave();
+    }
   });
 
   it('names what is acted on and the connection in the header, ahead of the commands', async () => {

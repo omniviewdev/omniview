@@ -24,6 +24,8 @@ type LogListProps = {
   readonly listRef: RefObject<HTMLDivElement | null>;
   /** The clock the rows show, and a copy carries. */
   readonly timestamps: LogTimestamps;
+  /** The rows have a cell for the clock. */
+  readonly timeColumn: boolean;
   /** The rows have a cell for the level. */
   readonly levelColumn: boolean;
   /** The list is as high as its rows, so what a measure of it finds can change its height. */
@@ -36,7 +38,7 @@ type LogListProps = {
  * of event, on the scroller, whatever the rows (T-07). Follow pins to the end after every commit that the model asked it to (HLT-9); nothing here decides
  * what follows: the model does, and the list reports what it measures and where it scrolls.
  */
-export function LogList({ model, snapshot, label, listRef, timestamps, levelColumn, grows }: LogListProps) {
+export function LogList({ model, snapshot, label, listRef, timestamps, timeColumn, levelColumn, grows }: LogListProps) {
   const uid = useId();
   const headerRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
@@ -280,6 +282,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps, levelColu
           active={selection?.focus === entry.n}
           pattern={hit ? (search.pattern ?? undefined) : undefined}
           sourceColumn={snapshot.sourceColumn}
+          timeColumn={timeColumn}
           levelColumn={levelColumn}
           source={source}
           timestamps={timestamps}
@@ -300,6 +303,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps, levelColu
           current={hit && entry.n === search.current}
           pattern={hit ? (search.pattern ?? undefined) : undefined}
           sourceColumn={snapshot.sourceColumn}
+          timeColumn={timeColumn}
           levelColumn={levelColumn}
           source={source}
           timestamps={timestamps}
@@ -320,7 +324,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps, levelColu
       data-ov-scroll-region=""
       aria-label={`Log lines, ${label}`}
       aria-rowcount={snapshot.count + 1}
-      aria-colcount={2 + Number(levelColumn) + Number(snapshot.sourceColumn)}
+      aria-colcount={1 + Number(timeColumn) + Number(levelColumn) + Number(snapshot.sourceColumn)}
       aria-multiselectable="true"
       aria-activedescendant={activeId}
       onScroll={(event) => {
@@ -339,9 +343,11 @@ export function LogList({ model, snapshot, label, listRef, timestamps, levelColu
     >
       <div className={styles.canvas}>
         <div ref={headerRef} className={styles.header} role="row" aria-rowindex={1}>
-          <span role="columnheader" className={styles.head} data-ov-column="time">
-            Time
-          </span>
+          {timeColumn ? (
+            <span role="columnheader" className={styles.head} data-ov-column="time">
+              Time
+            </span>
+          ) : null}
           {levelColumn ? (
             <span role="columnheader" className={styles.head} data-ov-column="level">
               Level
@@ -371,7 +377,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps, levelColu
         )}
         {snapshot.wrap === undefined ? null : (
           <div className={styles.wrapProbe} aria-hidden="true">
-            <span className={styles.time} />
+            {timeColumn ? <span className={styles.time} /> : null}
             {levelColumn ? <span className={styles.level} /> : null}
             {snapshot.sourceColumn ? <span className={styles.source} /> : null}
             <span className={styles.text}>

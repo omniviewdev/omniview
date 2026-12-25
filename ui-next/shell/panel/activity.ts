@@ -1,4 +1,5 @@
 import type { AccessRoute, ActionEffect, ActionScope, ResourceReference, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
+import type { RunAnswer } from '../activity/run/types';
 import type { Subject } from './subject';
 
 // What the Problems and Operations tools read of the host's activity service (`backend/pkg/activity`, observed in the window by the runtime's `ActivityProvider`): its records, the two calls the tools make (cancel a task, mark a
@@ -53,8 +54,12 @@ export type ActivityRecordLike = {
   readonly batchSkipped?: boolean | undefined;
   /** The run never began: nobody answered its question in time. */
   readonly unanswered?: boolean | undefined;
+  /** The run never began: the person who started it said no to its question. */
+  readonly declined?: boolean | undefined;
   /** The run waits for the answer to its question. */
   readonly asking?: boolean | undefined;
+  /** There is a run to read (`ActivityFeed.readRun`), and what a list shows of it. */
+  readonly run?: { readonly revision: number; readonly phase?: string | undefined; readonly failed?: number | undefined; readonly blocked?: boolean | undefined; readonly unknown?: boolean | undefined } | undefined;
   readonly presentation: {
     readonly title: string;
     readonly message?: string | undefined;
@@ -80,6 +85,9 @@ export function retryableActivity(record: ActivityRecordLike): boolean {
     (state === 'failed' || state === 'denied' || state === 'cancelled');
 }
 
+/** What became of the wish to see a question. `another`: the one that is open is not of this run; `other` is the run it is of, where it is of one. */
+export type QuestionShown = { readonly shown: boolean; readonly another: boolean; readonly other?: string | undefined };
+
 /** The records as the window holds them, what a failed observation of the service says, and the two things a tool asks of the service. `getSnapshot` answers the same array until the records change. */
 export type ActivityFeed = {
   readonly getSnapshot: () => readonly ActivityRecordLike[];
@@ -99,7 +107,9 @@ export type ActivityFeed = {
   /** Takes `clear` back. */
   readonly restore: (id: string) => Promise<unknown>;
   /** Brings the question a run waits for to the front. False: there is none to bring. */
-  readonly showQuestion: (id: string) => Promise<boolean>;
+  readonly showQuestion: (id: string) => Promise<QuestionShown>;
+  /** How a run stands, for this window only. Absent: the window reads none. */
+  readonly readRun?: ((id: string) => Promise<RunAnswer>) | undefined;
 };
 
 /** What a person reads for a plugin and for a connection, as the host knows them now: the tools never show an id or a key. */
@@ -117,8 +127,22 @@ export type SourceResolver = {
 /** The id of the host's own work: a record that names no plugin. */
 export const HOST_SOURCE = 'host';
 
-/** Where a record's row goes: the object it is about when a page shows it, else the connection when the window knows it, else its plugin; a record of the host's own work has no page. */
-export function subjectOf(source: ActivityRecordLike['source'], resolve: SourceResolver): Subject | undefined {
+/** What is read of an action that a producer offers with its words. */
+type ProducerAction = { readonly kind?: string; readonly target?: { readonly pluginID: string; readonly route: AccessRoute; readonly reference: ResourceReference } };
+
+/** The object that a producer says to go to, when it is of the record's own plugin and connection. */
+function wayOf(actions: readonly unknown[], plugin: string, connection: string): ResourceReference['address'] | undefined {
+  for (const action of actions as ReadonlyArray<ProducerAction | null>) {
+    if (action?.kind === 'navigate-resource' && action.target?.pluginID === plugin && action.target.route.connection === connection) {
+      return action.target.reference.address;
+    }
+  }
+
+  return undefined;
+}
+
+/** Where a record's row goes: the object it is about, else the one its producer says to go to (`actions`), when a page shows it, else the connection when the window knows it, else its plugin; a record of the host's own work has no page. */
+export function subjectOf(source: ActivityRecordLike['source'], resolve: SourceResolver, actions: readonly unknown[] = []): Subject | undefined {
   const { pluginID, connectionID, resource } = source;
   if (pluginID === undefined || pluginID === '') {
     return undefined;
@@ -128,7 +152,7 @@ export function subjectOf(source: ActivityRecordLike['source'], resolve: SourceR
     return resolve.opens?.(pluginID) === false ? undefined : { kind: 'plugin', plugin: pluginID };
   }
 
-  const address = resource?.reference.address;
+  const address = resource === undefined ? wayOf(actions, pluginID, connectionID) : resource.reference.address;
   if (address !== undefined && resolve.shows?.(pluginID, connectionID, address) === true) {
     const { provider, type, id, scope } = address;
     return { kind: 'resource', plugin: pluginID, connection: connectionID, address: { provider, type, id, scope } };
@@ -149,7 +173,7 @@ export type ActivityFeedControl = {
 
 const NONE: readonly ActivityRecordLike[] = Object.freeze([]);
 
-export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRead' | 'clear' | 'restore'> & Partial<Pick<ActivityFeed, 'showQuestion'>>): ActivityFeedControl {
+export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRead' | 'clear' | 'restore' | 'readRun'> & Partial<Pick<ActivityFeed, 'showQuestion'>>): ActivityFeedControl {
   let records = NONE;
   let failure: string | undefined;
   const listeners = new Set<() => void>();
@@ -167,7 +191,8 @@ export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRea
       markRead: async (id) => calls.markRead(id),
       clear: async (id) => calls.clear(id),
       restore: async (id) => calls.restore(id),
-      showQuestion: async (id) => (await calls.showQuestion?.(id)) ?? false,
+      showQuestion: async (id) => (await calls.showQuestion?.(id)) ?? { shown: false, another: false },
+      readRun: calls.readRun,
     },
     push: (next, unavailable) => {
       if (next === records && unavailable === failure) {

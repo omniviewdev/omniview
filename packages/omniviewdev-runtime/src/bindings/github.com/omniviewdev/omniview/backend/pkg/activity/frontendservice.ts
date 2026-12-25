@@ -97,11 +97,13 @@ export function SetPresentation(request: activity$0.SetPresentationRequest): $Ca
 }
 
 /**
- * ShowQuestion brings the window that asks about a run to the front, for the person to answer there, and says whether one is shown. It takes no answer. Questions
- * are asked one after another, so the one in front may be of an earlier run.
+ * ShowQuestion brings the window that asks about a run to the front, for the person to answer there. It takes no answer, and never brings up the question of
+ * another run in its place.
  */
-export function ShowQuestion(id: string): $CancellablePromise<boolean> {
-    return $Call.ByID(3905410464, id);
+export function ShowQuestion(id: string): $CancellablePromise<$models.QuestionShown> {
+    return $Call.ByID(3905410464, id).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 export function Snapshot(): $CancellablePromise<$models.Snapshot> {
@@ -112,7 +114,7 @@ export function Snapshot(): $CancellablePromise<$models.Snapshot> {
 
 export function Subscribe(): $CancellablePromise<$models.Subscription> {
     return $Call.ByID(308133955).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType5($result);
     });
 }
 
@@ -134,4 +136,5 @@ const $$createType0 = $models.Snapshot.createFrom;
 const $$createType1 = activity$0.Record.createFrom;
 const $$createType2 = $models.RunDetail.createFrom;
 const $$createType3 = $models.Record.createFrom;
-const $$createType4 = $models.Subscription.createFrom;
+const $$createType4 = $models.QuestionShown.createFrom;
+const $$createType5 = $models.Subscription.createFrom;

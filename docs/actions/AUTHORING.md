@@ -78,7 +78,7 @@ A page may be read in no connection (`scope: 'plugin'`). To read or change somet
 await callAction({ pluginID, request: { route: { connection: '' }, action: 'sources.list', input } });
 ```
 
-Only a page that declares `scope: 'plugin'` may ask so. The window refuses the call of any other page before it is sent, so a page that lost its connection never asks without one. The handler gets no client of any connection. The question to the person names your plugin, and no connection. An action that you offer only on a connection or a type is `UNSUPPORTED` here, and a request on a resource or a type with no connection is refused. An action that is useful in both places is in both lists.
+Only a page that declares `scope: 'plugin'` may ask so. The window refuses the call of any other page before it is sent, so a page that lost its connection never asks without one. The handler gets no client of any connection. The question names your plugin and says `Connection: None`, whoever asks. An action that you offer only on a connection or a type is `UNSUPPORTED` here, and a request on a resource or a type with no connection is refused. An action that is useful in both places is in both lists.
 
 An action of the plugin must not reach a connection by itself. Do not read a kubeconfig or another list of connections in its handler, do not take a connection in its input, and do not use the first or the last one. The question would name only your plugin while the action changes a connection, and none of the host's rules for connections would hold. If it needs a connection, offer it on the connection.
 
