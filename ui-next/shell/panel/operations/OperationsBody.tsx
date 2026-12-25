@@ -223,7 +223,7 @@ function ActionsCell({ row }: { readonly row: Operation }) {
  * collapsed on a narrow table) and clips last. One list for the life of the module: the table's cells and its fit are made from it once.
  */
 const COLUMNS: ReadonlyArray<DataTableColumn<Operation>> = [
-  { id: 'operation', header: 'Operation', fit: 'id', text: (row) => row.actorLabel === undefined ? row.title : `${row.actorLabel} ${row.title}`, cell: operationCell },
+  { id: 'operation', header: 'Operation', fit: 'id', text: ({ actorLabel, title, resource }) => `${actorLabel === undefined ? '' : `${actorLabel} `}${title}${resource === undefined ? '' : ` · ${resource}`}`, cell: operationCell },
   { id: 'source', header: 'Source', fit: 'fixed', width: 128, cell: (row) => <Clipped>{row.source.name}</Clipped> },
   { id: 'target', header: 'Target', fit: 'fixed', width: 160, cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={row.subject} />) },
   { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: stateCell },

@@ -308,3 +308,14 @@ describe('the choices persist', () => {
     expect([...held.cells.keys()]).toEqual([]);
   });
 });
+
+it('fits the Operation column to the whole of what its cell says, the object too', () => {
+  mount([task('alone', { title: 'Scale', source: {
+    pluginID: 'alpha', connectionID: 'c-1', resource: {
+      route: { connection: 'c-1' },
+      reference: { address: { provider: 'alpha', authority: 'authority', type: 'inventory', id: 'web', scope: [{ dimension: 'zone', value: 'shop' }] } },
+    },
+  } })]);
+  const table = lastTable();
+  expect(table.columns[0]?.text?.(table.rows[0] as never)).toBe('Scale · web (zone: shop)');
+});
