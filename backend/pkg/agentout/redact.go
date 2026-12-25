@@ -18,7 +18,7 @@ func SecretKey(name string) bool {
 // Redact the strings that go into a reply before they are sized or quoted: a cut
 // through the middle of a URL leaves a credential without the scheme that identifies it.
 func Redact(text string) string {
-	return devdiag.RedactLines(text)
+	return redactLines(text)
 }
 
 // Canonical is text as [Quote] and [Plain] write it before anything else: without what hides or moves other text (the
@@ -39,5 +39,5 @@ func Canonical(text string) string { return clean(text) }
 // The whole text is read for it before each pass of the patterns: a pattern reads one line, and could take the first line
 // of a wrapped run and leave the rest, which no longer begins as compressed data does.
 func RedactShown(text string) string {
-	return devdiag.RedactLines(withoutCompressed(clean(devdiag.RedactLines(withoutCompressed(text)))))
+	return redactLines(withoutCompressed(clean(redactLines(withoutCompressed(text)))))
 }
