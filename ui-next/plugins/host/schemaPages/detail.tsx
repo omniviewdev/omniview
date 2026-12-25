@@ -1,7 +1,7 @@
 import { Button, compactAge, isIconName, LoadingRegion, Notice, Text, useAge } from '@omniviewdev/kit';
 import type { DetailPageDefinition, DetailPageViewV1, DetailSource, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { detailStateOf, exactBody, typeVisualKey, useBinding, type ReadTarget, type ResourceAddress, type ResourceType } from '@omniviewdev/runtime/ui/v2';
-import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { DetailPage } from '../../../page';
 import { ColumnLayoutsContext, layoutScope, type DetailLayoutBinding } from '../../../page/columnLayout';
@@ -34,7 +34,6 @@ import { useObjectEditor } from './editor';
 import { overviewSections } from './overview';
 import { SCHEMA_OBJECT_PAGE, schemaObjectOf } from './routes';
 import { useVouchedSchema } from './schema';
-import { ObjectSections } from './trees';
 import { CatalogRead, MissingType, SchemaState, useSchemaType } from './type';
 import { WITHHELD, withheldOf, withholdWriteOnly } from './withheld';
 
@@ -45,6 +44,9 @@ import { WITHHELD, withheldOf, withholdWriteOnly } from './withheld';
 // declares an update of the type, the object can be edited (`ObjectEditorHold`, the host's apply); where it cannot, the page says why. The schema is read by the Raw tab and by an edit alone.
 
 const Raw = lazy(async () => import('./Raw').then(({ Raw: tab }) => ({ default: tab })));
+// The trees are asked for as the page opens, so that they are there when the host has said what of the body may be drawn.
+const trees = async () => import('./trees');
+const ObjectSections = lazy(async () => trees().then(({ ObjectSections: sections }) => ({ default: sections })));
 
 const SENSITIVE = 'This type is marked sensitive, so its values are not shown.';
 const NOT_BY_ID = 'This plugin cannot read one object of this type by its ID, so its values are not shown.';
@@ -84,6 +86,9 @@ type ObjectPageProps = {
 
 function ObjectPage({ entry, route, connection, connectionName, type, target, object, frames, graphs, memory, findings, names, tabs, tabId, location, actions, connections, entries, selection, deletes, plugins }: ObjectPageProps) {
   const { id: plugin, contribution } = entry;
+  useEffect(() => {
+    trees().catch(() => undefined);
+  }, []);
   const graph = graphs.window;
   const address: ResourceAddress = { provider: target.provider, authority: target.authority, type: type.type, ...object };
   const withheld = type.history?.sensitive === true ? SENSITIVE : type.queryDimensions.some(({ selectsId }) => selectsId === true) ? undefined : NOT_BY_ID;
@@ -288,7 +293,11 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
             {unsaid === undefined ? null : <Notice>{unsaid}</Notice>}
             {unscreened === undefined ? null : <Notice>{unscreened}</Notice>}
             {uneditable === undefined ? null : <Text as="p" tone="muted">{uneditable}</Text>}
-            {screen?.paths === undefined ? null : <ObjectSections body={screen.body} covered={screen.paths} incarnation={incarnation} presentation={type.presentation} said={identified} />}
+            {screen?.paths === undefined ? null : (
+              <Suspense fallback={null}>
+                <ObjectSections body={screen.body} covered={screen.paths} incarnation={incarnation} presentation={type.presentation} said={identified} />
+              </Suspense>
+            )}
           </>
         )}
         relationships={relationships}

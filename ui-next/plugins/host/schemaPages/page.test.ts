@@ -1,7 +1,8 @@
 import type { TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 
-import { overviewSections, treeFields } from './overview';
+import { treeFields } from './fields';
+import { overviewSections } from './overview';
 import { pluralOf, nameWords } from './words';
 
 const text = (value: string): Value => ({ kind: 'string', value });
@@ -33,6 +34,18 @@ describe('the overview of an object of a type nobody knows in advance', () => {
     const meta = fields.at(-1)!.value;
     expect(meta.kind === 'map' && Object.keys(meta.value)).toEqual(['made', 'tags']);
     expect(fields[1]?.value).toEqual(map({ note: text('plain') }));
+  });
+
+  it('draws the conditions in their own section alone, unless one of them is covered', () => {
+    const typed: TypePresentation = { ...presentation, conditionsField: { path: ['state', 'checks'], type: 'name', status: 'ok' } };
+    const told = map({ state: map({ since: text('today'), checks: list([map({ name: text('Ready') })]) }) });
+    const members = (covered: string[][]) => {
+      const state = treeFields(told, typed, covered)[0].value;
+      return state.kind === 'map' ? Object.keys(state.value) : [];
+    };
+
+    expect(members([])).toEqual(['since']);
+    expect(members([['state', 'checks', '0', 'name']])).toEqual(['since', 'checks']);
   });
 
   it('keeps a covered value wherever it lies, so that it can be revealed', () => {

@@ -7,7 +7,7 @@ import { SECTION_LIMITS } from '../../../page/sectionLimits';
 import { copyToClipboard } from '../../../shell';
 import { useMaybeNotices } from '../../../shell/notices/context';
 import { coveredJSON, type Covered } from './conceal';
-import { treeFields } from './overview';
+import { treeFields } from './fields';
 import { nameWords } from './words';
 import styles from './trees.module.css';
 
