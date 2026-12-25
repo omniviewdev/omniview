@@ -105,7 +105,9 @@ func TestAWindowRunsABorrowedActionThroughTheController(t *testing.T) {
 	require.Equal(t, "Widgets", asked[0].Borrowed.Owner)
 	require.Equal(t, "widgets", asked[0].Borrowed.OwnerID)
 	require.Equal(t, "Production", asked[0].Subject.Name, "the person knows the connection by its name")
-	require.Equal(t, "owner-cluster", asked[0].Subject.Meta)
+	require.Equal(t, "Production", asked[0].Subject.Meta)
+	require.False(t, asked[0].ShowConnectionID)
+	require.Equal(t, "owner-cluster", asked[0].Target.Connection)
 	require.Equal(t, []access.Given{
 		{Name: "also", Value: `{"list":[9007199254740993,"<a>",null]}`}, {Name: "node", Value: "ip-10-0-1-7"}, {Name: "none", Value: `""`},
 	}, asked[0].Borrowed.Given)

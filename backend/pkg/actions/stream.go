@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,6 +20,9 @@ import (
 )
 
 const streamChannelBuffer = 16
+
+// streamStopGrace is how long the end of a call that was not accepted waits for the plugin to take the request to stop.
+const streamStopGrace = 2 * time.Second
 
 type actionStreamEvent = sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
 
@@ -142,8 +146,16 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	}()
 	producerCtx, cancelCause := context.WithCancelCause(producerBase)
 	nativeStop := configureStreamReservation(producerCtx, reservation, action, cancelCause, recording, observer, publication != streamPublic)
+	if nativeStop {
+		opening.nativeStop = reservation.requestCancel
+	}
 	stopBridge := opening.bridge(ctx, cancelCause)
 	defer stopBridge()
+	defer func() {
+		if !transferred && !nativeReply {
+			opening.stopNative()
+		}
+	}()
 
 	observationCtx, producerDiagnostic := h.startActionDiagnostic(producerBase, "resource.StreamAction", actionDiagnosticFromContext(ctx).target)
 	producerDiagnostic.observationDone = make(chan struct{})
@@ -155,6 +167,9 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	fence := actionStreamFence{verify: action.Verify, invalidate: action.Invalidate}
 
 	reservation.ready, nativeReply, err = inbox.awaitReady(ctx, readyCtx, &opening, validators, fence, reservation.request.ID())
+	if err != nil && opening.expired.Load() {
+		err = context.DeadlineExceeded // What the plugin says of the host's own stop is not why it ended.
+	}
 	endActionStage(span, err)
 	if err != nil {
 		return "", recording, err
@@ -279,19 +294,50 @@ type streamEstablishment struct {
 	dispatched bool
 	committed  bool
 	recording  Recording
+	// nativeStop asks the plugin to stop the action, and is nil when it cannot be asked. It is set before the bridge.
+	nativeStop func() error
+	stopOnce   sync.Once
+	expired    atomic.Bool // The host waited too long for readiness.
+}
+
+// stopNative asks the plugin once to stop an action that was sent and will not be accepted. It comes before the end of the call: a plugin
+// that only loses its caller may go on with work that outlives a lost host. A plugin that does not answer holds the end for streamStopGrace.
+func (s *streamEstablishment) stopNative() {
+	if s.nativeStop == nil || !s.wasDispatched() {
+		return
+	}
+	s.stopOnce.Do(func() {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_ = s.nativeStop() // The call ends next, whatever the plugin says.
+		}()
+		grace := time.NewTimer(streamStopGrace)
+		defer grace.Stop()
+		select {
+		case <-done:
+		case <-grace.C:
+		}
+	})
 }
 
 func (s *streamEstablishment) bridge(ctx context.Context, cancel context.CancelCauseFunc) func() {
 	s.deadline = time.Now().Add(actionStartupTimeout)
+	// Once ctx or the deadline ended, checkOpen lets nothing be sent or committed any more, so the lock need not be held for the plugin's answer.
 	cancelOpening := func(err error) {
 		s.mu.Lock()
-		defer s.mu.Unlock()
-		if !s.committed {
+		committed := s.committed
+		s.mu.Unlock()
+		if !committed {
+			s.stopNative()
 			cancel(err)
 		}
 	}
 	stopOpen := context.AfterFunc(ctx, func() { cancelOpening(ctx.Err()) })
-	startup := time.AfterFunc(actionStartupTimeout, func() { cancelOpening(context.DeadlineExceeded) })
+	startup := time.AfterFunc(actionStartupTimeout, func() {
+		s.expired.Store(true)
+		cancelOpening(context.DeadlineExceeded)
+	})
 	return func() {
 		startup.Stop()
 		stopOpen()

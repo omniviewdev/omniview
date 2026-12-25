@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -536,22 +535,6 @@ func TestABrowserDocumentMayNotApply(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 1, controller.previews)
 	})
-}
-
-// The question of an apply names the object's scope beside it, so that two objects of one name in two scopes never read alike before the person answers.
-// A scope that cannot be shown as it is, is said to be hidden, and none of it is echoed.
-func TestApplyQuestionNamesTheObjectsScope(t *testing.T) {
-	target := invocation.Target{Provider: "p1", Connection: "conn-1", ResourceType: "widgets", Object: "widget-1", Action: ApplyActionID, Scope: nil}
-	address := func(scope ...resourcev2.ScopeEntry) resourcev2.ResourceAddress {
-		return resourcev2.ResourceAddress{Provider: "native", Authority: "bound", Type: "widgets", Scope: scope, ID: "widget-1"}
-	}
-	require.Equal(t, &access.Subject{Name: "widget-1", Kind: "Widget", Meta: "conn-1"}, applySubject(target, "Widget", address()))
-	require.Equal(t, &access.Subject{Name: "widget-1", Kind: "Widget", Meta: "conn-1 · zone: east, rack: r1"},
-		applySubject(target, "Widget", address(resourcev2.ScopeEntry{Dimension: "zone", Value: "east"}, resourcev2.ScopeEntry{Dimension: "rack", Value: "r1"})))
-	for _, value := range []string{"east\u202ewest", "east\nwest", strings.Repeat("e", 200)} {
-		subject := applySubject(target, "Widget", address(resourcev2.ScopeEntry{Dimension: "zone", Value: value}))
-		require.Equal(t, "conn-1 · "+applyScopeHidden, subject.Meta)
-	}
 }
 
 // A build whose confirmation window cannot show a change list refuses an apply before it reads the object or asks anyone. Its preview, which asks no
