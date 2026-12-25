@@ -241,6 +241,21 @@ export const WrappedLines = () => (
   </Stage>
 );
 
+const makeExcerpt = () => {
+  const feed = new SyntheticFeed({ clock: FIXED_CLOCK, seed: 7 });
+  feed.emit(30);
+  feed.push([feed.line('cannot reach the database: no such host', 'error')]);
+  feed.setState('ended');
+  return feed;
+};
+
+/** `excerpt`: the last lines of a log as a part of another page, without the controls of the whole view. It is as high as its lines, here up to 10 rows, and starts at the last one. */
+export const Excerpt = () => (
+  <Stage>
+    <Session make={makeExcerpt}>{(feed) => <LogView label="worker-0 · app" feed={feed} excerpt={10} wrap />}</Session>
+  </Stage>
+);
+
 // A payload of some 12,000 characters: more than 50 rows at the width of any stage, so the line is cut. It is made, not drawn at random, so that the example is the same on every visit.
 const PAYLOAD = JSON.stringify(Array.from({ length: 600 }, (_, index) => ({ id: index, ok: index % 7 !== 0 })));
 

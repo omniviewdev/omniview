@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 19,
+  "revision": 20,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:063057b123a732ada6c71310105342c16b05402c999d5f9329a04fe62c7f10c3",
+  "digest": "sha256:100ea3fb565178221df2594fca8c2863892018e26cc92385e1cbadc861ff2a5f",
   "items": [
     {
       "key": "export:AccessChip",
@@ -10084,6 +10084,10 @@
     {
       "key": "member:LogViewProps.emptyNotice",
       "since": 0
+    },
+    {
+      "key": "member:LogViewProps.excerpt",
+      "since": 20
     },
     {
       "key": "member:LogViewProps.feed",

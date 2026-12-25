@@ -74,6 +74,10 @@ The view cannot know why nothing streams, how a session ended, or that a change 
 
 The clock of a row is `HH:MM:SS.mmm` in the viewer's local time, the mock's default (`shell-panel.js` 1572 `ts: 'local'`). The `timestamps` prop is the mock's Timestamps option: `'utc'` writes `HH:MM:SS.mmmZ` (the Z says which clock it is, `shell-panel.js` 1708) in a 120 px column instead of 112 px (`shell-panel.css` 92 and 93). It is a setting of the view: changing it draws the mounted rows again and keeps every line. The control that offers the choice is the toolbar's (P1b-4); the mock's third choice, Hidden, comes with it. A copy carries the clock the rows show. The tip of the clock is the line's own timestamp (the source's text with its date, zone and every digit of its fraction: an RFC 3339 timestamp with nanoseconds, as a command-line log tool prints it), so a local clock can be read as UTC and the date it leaves out is there.
 
+## An excerpt
+
+`excerpt={12}` makes the view a part of another page: the last lines of a log, such as why a process ended. It is the same list over the same feed, as high as its lines up to that many rows, and it scrolls from there. It has no find bar, no level filter and no status strip; the heads of its columns are there for a screen reader alone, and the level column comes with the first line that has a level. It starts at the last line and follows the end; a reader who scrolls up stays where they are and follows again from the bottom. Put a way to the whole log beside it.
+
 ## The controls
 
 The mock's Logs tool has a vertical toolbar beside the view (`shell-regions.js` 298-320): the toolbar is the host's, and the view gives it hands. `createLogViewControls()` makes an object that the toolbar and the view share: give it to the view (`<LogView controls={controls} />`) and read it as a store (`useSyncExternalStore(controls.subscribe, controls.getSnapshot)`).
