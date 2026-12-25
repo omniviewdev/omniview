@@ -150,6 +150,7 @@ type Service struct {
 	runRevision uint64
 	runsTimer   *time.Timer
 	runsWrite   sync.Mutex
+	runLogs     map[string]runLog
 
 	actionProgress        map[string]*pendingActionProgress
 	afterActionProgress   func(time.Duration, func()) actionProgressTimer
@@ -1019,6 +1020,7 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	case stateCancelled:
 		v.Record.Task.Cancellation = cancellationAcknowledged
 	case stateUnknown:
+		s.dropRunLogLocked(req.ID) // The stream was lost, and its lines go with it.
 		markObservationLost(v.Record.Task)
 	}
 	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil, "")

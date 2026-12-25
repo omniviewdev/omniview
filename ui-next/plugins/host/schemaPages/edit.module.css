@@ -4,9 +4,36 @@
   }
 
   .conflicts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-16);
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .choices {
+    display: flex;
+    gap: var(--ov-spacing-8);
+  }
+
+  .state {
+    color: var(--ov-fg-muted);
+    font-style: italic;
+  }
+
+  .wholes {
+    display: grid;
+    gap: var(--ov-spacing-8);
+  }
+
+  .whole {
+    max-height: 240px;
+    margin: 0;
+    overflow: auto;
+    font-family: var(--ov-font-code);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .value {

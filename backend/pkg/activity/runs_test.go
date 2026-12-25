@@ -21,7 +21,11 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-const logSecret = "token=hunter2"
+// logSecret is a line of a log as its producer wrote it, and logShown as the host shows it.
+const (
+	logSecret = "token=hunter2"
+	logShown  = "token=[REDACTED]"
+)
 
 func importRun(reason string) *resourcev2.ActivityRun {
 	return &resourcev2.ActivityRun{
@@ -77,6 +81,7 @@ func TestARunIsAnsweredToItsPageAndIsInNoRecord(t *testing.T) {
 		data, err := json.Marshal(told)
 		require.NoError(t, err)
 		require.NotContains(t, string(data), logSecret, name)
+		require.NotContains(t, string(data), logShown, name)
 		require.NotContains(t, string(data), "Row 812", name)
 	}
 	seen := snapshot.Records[0].Run
@@ -89,7 +94,7 @@ func TestARunIsAnsweredToItsPageAndIsInNoRecord(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, seen.Revision, got.Revision)
 	require.Equal(t, "Invalid date", got.Run.Items[0].Reason, "the host cleans the text itself")
-	require.Equal(t, []string{logSecret}, got.Run.Log)
+	require.Equal(t, []string{logShown}, got.Run.Log)
 
 	reportRun(t, s, id, nil)
 	kept, _ := s.Run(id)
@@ -117,6 +122,7 @@ func TestARunIsKeptOverARestartWithoutItsLog(t *testing.T) {
 		files := stateFiles(t, root)
 		require.Contains(t, files, "Duplicate")
 		require.NotContains(t, files, logSecret)
+		require.NotContains(t, files, logShown)
 		history, err := root.OpenFile(historyFile, os.O_RDONLY, 0)
 		require.NoError(t, err)
 		data, err := io.ReadAll(history)
@@ -236,7 +242,7 @@ func TestOnlyAWindowReadsARun(t *testing.T) {
 	require.Error(t, err)
 	got, err := frontend.ReadRun(frontendCaller(1), id)
 	require.NoError(t, err)
-	require.Equal(t, []string{logSecret}, got.Run.Log)
+	require.Equal(t, []string{logShown}, got.Run.Log)
 	none, err := frontend.ReadRun(frontendCaller(1), "none")
 	require.NoError(t, err)
 	require.Nil(t, none.Run)
@@ -264,6 +270,7 @@ func TestNoTextOfARunIsLogged(t *testing.T) {
 	})
 	require.Contains(t, out.String(), "could not be written")
 	require.NotContains(t, out.String(), logSecret)
+	require.NotContains(t, out.String(), logShown)
 	require.NotContains(t, out.String(), "Duplicate")
 }
 
@@ -352,6 +359,7 @@ func leakyRun() *resourcev2.ActivityRun {
 	return &resourcev2.ActivityRun{
 		Phases: []resourcev2.ActivityPhase{{ID: "pull", Title: leakyURL, State: resourcev2.ActivityRunning}},
 		Groups: []resourcev2.ActivityGroup{{ID: "https://user:hunter2@a", Phase: "pull", Title: leakyURL, State: resourcev2.ActivityRunning, Message: leakyURL}},
+		Log:    []string{leakyURL, "ok"},
 		Items:  []resourcev2.ActivityItem{{ID: "https://user:hunter2@b", Group: "https://user:hunter2@a", State: resourcev2.ActivityFailed, Reason: "token=hunter2", Message: leakyURL}},
 	}
 }

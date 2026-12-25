@@ -67,6 +67,10 @@ func (s *Service) takeRunLocked(id, owner string, presentation *resourcev2.Activ
 	}
 	run := redactRun(presentation.Run)
 	presentation.Run = nil
+	if s.runLogs[id].ended {
+		run = new(*run)
+		run.Log = nil
+	}
 	s.holdRunLocked(id, owner, run)
 	s.armRunsLocked()
 }
@@ -168,6 +172,7 @@ func (s *Service) dropRunsLocked(removed []string) {
 	before := len(s.runs)
 	for _, id := range removed {
 		s.dropRunLocked(id)
+		delete(s.runLogs, id)
 	}
 	if len(s.runs) != before {
 		s.armRunsLocked()

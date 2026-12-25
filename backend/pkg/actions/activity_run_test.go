@@ -2,6 +2,7 @@ package actions
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -46,9 +47,10 @@ func TestARunTakesNoPartInTheBudgetOfASnapshot(t *testing.T) {
 func TestTheActivityOfAnActionKeepsItsRunToTheEnd(t *testing.T) {
 	last := &resourcev2.ActivityRun{Phases: []resourcev2.ActivityPhase{{ID: "evict", Title: "Evict", State: resourcev2.ActivityDone}}}
 	for name, terminal := range map[string]ActionEventDTO{
-		"a bare end":   {Type: sdkaction.EventComplete},
-		"a failure":    {Type: sdkaction.EventError},
-		"its last run": {Type: sdkaction.EventComplete, Activity: &resourcev2.ActivityPresentation{Title: "Drained"}, Run: last},
+		"a bare end":    {Type: sdkaction.EventComplete},
+		"a failure":     {Type: sdkaction.EventError},
+		"a lost stream": unobservedActionEvent(errors.New("transport"), "request"),
+		"its last run":  {Type: sdkaction.EventComplete, Activity: &resourcev2.ActivityPresentation{Title: "Drained"}, Run: last},
 	} {
 		t.Run(name, func(t *testing.T) {
 			service := newRecorderTestService(t)
@@ -61,6 +63,10 @@ func TestTheActivityOfAnActionKeepsItsRunToTheEnd(t *testing.T) {
 			got, ok := service.Run(recording.Current().ID)
 			require.True(t, ok)
 			want := blockedRun()
+			want.Log = []string{"password=[REDACTED]"}
+			if name == "a lost stream" {
+				want.Log = nil
+			}
 			if terminal.Run != nil {
 				want = terminal.Run
 			}
