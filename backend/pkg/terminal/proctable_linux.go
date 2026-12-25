@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -114,6 +115,16 @@ func processStart(pid int) (uint64, bool) {
 	}
 	p, ok := parseStat(pid, raw)
 	return p.start, ok
+}
+
+// runningStart is the start time of a process that has not exited.
+func runningStart(pid int) (uint64, bool) {
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return 0, false
+	}
+	p, ok := parseStat(pid, raw)
+	return p.start, ok && !exited(p.state)
 }
 
 // fileID names a file by the device it is on and the device it is: a pts of one devpts instance is not a pts of another, whatever the
@@ -326,4 +337,11 @@ func sessionPids(session uint64) ([]int, bool) {
 		}
 	}
 	return pids, true
+}
+
+// stampNow is this moment as processStart writes a start time: ticks since boot. USER_HZ is 100 on every architecture the host is built for.
+func stampNow() uint64 {
+	var now unix.Timespec
+	_ = unix.ClockGettime(unix.CLOCK_BOOTTIME, &now)
+	return uint64(now.Nano()) / uint64(time.Second/100) //nolint:gosec,mnd // a time since boot
 }

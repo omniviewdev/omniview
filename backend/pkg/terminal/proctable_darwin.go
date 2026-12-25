@@ -4,6 +4,7 @@ package terminal
 
 import (
 	"os"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -67,8 +68,17 @@ func processStart(pid int) (uint64, bool) {
 	return startOf(p), true
 }
 
+// runningStart is the start time of a process that has not exited.
+func runningStart(pid int) (uint64, bool) {
+	p, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil || p.Proc.P_stat == zombie {
+		return 0, false
+	}
+	return startOf(p), true
+}
+
 // ptyHolders: finding the processes that hold a pts open needs proc_pidinfo (PROC_PIDLISTFDS), which the host's
-// pure-Go build cannot call; on macOS the processes of the terminal are the session's (by its controlling terminal) and the tree's.
+// pure-Go build cannot call; on macOS the processes of the terminal are the session's and the tree's.
 func ptyHolders(*os.File) ([]int, uint64) { return nil, 0 }
 
 // treeRows: the system is not asked for a shell's descendants alone here, and a scan reads the whole table (see lineage.tree).
@@ -76,3 +86,8 @@ func treeRows(int, []int) ([]procInfo, bool) { return nil, false }
 
 // sessionPids: the system is not asked for a session's processes alone here; a scan reads the whole table (see lineage.tree).
 func sessionPids(uint64) ([]int, bool) { return nil, true }
+
+// stampNow is this moment as startOf writes a start time: microseconds since the epoch.
+func stampNow() uint64 {
+	return uint64(time.Now().UnixMicro())
+}
