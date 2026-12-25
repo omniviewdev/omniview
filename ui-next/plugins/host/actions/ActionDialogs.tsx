@@ -19,7 +19,8 @@ function Unshown({ dialog, names, retry }: PartProps) {
   const name = names === undefined || connection === '' ? undefined : connectionNameOf(undefined, names, descriptor.connectionOwner ?? target.pluginID, connection) ?? 'Connection not known';
   const object = items.length > 1 ? `${String(items.length)} resources` : (dialog.about.subject ?? target.reference?.address.id ?? '');
   const said = <><bdi>{descriptor.label || descriptor.id}</bdi> <bdi>{object}</bdi></>;
-  const asks = dialog.kind === 'parameters';
+  // A form or a question: nothing has run.
+  const asks = dialog.kind === 'parameters' || dialog.kind === 'question';
   const close = () => {
     // The next dialog loads the part again.
     retry();

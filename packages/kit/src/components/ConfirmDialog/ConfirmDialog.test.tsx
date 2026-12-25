@@ -144,3 +144,54 @@ describe('ConfirmDialog', () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 });
+
+describe('ConfirmDialog: a question of a title and a verb', () => {
+  function ask(props: Partial<Parameters<typeof ConfirmDialog>[0]> = {}) {
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
+    render(<ConfirmDialog title="Restart web?" confirmLabel="Restart" onConfirm={onConfirm} onCancel={onCancel} {...props as object} />);
+    return { onConfirm, onCancel, button: screen.getByRole('button', { name: 'Restart' }) };
+  }
+
+  it('needs no message, and is then described by nothing', () => {
+    const { button } = ask();
+    expect(screen.getByRole('dialog', { name: 'Restart web?' }).getAttribute('aria-describedby')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('takes neither the second click of a double click nor a held Enter for a yes or a no', () => {
+    const { onConfirm, onCancel, button } = ask();
+    fireEvent.click(button, { detail: 2 });
+    fireEvent.click(cancelButton(), { detail: 2 });
+    // A held Enter repeats on whatever has the focus, and the browser presses it for each repeat it is not stopped at.
+    expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(cancelButton(), { key: 'Enter', repeat: true })).toBe(false);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
+    fireEvent.click(button, { detail: 1 });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for a text to be typed where one is given, apart from any subject, and confirms on Enter once it matches', () => {
+    const { onConfirm, button } = ask({ typedName: 'payments' });
+    const field = screen.getByRole('textbox', { name: 'Type payments to confirm' });
+    expect(document.activeElement).toBe(field);
+    fireEvent.click(button);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: 'payments' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the verb off with its reason said, and lets the person leave', () => {
+    const { onConfirm, onCancel, button } = ask({ disabledReason: 'This page changed.' });
+    fireEvent.click(button);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('alert').textContent).toBe('This page changed.');
+    fireEvent.click(cancelButton());
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+});

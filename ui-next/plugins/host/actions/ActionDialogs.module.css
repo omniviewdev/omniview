@@ -13,4 +13,12 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+
+  /* The first targets a batch's question names. */
+  .targets {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+  }
 }

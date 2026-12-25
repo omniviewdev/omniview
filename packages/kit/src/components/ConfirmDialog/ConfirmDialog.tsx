@@ -26,8 +26,12 @@ type ConfirmBase = {
   readonly title: string;
   /** A glyph in the tile before the title. */
   readonly icon?: IconName | undefined;
-  /** What happens if the person confirms, in one line. It describes the dialog: a screen reader reads it after the title. Never a question, and never a consent checkbox. */
-  readonly message: string;
+  /** What happens if the person confirms, in one line, where there is more to say than the title does. It describes the dialog: a screen reader reads it after the title. Never a question, and never a consent checkbox. */
+  readonly message?: string | undefined;
+  /** A text the person types before the verb works: the field has the focus, and Enter in it confirms once it matches. */
+  readonly typedName?: string | undefined;
+  /** Why the verb cannot be used: it is off, and the reason stands in the footer's lead. */
+  readonly disabledReason?: string | undefined;
   /** The verb of the confirm command and only the verb ("Remove", never "Remove 3"). */
   readonly confirmLabel: string;
   /** `danger` fills the confirm command with the error role and starts the focus on Cancel, so that Enter is the safe answer. Otherwise the focus starts on the confirm command. */
@@ -70,15 +74,16 @@ export type ConfirmDialogProps = ConfirmBase &
  * @category Overlays
  * @icon check-check
  */
-export function ConfirmDialog({ title, icon, subject, tier, message, confirmLabel, tone = 'neutral', details, phase, busy, error, onConfirm, onCancel, ...rest }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, icon, subject, tier, message, typedName, disabledReason: off, confirmLabel, tone = 'neutral', details, phase, busy, error, onConfirm, onCancel, ...rest }: ConfirmDialogProps) {
   const messageId = useId();
   const [typed, setTyped] = useState('');
   const awaiting = phase === 'pending';
   const finished = phase === 'result';
-  const phrase = phase === undefined && tier === 'destructive' ? subject?.name : undefined;
+  const phrase = phase === undefined ? (typedName ?? (tier === 'destructive' ? subject?.name : undefined)) : undefined;
   const isMismatch = phrase !== undefined && typed.trim() !== phrase;
   const isBusy = busy === true || awaiting;
-  const disabledReason = isBusy ? 'Working' : isMismatch ? `Type ${phrase} to enable ${confirmLabel}` : undefined;
+  const disabledReason = off ?? (isBusy ? 'Working' : isMismatch ? `Type ${phrase} to enable ${confirmLabel}` : undefined);
+  const said = error ?? off;
   const safeAnswer = tone === 'danger' ? 'cancel' : 'primary';
   const kindLine = subject === undefined ? '' : [subject.kind, subject.meta].filter((part) => part !== undefined && part !== '').join(' · ');
 
@@ -88,16 +93,16 @@ export function ConfirmDialog({ title, icon, subject, tier, message, confirmLabe
       title={title}
       icon={icon}
       size="narrow"
-      describedBy={messageId}
+      describedBy={message === undefined ? undefined : messageId}
       onClose={onCancel}
       closeDisabledReason={awaiting ? 'Working' : undefined}
       footer={
         <FormActions
           lead={
-            error === undefined ? undefined : (
+            said === undefined ? undefined : (
               <span className={styles.error} role="alert" data-ov-part="error">
                 <Icon name="status-error" />
-                {error}
+                {said}
               </span>
             )
           }
@@ -118,9 +123,11 @@ export function ConfirmDialog({ title, icon, subject, tier, message, confirmLabe
             {subject.status === undefined ? null : <Status role={subject.status.role} refinement={subject.status.refinement}>{subject.status.label}</Status>}
           </div>
         )}
-        <p id={messageId} className={styles.message} data-ov-part="message">
-          {message}
-        </p>
+        {message === undefined ? null : (
+          <p id={messageId} className={styles.message} data-ov-part="message">
+            {message}
+          </p>
+        )}
         {details}
         {phrase === undefined ? null : (
           <Field
@@ -136,7 +143,7 @@ export function ConfirmDialog({ title, icon, subject, tier, message, confirmLabe
               onValueChange={setTyped}
               onCommit={() => {
                 // Enter confirms once the name matches, as the confirm command does: the same two reasons keep it from running.
-                if (!isMismatch && !isBusy) {
+                if (!isMismatch && !isBusy && off === undefined) {
                   onConfirm();
                 }
               }}

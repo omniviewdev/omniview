@@ -573,7 +573,7 @@ describe('window action runner', () => {
     initial.resolve({ sequence: 1, terminal: false, event: { type: 'ready' } });
     await run;
     expect(runner.getSnapshot()).toMatchObject({ kind: 'result', facts: [['count', '18446744073709551615']] });
-    expect(native.StreamAction).toHaveBeenCalledExactlyOnceWith('fixture', { route, action: 'inspect', input: empty, reference, expectedDescriptor: action.descriptor });
+    expect(native.StreamAction).toHaveBeenCalledExactlyOnceWith('fixture', { route, action: 'inspect', input: empty, reference, expectedDescriptor: action.descriptor }, false, expect.anything());
     expect(stop).toHaveBeenCalledTimes(1);
     expect(native.CancelStreamAction).toHaveBeenCalledExactlyOnceWith('owner-handle');
     runner.dispose();
@@ -1324,5 +1324,192 @@ describe('a form belongs to the object, not to one version of it', () => {
     here = false;
     changed();
     await expect(run).rejects.toThrow('Nothing was sent, unless you had just approved it');
+  });
+});
+
+describe('what the host asks is asked in the window', () => {
+  const question = { id: 'q-1', title: 'Restart item?', label: 'Restart' };
+  const restart = item({ id: 'restart', label: 'Restart', effect: 'write', confirmation: { title: 'Restart?', label: 'Restart' } });
+  const record = { id: 'tracked' };
+  const declined = () => ({ code: 'DECLINED', title: 'Declined', message: 'The request was not approved.' });
+  /** The runtime's part, tested there: a lane that answers the question puts it to the approval it was given, and runs on a yes. */
+  const asked = async <T>(approval: HostRuntime.Approval | undefined, result: T): Promise<T> => {
+    if (approval === undefined || (approval.reviewed !== true && !await approval.ask(question))) {
+      throw declined();
+    }
+
+    return result;
+  };
+  const host = () => {
+    const ran = vi.fn();
+    native.startResourceAction.mockImplementation(async (_request, observe: (value: unknown) => void, approval: HostRuntime.Approval) => {
+      await asked(approval, record);
+      ran();
+      observe(record);
+      return record;
+    });
+    return ran;
+  };
+  const open = (runner: ReturnType<typeof setup>['runner']) => {
+    const dialog = runner.getSnapshot();
+    if (dialog?.kind !== 'question') {
+      throw new Error('No question');
+    }
+
+    return dialog;
+  };
+  const shown = async (runner: ReturnType<typeof setup>['runner']) => {
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'question' });
+    });
+    return open(runner);
+  };
+
+  it('shows the question over what it is on, and runs once the person says yes', async () => {
+    const ran = host();
+    const { runner } = setup();
+    const run = runner.runAction(restart);
+    const dialog = await shown(runner);
+    expect(dialog).toMatchObject({ question, blocked: undefined, about: { items: [restart] } });
+    expect(ran).not.toHaveBeenCalled();
+    dialog.answer(true);
+    await run;
+    expect(ran).toHaveBeenCalledOnce();
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('is quiet when the person says no', async () => {
+    const ran = host();
+    const { runner } = setup();
+    const run = runner.runAction(restart);
+    (await shown(runner)).dismiss();
+    await expect(run).rejects.toThrow('The request was not approved.');
+    expect(ran).not.toHaveBeenCalled();
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('takes the press of the form\'s own button for the yes, and no parameters that code filled', async () => {
+    const ran = host();
+    const { runner } = setup();
+    const scale = item({ id: 'scale', effect: 'write', paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } });
+    const run = runner.runAction(scale);
+    const form = runner.getSnapshot();
+    if (form?.kind !== 'parameters') {
+      throw new Error('Missing form');
+    }
+
+    form.submit(input);
+    await run;
+    expect(ran).toHaveBeenCalledOnce();
+
+    const filled = runner.runAction(scale, { input });
+    (await shown(runner)).dismiss();
+    await expect(filled).rejects.toThrow('The request was not approved.');
+    expect(ran).toHaveBeenCalledOnce();
+    runner.dispose();
+  });
+
+  it.each([
+    ['the object is gone', 'gone', 'This resource is no longer here. It was deleted, or it left this view.'],
+    ['another object took its name', 'replaced', 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.'],
+    ['the action is offered no longer', 'withdrawn', 'This action is no longer offered for this resource.'],
+  ] as const)('keeps the question with its button off where %s', async (_name, seen, said) => {
+    const ran = host();
+    const { runner, changed } = setup();
+    let now: Followed = restart;
+    const run = runner.runAction(restart, { follow: () => now });
+    await shown(runner);
+    now = seen;
+    changed();
+    expect(open(runner).blocked).toBe(said);
+    open(runner).answer(true);
+    expect(open(runner).blocked).toBe(said);
+    open(runner).dismiss();
+    await expect(run).rejects.toThrow('The request was not approved.');
+    expect(ran).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it.each([
+    ['the page is left', 'This page changed.'],
+    ['the connection is lost', 'The connection changed. Open the action again.'],
+  ] as const)('keeps the question with its button off where %s', async (name, said) => {
+    const ran = host();
+    let lost = (): void => undefined;
+    native.watchHostActionReadiness.mockImplementation((_plugin, _route, invalidated: () => void) => {
+      lost = invalidated;
+      return () => undefined;
+    });
+    const { runner, changed } = setup();
+    let here = true;
+    const run = runner.runAction(restart, { current: () => here, follow: () => restart });
+    await shown(runner);
+    if (name === 'the page is left') {
+      here = false;
+      changed();
+    } else {
+      lost();
+    }
+
+    expect(open(runner).blocked).toBe(said);
+    open(runner).answer(true);
+    open(runner).dismiss();
+    await expect(run).rejects.toThrow('The request was not approved.');
+    expect(ran).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('stays answerable through a new version of the object, which is no other object', async () => {
+    const ran = host();
+    const { runner, changed } = setup();
+    let now: Followed = restart;
+    const run = runner.runAction(restart, { follow: () => now });
+    await shown(runner);
+    now = { ...restart };
+    changed();
+    expect(open(runner).blocked).toBeUndefined();
+    open(runner).answer(true);
+    await run;
+    expect(ran).toHaveBeenCalledOnce();
+    runner.dispose();
+  });
+
+  it('asks once for a batch, and names every target of it', async () => {
+    const { runner } = setup();
+    const receipt = { id: 'activity-parent', task: { state: 'running' } };
+    native.runBulkAction.mockImplementation(async (_plugin, _request, observe: (value: unknown) => void, approval: HostRuntime.Approval) => {
+      await asked(approval, receipt);
+      observe(receipt);
+      return receipt;
+    });
+    const action = item({ effect: 'destructive', bulk: true });
+    const of = (id: string): ActionItemV1 => ({ ...action, ref: { ...action.ref, target: { ...target, reference: { ...reference, address: { ...reference.address, id } } } } });
+    const run = runner.runBulk([of('a'), of('b')]);
+    const dialog = await shown(runner);
+    expect(dialog.about.items.map(({ ref }) => ref.target.reference?.address.id)).toEqual(['a', 'b']);
+    dialog.answer(true);
+    await expect(run).resolves.toBe(receipt);
+    expect(native.runBulkAction).toHaveBeenCalledOnce();
+    runner.dispose();
+  });
+
+  it('puts the question of a delete to the person who chose it', async () => {
+    const { runner } = setup();
+    const receipt = { record: { id: 'deleted' }, outcomes: [] } as unknown as DeleteBatchResult;
+    const deletion = item({ id: HOST_DELETE_ENTRY, effect: 'destructive' });
+    const other = { ...reference, address: { ...reference.address, id: 'other' } };
+    const run = runner.runDelete(deletion, {
+      request: { route, targets: [{ reference }, { reference: other }] }, current: () => true,
+      execute: async ({ approval }) => asked(approval, receipt),
+    });
+    const dialog = await shown(runner);
+    // Every target of the batch is what it is about: its names and its places.
+    expect(dialog.about.items.map(({ ref }) => ref.target.reference)).toEqual([reference, other]);
+    dialog.answer(true);
+    await expect(run).resolves.toBe(receipt);
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
   });
 });

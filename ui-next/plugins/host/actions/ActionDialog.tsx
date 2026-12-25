@@ -3,6 +3,7 @@ import { useId } from 'react';
 import type { ConnectionNames } from '../connectionName';
 import { ActionParameters } from './ActionParameters';
 import { ActionSheet } from './ActionPlace';
+import { QuestionDialog } from './QuestionDialog';
 import type { ActionDialog as Dialog, ResultFacts } from './run';
 import { drawnText, wordedKeys } from '../../../consent/words';
 import { actionTitle } from './title';
@@ -23,7 +24,7 @@ function factRows(facts: ResultFacts) {
 }
 
 /** What an action answered, or why it did not. */
-function Outcome({ dialog, names }: { readonly dialog: Exclude<Dialog, { readonly kind: 'parameters' }>; readonly names: ConnectionNames | undefined }) {
+function Outcome({ dialog, names }: { readonly dialog: Extract<Dialog, { readonly kind: 'result' | 'failure' }>; readonly names: ConnectionNames | undefined }) {
   const messageId = useId();
   const { about } = dialog;
   const title = actionTitle(about.items[0], about.items.length, about.subject);
@@ -47,8 +48,13 @@ function Outcome({ dialog, names }: { readonly dialog: Exclude<Dialog, { readonl
   );
 }
 
-/** Every dialog of an action: its form, and what came of it. One part, so that the outcome takes the form's place in the same commit. */
+/** Every dialog of an action: its form, the host's question, and what came of it. One part, so that the outcome takes the form's place in the same commit. */
 export function ActionDialog({ dialog, pluginName, names }: ActionDialogProps) {
+  if (dialog.kind === 'question') {
+    // A new question starts clean: nothing typed for another one counts.
+    return <QuestionDialog key={dialog.question.id} dialog={dialog} names={names} />;
+  }
+
   if (dialog.kind !== 'parameters') {
     return <Outcome key={dialog.id} dialog={dialog} names={names} />;
   }

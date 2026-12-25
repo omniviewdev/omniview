@@ -42,8 +42,10 @@ export function runAction<Lane extends keyof RunResults>(
   lane: Lane,
   encoded: string,
   approval?: Approval,
+  /** With `approval`: hears what ran in the raw Wails reaction, before the promise settles. */
+  ran?: (answer: RunResults[Lane]) => void,
 ): CancellablePromise<RunResults[Lane]> {
-  return approval === undefined ? invokeAction('Run', pluginID, lane, encoded) : approvedRun(approval, pluginID, lane, encoded);
+  return approval === undefined ? invokeAction('Run', pluginID, lane, encoded) : approvedRun(approval, ran, pluginID, lane, encoded);
 }
 
 /** Nothing ran: the person saw the question and did not say yes. */
@@ -51,13 +53,21 @@ const declined = () => Object.assign(new Error('The request was not approved.'),
   type: ErrorTypes.ACTION_DECLINED, code: 'DECLINED', title: 'Declined', status: 499, detail: 'The request was not approved.', recovery: 'none', notDispatched: true,
 });
 
-function approvedRun<T>({ ask, reviewed }: Approval, ...request: [pluginID: string, lane: string, encoded: string]): CancellablePromise<T> {
+function approvedRun<T>(
+  { ask, reviewed }: Approval, ran: ((answer: T) => void) | undefined, ...request: [pluginID: string, lane: string, encoded: string]
+): CancellablePromise<T> {
   type Answer = T & { readonly question?: Parameters<Approval['ask']>[0] | null };
   let running: CancellablePromise<Answer>;
   let cancelled = false;
   const send = (question: string | undefined) => {
     running = question === undefined ? invokeAction<Answer>('Run', ...request) : invokeAction<Answer>('RunApproved', ...request, question);
-    return running;
+    return running.then((answer) => {
+      if (!answer.question) {
+        ran?.(answer);
+      }
+
+      return answer;
+    });
   };
   // Sent in the caller's own turn, as a run without a question is.
   const first = send(reviewed ? '' : undefined);
@@ -92,9 +102,14 @@ export type ActionReceiptObserver = (record: ActivityRecord) => void;
 export function runRecordedAction(
   pluginID: string, lane: 'tracked' | 'bulk' | 'retry', encoded: string, observe?: ActionReceiptObserver, approval?: Approval,
 ): CancellablePromise<ActivityRecord> {
-  return runAction(pluginID, lane, encoded, approval).then(({ record }) => {
-    const receipt = projectActivityRecord(record);
-    observe?.(receipt);
+  let receipt: ActivityRecord | undefined;
+  const admitted = ({ record }: { readonly record: ActivityRecord }) => {
+    if (receipt === undefined) {
+      receipt = projectActivityRecord(record);
+      observe?.(receipt);
+    }
+
     return receipt;
-  });
+  };
+  return runAction(pluginID, lane, encoded, approval, admitted).then(admitted);
 }

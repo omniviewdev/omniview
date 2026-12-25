@@ -4,7 +4,7 @@ import {
   AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
   assertHostActionRequestBudget, callHostAction, previewAction, retryAction, runBulkAction, startResourceAction,
   watchHostActionReadiness, withHostActionConnectionReady,
-  type ActionSnapshot, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
+  type ActionQuestion, type ActionSnapshot, type Approval, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { PreviewAsk } from './ActionParameters';
 import { places } from './places';
@@ -54,7 +54,7 @@ type DeleteOptions = {
   readonly current: () => boolean;
   readonly watch?: Watch;
   readonly execute: (request: DeleteBatchRequest & {
-    readonly pluginID: string; readonly current: () => boolean; readonly watch: Watch;
+    readonly pluginID: string; readonly current: () => boolean; readonly watch: Watch; readonly approval: Approval;
   }) => Promise<DeleteBatchResult>;
 };
 type ValidateInput = (input: Value) => void;
@@ -88,6 +88,13 @@ export type ActionDialog = DialogBase & (
   /** `facts`: a result of plain values, by name. Any other shape is `text`. */
   | { readonly kind: 'result'; readonly message: string; readonly text: string | undefined; readonly facts?: ResultFacts | undefined; readonly dismiss: () => void }
   | { readonly kind: 'failure'; readonly message: string; readonly dismiss: () => void }
+  /** What the host asks before the run: nothing has run. */
+  | {
+    readonly kind: 'question'; readonly question: ActionQuestion;
+    /** Why it can no longer be approved: it then stays, saying so, with its button off. */
+    readonly blocked: string | undefined;
+    readonly answer: (yes: boolean) => void; readonly dismiss: () => void;
+  }
 );
 
 /** `version` changes when the object does: an answer from before is dropped and the read is made again. */
@@ -114,6 +121,7 @@ export type ActionRunner = {
 const stale = 'This action is no longer available for the current target.';
 const remade = 'The connection changed. Open the action again.';
 const changedPage = 'This page changed.';
+const elsewhereNow = 'This connection now points at another cluster.';
 const lapses = {
   gone: 'This resource is no longer here. It was deleted, or it left this view.',
   replaced: 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.',
@@ -253,6 +261,10 @@ function publicIssue(error: unknown, plugin = 'The plugin'): RunIssue {
   }
 
   const { code, providerAccess } = parseAppError(error);
+  if (code === 'DECLINED') {
+    return new DeniedIssue();
+  }
+
   if (code === 'CANCELLED') {
     return new RunIssue(cancelled);
   }
@@ -480,6 +492,7 @@ async function admitMutation(
   dispatch: () => void, beforeDispatch?: () => Promise<void>,
   // The plugin whose connection `route` names: another than `pluginID` for an action that borrows one.
   readyIn = pluginID,
+  approval?: Approval,
 ): Promise<ActivityRecord> {
   let receipt: ActivityRecord | undefined;
   const work = withHostActionConnectionReady(readyIn, route, async () => {
@@ -505,9 +518,9 @@ async function admitMutation(
 
     dispatch();
     // Hold the native promise itself: an async wrapper would erase its cancellation.
-    const call = envelope.lane === 'tracked' ? startResourceAction(envelope.request, observe)
-      : envelope.lane === 'bulk' ? runBulkAction(pluginID, envelope.request, observe)
-        : retryAction(pluginID, envelope.request, observe);
+    const call = envelope.lane === 'tracked' ? startResourceAction(envelope.request, observe, approval)
+      : envelope.lane === 'bulk' ? runBulkAction(pluginID, envelope.request, observe, approval)
+        : retryAction(pluginID, envelope.request, observe, approval);
     const observed = call.then(record => {
       if (!settled) {
         observe(record);
@@ -592,11 +605,11 @@ async function terminalSnapshot(handle: string, signal: AbortSignal): Promise<Va
 
 async function streamRead(
   pluginID: string, request: HostActionRequest, signal: AbortSignal, dispatch: () => void,
-  beforeDispatch: (() => Promise<void>) | undefined,
+  beforeDispatch: (() => Promise<void>) | undefined, approval: Approval,
 ): Promise<Value | undefined> {
   const work = withHostActionConnectionReady(pluginID, request.route, async () => {
     dispatch();
-    const handle = await nativeUntilSettled(StreamAction(pluginID, request), signal);
+    const handle = await nativeUntilSettled(StreamAction(pluginID, request, false, approval), signal);
     try {
       signal.throwIfAborted();
       return await terminalSnapshot(handle, signal);
@@ -660,7 +673,20 @@ type Intent = {
   readonly sent: (pluginID: string, route: AccessRoute, writes?: { readonly asked: boolean }, readyIn?: string) => void;
   readonly cancel: () => void;
   readonly withdraw: (issue: RunIssue) => void;
+  readonly approval: (ask: Asked) => Approval;
 };
+/** How the host's question of a run is put to the person. */
+type Asked = {
+  /** What it is on: every target of a batch. */
+  readonly about: About;
+  /** The person pressed the button of the host's form: that was the yes. */
+  readonly reviewed?: boolean;
+  /** Whether the person is still where the run was started, with what it was started on. */
+  readonly stands: () => boolean;
+  /** Why what it is on can no longer take it. */
+  readonly why?: () => string | undefined;
+};
+
 
 /** One runner per window. The store supplies catalog-issued items with body-free targets. */
 /** A connection as a form found it: whether it has since come to reach another system, and a way to hear that it may have. */
@@ -806,8 +832,12 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
     };
 
     let intent: Intent | undefined;
+    /** Looks again at what the question on screen was asked about, while one is. */
+    let recheck: (() => void) | undefined;
     const changed = () => {
-      if (dialog?.kind === 'result' && dialog.id === id) {
+      if (recheck !== undefined) {
+        recheck();
+      } else if (dialog?.kind === 'result' && dialog.id === id) {
         if (!current()) {
           show(null);
         }
@@ -840,8 +870,44 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
       });
     };
 
+    const approval = ({ about: of, reviewed, stands, why }: Asked): Approval => ({
+      reviewed,
+      ask: async question => new Promise<boolean>(resolve => {
+        const reason = () => why?.() ?? (ready ? (stands() ? undefined : changedPage) : remade);
+        const sentAs = written;
+        // Nothing runs while the person is asked.
+        written = undefined;
+        const answer = (yes: boolean) => {
+          if (yes && reason() !== undefined) {
+            recheck?.();
+            return;
+          }
+
+          recheck = undefined;
+          signal.removeEventListener('abort', refuse);
+          written = yes && sentAs !== undefined ? { asked: false } : undefined;
+          show(null);
+          resolve(yes);
+        };
+
+        const refuse = () => {
+          answer(false);
+        };
+
+        recheck = () => {
+          const blocked = reason();
+          if (dialog?.kind === 'question' && dialog.blocked !== blocked) {
+            show({ ...dialog, blocked });
+          }
+        };
+
+        signal.addEventListener('abort', refuse, { once: true });
+        show({ id, about: of, kind: 'question', question, blocked: reason(), answer, dismiss: refuse });
+      }),
+    });
+
     // Delete observes its own cancellable receipt; do not race away acknowledged outcomes.
-    active = { abort, changed: showErrors ? changed : () => undefined };
+    active = { abort, changed: showErrors ? changed : () => recheck?.() };
     let unwatch: (() => void) | undefined;
     try {
       if (demand?.aborted) {
@@ -855,7 +921,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
       }
 
       check();
-      intent = { id, signal, current, check, sent, cancel, withdraw };
+      intent = { id, signal, current, check, sent, cancel, withdraw, approval };
       return await work(intent);
     } catch (error) {
       if (!showErrors) {
@@ -977,9 +1043,16 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
     const opened = pinActionReadiness(item.descriptor.connectionOwner ?? item.ref.target.pluginID, item.ref.target.route);
     // A connection that comes to reach another system takes its open form with it: what was typed was meant for the other one.
     const move = moves?.(item.descriptor.connectionOwner ?? item.ref.target.pluginID, item.ref.target.route.connection);
+    let looked: (() => void) | undefined;
     const unwatchMove = move?.watch(() => {
-      if (move.moved() && dialog?.kind === 'parameters') {
+      if (!move.moved()) {
+        return;
+      }
+
+      if (dialog?.kind === 'parameters') {
         dialog.dismiss();
+      } else {
+        looked?.();
       }
     });
     const stays = options?.stays;
@@ -1147,11 +1220,23 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
         show(null);
         setPending(new Set([actionPendingKey(item)]));
 
+        looked = () => {
+          active?.changed();
+        };
+
+        const approval = intent.approval({
+          about: { items: [item], subject: options?.subject }, reviewed: asks, stands: current,
+          why: () => {
+            look();
+            return move?.moved() === true ? elsewhereNow : lapse?.message;
+          },
+        });
+
         if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
           const { route } = envelope.request.request;
           await admitMutation(pluginID, route, signal, envelope, () => {
             sendWrite(route);
-          }, beforeDispatch, readyIn);
+          }, beforeDispatch, readyIn, approval);
           // Admission is not completion. The operation's host-owned activity reports its outcome.
           show(null);
           return;
@@ -1166,8 +1251,8 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
               verify();
               sent(pluginID, request.route);
               signal.throwIfAborted();
-            }, beforeDispatch)
-            : await callHostAction({ pluginID, request, signal, authorize, chosen, current: () => {
+            }, beforeDispatch, approval)
+            : await callHostAction({ pluginID, request, signal, authorize, chosen, approval, current: () => {
               if (!current()) {
                 return false;
               }
@@ -1239,11 +1324,16 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
       check();
       show(null);
       setPending(new Set([bulkPendingKey(pluginID, route.connection, first.ref.action), ...selected.map(actionPendingKey)]));
+      // A new version of a target is the host's to judge: the question stands while the person and what they selected do.
+      const approval = intent.approval({
+        about: { items: selected, subject: undefined }, reviewed: supplied === undefined && needsParameters(descriptor),
+        stands: () => options?.current?.() ?? true,
+      });
       const record = await admitMutation(pluginID, route, signal, { lane: 'bulk', request: request(input) }, () => {
         check();
         sent(pluginID, route, { asked: asksFirst(descriptor) });
         signal.throwIfAborted();
-      });
+      }, undefined, pluginID, approval);
       if (record.task === undefined) {
         throw new RunIssue(unknown);
       }
@@ -1255,7 +1345,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
 
   async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute }: DeleteOptions): Promise<DeleteBatchResult> {
     let delegated = false;
-    return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal }) => {
+    return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal, sent, approval }) => {
       const { action, target: { pluginID, route, reference } } = item.ref;
       if (!isHostActionID(action) || reference === undefined || route.connection !== request.route.connection) {
         throw new RunIssue(stale);
@@ -1269,16 +1359,25 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
 
       show(null);
       delegated = true;
+      sent(pluginID, route);
+      // What changes in the object is the host's to judge: the question, and the delete, stand while the page and the connection do.
+      const stands = () => !signal.aborted && origin();
       return execute({
         pluginID, route, targets: request.targets, current: () => !signal.aborted && current(),
+        approval: approval({ about: { items: request.targets.map(exact => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference: exact.reference } } })), subject: undefined }, stands }),
         watch: changed => {
-          const unstore = store.subscribe(changed);
-          const unwatch = watch?.(changed);
-          signal.addEventListener('abort', changed, { once: true });
+          const both = () => {
+            changed();
+            active?.changed();
+          };
+
+          const unstore = store.subscribe(both);
+          const unwatch = watch?.(both);
+          signal.addEventListener('abort', both, { once: true });
           return () => {
             unstore();
             unwatch?.();
-            signal.removeEventListener('abort', changed);
+            signal.removeEventListener('abort', both);
           };
         },
       });
