@@ -20,7 +20,7 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// laneRun is the lane of a plugin page's `runAction`. It is a window's unary run that the page started: the page shares the window's JavaScript realm, so the host
+// laneRun is the lane of a plugin page's `runAction`. It is a window's run that the page started, unary or, for a streaming action, tracked: the page shares the window's JavaScript realm, so the host
 // cannot tell the page's call from the window's own, and the lane is not a security boundary. It narrows what the sanctioned runtime call asks for, and it holds
 // the host to the rule that the call means what its lane says: an action of a resource or a resource type (never a connection or a plugin, and never an id of the
 // host's own namespace), asked and recorded as a row menu's run is, with a bound on what a page can put in front of the person.
@@ -30,8 +30,8 @@ const laneRun = "run"
 // host), and the host holds its meaning too: it runs an action whose descriptor, as the host holds it, says that it reads, and no other.
 const laneRead = "read"
 
-// actionPageRunQuota is the most runs of the run lane that one window has in flight at once, from the call to its outcome, which includes the person's wait in the
-// native confirmation. A page that asks for more waits for one to end: it cannot queue questions for the person without end. The broker also holds the questions
+// actionPageRunQuota is the most runs of the run lane that one window has in flight at once, from the call to its answer (the outcome of a finite action, the
+// readiness of a streaming one), which includes the person's wait in the native confirmation. A page that asks for more waits for one to end: it cannot queue questions for the person without end. The broker also holds the questions
 // of all pages to a share of the line (confirmationPageLimit), so that many windows together cannot fill it.
 const actionPageRunQuota = 4
 
@@ -168,7 +168,7 @@ func (s *Service) runPageLane(ctx context.Context, principal invocation.Principa
 	if request.Action == ApplyActionID {
 		return s.runPageApply(withPageLane(ctx, lane, principal), principal, pluginID, request)
 	}
-	value, err := s.controller.Action(withPageLane(ctx, lane, principal), pluginID, request)
+	value, activityID, err := s.controller.RunPageAction(withPageLane(ctx, lane, principal), pluginID, request)
 	if err != nil {
 		var refused readLaneRefusalError
 		if errors.As(err, &refused) {
@@ -179,7 +179,7 @@ func (s *Service) runPageLane(ctx context.Context, principal invocation.Principa
 		}
 		return RunResult{}, err
 	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, nil
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: activityID}, nil
 }
 
 // runPageWithdraw withdraws the window's page apply of one resource that the person has not approved yet: the window asks it when the page that asked is no
@@ -215,8 +215,11 @@ func (s *Service) runPageApply(ctx context.Context, principal invocation.Princip
 	if _, err := s.controller.RunApply(ctx, pluginID, ApplyRequest{Route: request.Route, Reference: request.Reference, Input: request.Input}); err != nil {
 		return RunResult{}, classifyRunError(err, false)
 	}
-	null := resourcev2.Value{Kind: valueKindNull, Bool: false, String: "", Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil}
-	return RunResult{Value: &null, Handle: "", Record: nil, Delete: nil}, nil
+	return RunResult{Value: new(nullValue()), Handle: "", Record: nil, Delete: nil, ActivityID: ""}, nil
+}
+
+func nullValue() resourcev2.Value {
+	return resourcev2.Value{Kind: valueKindNull, Bool: false, String: "", Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil}
 }
 
 // pageDeclines is what the hub remembers of pages' runs for a while: for each window and each action on each target, until when the same call is answered
@@ -425,7 +428,7 @@ func (h *Hub) WithdrawPageApply(ctx context.Context, pluginID string, input Appl
 }
 
 // pageApply is RunNativeApply for a page's run: a decline is remembered and the same apply is denied without a question for a while, and an expired question is a
-// denial, as pageRun does for a page's action. A window has one apply of a resource waiting at a time, and may withdraw it before the person's yes
+// denial, as RunPageAction does for a page's action. A window has one apply of a resource waiting at a time, and may withdraw it before the person's yes
 // (WithdrawPageApply): the run is then a denial before dispatch, which is no decline to remember.
 func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest, run func(context.Context) (sdkactivity.Record, error)) (sdkactivity.Record, error) {
 	var none sdkactivity.Record
@@ -483,18 +486,19 @@ func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest
 	return record, err
 }
 
-// pageRun is Action for a call of a page lane (the run lane or the read lane: a read that confirms asks the person too, and a decline through either is the person's
+// RunPageAction is Action for a call of a page lane, and answers the id of the record of a run that goes on after the answer (a streaming action).
+// It serves the run lane and the read lane (a read that confirms asks the person too, and a decline through either is the person's
 // answer to the same question). It answers a call that the person declined a moment ago without asking again, tells the person's silence from
 // the host's own deadlines (an expired confirmation is a denial, the same class as a decline; a deadline of the host's work keeps its class), and remembers a
 // decline. Time is the registry's clock, so that a test sets it.
-func (h *Hub) pageRun(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (resourcev2.Value, error) {
+func (h *Hub) RunPageAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (resourcev2.Value, string, error) {
 	key, named := pageDeclineKeyOf(ctx, pluginID, input)
 	if named && h.pageDeclines.holds(key, h.registry.now()) {
-		return resourcev2.Value{}, pageDenied(pageDeclinedText)
+		return resourcev2.Value{}, "", pageDenied(pageDeclinedText)
 	}
-	value, err := h.action(ctx, pluginID, input)
+	value, activityID, err := h.action(ctx, pluginID, input)
 	if err == nil {
-		return value, nil
+		return value, activityID, nil
 	}
 	var expired expiredConfirmationError
 	var app *apperror.AppError
@@ -503,10 +507,10 @@ func (h *Hub) pageRun(ctx context.Context, pluginID string, input resourcev2.Act
 		err = pageDenied(pageExpiredText)
 	case errors.As(err, &app) && app.Code == actionDeclinedCode:
 	default:
-		return resourcev2.Value{}, err
+		return resourcev2.Value{}, "", err
 	}
 	if named {
 		h.pageDeclines.remember(key, h.registry.now(), nil)
 	}
-	return resourcev2.Value{}, err
+	return resourcev2.Value{}, "", err
 }
