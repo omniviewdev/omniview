@@ -353,7 +353,7 @@ func consentRefusal(reason string) error {
 	case confirmationInternal:
 		return resourcev2.NewError("INTERNAL", "The confirmation does not match its caller.")
 	default:
-		return resourcev2.NewError("UNAVAILABLE", "The confirmation window is unavailable.")
+		return apperror.ConfirmationUnavailable()
 	}
 }
 

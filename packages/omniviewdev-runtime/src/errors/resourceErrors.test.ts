@@ -60,3 +60,12 @@ it('shows the host\'s own words for a decline, whatever a provider says under th
   expect(JSON.stringify(error)).not.toContain('secret');
   expect(isCancelledError({ code: 'DECLINED', title: 'Declined', message: 'The request was not approved.' })).toBe(false);
 });
+
+it('shows the host\'s words when Omniview could not ask for a confirmation, as a source that is away', () => {
+  const error = parseAppError({ code: 'CONFIRMATION_UNAVAILABLE', title: 'secret-title', message: 'secret-body', suggestions: ['secret'] });
+  expect(error).toMatchObject({
+    type: 'omniview:connection/failed', code: 'CONFIRMATION_UNAVAILABLE', status: 503, recovery: 'none', class: 'offline',
+    title: 'Confirmation unavailable', detail: 'Omniview could not ask for a confirmation.',
+  });
+  expect(JSON.stringify(error)).not.toContain('secret');
+});

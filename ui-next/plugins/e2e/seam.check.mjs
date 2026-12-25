@@ -590,7 +590,7 @@ const EXTENSIONS_CONTROLS = {
   'command-tab-switch': /a command that was running when the person switched to another tab and came back still reports its result, and its item says that it runs meanwhile/,
   'command-failure': /a command that refuses is told as an error with its reason and is an error of Problems/,
   'command-web-context': /the browser command request separates the displayed row name from its opaque key and carries only the projected facts/,
-  'command-web-refusal': /the host refuses native consent in a browser with UNAVAILABLE/,
+  'command-web-refusal': /the host refuses native consent in a browser with CONFIRMATION_UNAVAILABLE/,
   'command-web-no-prompt': /the browser never presents a local approval dialog for the refused command/,
   'command-web-no-run': /refusing native consent starts no contributor code, makes no backend call, and tells only that the command did not run/,
   'command-names-told': /the notice that tells what a command chosen in the menu of a row came to is titled with the item and the row's name, and the key of the row is nowhere in it/,
@@ -1073,7 +1073,7 @@ const RUNTIME_ALLOW = [
   },
   {
     phases: [EXTENSIONS_GROUP],
-    reason: "the extension scenario chooses the fixture's Purge cache once. Browser mode has no native presenter, so Run command returns an UNAVAILABLE error (503 in the Wails 422 response). Only the call whose complete response the scenario verified is allowed.",
+    reason: "the extension scenario chooses the fixture's Purge cache once. Browser mode has no native presenter, so Run command returns a CONFIRMATION_UNAVAILABLE error (503 in the Wails 422 response). Only the call whose complete response the scenario verified is allowed.",
     test: (failure) => {
       const callId = VERIFIED_EXTENSION_COMMAND_REFUSALS.get(failure.page);
       return callId !== undefined &&
@@ -16469,12 +16469,12 @@ async function checkExtensions(browser, engine, binary, work) {
       'command-web-refusal',
       () => { status = 200; },
       () => { status = wireStatus; },
-      async () => assert.deepEqual([status, error?.status, error?.code], [422, 503, 'UNAVAILABLE'], `${engine}: the host refuses native consent in a browser with UNAVAILABLE`),
+      async () => assert.deepEqual([status, error?.status, error?.code], [422, 503, 'CONFIRMATION_UNAVAILABLE'], `${engine}: the host refuses native consent in a browser with CONFIRMATION_UNAVAILABLE`),
     );
     // The runtime summary truncates the body. Admit only this call, based on its
     // complete structured response, even when a control removes the assertion.
     const commandCallId = call['call-id'];
-    if (wireStatus === 422 && error?.status === 503 && error?.code === 'UNAVAILABLE' &&
+    if (wireStatus === 422 && error?.status === 503 && error?.code === 'CONFIRMATION_UNAVAILABLE' &&
         typeof commandCallId === 'string' && commandCallId.length > 0 && commandCallId.length <= 128) {
       VERIFIED_EXTENSION_COMMAND_REFUSALS.set(page, commandCallId);
     }
