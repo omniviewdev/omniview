@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	pluginlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
@@ -26,13 +27,14 @@ func activeWorkLister(
 	logsController pluginlogs.Controller,
 	networkerController networker.Controller,
 	activityService *activity.Service,
+	endings *actions.Endings,
 ) func() []ActiveWork {
 	return func() []ActiveWork {
 		work := []ActiveWork{}
 		work = append(work, activeTerminals(execController)...)
 		work = append(work, activeLogStreams(logsController)...)
 		work = append(work, activePortForwards(networkerController)...)
-		return append(work, activeTasks(activityService)...)
+		return append(work, activeTasks(activityService, endings)...)
 	}
 }
 
@@ -80,10 +82,35 @@ func activePortForwards(controller networker.Controller) []ActiveWork {
 	return work
 }
 
-func activeTasks(service *activity.Service) []ActiveWork {
+// endsWithConnection words the terminals and port forwards that the end of a connection ends.
+func endsWithConnection(terminals, forwards interface{ CountSessions(string, string) int }) func(string, string) string {
+	return func(plugin, connection string) string {
+		var ends []string
+		for _, kind := range []struct {
+			count int
+			noun  string
+		}{{terminals.CountSessions(plugin, connection), "terminal"}, {forwards.CountSessions(plugin, connection), "port forward"}} {
+			switch kind.count {
+			case 0:
+			case 1:
+				ends = append(ends, "1 "+kind.noun)
+			default:
+				ends = append(ends, fmt.Sprintf("%d %ss", kind.count, kind.noun))
+			}
+		}
+		return strings.Join(ends, ", ")
+	}
+}
+
+// activeTasks leaves out the operations that the host asks about itself before a restart (UpdateService.Restart).
+func activeTasks(service *activity.Service, endings *actions.Endings) []ActiveWork {
+	asked := make(map[string]bool)
+	for _, op := range endings.Running(actions.EndScope{PluginID: "", ConnectionID: ""}) {
+		asked[op.ID] = true
+	}
 	var work []ActiveWork
 	for _, record := range service.Snapshot().Records {
-		if record.Task == nil {
+		if record.Task == nil || asked[record.ID] {
 			continue
 		}
 		switch record.Task.State {

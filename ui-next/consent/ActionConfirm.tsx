@@ -1,9 +1,12 @@
 import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CONSENT_ALLOW, CONSENT_TITLE, ConsentDetails, cut, dependentsFact, dependentsRollup, linkedFact, linkedRollup, Titled, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
+import { useArmed } from './armed';
+import { EndOperations } from './EndOperations';
+import { useContentHeight } from './contentHeight';
 
 // A plugin's message, and a parameter's value and name, are cut where they are long, and the cut is said. The whole text is in Details.
 const MESSAGE_LIMIT = 300;
@@ -24,8 +27,6 @@ const ID_ENDS = { head: 28, tail: 40 } as const;
 const NAME_ENDS = { whole: 40, tail: 20 } as const;
 // The labels that are the host's own. A plugin's label that reads as one of them says that it is a scope's.
 const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why']);
-// The command that approves does nothing for this long after the page is first drawn: an Enter or a click that was already on its way when the window appeared lands on a command that is not armed yet.
-const ARMING_MS = 500;
 // What a person types when the page has no name of the subject to ask for. It is the host's own word, by the effect, and never one that a plugin wrote.
 const hostVerb = (effect: string) => (effect === 'destructive' ? 'delete' : 'confirm');
 
@@ -391,7 +392,11 @@ function Said({ text }: { readonly text: string }) {
 }
 
 // The page is the window: no card, no backdrop, no close control. The native window's own close denies.
-export function ActionConfirm({ request, onDecision, onContentHeight }: ActionConfirmProps) {
+export function ActionConfirm({ request, ...rest }: ActionConfirmProps) {
+  return request.stage === 'end-operations' ? <EndOperations request={request} {...rest} /> : <Question request={request} {...rest} />;
+}
+
+function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) {
   const titleId = useId();
   const messageId = useId();
   const factsId = useId();
@@ -405,37 +410,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  // The window is as tall as this page's content. The scroller takes whatever the header and footer leave, so the
-  // content's height is the page's own height less the scroller's slack: more than the viewport when the details do
-  // not fit, less when they do. It is read after every commit that can change it, and again once fonts are in, as
-  // they change where lines break. The content is everything in the scroller, from the top of its first element to the bottom of its last.
-  useLayoutEffect(() => {
-    const frame = root.current;
-    const area = scroller.current;
-    const top = header.current;
-    const first = area?.firstElementChild;
-    const last = area?.lastElementChild;
-    if (frame === null || area === null || top === null || !first || !last || !onContentHeight) {
-      return undefined;
-    }
-
-    let isCurrent = true;
-    const report = () => {
-      // A header that the window is too short for scrolls, and what it does not show counts as well.
-      const height = Math.ceil(frame.clientHeight + Math.max(0, top.scrollHeight - top.clientHeight) - area.clientHeight + last.getBoundingClientRect().bottom - first.getBoundingClientRect().top);
-      // Without a layout there is nothing to say.
-      if (isCurrent && height > 0) {
-        onContentHeight(height);
-      }
-    };
-
-    report();
-    void document.fonts?.ready.then(report);
-
-    return () => {
-      isCurrent = false;
-    };
-  }, [open, isMore, onContentHeight]);
+  useContentHeight({ root, header, scroller }, `${String(open)} ${String(isMore)}`, onContentHeight);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -451,16 +426,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
     };
   }, [onDecision]);
 
-  // The command that approves is armed once, a moment after the page is first drawn.
-  const [isArmed, setArmed] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setArmed(true);
-    }, ARMING_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, []);
+  const isArmed = useArmed();
 
   const { subject, context, pageOf, borrowed } = request;
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;

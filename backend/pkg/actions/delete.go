@@ -296,8 +296,8 @@ func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input D
 	if !humanInvocation(ctx) {
 		return DeleteBatchResult{}, resourcev2.NewError(actionForbiddenCode, "Deletion requires an admitted window.")
 	}
-	if h.runs.Blocked(pluginID) {
-		return DeleteBatchResult{}, unavailableAction()
+	if err = h.runs.refuses(pluginID, "", firstTarget.Connection); err != nil {
+		return DeleteBatchResult{}, err
 	}
 	caller, _ := invocation.FromContext(ctx)
 	key := deleteFlightKey{owner: caller.Principal(), plugin: pluginID, token: token}

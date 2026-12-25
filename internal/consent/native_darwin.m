@@ -60,3 +60,45 @@ bool omniviewIsolateConsentWebView(const char *document) {
         return true;
     }
 }
+
+// While the dialog is open its loop is nested in a block of the main queue, which therefore runs no other: only blocks of the run loop do.
+static void onModalLoop(void (^block)(void)) {
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), (__bridge CFTypeRef)NSModalPanelRunLoopMode, block);
+    CFRunLoopWakeUp(CFRunLoopGetMain());
+}
+
+void omniviewRaiseSystemDialog(void) {
+    onModalLoop(^{
+        [NSApp activateIgnoringOtherApps:YES];
+        [NSApp.modalWindow makeKeyAndOrderFront:nil];
+    });
+}
+
+bool omniviewSystemDialogShown(void) {
+    static bool first = true;
+    static id escape = nil;
+    __block bool shown = false;
+    dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+    onModalLoop(^{
+        shown = NSApp.modalWindow.isVisible;
+        if (shown && first) {
+            first = false;
+            // A process that never had a window is behind every other, and Escape has no button of its own beside Return.
+            NSApp.modalWindow.level = NSFloatingWindowLevel;
+            [NSApp activateIgnoringOtherApps:YES];
+            [NSApp.modalWindow makeKeyAndOrderFront:nil];
+            escape = [[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+                if (event.keyCode != 53) {
+                    return event;
+                }
+                [NSApp stopModalWithCode:NSAlertFirstButtonReturn]; // Wails adds the last button first: Keep running.
+                return nil;
+            }] retain];
+        }
+        dispatch_semaphore_signal(answered);
+    });
+    // The block may still run after this: it holds what it uses.
+    bool inTime = dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) == 0;
+    dispatch_release(answered);
+    return inTime && shown;
+}

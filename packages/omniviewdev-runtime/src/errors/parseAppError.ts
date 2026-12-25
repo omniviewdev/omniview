@@ -24,6 +24,7 @@ const resourceCodes: Record<string, readonly [string, number, AppError['recovery
   CANCELLED: [ErrorTypes.CANCELLED, 499, 'none'],
   DECLINED: [ErrorTypes.ACTION_DECLINED, 499, 'none'],
   CONFIRMATION_UNAVAILABLE: [ErrorTypes.CONNECTION_FAILED, 503, 'none'],
+  ENDING: [ErrorTypes.CONNECTION_FAILED, 503, 'none'],
   TIMEOUT: [ErrorTypes.RESOURCE_TIMEOUT, 408, 'none'],
   UNAVAILABLE: [ErrorTypes.CONNECTION_FAILED, 503, 'reconnect'],
   CONNECTION_ERROR: [ErrorTypes.CONNECTION_FAILED, 503, 'reconnect'],
@@ -73,10 +74,11 @@ const hostCredentialWords: Record<string, { readonly title: string; readonly det
   },
 };
 
-/** The words of the classes that the host alone raises, outside the credential store: the person's answer in the confirmation window, and a window that could not be asked. */
+/** The words of the classes that the host alone raises, outside the credential store: the person's answer in the confirmation window, a window that could not be asked, and a run refused because what it runs on is ending. */
 const hostClassWords: Record<string, { readonly title: string; readonly detail: string }> = {
   DECLINED: { title: 'Declined', detail: 'The request was not approved.' },
   CONFIRMATION_UNAVAILABLE: { title: 'Confirmation unavailable', detail: 'Omniview could not ask for a confirmation.' },
+  ENDING: { title: 'Not started', detail: 'The action did not run: what it runs on is ending.' },
 };
 
 /** The tokens a terminal's SHELL_UNAVAILABLE problem uses (backend/pkg/terminal, internal/shellenv); any other token is 'other'. */

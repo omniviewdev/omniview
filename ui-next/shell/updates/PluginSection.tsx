@@ -59,7 +59,7 @@ export default function PluginSection({ updates, snapshot, main, onReview, reloa
               <div>
                 <Text>{`${item.name}  ${item.installedVersion} → ${item.version}`}</Text>
                 {' '}
-                <Text tone="muted">{[item.registry, channelName(item.channel)].filter(Boolean).join(' · ')}</Text>
+                <Text tone="muted">{[item.registry, channelName(item.channel), item.waitsFor === 0 ? '' : `Waiting for ${item.waitsFor} ${item.waitsFor === 1 ? 'operation' : 'operations'}`].filter(Boolean).join(' · ')}</Text>
               </div>
               <Button size="row" description={item.name} disabledReason={updating ? 'The plugins are being updated.' : undefined} onClick={() => {
                 onReview(item);

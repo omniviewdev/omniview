@@ -704,8 +704,8 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 	if err := recheckActionPolicy(ctx); err != nil {
 		return nil, nil, nil, err
 	}
-	if h.runs.Blocked(target.Provider) {
-		return nil, nil, nil, unavailableAction()
+	if err := h.runs.refuses(target.Provider, "", target.Connection); err != nil {
+		return nil, nil, nil, err
 	}
 	recorder, ok := h.recorder.(batchRecorder)
 	if !ok {
@@ -916,8 +916,8 @@ func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, d
 	if h.recorder == nil {
 		return input, nil, missingRecorder()
 	}
-	if h.runs.Blocked(target.Provider) {
-		return input, nil, unavailableAction()
+	if err := h.runs.refuses(target.Provider, "", target.Connection); err != nil {
+		return input, nil, err
 	}
 	pending, err := h.beginConsent(h.withTraceStageFilter(ctx), lifetime)
 	if err != nil {

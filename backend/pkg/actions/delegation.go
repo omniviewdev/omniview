@@ -101,10 +101,7 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 	if err != nil {
 		return ctx, err
 	}
-	var called string
-	if names, ok := h.host.(interface{ ConsentConnectionName(string, string) string }); ok {
-		called = names.ConsentConnectionName(descriptor.ConnectionOwner, connection)
-	}
+	called := h.connectionName(descriptor.ConnectionOwner, connection)
 	return context.WithValue(loan.Context, loanKey{}, &lentRun{
 		check: loan.Check, record: recordedOwner{owner: descriptor.ConnectionOwner, connection: called},
 		kind: consentText(loan.ChosenKind, subjectLabelRunes),
@@ -113,6 +110,14 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner, Object: nil, Given: nil,
 		},
 	}), nil
+}
+
+// connectionName is what the host's list calls a connection, empty where it has no name for it.
+func (h *Hub) connectionName(plugin, connection string) string {
+	if names, ok := h.host.(interface{ ConsentConnectionName(string, string) string }); ok {
+		return names.ConsentConnectionName(plugin, connection)
+	}
+	return ""
 }
 
 // givenTimestampKind is the kind of a value that names an instant.

@@ -1,0 +1,15 @@
+package consent
+
+import (
+	"context"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+)
+
+// Presenter is the host's confirmation window.
+type Presenter interface {
+	access.Approver
+	// ApproveEnd asks before an end cuts off running operations. The window follows changes. One that shows nothing in time, or freezes, is no
+	// answer: the system's own dialog asks instead, and an error says that neither could.
+	ApproveEnd(ctx context.Context, question access.Confirmation, changes <-chan access.EndChange) (bool, error)
+}

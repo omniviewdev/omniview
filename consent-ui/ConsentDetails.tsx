@@ -1,10 +1,11 @@
 import { Fragment } from 'react';
-import type { ActionConfirmProps, TitlePart } from './ConsentPage';
+import type { ActionConfirmProps, EndedOperation, TitlePart } from './ConsentPage';
 import type { DependentCounts, LinkedEvidence, LinkedResource, NativeDetails } from './NativeArguments';
 
 export const CONSENT_TITLE = 'Allow action request?';
 export const CONSENT_MESSAGE = 'Approval applies only to this request. Canceling or closing the window denies it.';
 export const CONSENT_ALLOW = 'Allow';
+export const KEEP_RUNNING = 'Keep running';
 
 const stageCopy: Readonly<Record<ActionConfirmProps['request']['stage'], { readonly label: string; readonly note?: string }>> = {
   group: { label: 'Connection and resolution', note: 'Does not approve an exact action' },
@@ -12,6 +13,7 @@ const stageCopy: Readonly<Record<ActionConfirmProps['request']['stage'], { reado
   'action-batch': { label: 'Exact action batch', note: 'Same parameters for every target' },
   'resource-delete': { label: 'Resource deletion', note: 'Provider defaults' },
   command: { label: 'Extension command' },
+  'end-operations': { label: 'Running operations' },
   settings: { label: 'Host settings change' },
   'plugin-install': { label: 'Plugin installation from a file', note: 'Its code will run' },
   credential: { label: 'Copy bearer credential to clipboard', note: 'Anyone with it can use the relay as its policy allows' },
@@ -504,3 +506,6 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
     </>
   );
 }
+
+/** Whose operation it is: the plugin, as the host's records name it, and the connection. */
+export const sourceOf = ({ plugin, where = '' }: EndedOperation): string => [plugin, where].filter((part) => part !== '').map((part) => visibleText(part)).join(' · ');

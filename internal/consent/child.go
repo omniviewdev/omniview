@@ -18,6 +18,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/window"
 )
 
@@ -48,6 +49,9 @@ func RunChild(args []string, assets embed.FS) (bool, int) {
 	}
 	if len(args) != 1 {
 		return true, exitFailure
+	}
+	if args[0] == systemArgument {
+		return true, runSystemChild()
 	}
 	return true, runChild(assets)
 }
@@ -91,7 +95,7 @@ func pipe(file *os.File) bool {
 }
 
 // receive reads the one frame the parent sends and arms the dialog with it,
-// then holds the pipe. EOF or any unexpected data is revocation, never another
+// then holds the pipe, on which only the changes of a followed prompt may come. EOF or any unexpected data is revocation, never another
 // prompt or decision; so is EOF, or a frame that cannot be shown, before the
 // prompt. Either way the dialog ends without a proof.
 func (d *dialog) receive(parent io.Reader) {
@@ -101,6 +105,13 @@ func (d *dialog) receive(parent io.Reader) {
 		return
 	}
 	d.arm(frame)
+	for frame.Followed {
+		var change access.EndChange
+		if readPacket(parent, maxPromptBytes, &change) != nil {
+			return
+		}
+		d.follow(change)
+	}
 	var unexpected [1]byte
 	_, _ = parent.Read(unexpected[:])
 }
@@ -128,14 +139,20 @@ func newWailsDialog(profile string, d *dialog, handler http.Handler, output io.W
 	if !ok {
 		return nil, nil, false
 	}
+	var writing sync.Mutex
+	finished := false
+	d.beat = func() {
+		writing.Lock()
+		defer writing.Unlock()
+		if !finished {
+			_, _ = output.Write(beat[:])
+		}
+	}
 	finish := sync.OnceFunc(func() {
-		if !d.isArmed() {
-			// A child that never received a prompt has no decision to report.
-			return
-		}
-		if proof, err := encodePayload(d.proof(), maxProofBytes); err == nil {
-			_ = writePacket(output, proof)
-		}
+		writing.Lock()
+		defer writing.Unlock()
+		finished = true
+		d.report(output)
 	})
 	options := application.Options{
 		Name:    "Omniview Action Confirmation",
@@ -155,11 +172,28 @@ func newWailsDialog(profile string, d *dialog, handler http.Handler, output io.W
 	return application.New(options), finish, true
 }
 
+// report writes the decision. A child that never received a prompt has none, and one that lost its page has none of the person.
+func (d *dialog) report(output io.Writer) {
+	if !d.isArmed() || d.unanswered() {
+		return
+	}
+	if proof, err := encodePayload(d.proof(), maxProofBytes); err == nil {
+		_ = writePacket(output, proof)
+	}
+}
+
 func openConsentWindow(app *application.App, d *dialog) *application.WebviewWindow {
 	view := window.NewWebviewWindow(app, consentWindowOptions())
 	d.bindWindow(view.ID())
 	d.onResize = func() {
 		application.InvokeAsync(func() { fitToContent(app, view, d) })
+	}
+	d.onRaise = func() {
+		application.InvokeAsync(func() {
+			if d.canShow() && view.IsVisible() {
+				view.Focus()
+			}
+		})
 	}
 	view.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { d.revoke() })
 	prepareNativeWindow(view, d)
@@ -337,7 +371,9 @@ func runWailsDialog(app *application.App, view *application.WebviewWindow, dialo
 		application.InvokeAsync(func() {
 			// The decision is made. Do not leave the dialog up while the
 			// process shuts down and the host reads the proof.
-			view.Hide()
+			if view != nil {
+				view.Hide()
+			}
 			app.Quit()
 		})
 	}()

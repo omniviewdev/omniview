@@ -70,6 +70,8 @@ type Controller interface {
 
 	// ListAllPortForwardSessions returns all port forward sessions across all plugins
 	ListAllPortForwardSessions() ([]*networker.PortForwardSession, error)
+	// CountSessions is how many port forwards run on a connection.
+	CountSessions(pluginID, connectionID string) int
 
 	// FindPortForwardSessions returns a list of port forward sessions for a plugin
 	FindPortForwardSessions(
@@ -401,6 +403,18 @@ func (c *controller) ListPortForwardSessions(
 	return provider.ListPortForwardSessions(
 		c.getConnectedCtx(invocation.HostContext(ctx), pluginID, connectionID),
 	)
+}
+
+func (c *controller) CountSessions(pluginID, connectionID string) int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	count := 0
+	for _, session := range c.sessionIndex {
+		if session.pluginID == pluginID && session.connectionID == connectionID {
+			count++
+		}
+	}
+	return count
 }
 
 //nolint:nonamedreturns // The deferred span records the returned error.
