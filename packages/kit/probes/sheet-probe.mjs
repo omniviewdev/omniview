@@ -40,6 +40,8 @@ let OFF = process.env.ASSERTION_OFF && process.env.ASSERTION_OFF !== 'says' ? ne
 const SHOTS = process.env.SHOTS;
 const REPORT = process.env.REPORT;
 const EXAMPLE = '[data-example="Sheet/OpenedFromTheButton"]';
+// The Sheet's own dialog: the parts page also draws a sample dialog that stands open inside each theme gallery (#1078).
+const SHEET = 'dialog[data-ov-part="sheet"]';
 const CYCLE = ['Close', 'General', 'Appearance', 'Keyboard', 'Display name'];
 
 const failures = [];
@@ -60,9 +62,13 @@ const near = (a, b, tolerance = 0.51) => Math.abs(a - b) <= tolerance;
 async function openPage(browser, size, partsUrl, errors) {
   const context = await browser.newContext({ viewport: size });
   const page = await context.newPage();
-  page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
+  // A deferred ResizeObserver delivery is the parts page's, which mounts every example at once, and WebKit says it as an error (tree-probe.mjs leaves it out too).
+  page.on('pageerror', (error) => {
+    if (!error.message.startsWith('ResizeObserver loop')) errors.push(error.message.slice(0, 200));
+  });
+  // `/missing/` is the parts page's own picture of a plugin whose icon file is not there (#1010).
   page.on('response', (response) => {
-    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico') && !response.url().includes('/wails/')) errors.push(`${response.status()} ${response.url()}`);
+    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico') && !response.url().includes('/wails/') && !response.url().includes('/missing/')) errors.push(`${response.status()} ${response.url()}`);
   });
   page.on('console', (message) => {
     if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) errors.push(message.text().slice(0, 200));
@@ -77,13 +83,13 @@ const setTheme = (page, id) => page.evaluate((theme) => document.documentElement
 
 /** What the page says now: the dialogs, the one that is open and modal, where the focus is. Runs in the page. */
 const read = (page) =>
-  page.evaluate((example) => {
+  page.evaluate(({ example, sheet }) => {
     const name = (element) => {
       if (element === null) return 'nothing';
       if (element === document.body) return 'body';
       return (element.getAttribute('aria-label') ?? (element.labels && element.labels[0] ? element.labels[0].textContent : null) ?? (element.textContent ?? '').trim()).slice(0, 40);
     };
-    const dialogs = [...document.querySelectorAll('dialog')];
+    const dialogs = [...document.querySelectorAll(sheet)];
     const dialog = dialogs.find((candidate) => candidate.open) ?? null;
     const figure = document.querySelector(example);
     const opener = [...figure.querySelectorAll('button')].find((button) => (button.textContent ?? '').trim() === 'Open sheet');
@@ -96,9 +102,9 @@ const read = (page) =>
       active: name(active),
       onOpener: active === opener,
       onBody: active === document.body || active === null,
-      value: document.querySelector('dialog[open] input')?.value ?? null,
+      value: document.querySelector(`${sheet}[open] input`)?.value ?? null,
     };
-  }, EXAMPLE);
+  }, { example: EXAMPLE, sheet: SHEET });
 
 const opener = (page) => page.locator(`${EXAMPLE} button`, { hasText: 'Open sheet' });
 
@@ -106,23 +112,23 @@ async function openWithMouse(page) {
   const button = opener(page);
   await button.scrollIntoViewIfNeeded();
   await button.click();
-  await page.waitForSelector('dialog[open]');
+  await page.waitForSelector(`${SHEET}[open]`);
 }
 
 async function openWithKeyboard(page) {
   await opener(page).focus();
   await page.keyboard.press('Enter');
-  await page.waitForSelector('dialog[open]');
+  await page.waitForSelector(`${SHEET}[open]`);
 }
 
 /** Waits until no dialog is open (an assertion that it closes), without throwing when it never does. */
-const closed = (page) => page.waitForSelector('dialog[open]', { state: 'detached', timeout: 1500 }).then(() => true, () => false);
+const closed = (page) => page.waitForSelector(`${SHEET}[open]`, { state: 'detached', timeout: 1500 }).then(() => true, () => false);
 
 /** A sheet left open by a step that did not close it, or a fault that closed it: the next step starts from a closed page. */
 async function reset(page) {
   if ((await read(page)).open > 0) {
     await page.keyboard.press('Escape');
-    if (!(await closed(page))) await page.evaluate(() => document.querySelector('dialog[open]')?.close());
+    if (!(await closed(page))) await page.evaluate((sheet) => document.querySelector(`${sheet}[open]`)?.close(), SHEET);
   }
 }
 
@@ -146,7 +152,7 @@ async function steps(page, engine, where, size) {
 
     // inert: every control of the page behind refuses the focus
     const refused = await page.evaluate(() => {
-      const dialog = document.querySelector('dialog[open]');
+      const dialog = document.querySelector('dialog[data-ov-part="sheet"][open]');
       const took = [];
       for (const control of [...document.querySelectorAll('button, input, select, a[href]')].filter((element) => !dialog.contains(element)).slice(0, 40)) {
         control.focus();
@@ -162,7 +168,7 @@ async function steps(page, engine, where, size) {
         const box = element.getBoundingClientRect();
         return { x: box.x, y: box.y, w: box.width, h: box.height };
       };
-      const dialog = document.querySelector('dialog[open]');
+      const dialog = document.querySelector('dialog[data-ov-part="sheet"][open]');
       const part = (name) => dialog.querySelector(`[data-ov-part="${name}"]`);
       const style = (element, property) => getComputedStyle(element)[property];
       return {
@@ -192,7 +198,7 @@ async function steps(page, engine, where, size) {
 
     // paint: what the frame paints is the token it names, in this theme; the page is not veiled
     const paint = await page.evaluate(() => {
-      const dialog = document.querySelector('dialog[open]');
+      const dialog = document.querySelector('dialog[data-ov-part="sheet"][open]');
       const frameElement = dialog.querySelector('[data-ov-part="frame"]');
       const title = dialog.querySelector('[data-ov-part="title"]');
       const probe = document.createElement('div');
@@ -233,7 +239,7 @@ async function steps(page, engine, where, size) {
     if (theme !== 'solarized-light') {
       if (!(await page.evaluate(() => typeof window.axe !== 'undefined'))) await page.addScriptTag({ path: AXE });
       const found = await page.evaluate(async () => {
-        const result = await window.axe.run(document.querySelector('dialog[open]'), { resultTypes: ['violations'] });
+        const result = await window.axe.run(document.querySelector('dialog[data-ov-part="sheet"][open]'), { resultTypes: ['violations'] });
         return result.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact ?? '')).map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`);
       });
       check(found.length === 0, here, 'axe', found.join(' | '));
@@ -260,7 +266,7 @@ async function steps(page, engine, where, size) {
     ['forward', key, Array.from({ length: 12 }, (_, index) => CYCLE[(index + 1) % CYCLE.length])],
     ['backward', back, Array.from({ length: 12 }, (_, index) => CYCLE[(CYCLE.length - 1 - (index % CYCLE.length) + CYCLE.length) % CYCLE.length])],
   ]) {
-    await page.evaluate(() => document.querySelector('dialog[open] [data-ov-part="close"]')?.focus());
+    await page.evaluate(() => document.querySelector('dialog[data-ov-part="sheet"][open] [data-ov-part="close"]')?.focus());
     for (let index = 0; index < 12; index += 1) {
       await page.keyboard.press(press);
       const now = await read(page);
@@ -274,9 +280,9 @@ async function steps(page, engine, where, size) {
   report.runs[`${where}/trap`] = trap;
 
   // scrim: a press outside the frame
-  await page.evaluate(() => document.querySelector('dialog[open] [data-ov-part="close"]')?.focus());
+  await page.evaluate(() => document.querySelector('dialog[data-ov-part="sheet"][open] [data-ov-part="close"]')?.focus());
   const rect = await page.evaluate(() => {
-    const box = document.querySelector('dialog[open] [data-ov-part="frame"]').getBoundingClientRect();
+    const box = document.querySelector('dialog[data-ov-part="sheet"][open] [data-ov-part="frame"]').getBoundingClientRect();
     return { left: box.left, top: box.top, bottom: box.bottom };
   });
   await page.mouse.click(Math.round(rect.left / 2), Math.round(size.height / 2));
@@ -293,7 +299,7 @@ async function steps(page, engine, where, size) {
 
   // draft: Escape in a field with a draft is the field's; the next Escape closes
   await openWithMouse(page);
-  const field = page.locator('dialog[open]').getByRole('textbox', { name: 'Display name' });
+  const field = page.locator(`${SHEET}[open]`).getByRole('textbox', { name: 'Display name' });
   await field.click();
   const applied = (await read(page)).value;
   await page.keyboard.type(' 2');
@@ -325,7 +331,7 @@ async function steps(page, engine, where, size) {
   // close: opened from the keyboard, closed by a press on Close
   await openWithKeyboard(page);
   await page.evaluate(() => (window.__step = 'close'));
-  await page.locator('dialog[open] [data-ov-part="close"]').click();
+  await page.locator(`${SHEET}[open] [data-ov-part="close"]`).click();
   const closedByClose = await closed(page);
   await page.evaluate(() => (window.__step = ''));
   const afterClose = await read(page);
