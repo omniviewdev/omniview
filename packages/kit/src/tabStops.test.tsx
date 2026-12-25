@@ -7,9 +7,6 @@ import { RovingGroup } from './components/RovingGroup';
 // WebKit's Tab passes by a button, a link, a checkbox, a radio, a range and a colour input that names no tabindex (rule 19: every control is a Tab stop). This reads the attribute of every one the kit's examples draw.
 const NEEDS_TABINDEX = 'button, a[href], input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"]';
 
-// The kit's Checkbox and the link of a page's path get theirs in #1963.
-const ELSEWHERE = 'input[type="checkbox"][class*="_box_"], button[class*="_crumbLink_"]';
-
 describe('the Tab stops of the parts in WebKit', () => {
   // jsdom has neither: the parts that measure themselves or paint a canvas are drawn all the same.
   beforeEach(() => {
@@ -42,7 +39,7 @@ describe('the Tab stops of the parts in WebKit', () => {
         const view = render(<Example />);
 
         for (const element of view.baseElement.querySelectorAll(NEEDS_TABINDEX)) {
-          if (!element.hasAttribute('tabindex') && !element.matches(`:disabled, ${ELSEWHERE}`)) {
+          if (!element.hasAttribute('tabindex') && !element.matches(':disabled')) {
             missing.add(`${part}.${name}: ${element.outerHTML.slice(0, 110)}`);
           }
         }

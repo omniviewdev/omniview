@@ -356,7 +356,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
                   ) : crumb.onSelect === undefined ? (
                     <span>{crumb.label}</span>
                   ) : (
-                    <button type="button" className={styles.crumbLink} onClick={crumb.onSelect}>
+                    <button type="button" tabIndex={0} className={styles.crumbLink} onClick={crumb.onSelect}>
                       {crumb.label}
                     </button>
                   )}
