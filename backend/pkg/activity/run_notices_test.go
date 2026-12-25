@@ -2,6 +2,7 @@ package activity
 
 import (
 	"encoding/json"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -64,9 +65,9 @@ func TestWithoutItsWindowTheFocusedOneTells(t *testing.T) {
 func TestAWindowThatIsGoneTellsNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		pages := map[string]application.Window{"a": &batchPageWindow{batchTestWindow: batchTestWindow{activityTestWindow: activityTestWindow{Window: nil, id: 1}}, client: "a"}}
-		open := true
+		var closed atomic.Bool
 		realm := invocation.NewWindowRealm(nil, invocation.WithPageSweep(func(client string) application.Window {
-			if open {
+			if !closed.Load() {
 				return pages[client]
 			}
 			return nil
@@ -75,7 +76,7 @@ func TestAWindowThatIsGoneTellsNothing(t *testing.T) {
 		s, _ := testService(t)
 		defer func() { require.NoError(t, s.Shutdown()) }()
 		id := endedRun(t, s, starter)
-		open = false
+		closed.Store(true)
 		time.Sleep(3 * time.Second)
 		require.Equal(t, mine(id), s.takeNotices([]string{id}, false, true, aWindow()))
 	})

@@ -69,6 +69,7 @@ describe('the notice of a window', () => {
   it('tells once what ended together, and what ended before the window came not at all', async () => {
     const f = follow();
     f.begin('old');
+    await wait(60_000);
     f.end('old');
     f.runs.attach();
     f.begin('one');

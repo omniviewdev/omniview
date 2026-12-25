@@ -35,10 +35,10 @@ export function RunNoticeView({ notice, first, actions }: { readonly notice: Run
         <Icon name={CLASS_GLYPHS[notice.class]} />
         <span className={styles.line}>
           <span className={styles.title} dir="auto">{title}</span>{' '}
-          {place === undefined ? null : <><span className={styles.place}>{place}</span>{' '}</>}
+          {place === undefined ? null : <><span className={styles.place} data-long={place.length > 10 ? '' : undefined}>{place}</span>{' '}</>}
           {word === undefined ? null : <><span className={styles.word}>{word}</span>{' '}</>}
-          {cause === undefined ? null : <span aria-hidden="true">· </span>}
-          {cause === undefined ? null : <span className={styles.cause} dir="auto">{cause}</span>}
+          {cause === undefined ? null : <span aria-hidden="true">·</span>}
+          {cause === undefined ? null : <span className={styles.cause} data-long={cause.length > 20 ? '' : undefined} dir="auto">{cause}</span>}
         </span>
       </button>
       {notice.class === 'asks' && notice.rows.length === 1 ? (
