@@ -381,91 +381,110 @@ func (r GrantRequest) Rows() ([]access.TitlePart, []access.Fact, string) {
 		{Text: "Let ", Value: false, Name: ""}, {Text: name, Value: true, Name: ""}, {Text: " use ", Value: false, Name: ""},
 		{Text: label, Value: true, Name: ""}, {Text: "?", Value: false, Name: ""},
 	}
-	var facts []access.Fact
-	row := func(label string, values ...access.FactValue) {
-		facts = append(facts, access.Fact{Label: label, Values: values})
-	}
-	value := func(text, note string) access.FactValue {
-		return access.FactValue{Text: text, Note: note, Help: "", Warn: "", Address: false}
-	}
-	row("Credential", value(label, grantText(grantTypeTitle(r.Type), maxGrantType)))
-	if r.ConnectionID != "" {
-		kind := "connection"
-		if r.Datasources {
-			kind = "data source"
-		}
-		row("For", value(cmp.Or(grantText(r.ConnectionName, maxGrantLabel), grantText(r.ConnectionID, maxGrantPluginID)), kind))
-	}
-	if r.Datasources && r.ConnectionID != "" {
-		var sends []access.FactValue
-		for _, address := range r.SendsTo {
-			warn := ""
-			if strings.HasPrefix(address, "http://") {
-				warn = "Not encrypted"
-			}
-			sends = append(sends, access.FactValue{Text: grantText(address, maxGrantRead), Note: "", Help: "", Warn: warn, Address: true})
-		}
-		if len(sends) == 0 {
-			sends = []access.FactValue{value("No address in its settings", "")}
-		}
-		row("Sends to", sends...)
-		if len(r.MayName) != 0 {
-			var may []access.FactValue
-			for _, setting := range r.MayName {
-				may = append(may, value(grantText(setting.Text, maxGrantValue), grantText(setting.Note, maxGrantParameter)))
-			}
-			row("May send to", may...)
-		}
-	}
-	if recipe := r.Recipe; recipe != nil {
-		issuer := cmp.Or(grantText(recipe.PluginName, maxGrantPluginName), grantText(recipe.Plugin, maxGrantPluginID))
-		row("Issued by", value(issuer, grantText(recipe.Plugin, maxGrantPluginID)))
-		row("Issuer", value(cmp.Or(grantText(recipe.Title, maxGrantLabel), grantText(recipe.Issuer, maxGrantLabel)), ""))
-		row("Signs in as", value(grantText(recipe.Candidate, maxGrantValue), ""))
-		for _, input := range recipe.Inputs {
-			row("Made from", value(cmp.Or(grantText(input, maxGrantLabel), "(no name)"), ""))
-		}
-		var parameters []access.FactValue
-		for i, parameter := range recipe.Parameters {
-			if i == maxGrantParameters {
-				parameters = append(parameters, value("and "+strconv.Itoa(len(recipe.Parameters)-i)+" more", ""))
-				break
-			}
-			shown := "(set, not shown)"
-			if !parameter.Secret {
-				shown = grantText(parameter.Value, maxGrantValue)
-			}
-			parameters = append(parameters, value(shown, grantText(parameter.Label, maxGrantParameter)))
-		}
-		if len(parameters) != 0 {
-			row("Parameters", parameters...)
-		}
+	rows := grantRows{facts: nil}
+	rows.add("Credential", grantValue(label, grantText(grantTypeTitle(r.Type), maxGrantType)))
+	r.targetRows(&rows)
+	if r.Recipe != nil {
+		r.Recipe.rows(&rows)
 	}
 	id := plugin
 	if name == plugin {
 		id = ""
 	}
-	row("Asked by", value(name, id))
+	rows.add("Asked by", grantValue(name, id))
 	if maker := grantText(r.Maker, maxGrantPluginName); maker != "" {
-		row("Made by", access.FactValue{Text: maker, Note: "", Help: "As the plugin says.", Warn: "", Address: false})
+		rows.add("Made by", access.FactValue{Text: maker, Note: "", Help: "As the plugin says.", Warn: "", Address: false})
 	}
-	until, reach := "the credentials it issues from this one are deleted", "Also covers other credentials it issues from this one, now and later."
-	if r.Purpose == GrantToBind {
-		until, reach = "no connection uses it any more", "Only for this connection."
-		if r.Datasources {
-			until = "no data source uses it any more"
-			switch len(r.SendsTo) {
-			case 0:
-				reach = "Only for this data source."
-			case 1:
-				reach = "Only to this address."
-			default:
-				reach = "Only to these addresses."
-			}
+	until, reach := r.howFar()
+	rows.add("Until", grantValue(until, ""))
+	return title, rows.facts, reach
+}
+
+// grantRows gathers the rows of a question, each with its values; a row with none is left out.
+type grantRows struct{ facts []access.Fact }
+
+func (g *grantRows) add(label string, values ...access.FactValue) {
+	if len(values) != 0 {
+		g.facts = append(g.facts, access.Fact{Label: label, Values: values})
+	}
+}
+
+func grantValue(text, note string) access.FactValue {
+	return access.FactValue{Text: text, Note: note, Help: "", Warn: "", Address: false}
+}
+
+// targetRows are the connection that a binding is for, or the data source, where it sends and which other settings may name an address.
+func (r GrantRequest) targetRows(rows *grantRows) {
+	if r.ConnectionID == "" {
+		return
+	}
+	name := cmp.Or(grantText(r.ConnectionName, maxGrantLabel), grantText(r.ConnectionID, maxGrantPluginID))
+	if !r.Datasources {
+		rows.add("For", grantValue(name, "connection"))
+		return
+	}
+	rows.add("For", grantValue(name, "data source"))
+	sends := make([]access.FactValue, 0, len(r.SendsTo))
+	for _, address := range r.SendsTo {
+		warn := ""
+		if strings.HasPrefix(address, "http://") {
+			warn = "Not encrypted"
 		}
+		sends = append(sends, access.FactValue{Text: grantText(address, maxGrantRead), Note: "", Help: "", Warn: warn, Address: true})
 	}
-	row("Until", value(until, ""))
-	return title, facts, reach
+	if len(sends) == 0 {
+		sends = []access.FactValue{grantValue("No address in its settings", "")}
+	}
+	rows.add("Sends to", sends...)
+	may := make([]access.FactValue, 0, len(r.MayName))
+	for _, setting := range r.MayName {
+		may = append(may, grantValue(grantText(setting.Text, maxGrantValue), grantText(setting.Note, maxGrantParameter)))
+	}
+	rows.add("May send to", may...)
+}
+
+// rows is what a recipe does, as [GrantRecipe.lines] says it.
+func (r *GrantRecipe) rows(rows *grantRows) {
+	id := grantText(r.Plugin, maxGrantPluginID)
+	rows.add("Issued by", grantValue(cmp.Or(grantText(r.PluginName, maxGrantPluginName), id), id))
+	rows.add("Issuer", grantValue(cmp.Or(grantText(r.Title, maxGrantLabel), grantText(r.Issuer, maxGrantLabel)), ""))
+	rows.add("Signs in as", grantValue(grantText(r.Candidate, maxGrantValue), ""))
+	inputs := make([]access.FactValue, 0, len(r.Inputs))
+	for _, input := range r.Inputs {
+		inputs = append(inputs, grantValue(cmp.Or(grantText(input, maxGrantLabel), "(no name)"), ""))
+	}
+	rows.add("Made from", inputs...)
+	parameters := make([]access.FactValue, 0, len(r.Parameters))
+	for i, parameter := range r.Parameters {
+		if i == maxGrantParameters {
+			parameters = append(parameters, grantValue("and "+strconv.Itoa(len(r.Parameters)-i)+" more", ""))
+			break
+		}
+		shown := "(set, not shown)"
+		if !parameter.Secret {
+			shown = grantText(parameter.Value, maxGrantValue)
+		}
+		parameters = append(parameters, grantValue(shown, grantText(parameter.Label, maxGrantParameter)))
+	}
+	rows.add("Parameters", parameters...)
+}
+
+// howFar is until when the plugin may read the credential, and how far the yes reaches: another connection is asked about, and a data source that sends elsewhere.
+func (r GrantRequest) howFar() (string, string) {
+	if r.Purpose != GrantToBind {
+		return "the credentials it issues from this one are deleted", "Also covers other credentials it issues from this one, now and later."
+	}
+	if !r.Datasources {
+		return "no connection uses it any more", "Only for this connection."
+	}
+	const until = "no data source uses it any more"
+	switch len(r.SendsTo) {
+	case 0:
+		return until, "Only for this data source."
+	case 1:
+		return until, "Only to this address."
+	}
+	return until, "Only to these addresses."
 }
 
 // Prompt is the question in words, as its title and its message: the plugin and the credential in the title, and in the message a line for each fact that decides
@@ -499,19 +518,7 @@ func (r GrantRequest) Prompt() (string, string) {
 	case r.Purpose == GrantToIssue:
 		use = "It can read the secret values to issue other credentials, until those are deleted."
 	}
-	// How far the yes reaches: a binding of another connection is asked about, and of a data source that sends elsewhere.
-	only := "Also covers other credentials it issues from this one, now and later."
-	if r.Purpose == GrantToBind {
-		only = "Only for this connection."
-		switch {
-		case r.Datasources && len(r.SendsTo) == 1:
-			only = "Only to this address."
-		case r.Datasources && len(r.SendsTo) > 1:
-			only = "Only to these addresses."
-		case r.Datasources:
-			only = "Only for this data source."
-		}
-	}
+	_, only := r.howFar()
 	return "Let " + title + " use " + label + "?", strings.Join(append(lines, use, only), "\n")
 }
 
