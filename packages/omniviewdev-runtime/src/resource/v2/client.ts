@@ -167,7 +167,7 @@ export const GetHealth = (pluginID: string, request: GetRequest, body: Value) =>
   );
 /**
  * The values of a record that a page covers until the person asks for one, each as the steps to it from the root of the body: a member name, or an index of a list. The host says them for a type whose schema it has read, and
- * answers `FAILED_PRECONDITION` for one it has not.
+ * answers `UNAVAILABLE` for one it has not.
  */
 export const ConcealedValues = (pluginID: string, route: AccessRoute, type: string, body: Value) =>
   invoke<string[][]>('ConcealedValues', pluginID, encodeRequestJSON({ route, type, body }, [pluginID]));

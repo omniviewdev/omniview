@@ -781,3 +781,27 @@ func TestWithNoUIDAndNoRightToListNothingIsSaidOfTheData(t *testing.T) {
 	assert.Equal(t, []signals.SettingIssue{{Field: settingUID, Code: signals.IssueRequired}}, got.Issues)
 	assert.Equal(t, "answered passed, signedIn passed, hasData skipped", results(got.Checks))
 }
+
+// Settings that are refused before anything is sent name the address, so that a page can say at its field what is wrong, and plain HTTP without the opt-in names the
+// switch that allows it where the product has one.
+func TestARefusedAddressIsNamed(t *testing.T) {
+	refused := func(kind string, more ...string) []signals.SettingIssue {
+		return triedOver(t, &http.Transport{}, typed(kind, more...)).Issues
+	}
+	address := signals.SettingIssue{Field: settingURL, Code: signals.IssueInvalid}
+	for _, kind := range []string{"prometheus", "grafana"} {
+		assert.Equal(t, []signals.SettingIssue{address, {Field: settingInsecure, Code: signals.IssueInvalid}}, refused(kind, settingURL, "http://metrics.test"), kind)
+	}
+	assert.Equal(t, []signals.SettingIssue{address}, refused("grafana_cloud", settingURL, "http://metrics.test"))
+	assert.Equal(t, []signals.SettingIssue{{Field: "", Code: signals.IssueInvalid}}, refused("grafana", settingUID, "not a uid"), "a refusal of no address names none")
+}
+
+// The host asks this before it asks a person: it refuses the addresses that a test would refuse, and nothing else.
+func TestRefusesAnswersForAnAddressAlone(t *testing.T) {
+	plain := typed("prometheus", settingURL, "http://metrics.test")
+	got := Refuses(plain)
+	require.NotNil(t, got)
+	assert.Equal(t, triedOver(t, &http.Transport{}, plain).Issues, got.Issues)
+	assert.Nil(t, Refuses(typed("prometheus", settingURL, "http://metrics.test", settingInsecure, "true")))
+	assert.Nil(t, Refuses(typed("grafana", settingUID, "not a uid")))
+}

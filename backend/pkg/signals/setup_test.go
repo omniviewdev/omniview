@@ -261,6 +261,7 @@ type drafting struct {
 	caller  invocation.Principal
 	found   hubtest.Providers
 	policy  *rules
+	refuses func(string, signals.Datasource) *signals.TestResult
 }
 
 func newDrafting(t *testing.T) *drafting {
@@ -280,7 +281,7 @@ func (d *drafting) start(t *testing.T, documents hub.SavedStore) {
 	saved, err := hub.NewSaved(documents)
 	require.NoError(t, err)
 	d.saved = saved
-	d.hub = configured(t, hub.Config{Providers: d.found, Policy: d.policy, Approver: d.person, Saved: saved})
+	d.hub = configured(t, hub.Config{Providers: d.found, Policy: d.policy, Approver: d.person, Saved: saved, Refuses: d.refuses})
 	d.hub.SetSignIns(t.Context(), d.signIns)
 }
 
@@ -556,6 +557,31 @@ func TestTheHostHoldsASourceToTheFormItself(t *testing.T) {
 			assert.Empty(t, d.person.got, name)
 		}
 	})
+}
+
+// What a built-in would refuse for its address is refused before anyone is asked about it, and before anything is lent or sent.
+func TestARefusedAddressIsNotAskedAbout(t *testing.T) {
+	refusal := signals.TestResult{Issues: []signals.SettingIssue{{Field: "url", Code: signals.IssueInvalid}}}
+	d := newDrafting(t)
+	d.refuses = func(plugin string, _ signals.Datasource) *signals.TestResult {
+		assert.Equal(t, hubtest.Alpha, plugin)
+		return &refusal
+	}
+	d.start(t, d.docs)
+
+	got, err := d.try(t, draft(), withSaved())
+	require.NoError(t, err)
+	assert.Equal(t, refusal, got)
+	_, err = d.setUp(t, withSaved(), nil)
+	assert.Equal(t, hub.ClassInvalid, hub.ClassOf(err))
+	source := draft()
+	source.ID = "ds-1"
+	_, err = d.hub.Configure(t.Context(), d.caller, call(signals.ConfigureRequest{Save: &source}))
+	assert.Equal(t, hub.ClassInvalid, hub.ClassOf(err))
+
+	assert.Empty(t, d.person.got)
+	assert.Empty(t, d.signIns.lent())
+	assert.Empty(t, d.tests())
 }
 
 func TestOnlyABuiltInIsGivenASignInToTry(t *testing.T) {

@@ -491,3 +491,10 @@ func TestTheWiringOfTheChecksFollowsThePluginAndTheHub(t *testing.T) {
 		require.False(t, signals.checks.Connected(fixed))
 	})
 }
+
+// Only the built-in's own datasources are held to its rules before a question.
+func TestTheBuiltInsRefusalsAreItsOwn(t *testing.T) {
+	plain := sdksignals.Datasource{Name: "main", Type: "prometheus", Values: []sdksignals.SettingValue{{Name: "url", Value: "http://metrics.test"}}}
+	assert.NotNil(t, builtInRefuses(grafana.ID, plain))
+	assert.Nil(t, builtInRefuses("another", plain))
+}

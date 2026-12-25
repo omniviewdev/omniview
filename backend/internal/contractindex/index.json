@@ -2450,13 +2450,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 20,
+      "revision": 21,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:b92660291aa669b93f0d9f0b6fd57614a02fc960c5c94eeb05ac28b569ead6a4",
+      "digest": "sha256:b041e666ef47fb6ef4d0eb5a7d9449406cf339cae2a133cbb15a726b687819ad",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2836,7 +2836,7 @@
         },
         {
           "key": "export:ConcealedValue",
-          "since": 20
+          "since": 21
         },
         {
           "key": "export:ConfirmDialog",
@@ -5900,7 +5900,7 @@
         },
         {
           "key": "export:concealedValue",
-          "since": 20
+          "since": 21
         },
         {
           "key": "export:createLogViewControls",

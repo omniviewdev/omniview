@@ -25,7 +25,6 @@ describe('what a test found, in words', () => {
     ['certificateWrongName', 'The server answered with a certificate for another name than the address.'],
     ['certificateExpired', 'The server answered with a certificate that has expired or is not yet valid.'],
     ['tooSlow', 'The server took too long to answer.'],
-    ['signInWanted', 'The address answered, and it wants a sign-in. Reading its data was not checked.'],
     ['serverError', 'The server answered with an error.'],
     ['unexpectedAnswer', 'Something else answered at this address, such as a proxy or its sign-in page.'],
     ['notOffered', 'The server does not offer what Omniview asks for. It may be an older version.'],
@@ -46,6 +45,10 @@ describe('what a test found, in words', () => {
 
     expect(verdictOf(FORM, lacking('passed'))).toBe('The sign-in is accepted, but it may not read the data. It lacks a permission.');
     expect(verdictOf(FORM, lacking('skipped'))).toBe('It may not be read: a permission is missing.');
+  });
+
+  it('leaves a sign-in that is wanted to its step', () => {
+    expect(verdictOf(FORM, because('signInWanted'))).toBeUndefined();
   });
 
   it('says nothing of the reason of a step that passed', () => {

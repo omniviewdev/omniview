@@ -5,9 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func coveredText(s string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: s} }
@@ -97,13 +96,15 @@ func TestPairsOfOtherShapesAreCoveredAndPlainLinksAreNot(t *testing.T) {
 		"imagePullSecrets": coveredList(coveredObject(map[string]resourcev2.Value{"name": coveredText("regcred")})),
 		"otherSecrets":     coveredList(coveredObject(map[string]resourcev2.Value{"name": coveredText("a"), "data": coveredText("x")})),
 		"page":             coveredText("https://example.com/orders?tab=orders"),
+		"split":            coveredText("https://example.com/?a=1;token=abc"),
+		"broken":           coveredText("https://example.com/?token=50%zz"),
 		"hook":             coveredText("https://example.com/hook?token=abc"),
 		"signed":           coveredText("https://example.com/o?X-Amz-Signature=abc"),
 		"login":            coveredText("https://app:hunter2@example.com/"),
 		"args":             coveredList(coveredText("--password"), coveredText("hunter2")),
 	})})
 	want := []string{
-		"spec/args/1", "spec/hook", "spec/login", "spec/otherSecrets/0/data", "spec/otherSecrets/0/name", "spec/parameters/0/value", "spec/signed",
+		"spec/args/1", "spec/broken", "spec/hook", "spec/login", "spec/otherSecrets/0/data", "spec/otherSecrets/0/name", "spec/parameters/0/value", "spec/signed", "spec/split",
 	}
 	if got := concealedOf(body, resourcecatalog.WriteOnly{}); !slices.Equal(got, want) {
 		t.Fatalf("concealed %q, want %q", got, want)

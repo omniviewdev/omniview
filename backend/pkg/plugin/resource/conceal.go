@@ -9,10 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // This file is the one rule of what the host's pages may show unasked: a value that may be secret is covered until the
@@ -36,7 +35,7 @@ func (c *controller) ConcealedValues(ctx context.Context, pluginID string, route
 	}
 	places, known := c.sensitivePlaces(pluginID, route.Connection, typ)
 	if !known {
-		return nil, resourcev2.NewError("FAILED_PRECONDITION", "The host has not read the schema of this type.")
+		return nil, resourcev2.NewError("UNAVAILABLE", "The host has not read the schema of this type.")
 	}
 	found := concealer{found: [][]string{}, path: nil}
 	found.walk(body, places.Paths, 0, places.Everything, false)
@@ -45,6 +44,13 @@ func (c *controller) ConcealedValues(ctx context.Context, pluginID string, route
 	}
 	return found.found, ctx.Err()
 }
+
+// The members that name what an entry or a reference holds, and the kind of yes and no.
+const (
+	memberName    = "name"
+	memberKey     = "key"
+	valueKindBool = "bool"
+)
 
 // maxCovered bounds the answer: past it a page draws nothing of the body.
 const maxCovered = 5000
@@ -59,16 +65,23 @@ type concealer struct {
 // members that do the naming.
 func (c *concealer) walk(value resourcev2.Value, places [][]resourcecatalog.WriteOnlyStep, depth int, secret, reference bool) {
 	// The list and the members are both read whatever the kind says, so that no value goes past unread.
+	c.items(value.List, places, depth, secret, reference)
+	c.members(value.Map, places, depth, secret, reference)
+}
+
+func (c *concealer) items(list []resourcev2.Value, places [][]resourcecatalog.WriteOnlyStep, depth int, secret, reference bool) {
 	flagged := false
-	for i := range value.List {
+	for i := range list {
 		beneath, marked := resourcecatalog.Under(places, depth, "", true)
 		// The items of a list of references are references, and a text that a reference lists is none of its names.
-		c.value(value.List[i], strconv.Itoa(i), beneath, depth+1, secret || marked || flagged || reference && len(value.List[i].Map) == 0, reference)
-		text := value.List[i].String
-		flagged = strings.HasPrefix(text, "-") && !strings.Contains(text, "=") && agentout.NamesPairValue(strings.TrimLeft(text, "-"))
+		c.value(list[i], strconv.Itoa(i), beneath, depth+1, secret || marked || flagged || reference && len(list[i].Map) == 0, reference)
+		flagged = agentout.FlagNamesNext(list[i].String)
 	}
-	paired := agentout.NamesPairValue(value.Map["name"].String) || agentout.NamesPairValue(value.Map["key"].String)
-	for name, member := range value.Map {
+}
+
+func (c *concealer) members(members map[string]resourcev2.Value, places [][]resourcecatalog.WriteOnlyStep, depth int, secret, reference bool) {
+	paired := agentout.NamesPairValue(members[memberName].String) || agentout.NamesPairValue(members[memberKey].String)
+	for name, member := range members {
 		beneath, marked := resourcecatalog.Under(places, depth, name, false)
 		covered := secret || marked || paired && name == "value" || namedPayload(name, member)
 		if reference {
@@ -93,8 +106,8 @@ func (c *concealer) value(value resourcev2.Value, step string, places [][]resour
 	case len(value.List) > 0 || len(value.Map) > 0:
 		c.walk(value, places, depth, secret, reference)
 	// Nothing, or yes and no, is no secret; an empty text and an empty group hold nothing to cover.
-	case value.Kind == "null" || value.Kind == "bool" || value.Kind == "list" || value.Kind == "map":
-	case value.Kind == "string":
+	case value.Kind == packedSourceNullKind || value.Kind == valueKindBool || value.Kind == packedSourceListKind || value.Kind == packedSourceMapKind:
+	case value.Kind == valueKindString:
 		if value.String != "" && (secret || readsAsSecret(value.String)) {
 			c.found = append(c.found, slices.Clone(c.path))
 		}
@@ -118,9 +131,9 @@ func refersToSecret(name string) bool {
 // its entries, and not a value of it.
 func namesInReference(name, text string) bool {
 	switch name {
-	case "name", "namespace":
+	case memberName, "namespace":
 		return dnsName.MatchString(text)
-	case "key":
+	case memberKey:
 		return entryName.MatchString(text)
 	}
 	return false
@@ -133,7 +146,7 @@ func namesSecrets(name string, member resourcev2.Value) bool {
 		return false
 	}
 	for _, item := range member.List {
-		if len(item.Map) != 1 || !dnsName.MatchString(item.Map["name"].String) {
+		if len(item.Map) != 1 || !dnsName.MatchString(item.Map[memberName].String) {
 			return false
 		}
 	}
@@ -152,7 +165,7 @@ func namedPayload(name string, member resourcev2.Value) bool {
 		return false
 	}
 	for _, item := range member.Map {
-		if item.Kind != "string" {
+		if item.Kind != valueKindString {
 			return false
 		}
 	}
@@ -163,13 +176,15 @@ func namedPayload(name string, member resourcev2.Value) bool {
 func readsAsSecret(text string) bool {
 	// A link's query is covered for a credential in it, not for being one: the rest of the link is judged without it.
 	if address, err := url.Parse(text); err == nil && address.Host != "" && address.RawQuery != "" {
-		if address.User != nil || carriesSecretQuery(address.Query()) {
+		// A pair that cannot be read is not known to hold no credential.
+		query, broken := url.ParseQuery(address.RawQuery)
+		if broken != nil || address.User != nil || carriesSecretQuery(query) {
 			return true
 		}
 		address.RawQuery = ""
 		text = address.String()
 	}
-	return serializedObject(text) || strings.Contains(text, "PRIVATE KEY-----") || addressWithPassword.MatchString(text) || agentout.Redact(text) != text
+	return serializedObject(text) || strings.Contains(text, "PRIVATE KEY-----") || agentout.PasswordInAddress(text) || agentout.Redact(text) != text
 }
 
 // carriesSecretQuery says that a query of a link holds a credential, by the name of a key or the shape of a value.
@@ -185,9 +200,6 @@ func carriesSecretQuery(query url.Values) bool {
 	}
 	return false
 }
-
-// addressWithPassword is the address of a database as some drivers write it: user:password@tcp(host)/database.
-var addressWithPassword = regexp.MustCompile(`[^\s:/@]+:[^\s@]+@(tcp|udp|unix)\(`)
 
 // serializedObject says that the text is JSON that holds an object with a member: a copy of a record, or a part of one,
 // that was written into one value.
