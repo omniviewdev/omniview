@@ -910,6 +910,58 @@ describe('SchemaForm with what is true now', () => {
     expect(spin('Replicas').value).toBe('7');
   });
 
+  it('keeps the field, and what is typed in it, when the slider comes and goes', () => {
+    const form = (live?: SchemaFormProps['live']) => <Draft fields={FIELDS} live={live} unsetLabel="Default" />;
+    const view = render(form());
+    const field = spin('Replicas');
+    field.focus();
+    view.rerender(form({ '/replicas': { minimum: 2, maximum: 8 } }));
+    expect(spin('Replicas')).toBe(field);
+    expect(document.activeElement).toBe(field);
+    fireEvent.change(field, { target: { value: '3' } });
+    expect(screen.getByRole('slider', { name: 'Replicas' })).toBeDefined();
+    view.rerender(form());
+    expect(spin('Replicas')).toBe(field);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('writes nothing into a field a person is using: one with a value that has the focus, or one a key was pressed in', () => {
+    const form = (fill: Readonly<Record<string, string>>) => <Draft fields={FIELDS} fill={fill} unsetLabel="Default" />;
+    const view = render(form({ '/replicas': '6' }));
+    spin('Replicas').focus();
+    view.rerender(form({ '/replicas': '3' }));
+    expect(spin('Replicas').value).toBe('6');
+    spin('Replicas').blur();
+    view.rerender(form({ '/replicas': '4' }));
+    expect(spin('Replicas').value).toBe('4');
+    // The same number typed again changes no value, and is still the person's.
+    spin('Replicas').focus();
+    fireEvent.keyDown(spin('Replicas'), { key: '4' });
+    spin('Replicas').blur();
+    view.rerender(form({ '/replicas': '9' }));
+    expect(spin('Replicas').value).toBe('4');
+  });
+
+  it('fills an empty field that has the focus, as a form that opens on it does, with its text selected so that typing replaces it', () => {
+    const form = (fill?: Readonly<Record<string, string>>) => <Draft fields={FIELDS} fill={fill} unsetLabel="Default" />;
+    const view = render(form());
+    spin('Replicas').focus();
+    // Moving through a field is not an edit.
+    fireEvent.keyDown(spin('Replicas'), { key: 'Shift' });
+    view.rerender(form({ '/replicas': '3' }));
+    expect([spin('Replicas').value, spin('Replicas').selectionStart, spin('Replicas').selectionEnd]).toEqual(['3', 0, 1]);
+  });
+
+  it('says what follows while a number stands outside the bounds that hold now', () => {
+    render(<Draft fields={FIELDS} initial={{ replicas: '20' }} unsetLabel="Default"
+      live={{ '/replicas': { status: '2 to 8 · Set by web-hpa', minimum: 2, maximum: 8, above: '2 to 8 · web-hpa sets it back to 8', below: '2 to 8 · web-hpa sets it back to 2' } }} />);
+    expect(screen.getByText(/2 to 8 · web-hpa sets it back to 8/)).toBeDefined();
+    fireEvent.change(spin('Replicas'), { target: { value: '1' } });
+    expect(screen.getByText(/2 to 8 · web-hpa sets it back to 2/)).toBeDefined();
+    fireEvent.change(spin('Replicas'), { target: { value: '5' } });
+    expect(screen.queryByText(/sets it back/)).toBeNull();
+  });
+
   it('keeps a value the caller already had', () => {
     render(<Draft fields={FIELDS} initial={{ replicas: '1' }} fill={{ '/replicas': '3' }} unsetLabel="Default" />);
     expect(spin('Replicas').value).toBe('1');

@@ -64,7 +64,28 @@ export type SchemaFormLive = {
   readonly maximum?: number | undefined;
   /** The number that stands now, as text: what a step of an empty number starts from, before a default. */
   readonly start?: string | undefined;
+  /** What is said in place of `status` while a whole number stands under `minimum`, or over `maximum`. */
+  readonly below?: string | undefined;
+  readonly above?: string | undefined;
 };
+
+/** The status of a field with the value it has: its own line for a number outside the bounds that hold now. */
+function statusAt(live: SchemaFormLive | undefined, value: SchemaFormValue | undefined): string | undefined {
+  if (live === undefined) {
+    return undefined;
+  }
+
+  const number = typeof value === 'number' ? value : typeof value === 'string' && /^-?\d+$/.test(value) ? Number(value) : undefined;
+  const word = number === undefined ? undefined
+    : live.minimum !== undefined && number < live.minimum ? live.below
+      : live.maximum !== undefined && number > live.maximum ? live.above : undefined;
+  return word ?? live.status;
+}
+
+/** Keys that move through a form or hold another, and edit nothing. */
+const NOT_EDITING: ReadonlySet<string> = new Set(['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape', 'CapsLock']);
+/** The pointer of the field that `at` stands in. */
+const fieldOf = (at: EventTarget | null): string | undefined => (at instanceof Element ? at.closest('[data-ov-at]')?.getAttribute('data-ov-at') ?? undefined : undefined);
 
 const Live = createContext<Readonly<Record<string, SchemaFormLive>> | undefined>(undefined);
 
@@ -457,11 +478,12 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
     />
   );
   return (
-    <Slot node={node} label={label} message={message} status={live?.status}>
-      {slides ? (
-        <div className={styles.numeral}>
-          {field}
-          {/* Its room is kept while there is nothing to show, so that the first number moves nothing. It is named by itself: the field's label names the number. */}
+    <Slot node={node} label={label} message={message} status={statusAt(live, value)}>
+      {/* The field keeps its place whether or not a slider stands under it: bounds that come or go never mount it again. */}
+      <div className={styles.numeral}>
+        {field}
+        {slides ? (
+          // Its room is kept while there is nothing to show, so that the first number moves nothing. It is named by itself: the field's label names the number.
           <div className={styles.slider}>
             {number === undefined || number < minimum || number > maximum ? null : (
               <FieldContext.Provider value={undefined}>
@@ -477,8 +499,8 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
               </FieldContext.Provider>
             )}
           </div>
-        </div>
-      ) : field}
+        ) : null}
+      </div>
     </Slot>
   );
 }
@@ -553,7 +575,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
     case 'number': {
       const text = held?.text ?? (typeof value === 'number' ? numberText(value) : '');
       return (
-        <Slot node={node} label={label} message={message} status={status}>
+        <Slot node={node} label={label} message={message} status={statusAt(live, value)}>
           <NumberInput
             value={text}
             placeholder={stated}
@@ -845,18 +867,20 @@ const Row = memo(function Row(props: RowProps) {
   }
 
   return (
-    <Leaf
-      node={node}
-      label={props.label}
-      path={path}
-      value={value}
-      original={original}
-      element={element}
-      sentence={sentence}
-      held={props.pending.get(pointer)}
-      state={props.secrets.get(pointer)}
-      actions={props.actions}
-    />
+    <div className={styles.at} data-ov-at={pointer}>
+      <Leaf
+        node={node}
+        label={props.label}
+        path={path}
+        value={value}
+        original={original}
+        element={element}
+        sentence={sentence}
+        held={props.pending.get(pointer)}
+        state={props.secrets.get(pointer)}
+        actions={props.actions}
+      />
+    </div>
   );
 });
 
@@ -1076,16 +1100,30 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
   // The fields the person changed, and what `fill` put into each of the others.
   const edited = useRef(new Set<string>());
   const filled = useRef(new Map<string, SchemaFormValue>());
+  const selecting = useRef(false);
+  useLayoutEffect(() => {
+    if (selecting.current && (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement)) {
+      selecting.current = false;
+      document.activeElement.select();
+    }
+  }, [draft]);
   useLayoutEffect(() => {
     if (fill === undefined && filled.current.size === 0) {
       return;
     }
 
     let next = latest.current.draft;
+    // The field with the focus is in use: nothing is written over what it shows. An empty one is filled (a form opens with the focus on its first field), and its
+    // text is then selected, so that what the person types takes its place.
+    const focused = form.current?.contains(document.activeElement) === true ? fieldOf(document.activeElement) : undefined;
     for (const pointer of new Set([...filled.current.keys(), ...Object.keys(fill ?? {})])) {
       const path = pathIn(next, pointer);
-      if (edited.current.has(pointer) || readAt(next, path) !== filled.current.get(pointer)) {
+      const stands = readAt(next, path);
+      if (edited.current.has(pointer) || stands !== filled.current.get(pointer) || (pointer === focused && stands !== undefined)) {
         continue;
+      }
+      if (pointer === focused) {
+        selecting.current = true;
       }
 
       const value = fill?.[pointer];
@@ -1314,7 +1352,16 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
   }
 
   return (
-    <form {...dataAttributes(rest)} ref={form} className={styles.form} aria-label={label} noValidate onSubmit={onFormSubmit}>
+    <form
+      {...dataAttributes(rest)} ref={form} className={styles.form} aria-label={label} noValidate onSubmit={onFormSubmit}
+      // A key pressed in a field is an edit, also one that leaves the value as it was.
+      onKeyDownCapture={(event) => {
+        const pointer = NOT_EDITING.has(event.key) ? undefined : fieldOf(event.target);
+        if (pointer !== undefined) {
+          edited.current.add(pointer);
+        }
+      }}
+    >
       {unplaced.map(([pointer, sentence]) => (
         <Notice key={pointer} tone="error" live="alert" title={pointer === '' ? '(the form)' : clipText(pointer, 120)}>
           {sentence}
