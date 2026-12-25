@@ -256,7 +256,15 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     const step = (cap) => page.evaluate(STEP, cap);
     await page.evaluate(`window.__roLoops.length = 0`);
     const drawn = await until(page, () => document.querySelectorAll('[data-log-session] [data-ov-part="source-chips"] button[aria-pressed]').length === 6);
-    if (!drawn) fail(where, 'the strip drew no chip for each of the six sources in time');
+    if (!drawn) {
+      const [find, held] = await page.evaluate(() => {
+        const group = document.querySelector('[data-log-session] [data-ov-part="source-chips"]').parentElement.firstElementChild;
+        return [group.getBoundingClientRect().width, group.lastElementChild.getBoundingClientRect().right - group.firstElementChild.getBoundingClientRect().left];
+      });
+      fail(where, `the strip drew no chip for each of the six sources in time (the find group is ${String(find)} px wide for ${String(held)} px of field and buttons)`);
+      return finish(where, session);
+    }
+
     // The sources have written what they held and the strip's words are what they are going to be.
     await sleep(800);
     const natural = await step(null);
