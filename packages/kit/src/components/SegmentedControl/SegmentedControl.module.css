@@ -11,6 +11,12 @@
     overflow-x: auto;
     overflow-y: hidden;
     border-radius: var(--ov-radius-control);
+    /* A bar under the strip would move what is below it when a face grows. */
+    scrollbar-width: none;
+  }
+
+  .root::-webkit-scrollbar {
+    display: none;
   }
 
   /* A layout switch on a narrow page draws its glyphs alone (LayoutSwitch): each button's name is its own, so the word is not missed. */
@@ -66,7 +72,7 @@
   }
 
   .count {
-    min-inline-size: 3ch;
+    min-inline-size: 3.5ch;
     color: var(--ov-fg-muted);
     font-variant-numeric: tabular-nums;
     text-align: start;

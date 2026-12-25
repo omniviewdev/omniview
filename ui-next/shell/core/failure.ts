@@ -9,15 +9,26 @@ const CODES: Readonly<Record<string, string>> = {
 const CALL = /^rpc error: code = (\w+) desc =\s*(.*)$/su;
 const REQUEST = /^(?:Get|Head|Post|Put|Patch|Delete) "https?:\/\/[^"]*": (.*)$/su;
 
-/** The network's own text, told by its whole form: a sentence that only mentions one of these is somebody's words. */
+/**
+ * The network's own text, told by its whole form: a sentence that only mentions one of these is somebody's words. The one table of these forms: whoever words the fault of a connection adds here.
+ */
 const RAW: ReadonlyArray<readonly [form: RegExp, words: string]> = [
   [/^context deadline exceeded$/u, 'No answer in time'],
   [/^context canceled$/u, 'Canceled'],
   [/^dial (?:tcp|udp|unix)\b.*: i\/o timeout$/u, 'No answer in time'],
   [/^dial (?:tcp|udp)\b.*: no such host$/u, 'Address not found'],
-  [/^dial (?:tcp|udp|unix)\b/u, 'Connection lost'],
-  [/^[\w.[\]:-]+:\d+: (?:connect: )?connection refused$/u, 'Connection lost'],
-  [/^connection refused: [\w.[\]:-]+:\d+$/u, 'Connection lost'],
+  [/^dial (?:tcp|udp|unix)\b.*: connection refused$/u, 'Connection refused'],
+  [/^dial (?:tcp|udp|unix)\b/u, 'No connection'],
+  [/^[\w.[\]:-]+:\d+: (?:connect: )?connection refused$/u, 'Connection refused'],
+  [/^connection refused: [\w.[\]:-]+:\d+$/u, 'Connection refused'],
+  [/^(?:tls: failed to verify certificate: )?x509: /u, 'Certificate not accepted'],
+  [/^(?:net\/http: )?TLS handshake timeout$/u, 'No answer in time'],
+  [/^(?:unexpected )?EOF$/u, 'Connection lost'],
+  [/^(?:(?:read|write) (?:tcp|udp|unix)\b.*: )?(?:connection reset by peer|broken pipe)$/u, 'Connection lost'],
+  [/^http2: client connection lost$/u, 'Connection lost'],
+  // What a call to a process says of its own way there.
+  [/^(?:connection error|transport): .*: connection refused"?$/u, 'Connection refused'],
+  [/^(?:connection error|transport): .*\bError while dialing\b/u, 'No connection'],
 ];
 
 const wordsOf = (text: string): string | undefined => RAW.find(([form]) => form.test(text))?.[1];
