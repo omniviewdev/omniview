@@ -1,6 +1,7 @@
 package resourcecatalog
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -32,5 +33,17 @@ func TestAMarkNoNodeHoldsWithholdsTheNames(t *testing.T) {
 		if !dialectSchema(t, row.dialect, row.document, row.root).WithholdsNames() {
 			t.Errorf("%s: the names are served", name)
 		}
+	}
+}
+
+// A pattern lays its mark over the declared names it matches, so a value at such a name is withheld.
+func TestAPatternLaysItsMarkOverADeclaredName(t *testing.T) {
+	schema := dialectSchema(t, d2020, `{"type":"object","properties":{"spec":{"type":"object","properties":{"raw":{"type":"string"},"size":{"type":"integer"}},
+		"patternProperties":{"^r":{"type":"string","format":"byte"}}}}}`, "")
+	if schema.WithholdsNames() {
+		t.Fatal("an encoded value withholds the whole type")
+	}
+	if !schema.Marked(context.Background(), []string{"spec", "raw"}) || schema.Marked(context.Background(), []string{"spec", "size"}) {
+		t.Fatal("the pattern's mark is not judged at the name it matches")
 	}
 }
