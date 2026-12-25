@@ -14,7 +14,7 @@
 //             when the mock's is and when it is not, never earlier; and a label that is cut says its whole name when it is pointed at (the kit's tooltip, the mock's clipped-cell tip), one that is not says nothing
 //   titles    where a tab's title is cut, against the mock's own strip (demo finding D4; mock-strip-text.json, made by mock-strip-text-measure.mjs from the cases of strip-text-cases.mjs): a title of twelve graphemes or fewer is one part, a
 //             longer one a head with an ellipsis and a tail that keeps its end, the faces are equal and 208 px at most however empty the strip is ("Small counts stop growing at 208px; remaining space belongs to the native drag lane",
-//             S17a), and they give way together to 148 px when it is full (decisions.md A34); the face, the glyph, the title and each of its parts sit where the mock's do (1 px) and are cut as the mock's are
+//             S17a), and they give way together to 136 px when it is full (decisions.md A34); the face, the glyph, the title and each of its parts sit where the mock's do (1 px) and are cut as the mock's are
 //   twins     what tells two tabs apart, against the mock's own strip (demo finding D8): a tab says its scope only when another tab of the strip would read the same (the mock: "The face carries NO scope by default"), and then the
 //             shortest text that tells them apart, in the muted 12 px type after the title, which gives way before the title does; a lone tab and a tab that reads like no other say none
 //   memory    the sidebar's groups survive a plugin's unload (demo finding D5): on the host fixture (`?groups=2`) the user opens the group the page is not in and closes the one it is in, the plugin's interface is taken away
@@ -246,7 +246,7 @@ function textDifferences(mock, got, faceHeight) {
 
 /**
  * Where a tab's title is cut (S3, demo finding D4). Every case of strip-text-cases.mjs that is about a title, drawn by the shell and by the mock's own strip: the faces are 208 px with a lone tab and with the strip half empty (S17a: equal,
- * 148 to 208 px, "Small counts stop growing at 208px; remaining space belongs to the native drag lane"), a title of twelve graphemes or fewer is one part, a longer one is a head that ends in an ellipsis and a tail that keeps its end, and
+ * 136 to 208 px, "Small counts stop growing at 208px; remaining space belongs to the native drag lane"), a title of twelve graphemes or fewer is one part, a longer one is a head that ends in an ellipsis and a tail that keeps its end, and
  * every part is where the mock's is and is cut as the mock's is. The demo's `{name} · {Kind}` title (28 graphemes) does not fit the 148 px a 208 px face leaves its text, in the mock as it does not here: the head gives way and the tail
  * loses its start. That is the design; a tab's tooltip carries the whole identity ("Preserve full identity despite visual truncation", S17).
  */
@@ -262,7 +262,7 @@ async function titles(browser, engine, viewportName, viewport, origin) {
       continue;
     }
     // With the control's assertion left out (ASSERTION_OFF=title-cut) the section reads and checks nothing: a title whose tail is not drawn must then pass.
-    // The crowded strip is where the shell's floor (148 px, decisions.md A34) is above the mock's (96 px): its faces are not the mock's, and what the floor promises is checked below.
+    // The crowded strip is where the shell's floor (136 px, decisions.md A34) is above the mock's (96 px): its faces are not the mock's, and what the floor promises is checked below.
     if (REMOVE !== 'title-cut' && id !== 'crowded') {
       got.forEach((tab, index) => {
         const subject = `"${pages[index].title}"`;
@@ -272,12 +272,12 @@ async function titles(browser, engine, viewportName, viewport, origin) {
         }
       });
     }
-    // What the spec says, whatever the mock does: a lone tab is 208 px whatever its title (S17a: equal faces, 208 px at most; a title does not widen its face), and a strip of twelve gives each 148 px at the least (A34: under that a name cannot be read, and the strip scrolls); the first tab's
+    // What the spec says, whatever the mock does: a lone tab is 208 px whatever its title (S17a: equal faces, 208 px at most; a title does not widen its face), and a strip of twelve gives each 136 px at the least (A34: under that a name cannot be read, and the strip scrolls); the first tab's
     // title is one part when it has twelve graphemes or fewer.
     if (REMOVE !== 'title-cut') {
       const first = got[0];
       if (pages.length === 1 && Math.abs(first.face[2] - 208) > 0.01) fail(where, `the face is ${first.face[2]} px wide, wanted 208 (S17a: equal faces, 208 px at most, whatever the title)`);
-      if (pages.length === 12 && first.face[2] < 147.99) fail(where, `the face is ${first.face[2]} px wide, wanted 148 at the least`);
+      if (pages.length === 12 && first.face[2] < 135.99) fail(where, `the face is ${first.face[2]} px wide, wanted 136 at the least`);
       const graphemes = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(pages[0].title)].length;
       if ((graphemes <= 12) !== (first.tail === null)) fail(where, `a title of ${graphemes} graphemes has ${first.tail === null ? 'no tail' : 'a tail'}: twelve or fewer is one part, longer is a head and a tail`);
       if (id === 'short' && first.headCut) fail(where, 'a short title is cut');

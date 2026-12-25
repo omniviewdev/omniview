@@ -154,10 +154,10 @@ function compareReading(mock, shell, where, { tolerance = 1 } = {}) {
     if (shell.lane[2] < 48 - tolerance) problems.push(`lane: ${shell.lane[2]} px, under its 48 px floor`);
     if (right(shell.lane) > shell.scopeTrack[0] + tolerance) problems.push(`lane: reaches into the scope track (${right(shell.lane)} > ${shell.scopeTrack[0]})`);
     if (!shell.plusInView || right(shell.plus) > shell.lane[0] + tolerance) problems.push(`plus: ${JSON.stringify(shell.plus)} overlaps the lane ${JSON.stringify(shell.lane)}`);
-    // Every tab has the width the rule gives it: an equal share of what the row leaves the strip, 208 px at most and 148 px at least (decisions.md A34). `mock.strip[0]` is the safe area and Back and Forward, held to the mock above.
+    // Every tab has the width the rule gives it: an equal share of what the row leaves the strip, 208 px at most and 136 px at least (decisions.md A34). `mock.strip[0]` is the safe area and Back and Forward, held to the mock above.
     const count = mock.tabs.length;
     const room = shell.topRow[2] - mock.strip[0] - scopeTrack(shell.topRow[2]) - ACTIONS - LANE_MIN - NEW_TAB - TAB_GAP * (count - 1);
-    const expected = Math.min(208, Math.max(148, room / count));
+    const expected = Math.min(208, Math.max(136, room / count));
     if (shell.tabs.length !== count) problems.push(`tabs: mock ${count} shell ${shell.tabs.length}`);
     shell.tabs.forEach((tab, index) => {
       if (Math.abs(tab[2] - expected) > tolerance) problems.push(`tab ${index + 1}[w]: ${tab[2]}, wanted ${Math.round(expected * 100) / 100}`);
@@ -222,7 +222,7 @@ async function parity(browser, engine, viewportName, viewport, origin) {
   if (!scope || !track || scope[1] !== 0 || scope[3] !== 40 || Math.abs(scope[2] - track[2]) > 1 || Math.abs(right(scope) - right(track)) > 1) fail(where, `long scope does not fit its track: ${JSON.stringify([scope, track])}`);
   if (got.scopeDrag !== 'no-drag') fail(where, 'the scope controls would drag the native window');
   if (!scope || got.lane[2] < 48 || right(got.lane) > scope[0] + 1 || !got.plusInView || right(got.plus) > got.lane[0] + 1) fail(where, `overlap between tabs, drag lane and scope: ${JSON.stringify([got.plus, got.lane, scope])}`);
-  if (width < 148 || !active || active[2] < 148 || active[0] < left - 1 || right(active) > left + width + 1) fail(where, `selected tab is not fully visible: ${JSON.stringify(active)} in ${JSON.stringify(got.scroller)}`);
+  if (width < 136 || !active || active[2] < 136 || active[0] < left - 1 || right(active) > left + width + 1) fail(where, `selected tab is not fully visible: ${JSON.stringify(active)} in ${JSON.stringify(got.scroller)}`);
   for (const error of errors) fail(`errors ${where}`, error);
   await context.close();
 }
@@ -448,7 +448,7 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
 async function drag(browser, engine, viewportName, viewport, origin) {
   const where = `drag ${engine} ${viewportName}`;
   const { page, context, errors } = await open(browser, fixtureUrl(origin, 'case=tabs&tabs=5'), viewport);
-  // The gestures below are on five faces that are all on screen: the scope track beside the strip is given to it, as five faces of 148 px do not fit beside the track at 1280.
+  // The gestures below are on five faces that are all on screen: the scope track beside the strip is given to it, as five faces of 136 px do not fit beside the track at 1280.
   await page.addStyleTag({ content: '[data-shell-part="scopeTrack"] { flex: 0 0 0 !important; }' });
   const log = {};
   const check = (name, ok, got) => {

@@ -1,6 +1,6 @@
 import { Icon, Text, hoverCard, hoverCardAnchor, isIconName, menuTrigger, tip } from '@omniviewdev/kit';
 import { platformOf } from '../core/chords';
-import { SESSION_RULE, splitTitle } from '../core/title';
+import { splitName, splitTitle } from '../core/title';
 import type { TabId } from '../core/tabs';
 import { useTabLabels } from '../labels';
 import { SubjectGlyph } from '../SubjectGlyph';
@@ -64,7 +64,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
   const title = labels === 'short' ? identity.shortTitle : identity.title;
   // A title that says "{name} · {Kind}" of the tab's resource: the name is cut keeping its end, which tells it from its siblings, and the kind, which the glyph says too, is drawn whole beside a whole name or not at all.
   const kind = title !== identity.shortTitle && title.startsWith(`${identity.shortTitle} · `) ? title.slice(identity.shortTitle.length) : '';
-  const [head, tail] = kind === '' ? splitTitle(title) : splitTitle(identity.shortTitle, SESSION_RULE);
+  const [head, tail] = kind === '' ? splitTitle(title) : splitName(identity.shortTitle);
   const glyph = isIconName(item.icon) ? item.icon : FALLBACK_GLYPH;
   const closeLabel = `Close ${identity.title}`;
   return (
@@ -158,11 +158,13 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         className={styles.close}
         tabIndex={-1}
         aria-hidden="true"
+        data-unsaved={item.unsaved ? '' : undefined}
         {...tip(closeLabel)}
         onClick={() => {
           store.close(id);
         }}
       >
+        {item.unsaved ? <span className={styles.dot}><Icon name="dot" /></span> : null}
         <Icon name="close" />
       </button>
     </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SESSION_RULE, splitTitle } from './title';
+import { SESSION_RULE, splitName, splitTitle } from './title';
 
 describe('splitTitle', () => {
   it('keeps a title of 12 graphemes or fewer whole', () => {
@@ -90,5 +90,21 @@ describe('splitTitle for a session tab (the mock\'s `splitEnd`, shell-panel.js)'
   it('leaves the document tab\'s rule as it was: no hyphen, a separator from the second character', () => {
     expect(splitTitle('build-runner-7d8c6f49b-f8q4m')).toEqual(['build-runner-7d8c6', 'f49b-f8q4m']);
     expect(splitTitle('ab/cdefghijklmnopqr')).toEqual(['ab', '/cdefghijklmnopqr']);
+  });
+});
+
+describe('splitName', () => {
+  it('keeps as the end a short last part, and a generated one, and no last word', () => {
+    expect(splitName('checkout-worker-x2kqp')).toEqual(['checkout-worker', '-x2kqp']);
+    expect(splitName('checkout-worker-7d9f8b6c5')).toEqual(['checkout-worker', '-7d9f8b6c5']);
+    expect(splitName('data-store-0')).toEqual(['data-store', '-0']);
+    expect(splitName('payments/checkout-api')).toEqual(['payments/checkout', '-api']);
+    expect(splitName('payments-production')).toEqual(['payments-production', '']);
+    expect(splitName('shop/orders-checkout-staging')).toEqual(['shop/orders-checkout-staging', '']);
+  });
+
+  it('never leaves a head of under three characters', () => {
+    expect(splitName('db-0')).toEqual(['db-0', '']);
+    expect(splitName('web-1')).toEqual(['web', '-1']);
   });
 });

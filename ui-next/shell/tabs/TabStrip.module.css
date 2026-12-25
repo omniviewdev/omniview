@@ -1,4 +1,4 @@
-/* The tab strip (ch16 S4, S17, S17a, S17b, S53; the mock's shell-tabs.css). 32 px faces centred in the 40 px top row, 4 px of air above and below as between them; equal widths, 208 px at most, shrinking together to 148 px (decisions.md A34), then the
+/* The tab strip (ch16 S4, S17, S17a, S17b, S53; the mock's shell-tabs.css). 32 px faces centred in the 40 px top row, 4 px of air above and below as between them; equal widths, 208 px at most, shrinking together to 136 px (decisions.md A34), then the
    scroller scrolls; no scroll buttons and no edge shadows. A face is a 1 px ring (an inset shadow, so the face keeps its box), radius 6, 8 px to its text, a 16 px glyph, a 4 px gap and
    a close control that is always drawn: 24 px, 8 px in from the face's right edge. */
 @layer ov.shell {
@@ -36,7 +36,7 @@
     display: none;
   }
 
-  /* Every face starts from the same 208 px basis whatever its text: equal shrink factors divide what the scroller has, and the 148 px floor, under which a name can no longer be read, is where it starts to scroll. */
+  /* Every face starts from the same 208 px basis whatever its text: equal shrink factors divide what the scroller has, and the 136 px floor, under which the end of a generated name is cut, is where it starts to scroll. */
   .item {
     position: relative;
     display: flex;
@@ -44,7 +44,7 @@
     align-items: stretch;
     box-sizing: border-box;
     inline-size: 208px;
-    min-inline-size: 148px;
+    min-inline-size: 136px;
     max-inline-size: 208px;
     block-size: 32px;
     border-radius: var(--ov-radius-tab);
@@ -264,6 +264,16 @@
 
   .close:hover {
     background-color: var(--ov-hover-toolbar);
+  }
+
+  .dot {
+    display: grid;
+  }
+
+  /* A tab with unsaved changes shows a dot where the cross is, until the pointer is on the tab: then the cross, which closes it and asks. The control keeps its box. */
+  .item:not(:hover) .close[data-unsaved] > .dot + *,
+  .item:hover .close[data-unsaved] > .dot {
+    display: none;
   }
 
   .close:active {
