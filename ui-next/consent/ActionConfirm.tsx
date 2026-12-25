@@ -7,6 +7,7 @@ import styles from './ActionConfirm.module.css';
 import { useArmed } from './armed';
 import { EndOperations } from './EndOperations';
 import { useContentHeight } from './contentHeight';
+import { wordedKeys } from '../plugins/host/actions/title';
 
 // A plugin's message, and a parameter's value and name, are cut where they are long, and the cut is said. The whole text is in Details.
 const MESSAGE_LIMIT = 300;
@@ -326,17 +327,18 @@ function Plugin({ name, id }: { readonly name: string; readonly id: string }) {
   );
 }
 
+// Each parameter is called as its form calls it: by the title its schema gives it, else by the words of its name. The exact names are in Details.
 // One group of the parameters. Each parameter is one line: a line feed in a value is drawn as its escape, so that no value passes for a second parameter.
 function ParameterList({ label, parameters }: { readonly label: string; readonly parameters: Parameters }) {
   return (
     <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label={label}>
       <ul className={styles.given}>
-        {parameters.map(({ name, value, default: stated }) => {
-          const named = cut(name, NAME_LIMIT);
+        {parameters.map(({ name, label: called = name, value, default: stated }) => {
+          const named = cut(called, NAME_LIMIT);
           const shown = cut(value, VALUE_LIMIT);
           return (
             <li key={name}>
-              <code className={styles.path}><bdi>{visibleText(named.text)}</bdi></code>: <bdi>{visibleText(shown.text)}</bdi>
+              <span className={styles.path}><bdi>{visibleText(named.text)}</bdi></span>: <bdi>{visibleText(shown.text)}</bdi>
               <Cutoff hidden={named.hidden + shown.hidden} />
               {/* A part of its own, so that no value passes for the host's mark. */}
               {stated === true && <>{' '}<Chip size="small" tone="neutral">default</Chip></>}
@@ -352,8 +354,10 @@ function ParameterList({ label, parameters }: { readonly label: string; readonly
 // What the host filled stands under a heading of its own, apart from the rest: no value given to the action can pass for one of them.
 function Given({ parameters, lent }: { readonly parameters: Parameters; readonly lent: boolean }) {
   const headingId = useId();
-  const taken = parameters.filter(parameter => parameter.filled);
-  const given = parameters.filter(parameter => !parameter.filled);
+  const words = wordedKeys(parameters.map(parameter => parameter.name));
+  const called = parameters.map((parameter, at) => ({ ...parameter, label: parameter.label ?? words[at] }));
+  const taken = called.filter(parameter => parameter.filled);
+  const given = called.filter(parameter => !parameter.filled);
   return (
     <section className={styles.why} aria-labelledby={headingId}>
       <div id={headingId}><Text as="h2" variant="title">Parameters</Text></div>
@@ -508,7 +512,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
               <Named text={pageOf} />
             </>}
           </Row>
-          {borrowed !== undefined && (borrowed.given ?? []).length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
+          {(parameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
       <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach ? 0 : undefined}>

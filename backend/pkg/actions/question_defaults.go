@@ -10,22 +10,32 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// parametersWithDefaults is what a question says an action uses where its schema fills in some of what input does not send
-// ([resourcev2.FillActionDefaults]): what is sent, then each default by its path. Nil where nothing is filled in.
-func parametersWithDefaults(descriptor *sdkaction.Descriptor, input resourcev2.Value) ([]access.Given, error) {
+// questionParameters is every parameter a question says an action runs with: what is sent, then each default that its schema fills in
+// ([resourcev2.FillActionDefaults]) by its path. It is what a person approves, so it lists what they set too. Empty where the action
+// takes parameters and none has a value; nil where it takes none.
+func questionParameters(descriptor *sdkaction.Descriptor, input resourcev2.Value) ([]access.Given, error) {
 	filled, err := resourcev2.FillActionDefaults(descriptor, input)
 	if err != nil {
 		return nil, err
 	}
-	var added []access.Given
-	if err = addedDefaults("", input, filled, &added); err != nil || added == nil {
-		return nil, err
-	}
-	given, err := givenParameters(input)
+	parameters, err := givenParameters(input)
 	if err != nil {
 		return nil, err
 	}
-	return append(given, added...), nil
+	if err = addedDefaults("", input, filled, &parameters); err != nil {
+		return nil, err
+	}
+	schema := descriptor.ParamsSchema
+	if schema == nil {
+		return parameters, nil
+	}
+	if parameters == nil && len(schema.Properties) > 0 {
+		return []access.Given{}, nil
+	}
+	for i := range parameters {
+		parameters[i].Label = schema.Properties[parameters[i].Name].Title
+	}
+	return parameters, nil
 }
 
 // addedDefaults appends what filled has and sent does not, under the objects and lists that sent does have.
@@ -47,7 +57,7 @@ func addedDefaults(path string, sent, filled resourcev2.Value, added *[]access.G
 			if err != nil {
 				return err
 			}
-			*added = append(*added, access.Given{Name: at, Value: text, Filled: false, Default: true})
+			*added = append(*added, access.Given{Name: at, Value: text, Filled: false, Default: true, Label: ""})
 		}
 	case filled.Kind == "list" && len(sent.List) == len(filled.List):
 		for i := range filled.List {

@@ -11,35 +11,69 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-func TestTheQuestionSaysWhatTheActionUsesForWhatWasNotSent(t *testing.T) {
-	ask := func(input map[string]resourcev2.Value) access.Confirmation {
+// The question is what a person approves: it lists every parameter that runs, set by hand or filled from a default, for one object
+// and for a batch. It lists nothing only for an action that takes no parameters.
+func TestTheQuestionListsEveryParameterThatRuns(t *testing.T) {
+	properties := map[string]sdkaction.SchemaProperty{
+		"force": {Type: "boolean", Title: "Force deletion", Default: json.RawMessage(`false`)},
+		"grace": {Type: "integer", Default: json.RawMessage(`30`)},
+		"note":  {Type: "string"},
+	}
+	forced := resourcev2.Value{Kind: "bool", Bool: true}
+	zero := resourcev2.Value{Kind: "int64", Int: "0"}
+	rollback := resourcev2.Value{Kind: "string", String: "rollback"}
+	defaults := []access.Given{{Name: "force", Value: "false", Default: true, Label: "Force deletion"}, {Name: "grace", Value: "30", Default: true}}
+	for _, tc := range []struct {
+		name       string
+		properties map[string]sdkaction.SchemaProperty
+		input      map[string]resourcev2.Value
+		want       []access.Given
+	}{
+		{"none set", properties, map[string]resourcev2.Value{}, defaults},
+		{"some set", properties, map[string]resourcev2.Value{"grace": zero, "note": rollback}, []access.Given{
+			{Name: "grace", Value: "0"}, {Name: "note", Value: "rollback"}, defaults[0],
+		}},
+		{"all set", properties, map[string]resourcev2.Value{"force": forced, "grace": zero, "note": rollback}, []access.Given{
+			{Name: "force", Value: "true", Label: "Force deletion"}, {Name: "grace", Value: "0"}, {Name: "note", Value: "rollback"},
+		}},
+		{"parameters and nothing for any", map[string]sdkaction.SchemaProperty{"note": {Type: "string"}}, map[string]resourcev2.Value{}, []access.Given{}},
+		{"no parameters", map[string]sdkaction.SchemaProperty{}, map[string]resourcev2.Value{}, nil},
+	} {
 		f := newRegistryFixture(t, 1, 1)
 		requireActionConsent(f, false, sdkaction.EffectWrite)
 		descriptor := f.list[0]
-		descriptor.ParamsSchema = &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
-			"force": {Type: "boolean", Default: json.RawMessage(`false`)},
-			"grace": {Type: "integer", Default: json.RawMessage(`30`)},
-			"note":  {Type: "string"},
-		}}
+		descriptor.ParamsSchema = &sdkaction.Schema{Properties: tc.properties, AdditionalProperties: new(false)}
 		request := pipelineGuardRequest(f)
-		request.ExpectedDescriptor, request.Input = &descriptor, resourcev2.Value{Kind: "map", Map: input}
-		require.NoError(t, sdkaction.ValidateCatalog([]sdkaction.Descriptor{descriptor}))
+		request.ExpectedDescriptor, request.Input = &descriptor, resourcev2.Value{Kind: "map", Map: tc.input}
+		require.NoError(t, sdkaction.ValidateCatalog([]sdkaction.Descriptor{descriptor}), tc.name)
+
 		action := preparedAction{Request: request, Type: f.catalog.Resource.Types[0]}
 		action.source = f.source(t.Context())
-		question, err := actionConfirmation(&action, TargetOfRequest("alpha", request).Invocation(request.Action), 1)
+		single, err := actionConfirmation(&action, TargetOfRequest("alpha", request).Invocation(request.Action), 1)
+		require.NoError(t, err, tc.name)
+		require.Equal(t, tc.want, single.Parameters, "one object: %s", tc.name)
+		// What runs is what was sent: nothing is filled into it.
+		require.NotContains(t, single.ArgumentsJSON, `"grace":{"kind":"int64","value":"30"}`, tc.name)
+
+		requests := newBulkTestFixture(t, 2, false, nil).input.Requests
+		for i := range requests {
+			requests[i].ExpectedDescriptor, requests[i].Input = &descriptor, request.Input
+		}
+		batch, err := bulkConfirmation(TargetOfRequest("alpha", requests[0]).Invocation(requests[0].Action), Stamp{Generation: t.Context()}, "", "Widget", requests, nil)
+		require.NoError(t, err, tc.name)
+		require.Equal(t, tc.want, batch.Parameters, "a batch: %s", tc.name)
+
+		// An empty list is told apart from none on the wire: the window says "None".
+		encoded, err := json.Marshal(single)
 		require.NoError(t, err)
-		// The input that runs is the one the person approved, without what the action fills in.
-		return question
+		require.Equal(t, tc.want != nil, jsonHas(t, encoded, "parameters"), tc.name)
 	}
+}
 
-	question := ask(map[string]resourcev2.Value{"note": {Kind: "string", String: "rollback"}})
-	require.NotContains(t, question.ArgumentsJSON, "grace")
-	require.Equal(t, []access.Given{
-		{Name: "note", Value: "rollback"},
-		{Name: "force", Value: "false", Default: true},
-		{Name: "grace", Value: "30", Default: true},
-	}, question.Parameters)
-
-	// Where nothing is filled in, the question is what it was.
-	require.Nil(t, ask(map[string]resourcev2.Value{"force": {Kind: "bool", Bool: true}, "grace": {Kind: "int64", Int: "1"}}).Parameters)
+func jsonHas(t *testing.T, encoded []byte, member string) bool {
+	t.Helper()
+	var members map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(encoded, &members))
+	_, ok := members[member]
+	return ok
 }

@@ -35,7 +35,7 @@ type Target = Readonly<Record<typeof targetFields[number], string>> & {
 type JsonObject = Readonly<Record<string, unknown>>;
 
 /** One parameter as the question says it. `default` marks a value nothing was sent for, which the action's schema states. */
-export type Given = { readonly name: string; readonly value: string; readonly filled?: true; readonly default?: true };
+export type Given = { readonly name: string; readonly value: string; readonly filled?: true; readonly default?: true; readonly label?: string };
 
 /** What the host says the question is about, for display. Only `target` carries authority. */
 export type Subject = Readonly<Record<typeof subjectFields[number], string>> & {
@@ -228,7 +228,7 @@ function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
 }
 
 function isGiven(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'filled', 'default']) && isText(value.name) && isText(value.value)
+  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'filled', 'default', 'label']) && isText(value.name) && isText(value.value) && isOptionalText(value.label)
     && (value.filled === undefined || value.filled === true) && (value.default === undefined || value.default === true);
 }
 

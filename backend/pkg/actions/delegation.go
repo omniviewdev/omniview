@@ -139,7 +139,7 @@ func givenParameters(input resourcev2.Value) ([]access.Given, error) {
 		if err != nil {
 			return nil, err
 		}
-		given = append(given, access.Given{Name: name, Value: text, Filled: false, Default: false})
+		given = append(given, access.Given{Name: name, Value: text, Filled: false, Default: false, Label: ""})
 	}
 	return given, nil
 }
