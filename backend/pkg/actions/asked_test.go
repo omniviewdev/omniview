@@ -243,12 +243,17 @@ func TestADeletesYesIsHeldToWhatWasShown(t *testing.T) {
 // The small dialog says one line, what depends on it only where the host knows, and takes a typed word past twenty things.
 func TestWindowQuestion(t *testing.T) {
 	confirmation := access.Confirmation{Title: "Delete things?", Message: "This is final.\nMore.", Label: "Delete", Effect: string(sdkaction.EffectDestructive)}
-	require.Empty(t, windowQuestion(&confirmation, manyTargets).TypedName)
-	require.Equal(t, "delete", windowQuestion(&confirmation, manyTargets+1).TypedName)
-	require.Equal(t, "This is final.", windowQuestion(&confirmation, 1).Message)
-	require.Empty(t, windowQuestion(&confirmation, 1).Dependents)
+	require.Empty(t, windowQuestion(&confirmation, manyTargets, nil).TypedName)
+	require.Equal(t, "21", windowQuestion(&confirmation, manyTargets+1, nil).TypedName, "the count is typed")
+	require.Equal(t, "This is final.", windowQuestion(&confirmation, 1, nil).Message)
+	require.Empty(t, windowQuestion(&confirmation, 1, nil).Dependents)
 
 	none := access.NotCounted()
-	require.Empty(t, dependentsLine(&none), "not known is not said as none")
-	require.Equal(t, "3 resources depend on it.", dependentsLine(&access.DependentCounts{Total: &access.DependentNumber{N: 3}}))
+	require.Empty(t, dependentsLine(&none, nil), "not known is not said as none")
+	named := func(string) string { return "Entry" }
+	three := &access.DependentCounts{Total: &access.DependentNumber{N: 3}, ByType: []access.DependentCount{{Type: "a::v1::Entry", DependentNumber: access.DependentNumber{N: 3}}}}
+	require.Equal(t, "3 Entries depend on it.", dependentsLine(three, named))
+	require.Equal(t, "3 resources depend on it.", dependentsLine(three, nil))
+	three.OmittedTypes = 1
+	require.Equal(t, "3 resources depend on it.", dependentsLine(three, named))
 }

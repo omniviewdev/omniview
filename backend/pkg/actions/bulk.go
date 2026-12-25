@@ -92,7 +92,7 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 				counts[i] = &evidence[i].Counts
 			}
 			confirmation.DependentCounts = totalDependents(counts)
-			err = putToWindow(admitted, &confirmation, len(requests))
+			err = putToWindow(admitted, &confirmation, len(requests), nil)
 			return sdkactivity.Record{}, err
 		}
 		// A batch is one change of the window's burst: a burst, or a plugin with no process of its own, has it asked apart after all.
