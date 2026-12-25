@@ -6,4 +6,21 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  /* The state and the title, on as many lines as they take: a long reason is read whole. */
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
 }
