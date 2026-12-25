@@ -12,7 +12,7 @@ const DEPTH = 30;
 /** The most nodes read to know one place. A place with more is read in part, and no form is made of its schema. */
 const STEPS = 256;
 /** The deepest place of a value whose marks are looked for. */
-const VALUE_DEPTH = 64;
+export const VALUE_DEPTH = 64;
 const DEFINITION = '#/definitions/';
 const ITEM = 'Item';
 const FORM_TYPES: Readonly<Record<string, true>> = { string: true, integer: true, number: true, boolean: true, object: true, array: true, null: true };
@@ -20,7 +20,7 @@ const NAME_MAX = 256;
 const FORMAT_MAX = 64;
 const CHOICES = 256;
 /** A node of the schema, and whether it is one of the ways of a union. */
-type Node = { readonly node: unknown; readonly branch: boolean };
+export type Node = { readonly node: unknown; readonly branch: boolean };
 
 /** What the schema says of one place, through its references and its unions. */
 type Place = {
@@ -37,6 +37,8 @@ type Place = {
   readonly writeOnly: boolean;
   /** The definitions read, to see a type that holds itself. */
   readonly definitions: ReadonlySet<string>;
+  /** The nodes outside every union: what each says of the value holds. */
+  readonly stated: readonly unknown[];
   /** Not every node of the place was read. */
   readonly partial: boolean;
 };
@@ -55,6 +57,7 @@ function placeOf(definitions: unknown, nodes: readonly Node[]): Place {
   const items: Node[] = [];
   const outside = new Set<string>();
   const within = new Set<string>();
+  const stated: unknown[] = [];
   let choices: readonly unknown[] | undefined;
   let format: string | undefined;
   let title: string | undefined;
@@ -74,6 +77,7 @@ function placeOf(definitions: unknown, nodes: readonly Node[]): Place {
     }
 
     if (!branch) {
+      stated.push(node);
       const type = own(node, 'type');
       for (const word of typeof type === 'string' ? [type] : listOf(type)) {
         if (typeof word === 'string' && Object.hasOwn(FORM_TYPES, word)) {
@@ -128,7 +132,7 @@ function placeOf(definitions: unknown, nodes: readonly Node[]): Place {
   }
 
   return {
-    types: [...types], properties, required, additional, items, choices, format, title, description, readOnly, writeOnly,
+    types: [...types], properties, required, additional, items, choices, format, title, description, readOnly, writeOnly, stated,
     definitions: new Set([...outside, ...within]), partial: queue.length > STEPS,
   };
 }
@@ -319,7 +323,7 @@ export function declaresMember(document: unknown, path: FieldPath): boolean {
 }
 
 /** The places of a schema, each read once for the nodes that name it: every element of a list asks of the same ones. */
-function reader(definitions: unknown): (nodes: readonly Node[]) => Place {
+export function reader(definitions: unknown): (nodes: readonly Node[]) => Place {
   const places = new WeakMap<readonly Node[], Place>();
   return (nodes) => {
     let place = places.get(nodes);
