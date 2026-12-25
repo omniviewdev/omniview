@@ -79,6 +79,9 @@ export interface QuerySnapshot {
   readonly data: Results | undefined;
   readonly error: AppError | undefined;
   readonly stale: boolean;
+  /** Of a watch that has answered: when it last did, and how long its first answer took, by the clock of the day, which goes on while the machine sleeps. */
+  readonly answeredAt?: number | undefined;
+  readonly tookMs?: number | undefined;
 }
 
 const idle: QuerySnapshot = { phase: 'idle', data: undefined, error: undefined, stale: false };
@@ -246,15 +249,20 @@ export function watchSignals(asked: AskedSignals, publish: (snapshot: QuerySnaps
   let phase: SignalQuery['phase'] = 'loading';
   let stale = false;
   let error: AppError | undefined;
+  let askedAt: number | undefined;
+  let answeredAt: number | undefined;
+  let tookMs: number | undefined;
   const say = (next: SignalQuery['phase'], why?: AppError): void => {
     phase = next;
     error = why;
     stale &&= data !== undefined;
-    publish({ phase, data, error, stale });
+    publish({ phase, data, error, stale, answeredAt, tookMs });
   };
 
   const onState = (state: SessionState): void => {
     if (state.status === 'opening') {
+      // The first answer is timed from the last attempt that opened.
+      askedAt = tookMs === undefined ? Date.now() : undefined;
       // A refresh of one that failed: it is asked again.
       if (phase === 'error') {
         say('loading');
@@ -280,6 +288,11 @@ export function watchSignals(asked: AskedSignals, publish: (snapshot: QuerySnaps
       if (payload.type === 'answer') {
         data = resultsOf(asked, payload.frames, payload.noData, data);
         stale = false;
+        answeredAt = Date.now();
+        if (askedAt !== undefined) {
+          tookMs = answeredAt - askedAt;
+          askedAt = undefined;
+        }
         say('ready');
       }
     },
@@ -357,11 +370,12 @@ function openQuery(key: string, publish: (snapshot: QuerySnapshot) => void): Run
  * The current value of a signal: `resultOf(subject, 'cpu.usage')?.series[0]?.values[0]`. Where there is none it is `null` or the result has no series, and `status` says why.
  */
 export function useSignalQuery(options: SignalQueryOptions): SignalQuery {
-  return useHeardSignalQuery(options);
+  const { phase, error, stale, resultOf, refresh } = useHeardSignalQuery(options);
+  return useMemo(() => ({ phase, error, stale, resultOf, refresh }), [phase, error, stale, resultOf, refresh]);
 }
 
-/** `useSignalQuery`, for a reader that must hear of each snapshot as it is published (`useTableSignalDemand`): `heard` is stable. */
-export function useHeardSignalQuery(options: SignalQueryOptions, heard?: (snapshot: QuerySnapshot) => void): SignalQuery {
+/** `useSignalQuery`, for a reader that must hear of each snapshot as it is published and know when it was answered (`useTableSignalDemand`): `heard` is stable. */
+export function useHeardSignalQuery(options: SignalQueryOptions, heard?: (snapshot: QuerySnapshot) => void): SignalQuery & Pick<QuerySnapshot, 'answeredAt' | 'tookMs'> {
   const owner = useOwnerPluginId();
   let asked: AskedSignals | undefined;
   let refused: AppError | undefined;
@@ -386,10 +400,12 @@ export function useHeardSignalQuery(options: SignalQueryOptions, heard?: (snapsh
   }, [data, owner]);
 
   return useMemo(() => ({
+    answeredAt: snapshot.answeredAt,
+    tookMs: snapshot.tookMs,
     phase: refused === undefined ? snapshot.phase : 'error',
     error: refused ?? snapshot.error,
     stale: refused === undefined && snapshot.stale,
     resultOf,
     refresh,
-  }), [refused, snapshot.phase, snapshot.error, snapshot.stale, resultOf, refresh]);
+  }), [refused, snapshot.phase, snapshot.error, snapshot.stale, snapshot.answeredAt, snapshot.tookMs, resultOf, refresh]);
 }

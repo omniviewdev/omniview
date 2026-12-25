@@ -3035,15 +3035,28 @@ export type ListFilterInspectorProps = ListFilterBarProps & {
 export type ListRow = ListRowCells & ({
     readonly onActivate?: undefined;
     readonly to?: undefined;
+    readonly panel?: undefined;
+} | {
+    readonly panel: ListRowPanel;
+    readonly onActivate?: undefined;
+    readonly to?: undefined;
 } | {
     readonly onActivate: () => void;
     readonly to?: undefined;
+    readonly panel?: undefined;
     readonly selected?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } | {
     readonly to: LinkTarget;
     readonly onActivate?: undefined;
+    readonly panel?: undefined;
 });
+
+// @public
+export type ListRowPanel = {
+    readonly label: string;
+    readonly content: ReactNode;
+};
 
 // @public
 export function ListRows(input: ListRowsProps): JSX.Element | null;

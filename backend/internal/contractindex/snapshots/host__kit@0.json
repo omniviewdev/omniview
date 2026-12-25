@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 18,
+  "revision": 19,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:0eede2583ee53931a2bac89189955b572b7dc4332931825396fcf5ec81c8cf12",
+  "digest": "sha256:32bb41d9354bbe53a7f27462d8fa8181345c85990d604be742e471678704cb8f",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1600,6 +1600,10 @@
     {
       "key": "export:ListRow",
       "since": 0
+    },
+    {
+      "key": "export:ListRowPanel",
+      "since": 18
     },
     {
       "key": "export:ListRows",
@@ -9798,12 +9802,24 @@
       "since": 0
     },
     {
+      "key": "member:ListRow.panel",
+      "since": 18
+    },
+    {
       "key": "member:ListRow.selected",
       "since": 0
     },
     {
       "key": "member:ListRow.to",
       "since": 0
+    },
+    {
+      "key": "member:ListRowPanel.content",
+      "since": 18
+    },
+    {
+      "key": "member:ListRowPanel.label",
+      "since": 18
     },
     {
       "key": "member:ListRowsProps.label",
@@ -11251,7 +11267,7 @@
     },
     {
       "key": "member:NumberInputProps.onEnter",
-      "since": 18
+      "since": 19
     },
     {
       "key": "member:NumberInputProps.onRevert",
@@ -13439,11 +13455,11 @@
     },
     {
       "key": "member:SchemaFormField.maximum",
-      "since": 18
+      "since": 19
     },
     {
       "key": "member:SchemaFormField.minimum",
-      "since": 18
+      "since": 19
     },
     {
       "key": "member:SchemaFormField.name",
@@ -13511,11 +13527,11 @@
     },
     {
       "key": "member:SchemaFormItem.maximum",
-      "since": 18
+      "since": 19
     },
     {
       "key": "member:SchemaFormItem.minimum",
-      "since": 18
+      "since": 19
     },
     {
       "key": "member:SchemaFormItem.readOnly",
@@ -13567,7 +13583,7 @@
     },
     {
       "key": "member:SchemaFormProps.unsetLabel",
-      "since": 18
+      "since": 19
     },
     {
       "key": "member:SchemaFormProps.value",

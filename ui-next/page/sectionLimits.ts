@@ -10,6 +10,8 @@ export const SECTION_LIMITS = Object.freeze({
   pairs: 128,
   /** The rows of a list section. */
   listRows: 200,
+  /** The units of a list row's note: the longest message a resource's condition states. */
+  note: 32_768,
   /** The rows of a table section. */
   tableRows: 500,
   /** The columns of a table section. */
@@ -67,7 +69,7 @@ const COMMON = ['id', 'title', 'count', 'action', 'priority', 'placement'] as co
  */
 const MEMBERS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   kv: [...COMMON, 'columns', 'labelWidth'],
-  list: COMMON,
+  list: [...COMMON, 'meta'],
   table: [...COMMON, 'getRowKey', 'lines', 'groupStart'],
   tags: [...COMMON, 'items', 'visible'],
   stats: [...COMMON, 'items', 'columns'],

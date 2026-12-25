@@ -36,6 +36,14 @@ type Subject struct {
 	ScopeUnknown bool           `json:"scopeUnknown,omitempty"`
 }
 
+// TitlePart is a part of the title of a question: words, or a value, which is data and is drawn as an element of its own. Name is the
+// parameter of the action that the value is of, empty for the target.
+type TitlePart struct {
+	Text  string `json:"text"`
+	Value bool   `json:"value,omitempty"`
+	Name  string `json:"name,omitempty"`
+}
+
 // TypeTarget names the resource type of an action on a type, for display. IDDimension is the dimension of its scope that selects objects by their id, if one does.
 type TypeTarget struct {
 	Name string `json:"name"`
@@ -247,6 +255,8 @@ type Confirmation struct {
 	PluginName     string `json:"pluginName"`
 	ConnectionID   string `json:"connectionID"`
 	ConnectionName string `json:"connectionName"`
+	// TitleParts is the title in its parts, where it has a value. Title is the same as one text, with long values cut.
+	TitleParts []TitlePart `json:"titleParts,omitempty"`
 	// TypeTarget is set where the target is a type and no object of it.
 	TypeTarget *TypeTarget `json:"typeTarget,omitempty"`
 	// ShowConnectionID says that the name of the connection does not say which one it is: the window draws its id beside it.

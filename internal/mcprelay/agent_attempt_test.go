@@ -440,6 +440,10 @@ func TestAgentConsentForADestructiveActionWithNoQuestionIsTheHosts(t *testing.T)
 	require.Equal(t, "Items: Clean", req.Title)
 	require.Equal(t, "Can delete data or disrupt workloads.", req.Message)
 	require.Equal(t, "Run", req.Label)
+
+	tool.Resource.ActionDescriptor.Confirmation = &sdkaction.Confirmation{Title: "Install {params.chart}?", Message: "", Label: "Install"}
+	setConsentText(&req, tool)
+	require.Equal(t, "Install", req.Title, "a question without the parameters never shows their names raw")
 }
 
 // The object that an agent names stands in a tool's own question as one line of it: it cannot end the lines that the window keeps in the open.
