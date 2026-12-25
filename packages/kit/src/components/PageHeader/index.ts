@@ -1,4 +1,4 @@
-export { PageHeader, PageTileProvider } from './PageHeader';
+export { PageHeader, PageLiveProvider, PageTileProvider } from './PageHeader';
 export type {
   PageHeaderCommand,
   PageHeaderCommands,
@@ -7,5 +7,6 @@ export type {
   PageHeaderMenuItem,
   PageHeaderProps,
   PageHeaderState,
+  PageLiveChoice,
 } from './PageHeader';
 export type { PageOperation, PageOperationAction, PageOperationState } from './operation';

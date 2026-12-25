@@ -158,6 +158,36 @@ export function PageTileProvider({ tile, children }: { readonly tile: PageHeader
   return <PageTile value={tile}>{children}</PageTile>;
 }
 
+/** The person's choice of how live what a page shows is, as a header offers it: one control before Refresh, which opens the choices. */
+export type PageLiveChoice = {
+  /** What is chosen ("Live metrics"): the control's tip and the group's name in its menu. */
+  readonly label: string;
+  /** The id of the option that holds. */
+  readonly value: string;
+  /** `face` is the word on the control while the option holds; `label` names it in the menu. */
+  readonly options: ReadonlyArray<{ readonly id: string; readonly label: string; readonly face: string }>;
+  readonly onChange: (id: string) => void;
+};
+
+const PageLive = createContext<PageLiveChoice | undefined>(undefined);
+
+/** Offers a choice on the header of the page below. A host gives it to the pages that show live values, and `undefined` to the others. */
+export function PageLiveProvider({ choice, children }: { readonly choice: PageLiveChoice | undefined; readonly children?: ReactNode }) {
+  return <PageLive value={choice}>{children}</PageLive>;
+}
+
+/** The control of the choice: a quiet button that says what holds and opens the choices. */
+function Live({ choice }: { readonly choice: PageLiveChoice }) {
+  const { label, value, options, onChange } = choice;
+  const held = options.find((option) => option.id === value);
+  const id = useMenu(() => [{ kind: 'radio', id: 'live', label, value, options: options.map((option) => ({ id: option.id, label: option.label })), onChange }], value);
+  return (
+    <Button {...dataAttributes(menuTrigger(id))} variant="ghost" icon="clock" data-ov-tip={`${label}: ${held?.label ?? value}`} aria-haspopup="menu">
+      {held?.face ?? value}
+    </Button>
+  );
+}
+
 type OverflowProps = {
   readonly title: string;
   readonly entries: readonly OverflowEntry[];
@@ -288,6 +318,8 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
  */
 export function PageHeader({ title, subtitle, level = 1, path, tile: named, state, facts, note, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, label, ...rest }: PageHeaderProps) {
   const inherited = useContext(PageTile);
+  const offered = useContext(PageLive);
+  const live = level === 1 ? offered : undefined;
   const tile = named ?? (level === 1 ? inherited : undefined);
   if (title.trim() === '') {
     throw new TypeError('PageHeader needs a title: a page with no h1 is a defect');
@@ -316,9 +348,10 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
   const labelled = [primary, ...drawn, danger].flatMap((command) => (command === undefined ? [] : [command]));
   const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0);
   // The mark is not counted in the mode (see `stale`); a lane that holds it alone is still a lane.
-  const hasLane = labelled.length + icons > 0 || stale !== undefined;
-  const mode = labelled.length === 0 && icons === 1 ? 'icon-only' : laneMode({
-    labels: labelled.map((command) => command.label),
+  const hasLane = labelled.length + icons > 0 || stale !== undefined || live !== undefined;
+  const liveFace = live?.options.find((option) => option.id === live.value)?.face;
+  const mode = labelled.length === 0 && icons === 1 && live === undefined ? 'icon-only' : laneMode({
+    labels: [...labelled.map((command) => command.label), ...(liveFace === undefined ? [] : [liveFace])],
     chevrons: labelled.filter(hasTargets).length,
     icons,
     titleLength: title.length + (subtitle === undefined ? 0 : subtitle.length + 1),
@@ -428,6 +461,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
             ))}
             {danger === undefined ? null : <Labelled command={holding(danger)} variant="secondary" tone="danger" menuRevision={menuRevision} onRefused={onMenuRefused} />}
             {stale === undefined ? null : <StaleIndicator label={stale.label} graceMs={stale.graceMs} />}
+            {live === undefined ? null : <Live choice={live} />}
             {utility === undefined ? null : (
               <IconButton
                 icon={utility.icon ?? 'refresh'}

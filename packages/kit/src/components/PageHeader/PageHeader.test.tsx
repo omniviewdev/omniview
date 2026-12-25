@@ -1462,7 +1462,7 @@ describe('the choice of how live the page is', () => {
     render(withChoice({ commands: refresh }));
     const control = screen.getByRole('button', { name: 'Live' });
 
-    expect([...screen.getByRole('group', { name: 'Pods commands' }).querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Live', 'Refresh Pods']);
+    expect([...screen.getByRole('group', { name: 'orders-api commands' }).querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Live', 'Refresh Pods']);
     expect(control.getAttribute('data-ov-tip')).toBe('Live metrics: Normal');
     await act(async () => {
       fireEvent.click(control);
