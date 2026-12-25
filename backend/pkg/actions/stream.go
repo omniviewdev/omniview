@@ -386,10 +386,10 @@ func (s *streamEstablishment) beginDispatch(ctx, producerCtx context.Context, ac
 	defer s.mu.Unlock()
 	err := s.checkOpen(ctx, producerCtx)
 	if err == nil {
-		err = action.consent.commit()
+		err = keepWrite(ctx, action)
 	}
 	if err == nil {
-		keepWrite(ctx, action)
+		err = action.consent.commit()
 	}
 	if err == nil && proof != nil {
 		err = proof.consume(producerCtx, ctx, action.Request)

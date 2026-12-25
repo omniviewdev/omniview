@@ -653,11 +653,14 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	if err != nil {
 		return _result, err
 	}
+	// From here the window's call ends it no more; a call that ended before this sends nothing.
+	if err = actions.KeepRunning(ctx); err != nil {
+		return _result, err
+	}
 	sent = true
 	if request.Operation == string(resourcev2.OperationDelete) {
 		actions.MarkDeleteDispatched(ctx, consent)
 	}
-	actions.KeepRunning(ctx)
 	result, err := c.dispatchMutation(write, source, mutator, request, descriptor)
 	if err == nil && request.Operation == string(resourcev2.OperationDelete) &&
 		request.Reference.Incarnation == nil && result.Reference.Incarnation != nil {

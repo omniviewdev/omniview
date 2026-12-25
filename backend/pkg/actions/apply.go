@@ -517,7 +517,7 @@ func (h *Hub) askApply(pending *pendingConsent, recording Recording, place *seat
 	err = h.askSeated(askingAbout(pending.ctx, recording), place, confirmation)
 	pending.answered(err == nil)
 	if err == nil {
-		KeepRunning(pending.ctx)
+		err = KeepRunning(pending.ctx)
 	}
 	return err
 }

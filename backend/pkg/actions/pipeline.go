@@ -434,10 +434,12 @@ func (h *Hub) commitUnaryDispatch(ctx context.Context, pluginID string, action p
 	if err := h.validateActionDispatch(admissionCtx, pluginID, action, false); err != nil {
 		return err
 	}
+	if err := keepWrite(ctx, action); err != nil {
+		return err
+	}
 	if err := action.consent.commit(); err != nil {
 		return err
 	}
-	keepWrite(ctx, action)
 	if proof != nil {
 		return proof.consume(ctx, admissionCtx, action.Request)
 	}
@@ -666,7 +668,12 @@ func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input re
 		tellNeverStarted(action.Context, recording, observer, err)
 		return launch, err
 	}
-	if err = action.Context.Err(); err == nil {
+	// The run is on its way from here, and the window is answered: the end of its call, which the answer is, ends it no more. Where the call had ended
+	// before, nothing is sent.
+	if err = keepWrite(ctx, action); err == nil {
+		err = action.Context.Err()
+	}
+	if err == nil {
 		err = action.consent.detachCaller()
 	}
 	// A shutdown waits for a fix run until the observer was told how it ended.
@@ -709,15 +716,14 @@ func (h *Hub) startTrackedStream(pluginID string, action preparedAction, present
 	}
 	action.Context = streamCtx
 	open := func(ctx context.Context, action preparedAction) (activityLaunch, error) {
-		var launch activityLaunch
-		id, recording, err := h.openStream(ctx, pluginID, action, presentation, parentID, observer, publication, nil)
-		launch.recording = recording
-		if err != nil {
-			h.host.Finish(ctx, &err)
+		id, recording, openErr := h.openStream(ctx, pluginID, action, presentation, parentID, observer, publication, nil)
+		opened := activityLaunch{recording: recording, cancel: nil, start: nil}
+		if openErr != nil {
+			h.host.Finish(ctx, &openErr)
 		} else {
-			launch.cancel = func() error { return h.runs.requestCancellation(id) }
+			opened.cancel = func() error { return h.runs.requestCancellation(id) }
 		}
-		return launch, err
+		return opened, openErr
 	}
 	if publication == streamTracked && parentID == "" && observer == nil && windowRun(streamCtx) {
 		return answerAtAdmission(streamCtx, action, open)
@@ -740,8 +746,10 @@ func answerAtAdmission(call context.Context, action preparedAction, open func(co
 	admitted := make(chan Recording, 1)
 	action.Context = ctx
 	action.admitted = func(recording Recording) {
-		KeepRunning(ctx)
-		admitted <- recording
+		// A call that ended by now takes the run with it: open says so.
+		if KeepRunning(ctx) == nil {
+			admitted <- recording
+		}
 	}
 	type opened struct {
 		launch activityLaunch
@@ -755,11 +763,11 @@ func answerAtAdmission(call context.Context, action preparedAction, open func(co
 	}()
 	select {
 	case recording := <-admitted:
-		return activityLaunch{recording: recording}, nil
+		return activityLaunch{recording: recording, cancel: nil, start: nil}, nil
 	case result := <-done:
 		select {
 		case recording := <-admitted:
-			return activityLaunch{recording: recording}, nil
+			return activityLaunch{recording: recording, cancel: nil, start: nil}, nil
 		default:
 			return result.launch, result.err
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -139,6 +140,66 @@ func TestADeleteSentBeforeItsWindowClosedReachesTheServer(t *testing.T) {
 					require.Equal(t, "skipped", rest.Status)
 				}
 			})
+		})
+	}
+}
+
+// unheardCall is a call that has ended and whose followers have not been told: its error says so at once, and what context.AfterFunc was set to do on it
+// runs later, as it may with any call.
+type unheardCall struct {
+	context.Context
+	ended *atomic.Bool
+	done  chan struct{}
+}
+
+func (c unheardCall) Done() <-chan struct{} { return c.done }
+
+func (c unheardCall) Err() error {
+	if c.ended.Load() {
+		return context.Canceled
+	}
+	return c.Context.Err()
+}
+
+// A call that had ended by the yes, or by the send of what is not asked, sends nothing.
+func TestAMutationWhoseCallEndedByTheYesSendsNothing(t *testing.T) {
+	for _, operation := range []string{"delete", "update"} {
+		t.Run(operation, func(t *testing.T) {
+			ctrl, _ := newTestControllerWithEmitter(t)
+			provider := finiteTestProvider("native")
+			registerMockPlugin(ctrl, "p1", provider)
+			newTestActionRecorder(t, ctrl)
+			get := admittedGetRequest(t, ctrl, "p1", "conn-1", "pods", "pod-1")
+			windows := newHostWindowRealm()
+			call := unheardCall{
+				Context: invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, windows.window), windows.window.ID()),
+				ended:   new(atomic.Bool), done: make(chan struct{}),
+			}
+			t.Cleanup(func() { close(call.done) })
+			ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+				call.ended.Store(true)
+				return true, nil
+			})))
+			if operation == "update" {
+				ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error {
+					call.ended.Store(true)
+					return nil
+				}))
+			}
+			sent := 0
+			provider.MutateFunc = func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error) {
+				sent++
+				return resourcev2.Record{}, nil
+			}
+			encoded, err := json.Marshal(resourcev2.MutationRequest{
+				Route: get.Request.Route, Reference: get.Request.Reference, Operation: operation, Input: resourcev2.Value{Kind: "null"},
+			})
+			require.NoError(t, err)
+
+			_, err = (&ServiceWrapper{Ctrl: ctrl, MutationWindows: windows.AuthenticatedWindows}).Mutate(call, "p1", string(encoded))
+
+			require.Error(t, err)
+			require.Zero(t, sent)
 		})
 	}
 }

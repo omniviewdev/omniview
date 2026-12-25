@@ -356,3 +356,103 @@ func TestAnEndAsksAboutAWriteThatIsNotAnswered(t *testing.T) {
 		})
 	}
 }
+
+// Until the yes, or the send of what is not asked, the end of the window's call ends the run, though what follows the call has not heard of it yet.
+func TestACallEndedByTheYesOrTheSendWritesNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		lane      string
+		effect    sdkaction.Effect
+		streaming bool
+	}{
+		{name: "a stream, at the yes", lane: laneTracked, effect: sdkaction.EffectDestructive, streaming: true},
+		{name: "a stream, at the send", lane: laneTracked, effect: sdkaction.EffectWrite, streaming: true},
+		{name: "one call, at the send", lane: laneTracked, effect: sdkaction.EffectWrite},
+		{name: "a retry, at the yes", lane: laneRetry, effect: sdkaction.EffectDestructive},
+		{name: "a page's run, at the yes", lane: laneRun, effect: sdkaction.EffectDestructive},
+		{name: "a page's run, at the send", lane: laneRun, effect: sdkaction.EffectWrite},
+		{name: "a page's stream, at the yes", lane: laneRun, effect: sdkaction.EffectDestructive, streaming: true},
+		{name: "a page's stream, at the send", lane: laneRun, effect: sdkaction.EffectWrite, streaming: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fixture := newRegistryFixture(t, 1, 1)
+				requireActionConsent(fixture, tc.streaming, tc.effect)
+				asked := tc.effect == sdkaction.EffectDestructive
+				if !asked {
+					fixture.list[0].Confirmation = nil
+				}
+				var controller retryLanes
+				service, window, _ := newWailsLaneFixture(t, &controller)
+				call := &unheardCall{Context: window, ended: new(atomic.Bool), done: make(chan struct{})}
+				defer close(call.done)
+				var armed atomic.Bool
+				provider := &pipelineGuardProvider{registryTestProvider: &fixture.p}
+				source := fixture.source(t.Context())
+				source.Provider = provider
+				stamp := source.Stamp
+				source.Stamp = func(ctx context.Context) (Stamp, error) {
+					if armed.Load() && !asked {
+						call.ended.Store(true)
+					}
+					return stamp(ctx)
+				}
+				hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: source}, nil)
+				controller.hub, controller.wailsLaneController = hub, &wailsLaneController{}
+				usePipelineGuardRecorder(t, hub)
+				hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+					if armed.Load() {
+						call.ended.Store(true)
+					}
+					return true, nil
+				})))
+
+				input := pipelineGuardRequest(fixture)
+				var envelope any = input
+				switch tc.lane {
+				case laneTracked:
+					envelope = sdkactivity.StartResourceActionRequest{
+						PluginID: pipelineGuardPlugin, Request: input, Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
+					}
+				case laneRetry:
+					provider.replyErr = resourcev2.NewError("CONFLICT", "The object changed.")
+					first, err := hub.StartResourceAction(invocation.NewScope(invocation.KindWindow).Context(t.Context()), sdkactivity.StartResourceActionRequest{
+						PluginID: pipelineGuardPlugin, Request: input, Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
+					})
+					require.NoError(t, err)
+					synctest.Wait()
+					provider.replyErr = nil
+					provider.dispatches.Store(0)
+					envelope = map[string]any{"request": input, "retryOf": first.ID}
+				}
+				encoded, err := json.Marshal(envelope)
+				require.NoError(t, err)
+
+				armed.Store(true)
+				_, runErr := service.Run(call, pipelineGuardPlugin, tc.lane, string(encoded))
+				synctest.Wait()
+
+				require.Error(t, runErr)
+				require.Zero(t, provider.dispatches.Load(), "a call that had ended wrote")
+			})
+		})
+	}
+}
+
+// retryLanes is hubLanes with the retry of a run, which the window's binding admits for the window that started it.
+type retryLanes struct {
+	*wailsLaneController
+	hub *Hub
+}
+
+func (c *retryLanes) StartResourceAction(ctx context.Context, input sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error) {
+	return c.hub.StartResourceAction(ctx, input)
+}
+
+func (c *retryLanes) RunPageAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (resourcev2.Value, string, error) {
+	return c.hub.RunPageAction(ctx, pluginID, input)
+}
+
+func (c *retryLanes) RetryAction(ctx context.Context, pluginID string, input RetryRequest) (sdkactivity.Record, error) {
+	return c.hub.RetryAction(ctx, pluginID, input)
+}
