@@ -160,7 +160,10 @@
     isolation: isolate;
     min-width: 0;
     min-height: 0;
-    overflow: auto;
+    /* The lane of the horizontal scrollbar is always there: the mounted rows say how wide the content is, so a long line would otherwise take 8 px from the rows as it enters the window and give them back
+       as it leaves, and a followed log would move with it. A list that wraps has none (below). */
+    overflow-x: scroll;
+    overflow-y: auto;
     overscroll-behavior: contain;
   }
 
