@@ -34,11 +34,16 @@ export type MeterProps = {
   readonly max: number;
   /** The amounts, stacked from zero in the order given. */
   readonly parts: readonly MeterPart[];
-  /** Lines across the track: a bound, a peak. A `micro` meter draws the first only. */
+  /** Lines across the track: a bound, a peak. A `micro` meter draws the first two. */
   readonly marks?: readonly MeterMark[] | undefined;
-  /** `open`: the track fades out at its end, because the quantity has no upper bound. Default: `closed`. */
-  readonly end?: 'closed' | 'open' | undefined;
-  /** The track is 4, 12 or 24 px high. A `micro` meter has at most one mark and prints nothing inside; only a `tall` one prints a part's `text`. Default: `standard`. */
+  /** `open`: the track fades out at its end, because the quantity has no upper bound. `none`: the track is dashed, because there is no scale to draw on. Default: `closed`. */
+  readonly end?: 'closed' | 'open' | 'none' | undefined;
+  /**
+   * The room past the end of the track, for an amount that is beyond it. `reserved` keeps the room empty, so that the track has one length whether the amount is beyond it or not; `error` draws a hatched end, `neutral` an arrow. Without it the
+   * track takes the room.
+   */
+  readonly cap?: 'reserved' | 'error' | 'neutral' | undefined;
+  /** The track is 4, 12 or 24 px high. A `micro` meter has at most two marks and prints nothing inside; only a `tall` one prints a part's `text`. Default: `standard`. */
   readonly size?: 'micro' | 'standard' | 'tall' | undefined;
   /** The value beside the bar, in the caller's words and unit ("250 mCPU / 1 core"). It is also in the accessible name. */
   readonly valueText?: string | undefined;
@@ -46,7 +51,7 @@ export type MeterProps = {
   readonly valueWidth?: 4 | 10 | 18 | undefined;
 } & DataAttributes;
 
-const MICRO_MARKS = 1;
+const MICRO_MARKS = 2;
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
@@ -79,13 +84,13 @@ function stack(parts: readonly MeterPart[], max: number): Placed[] {
  * @category Charts & metrics
  * @icon ruler
  */
-export function Meter({ label, max, parts, marks, end = 'closed', size = 'standard', valueText, valueWidth, ...rest }: MeterProps) {
+export function Meter({ label, max, parts, marks, end = 'closed', cap, size = 'standard', valueText, valueWidth, ...rest }: MeterProps) {
   const lines = size === 'micro' ? (marks ?? []).slice(0, MICRO_MARKS) : (marks ?? []);
   const words = [...parts.map((part) => part.label), ...lines.map((mark) => mark.label)];
   const name = `${label}${valueText === undefined ? '' : `, ${valueText}`}${words.length === 0 ? '' : `: ${words.join('; ')}`}`;
 
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="img" aria-label={name} data-ov-part="meter" data-ov-size={size} data-ov-end={end}>
+    <div {...dataAttributes(rest)} className={styles.root} role="img" aria-label={name} data-ov-part="meter" data-ov-size={size} data-ov-end={end} data-ov-cap={cap}>
       <span className={styles.track} data-ov-part="track">
         <span className={styles.rail} />
         <span className={styles.fills}>
@@ -119,6 +124,7 @@ export function Meter({ label, max, parts, marks, end = 'closed', size = 'standa
             style={{ '--_at': round(share(mark.at, max)) }}
           />
         ))}
+        {cap === 'error' || cap === 'neutral' ? <span className={styles.cap} data-ov-part="cap" /> : null}
       </span>
       {valueText === undefined ? null : (
         <span className={styles.value} data-ov-part="value" data-ov-width={valueWidth}>

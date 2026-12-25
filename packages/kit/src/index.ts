@@ -134,6 +134,7 @@ export * from './components/Toolbar';
 export * from './components/TooltipHost';
 export * from './components/Tree';
 export * from './components/Treemap';
+export * from './components/UsageMeter';
 export * from './components/ValuePicker';
 export * from './components/ViewFrame';
 export * from './components/WizardSteps';
