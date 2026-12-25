@@ -1,6 +1,6 @@
 import type { CredentialKind, CredentialStatus, Face, PanelTone } from './types';
 
-// The words of the Credentials page, and few of them: a title and one short line where something needs a word. The host sends codes and fixed words, not sentences (`GetCredentialStoreStatus` answers a reason and a recovery), so the page owns
+// The words of the Credentials page, and few of them: a title and one short line where something needs a word. The host sends codes and fixed words, not sentences (`GetCredentialStoreStatus` answers a reason and a recovery, and a sentence only for what the keystore of a platform is missing), so the page owns
 // a table of words keyed by them, and `words.test.ts` holds the codes to `backend/pkg/plugin/credential_service_errors.go`. Nothing here is a plugin's text: a plugin's names go through `text.ts`.
 
 /** The entry of a table for a key that the host or a plugin sent: an entry the table has itself, never one an object inherits (`constructor`, `__proto__`). */
@@ -29,6 +29,9 @@ export const REASONS: Readonly<Record<string, ReasonWords>> = {
 
 /** What a store that is not usable for a reason this page has no words for says: the line that fits any cause. */
 export const UNKNOWN_REASON: ReasonWords = { tone: 'warning', title: 'Store unavailable', line: 'Try again in a moment.' };
+
+/** The title of a key that is missing where the host says what the keystore is missing: the keyring application that runs has no key, which an earlier one may have. */
+export const KEY_NOT_HERE_TITLE = 'Key not in this keyring';
 
 /** The one build whose store is unusable for good: it has no keychain, which only another build ends (`no-custody` with recovery `user`). It is information, not a fault: the list is empty. */
 export const NO_KEYCHAIN_BUILD: ReasonWords = { tone: 'info', title: 'No keychain', line: 'This build can\'t keep credentials.' };
