@@ -285,6 +285,7 @@ describe('Meter with its value above', () => {
       expect(held()).toEqual(before);
       unmount();
     }
+
     expect(usageScale(undefined, bounds, mebibytes).max).toBe(512);
   });
 
