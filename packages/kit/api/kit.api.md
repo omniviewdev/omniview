@@ -4761,6 +4761,7 @@ export type SchemaFormProps = {
     readonly value: unknown;
     readonly onValueChange: (value: SchemaFormObject) => void;
     readonly errors?: Readonly<Record<string, string>> | undefined;
+    readonly notes?: Readonly<Record<string, ReactNode>> | undefined;
     readonly onSubmit?: ((submission: SchemaFormSubmission) => void) | undefined;
     readonly submit?: SchemaFormSubmit | undefined;
     readonly cancel?: FormCancel | undefined;
@@ -5151,6 +5152,7 @@ export type SheetProps = {
     readonly size?: SheetSize | undefined;
     readonly icon?: IconName | undefined;
     readonly meta?: string | undefined;
+    readonly actions?: ReactNode;
     readonly footer?: ReactNode;
     readonly describedBy?: string | undefined;
 } & DataAttributes;

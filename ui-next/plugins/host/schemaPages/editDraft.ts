@@ -244,9 +244,10 @@ export const printable = (text: string, lines = false): string => text.replaceAl
   return `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`;
 });
 
-/** A path as a person is shown it: names a plugin wrote, so a control or formatting character is its escape, and a long one is cut. */
+/** A path as a person is shown it, its names one after the other: names a plugin wrote, so a control or formatting character is its escape, and a long one is cut. */
 export function shownPath(pointer: string): string {
-  const cut = pointer.length > PATH_AT ? `${pointer.slice(0, PATH_AT)}…` : pointer;
+  const names = pointer.split('/').slice(1).map((name) => name.replaceAll('~1', '/').replaceAll('~0', '~')).join(' \u203a ');
+  const cut = names.length > PATH_AT ? `${names.slice(0, PATH_AT)}…` : names;
   return cut.replaceAll(UNPRINTABLE, (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`);
 }
 

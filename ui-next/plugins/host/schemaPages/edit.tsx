@@ -155,12 +155,14 @@ type ConflictProps = {
   readonly waiting: boolean;
   /** Taking theirs writes the draft's text anew. */
   readonly rewrites: boolean;
+  /** Its place is said above it: not where it stands at its field. */
+  readonly titled?: boolean | undefined;
   readonly onKeep: (conflict: Conflict) => void;
   readonly onTake: (conflict: Conflict) => void;
 };
 
 /** A place that changed underneath, with what the person typed beside what is there now. */
-function Conflicted({ conflict, mine, theirs, waiting, rewrites, onKeep, onTake }: ConflictProps) {
+function Conflicted({ conflict, mine, theirs, waiting, rewrites, titled, onKeep, onTake }: ConflictProps) {
   const [open, setOpen] = useState(false);
   const typed = sideOf(mine, conflict.path, conflict.mine);
   const there = sideOf(theirs, conflict.path, conflict.current);
@@ -176,11 +178,14 @@ function Conflicted({ conflict, mine, theirs, waiting, rewrites, onKeep, onTake 
 
   const path = shownPath(conflict.pointer);
   return (
-    <Stack gap={4} align="stretch">
-      <div className={styles.value}>
-        <Text as="p" selectable>{path}</Text>
-        {conflict.orphaned ? <Status role="attention">Parent removed</Status> : null}
-      </div>
+    <div role="group" aria-label={`${path} changed underneath`} data-conflict="">
+      <Stack gap={4} align="stretch">
+        {titled === true || conflict.orphaned ? (
+          <div className={styles.value}>
+            {titled === true ? <Text as="p" selectable>{path}</Text> : null}
+            {conflict.orphaned ? <Status role="attention">Parent removed</Status> : null}
+          </div>
+        ) : null}
       <KeyValue labelWidth={96} rows={[sideRow('Mine', typed, from), sideRow('Theirs', there, from)]} />
       {open && cut ? (
         <div className={styles.wholes}>
@@ -203,6 +208,7 @@ function Conflicted({ conflict, mine, theirs, waiting, rewrites, onKeep, onTake 
         ) : null}
       </div>
     </Stack>
+    </div>
   );
 }
 
@@ -214,7 +220,7 @@ function Conflicts({ conflicts, ...each }: ConflictsProps) {
     <ul className={styles.conflicts} aria-label="Changed underneath">
       {conflicts.slice(0, NAMED).map((conflict) => (
         <li key={conflict.pointer}>
-          <Conflicted {...each} conflict={conflict} />
+          <Conflicted {...each} titled conflict={conflict} />
         </li>
       ))}
       {conflicts.length > NAMED ? <li><Text tone="muted">{`${String(conflicts.length - NAMED)} more places changed underneath`}</Text></li> : null}
@@ -311,6 +317,8 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const inReview = step.kind === 'review' || applying;
   // Everything the person changed is in the object already: there is nothing to send, and a write of the whole object would only undo what moved since.
   const already = !applying && lost === undefined && rebased?.conflicts.length === 0 && rebased.document === (latest && exactBody(latest.record));
+  /** A form is drawn: each conflict stands at its field. Over the text, and over a review, they are a list. */
+  const atFields = mode === 'form' && !inReview && form !== undefined;
 
   const changed = (): void => {
     flight.current?.abort();
@@ -559,8 +567,22 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     off = { word: 'Too large', role: 'error', message: 'This object is too large to edit here.' };
   }
 
-  const lead = off === undefined ? undefined : <Status role={off.role} motion="still">{off.word}</Status>;
   const cancel = { label: 'Cancel', onSelect: close };
+  const toConflict = () => {
+    const at = body.current?.querySelector<HTMLElement>('[data-conflict]');
+    at?.scrollIntoView?.({ block: 'center' });
+    at?.querySelector('button')?.focus({ preventScroll: true });
+  };
+  const discard = () => {
+    changed();
+    setTyped(undefined);
+    setFormDraft(formBase);
+    setDrafts(drafts + 1);
+    setKept(new Map());
+  };
+  const status = off === undefined ? undefined : <Status role={off.role} motion="still">{off.word}</Status>;
+  // The count of what waits for an answer takes the person to the first.
+  const lead = off?.role !== 'attention' || conflicts.length === 0 ? status : <Button variant="ghost" size="compact" icon="status-warning" onClick={toConflict}>{off.word}</Button>;
   let footer: ReactNode;
   if (already) {
     footer = (
@@ -601,6 +623,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
         reasonTips
         lead={lead}
         cancel={cancel}
+        secondary={[{ label: 'Discard changes', onSelect: discard, disabledReason: edited ? undefined : 'There are no changes.' }]}
         primary={{
           label: 'Review',
           busy: step.kind === 'previewing',
@@ -657,11 +680,35 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
 
   const uri = `file:///omniview-schema-edit/${encodeURIComponent(JSON.stringify([plugin, connection, base.record.reference, base.record.sourceRevision]))}.yaml`;
   const switching = 'Discard your changes to switch.';
+  const answer = {
+    mine, theirs, waiting: applying, rewrites: mode === 'yaml', onTake: take,
+    onKeep: (conflict: Conflict) => {
+      // A review on its way is of the draft before this answer.
+      flight.current?.abort();
+      setKept(new Map(kept).set(conflict.pointer, { current: conflict.current, orphaned: conflict.orphaned }));
+      setStep(EDITING);
+      setProblem(undefined);
+    },
+  };
   return (
     <>
       <Sheet
         title={`Edit ${name}`}
         meta={inReview ? 'Review' : undefined}
+        actions={inReview ? undefined : (
+          <SegmentedControl
+            label="Edit as"
+            value={mode}
+            onValueChange={(next) => {
+              changed();
+              setChosen(next);
+            }}
+            options={[
+              { value: 'form', label: 'Form', disabledReason: formNote ?? (edited && mode !== 'form' ? switching : undefined) },
+              { value: 'yaml', label: 'YAML', disabledReason: mask.held ? 'This object holds a write-only value, so it is edited in the form only.' : edited && mode !== 'yaml' ? switching : undefined },
+            ]}
+          />
+        )}
         size="wide"
         data-ov-form=""
         onClose={leave}
@@ -679,43 +726,12 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
             {since === undefined || since.pointers.length === 0 ? null : (
               <Text as="p" selectable>{`Changed since you read it: ${since.pointers.map(shownPath).join(', ')}${since.more === 0 ? '' : ` and ${String(since.more)} more`}`}</Text>
             )}
-            {conflicts.length === 0 ? null : (
-              <Conflicts conflicts={conflicts} mine={mine} theirs={theirs} waiting={applying} rewrites={mode === 'yaml'} onTake={take} onKeep={(conflict) => {
-                // A review on its way is of the draft before this answer.
-                flight.current?.abort();
-                setKept(new Map(kept).set(conflict.pointer, { current: conflict.current, orphaned: conflict.orphaned }));
-                setStep(EDITING);
-                setProblem(undefined);
-              }} />
-            )}
+            {conflicts.length === 0 || atFields ? null : <Conflicts conflicts={conflicts} {...answer} />}
             {step.kind === 'review' || step.kind === 'applying' ? <Review preview={step.preview} /> : null}
             <div role="status">{applying ? <Text as="p" tone="muted">Waiting for approval in the confirmation window.</Text> : null}</div>
             {/* The draft stays mounted under the review: what was typed stays as it was typed. */}
             <div hidden={inReview}>
               <Stack gap={8} align="stretch">
-                <SegmentedControl
-                  label="Edit as"
-                  value={mode}
-                  onValueChange={(next) => {
-                    changed();
-                    setChosen(next);
-                  }}
-                  options={[
-                    { value: 'form', label: 'Form', disabledReason: formNote ?? (edited && mode !== 'form' ? switching : undefined) },
-                    { value: 'yaml', label: 'YAML', disabledReason: mask.held ? 'This object holds a write-only value, so it is edited in the form only.' : edited && mode !== 'yaml' ? switching : undefined },
-                  ]}
-                />
-                {edited ? (
-                  <div>
-                    <Button size="compact" onClick={() => {
-                      changed();
-                      setTyped(undefined);
-                      setFormDraft(formBase);
-                      setDrafts(drafts + 1);
-                      setKept(new Map());
-                    }}>Discard changes</Button>
-                  </div>
-                ) : null}
                 {unformed ? <Notice>There is no form for this object, and it holds a write-only value, so it cannot be edited here.</Notice> : formNote === undefined ? null : <Text as="p" tone="muted">{formNote}</Text>}
                 {mask.held && !unformed ? <Text as="p" tone="muted">Write-only values are not shown. Leave a field empty to keep its value, or type a new one.</Text> : null}
                 {mode === 'yaml' ? (
@@ -737,6 +753,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
                     fields={form.fields}
                     value={formDraft}
                     errors={marks}
+                    notes={atFields && conflicts.length > 0 ? Object.fromEntries(conflicts.map((conflict) => [conflict.pointer, <Conflicted key={conflict.pointer} {...answer} conflict={conflict} />])) : undefined}
                     onValueChange={(next) => {
                       setFormDraft(next);
                       changed();
