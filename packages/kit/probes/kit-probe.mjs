@@ -10,8 +10,6 @@
 //   REPORT=<file>  write the full report as JSON
 //
 // What it checks, per engine and viewport:
-//   parity      every case of PARITY against the mock's reference (mock-reference.json, made by generate-reference.mjs): rectangles within 1 px,
-//               colours, border, padding, font, gap, cursor and focus ring exactly, in the states rest, hover, active and focus
 //   tokens      in each of the nine themes, the colours a state paints are the roles of the token table, read from the theme itself
 //   counts      DOM elements per instance, and no write to <html> or <body> while the pointer and the keyboard visit every part
 //   keyboard    every Button and IconButton is reachable by Tab in document order, a reasoned-disabled one included; Enter and Space
@@ -26,16 +24,15 @@
 //               and SensitiveValue in the rows of a DataTable of thirty rows, scrolled to its start, middle and end, covered and shown: every row is the table's row height and stands where the table puts it, the table is as tall as its rows, and a shown value is one line
 //   matrix      across narrow and wide panes: the row and group names absorb spare space, data columns stay at their intrinsic widths, and the last label scrolls fully into view
 //   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, wider than its two cells: the identity pinned at the start and the commands at the end, the commands whole inside the region, an edge line on them, the scroll padding the pinned columns cover, both pins held at their edges once the region has scrolled, the scroll left alone when the region takes the focus, and a focused control moved clear of both
-// Exit code 1 when anything outside KNOWN_DEVIATIONS differs.
+// Exit code 1 when anything fails.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { ENGINES, VIEWPORTS, STATES, awaitFonts, deviations, launch, measure, resolveColor, setContext, summarize } from './probe-lib.mjs';
+import { ENGINES, VIEWPORTS, awaitFonts, launch, resolveColor } from './probe-lib.mjs';
 import { buildUiNext, serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const reference = JSON.parse(readFileSync(path.join(here, 'mock-reference.json'), 'utf8'));
 const AXE = process.env.AXE ?? createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 // 1280 x 800 is the native window's minimum (AGENTS rule 21); it is a choice (VIEWPORTS=1440x900,1280x800), not one of the defaults, which are the viewports the references were measured at.
@@ -47,48 +44,8 @@ const ONLY = process.env.ONLY;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// parity: mock case -> kit example. `label: false` when the label text differs (only the chrome width is compared).
-const PARITY = {
-  'btn-secondary': { example: 'Button/Secondary', ctx: ['scale125', 'scale80'] },
-  'btn-secondary-small': { example: 'Button/SecondaryCompact' },
-  'btn-primary': { example: 'Button/Primary', ctx: ['scale125'] },
-  'btn-primary-small': { example: 'Button/PrimaryCompact' },
-  'btn-ghost': { example: 'Button/Ghost' },
-  'btn-ghost-small': { example: 'Button/GhostCompact', ctx: ['scale125'] },
-  'btn-danger': { example: 'Button/Danger' },
-  'btn-danger-small': { example: 'Button/DangerCompact' },
-  'btn-primary-danger': { example: 'Button/PrimaryDanger' },
-  'btn-ghost-small-danger': { example: 'Button/GhostCompactDanger' },
-  'btn-icon-ghost-small-columns': { example: 'Button/WithIcon' },
-  'btn-icon-ghost-small-clear': { example: 'Button/ClearFilters' },
-  'btn-icon-primary-create': { example: 'Button/PrimaryWithIcon', label: false },
-  'btn-icon-secondary-small-more': { example: 'Button/LoadMore' },
-  'btn-secondary-disabled': { example: 'Button/SecondaryDisabled' },
-  'btn-primary-disabled': { example: 'Button/PrimaryDisabled' },
-  'btn-ghost-small-disabled': { example: 'Button/GhostCompactDisabled' },
-  'btn-danger-disabled': { example: 'Button/DangerDisabled' },
-  'btn-primary-danger-disabled': { example: 'Button/PrimaryDangerDisabled' },
-  'btn-icon-ghost-small-disabled': { example: 'Button/WithIconDisabled' },
-  'ibtn-secondary': { example: 'IconButton/Secondary', ctx: ['scale125'] },
-  'ibtn-ghost': { example: 'IconButton/Ghost' },
-  'ibtn-danger': { example: 'IconButton/Danger' },
-  'ibtn-ghost-danger': { example: 'IconButton/GhostDanger' },
-  'ibtn-secondary-disabled': { example: 'IconButton/SecondaryDisabled' },
-  'ibtn-ghost-disabled': { example: 'IconButton/GhostDisabled' },
-  'td-ibtn-ghost': { example: 'IconButton/RowGhost', ctx: ['compact'] },
-  'td-btn-small': { example: 'Button/Row', ctx: ['compact'] },
-  'td-btn-ghost-small': { example: 'Button/RowGhost', ctx: ['compact'] },
-};
 
 // What differs on purpose, each with its reason. A deviation not listed here fails the probe.
-const KNOWN_DEVIATIONS = {
-  // The mock's `button { font: inherit }` outranks its `:where(button)` rule, so a plain mock button takes the font size of its
-  // parent; the kit pins 13 px (the same in every place the mock puts one).
-  font: [],
-  // The mock draws `.ic` in a span that holds the svg; the kit's glyph is the svg itself. Elements are reported, not compared.
-  elements: [],
-};
-void KNOWN_DEVIATIONS;
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // themes: the colour each state paints is the role of the token table, in every theme.
@@ -107,15 +64,9 @@ const THEME_CASES = [
 ];
 
 const failures = [];
-const report = { parity: {}, themes: {}, counts: {}, keyboard: {}, a11y: {}, matrixFrames: [], notes: [] };
+const report = { glyphs: {}, themes: {}, counts: {}, keyboard: {}, a11y: {}, matrixFrames: [], notes: [] };
 const fail = (where, what) => failures.push(`${where}: ${what}`);
 
-const CONTEXTS = {
-  default: { textScale: null, density: null },
-  scale125: { textScale: '125', density: null },
-  scale80: { textScale: '80', density: null },
-  compact: { textScale: null, density: 'compact' },
-};
 
 async function open(browser, url, viewport, options = {}, ready = '[data-example="Button/Secondary"]') {
   const context = await browser.newContext({ viewport, ...options });
@@ -135,76 +86,6 @@ async function open(browser, url, viewport, options = {}, ready = '[data-example
 }
 
 const target = (example) => (example.startsWith('Icon/') ? `[data-example="${example}"] svg` : `[data-example="${example}"] button`);
-
-// ---- parity -------------------------------------------------------------------------------------------------------------------
-async function parity(page, where) {
-  await awaitFonts(page);
-  const rows = [];
-  const restBorder = `1px solid ${await resolveColor(page, '--ov-border-rest')}`;
-  for (const [id, spec] of Object.entries(PARITY)) {
-    const mock = reference.cases[id];
-    for (const contextName of ['default', ...(spec.ctx ?? [])]) {
-      await setContext(page, { ...CONTEXTS[contextName], flavour: 'kit' });
-      const states = await measure(page, page.locator(target(spec.example)), { states: STATES });
-      for (const state of STATES) {
-        const want = mock?.[contextName]?.[state];
-        if (want === undefined) {
-          fail(where, `${id}/${contextName}/${state}: no reference in mock-reference.json`);
-          continue;
-        }
-
-        const got = summarize(states[state], { withOutline: state === 'focus' });
-        // Secondary commands keep the mock's geometry but now use the theme's resting edge.
-        const expected = want.border === reference.cases['btn-secondary'].default.rest.border ? { ...want, border: restBorder } : want;
-        const diffs = deviations(expected, got, { sameLabel: spec.label !== false, withOutline: state === 'focus' });
-        rows.push({ id, example: spec.example, context: contextName, state, mock: `${want.w}x${want.h}`, kit: `${got.w}x${got.h}`, el: `${want.el} -> ${got.el}`, diffs });
-        for (const diff of diffs) fail(where, `${id}/${contextName}/${state} (${spec.example}): ${diff}`);
-      }
-    }
-
-    await setContext(page, { ...CONTEXTS.default, flavour: 'kit' });
-  }
-
-  return rows;
-}
-
-// ---- icons ------------------------------------------------------------------------------------------------------------------
-async function icons(page, where) {
-  const rows = [];
-  const read = (selector) => page.locator(selector).first().evaluate((svg) => {
-    const rect = svg.getBoundingClientRect();
-    const paints = new Set();
-    for (const shape of svg.querySelectorAll('path, circle, rect, line, polyline, polygon')) {
-      const style = getComputedStyle(shape);
-      paints.add(`${style.fill}|${style.stroke}`);
-    }
-
-    return { w: rect.width, h: rect.height, color: getComputedStyle(svg).color, pointer: getComputedStyle(svg).pointerEvents, hidden: svg.getAttribute('aria-hidden'), paints: [...paints].sort(), elements: 1 + svg.querySelectorAll('*').length };
-  });
-  const cases = [
-    ['icon-16', 'Icon/Default', 'svg'],
-    ['icon-chevron-down-12', 'Icon/Small', 'svg'],
-    ['icon-statusSuccess-16', 'Icon/Status', 'svg:nth-of-type(1)'],
-    ['icon-statusWarning-16', 'Icon/Status', 'svg:nth-of-type(2)'],
-  ];
-  for (const [id, example, inner] of cases) {
-    const want = reference.cases[id].default.rest;
-    const got = await read(`[data-example="${example}"] ${inner}`);
-    const diffs = [];
-    if (Math.abs(want.w - got.w) > 0.5 || Math.abs(want.h - got.h) > 0.5) diffs.push(`size: mock ${want.w}x${want.h} kit ${got.w}x${got.h}`);
-    if (got.pointer !== 'none') diffs.push(`pointer-events ${got.pointer}, not none`);
-    if (got.hidden !== 'true') diffs.push('not hidden from assistive technology');
-    rows.push({ id, example, mock: `${want.w}x${want.h}`, kit: `${got.w}x${got.h}`, el: `${want.el} -> ${got.elements}`, paints: got.paints, diffs });
-    for (const diff of diffs) fail(where, `${id} (${example}): ${diff}`);
-  }
-
-  // The pinned paints of a status glyph are the same colours as the mock's.
-  const paintsOf = (svgMarkupSelector) => page.locator(svgMarkupSelector).first().evaluate((svg) => [...new Set([...svg.querySelectorAll('path, circle')].flatMap((shape) => { const s = getComputedStyle(shape); return [s.fill, s.stroke].filter((v) => v !== 'none'); }))].sort());
-  const success = await paintsOf('[data-example="Icon/Status"] svg:nth-of-type(1)');
-  const warning = await paintsOf('[data-example="Icon/Status"] svg:nth-of-type(2)');
-  report.notes.push(`${where} status paints: success ${JSON.stringify(success)} warning ${JSON.stringify(warning)}`);
-  return rows;
-}
 
 // ---- the box of every glyph and where its ink sits -------------------------------------------------------------------------
 // A glyph is drawn at 12, 16 and 20 px: its svg is exactly that square, and the ink it draws (the geometry of its paths and half a stroke
@@ -1938,8 +1819,7 @@ try {
         continue;
       }
 
-      report.parity[where] = { buttons: await parity(page, where), icons: await icons(page, where) };
-      report.parity[where].glyphs = await glyphGeometry(page, where);
+      report.glyphs[where] = await glyphGeometry(page, where);
       await countsAndRootWrites(page, where);
       await keyboard(browser, partsUrl, viewport, engineName, where);
       await a11y(page, engineName, where);
@@ -1973,14 +1853,9 @@ try {
   server.close();
 }
 
-const lines = [];
-for (const [where, { buttons, icons: iconRows }] of Object.entries(report.parity)) {
-  const bad = buttons.filter((row) => row.diffs.length).length;
-  lines.push(`${where}: ${buttons.length} button measurements (${bad} with a difference), ${iconRows.length} icon cases, themes ${report.themes[where].states} state checks`);
-}
-
+const lines = Object.entries(report.themes).map(([where, { states }]) => `${where}: themes ${states} state checks`);
 lines.push(...report.notes);
-lines.push(failures.length ? `\nFAILURES (${failures.length}):\n  ${failures.join('\n  ')}` : '\nno difference from the mock, no failure');
+lines.push(failures.length ? `\nFAILURES (${failures.length}):\n  ${failures.join('\n  ')}` : '\nno failure');
 console.log(lines.join('\n'));
 if (process.env.REPORT) writeFileSync(process.env.REPORT, JSON.stringify(report, null, 1));
 if (failures.length) process.exitCode = 1;

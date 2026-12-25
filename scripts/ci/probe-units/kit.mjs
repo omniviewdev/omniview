@@ -3,7 +3,7 @@
 export const units = [
   {
     id: 'kit',
-    name: 'Probe the parts against the pinned mock reference',
+    name: 'Probe the parts in a real engine: tokens, counts, keyboard, accessibility and their geometry',
     script: 'packages/kit/probes/kit-probe.mjs',
     env: { DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/kit-probe.json' },
     seconds: 185,
