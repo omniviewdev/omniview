@@ -30,38 +30,24 @@ func (c *controller) connectionHeld(pluginID, connectionID string) bool {
 	return held
 }
 
-// DisconnectConnection is a person's Disconnect: StopConnection, and the hold.
-func (s *ServiceWrapper) DisconnectConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error) {
-	release, _, err := s.prepareEnd(ctx, pluginID, connectionID, "Disconnect", "disconnect")
-	if err != nil {
-		return types.Connection{}, err
-	}
-	defer release()
-	return s.stopAndHold(ctx, pluginID, connectionID)
-}
-
-// DisconnectConnectionInUse is DisconnectConnection as StopConnectionInUse is StopConnection.
-func (s *ServiceWrapper) DisconnectConnectionInUse(ctx context.Context, pluginID string, connectionID string) (bool, error) {
+// DisconnectConnection is a person's Disconnect: a stop, and the hold. With inUseOnly it is as StopConnectionInUse: it disconnects only a
+// connection that operations run on, once the host has asked about them. False: nothing ran, nothing was asked and nothing was done.
+func (s *ServiceWrapper) DisconnectConnection(ctx context.Context, pluginID string, connectionID string, inUseOnly bool) (bool, error) {
 	release, ran, err := s.prepareEnd(ctx, pluginID, connectionID, "Disconnect", "disconnect")
 	if err != nil {
 		return false, err
 	}
 	defer release()
-	if !ran {
+	if inUseOnly && !ran {
 		return false, nil
 	}
-	_, err = s.stopAndHold(ctx, pluginID, connectionID)
-	return err == nil, err
-}
-
-// stopAndHold holds before it stops, so that no start gets between the two.
-func (s *ServiceWrapper) stopAndHold(ctx context.Context, pluginID, connectionID string) (types.Connection, error) {
+	// Held before it is stopped, so that no start gets between the two.
 	undo := s.Ctrl.HoldConnection(pluginID, connectionID)
-	connection, err := s.Ctrl.StopConnection(s.realmContext(ctx), pluginID, connectionID)
-	if err != nil {
+	if _, err = s.Ctrl.StopConnection(s.realmContext(ctx), pluginID, connectionID); err != nil {
 		undo()
+		return false, err
 	}
-	return connection, err
+	return true, nil
 }
 
 // ConnectConnection is a person's Connect: it ends the hold of their Disconnect, and starts the connection.

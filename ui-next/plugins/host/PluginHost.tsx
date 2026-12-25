@@ -111,7 +111,7 @@ import { createOperationRetry } from './actions/project/operations';
 import { watchHostCatalogFailure } from './actions/hostFailureNotice';
 import { useOwnerOutlets } from './DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
-import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, reachOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
+import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
 import { connectionSettingsOf } from './connectionSettings';
 import { connectionsHostsOf } from './connectionsHost';
 import { createPageContext, PageContextSourceContext, readInOf, type PageContextSource, type PageFacts } from './context';
@@ -771,7 +771,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   parts.attach(tabs);
   const pageContext = createPageContext({ tabs, plugins, connections: connections?.store, scopes: scopes?.saved.store, parts, frames, panel: store, actions: () => actions });
   const actions = createActionHost({ plugins, tabs, facts: pageContext.facts, connections: connections?.store, contributors: authority ?? undefined });
-  const verbs = connections === undefined || connectionsApi === undefined ? undefined : createConnectionVerbs({ store: connections.store, api: connectionsApi, reach: reachOf(tabs, store, windows?.sessions) });
+  const verbs = connections === undefined || connectionsApi === undefined ? undefined : createConnectionVerbs({ store: connections.store, api: connectionsApi, reach: async (plugin, key) => (await import('./connections/reach')).reachOf(tabs, store, windows)(plugin, key) });
   // A forward's connection is named by what the window knows of its connections, and an address is opened with the window's own way; what a test gives wins.
   const ports = createPorts(store, { openExternal, names: portNamesOf(connections?.store, names), ...portsOptions });
   seedRoutes(tabs, routes);
@@ -2181,7 +2181,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   const title = found === undefined ? entry.name : found.kind === 'detail' ? found.definition.kind : found.kind === 'custom' ? found.title : found.definition.title;
   return (
     <LinkProvider handler={handler}>
-      <HeldPage connections={connections} plugin={entry.id} connection={readsNoConnection(found) ? undefined : panelConnection} title={title}>
+      <HeldPage connections={connections} plugin={entry.id} connection={readsNoConnection(found) ? undefined : panelConnection}>
         {/* One page id of the host's serves every type, so its boundary starts again for each. */}
         <PlacementBoundary placement={`${entry.id} page ${page}`} plugin={entry.id} resetKey={isSchemaPage(page) ? `${page}:${textParamsOf(route).type ?? ''}` : page}
           fallback={(retry) => <FailedPluginPage tabs={tabs} tabId={tabId} location={location} title={title} retry={retry} />}>

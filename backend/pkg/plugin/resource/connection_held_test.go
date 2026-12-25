@@ -42,7 +42,7 @@ func TestDisconnectedConnectionIsStartedForNoOneUntilConnected(t *testing.T) {
 	_, err := wrapper.StartConnection(ctx, "p1", "p1-native")
 	require.NoError(t, err)
 
-	_, err = wrapper.DisconnectConnection(ctx, "p1", "p1-native")
+	_, err = wrapper.DisconnectConnection(ctx, "p1", "p1-native", false)
 	require.NoError(t, err)
 
 	_, err = wrapper.StartConnection(ctx, "p1", "p1-native")
@@ -73,7 +73,7 @@ func TestOnlyThePersonsDisconnectHolds(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// DisconnectConnectionInUse that finds nothing running does nothing, so it holds nothing; one that asked and stopped holds.
+// A disconnect of a connection in use that finds nothing running does nothing, so it holds nothing; one that asked and stopped holds.
 func TestDisconnectInUseHoldsOnlyWhatItStopped(t *testing.T) {
 	ctrl, wrapper, _ := disconnectFixture(t)
 	ctx := context.Background()
@@ -84,13 +84,13 @@ func TestDisconnectInUseHoldsOnlyWhatItStopped(t *testing.T) {
 	_, err := wrapper.StartConnection(ctx, "p1", "p1-native")
 	require.NoError(t, err)
 
-	stopped, err := wrapper.DisconnectConnectionInUse(ctx, "p1", "p1-native")
+	stopped, err := wrapper.DisconnectConnection(ctx, "p1", "p1-native", true)
 	require.NoError(t, err)
 	require.False(t, stopped)
 	require.False(t, listedState(t, ctrl, "p1-native").Held)
 
 	ran = true
-	stopped, err = wrapper.DisconnectConnectionInUse(ctx, "p1", "p1-native")
+	stopped, err = wrapper.DisconnectConnection(ctx, "p1", "p1-native", true)
 	require.NoError(t, err)
 	require.True(t, stopped)
 	require.True(t, listedState(t, ctrl, "p1-native").Held)

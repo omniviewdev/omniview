@@ -327,7 +327,6 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   2776534575: '_resource_plugingraphservice.ActionRuns',
   2783597264: 'PluginManager.SearchPlugins',
   2792223243: '_metric_servicewrapper.GetDataSources',
-  2809260331: '_resource_servicewrapper.DisconnectConnectionInUse',
   2819488975: '_viewdata_service.Close',
   2822783534: 'WindowClient.GetState',
   2842684697: 'TelemetryClient.Catalog',
