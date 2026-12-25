@@ -3157,7 +3157,7 @@ describe('the layouts of pages', () => {
     };
     const w = build({ pageLayouts });
     expect(offered(w)).toEqual([{ id: 'host.layout.host/relationships.graph', title: 'Relationships: show as Graph' }]);
-    w.palette.run({ id: 'host.layout.host/relationships.graph' });
+    void w.palette.run({ id: 'host.layout.host/relationships.graph' });
     expect(stored).toBe('graph');
     expect(offered(w)).toEqual([{ id: 'host.layout.host/relationships.list', title: 'Relationships: show as List' }]);
   });

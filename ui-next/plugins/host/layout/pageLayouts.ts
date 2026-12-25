@@ -20,7 +20,7 @@ export const RELATIONSHIPS_LAYOUTS: PageWithLayouts = {
 export const PAGES_WITH_LAYOUTS: readonly PageWithLayouts[] = [RELATIONSHIPS_LAYOUTS];
 
 /** The layout that is on: the one chosen when this build has it, else the default. What is stored is not touched. */
-export const layoutOn = (page: PageWithLayouts, chosen: string | undefined): string => (page.layouts.some((layout) => layout.id === chosen) ? (chosen as string) : page.layouts[0].id);
+export const layoutOn = (page: PageWithLayouts, chosen: string | undefined): string => (page.layouts.some((layout) => layout.id === chosen) ? chosen! : page.layouts[0].id);
 
 const NOT_KEPT: PageLayoutSnapshot = { layout: undefined, writable: false };
 /** A window with nothing to keep a choice in: what is chosen lasts as long as the page is drawn. */
