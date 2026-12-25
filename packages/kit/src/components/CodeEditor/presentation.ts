@@ -1,6 +1,7 @@
 import { editor, type IDisposable, type IRange } from 'monaco-editor/esm/vs/editor/editor.api.js';
 import { CommonFindController } from 'monaco-editor/esm/vs/editor/contrib/find/browser/findController.js';
 import { FoldingController, type FoldingModel, type FoldingRegion } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js';
+import { FoldingRegions } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/foldingRanges.js';
 import type { CodeEditorInitialFold, CodeEditorPresentation } from './editorState';
 import type { ModelLease } from './models';
 import styles from './Presentation.module.css';
@@ -238,6 +239,30 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
     // Keep the resolved request to avoid retrying a mismatched range on unrelated prop updates.
   }
 
+  /** A fold that was seeded keeps the end it was given: where a new text moved that end, a fold that is still collapsed takes the new one. */
+  function renewFolds(folds: readonly CodeEditorInitialFold[]) {
+    const controller = FoldingController.get(widget);
+    const folding = controller?.foldingModel;
+    if (!controller || !folding || folding !== foldView || !tracked.size) {
+      return;
+    }
+
+    for (const fold of folds) {
+      const { id, verified, startLineNumber: start, endLineNumber: end } = fold;
+      if (!verified || !tracked.has(id) || widget.getSelections()?.some(({ startLineNumber, endLineNumber }) => endLineNumber > start && startLineNumber <= end)) {
+        continue;
+      }
+
+      if (folding.getMemento()?.some((region) => region.isCollapsed && region.startLineNumber === start && region.endLineNumber !== end)) {
+        // The ranges are read again when the language has parsed the text: brought to where their lines are now, the stale one can be replaced before anything of it is drawn.
+        folding.update(FoldingRegions.fromFoldRanges([]));
+        folding.removeManualRanges([fold]);
+        controller.restoreViewState({ collapsedRegions: [{ startLineNumber: start, endLineNumber: end, source: 1 }] });
+        tracked.set(id, fold);
+      }
+    }
+  }
+
   function setFolds(model: editor.ITextModel, folds: readonly CodeEditorInitialFold[] | undefined) {
     if (!folds?.some(({ id }) => !initialized.has(id) || carried.has(id))) {
       pending = undefined;
@@ -296,6 +321,10 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
       }
 
       setMarks(input.marks, lease.model.getLineCount());
+      if (input.initialFolds) {
+        renewFolds(input.initialFolds);
+      }
+
       setFolds(lease.model, canFold ? input.initialFolds : undefined);
     },
     invalidate,

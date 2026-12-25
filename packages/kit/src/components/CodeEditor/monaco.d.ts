@@ -1,3 +1,6 @@
+/** How the engine names a service of its own. */
+type ServiceId<Service> = { readonly __service?: Service };
+
 declare module 'monaco-editor/esm/vs/editor/edcore.main.js';
 declare module 'monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution.js';
 declare module 'monaco-editor/esm/vs/language/json/monaco.contribution.js' {
@@ -24,6 +27,18 @@ declare module 'monaco-editor/esm/vs/editor/browser/config/fontMeasurements.js' 
   import type { editor } from 'monaco-editor';
   export const FontMeasurements: { readFontInfo(target: Window, font: editor.BareFontInfo): editor.FontInfo };
 }
+declare module 'monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js' {
+  export const StandaloneServices: { get<Service>(id: ServiceId<Service>): Service };
+}
+declare module 'monaco-editor/esm/vs/platform/undoRedo/common/undoRedo.js' {
+  import type { Uri } from 'monaco-editor';
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- the engine's name of its service
+  export const IUndoRedoService: ServiceId<{ removeElements(resource: Uri): void }>;
+}
+declare module 'monaco-editor/esm/vs/editor/contrib/folding/browser/foldingRanges.js' {
+  import type { FoldingRegions as Regions } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js';
+  export const FoldingRegions: { fromFoldRanges(ranges: readonly never[]): Regions };
+}
 declare module 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js' {
   import type { editor, IRange } from 'monaco-editor';
   export type FoldingRegion = {
@@ -31,8 +46,11 @@ declare module 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js' 
     readonly endLineNumber: number;
     readonly isCollapsed: boolean;
   };
+  export type FoldingRegions = { readonly length: number };
   export type FoldingModel = {
-    readonly regions: { readonly length: number };
+    readonly regions: FoldingRegions;
+    update(regions: FoldingRegions): void;
+    removeManualRanges(ranges: ReadonlyArray<{ readonly startLineNumber: number; readonly endLineNumber: number }>): void;
     getRegionAtLine(lineNumber: number): FoldingRegion | null;
     toggleCollapseState(regions: FoldingRegion[]): void;
     getMemento(): readonly FoldingRegion[] | undefined;
