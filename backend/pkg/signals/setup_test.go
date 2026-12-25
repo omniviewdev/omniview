@@ -153,7 +153,7 @@ func (s *signIns) step(name string) error {
 func (s *signIns) Lends(string) bool { return s.lends }
 
 // signedIn is when each saved sign-in of a test was saved.
-var signedIn = time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+func signedIn() time.Time { return time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC) }
 
 func (s *signIns) Saved(_ context.Context, _, _, id string) (hub.SavedSignIn, error) {
 	s.mu.Lock()
@@ -163,7 +163,7 @@ func (s *signIns) Saved(_ context.Context, _, _, id string) (hub.SavedSignIn, er
 	if !found {
 		return hub.SavedSignIn{}, hub.NewError(hub.ClassNotFound)
 	}
-	return hub.SavedSignIn{Name: name, Type: credential.TypeBearer, Created: signedIn, Revision: s.revisions[id]}, nil
+	return hub.SavedSignIn{Name: name, Type: credential.TypeBearer, Created: signedIn(), Revision: s.revisions[id]}, nil
 }
 
 func (s *signIns) Typed(_, _, typeID string, material credential.Material) error {
@@ -384,7 +384,7 @@ func TestASavedSignInAsksWithTheAddressAndThePluginAndIsLentForTheCall(t *testin
 	require.Len(t, d.person.got, 1)
 	question := d.person.got[0]
 	assert.Equal(t, hub.ConfigSendSignIn, question.Operation)
-	assert.Equal(t, &hub.QuestionSignIn{Name: "Prod token", Typed: false, Type: credential.TypeBearer, Created: signedIn}, question.SignIn)
+	assert.Equal(t, &hub.QuestionSignIn{Name: "Prod token", Typed: false, Type: credential.TypeBearer, Created: signedIn()}, question.SignIn)
 	assert.Equal(t, "Grafana alpha", question.PluginName)
 	require.Len(t, question.Settings, 1)
 	assert.Equal(t, sourceURL, question.Settings[0].Value)
@@ -761,7 +761,7 @@ func TestASetUpSavesBindsAndSharesAfterOneQuestion(t *testing.T) {
 			switch name {
 			case "saved":
 				assert.Equal(t, map[string]string{made.ID: savedSignIn}, d.signIns.bound)
-				assert.Equal(t, &hub.QuestionSignIn{Name: "Prod token", Typed: false, Type: credential.TypeBearer, Created: signedIn}, question.SignIn)
+				assert.Equal(t, &hub.QuestionSignIn{Name: "Prod token", Typed: false, Type: credential.TypeBearer, Created: signedIn()}, question.SignIn)
 			case "typed":
 				assert.Equal(t, map[string]string{made.ID: "new-sign-in"}, d.signIns.bound)
 				assert.Equal(t, "typed one", d.signIns.saved["new-sign-in"])

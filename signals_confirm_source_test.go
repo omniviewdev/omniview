@@ -3,20 +3,18 @@ package main
 import (
 	"context"
 	"strconv"
-	"time"
-
 	"strings"
 	"testing"
-
-	"github.com/omniviewdev/omniview/backend/pkg/access"
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
-	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
+	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
 func sourceQuestionOf(operation hubsignals.ConfigOperation, signIn *hubsignals.QuestionSignIn) hubsignals.ConfigQuestion {

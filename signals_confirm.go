@@ -353,24 +353,31 @@ func writeShares(out *questionLines, shares []hubsignals.BindingQuestion) {
 		if i == 0 || sorted[i-1].About.Plugin != share.About.Plugin {
 			out.addf("%s, id %s:", quoted(share.About.PluginName), quoted(share.About.Plugin))
 		}
-		line := "  " + quoted(share.About.ConnectionName)
-		if share.About.Connection != share.About.ConnectionName {
-			line += ", id " + quoted(share.About.Connection)
-		}
-		for _, value := range share.Values {
-			line += ", " + quoted(value.Name) + ": " + quoted(value.Value)
-		}
-		for _, kept := range share.Kept {
-			line += ", stays shared: " + quoted(kept.Datasource)
-		}
-		if share.Wide != nil {
-			line += "; ends the sharing of every datasource"
-		}
-		out.addf("%s", line)
+		out.addf("%s", sharedLine(&share))
 		for _, value := range share.Values {
 			writeWarning(out, hubsignals.QuestionSetting{Name: value.Name, Value: value.Value, URL: false, URLOrigins: nil, Changed: false})
 		}
 	}
+}
+
+// sharedLine is the one line of a connection that a new source is shared with: its name, its id where that is another, the values of the recipes'
+// inputs, and what the sharing keeps and ends.
+func sharedLine(share *hubsignals.BindingQuestion) string {
+	var line strings.Builder
+	line.WriteString("  " + quoted(share.About.ConnectionName))
+	if share.About.Connection != share.About.ConnectionName {
+		line.WriteString(", id " + quoted(share.About.Connection))
+	}
+	for _, value := range share.Values {
+		line.WriteString(", " + quoted(value.Name) + ": " + quoted(value.Value))
+	}
+	for _, kept := range share.Kept {
+		line.WriteString(", stays shared: " + quoted(kept.Datasource))
+	}
+	if share.Wide != nil {
+		line.WriteString("; ends the sharing of every datasource")
+	}
+	return line.String()
 }
 
 // writeBinding says who is told of whose resources: what leaves, before any name, and then each side by its names and ids.
