@@ -23,6 +23,9 @@ type windowEntry struct {
 	bounds *Bounds
 	// states maps slot -> JSON.
 	states map[string]string
+	// unsaved is the window's tabs that hold unsaved changes, as its page last said. leaving says that the close that is on its way was allowed.
+	unsaved []UnsavedTab
+	leaving bool
 }
 
 // newWindowEntry builds an entry with no reported viewport; states are

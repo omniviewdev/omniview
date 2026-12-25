@@ -16,6 +16,7 @@ import type {
   PageOperation,
   StackBarPart,
   StatusCell,
+  MeterStripItem,
   StatItem,
   TagItem,
 } from '@omniviewdev/kit';
@@ -227,6 +228,16 @@ export type DetailStatsSection = DetailSectionBase & {
 };
 
 /**
+ * How much of what is bounded is in use, for the object (CPU against its limit, a quota against what is left), drawn with the kit's `MeterStrip`, whose `label` is the section's title. A value that has not been read is absent, never a zero,
+ * and the item keeps its shape while it is read, when there is none and when it is old, so nothing under it moves.
+ */
+export type DetailMetersSection = DetailSectionBase & {
+  readonly kind: 'meters';
+  readonly placement?: DetailPlacement | undefined;
+  readonly items: readonly MeterStripItem[];
+};
+
+/**
  * Values over time, with their key (the mock's `H.line`): egress, utilization against an alarm, desired against in service. Drawn with the kit's `LineChart`, an image named by `label` and each series' latest, lowest and highest
  * value. The page adds the switch to the same readings as a table, and one inspected time that every chart of the Overview shares. A series' points are the runtime's prepared metric points as they are (a range result's `points`): a `null` is a gap, drawn as one and never as a zero.
  * The page draws the first 24 series and the latest 10,000 points of each, and says what it left out; the charts of one view share 250,000 points, and one with none left says that it is not drawn.
@@ -249,6 +260,17 @@ export type DetailChartSection = DetailSectionBase & {
   readonly thresholds?: readonly LineChartThreshold[] | undefined;
   /** Of the plot: 120, 160 (the default) or 200 px. */
   readonly height?: LineChartHeight | undefined;
+  /**
+   * The chart has nothing to draw because of a source of this kind: the connection has none to read its history from, or the one it has refused or did not answer. Say it only once the answer is in: not while reading, and not of a failure
+   * that is not the source's. Give the chart with the series, the thresholds and the height it has when drawn, with no points. While it has no reading the host draws over it, at its height, the way to add a source, or the state of the source that fails; where no installed plugin can fill it, or a
+   * source reads well, the chart is as given. A host that does not know the member draws the chart as given.
+   */
+  readonly needsSource?: 'metrics' | undefined;
+  /**
+   * The chart's readings are on their way. Give it with the series, the thresholds and the height it has when drawn, with no points: the host shows its loading placeholder in the plot's place, at that height. A host that does not know the
+   * member draws the chart as given.
+   */
+  readonly loading?: boolean | undefined;
 };
 
 /**
@@ -318,7 +340,7 @@ export type DetailBarSection = DetailSectionBase & {
  * A section of the Overview. A table's rows are of one type the plugin knows and the page does not, so a section of any row type is held under the one erased type here, as a
  * contribution's pages are (`PageV1`): each section is typed with its rows where the plugin writes it (`satisfies DetailTableSection<Row>`).
  */
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
+export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailMetersSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
 
 /** The pure SDK outlet builders check a point's exact context before erasing its type at this ordinary page boundary. */
 export type DetailOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };

@@ -5,6 +5,7 @@ import { forgetSecrets, NEW_DRAFT, signInOf, type Draft, type Step, type Tried }
 import type { Datasource } from '../types';
 import { refusedFields, sentenceOf } from '../words';
 import { ChoiceCard } from './ChoiceCard';
+import { useRefusal } from './refusal';
 import { SignInFields, signInsOf } from './SignIn';
 import { TestOutcome } from './TestOutcome';
 import { TypeField } from './TypeFields';
@@ -77,7 +78,9 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
       page.stop();
     }
 
-    store.set(() => ({ view: { kind: 'overview' }, draft: undefined }));
+    // Where nothing was typed for, the first source takes the focus: what was pressed goes with the steps.
+    store.set(() => ({ view: { kind: 'overview', from: page.ordered[0]?.key ?? '' }, draft: undefined }));
+    page.way.leave();
   };
 
   const fields = product === undefined ? [] : fieldsOf(product.form, product.type);
@@ -88,12 +91,16 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
   const sent = draft.signIn === '' || draft.signIn === 'none' || product?.type?.triesSignIn !== true ? undefined : signInWords(page, product, draft);
   const typed = draft.signIn.startsWith('new:') ? page.credentials.declared(product?.keeper.target.plugin ?? '')?.types.find((each) => each.id === draft.signIn.slice('new:'.length)) : undefined;
   const empty = fields.filter((field) => field.required && field.type !== 'boolean' && (draft.values.get(field.name) ?? '') === '');
-  const refusal = product === undefined ? undefined : refusedFields(product.form, draft.tried?.result);
+  const precheck = useRefusal(client, product?.keeper.target, datasource, address, draft.precheck, (next) => {
+    store.write(() => ({ precheck: next }));
+  });
+  const refusal = product === undefined ? undefined : refusedFields(product.form, draft.tried?.result ?? precheck);
+  const plain = product === undefined ? undefined : refusedFields(product.form, precheck).values().next().value;
   const signInNeeded = product?.type?.signInRequired === true && product.type.triesSignIn && (draft.signIn === '' || draft.signIn === 'none')
     ? 'Choose a sign-in.'
     : typed?.fields.some((field) => field.required && (draft.material.get(field.name) ?? '') === '') === true ? 'Fill the sign-in.' : undefined;
   // A test needs the name, the address and the sign-in. Every other required setting may be one that the test offers the values of (the SDK holds a test to the addresses alone); a save needs them all.
-  const untestable = draft.name.trim() === '' || empty.some((field) => field.type === 'url') ? 'Fill the required fields.' : wrong ?? signInNeeded;
+  const untestable = draft.name.trim() === '' || empty.some((field) => field.type === 'url') ? 'Fill the required fields.' : wrong ?? plain ?? signInNeeded;
   const later = empty.filter((field) => field.type !== 'url').map((field) => nameOf(field.display)).join(' and ');
   const unsavable = untestable ?? (later === '' ? undefined : `${later} is needed first.`);
 
@@ -144,7 +151,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
         // Whether it was saved may not be known: the list says, and one that was made is opened, so that no second one is.
         const after = await page.reread(product.keeper.target);
         const found = after?.find((source) => !before.has(source.datasource.id) && source.datasource.name === datasource.name);
-        if (found !== undefined) {
+        if (found !== undefined && store.getSnapshot().view.kind === 'wizard') {
           store.set(() => ({ view: { kind: 'source', key: found.key }, draft: undefined }));
         }
 
@@ -152,8 +159,9 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
       }
 
       const key = sourceKey(product.keeper.target, made.id);
-      store.set(({ tests, untested }) => ({
-        view: { kind: 'overview', from: key },
+      store.set(({ view, tests, untested }) => ({
+        // Who went on elsewhere while it ran stays there.
+        view: view.kind === 'wizard' ? { kind: 'overview', from: key } : view,
         draft: undefined,
         tests: draft.tried === undefined ? tests : new Map(tests).set(key, draft.tried),
         untested: draft.tried?.result?.ok === true ? untested : new Set(untested).add(made.id),
@@ -193,7 +201,8 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
               gives={givesOf(each.type?.kinds ?? [])}
               chosen={each.key === draft.product}
               onSelect={() => {
-                store.write((now) => (now.product === each.key ? {} : { ...draftOf(page, each), step: 'type' }));
+                // Who will read it was chosen before the type where a chart asked for the source: that stays.
+                store.write((now) => (now.product === each.key ? {} : { ...draftOf(page, each), step: 'type', share: now.share }));
               }}
             />
           ))}

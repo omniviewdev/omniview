@@ -6,7 +6,17 @@ import type { PageState, PageStore } from './state';
 import type { DatasourcesClient, Target } from './types';
 
 /** What every part of the page is drawn from, and what it can do: one for the page, above its layout. */
+/** The way back to the page that asked for a source, until it is saved or given up. */
+export type Way = {
+  readonly keep: (back: () => void) => void;
+  /** Goes back, if a page asked and was not yet gone back to. */
+  readonly leave: () => void;
+  /** What was asked for is given up without going anywhere. */
+  readonly forget: () => void;
+};
+
 export type Page = {
+  readonly way: Way;
   readonly client: DatasourcesClient;
   readonly snapshot: Snapshot;
   readonly state: PageState;

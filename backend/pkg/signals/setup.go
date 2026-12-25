@@ -932,3 +932,12 @@ func (h *Hub) withheld(plugin string, catalog *signals.Catalog) {
 		return h.unfinished(plugin, e.Source.DatasourceUID)
 	})
 }
+
+// Refusal is what a built-in refuses of a source of the connection as it is typed, and nil for nothing: the same check that a test, a save and a set-up make. It asks
+// no person, no provider and no network, for a page to say it at the field.
+func (h *Hub) Refusal(caller invocation.Principal, connection access.Key, source signals.Datasource) (*signals.TestResult, error) {
+	if caller.Kind() != invocation.KindWindow || !h.policy.Permits(caller, connection) {
+		return nil, denied()
+	}
+	return h.refusal(connection.Plugin, source), nil
+}

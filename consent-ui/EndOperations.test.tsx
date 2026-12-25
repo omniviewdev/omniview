@@ -50,6 +50,22 @@ afterEach(() => {
 });
 
 describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('the question before an end in the %s window', (_, Confirm) => {
+  it('asks about unsaved changes alone, and keeps editing by default', async () => {
+    const { operations: _, ...rest } = question;
+    ask(Confirm, { ...rest, title: 'Discard the changes in web?', label: 'Discard', unsaved: true });
+    expect(await screen.findByRole('heading', { name: 'Discard the changes in web?' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Keep editing' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Keep running' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Discard/ })).toBeVisible();
+  });
+
+  it('keeps asking about the unsaved changes once the operations ended', async () => {
+    changes.push({ title: 'Quit and discard the changes in web?', operations: [] });
+    ask(Confirm, { ...question, title: 'Quit, stop 2 running operations and discard the changes in web?', unsaved: true });
+    expect(await screen.findByRole('heading', { name: 'Quit and discard the changes in web?' })).toBeVisible();
+    expect(screen.queryByText('Upgrade web')).toBeNull();
+  });
+
   it('names the operations and starts on Keep running', async () => {
     ask(Confirm, question);
     expect(await screen.findByRole('heading', { name: question.title })).toBeVisible();

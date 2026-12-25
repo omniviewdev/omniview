@@ -201,6 +201,13 @@ export function SetSettingsLocation(target: string, requestID: number): $Cancell
 }
 
 /**
+ * SetUnsaved says which tabs of the named window hold unsaved changes, by their titles. An empty list says that none does.
+ */
+export function SetUnsaved(name: string, tabs: $models.UnsavedTab[]): $CancellablePromise<void> {
+    return $Call.ByID(1994747509, name, tabs);
+}
+
+/**
  * SettingsRendered is the Settings page saying it has drawn a request: the host
  * shows the window on it. It counts only for the request the host waits on and
  * only from the Settings window's own page, so a late or foreign answer changes

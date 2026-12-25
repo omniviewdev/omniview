@@ -6,6 +6,7 @@ export const CONSENT_TITLE = 'Allow action request?';
 export const CONSENT_MESSAGE = 'Approval applies only to this request. Canceling or closing the window denies it.';
 export const CONSENT_ALLOW = 'Allow';
 export const KEEP_RUNNING = 'Keep running';
+export const KEEP_EDITING = 'Keep editing';
 
 const stageCopy: Readonly<Record<ActionConfirmProps['request']['stage'], { readonly label: string; readonly note?: string }>> = {
   group: { label: 'Connection and resolution', note: 'Does not approve an exact action' },

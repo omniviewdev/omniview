@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 14,
+  "revision": 15,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:69c2b5e76015bc1de4ccf89da6ea35c705f679b71a324777b75295fafb3fb605",
+  "digest": "sha256:76c8861559eabd1e0c0b0ff0a1607fe9b5eb7936fe3c5e7223c409c02c250c2f",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -119,6 +119,10 @@
     {
       "key": "export:DetailListSection",
       "since": 0
+    },
+    {
+      "key": "export:DetailMetersSection",
+      "since": 15
     },
     {
       "key": "export:DetailOutlet",
@@ -1389,12 +1393,20 @@
       "since": 0
     },
     {
+      "key": "member:DetailChartSection.loading",
+      "since": 15
+    },
+    {
       "key": "member:DetailChartSection.max",
       "since": 0
     },
     {
       "key": "member:DetailChartSection.min",
       "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.needsSource",
+      "since": 15
     },
     {
       "key": "member:DetailChartSection.placement",
@@ -1861,6 +1873,38 @@
       "since": 0
     },
     {
+      "key": "member:DetailMetersSection.action",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.count",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.id",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.items",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.kind",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.placement",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.priority",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.title",
+      "since": 15
+    },
+    {
       "key": "member:DetailOutlet.context",
       "since": 0
     },
@@ -2029,6 +2073,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection.loading",
+      "since": 15
+    },
+    {
       "key": "member:DetailSection.max",
       "since": 0
     },
@@ -2039,6 +2087,10 @@
     {
       "key": "member:DetailSection.min",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection.needsSource",
+      "since": 15
     },
     {
       "key": "member:DetailSection.parts",
@@ -2241,12 +2293,20 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=chart].loading",
+      "since": 15
+    },
+    {
       "key": "member:DetailSection[kind=chart].max",
       "since": 0
     },
     {
       "key": "member:DetailSection[kind=chart].min",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=chart].needsSource",
+      "since": 15
     },
     {
       "key": "member:DetailSection[kind=chart].placement",
@@ -2395,6 +2455,38 @@
     {
       "key": "member:DetailSection[kind=list].title",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=meters].action",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].count",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].id",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].items",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].kind",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].placement",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].priority",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].title",
+      "since": 15
     },
     {
       "key": "member:DetailSection[kind=stats].action",

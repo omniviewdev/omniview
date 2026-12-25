@@ -155,6 +155,13 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 	if spec.Kind == KindSettings {
 		window.RegisterHook(events.Common.WindowClosing, hideOnClose(native, spec.Name, sink))
 	} else {
+		native.kept = func() bool { return sink.keeps(spec.Name) }
+		// A hook runs before the listeners that close the window, and a close it cancels does not reach them.
+		window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+			if sink.holdClose(spec.Name) {
+				event.Cancel()
+			}
+		})
 		window.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
 			sink.windowClosed(spec.Name)
 		})
@@ -241,6 +248,8 @@ func wireBoundsTracking(window application.Window, name string, sink windowEvent
 type wailsWindow struct {
 	window application.Window
 	paint  *pendingFirstPaint
+	// kept says whether a close would be held for a question. Nil: a close of this window is never held.
+	kept func() bool
 }
 
 // ownsPage reports whether a bound call came from this window's own page: the
@@ -289,7 +298,10 @@ func (w wailsWindow) Close() {
 	}
 	p.gate.invoke(func() {
 		if p.live() {
-			p.close()
+			// A close that is held for a question leaves the window, and its first paint, to go on.
+			if w.kept == nil || !w.kept() {
+				p.close()
+			}
 			w.window.Close()
 		}
 	})

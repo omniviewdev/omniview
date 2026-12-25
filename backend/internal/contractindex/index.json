@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 44,
+      "revision": 45,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:ae969afee18ef2cbbcf2dd7c99b110cd765b419c3d3bc76fc26c33ee5b9c2439",
+      "digest": "sha256:bfcccd6cdcf8dcef0cc381db6890ab129c323dd451ffeec2a30d1d18bbe8f04a",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -1657,12 +1657,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 14,
+      "revision": 15,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:69c2b5e76015bc1de4ccf89da6ea35c705f679b71a324777b75295fafb3fb605",
+      "digest": "sha256:76c8861559eabd1e0c0b0ff0a1607fe9b5eb7936fe3c5e7223c409c02c250c2f",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -1775,6 +1775,10 @@
         {
           "key": "export:DetailListSection",
           "since": 0
+        },
+        {
+          "key": "export:DetailMetersSection",
+          "since": 15
         },
         {
           "key": "export:DetailOutlet",
@@ -2450,13 +2454,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 23,
+      "revision": 24,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:68fb85c4b28118b48a2732ceed036222cef898f6ecf6e7f372d3c930c266af5f",
+      "digest": "sha256:acc7c0b945e0442f17ee8b45881f6c760d503cf296e560f396cf9cb68435b6d4",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4333,6 +4337,18 @@
         {
           "key": "export:MeterReference",
           "since": 19
+        },
+        {
+          "key": "export:MeterStrip",
+          "since": 24
+        },
+        {
+          "key": "export:MeterStripItem",
+          "since": 24
+        },
+        {
+          "key": "export:MeterStripProps",
+          "since": 24
         },
         {
           "key": "export:MiddleEllipsis",

@@ -34,18 +34,6 @@ type BindingsAnswer struct {
 	Bindings []SavedBinding `json:"bindings"`
 }
 
-// SavedPreference is the source that serves a signal of the connection that was asked about.
-type SavedPreference struct {
-	Signal     string          `json:"signal"`
-	Source     SavedConnection `json:"source"`
-	Datasource string          `json:"datasource"`
-}
-
-// PreferencesAnswer is the preferences of a connection.
-type PreferencesAnswer struct {
-	Preferences []SavedPreference `json:"preferences"`
-}
-
 type aboutRequest struct {
 	About connectionRequest `json:"about"`
 }
@@ -150,21 +138,53 @@ func (s *Service) RemoveBinding(ctx context.Context, request string) error {
 	return nil
 }
 
-// ListPreferences answers which sources a person chose for the signals of a connection.
-func (s *Service) ListPreferences(ctx context.Context, request string) (*PreferencesAnswer, error) {
-	var in aboutRequest
-	caller, err := s.admitted(ctx, request, &in)
+// SubjectBinding is a saved binding with the connection whose resources it names.
+type SubjectBinding struct {
+	About      SavedConnection `json:"about"`
+	Provider   SavedConnection `json:"provider"`
+	Datasource string          `json:"datasource"`
+	// Values are what the person gave for the inputs of recipes.
+	Values []hub.BindingValue `json:"values"`
+}
+
+// SubjectPreference is a saved preference with the connection it is of.
+type SubjectPreference struct {
+	About      SavedConnection `json:"about"`
+	Signal     string          `json:"signal"`
+	Source     SavedConnection `json:"source"`
+	Datasource string          `json:"datasource"`
+}
+
+// SavedAnswer is what is saved of every connection.
+type SavedAnswer struct {
+	Bindings    []SubjectBinding    `json:"bindings"`
+	Preferences []SubjectPreference `json:"preferences"`
+}
+
+func savedConnection(key access.Key) SavedConnection {
+	return SavedConnection{PluginID: key.Plugin, Connection: key.Connection}
+}
+
+// ListSaved answers the bindings and preferences of every connection at once, from the host's own store.
+func (s *Service) ListSaved(ctx context.Context) (*SavedAnswer, error) {
+	caller, err := s.window(ctx)
 	if err != nil {
 		return nil, err
 	}
-	preferences, err := s.config.Hub.ListPreferences(caller, in.About.key())
+	bindings, preferences, err := s.config.Hub.ListSaved(caller)
 	if err != nil {
 		return nil, appError(err)
 	}
-	out := &PreferencesAnswer{Preferences: make([]SavedPreference, 0, len(preferences))}
+	out := &SavedAnswer{Bindings: make([]SubjectBinding, 0, len(bindings)), Preferences: make([]SubjectPreference, 0, len(preferences))}
+	for _, b := range bindings {
+		out.Bindings = append(out.Bindings, SubjectBinding{
+			About: savedConnection(b.Subject), Provider: savedConnection(b.Provider), Datasource: b.Datasource,
+			Values: append([]hub.BindingValue{}, b.Values...),
+		})
+	}
 	for _, p := range preferences {
-		out.Preferences = append(out.Preferences, SavedPreference{
-			Signal: p.Signal, Source: SavedConnection{PluginID: p.Source.Plugin, Connection: p.Source.Connection}, Datasource: p.Datasource,
+		out.Preferences = append(out.Preferences, SubjectPreference{
+			About: savedConnection(p.Subject), Signal: p.Signal, Source: savedConnection(p.Source), Datasource: p.Datasource,
 		})
 	}
 	return out, nil

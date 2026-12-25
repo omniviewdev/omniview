@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { StrictMode, type ReactNode } from 'react';
+import { Activity, StrictMode, type ReactNode } from 'react';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ResourceReference } from '../resource/v2/reference';
@@ -868,6 +868,33 @@ describe('useTableSignalDemand', () => {
       expect(host.log).toEqual(['read']);
       expect(view.result.current.now).toMatchObject({ phase: 'idle', off: true, error: undefined });
       expect(view.result.current.now.lastOf(subject, 'cpu')).toMatchObject({ result: { series: [{ values: [0.7] }] } });
+    });
+
+    it('does not read a second time when the table is hidden and shown again', async () => {
+      const shown = { current: 'visible' as 'visible' | 'hidden' };
+      const asked = { current: 0 };
+      const view = renderHook((given: UseTableSignalDemandOptions) => useTableSignalDemand(given), {
+        initialProps: base,
+        wrapper: ({ children }: { children?: ReactNode }) => (
+          <LiveSignalsScope cadence="off" asked={asked.current}>
+            <Activity mode={shown.current}>{children}</Activity>
+          </LiveSignalsScope>
+        ),
+      });
+      await mount(view.result, first);
+      asked.current = 1;
+      view.rerender(base);
+      await settle();
+      expect(host.log).toEqual(['read']);
+
+      for (const mode of ['hidden', 'visible'] as const) {
+        shown.current = mode;
+        view.rerender(base);
+        await pass(200);
+      }
+
+      expect(host.log).toEqual(['read']);
+      expect(view.result.current.lastOf(first, 'cpu')).toMatchObject({ result: { series: [{ values: [0.7] }] } });
     });
 
     it('reads once at the reader\'s own refresh, and nothing for a reader that comes after the person asked', async () => {

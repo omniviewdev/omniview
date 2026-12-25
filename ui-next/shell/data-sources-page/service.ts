@@ -22,6 +22,8 @@ async function givenUp<T>(call: Promise<T>, signal: AbortSignal | undefined): Pr
 }
 
 export const datasourcesClient: DatasourcesClient = {
+  saved: async () => await SignalService.ListSaved() ?? { bindings: [], preferences: [] },
+  refusal: async (target, datasource) => SignalService.Refusal(request(target, { datasource })),
   bindings: async (target) => (await SignalService.ListBindings(about(target)))?.bindings ?? [],
   addBinding: async (target, provider, datasource, values) => {
     await SignalService.AddBinding(about(target, { provider: named(provider), datasource, ...(values === undefined ? {} : { values }) }));
@@ -29,7 +31,6 @@ export const datasourcesClient: DatasourcesClient = {
   removeBinding: async (target, provider, datasource) => {
     await SignalService.RemoveBinding(about(target, { provider: named(provider), datasource }));
   },
-  preferences: async (target) => (await SignalService.ListPreferences(about(target)))?.preferences ?? [],
   setPreference: async (target, signal, source, datasource) => {
     await SignalService.SetPreference(about(target, { signal, source: source === null ? null : named(source), datasource }));
   },

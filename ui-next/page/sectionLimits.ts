@@ -73,8 +73,9 @@ const MEMBERS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   table: [...COMMON, 'getRowKey', 'lines', 'groupStart'],
   tags: [...COMMON, 'items', 'visible'],
   stats: [...COMMON, 'items', 'columns'],
+  meters: [...COMMON, 'items'],
   bar: [...COMMON, 'label', 'parts', 'max', 'legend'],
-  chart: [...COMMON, 'label', 'series', 'range', 'format', 'min', 'max', 'thresholds', 'height'],
+  chart: [...COMMON, 'label', 'series', 'range', 'format', 'min', 'max', 'thresholds', 'height', 'needsSource', 'loading'],
   buckets: [...COMMON, 'label', 'bucketMs', 'series', 'range', 'format', 'max', 'thresholds', 'height'],
   donut: [...COMMON, 'label', 'parts', 'center', 'centerNote', 'legend'],
 });

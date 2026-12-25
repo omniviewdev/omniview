@@ -22,9 +22,11 @@ type quitGate struct {
 	// stopNow does as much for a request of the system, in the time that one leaves, and asks nobody.
 	stopNow func()
 	// idle says that prepare and drain have nothing to do.
-	idle   func() bool
-	drain  func()
-	resume func()
+	idle func() bool
+	// declined hears that the person took a quit back.
+	declined func()
+	drain    func()
+	resume   func()
 	// signals hears what Wails turns into a quit of its own.
 	signals chan os.Signal
 	again   chan struct{}
@@ -159,6 +161,9 @@ func (q *quitGate) guard(endings *actions.Endings) {
 	q.prepare = func(ctx context.Context, again <-chan struct{}) bool {
 		var everything actions.EndScope
 		_, err := endings.Prepare(ctx, actions.Ending{Scope: everything, Verb: "Quit", Do: "quit", Certain: true}, again)
+		if err != nil && ctx.Err() == nil && q.declined != nil {
+			q.declined()
+		}
 		return err == nil
 	}
 }

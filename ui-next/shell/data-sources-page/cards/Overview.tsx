@@ -147,6 +147,7 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
           </span>
           <span className={styles.end}>
             <Button variant="ghost" onClick={() => {
+              page.way.forget();
               store.set(() => ({ draft: undefined }));
             }}>Discard</Button>
             <Button onClick={() => {
