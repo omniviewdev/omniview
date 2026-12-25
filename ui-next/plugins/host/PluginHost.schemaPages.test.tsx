@@ -1284,6 +1284,7 @@ describe('an edit on the schema page of one object', () => {
     }, LONG);
     return { ...page, both };
   };
+
   const labelled = (label: string) => map({ size: int('9007199254740993'), label: text(label), phase: text('Open'), uid: text('u-1') });
 
   it('cuts two long sides just before they first differ, and opens them whole', async () => {

@@ -235,6 +235,15 @@ export function editsOf(before: Value, after: Value): readonly Edit[] {
 /** The JSON Pointer of a path. */
 export const pointerOf = (path: ReadonlyArray<string | number>): string => path.map((name) => `/${String(name).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
 
+/** A text with each control or formatting character as its escape, so that nothing in it reorders or hides what is read. A line break is a mark, or stays where `lines` says so. */
+export const printable = (text: string, lines = false): string => text.replaceAll(UNPRINTABLE, (character) => {
+  if (character === '\n' || (lines && character === '\t')) {
+    return lines ? character : '\u21b5';
+  }
+
+  return `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`;
+});
+
 /** A path as a person is shown it: names a plugin wrote, so a control or formatting character is its escape, and a long one is cut. */
 export function shownPath(pointer: string): string {
   const cut = pointer.length > PATH_AT ? `${pointer.slice(0, PATH_AT)}…` : pointer;
@@ -319,6 +328,9 @@ export const taken = (draft: Value, latest: Value, path: FieldPath): Value => pu
 
 /** What stands where a value is not drawn. */
 export const HIDDEN_SIDE: Value = { kind: 'string', value: 'Hidden' };
+
+/** Whether `record` holds `value` at `path`. */
+export const holds = (record: Value, path: FieldPath, value: Value | undefined): boolean => same(at(record, path), value);
 
 /** `latest` with what the person typed at every place in conflict. */
 export const withMine = (latest: Value, conflicts: readonly Conflict[]): Value => conflicts.reduce((record, { path, mine }) => put(record, path, mine), latest);

@@ -1,10 +1,10 @@
-import { Button, CodeEditor, ConfirmDialog, FormActions, KeyValue, LoadingRegion, Notice, SchemaForm, SegmentedControl, Sheet, Stack, Status, Text, type EditorSchema, type SchemaFormObject, type StatusRole } from '@omniviewdev/kit';
+import { Button, CodeEditor, ConfirmDialog, FormActions, KeyValue, type KeyValueRow, LoadingRegion, Notice, SchemaForm, SegmentedControl, Sheet, Stack, Status, Text, type EditorSchema, type SchemaFormObject, type StatusRole } from '@omniviewdev/kit';
 import { exactBody, jsonToValue, valueToJSON, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { applyResource, previewAction, type ActionPreview, type ApplyOutcome, type ApplyRequest } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { parseAppError } from '../../../../packages/omniviewdev-runtime/src/errors/parseAppError';
 import { withBase } from '../pageApply';
-import { changedPointers, DRAFT_TEXT_LIMIT, editRefusal, editsOf, drawnAt, HIDDEN_SIDE, parseYaml, pointerOf, rebase, shownPath, taken, withMine, yamlTextOf, type Conflict, type Edit, type Kept } from './editDraft';
+import { changedPointers, DRAFT_TEXT_LIMIT, editRefusal, editsOf, drawnAt, HIDDEN_SIDE, holds, parseYaml, printable, pointerOf, rebase, shownPath, taken, withMine, yamlTextOf, type Conflict, type Edit, type Kept } from './editDraft';
 import styles from './edit.module.css';
 import { Review } from './review';
 import { useVouchedSchema } from './schema';
@@ -79,9 +79,14 @@ function lostOf(type: ResourceType, base: HostRecord, latest: HostRecord | undef
 }
 
 const DRAWN_AT = 200;
+/** How much of what two long texts share stands before their first difference. */
+const BEFORE = 40;
+
+/** What a conflict is drawn from: a record, and what of it may be seen. */
+type Drawn = { readonly record: Value; readonly drawing: Value };
 
 /** A record as a conflict may draw it, once the host has said which of its values may be secret: a write-only value and such a one are hidden. */
-function useDrawing(plugin: string, connection: string, type: ResourceType, of: string, places: Withheld, record: Value | undefined): Value | undefined {
+function useDrawing(plugin: string, connection: string, type: ResourceType, of: string, places: Withheld, record: Value | undefined): Drawn | undefined {
   const screen = useCovered(plugin, connection, type.type, type.writeOnly, of, record);
   return useMemo(() => {
     if (screen === undefined) {
@@ -89,59 +94,127 @@ function useDrawing(plugin: string, connection: string, type: ResourceType, of: 
     }
 
     // Where the host could not say, nothing is drawn.
-    return screen.paths === undefined ? HIDDEN_SIDE : cover(withholdWriteOnly(screen.body, places, HIDDEN_SIDE).body, screen.paths, HIDDEN_SIDE);
+    return { record: screen.body, drawing: screen.paths === undefined ? HIDDEN_SIDE : cover(withholdWriteOnly(screen.body, places, HIDDEN_SIDE).body, screen.paths, HIDDEN_SIDE) };
   }, [screen, places]);
 }
 
-/** One side of a conflict at `path` of its drawing, as text. */
-function sideText(drawing: Value | undefined, path: Conflict['path']): string {
-  if (drawing === undefined) {
-    return '\u2026';
+/** One side of a conflict: a value's text on one line and in full, or what there is in its place. */
+type Side = { readonly text: string; readonly whole: string } | { readonly state: '\u2026' | 'Removed' | 'Hidden' };
+
+const digits = (_name: string, value: unknown) => (typeof value === 'bigint' ? String(value) : value);
+
+/** The side at `path`, which holds `now`. An answer about another value is not drawn: the person answers only what is on screen. */
+function sideOf(drawn: Drawn | undefined, path: Conflict['path'], now: Value | undefined): Side {
+  if (drawn === undefined || !holds(drawn.record, path, now)) {
+    return { state: '\u2026' };
   }
 
-  const value = drawnAt(drawing, path);
-  if (value === undefined) {
-    return 'Removed';
+  const value = drawnAt(drawn.drawing, path);
+  if (value === undefined || value === HIDDEN_SIDE) {
+    return { state: value === undefined ? 'Removed' : 'Hidden' };
   }
 
   const json = value.kind === 'string' ? value.value : valueToJSON(value);
-  return clipText(typeof json === 'string' ? json : JSON.stringify(json), DRAWN_AT);
+  if (typeof json === 'string' || typeof json === 'bigint') {
+    const text = String(json);
+    return { text, whole: text };
+  }
+
+  return { text: JSON.stringify(json, digits), whole: JSON.stringify(json, digits, 2) };
 }
 
-type ConflictsProps = {
-  readonly conflicts: readonly Conflict[];
-  readonly mine: Value | undefined;
-  readonly theirs: Value | undefined;
+/** Where both texts are cut from: the start where both fit, else just before they first differ. */
+function cutFrom(mine: string, theirs: string): number {
+  if (Math.max(mine.length, theirs.length) <= DRAWN_AT) {
+    return 0;
+  }
+
+  let same = 0;
+  while (same < mine.length && mine[same] === theirs[same]) {
+    same += 1;
+  }
+
+  const from = Math.max(0, same - BEFORE);
+  // A pair of units is not cut in two.
+  return from > 0 && (mine.charCodeAt(from) & 0xfc00) === 0xdc00 ? from - 1 : from;
+}
+
+/** A side as its row draws it: a state is set apart from a value that reads the same. */
+function sideRow(label: string, side: Side, from: number): KeyValueRow {
+  if ('state' in side) {
+    return { label, value: <em className={styles.state}>{side.state}</em> };
+  }
+
+  return { label, mono: true, value: side.text === '' ? '""' : `${from > 0 ? '\u2026' : ''}${printable(clipText(side.text.slice(from), DRAWN_AT))}` };
+}
+
+type ConflictProps = {
+  readonly conflict: Conflict;
+  readonly mine: Drawn | undefined;
+  readonly theirs: Drawn | undefined;
   readonly waiting: boolean;
+  /** Taking theirs writes the draft's text anew. */
+  readonly rewrites: boolean;
   readonly onKeep: (conflict: Conflict) => void;
   readonly onTake: (conflict: Conflict) => void;
 };
 
-/** Each place that changed underneath, with what the person typed beside what is there now. */
-function Conflicts({ conflicts, mine, theirs, waiting, onKeep, onTake }: ConflictsProps) {
-  const off = waiting ? 'A write is waiting for approval.' : undefined;
+/** A place that changed underneath, with what the person typed beside what is there now. */
+function Conflicted({ conflict, mine, theirs, waiting, rewrites, onKeep, onTake }: ConflictProps) {
+  const [open, setOpen] = useState(false);
+  const typed = sideOf(mine, conflict.path, conflict.mine);
+  const there = sideOf(theirs, conflict.path, conflict.current);
+  const from = 'state' in typed || 'state' in there ? 0 : cutFrom(typed.text, there.text);
+  const cut = from > 0 || [typed, there].some((side) => 'text' in side && side.text.length > DRAWN_AT);
+  const unseen = ('state' in typed && typed.state === '\u2026') || ('state' in there && there.state === '\u2026');
+  let off: string | undefined;
+  if (waiting) {
+    off = 'A write is waiting for approval.';
+  } else if (unseen) {
+    off = 'The values are still being read.';
+  }
+
+  const path = shownPath(conflict.pointer);
+  return (
+    <Stack gap={4} align="stretch">
+      <div className={styles.value}>
+        <Text as="p" selectable>{path}</Text>
+        {conflict.orphaned ? <Status role="attention">Parent removed</Status> : null}
+      </div>
+      <KeyValue labelWidth={96} rows={[sideRow('Mine', typed, from), sideRow('Theirs', there, from)]} />
+      {open && cut ? (
+        <div className={styles.wholes}>
+          {[{ label: 'Mine', side: typed }, { label: 'Theirs', side: there }].map(({ label, side }) => ('whole' in side ? (
+            <pre key={label} className={styles.whole} role="region" aria-label={`${label}, ${path}`} tabIndex={0} data-ov-scroll-region="" data-ov-selectable="">{printable(side.whole, true)}</pre>
+          ) : null))}
+        </div>
+      ) : null}
+      <div className={styles.choices}>
+        <Button size="compact" description={path} disabledReason={off} onClick={() => {
+          onKeep(conflict);
+        }}>Keep my value</Button>
+        <Button size="compact" description={path} disabledReason={off} data-ov-tip={rewrites ? 'Rewrites the text' : undefined} onClick={() => {
+          onTake(conflict);
+        }}>Take theirs</Button>
+        {cut ? (
+          <Button size="compact" description={path} aria-expanded={open} onClick={() => {
+            setOpen(!open);
+          }}>{open ? 'Hide whole' : 'Show whole'}</Button>
+        ) : null}
+      </div>
+    </Stack>
+  );
+}
+
+type ConflictsProps = Omit<ConflictProps, 'conflict'> & { readonly conflicts: readonly Conflict[] };
+
+/** Each place that changed underneath. */
+function Conflicts({ conflicts, ...each }: ConflictsProps) {
   return (
     <ul className={styles.conflicts} aria-label="Changed underneath">
       {conflicts.slice(0, NAMED).map((conflict) => (
         <li key={conflict.pointer}>
-          <Stack gap={4} align="stretch">
-            <div className={styles.value}>
-              <Text as="p" selectable>{shownPath(conflict.pointer)}</Text>
-              {conflict.orphaned ? <Status role="attention">Parent removed</Status> : null}
-            </div>
-            <KeyValue labelWidth={96} rows={[
-              { label: 'Mine', value: sideText(mine, conflict.path), mono: true },
-              { label: 'Theirs', value: sideText(theirs, conflict.path), mono: true },
-            ]} />
-            <div className={styles.choices}>
-              <Button size="compact" description={shownPath(conflict.pointer)} disabledReason={off} onClick={() => {
-                onKeep(conflict);
-              }}>Keep my value</Button>
-              <Button size="compact" description={shownPath(conflict.pointer)} disabledReason={off} onClick={() => {
-                onTake(conflict);
-              }}>Take theirs</Button>
-            </div>
-          </Stack>
+          <Conflicted {...each} conflict={conflict} />
         </li>
       ))}
       {conflicts.length > NAMED ? <li><Text tone="muted">{`${String(conflicts.length - NAMED)} more places changed underneath`}</Text></li> : null}
@@ -502,6 +575,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   } else if (inReview) {
     footer = (
       <FormActions
+        reasonTips
         lead={lead}
         cancel={cancel}
         secondary={applying ? undefined : [{
@@ -524,6 +598,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   } else {
     footer = (
       <FormActions
+        reasonTips
         lead={lead}
         cancel={cancel}
         primary={{
@@ -605,7 +680,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
               <Text as="p" selectable>{`Changed since you read it: ${since.pointers.map(shownPath).join(', ')}${since.more === 0 ? '' : ` and ${String(since.more)} more`}`}</Text>
             )}
             {conflicts.length === 0 ? null : (
-              <Conflicts conflicts={conflicts} mine={mine} theirs={theirs} waiting={applying} onTake={take} onKeep={(conflict) => {
+              <Conflicts conflicts={conflicts} mine={mine} theirs={theirs} waiting={applying} rewrites={mode === 'yaml'} onTake={take} onKeep={(conflict) => {
                 // A review on its way is of the draft before this answer.
                 flight.current?.abort();
                 setKept(new Map(kept).set(conflict.pointer, { current: conflict.current, orphaned: conflict.orphaned }));
