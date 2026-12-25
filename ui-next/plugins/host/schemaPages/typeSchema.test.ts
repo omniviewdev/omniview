@@ -1,6 +1,7 @@
 import { jsonToValue } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
-import { brokenLimits, formModelOf, formValueOf, readOnlyChange, type FormModelRead } from './typeSchema';
+import { brokenLimits } from './refused';
+import { formModelOf, formValueOf, readOnlyChange, type FormModelRead } from './typeSchema';
 
 const ref = (id: number) => ({ $ref: `#/definitions/n${String(id)}` });
 // The shape the host renders: nodes by number, the whole type at `$ref`, a reference with words of its own as an `allOf`.

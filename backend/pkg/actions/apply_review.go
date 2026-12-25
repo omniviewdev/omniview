@@ -79,8 +79,9 @@ var memberIdentifier = regexp.MustCompile(`^[A-Za-z0-9_.$/-]{1,63}$`)
 // innerPath is the place that rest names under a change, as far as the host knows its names: a position of a list of the sent value, or a member the
 // type's schema declares, which a required member that is not set is. Any other segment is a key of a value, or nothing of the type, and ends the path,
 // as the first hidden field does. rows are where on the path the positions stand, and whole says that the path reaches the place.
-func innerPath(scope ApplyScope, change resourcev2.FieldChange, rest []string) (path resourcev2.FieldPath, rows []int, whole bool) {
-	path = slices.Clip(change.Path)
+func innerPath(scope ApplyScope, change resourcev2.FieldChange, rest []string) (resourcev2.FieldPath, []int, bool) {
+	path := slices.Clip(change.Path)
+	var rows []int
 	for _, segment := range path {
 		if scope != nil {
 			scope = scope.Member(segment)

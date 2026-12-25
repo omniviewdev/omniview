@@ -1001,12 +1001,14 @@ describe('an edit on the schema page of one object', () => {
     await screen.findByRole('form', { name: 'Object' }, LONG);
     return opened;
   };
+
   const fieldNamed = (name: string) => screen.getByRole(name === 'label' ? 'textbox' : 'spinbutton', { name });
   const numbers = () => screen.getAllByRole('spinbutton', { name: 'number' });
   const retype = async (user: ReturnType<typeof userEvent.setup>, field: HTMLElement, value: string) => {
     await user.clear(field);
     await user.type(field, value);
   };
+
   const refusedBy = () => failure('INVALID_REQUEST');
 
   it('goes to the first field a refusal is about, and says each limit at its field, until the field is within it', async () => {
@@ -1014,13 +1016,15 @@ describe('an edit on the schema page of one object', () => {
     const { user } = await openForm();
     await retype(user, fieldNamed('size'), '11');
     await retype(user, fieldNamed('label'), 'thirteen char');
-    await retype(user, numbers()[1] as HTMLElement, '70000');
+    await retype(user, numbers()[1], '70000');
     await user.click(screen.getByRole('button', { name: 'Add tags' }));
     await user.type(screen.getByRole('textbox', { name: 'Item 3' }), 'c');
     await retype(user, fieldNamed('depth'), '0');
     await press(user, 'Review');
 
-    await waitFor(() => expect(document.activeElement).toBe(fieldNamed('size')), LONG);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(fieldNamed('size'));
+    }, LONG);
     expect(fieldNamed('size')).toHaveAccessibleDescription(expect.stringContaining('At most 10.'));
     expect(fieldNamed('label')).toHaveAccessibleDescription(expect.stringContaining('At most 12 characters.'));
     expect(numbers()[1]).toHaveAccessibleDescription(expect.stringContaining('At most 65535.'));
@@ -1039,7 +1043,9 @@ describe('an edit on the schema page of one object', () => {
     await user.click(screen.getByRole('button', { name: 'Add tags' }));
     await user.type(screen.getByRole('textbox', { name: 'Item 3' }), 'c');
     await press(user, 'Review');
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Item 1' })), LONG);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Item 1' }));
+    }, LONG);
   });
 
   it('keeps to the notice where no limit of the schema is broken', async () => {
@@ -1047,7 +1053,9 @@ describe('an edit on the schema page of one object', () => {
     const { user } = await openForm();
     await retype(user, fieldNamed('label'), 'new');
     await press(user, 'Review');
-    await waitFor(() => expect(document.activeElement).toHaveTextContent('The host\'s sentence.'), LONG);
+    await waitFor(() => {
+      expect(document.activeElement).toHaveTextContent('The host\'s sentence.');
+    }, LONG);
     expect(screen.getByRole('form', { name: 'Object' }).querySelector('[aria-invalid="true"]')).toBeNull();
   });
 
