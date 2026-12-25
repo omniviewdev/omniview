@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 17,
+  "revision": 18,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:19cd3aa0d65e09571e34fa0d67910bbf8d15c63f68c60c7d7e4144bba83ed1e7",
+  "digest": "sha256:a308a29c35aa0284c3169ccb6b365943d9e60fcef89f018353563ce7919289f2",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1600,6 +1600,10 @@
     {
       "key": "export:ListRow",
       "since": 0
+    },
+    {
+      "key": "export:ListRowPanel",
+      "since": 18
     },
     {
       "key": "export:ListRows",
@@ -9798,12 +9802,24 @@
       "since": 0
     },
     {
+      "key": "member:ListRow.panel",
+      "since": 18
+    },
+    {
       "key": "member:ListRow.selected",
       "since": 0
     },
     {
       "key": "member:ListRow.to",
       "since": 0
+    },
+    {
+      "key": "member:ListRowPanel.content",
+      "since": 18
+    },
+    {
+      "key": "member:ListRowPanel.label",
+      "since": 18
     },
     {
       "key": "member:ListRowsProps.label",

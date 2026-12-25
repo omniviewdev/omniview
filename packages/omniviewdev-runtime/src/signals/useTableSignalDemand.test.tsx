@@ -140,6 +140,8 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   await settle();
+  // What the window last read is one test's: its connection goes.
+  host.topics.get('connection/status')?.({ data: { pluginID: 'inventory', connectionID: 'tenant', status: 'DISCONNECTED' } as never });
   await hide(false);
   vi.useRealTimers();
   host.log.length = 0;
@@ -330,6 +332,27 @@ describe('useTableSignalDemand', () => {
 
     expect(watches()).toHaveLength(2);
     expect(asked().subjects[0]?.reference.incarnation).toBe('incarnation-2');
+  });
+
+  it('reads a source that takes very long every two minutes at the most', async () => {
+    const { result } = table();
+    await mount(result, first);
+    await pass(100_000);
+    await answer(0.5);
+    await mount(result, second);
+
+    expect(asked().intervalMs).toBe(120_000);
+  });
+
+  it('renders its cells anew when the last answer grows too old and no other comes', async () => {
+    const { result } = table();
+    await mount(result, first);
+    await answer(0.5);
+    const before = result.current;
+    await pass(60_001);
+
+    expect(result.current).not.toBe(before);
+    expect(cell(result.current, first)).toBe('loading');
   });
 
   it('reads a slow source less often, and as often as before once it answers quickly again', async () => {
@@ -590,11 +613,85 @@ describe('useTableSignalDemand', () => {
       }
     }
 
-    expect(most).toBe(1);
+    // The demand's, and the one that ages the last answer.
+    expect(most).toBe(2);
     // Published within 250 ms of each first change, never only at the end of the scroll.
     expect(watches().length).toBeGreaterThan(20);
     view.unmount();
     await settle();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe('what this window last read', () => {
+    const last = (demand: TableSignalDemand, body: object) => {
+      const found = demand.lastOf(body, 'cpu');
+      return found === undefined ? undefined : [found.result.series[0]?.values[0], found.old];
+    };
+    /** `first` read by one table, which has since gone. */
+    const readOnce = async () => {
+      const { result, unmount } = table();
+      await mount(result, first);
+      await answer(0.5);
+      unmount();
+      await settle();
+    };
+    const say = async (topic: string, data: Record<string, unknown>) => {
+      await act(async () => {
+        host.topics.get(topic)?.({ data: data as never });
+      });
+    };
+
+    it('is there for another table at once, and as old after two intervals, for ten minutes', async () => {
+      await readOnce();
+      const { result } = table();
+
+      expect(last(result.current, first)).toEqual([0.5, false]);
+      await pass(60_001);
+      expect(last(result.current, first)).toEqual([0.5, true]);
+      await pass(540_000);
+      expect(last(result.current, first)).toBeUndefined();
+    });
+
+    it('is never of the resource that was there before under the same name', async () => {
+      await readOnce();
+      const again = { name: 'a again' };
+      const { result } = table({ ...base, recordsByBody: members([again, member('one', 'incarnation-2')]) });
+
+      expect(last(result.current, again)).toBeUndefined();
+    });
+
+    it.each([
+      ['its connection is no longer connected', 'connection/status', { pluginID: 'inventory', connectionID: 'tenant', status: 'DISCONNECTED' }],
+      ['its plugin stops', 'plugin/state_change', { pluginID: 'inventory', to: 'Stopped' }],
+    ])('is dropped when %s, though no watch is open', async (_name, topic, data) => {
+      await readOnce();
+      await say(topic, data);
+      const { result } = table();
+
+      expect(last(result.current, first)).toBeUndefined();
+    });
+
+    it('is dropped when a watch of the connection loses access', async () => {
+      const { result } = table();
+      await mount(result, first);
+      await answer(0.5);
+      await emit(asked().session, { type: 'event', event: { kind: 'ended', cause: 'denied' } });
+
+      expect(last(result.current, first)).toBeUndefined();
+    });
+
+    it('forgets a value that the source no longer has', async () => {
+      const { result } = table();
+      await mount(result, first);
+      await answer(0.5);
+      const { session, subjects, signals } = asked();
+      await emit(session, {
+        type: 'answer',
+        frames: [{ k: 'numeric', v: [1, 0], r: 0, f: [], m: { status: 'missing', source: { pluginId: 'inventory' }, subjects: [] } }],
+        noData: subjects.flatMap((_, subject) => signals.map((_signal, signal) => ({ frame: 0, subject, signal }))),
+      });
+
+      expect(last(result.current, first)).toBeUndefined();
+    });
   });
 });

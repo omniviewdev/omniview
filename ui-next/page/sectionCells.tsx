@@ -1,9 +1,12 @@
 import { CellView, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipCell, clipText, isRecord } from './sectionClip';
 import styles from './sectionCells.module.css';
 import { own, SECTION_LIMITS } from './sectionLimits';
+
+/** The card of a row is drawn only when a person opens one. */
+const RowNote = lazy(async () => ({ default: (await import('./RowNote')).RowNote }));
 
 // The rows of the sections that hold cells (key-value, list, table), turned into the kit's rows and columns. What a plugin sends is DATA from outside, so the host reads it as data and nothing else: a member is read from the object's own enumerable
 // properties (a getter is never run), a cell is copied into an object nobody else holds before it is checked (`admitCell`) and drawn from that copy, so that what is drawn is what was checked, and a text that is not plain and bounded is refused. A refusal is
@@ -365,7 +368,19 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
       tip: optionalText(own(row, 'tip'), CELL_LIMITS.tip, 'list'),
       removed: own(row, 'removed') === true ? true : undefined,
     };
-    return to === undefined ? cells : { ...cells, to };
+    if (to !== undefined) {
+      return { ...cells, to };
+    }
+
+    const note = optionalText(own(row, 'note'), SECTION_LIMITS.note, 'list');
+    if (note === undefined) {
+      return cells;
+    }
+
+    const title = admitted(own(row, 'title'), 'list');
+    const meta = own(row, 'meta') === undefined ? undefined : admitted(own(row, 'meta'), 'list');
+    const label = state?.kind === 'status' ? state.label : cells.id;
+    return { ...cells, panel: { label, content: <Suspense><RowNote state={state} title={title} meta={meta} note={note} /></Suspense> } };
   });
 }
 

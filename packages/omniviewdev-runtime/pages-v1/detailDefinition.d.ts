@@ -196,6 +196,11 @@ export type DetailListRow = {
   readonly to?: LinkTarget | undefined;
   /** The plain-text tooltip of the whole row. */
   readonly tip?: string | undefined;
+  /**
+   * The long words behind the row (a condition's message, what a failure said), at most 32768 units of plain text, their line breaks kept. The row stays its lines: choosing it opens a card beside it with the row's state, title and time and these words
+   * whole, to select or to copy. A row with a destination (`to`) goes there and has no card. A host that does not know the member draws the row without it.
+   */
+  readonly note?: string | undefined;
   /** The thing the row names is gone: its title is struck and dimmed. */
   readonly removed?: boolean | undefined;
 };
@@ -203,6 +208,8 @@ export type DetailListRow = {
 /** Rows of a title over a muted detail line and a trailing value: what happened lately, what uses the object. */
 export type DetailListSection = DetailSectionBase & {
   readonly kind: 'list';
+  /** A short muted fragment after the heading's count ("2 not OK"): what a person must not miss among many rows. At most 128 units. */
+  readonly meta?: string | undefined;
   readonly placement?: DetailPlacement | undefined;
   readonly rows: readonly DetailListRow[];
 };
