@@ -65,6 +65,17 @@
     color: var(--ov-icon);
   }
 
+  .count {
+    min-inline-size: 3ch;
+    color: var(--ov-fg-muted);
+    font-variant-numeric: tabular-nums;
+    text-align: start;
+  }
+
+  .option[aria-checked='true'] > .count {
+    color: inherit;
+  }
+
   .option:not([aria-disabled='true'], [aria-checked='true']):hover {
     background-color: var(--ov-hover-toolbar);
   }
@@ -101,5 +112,16 @@
 
   .option[aria-disabled='true'] > svg {
     color: var(--ov-icon-disabled);
+  }
+
+  /* The system takes the fills away: a second line inside the edge says which one is chosen. */
+  @media (forced-colors: active) {
+    .option[aria-checked='true']::after {
+      position: absolute;
+      inset: 1px;
+      border: 2px solid Highlight;
+      content: '';
+      pointer-events: none;
+    }
   }
 }

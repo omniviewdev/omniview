@@ -133,6 +133,9 @@ export function pluginsWithoutPage(plugins: readonly InstalledPlugin[]): readonl
   return plugins.filter((plugin) => plugin.hasPage === false && plugin.extension).map((plugin) => plugin.id);
 }
 
+/** What every installed plugin is called, one that is turned off too. */
+export const pluginNames = (plugins: readonly InstalledPlugin[]): ReadonlyMap<string, string> => new Map(plugins.map(({ id, metadata: { name } }) => [id, name === '' ? id : name]));
+
 const noRoleOwners: readonly PluginRoleOwner[] = [];
 
 /** A role lives with its running plugin, independently of whether it has a page. */

@@ -41,6 +41,10 @@ type promptFrame struct {
 	Followed bool `json:"followed,omitempty"`
 }
 
+// raise is the one byte that may come after a prompt that is not followed, as often as the person asks for its window. It is no part of a decision, and no
+// packet starts with it: the length that begins one starts with a zero.
+const raise = 'R'
+
 // beat is a packet of no length, which the child of a followed prompt writes before its proof: its window shows the question and answers.
 var beat [frameHeaderBytes]byte //nolint:gochecknoglobals // Never written.
 

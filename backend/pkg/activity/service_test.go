@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -424,4 +427,36 @@ func TestFailedClearHistoryDoesNotPublishOrRemoveRecords(t *testing.T) {
 	if after.Records[0].ID != before.Records[0].ID {
 		t.Fatal("failed history clear replaced record")
 	}
+}
+
+func TestWorkThatWasStoppedKeepsHowFarItWas(t *testing.T) {
+	s, _ := testService(t)
+	for state, kept := range map[string]bool{stateCancelled: true, stateFailed: true, stateUnknown: true, stateSucceeded: false} {
+		spec := taskSpec("Copy")
+		record, err := s.BeginOwnedTask(checkpointOwner, spec, nil)
+		mustRecord(t, record, err)
+		spec.Presentation.Progress = &resourcev2.ActivityProgress{Kind: "units", Current: "3", Total: "5", Unit: "items"}
+		_, err = s.ReportOwnedTask(checkpointOwner, sdk.ReportTaskRequest{ID: record.ID, Presentation: spec.Presentation})
+		require.NoError(t, err)
+		final := taskSpec("Copy").Presentation
+		record, err = s.FinishOwnedTask(checkpointOwner, sdk.FinishTaskRequest{ID: record.ID, State: state, Presentation: &final})
+		mustRecord(t, record, err)
+		require.Equal(t, kept, record.Presentation.Progress != nil, state)
+	}
+}
+
+func TestAQuestionIsShownOnlyForTheRunThatWaits(t *testing.T) {
+	s, _ := testService(t)
+	shown := 0
+	frontend := &FrontendService{Service: s, Realm: invocation.NewScope(invocation.KindWindow), Front: func() bool { shown++; return true }}
+	record, err := s.BeginOwnedTask(checkpointOwner, taskSpec("Copy"), nil)
+	mustRecord(t, record, err)
+	ok, err := frontend.ShowQuestion(frontendCaller(1), record.ID)
+	require.NoError(t, err)
+	require.False(t, ok)
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, record.ID, true))
+	ok, err = frontend.ShowQuestion(frontendCaller(1), record.ID)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, 1, shown)
 }

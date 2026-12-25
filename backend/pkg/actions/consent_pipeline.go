@@ -297,6 +297,54 @@ func (h *Hub) askApprover(ctx context.Context, confirmation access.Confirmation)
 	return h.askSeated(ctx, nil, confirmation)
 }
 
+type questionRecordingKey struct{}
+
+// askingAbout names the record of the run that a question asked with the context is about.
+func askingAbout(ctx context.Context, recording Recording) context.Context {
+	if recording == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, questionRecordingKey{}, recording)
+}
+
+// markAsking says in the record of the run that its question is open, until the answer it returns is called.
+func markAsking(ctx context.Context) func() {
+	recording, ok := ctx.Value(questionRecordingKey{}).(interface{ setAsking(asking bool) })
+	if run := agentRunFromContext(ctx); !ok && run != nil {
+		recording, ok = run, true
+	}
+	if !ok {
+		return func() {}
+	}
+	recording.setAsking(true)
+	return func() { recording.setAsking(false) }
+}
+
+// openQuestion says in the record of a run that its question is before the person. The asker ends it when it has its answer or gives up, and the window may let go
+// of the question later than that, or only then get to it.
+type openQuestion struct {
+	mu       sync.Mutex
+	ended    bool
+	answered func()
+}
+
+func (q *openQuestion) begin(ctx context.Context) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.ended {
+		q.answered = markAsking(ctx)
+	}
+}
+
+func (q *openQuestion) end() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.ended = true
+	if q.answered != nil {
+		q.answered()
+	}
+}
+
 // reserveQuestion takes the place of the caller's question before the work it is about is prepared, or says why none can be asked.
 func (h *Hub) reserveQuestion(ctx context.Context) (*seat, error) {
 	request, _ := invocation.FromContext(ctx)
@@ -608,7 +656,7 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 		}
 	}
 	if ask {
-		err = h.approveAction(ctx, plugin, action, fix)
+		err = h.approveAction(askingAbout(ctx, recording), plugin, action, fix)
 		// Refresh can replace the plan. Execution still owns the original context
 		// and catalog pin, not the revocable pre-dispatch approval lifetime.
 		action.Context = original
@@ -693,6 +741,7 @@ type batchApproval struct {
 	hub       *Hub
 	lifetime  context.Context
 	pending   *pendingConsent
+	parent    Recording
 	ctx       context.Context
 	runCtx    context.Context
 	principal invocation.Principal
@@ -744,7 +793,7 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 	}
 	wait, stopWait := context.WithTimeout(pending.ctx, confirmationTimeout)
 	approval := &batchApproval{
-		hub: h, lifetime: lifetime, pending: pending, ctx: wait, runCtx: runCtx,
+		hub: h, lifetime: lifetime, pending: pending, parent: nil, ctx: wait, runCtx: runCtx,
 		principal: request.Principal(), target: target, fences: nil,
 		cleanup: func() {
 			pending.end()
@@ -775,7 +824,8 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		approval.end()
 		return nil, nil, nil, err
 	}
-	if err = h.askApprover(wait, confirmation); err != nil {
+	approval.parent, approval.ctx = parent, askingAbout(wait, parent)
+	if err = h.askApprover(approval.ctx, confirmation); err != nil {
 		finishBatchRefusal(wait, parent, children, err)
 		approval.end()
 		return parent, children, nil, err
@@ -821,7 +871,7 @@ func (a *batchApproval) check(ctx context.Context) error {
 func (a *batchApproval) renew() {
 	ctx, stop := context.WithTimeout(a.pending.ctx, confirmationTimeout)
 	cleanup := a.cleanup
-	a.ctx, a.cleanup = ctx, func() {
+	a.ctx, a.cleanup = askingAbout(ctx, a.parent), func() {
 		stop()
 		cleanup()
 	}
@@ -959,7 +1009,7 @@ func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, d
 		return input, nil, err
 	}
 	attempt := &DeleteConsent{pending: pending, recording: recording}
-	if err = h.askDelete(pending.ctx, input, target, generation, digest, displayName, revision); err != nil {
+	if err = h.askDelete(askingAbout(pending.ctx, recording), input, target, generation, digest, displayName, revision); err != nil {
 		attempt.Finish(err, false)
 		return input, nil, err
 	}

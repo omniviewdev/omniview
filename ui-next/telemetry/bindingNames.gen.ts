@@ -461,6 +461,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   3881019319: '_exec_servicewrapper.HasPlugin',
   3882586540: '_metric_servicewrapper.TestProviderConnection',
   3884743391: '_plugin_credentialservice.ClearCredentialBinding',
+  3905410464: '_activity_frontendservice.ShowQuestion',
   3911742752: '_exec_servicewrapper.ListChannelTerminals',
   3919346639: '_metric_servicewrapper.GetProviders',
   3932965591: 'DiagnosticsClient.Error',

@@ -33,9 +33,9 @@ import type { PluginEntry } from './pluginStore';
 // name; a change of the records is read by the tool that reads them: a task's progress tick wakes the Operations model and nothing else.
 
 /** The name of a plugin the window shows: its contribution's name once it is ready, else the name its manifest gives it, else its id (an installed plugin the window has not been told of). */
-function nameOf(entries: readonly PluginEntry[], id: string): string {
-  const entry = entries.find((candidate) => candidate.id === id);
-  return entry === undefined ? id : entry.phase === 'ready' ? entry.contribution.plugin.name : entry.name;
+function nameOf(plugins: PluginSource, id: string): string {
+  const entry = plugins.getSnapshot().find((candidate) => candidate.id === id);
+  return entry === undefined ? (plugins.nameOf?.(id) ?? id) : entry.phase === 'ready' ? entry.contribution.plugin.name : entry.name;
 }
 
 /** The host's own work is `Omniview`: a record that names no plugin. */
@@ -72,7 +72,8 @@ export function resolverOf(plugins: PluginSource, connections: Pick<ConnectionsS
   let listed: readonly HostConnection[] | undefined;
   let names: ConnectionNames = new Map();
   return {
-    plugin: (id) => (id === undefined || id === '' ? { id: HOST_SOURCE, name: HOST_NAME } : { id, name: nameOf(plugins.getSnapshot(), id) }),
+    plugin: (id) => (id === undefined || id === '' ? { id: HOST_SOURCE, name: HOST_NAME } : { id, name: nameOf(plugins, id) }),
+    opens: (id) => plugins.getSnapshot().some((entry) => entry.id === id),
     connection: (plugin, key) => {
       if (connections === undefined) {
         return undefined;
@@ -446,6 +447,11 @@ export function cancelFailed(store: NoticesStore, { title, error, running, retry
     initiator: 'user',
     actions: running ? [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: retry }] : [],
   });
+}
+
+/** Says that the question of an operation could not be brought to the front. */
+export function questionNotShown(store: NoticesStore, title: string): void {
+  store.notify({ severity: 'warning', title: `Couldn't show the question of ${title}`, detail: 'It may have been answered.', initiator: 'user' });
 }
 
 export type SubjectOpenerDeps = {

@@ -1,0 +1,174 @@
+/* One run, beside the list of all. */
+@layer ov.shell {
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    min-inline-size: 0;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+  }
+
+  .head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--ov-spacing-2) var(--ov-spacing-8);
+  }
+
+  .title {
+    margin: 0;
+    overflow: hidden;
+    font: inherit;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .commands {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-block-size: 24px;
+  }
+
+  .facts {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: var(--ov-spacing-12);
+    min-inline-size: 0;
+    margin: 0;
+    color: var(--ov-fg-muted);
+    white-space: nowrap;
+  }
+
+  .facts > span {
+    flex: 0 0 auto;
+  }
+
+  .facts > span:nth-child(n + 3) {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .time {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cause {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .cause[data-tone='bad'] {
+    color: var(--ov-error-fg);
+  }
+
+  .raw {
+    margin: 0;
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .reached {
+    margin: 0;
+    color: var(--ov-fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .progress {
+    display: grid;
+    grid-template-columns: minmax(0, 240px) auto;
+    align-items: center;
+    justify-content: start;
+    gap: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+  }
+
+  .items {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .item {
+    display: grid;
+    grid-template-columns: 16px fit-content(45%) auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-block-size: 24px;
+    white-space: nowrap;
+  }
+
+  .message,
+  .more {
+    color: var(--ov-fg-muted);
+  }
+
+  .link {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: none;
+    color: var(--ov-link);
+    font: inherit;
+    text-align: start;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .link:hover {
+    text-decoration: underline;
+  }
+
+  .link:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .name,
+  .link,
+  .message,
+  .reason {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .item[data-state='failed'] > .reason {
+    color: var(--ov-error-fg);
+  }
+
+  .item[data-state='blocked'] > .reason {
+    color: var(--ov-warning-fg);
+  }
+
+  .mark {
+    display: inline-flex;
+    color: var(--ov-icon);
+  }
+
+  .more {
+    margin: 0;
+    padding-inline-start: var(--ov-spacing-24);
+  }
+
+  /* No room beside the commands: the name of the run has a line of its own. */
+  @container (max-width: 480px) {
+    .head {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .facts {
+      flex-wrap: wrap;
+    }
+  }
+}

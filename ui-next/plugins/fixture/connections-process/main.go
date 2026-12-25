@@ -28,6 +28,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -62,6 +63,12 @@ const (
 
 	// connectionModeFile is the file in the plugin's own directory (next to bin/) that says how the south connection starts.
 	connectionModeFile = "connection-mode"
+
+	// copyActionFile is the file in the plugin's own directory (next to bin/) that gives an Item the action `copy`, which runs until it is stopped.
+	copyActionFile = "copy-action"
+	copyAction     = "copy"
+	copyTotal      = 900
+	copyStep       = 100 * time.Millisecond
 
 	// connectionsFile is the file in the plugin's own directory (next to bin/) that lists the connections it serves in the place of north and south.
 	connectionsFile = "connections"
@@ -157,17 +164,23 @@ func main() {
 		panic(err)
 	}
 
+	items := resource.Registration[client]{
+		Type: resourceType, Enumerate: enumerate, Get: get,
+		Actions: []action.Descriptor{countItems()},
+		Action: func(_ context.Context, client *client, _ resource.ActionRequest) (resource.Value, error) {
+			return textValue(client.connection), nil
+		},
+	}
+	if beside(copyActionFile) {
+		items.Actions = append(items.Actions, action.Descriptor{ID: copyAction, Label: "Copy", Scope: action.ScopeInstance, Effect: action.EffectWrite, Streaming: true, Cancellation: action.CancellationStop})
+		items.StreamAction = copyItem
+	}
+
 	controller, err := resource.NewController(resource.Config[client]{
 		Catalog: func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
 			return catalog(ctx, id, request)
 		},
-		Registrations: []resource.Registration[client]{{
-			Type: resourceType, Enumerate: enumerate, Get: get,
-			Actions: []action.Descriptor{countItems()},
-			Action: func(_ context.Context, client *client, _ resource.ActionRequest) (resource.Value, error) {
-				return textValue(client.connection), nil
-			},
-		}},
+		Registrations: []resource.Registration[client]{items},
 		PluginActions: &resource.PluginActionRegistration{Actions: pluginActions(), Action: runOfPlugin},
 		Lifecycle: &resource.Lifecycle[client]{
 			LoadConnections: loadConnections,
@@ -193,6 +206,43 @@ func main() {
 	// Reports the activity the check scripts in the file `activity-script`, once the host has bound the reporter.
 	defer activityscript.Start(plugin.Activities())()
 	plugin.Serve()
+}
+
+// beside says whether the plugin's own directory has a file of this name.
+func beside(name string) bool {
+	executable, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(filepath.Dir(executable), "..", name))
+
+	return err == nil
+}
+
+// copyItem counts to copyTotal, ten steps a second, until it is stopped.
+func copyItem(ctx context.Context, _ *client, request resource.ActionRequest, events chan<- action.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
+	said := func(kind action.EventType, step int) action.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation] {
+		return action.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: kind, Activity: &resource.ActivityPresentation{
+			Title:    "Copying " + request.Reference.Address.ID,
+			Progress: &resource.ActivityProgress{Kind: "units", Current: strconv.Itoa(step), Total: strconv.Itoa(copyTotal), Unit: "items"},
+		}}
+	}
+	events <- action.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: action.EventReady}
+	ticker := time.NewTicker(copyStep)
+	defer ticker.Stop()
+	for step := 1; step < copyTotal; step++ {
+		select {
+		case <-ctx.Done():
+			events <- said(action.EventCancelled, step)
+
+			return nil
+		case <-ticker.C:
+			events <- said(action.EventProgress, step)
+		}
+	}
+	events <- said(action.EventComplete, copyTotal)
+
+	return nil
 }
 
 // create is a start: north after its delay, south as the mode file says.
@@ -261,10 +311,14 @@ func catalog(ctx context.Context, provider string, request resource.CatalogReque
 	if itemsOf(request.Route.Connection) == nil {
 		return resource.Catalog{}, resource.NewError("NOT_FOUND", "unknown connection")
 	}
+	capabilities := []resource.Capability{{Operation: resource.OperationEnumerate}, {Operation: resource.OperationGet}}
+	if beside(copyActionFile) {
+		capabilities = append(capabilities, resource.Capability{Operation: resource.OperationAction})
+	}
 	return resource.Catalog{Provider: provider, Revision: "1", Coverage: resource.Coverage{Kind: coverageComplete}, Types: []resource.ResourceType{{
 		Type: resourceType, DisplayName: "Items",
 		Representations: []resource.Representation{representation()}, DefaultRepresentation: "native",
-		Capabilities: []resource.Capability{{Operation: resource.OperationEnumerate}, {Operation: resource.OperationGet}},
+		Capabilities: capabilities,
 	}}}, nil
 }
 

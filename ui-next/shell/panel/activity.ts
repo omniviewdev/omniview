@@ -53,6 +53,8 @@ export type ActivityRecordLike = {
   readonly batchSkipped?: boolean | undefined;
   /** The run never began: nobody answered its question in time. */
   readonly unanswered?: boolean | undefined;
+  /** The run waits for the answer to its question. */
+  readonly asking?: boolean | undefined;
   readonly presentation: {
     readonly title: string;
     readonly message?: string | undefined;
@@ -96,6 +98,8 @@ export type ActivityFeed = {
   readonly clear: (id: string) => Promise<unknown>;
   /** Takes `clear` back. */
   readonly restore: (id: string) => Promise<unknown>;
+  /** Brings the question a run waits for to the front. False: there is none to bring. */
+  readonly showQuestion: (id: string) => Promise<boolean>;
 };
 
 /** What a person reads for a plugin and for a connection, as the host knows them now: the tools never show an id or a key. */
@@ -104,6 +108,8 @@ export type SourceResolver = {
   readonly plugin: (id: string | undefined) => { readonly id: string; readonly name: string };
   /** What the connection is called, or `undefined` when the window does not know it (its plugin is not loaded, or the list has not been read). */
   readonly connection: (plugin: string, key: string) => string | undefined;
+  /** Whether the window can open the plugin: one that is turned off or uninstalled has nothing to open. Absent: it can. */
+  readonly opens?: ((id: string) => boolean) | undefined;
   /** Whether the window has a page that shows a resource of the connection. Absent: it has none. */
   readonly shows?: ((plugin: string, connection: string, address: ResourceReference['address']) => boolean) | undefined;
 };
@@ -119,7 +125,7 @@ export function subjectOf(source: ActivityRecordLike['source'], resolve: SourceR
   }
 
   if (connectionID === undefined || resolve.connection(pluginID, connectionID) === undefined) {
-    return { kind: 'plugin', plugin: pluginID };
+    return resolve.opens?.(pluginID) === false ? undefined : { kind: 'plugin', plugin: pluginID };
   }
 
   const address = resource?.reference.address;
@@ -143,7 +149,7 @@ export type ActivityFeedControl = {
 
 const NONE: readonly ActivityRecordLike[] = Object.freeze([]);
 
-export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRead' | 'clear' | 'restore'>): ActivityFeedControl {
+export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRead' | 'clear' | 'restore'> & Partial<Pick<ActivityFeed, 'showQuestion'>>): ActivityFeedControl {
   let records = NONE;
   let failure: string | undefined;
   const listeners = new Set<() => void>();
@@ -161,6 +167,7 @@ export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRea
       markRead: async (id) => calls.markRead(id),
       clear: async (id) => calls.clear(id),
       restore: async (id) => calls.restore(id),
+      showQuestion: async (id) => (await calls.showQuestion?.(id)) ?? false,
     },
     push: (next, unavailable) => {
       if (next === records && unavailable === failure) {

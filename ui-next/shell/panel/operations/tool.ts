@@ -16,8 +16,8 @@ export const OPERATIONS_WORDS = { name: 'Operations', one: 'operation', many: 'o
 /** What the panel registers for it: the mock's words, glyph and place (Terminal 10, Logs 20, Problems 30, Operations 40). */
 export const OPERATIONS_TOOL: ToolInput = { id: OPERATIONS_TOOL_ID, label: OPERATIONS_WORDS.name, icon: OPERATIONS_ICON, order: 40 };
 
-/** What the tool says when it has no operation, in the mock's words (shell-panel.js `operationsBody`). */
-export const OPERATIONS_EMPTY = { title: `No ${OPERATIONS_WORDS.many}`, hint: `${OPERATIONS_WORDS.name} you start and background work from plugins appear here.` } as const;
+/** What the tool says when it has no operation. */
+export const OPERATIONS_EMPTY = { title: `No ${OPERATIONS_WORDS.many}` } as const;
 
 /**
  * What the tool says in place of that when the window could not read the activity service (`ActivityFeed.getError`): a failed read holds no task either, and "No operations" would say what the window does not know. The notice's detail is

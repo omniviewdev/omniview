@@ -70,6 +70,7 @@ type presenter struct {
 
 	mu       sync.Mutex
 	warm     *child // started, no prompt yet
+	asking   *child // shows the question of a run
 	failures int    // warm children in a row that died unused
 }
 
@@ -91,7 +92,7 @@ func newPresenter(argument string, frame func() (application.Rect, bool)) *prese
 	life, end := context.WithCancel(context.Background())
 	return &presenter{
 		argument: argument, system: "", drawnLimit: drawnLimit, silenceLimit: silenceLimit, frame: frame, theme: nil, life: life, end: end, reaped: sync.WaitGroup{},
-		mu: sync.Mutex{}, warm: nil, failures: 0,
+		mu: sync.Mutex{}, warm: nil, asking: nil, failures: 0,
 	}
 }
 
@@ -192,6 +193,17 @@ func (p *presenter) approve(ctx context.Context, req access.Confirmation, now *f
 		}
 		return allowed, proofErr
 	}
+}
+
+func (p *presenter) Front() bool {
+	// The broker asks one question at a time, and nothing but this writes to the child of one that is not followed.
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.asking == nil {
+		return false
+	}
+	_, err := p.asking.send.Write([]byte{raise})
+	return err == nil
 }
 
 func (p *presenter) anchor() *application.Rect {
@@ -354,6 +366,16 @@ func (p *presenter) exchange(ctx context.Context, c *child, warm bool, body []by
 		p.replenish()
 	} else {
 		c.stop()
+	}
+	if now == nil && writeErr == nil {
+		p.mu.Lock()
+		p.asking = c
+		p.mu.Unlock()
+		defer func() {
+			p.mu.Lock()
+			p.asking = nil
+			p.mu.Unlock()
+		}()
 	}
 	if now != nil && writeErr == nil {
 		if err := p.follow(ctx, c, now, drawn); err != nil {

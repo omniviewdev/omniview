@@ -1,8 +1,9 @@
 import { formatUnit, type ActivityTrackPart, type IconName } from '@omniviewdev/kit';
+import { failureText } from '../core/failure';
 import type { RecentActivity, RunningActivity, WindowActivity } from '../activity';
 import { HOST_SOURCE } from '../panel/activity';
 import type { BatchParent, Operation, OperationsSnapshot } from '../panel/operations/types';
-import { BATCH_WORDS, PARTIAL_FACE, STATE_FACES, UNANSWERED_FACE, type StateFace } from '../panel/operations/words';
+import { ASKS_FACE, BATCH_WORDS, PARTIAL_FACE, STATE_FACES, UNANSWERED_FACE, type StateFace } from '../panel/operations/words';
 
 // The one place that counts and words the activities of the status bar: the operations of the host's activity service and this window's own short work, as rows of one kind. Each is in exactly one class.
 
@@ -18,7 +19,7 @@ export const CLASS_GLYPHS: Readonly<Record<ActivityClass, IconName>> = {
   failed: 'status-error', unknown: 'circle-help', look: 'status-warning', lost: 'cloud-off', running: 'loader-circle', plugin: 'plug', ended: 'status-success',
 };
 
-/** How long a success stays in the bar when nothing else is there. */
+/** How long the run that ended last stays in the bar when nothing else is there. */
 export const SUCCESS_SHOWN_MS = 10 * 60_000;
 
 /** An id of this window's own work, which the activity service does not know. */
@@ -50,10 +51,13 @@ function rowOfWork(work: RunningActivity): Operation {
   };
 }
 
-const rowOfEnd = (work: RecentActivity): Operation => ({
-  ...rowOfWork(work), state: OUTCOMES[work.outcome], active: false, progress: undefined, endedAt: work.startedAt + work.elapsed, dealt: work.dealt,
-  unread: work.outcome === 'failed' && !work.dealt && !work.seen ? 'error' : undefined, message: [stepOf(work), work.detail].filter((part) => part !== '').join(' · ') || undefined,
-});
+const rowOfEnd = (work: RecentActivity): Operation => {
+  const { text, raw } = failureText(work.detail);
+  return {
+    ...rowOfWork(work), state: OUTCOMES[work.outcome], active: false, progress: undefined, endedAt: work.startedAt + work.elapsed, dealt: work.dealt,
+    unread: work.outcome === 'failed' && !work.dealt && !work.seen ? 'error' : undefined, message: [stepOf(work), text].filter((part) => part !== '').join(' · ') || undefined, ...(raw === undefined ? {} : { raw }),
+  };
+};
 
 /** This window's own work as rows, the running first. */
 const rowsOfWork = ({ running, recent }: WindowActivity): readonly Operation[] => [...running.map((work) => kept(work, rowOfWork)), ...recent.map((work) => kept(work, rowOfEnd))];
@@ -103,9 +107,9 @@ export function tally({ rows, unavailable }: Pick<OperationsSnapshot, 'rows' | '
 
 const timeOf = (row: Operation): number => (row.active ? row.startedAt : (row.endedAt ?? row.startedAt));
 
-/** The rows of a glance: what waits to begin (a question may be open), what runs, then what ended, each the newest first. */
+/** The rows of a glance: what needs an answer, what runs, then what ended, each the newest first. */
 export const listed = (all: Tally): readonly Operation[] => [...WORST_FIRST.flatMap((kind) => all[kind]), ...all.ended]
-  .sort((a, b) => Number(b.active) - Number(a.active) || Number(b.state === 'starting') - Number(a.state === 'starting') || timeOf(b) - timeOf(a));
+  .sort((a, b) => Number(b.active) - Number(a.active) || Number(b.asks === true) - Number(a.asks === true) || timeOf(b) - timeOf(a));
 
 /** It ended badly, and nobody has dealt with it. */
 export const isOpenFailure = (row: Operation): boolean => (row.state === 'failed' || row.state === 'unknown') && !row.dealt;
@@ -126,6 +130,19 @@ export type Held = {
 
 /** A row whose record the window no longer has: as it was last seen, with nothing left to do. */
 const gone = (row: Operation): Operation => (row.active ? { ...row, active: false, state: 'unknown', dealt: true } : isOpenFailure(row) ? { ...row, dealt: true } : row);
+
+const goneRows = new WeakSet<Operation>();
+/** The same for a list that holds its rows: nothing can be done with it, and it keeps its object. */
+export function goneRow(row: Operation): Operation {
+  if (goneRows.has(row)) {
+    return row;
+  }
+
+  const { retry: _retry, asks: _asks, ...rest } = gone(row);
+  const made: Operation = { ...rest, cancel: 'none', unread: undefined, subject: undefined, connection: undefined };
+  goneRows.add(made);
+  return made;
+}
 
 /** Every failure of the window's own work is listed, because no other place has them. `wanted` are rows to list whatever their class. */
 export function hold(all: Tally, before?: Held, wanted: ReadonlySet<string> = new Set()): Held {
@@ -158,7 +175,7 @@ function countWord(all: Tally, kind: (typeof WORST_FIRST)[number]): string {
   const count = countOf(all, kind);
   switch (kind) {
     case 'look':
-      return `${String(count)} ${count === 1 ? 'needs' : 'need'} a look`;
+      return `${String(count)} failing`;
     case 'lost':
       return `${String(count)} no contact`;
     case 'plugin': {
@@ -187,6 +204,8 @@ export type Segment = {
   readonly class: ActivityClass;
   readonly text: string;
   readonly sub?: string | undefined;
+  /** It ended, and not well: a person stopped or refused it. */
+  readonly isQuiet?: boolean | undefined;
   /** When it ended, for one that did. */
   readonly at?: number | undefined;
 };
@@ -202,12 +221,27 @@ function leftOf(row: Operation): string | undefined {
   return `${String(states.running + states.starting + states.paused + Math.max(0, total - row.batch.observed))} of ${String(total)} left`;
 }
 
-/** What the bar says: each class that has any, worst first, with a name where one stands alone; with none, the last success. */
+/**
+ * The run that ended last, however it ended: an older success in its place would say what is not so. A failure that was seen or cleared is not named again, and neither is anything before it. This window's own work is left out: no
+ * other window has it, nor this one after a restart.
+ */
+function lastOf(all: Tally): Operation | undefined {
+  let last: Operation | undefined;
+  for (const row of [...all.failed, ...all.unknown, ...all.ended]) {
+    if (!row.own && windowWorkOf(row) === undefined && (last === undefined || timeOf(row) > timeOf(last))) {
+      last = row;
+    }
+  }
+
+  return last === undefined || last.dealt || isOpenFailure(last) ? undefined : last;
+}
+
+/** What the bar says: each class that has any, worst first, with a name where one stands alone; with none, the run that ended last. */
 export function segmentsOf(all: Tally): readonly Segment[] {
   const kinds = WORST_FIRST.filter((kind) => countOf(all, kind) > 0);
   if (kinds.length === 0) {
-    const last = all.ended.find((row) => row.state === 'succeeded' && !row.own);
-    return last === undefined ? [] : [{ class: 'ended', text: placed(last), sub: 'succeeded', at: last.endedAt ?? last.startedAt }];
+    const last = lastOf(all);
+    return last === undefined ? [] : [{ class: 'ended', isQuiet: last.state !== 'succeeded', text: placed(last), sub: faceOf(last).word.toLowerCase(), at: last.endedAt ?? last.startedAt }];
   }
 
   return kinds.map((kind, index): Segment => {
@@ -232,6 +266,10 @@ export function segmentsOf(all: Tally): readonly Segment[] {
 
 /** The state of an activity: the tool's own words, and how many of a batch failed. A failure that was dealt with keeps its word without its colour. */
 export function faceOf(row: Operation): StateFace {
+  if (row.asks) {
+    return ASKS_FACE;
+  }
+
   if (row.unanswered) {
     return UNANSWERED_FACE;
   }
@@ -273,6 +311,22 @@ export function trackOf(row: Operation): TrackFace | undefined {
   return { total: progress?.fraction === undefined ? undefined : 1, parts: [{ role: 'good', count: progress?.fraction ?? 0, label: '' }], text: progress?.step ?? progress?.text };
 }
 
+/** What a run that did not reach its end came to: a batch counts what was done and what was left, other work says what its producer says of it, else how far it was. */
+export function reachedOf(row: Operation): string | undefined {
+  if (row.active || row.state === 'succeeded' || row.unanswered) {
+    return undefined;
+  }
+
+  if (!isParent(row.batch)) {
+    return row.progress?.text;
+  }
+
+  const { total, states } = row.batch;
+  const told = (['succeeded', 'failed', 'unknown'] as const).filter((state) => states[state] > 0);
+  const rest = total - told.reduce((sum, state) => sum + states[state], 0);
+  return [...told.map((state) => `${String(states[state])} ${state}`), ...(rest > 0 ? [`${String(rest)} left`] : [])].join(', ');
+}
+
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const two = (value: number): string => String(value).padStart(2, '0');
 
@@ -285,7 +339,7 @@ export function endedWhen(date: Date, now: number): { readonly text: string; rea
   return { text: days <= 0 ? time : days < 7 ? `${DAYS[date.getDay()] ?? ''} ${time}` : `${String(date.getFullYear())}-${two(date.getMonth() + 1)}-${two(date.getDate())}`, changesAt: midnight };
 }
 
-/** The same for a success in the bar, which is news for ten minutes and then says nothing. */
+/** The same for the last run in the bar, which is news for ten minutes and then says nothing. */
 export function successWhen(date: Date, now: number): { readonly text: string; readonly changesAt: number } {
   const until = date.getTime() + SUCCESS_SHOWN_MS;
   return now < until ? { text: endedWhen(date, now).text, changesAt: until } : { text: '', changesAt: Infinity };
