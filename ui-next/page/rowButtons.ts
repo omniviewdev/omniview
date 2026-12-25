@@ -5,7 +5,15 @@ import { unplaced } from './unplaced';
 // The buttons a person added to the rows of a list. A button is an item of the row's own menu, drawn on every row: a press asks that menu for it, so what runs, what is asked first and why something cannot run are the menu's.
 
 /** A button a person can add: `id` is what their choice keeps, `item` the item of the row's menu that a press runs (`page:<id>` for one of the page's own, whatever place the menu gives it). */
-export type OfferedRowButton = Omit<DataTableRowButton, 'disabled'> & { readonly item: string };
+export type OfferedRowButton = Omit<DataTableRowButton, 'disabled'> & {
+  readonly item: string;
+  /** The item the menu shows in its place while what the item is made from is still read. */
+  readonly waits?: string | undefined;
+  /** Whose it is, where it is not the list's own: what it is chosen under. */
+  readonly group?: string | undefined;
+  /** Whether the list can have this item, asked when a person opens the list of what can be added; absent: it can. One already added is drawn whatever this says. */
+  readonly listed?: (() => boolean) | undefined;
+};
 
 /** The offered buttons the person chose, in their order. A choice that is not offered now is kept in the layout and not drawn. */
 export function chosenButtons(offered: readonly OfferedRowButton[], chosen: readonly string[] | undefined): readonly OfferedRowButton[] {
@@ -49,7 +57,7 @@ export function rowButtonMenu(menu: Menu, button: OfferedRowButton): Menu {
   // Why it cannot is written over it: a press opened this menu to say so, and a tip would need pointing at. The group stays when the reason goes, so that the item under the pointer is the same element.
   const said = (item: MenuItem): readonly MenuItem[] => [{ kind: 'group', id: 'why', label: 'disabled' in item && typeof item.disabled === 'string' ? item.disabled : undefined, items: [item] }];
   const only = (items: readonly MenuItem[]): readonly MenuItem[] => {
-    const item = itemIn(items, button.item);
+    const item = itemIn(items, button.item) ?? (button.waits === undefined ? undefined : itemIn(items, button.waits));
     if (item === undefined) {
       return said({ kind: 'action', id: button.item, label: button.label, disabled: 'Not available for this row.', onSelect: () => undefined });
     }

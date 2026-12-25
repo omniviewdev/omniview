@@ -40,7 +40,8 @@ const NOTHING = (): void => undefined;
 /** The row buttons, under the columns: the added ones in their order, then the ones that can be added. */
 function RowButtons({ seat, offered }: { readonly seat: ColumnsSeatState; readonly offered: readonly OfferedRowButton[] }) {
   const layout = seat.layout;
-  const columns = useMemo(() => offered.map(({ id, label, icon }) => ({ id, header: label, icon, defaultHidden: true as const })), [offered]);
+  const added = layout?.rowButtons;
+  const columns = useMemo(() => offered.filter(({ id, listed }) => listed?.() !== false || added?.includes(id) === true).map(({ id, label, icon, group }) => ({ id, header: label, icon, group, defaultHidden: true as const })), [offered, added]);
   return (
     <ChooserPanel
       label="Row buttons"
@@ -48,7 +49,7 @@ function RowButtons({ seat, offered }: { readonly seat: ColumnsSeatState; readon
       columns={columns}
       layout={{ order: layout?.rowButtons }}
       disabledReason={seat.reason}
-      chosen={{ heading: 'Row buttons', limit: ROW_BUTTON_LIMIT, full: `${String(ROW_BUTTON_LIMIT)} at most`, missing: (id) => id.replace(/^[a-z]+:/, '') }}
+      chosen={{ heading: 'Row buttons', limit: ROW_BUTTON_LIMIT, full: `${String(ROW_BUTTON_LIMIT)} at most`, missing: (id) => id.slice(id.lastIndexOf(':') + 1) }}
       onLayoutChange={(next) => {
         seat.onLayoutChange?.({ ...layout, rowButtons: next.order?.filter((id) => next.hidden?.includes(id) !== true) ?? [] });
       }}

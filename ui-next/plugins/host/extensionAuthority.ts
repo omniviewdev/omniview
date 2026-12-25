@@ -667,6 +667,13 @@ export class ExtensionAuthority {
     };
   }
 
+  /** What is offered at the menu points an owner declares: what a list of its rows may be offered, before any row says which point it has. */
+  menuBindings(owner: string, generation: string): readonly ExtensionBinding[] {
+    const source = this.#sources.get(owner);
+    return source?.ordinaryReady !== true || source.row.generation !== generation ? [] : source.prepared?.points.flatMap(({ info }) =>
+      (isPlacementOf('menu', info.declaration.placement) ? this.#snapshot(info.point).bindings : [])) ?? [];
+  }
+
   subscribePoint(point: string, listener: () => void): () => void {
     if (this.#disposed) {
       return () => undefined;

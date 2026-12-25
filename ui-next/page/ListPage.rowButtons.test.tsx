@@ -95,7 +95,7 @@ describe('ListPage: the row actions a page declares', () => {
   const declared = {
     ...definition,
     rowMenu: (row: Item): readonly MenuItem[] => [...rowMenu(row), { kind: 'submenu', id: 'into', label: 'Into', items: [{ kind: 'action', id: 'one', label: 'One', onSelect: () => undefined }] }],
-    rowActions: [{ id: 'run', label: 'Run', icon: 'refresh' }, { id: 'into', label: 'Into' }, { id: '', label: 'No id' }],
+    rowActions: [{ id: 'run', label: 'Run', icon: 'refresh', destructive: true }, { id: 'into', label: 'Into' }, { id: '', label: 'No id' }],
   } satisfies ListPageDefinition<Item>;
 
   function drawDeclared(chosen: readonly string[]) {
@@ -108,6 +108,13 @@ describe('ListPage: the row actions a page declares', () => {
       </MenuHost>,
     );
   }
+
+  it('draws as destroying a button the page declares so', async () => {
+    drawDeclared(['page:run', 'page:into']);
+
+    const run = await screen.findByRole('button', { name: 'Run for alpha' });
+    expect([run.getAttribute('data-ov-destructive'), screen.getByRole('button', { name: 'Into for alpha' }).getAttribute('data-ov-destructive')]).toEqual(['', null]);
+  });
 
   it('can be added as buttons with no more from the host, and run the page\'s own item of the row', async () => {
     drawDeclared(['page:run']);
