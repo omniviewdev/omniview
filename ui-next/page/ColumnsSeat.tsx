@@ -49,7 +49,7 @@ function RowButtons({ seat, offered }: { readonly seat: ColumnsSeatState; readon
       columns={columns}
       layout={{ order: layout?.rowButtons }}
       disabledReason={seat.reason}
-      chosen={{ heading: 'Row buttons', limit: ROW_BUTTON_LIMIT, full: `${String(ROW_BUTTON_LIMIT)} at most`, missing: (id) => id.slice(id.lastIndexOf(':') + 1) }}
+      chosen={{ heading: 'Row buttons', limit: ROW_BUTTON_LIMIT, full: `${String(ROW_BUTTON_LIMIT)} at most`, missing: () => 'Not available' }}
       onLayoutChange={(next) => {
         seat.onLayoutChange?.({ ...layout, rowButtons: next.order?.filter((id) => next.hidden?.includes(id) !== true) ?? [] });
       }}
