@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -69,6 +70,9 @@ type Service struct {
 	plugins Plugins
 	dev     DevServers
 	emit    func(name string, data any)
+	// PrepareEnd asks the person about what the end of a plugin's process would lose, running operations and unsaved changes, before an action
+	// that ends it. An error means that it must not end; the returned function follows the end. Nil asks nothing. Set during native composition.
+	PrepareEnd func(ctx context.Context, pluginID, verb, do string) (func(), error)
 
 	// refreshMu makes one snapshot at a time, so revisions follow the order
 	// the snapshots were made in.
@@ -372,6 +376,15 @@ func (s *Service) run(ctx context.Context, id string, action Action, do func(con
 	if reason := unavailable(current, action); reason != "" {
 		return current, apperror.New(apperror.TypeValidation, http.StatusConflict,
 			fmt.Sprintf("Cannot %s %s", action, current.Name), reason)
+	}
+	// Every action but a start ends the plugin's process, and with it its pages. A no is no failure of the plugin's.
+	if s.PrepareEnd != nil && action != ActionStart {
+		verb := strings.ToUpper(string(action[:1])) + string(action[1:]) + " plugin"
+		release, endErr := s.PrepareEnd(ctx, id, verb, string(action))
+		if endErr != nil {
+			return current, endErr
+		}
+		defer release()
 	}
 	s.mu.Lock()
 	if running := s.busy[id]; running != "" {

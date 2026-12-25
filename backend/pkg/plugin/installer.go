@@ -153,6 +153,14 @@ func (pm *pluginManager) installDevPluginFromPath(path string, review *localPlug
 	if err = pm.settleOwedBeforeInstall(pm.installBaseContext(), metadata.ID); err != nil {
 		return info, apperror.Internal(err, "Stored credentials of the plugin could not be erased").WithInstance(metadata.ID)
 	}
+	// Linking over a plugin that runs replaces it, as an update does.
+	if pm.prepareReplace != nil {
+		release, endErr := pm.prepareReplace(pm.installBaseContext(), metadata.ID)
+		if endErr != nil {
+			return info, endErr
+		}
+		defer release()
+	}
 	pm.emitter.Emit(EventDevInstallStart, metadata)
 
 	// Stop the watcher before unloading so it cannot reload the old source

@@ -1405,6 +1405,7 @@ func main() {
 			source.Changed()
 		}
 	})
+	devTools.PrepareEnd = endings.PreparePlugin
 	developmentProblems := problemsources.NewDevtools(problemsources.DevtoolsConfig{
 		Registry: problemList, Plugins: func() []devtools.Plugin { return devTools.List().Plugins },
 	})

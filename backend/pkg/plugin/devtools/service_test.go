@@ -539,3 +539,26 @@ func TestAPluginTheManagerLoadsAgainStaysListed(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, 4, heard)
 }
+
+// Stopping, restarting, rebuilding or reloading a plugin drops its pages, so the person is asked first, as from the Plugins page: a no leaves it as it is.
+func TestNoDevelopmentActionEndsAPluginBeforeThePersonAllowsIt(t *testing.T) {
+	kept := errors.New("kept")
+	for action, verb := range map[Action]string{
+		ActionStop: "Stop plugin", ActionRestart: "Restart plugin", ActionRebuild: "Rebuild plugin", ActionReload: "Reload plugin",
+	} {
+		host := newFakeHost(devPlugin("p", "Plugin", "ui", "resource"))
+		host.states["p"] = ready("p", "g1")
+		service, _ := newService(t, host)
+		var asked []string
+		service.PrepareEnd = func(_ context.Context, id, verb, _ string) (func(), error) {
+			asked = append(asked, verb+" "+id)
+			return nil, kept
+		}
+
+		_, err := service.Do(t.Context(), action, "p")
+
+		require.ErrorIs(t, err, kept, verb)
+		require.Equal(t, []string{verb + " p"}, asked)
+		require.Empty(t, host.calls, verb)
+	}
+}
