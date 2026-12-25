@@ -1089,6 +1089,57 @@ func (c *Config) resetToReadOnly(reads []ToolInfo) resetChange {
 	return change
 }
 
+// endGrants takes from the rules of one connection of pluginID, its own and every borrower's, what they give beyond what a connection nothing
+// was said of has: an allowance, a wider preset, a tool turned on and a confirmation waived. What refuses stays. reads are the listed tools
+// that read-only gives. It says whether anything changed.
+func (c *Config) endGrants(pluginID, connectionID string, reads []ToolInfo) bool {
+	changed := false
+	end := func(rows map[string]ConnectionPolicy) {
+		row, ok := rows[connectionID]
+		if !ok {
+			return
+		}
+		before := row
+		if row.Access == actions.AccessAllowed {
+			row.Access, row.AllowedOver = actions.AccessInherit, nil
+		}
+		keeps := row.Preset == "" || row.Preset == actions.PresetNone ||
+			c.Global.Preset == actions.PresetAll && row.Preset != actions.PresetAll ||
+			c.Global.Preset != actions.PresetNone && !c.widerThanReadOnly(row.Preset, reads)
+		if !keeps {
+			row.Preset = ""
+		}
+		overrides, removed := restrictingOnly(row.ToolOverrides)
+		row.ToolOverrides = overrides
+		if removed || row.Access != before.Access || row.Preset != before.Preset {
+			rows[connectionID], changed = row, true
+		}
+	}
+	end(c.Connections[pluginID])
+	end(c.LegacyConnections[pluginID])
+	for _, owners := range c.BorrowedConnections {
+		end(owners[pluginID])
+	}
+	return changed
+}
+
+// restrictingOnly is the choices for single tools without those that turn one on or waive its confirmation, and whether there were any.
+func restrictingOnly(choices map[string]ToolOverride) (map[string]ToolOverride, bool) {
+	kept, removed := make(map[string]ToolOverride, len(choices)), false
+	for name, choice := range choices {
+		if choice.Enabled != nil && *choice.Enabled {
+			choice.Enabled, removed = nil, true
+		}
+		if choice.Confirm != nil && !*choice.Confirm {
+			choice.Confirm, removed = nil, true
+		}
+		if !choice.empty() {
+			kept[name] = choice
+		}
+	}
+	return kept, removed
+}
+
 // restrictRows is the reset of the connections of one plugin, or of those it borrows from one owner, counted into change. It
 // answers the connections whose preset it made none.
 func (c *Config) restrictRows(plugin string, rows map[string]ConnectionPolicy, reads []ToolInfo, change *resetChange) []string {

@@ -114,9 +114,8 @@ import { createOperationRetry } from './actions/project/operations';
 import { watchHostCatalogFailure } from './actions/hostFailureNotice';
 import { useOwnerOutlets } from './DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
-import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
+import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionsStore, type ConnectionVerbs, type HostConnections } from './connections';
 import { connectionSettingsOf } from './connectionSettings';
-import { MovedConnection } from './connections/MovedConnection';
 import { connectionsHostsOf } from './connectionsHost';
 import { createPageContext, PageContextSourceContext, readInOf, type PageContextSource, type PageFacts } from './context';
 import { admitPageApply, takenBackSentence, type PageApplyWindow } from './pageApply';
@@ -449,14 +448,8 @@ function choiceOf(connections: HostConnections | undefined, plugin: string): Plu
  * It is asked for a route that is not the page on screen: a page drawn for its own tab (a tab kept alive in the background, and the page a tab left, held on screen while the next one loads, read in their own routes), the page a view's tab came from,
  * and the route the sidebar of the plugin on the rail is called for, which is a remembered route when the tab on screen is another plugin's. The page on screen itself is the window's facts' (`PageFacts.connection.readIn`), which are this rule.
  */
-function usePanelConnection(connections: HostConnections | undefined, route: TabRoute | undefined): string | undefined {
+function usePanelConnection(connections: HostConnections | undefined, route: Route | undefined): string | undefined {
   return useSyncExternalStore(connections?.store.subscribe ?? ABSENT.subscribe, () => (route === undefined ? undefined : panelConnectionOf(route, choiceOf(connections, route.plugin))));
-}
-
-/** A tab's page, under the word that its connection now reaches another system while the host says so. */
-function MovedPage({ connections, route, children }: { readonly connections: HostConnections | undefined; readonly route: TabRoute; readonly children: ReactNode }) {
-  'use no memo';
-  return <MovedConnection store={connections?.store} plugin={route.plugin} connection={usePanelConnection(connections, route)}>{children}</MovedConnection>;
 }
 
 /** Only the visible connection, and only its recording metadata. Detail and Graph pages already observe it themselves. */
@@ -779,6 +772,11 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
 
   tabs.subscribe(showPage);
   connections?.store.subscribe(showPage);
+  // A connection that points elsewhere has the tabs taken off its objects (`moves.ts`).
+  connections?.store.onMoves((moves) => {
+    moves.watch(connections.store, tabs, plugins);
+  });
+
   showPage();
   // What the page on screen is, worked out once for the window (`context.ts`), before the action host, which reads its facts: the record reads the action host's evidence through a getter, since the host is made after the facts it reads.
   // The per-tab store follows the tabs from the moment it is made, and for as long as the window lives, like the tab model it follows: a restored page writes in its first layout effect, which runs before any effect of this component, so a store that an
@@ -2111,11 +2109,18 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   </>;
 }
 
+/** While this window has to tell that the page's connection points at another cluster, `moves.tsx` draws that in its place: the page would read, and act on, the objects of the same names there. */
+function useMovedPage(store: ConnectionsStore | undefined, entries: readonly PluginEntry[], route: TabRoute): ReactElement | undefined {
+  'use no memo'; // One read: the compiler's cache is more of the entry bundle than it saves.
+  return useSyncExternalStore(store?.subscribe ?? ABSENT.subscribe, () => store?.moves()?.page(entries, store.getSnapshot(), route));
+}
+
 /**
  * Gives the header of a tab's page the glyph of its tab, where the page names none: a list, a page the plugin draws itself, a state the host draws for it, a page of the host's own.
  * `face` is given for the page the tab is at: a page the tab left and holds while the next one loads is given none, and keeps the one it had.
  */
-function RouteTile({ entries, plugin, face, children }: { readonly entries: readonly PluginEntry[]; readonly plugin: string; readonly face: Face | undefined; readonly children: ReactNode }) {
+function RouteTile({ store, route, entries, plugin, face, children }: { readonly store: ConnectionsStore | undefined; readonly route: TabRoute; readonly entries: readonly PluginEntry[]; readonly plugin: string; readonly face: Face | undefined; readonly children: ReactNode }) {
+  const moved = useMovedPage(store, entries, route);
   const [had, setHad] = useState(face);
   if (face !== undefined && had !== face) {
     setHad(face);
@@ -2123,7 +2128,7 @@ function RouteTile({ entries, plugin, face, children }: { readonly entries: read
 
   return (
     <PageTileProvider tile={pageTile(entries, plugin, face ?? had)}>
-      <PageLiveMetrics>{children}</PageLiveMetrics>
+      <PageLiveMetrics>{moved ?? children}</PageLiveMetrics>
     </PageTileProvider>
   );
 }
@@ -3255,48 +3260,46 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           tabs={userTabs}
           pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
           renderPage={(tab: PageTab) => (
-            <RouteTile entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>
-              <MovedPage connections={host.connections} route={tab.location.route}>
-                {tab.location.route.kind === 'extension-view'
-                  ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
-                    inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
-                  : (
-                    // An edit of the page's object is held above every state of the page.
-                    <ObjectEditorHold>
-                      <HostPage
-                        entries={entries}
-                        route={tab.location.route}
-                        tabId={tab.id}
-                        location={tab.location}
-                        pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''}
-                        frames={frames}
-                        names={names}
-                        tabs={userTabs}
-                        platform={platform}
-                        inventory={inventory}
-                        onRetry={onRetry}
-                        onRetryInventory={onRetryInventory}
-                        panelHosts={panelHosts}
-                        graphs={host.graphs}
-                        connectionsHosts={host.connectionsHosts}
-                        connections={hostConnections}
-                        openPlugin={openPlugin}
-                        canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
-                        source={plugins}
-                        slots={host.slots}
-                        settings={host.settings}
-                        inspectors={host.inspectors}
-                        selection={host.scopes?.selection}
-                        deletes={host.deletes}
-                        actions={host.actions}
-                        activity={host.feed}
-                        operations={host.operationsPage}
-                        intent={host.warmup.intent}
-                        findings={host.findings}
-                      />
-                    </ObjectEditorHold>
-                  )}
-              </MovedPage>
+            <RouteTile store={host.connections?.store} route={tab.location.route} entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>
+              {tab.location.route.kind === 'extension-view'
+                ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
+                  inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
+                : (
+                  // An edit of the page's object is held above every state of the page.
+                  <ObjectEditorHold>
+                    <HostPage
+                      entries={entries}
+                      route={tab.location.route}
+                      tabId={tab.id}
+                      location={tab.location}
+                      pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''}
+                      frames={frames}
+                      names={names}
+                      tabs={userTabs}
+                      platform={platform}
+                      inventory={inventory}
+                      onRetry={onRetry}
+                      onRetryInventory={onRetryInventory}
+                      panelHosts={panelHosts}
+                      graphs={host.graphs}
+                      connectionsHosts={host.connectionsHosts}
+                      connections={hostConnections}
+                      openPlugin={openPlugin}
+                      canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
+                      source={plugins}
+                      slots={host.slots}
+                      settings={host.settings}
+                      inspectors={host.inspectors}
+                      selection={host.scopes?.selection}
+                      deletes={host.deletes}
+                      actions={host.actions}
+                      activity={host.feed}
+                      operations={host.operationsPage}
+                      intent={host.warmup.intent}
+                      findings={host.findings}
+                    />
+                  </ObjectEditorHold>
+                )}
             </RouteTile>
           )}
           empty={(

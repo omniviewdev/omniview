@@ -23,7 +23,8 @@ type ConnectionState struct {
 	// Moved says that the connection now reaches another system than the one a person last had it connected to
 	// (connection_target.go): it is not started until a person has seen that.
 	Moved bool `json:"moved,omitempty"`
-	// MoveID names the move that Moved is of, at random: a person's answer to the notice says it (AcceptConnectionTarget).
+	// MoveID names the last move of the connection since the application started, at random: a person's answer to the notice says it
+	// (AcceptConnectionTarget), and it stays after the answer, so that a window that did not give it sees that the connection moved.
 	MoveID string `json:"moveID,omitempty"`
 
 	// Registered native-client state, not network health. UNKNOWN is not stopped.

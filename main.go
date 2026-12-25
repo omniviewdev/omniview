@@ -1450,7 +1450,11 @@ func main() {
 		return mode
 	}, activeWorkLister(execController, logsController, networkerController, activityService, endings))
 	endings.AlsoEnds = endsWithConnection(execController, networkerController)
-	resourceController.OnConnectionMoved(networkerController.CloseSessionsOf)
+	execController.SetMovedConnections(resourceController.TargetMoved)
+	resourceController.OnConnectionMoved(func(pluginID, connectionID string) {
+		networkerController.CloseSessionsOf(pluginID, connectionID)
+		execController.CloseSessionsOf(pluginID, connectionID)
+	})
 	endings.PluginName = func(id string) string {
 		name, _ := pluginName(id) // Without a name the question says the id.
 		return name
@@ -1674,6 +1678,10 @@ func main() {
 	graphViews := resourceController.GraphViewArm(graphQuery)
 	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), resourceController.CountsArm(), readViews, graphViews)
 
+	// What a person gave a connection was given for the system it reached then.
+	resourceController.OnConnectionAccepted(func(pluginID, connectionID string) error {
+		return errors.Join(mcpRelay.EndConnectionGrants(context.Background(), pluginID, connectionID), metricController.EndConnection(pluginID, connectionID))
+	})
 	relayService := &mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}
 	if desktopQuit != nil {
 		desktopQuit.guard(endings)

@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -272,4 +273,54 @@ func TestWhatTheHostRunsOnAMovedConnectionIsEnded(t *testing.T) {
 
 	r.says(t, "two", "two")
 	require.Equal(t, "route", <-ended)
+}
+
+// What was given for the system a connection reached before ends with the answer, and no answer is taken without it. The move keeps its id
+// after the answer, for the windows that did not give it.
+func TestAnAnswerRevokesWhatWasGivenAndKeepsTheMoveID(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	var revoked []string
+	broken := errors.New("disk full")
+	ctrl.OnConnectionAccepted(func(plugin, connection string) error {
+		revoked = append(revoked, plugin+"/"+connection)
+		return broken
+	})
+	r := newReaching(t, ctrl, "one")
+	r.says(t, "one", "one")
+	until(func() bool { return r.starts.Load() == 1 })
+	r.says(t, "two", "two")
+	named := r.move(t)
+
+	require.Error(t, ctrl.AcceptConnectionTarget(aPersons(t), "plugin", "route", named))
+	require.True(t, r.moved(t))
+	broken = nil
+	require.NoError(t, ctrl.AcceptConnectionTarget(aPersons(t), "plugin", "route", named))
+	require.Equal(t, []string{"plugin/route", "plugin/route"}, revoked)
+	require.False(t, r.moved(t))
+	require.Equal(t, named, r.move(t))
+	// A second window's press of the same notice finds it answered.
+	require.NoError(t, ctrl.AcceptConnectionTarget(aPersons(t), "plugin", "route", named))
+	require.Len(t, revoked, 2)
+
+	// The next move is a new one, also back to where a person had been and away again.
+	r.says(t, "one", "one")
+	back := r.move(t)
+	require.NotEqual(t, named, back)
+	r.says(t, "two", "two")
+	r.says(t, "one", "one")
+	require.NotEqual(t, back, r.move(t))
+}
+
+// A listing that says another target while a start runs is no person's answer: the start does not take it for one.
+func TestAStartOvertakenByAMoveDoesNotAcceptIt(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	r := newReaching(t, ctrl, "one")
+	ctrl.plugins["plugin"].suppressAutoConnect = true
+	started := r.provider.StartConnectionFunc
+	r.provider.StartConnectionFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+		ctrl.noteTargets("plugin", nil, []types.Connection{targeted("two")})
+		return started(ctx, id)
+	}
+	require.NoError(t, r.start())
+	require.True(t, ctrl.TargetMoved("plugin", "route"))
 }

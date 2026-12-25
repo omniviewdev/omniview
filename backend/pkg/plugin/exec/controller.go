@@ -96,6 +96,10 @@ type Controller interface {
 	ListSessions() ([]*exec.Session, error)
 	// CountSessions is how many terminals run on a connection.
 	CountSessions(pluginID, connectionID string) int
+	// CloseSessionsOf closes every session of a connection.
+	CloseSessionsOf(pluginID, connectionID string)
+	// SetMovedConnections says which connections reach another system now, for what a shell that ends is told. Set before the first shell.
+	SetMovedConnections(moved func(pluginID, connectionID string) bool)
 	GetSession(sessionID string) (*exec.Session, error)
 	AttachSession(sessionID string) (*exec.Session, []byte, error)
 	DetachSession(sessionID string) (*exec.Session, error)
@@ -207,6 +211,8 @@ type controller struct {
 	// when: CreateSession records the session after its plugin has answered, and a short command can end, and its CLOSE be
 	// dispatched, before that. c.mu guards it.
 	endedFirst map[endedFirst]time.Time
+	// moved is SetMovedConnections's.
+	moved func(pluginID, connectionID string) bool
 	// shellEndWait is how long a launch waits for the frames in which a provider says why it ended a shell's process (zero: resourceShellEndWait); a test makes it short.
 	shellEndWait time.Duration
 }
@@ -900,6 +906,30 @@ func (c *controller) CountSessions(pluginID, connectionID string) int {
 		}
 	}
 	return count
+}
+
+// SetMovedConnections keeps the word of the resource controller on which connections moved.
+func (c *controller) SetMovedConnections(moved func(pluginID, connectionID string) bool) {
+	c.moved = moved
+}
+
+// CloseSessionsOf closes the sessions of a connection, as the connection that now reaches another system takes its with it. A close that
+// fails is logged and keeps its session.
+func (c *controller) CloseSessionsOf(pluginID, connectionID string) {
+	c.mu.RLock()
+	var ids []string
+	for id, session := range c.sessionIndex {
+		if session.pluginID == pluginID && session.connectionID == connectionID && !session.local && !session.ended && !isResourceProcessID(id) {
+			ids = append(ids, id)
+		}
+	}
+	c.mu.RUnlock()
+	for _, id := range ids {
+		if err := c.CloseSession(id); err != nil {
+			c.logger.Warnw(context.Background(), "a session of a moved connection could not be closed",
+				"sessionID", id, "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+		}
+	}
 }
 
 // lookupSession reads sessionIndex and clients/inChans in a single RLock.

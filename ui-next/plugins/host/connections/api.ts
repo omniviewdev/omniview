@@ -26,7 +26,7 @@ export type StateRecord = {
   readonly held?: boolean | undefined;
   /** The connection now reaches another system than the one a person last had it connected to (`ConnectionState.moved`). */
   readonly moved?: boolean | undefined;
-  /** Names the move that `moved` is of (`ConnectionState.moveID`). */
+  /** Names the last move of the connection since the application started (`ConnectionState.moveID`): it stays once a person has answered it. */
   readonly moveID?: string | undefined;
 };
 

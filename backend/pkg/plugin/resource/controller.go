@@ -109,6 +109,10 @@ type Controller interface {
 	Run(context.Context)
 	// OnConnectionMoved ends what the host itself runs on a connection that reaches another system now.
 	OnConnectionMoved(end func(pluginID, connectionID string))
+	// OnConnectionAccepted revokes what was given for the system a moved connection reached before.
+	OnConnectionAccepted(revoke func(pluginID, connectionID string) error)
+	// TargetMoved says that a connection reaches another system than the one a person last had it connected to.
+	TargetMoved(pluginID, connectionID string) bool
 	Service
 	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
 	// SetBroker installs the consent broker during native composition.
@@ -879,6 +883,7 @@ func (c *controller) startConnection(
 	if refused := c.mayStart(pluginID, connectionID); refused != nil {
 		return types.ConnectionStatus{}, refused
 	}
+	reached := c.listedTarget(pluginID, connectionID)
 	if release := c.beginMetricConnectionChange(pluginID, connectionID); release != nil {
 		defer release()
 	}
@@ -1028,7 +1033,7 @@ func (c *controller) startConnection(
 		})
 	}
 	if conn.Status == types.ConnectionStatusConnected {
-		c.acceptTarget(pluginID, connectionID)
+		c.keepFirstTarget(pluginID, connectionID, reached)
 		c.startConnectionUpdatesAfterReady(pluginID, resource.AccessRoute{Connection: connectionID})
 		// A scope watch the plugin refused for want of a started connection opens again now.
 		c.scopeWatches.connectionReady(pluginID, connectionID)
@@ -1329,8 +1334,7 @@ func (c *controller) connectionState(ctx context.Context, pluginID string, conn 
 		if retErr == nil {
 			c.withStartFailure(pluginID, &state)
 			c.withHealth(pluginID, &state)
-			state.MoveID = c.moveID(pluginID, conn.ID)
-			state.Moved = state.MoveID != ""
+			state.MoveID, state.Moved = c.move(pluginID, conn.ID)
 		}
 	}()
 	state = ConnectionState{

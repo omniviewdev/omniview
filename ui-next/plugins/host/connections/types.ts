@@ -38,8 +38,22 @@ export type HostConnection = {
   readonly code?: string | undefined;
   /** What this window is doing to it now (`connecting` while a start of this window runs, else the verb that holds it). Absent when it is doing nothing: while it is set, no other verb runs on the connection. */
   readonly busy?: ConnectionBusy | undefined;
-  /** It now reaches another system than the one a person last had it connected to: the host starts it only once they have said so (`reconnect`). */
+  /** It now reaches another system than the one a person last had it connected to: the host starts it only once they have said so (`reconnect`). The id of that move. */
   readonly moved?: string | undefined;
+  /** The last move of it the host knows (`StateRecord.moveID`), which a person may have answered: what a window compares. */
+  readonly latest?: string | undefined;
+  /** A word and role in the place of the state's: of one that moved. */
+  readonly face?: StateFace | undefined;
+  /** What this window still has to tell of a move, until its person dismisses it: no page of the connection is drawn meanwhile. It stays when another window reconnected. */
+  readonly notice?: MoveNotice | undefined;
+};
+
+/** A move of a connection, as a window tells it: the address it had and the one it has, where its plugin says one (`addressOf`), and whether a draft was discarded for it. */
+export type MoveNotice = {
+  readonly id: string;
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
+  readonly discarded?: true | undefined;
 };
 
 /** How a start ended. */

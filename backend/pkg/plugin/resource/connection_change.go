@@ -377,6 +377,8 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 // route is stale, and the connection's lifecycle is left as it was. A connection that the caller has retired already is in
 // neither. The credential sources of what is retired here are the caller's to revoke.
 func (c *controller) publishListedConnections(ctx context.Context, pluginID string, generation *pluginState, native, listed []types.Connection) error {
+	// Before anything hears of the list: nothing is to be started, or told as merely ended, under a target that was not noted.
+	c.noteTargets(pluginID, native, listed)
 	dropped, changed := c.movedConnections(pluginID, listed)
 	for _, retirement := range []struct {
 		routes []string
@@ -401,7 +403,6 @@ func (c *controller) publishListedConnections(ctx context.Context, pluginID stri
 	if err := c.publishProfileConnections(ctx, pluginID, generation, native, listed); err != nil {
 		return err
 	}
-	c.noteTargets(pluginID, native, listed)
 	c.endMovedConnections(pluginID)
 	generation.listed.Store(true)
 	c.connsMu.Lock()

@@ -56,7 +56,7 @@ const RENAME_FAILED = 'The connection was not renamed.';
 
 /** Who a question is about: the connection by its name, its description and where it stands, in the host's words. */
 function subjectOf(entry: HostConnection): ConfirmSubject {
-  const { role, word } = faceOf(entry.state);
+  const { role, word } = faceOf(entry);
   return { name: entry.name, kind: 'Connection', meta: entry.detail, status: { role, label: word } };
 }
 
@@ -133,6 +133,12 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
 
   return {
     connect: async (plugin, key) => {
+      // A connection that moved is connected to only on a person's word: the plugin's Connect asks for it.
+      const asked = store.moves()?.ask(questions, plugin, key);
+      if (asked !== undefined) {
+        return asked;
+      }
+
       const outcome = await store.connect(plugin, key);
       return outcome.status === 'connected' ? OK : { ok: false, reason: outcome.reason };
     },

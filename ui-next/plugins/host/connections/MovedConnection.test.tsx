@@ -1,12 +1,17 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionsApi, StateRecord } from './api';
 import { unusedVerbs } from '../homeTesting';
-import { MovedConnection } from './MovedConnection';
 import { createConnectionsStore } from './store';
+import { createConnectionVerbs } from './verbs';
+import { faceOf } from './words';
+
+// What one window knows of a connection that now points elsewhere; `PluginHost.moved.test.tsx` has what two windows draw of it.
 
 const SENTENCE = 'This connection now points at another cluster.';
+
+const at = (server: string): StateRecord['connection'] => ({ id: 'north', name: 'North', labels: { 'acme.server': server } });
+const connected: StateRecord = { connection: at('https://a'), readiness: 'CONNECTED' };
+const moved: StateRecord = { connection: at('https://b'), readiness: 'DISCONNECTED', moved: true, moveID: 'move-1' };
 
 function host(first: StateRecord) {
   let record = first;
@@ -21,49 +26,84 @@ function host(first: StateRecord) {
     },
     accept: async (_plugin: string, _key: string, move: string) => {
       asked.push(`accept ${move}`);
-      record = { ...record, readiness: 'DISCONNECTED', moved: false, moveID: undefined };
+      record = { ...record, moved: false };
     },
     onStatus: () => () => undefined,
     onSync: () => () => undefined,
   };
+  const store = createConnectionsStore(api);
   return {
+    api,
     asked,
-    store: createConnectionsStore(api),
-    says: (next: StateRecord) => {
+    store,
+    says: async (next: StateRecord) => {
       record = next;
+      await store.changed();
     },
+    north: () => store.getSnapshot().connections[0],
   };
 }
 
-const connected: StateRecord = { connection: { id: 'north', name: 'North' }, readiness: 'CONNECTED' };
-const moved: StateRecord = { ...connected, readiness: 'DISCONNECTED', moved: true, moveID: 'move-1' };
-
-afterEach(cleanup);
-
-describe('the page of a connection that now points elsewhere', () => {
-  it('says so over the page, which keeps what was typed in it, and connects again only when asked', async () => {
+describe('a window\'s word of a connection that moved', () => {
+  it('stands until this window dismisses it, whoever answered the move, and not while the host waits', async () => {
     const h = host(connected);
     await h.store.refresh();
-    render(<MovedConnection store={h.store} plugin="acme" connection="north"><input aria-label="Draft" /></MovedConnection>);
-    const user = userEvent.setup();
-    const draft = screen.getByRole('textbox', { name: 'Draft' });
-    await user.type(draft, 'replicas: 3');
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(h.north().notice).toBeUndefined();
 
-    h.says(moved);
-    await act(async () => h.store.changed());
-    expect((await screen.findByRole('status')).textContent).toBe(`${SENTENCE} Port forwards on it are stopped.Reconnect`);
-    expect(screen.getByRole('textbox', { name: 'Draft' })).toBe(draft);
-
-    // Nothing of the window starts it on its own.
-    await act(async () => {
-      await expect(h.store.connect('acme', 'north')).resolves.toEqual({ status: 'failed', state: 'failed', reason: SENTENCE, moved: true });
-    });
+    await h.says(moved);
+    expect(h.north().notice).toEqual({ id: 'move-1', from: 'https://a', to: 'https://b' });
+    expect(h.north().reason).toBe(SENTENCE);
+    expect(faceOf(h.north())).toEqual({ role: 'attention', word: 'Moved' });
+    await expect(h.store.connect('acme', 'north')).resolves.toEqual({ status: 'failed', state: 'failed', reason: SENTENCE, moved: true });
+    h.store.moves()!.dismiss('acme', 'north');
+    expect(h.north().notice).toBeDefined();
     expect(h.asked).toEqual([]);
 
-    await user.click(screen.getByRole('button', { name: 'Reconnect' }));
+    // Another window answered.
+    await h.says({ ...moved, moved: false, readiness: 'CONNECTED' });
+    expect(h.north().notice?.id).toBe('move-1');
+    h.store.moves()!.dismiss('acme', 'north');
+    expect(h.north().notice).toBeUndefined();
+    await h.store.changed();
+    expect(h.north().notice).toBeUndefined();
+  });
+
+  it('is owed to a window that only reads the move once it is answered, and not to one that opens after', async () => {
+    const before = host(connected);
+    await before.store.refresh();
+    await before.says({ ...connected, connection: at('https://b'), moveID: 'move-1' });
+    expect(before.north().notice).toEqual({ id: 'move-1', from: 'https://a', to: 'https://b' });
+
+    const after = host({ ...connected, moveID: 'move-1' });
+    await after.store.refresh();
+    expect(after.north().notice).toBeUndefined();
+  });
+
+  it('keeps the address its pages were read at over a further move', async () => {
+    const h = host(connected);
+    await h.store.refresh();
+    await h.says(moved);
+    await h.says({ ...moved, connection: at('https://c'), moveID: 'move-2' });
+
+    expect(h.north().notice).toEqual({ id: 'move-2', from: 'https://a', to: 'https://c' });
+  });
+
+  it('asks Reconnect of a plugin\'s Connect, and starts only on that yes', async () => {
+    const h = host(connected);
+    await h.store.refresh();
+    await h.says({ ...moved, held: true });
+    const verbs = createConnectionVerbs({ store: h.store, api: h.api, reach: () => ({ tabs: 0, sessions: 0 }) });
+
+    const answer = verbs.connect('acme', 'north');
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()?.confirmLabel).toBe('Reconnect');
+    });
+    expect(verbs.questions.getSnapshot()?.message).toBe(`${SENTENCE} Was https://a, now https://b.`);
+    expect(h.asked).toEqual([]);
+
+    verbs.questions.confirm();
+    await expect(answer).resolves.toEqual({ ok: true });
     expect(h.asked).toEqual(['accept move-1', 'start']);
-    expect(screen.queryByRole('status')).toBeNull();
-    expect((draft as HTMLInputElement).value).toBe('replicas: 3');
+    expect(h.north().notice).toBeUndefined();
   });
 });

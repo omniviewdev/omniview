@@ -295,7 +295,8 @@ export class ConnectionState {
     "moved"?: boolean;
 
     /**
-     * MoveID names the move that Moved is of, at random: a person's answer to the notice says it (AcceptConnectionTarget).
+     * MoveID names the last move of the connection since the application started, at random: a person's answer to the notice says it
+     * (AcceptConnectionTarget), and it stays after the answer, so that a window that did not give it sees that the connection moved.
      */
     "moveID"?: string;
 

@@ -98,6 +98,8 @@ export type TabsStore = {
   readonly historyList: (id?: TabId, direction?: HistoryDirection) => readonly HistoryItem[];
   readonly reload: (id?: TabId, guard?: NavigationGuard) => TabResult;
 
+  /** Runs an operation on the state that is not the store's own, for one that only a part loaded later has (`reroute.ts`). */
+  readonly apply: <R>(operation: (state: TabsState, ctx: Context) => Step<R>) => R;
   /** What a page reports about its tab. Each answers whether anything changed. */
   readonly setPageState: (id: TabId, state: unknown) => boolean;
   readonly setUnsaved: (id: TabId, unsaved: boolean) => boolean;
@@ -229,6 +231,7 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
     historyList: (id, direction = 'back') => historyList(state, ctx, target(id), direction),
     reload: (id, guard) => run(reload(state, target(id), guard)),
 
+    apply: (operation) => run(operation(state, ctx)),
     setPageState: (id, value) => run(setPageState(state, id, value)),
     setUnsaved: (id, unsaved) => run(setUnsaved(state, id, unsaved)),
     markAttention: (id, attention) => run(markAttention(state, id, attention)),
