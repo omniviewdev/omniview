@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 48,
+      "revision": 49,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:9e6ad12ae259af49aa90bced369fe9424158876d25a058c81aeff858fbcf2678",
+      "digest": "sha256:7ec9021a792f6e23b7b73725aad1e8965e83e49870ea118b83d512ccd9822d81",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -2458,13 +2458,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 32,
+      "revision": 33,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:60d1f7c4b0755272548aa41d5e18f927879f5dd4742f685398e3d5d16f2f81b3",
+      "digest": "sha256:61b2d3586edf80343eed0d49d6ddb219bfd8abc6ead3fa0c0cfcc9ed4614fa32",
       "items": [
         {
           "key": "export:AccessChip",
@@ -3689,6 +3689,10 @@
         {
           "key": "export:HeatmapTick",
           "since": 0
+        },
+        {
+          "key": "export:HiddenValue",
+          "since": 33
         },
         {
           "key": "export:Highlight",

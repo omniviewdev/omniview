@@ -19,7 +19,7 @@ import (
 //   - A path with a member name that the host's rules hold secret is dropped.
 //   - A type whose history is sensitive has none.
 //   - A value that a byte or binary format reaches, by any rule, is not named (Schema.Marked); the rest of the type is.
-//   - The type's own schema must mark no value secret and hold nothing the host does not see (Schema.WithholdsNames: a part that is only free, and what another type of the same document marks, count for nothing), and must declare the path to a scalar; the conditions' path must be
+//   - The type's own schema must hold nothing the host does not see (Schema.WithholdsNames: a part that is only free, and what another type of the same document marks, count for nothing), must not mark the value at the path secret (Schema.Marked), and must declare the path to a scalar; the conditions' path must be
 //     a list whose items are all described alike. Without the conditions there are no words read from them.
 //
 // The judgement is kept (hintVerdict), never the schema: it is made where a schema read is published, and holds while
@@ -234,7 +234,7 @@ func (c *controller) noticeDroppedPresentations(ctx context.Context, pluginID, c
 // presentationHints decides the value-naming members of one type's presentation.
 type presentationHints struct {
 	schema    *resourcecatalog.Schema // nil: there is none to judge by
-	marked    bool                    // the type's own schema marks a value secret, or says what the host does not see
+	marked    bool                    // which values the type's schema marks secret is not known (Schema.WithholdsNames)
 	sensitive bool                    // the type's history is sensitive
 	refused   bool                    // a member was refused for what it names, not for want of a schema
 }

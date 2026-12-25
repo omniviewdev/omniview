@@ -38,12 +38,15 @@ func (n *normalizer) withholdsHints(tree any) bool {
 // is followed.
 func (s *Schema) WithholdsHints() bool { return s.Document.hintsWithheld }
 
-// WithholdsNames says that no value a type declares is to be named: somewhere in the type's own schema a value is marked secret, or a keyword attaches what the host does not see. The hint gate above judges a whole document, which holds
-// every type of a group and serves hints for values nobody named. This judges what one type's schema leads to: another type's secrets say nothing of it, and a part that is only free (see unseen) declares nothing, so a walk to a
-// declared value passes it by. A mark that no node holds is judged as the places of values judge it (missesMarks), which looks at the whole document: an odd mark of another type withholds here too. A value that is only encoded
-// (a byte or binary format) withholds no type: Marked judges it at the values it reaches.
+// WithholdsNames says that no value a type declares is to be named: a keyword somewhere in the type's own schema attaches
+// what the host does not see, or a mark of secrecy could not be placed, so which values are secret is not known. The hint
+// gate above judges a whole document, which holds every type of a group and serves hints for values nobody named. This
+// judges what one type's schema leads to: a part that is only free (see unseen) declares nothing, so a walk to a declared
+// value passes it by. A mark that no node holds is judged as the places of values judge it (missesMarks), which looks at
+// the whole document: an odd mark of another type withholds here too. A value that the schema does mark secret withholds
+// itself alone, which Marked says of its path.
 func (s *Schema) WithholdsNames() bool {
-	return s.missesMarks() || s.reaches(func(node *Node) bool { return node.Unseen || node.Secret })
+	return s.missesMarks() || s.reaches(func(node *Node) bool { return node.Unseen })
 }
 
 // Covered lists the places of a record of this type that a screen covers: those its schema marks secret, encoded ones

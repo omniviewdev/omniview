@@ -242,7 +242,7 @@ func TestAHintAtAFieldTheSchemaMarksSecretIsNeverServed(t *testing.T) {
 	f.readSchema(t, "widgets")
 
 	after := f.catalog(t)
-	assert.Equal(t, withheld(declared), presentationOf(t, after, "widgets"), "a document that fails the hint gate shows no hinted value")
+	assert.Equal(t, declaredPresentation(column("size", "spec", "size")), presentationOf(t, after, "widgets"), "only what names a marked value is withheld")
 	assert.Equal(t, 1, after.Dropped.Presentation)
 }
 
@@ -393,7 +393,8 @@ func TestAReadBetweenANewSchemaAndItsVerdictIsToldOfTheReplacement(t *testing.T)
 		before := f.signals(t)
 
 		time.Sleep(resourcecatalog.Freshness)
-		f.documents = map[string]string{"widgets": presentationSchema(true)}
+		// The new schema marks the value the one column names.
+		f.documents = map[string]string{"widgets": strings.Replace(presentationSchema(false), `"size":{"type":"integer"}`, `"size":{"type":"integer","writeOnly":true}`, 1)}
 		park.Store(true)
 		read := make(chan error, 1)
 		go func() {
