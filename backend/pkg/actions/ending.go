@@ -64,7 +64,8 @@ type endHold struct {
 }
 
 // Draft is a tab of a window that holds unsaved changes. Key says which, so that the same words for another tab are not taken for it.
-type Draft struct{ Key, Title string }
+// Plugin is the plugin whose page holds them: the end of its process drops them.
+type Draft struct{ Key, Title, Plugin string }
 
 // RunningOperation is an operation that an end would cut off.
 type RunningOperation struct {
@@ -242,6 +243,12 @@ func (r *Runs) answered(attempt *discarding, named []Draft, wholesale bool) {
 func (r *Runs) changedLocked() {
 	close(r.changed)
 	r.changed = make(chan struct{})
+	r.idleLocked()
+}
+
+func (r *Runs) idleLocked() {
+	close(r.idle)
+	r.idle = make(chan struct{})
 }
 
 // stoppable lists the runs that an end of the scope would cut off, oldest first, and a channel that closes when one starts, is accepted or ends.
@@ -432,13 +439,17 @@ func discards(named []Draft, wholesale bool) string {
 	return "the changes in " + namesOf(titlesOf(named))
 }
 
-// drafts is what an end of the scope would lose, read now. Only the end of the host takes the windows with it.
+// drafts is what an end of the scope would lose, read now: the end of the host takes every window's, and the end of a plugin's process those
+// that its pages hold. An end of one connection drops no page.
 func (e *Endings) drafts(scope EndScope) []Draft {
-	var everything EndScope
-	if e.Unsaved == nil || scope != everything {
+	if e.Unsaved == nil || scope.ConnectionID != "" {
 		return nil
 	}
-	return e.Unsaved()
+	drafts := e.Unsaved()
+	if scope.PluginID == "" {
+		return drafts
+	}
+	return slices.DeleteFunc(drafts, func(d Draft) bool { return d.Plugin != scope.PluginID })
 }
 
 // uncovered says whether an end of the scope would lose what no yes of an allowed end covers.
@@ -1006,13 +1017,17 @@ func (e *Endings) PreparePlugin(ctx context.Context, pluginID, verb, do string) 
 	return release, nil
 }
 
-// EndPluginIdle admits no run of a plugin until release, if nothing runs that the end of its process would cut off. Otherwise release is
-// nil, and it says how much runs, and the channel closes when that may have changed. It asks nobody.
+// EndPluginIdle admits no run of a plugin until release, if the end of its process would lose nothing: nothing runs that it would cut off, and
+// no page of it holds unsaved changes. Otherwise release is nil, it says how many of those there are, and the channel closes when that may
+// have changed. It asks nobody.
 func (e *Endings) EndPluginIdle(pluginID string) (func(), int, <-chan struct{}) {
 	scope := EndScope{PluginID: pluginID, ConnectionID: ""}
-	runs, changed := e.runs.stoppable(scope)
-	if len(runs) != 0 {
-		return nil, len(runs), changed
+	e.runs.mu.Lock()
+	runs, changed := e.runs.stoppableLocked(scope), e.runs.idle
+	e.runs.mu.Unlock()
+	// Read after the channel was taken: what the windows say from here on closes it.
+	if waits := len(runs) + len(e.drafts(scope)); waits != 0 {
+		return nil, waits, changed
 	}
 	if hold := e.runs.holdIdle(scope); hold != nil {
 		return e.runs.unhold(hold), 0, changed
@@ -1027,4 +1042,11 @@ func (e *Endings) PrepareConnection(ctx context.Context, pluginID, connectionID,
 		return nil, ran, apperror.ForResource(err, uuid.NewString())
 	}
 	return release, ran, nil
+}
+
+// UnsavedChanged says that what the windows hold unsaved may have changed.
+func (e *Endings) UnsavedChanged() {
+	e.runs.mu.Lock()
+	defer e.runs.mu.Unlock()
+	e.runs.idleLocked()
 }

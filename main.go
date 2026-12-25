@@ -1890,7 +1890,7 @@ func main() {
 	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
 		drafts := make([]actions.Draft, len(tabs))
 		for i, tab := range tabs {
-			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title}
+			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin}
 		}
 		return drafts
 	}
@@ -1898,6 +1898,8 @@ func main() {
 		return endings.ConfirmDiscard(app.Context(), name, func() []actions.Draft { return draftsOf(held()) })
 	})
 	endings.Unsaved = func() []actions.Draft { return draftsOf(unsaved()) }
+	// An automatic update waits for the drafts of its plugin's pages.
+	window.WatchUnsaved(windowService, endings.UnsavedChanged)
 	endings.Warn = func(message string) {
 		log.Warnw(context.Background(), message)
 	}

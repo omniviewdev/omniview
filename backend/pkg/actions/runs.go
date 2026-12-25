@@ -115,6 +115,8 @@ type Runs struct {
 	ending    map[*endHold]struct{}
 	tracked   uint64
 	changed   chan struct{} // Closed and made anew when a run that an end cuts off starts, is accepted or ends.
+	// idle is closed and made anew when an end that waits for nothing to be lost may go on: with changed, and when the windows hold other drafts.
+	idle chan struct{}
 	closed    bool
 	afterFunc func(time.Duration, func()) actionTimer
 	// Remote Wails cancellation cannot synchronously reenter delivery.
@@ -133,6 +135,7 @@ func newRuns(emit func(string, ActionSnapshot)) *Runs {
 		ending:    make(map[*endHold]struct{}),
 		tracked:   0,
 		changed:   make(chan struct{}),
+		idle:      make(chan struct{}),
 		closed:    false,
 		afterFunc: func(d time.Duration, fn func()) actionTimer { return time.AfterFunc(d, fn) },
 		emit:      emit,

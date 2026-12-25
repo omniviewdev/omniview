@@ -189,6 +189,8 @@ type Service struct {
 	shuttingDown bool
 	// askDiscard asks before a window with unsaved changes closes (GuardUnsaved). Nil: it closes without a question.
 	askDiscard func(window string, unsaved func() []UnsavedTab) bool
+	// unsavedChanged is told when what the windows hold unsaved may have changed (WatchUnsaved). Nil: no one is.
+	unsavedChanged func()
 	// pendingRestores are saved windows still waiting for their native
 	// window. restoreGate is the window whose first GetState (its frontend
 	// finished loading) creates the next one.
@@ -680,10 +682,13 @@ func (s *Service) windowClosed(name string) {
 		States: entry.copyStates(),
 	})
 	s.emitWindowsChangedLocked()
-	reportClosed := s.reportClosed
+	reportClosed, unsavedChanged := s.reportClosed, s.unsavedChanged
 	s.mu.Unlock()
 	if entry.kind == KindReport && reportClosed != nil {
 		reportClosed()
+	}
+	if len(entry.unsaved) != 0 && unsavedChanged != nil {
+		unsavedChanged()
 	}
 	s.persister.schedule()
 }

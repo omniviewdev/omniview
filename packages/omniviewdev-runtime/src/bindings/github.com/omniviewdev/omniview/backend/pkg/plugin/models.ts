@@ -2721,7 +2721,7 @@ export class PluginUpdate {
     "release": RegistryRelease;
 
     /**
-     * WaitsFor is how many operations the automatic update of the plugin waits for. Zero: it does not wait.
+     * WaitsFor is how many running operations and tabs with unsaved changes the automatic update of the plugin waits for. Zero: it does not wait.
      */
     "waitsFor"?: number;
 

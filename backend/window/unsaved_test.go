@@ -92,3 +92,20 @@ func TestAfterKeepEditingTheWindowIsAskedAboutAgain(t *testing.T) {
 		t.Fatal("web was discarded on a yes of a close that ended with Keep editing")
 	}
 }
+
+// What a window holds unsaved says whose page holds it, and whoever waits for it to go is told: at each word of a window and when one closes.
+func TestUnsavedChangesSayTheirPluginAndEveryChangeIsToldOfIt(t *testing.T) {
+	h := newTestHarness(t, "", 0)
+	unsaved := GuardUnsaved(h.service, func(string, func() []UnsavedTab) bool { return true })
+	told := 0
+	WatchUnsaved(h.service, func() { told++ })
+	name := h.open(t, KindWorkspace, nil)
+
+	require.NoError(t, h.service.SetUnsaved(context.Background(), name, []UnsavedTab{{ID: "1", Title: "web", Plugin: "kube"}}))
+	require.Equal(t, []UnsavedTab{{ID: name + "/1", Title: "web", Plugin: "kube"}}, unsaved())
+	require.Equal(t, 1, told)
+
+	h.service.windowClosed(name)
+	require.Empty(t, unsaved())
+	require.Equal(t, 2, told)
+}
