@@ -53,6 +53,8 @@ export type ActivityRecordLike = {
   readonly batchSkipped?: boolean | undefined;
   /** The run never began: nobody answered its question in time. */
   readonly unanswered?: boolean | undefined;
+  /** The run waits for the answer to its question. */
+  readonly asking?: boolean | undefined;
   readonly presentation: {
     readonly title: string;
     readonly message?: string | undefined;

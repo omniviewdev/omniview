@@ -26,9 +26,7 @@ export type Operation = {
   readonly id: string;
   readonly attempt?: { readonly id: string; readonly number: number };
   readonly batch?: BatchParent | { readonly kind: 'child'; readonly parentId: string; readonly skipped: boolean };
-  /** The one object the work is on, by its id and where it is, for work on one object: an action's title alone does not say of what. */
-  readonly resource?: string;
-  /** The id of that object, for a place with no room for where it is. */
+  /** The id of the one object the work is on: an action's title alone does not say of what. */
   readonly object?: string;
   /** Where that object is within its connection: the values of its scope, without what each is called. */
   readonly scope?: string;
@@ -36,6 +34,10 @@ export type Operation = {
   readonly unanswered?: boolean;
   /** A plugin's own work: neither a person nor an agent started it. */
   readonly own: boolean;
+  /** The connection of the work, when the window knows it. */
+  readonly connection?: Extract<Subject, { readonly kind: 'connection' }> | undefined;
+  /** Its question is open: a person has to answer before it begins. */
+  readonly asks?: boolean;
   /** Another attempt can be started explicitly. This never describes a request to cancel work. */
   readonly retry?: 'available' | 'requested';
   readonly title: string;

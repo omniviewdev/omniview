@@ -5613,25 +5613,28 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     const count = (await listedRows()).length;
     return count === 1 ? '1 problem' : `${String(count)} problems`;
   };
+  /** The runs of the list, its headings left out. */
   const operationRows = async () =>
     regionOf('Operations')
-      .locator('tbody tr[data-ov-index]')
+      .locator('tbody tr[data-ov-index]:has([data-run])')
       .evaluateAll((rows) =>
         rows.map((row) => {
           const cells = [...row.querySelectorAll('td')];
-          const face = cells[3]?.querySelector('[data-ov-role]');
+          const face = cells[1]?.querySelector('[data-ov-role]');
           return {
             title: (cells[0]?.textContent ?? '').trim(),
-            source: (cells[1]?.textContent ?? '').trim(),
-            target: (cells[2]?.textContent ?? '').trim(),
             state: (face?.textContent ?? '').trim(),
             role: face?.getAttribute('data-ov-role') ?? '',
-            progress: (cells[4]?.textContent ?? '').trim(),
-            bar: cells[4]?.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow') ?? '',
+            progress: (cells[2]?.textContent ?? '').trim(),
+            bar: cells[2]?.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow') ?? '',
+            target: (cells[3]?.textContent ?? '').trim(),
+            source: (cells[4]?.textContent ?? '').trim(),
             open: cells[6]?.querySelector('button')?.getAttribute('aria-label') ?? '',
           };
         }),
       );
+  /** The headings of the list with their counts. */
+  const operationParts = async () => regionOf('Operations').locator('tbody tr[data-ov-index]:not(:has([data-run])) td:first-child').allTextContents();
   const footerOf = async () => (await page.locator('[data-shell-part="panelDeck"] [role="status"]').allInnerTexts()).join(' ').replace(/\s+/g, ' ').trim();
   const emptyWords = async () => (await page.locator('[data-shell-part="panelDeck"]').innerText()).split('\n').map((line) => line.trim()).filter((line) => line !== '');
   /** The row of Problems that says `label`: the person chooses it by its first cell, as a click on the row does. */
@@ -5681,7 +5684,9 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     await page.keyboard.press('Enter');
     await waitUntil(`the tool ${tool} to be chosen`, async () => (await toolTab(tool).getAttribute('aria-selected')) === 'true', 10_000);
     for (let press = 0; press < 30 && !trail.at(-1).startsWith('button: Open'); press += 1) {
-      await page.keyboard.press(nextControl);
+      // The controls of the rows are one stop: from the first of a run, its name, the arrow goes on to the others.
+      const isRun = await page.evaluate(() => document.activeElement?.hasAttribute('data-run') === true);
+      await page.keyboard.press(isRun ? 'ArrowRight' : nextControl);
       trail.push(await focused());
     }
 
@@ -5693,7 +5698,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   const quota = { label: 'Quota almost used', role: 'attention', sentence: '', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' };
   const stopped = { label: 'Stopped', role: 'error', sentence: `Seam Fixture: ${CRASHED}`, source: 'Seam Fixture', target: 'Seam Fixture', open: 'Open Seam Fixture' };
   const unconfirmed = { label: 'Not confirmed', role: 'attention', sentence: 'Quota almost used. Seam Fixture is not reporting, so it is not known whether this is still true.', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' };
-  const operation = (title, state, role, progress, bar) => ({ title, source: 'Seam Fixture', target: '—', state, role, progress, bar, open: 'Open Seam Fixture' });
+  const operation = (title, state, role, progress, bar) => ({ title, source: 'Seam Fixture', target: '', state, role, progress, bar, open: 'Open Seam Fixture' });
   const nothing = { name: 'Operations', text: 'Operations', badge: 'none' };
   const noProblems = { name: 'Problems', text: 'Problems', badge: 'none' };
   const stoppedNotice = page.getByRole('alert').filter({ hasText: "Couldn't load Seam Fixture" });
@@ -5731,7 +5736,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     assert.deepEqual(await emptyWords(), ['No problems found'], `${engine}: with two healthy plugins the Problems tool says that none was found`);
     await select('operations');
     await waitUntil('the Operations tool to say that nothing runs', async () => (await emptyWords())[0] === 'No operations', 10_000);
-    assert.deepEqual(await emptyWords(), ['No operations', 'Operations you start and background work from plugins appear here.'], `${engine}: and the Operations tool has no operation, in the mock's words`);
+    assert.deepEqual(await emptyWords(), ['No operations'], `${engine}: and the Operations tool has no operation`);
 
     // 2. A LONG OPERATION. A task of a plugin's process begins, is reported at 1 of 4 and at 3 of 4 items, and finishes. The Operations tool is on screen and its row follows each report of the plugin, in the plugin's own count and never one the window worked out;
     // a task that finished with no failure is Succeeded, has no progress left and leaves the tab with no dot (a success is not unread).
@@ -5747,8 +5752,8 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'ops-running',
         async () => {
-          assert.deepEqual(await operationRows(), [operation('Reindexing the catalogue', 'Running', 'progress', '1 of 4 items', '25')], `${engine}: the Operations tool lists a task that began as running, with the producer's own count (the rows)`);
-          assert.equal(await footerOf(), '1 operation', `${engine}: the Operations tool lists a task that began as running, with the producer's own count (the footer)`);
+          assert.deepEqual(await operationRows(), [operation('Reindexing the catalogue', 'Running', 'progress', '1 of 4 items', '0.25')], `${engine}: the Operations tool lists a task that began as running, with the producer's own count (the rows)`);
+          assert.deepEqual(await operationParts(), ['Running1'], `${engine}: the Operations tool lists a task that began as running, with the producer's own count (the heading)`);
         },
       ],
     );
@@ -5760,7 +5765,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'ops-progress',
         async () => {
-          assert.deepEqual(await operationRows(), [operation('Reindexing the catalogue', 'Running', 'progress', '3 of 4 items', '75')], `${engine}: the Operations row follows the producer's count, 3 of 4 items after 1 of 4`);
+          assert.deepEqual(await operationRows(), [operation('Reindexing the catalogue', 'Running', 'progress', '3 of 4 items', '0.75')], `${engine}: the Operations row follows the producer's count, 3 of 4 items after 1 of 4`);
         },
       ],
     );
@@ -5772,7 +5777,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'ops-succeeded',
         async () => {
-          assert.deepEqual(await operationRows(), [operation('Reindexing the catalogue', 'Succeeded', 'healthy', '—', '')], `${engine}: a task that finished is Succeeded in the Operations tool, with no progress and no dot (the rows)`);
+          assert.deepEqual(await operationRows(), [operation('Reindexing the catalogue', 'Succeeded', 'healthy', '', '')], `${engine}: a task that finished is Succeeded in the Operations tool, with no progress and no dot (the rows)`);
           assert.deepEqual(await tabSays('operations'), nothing, `${engine}: a task that finished is Succeeded in the Operations tool, with no progress and no dot (the tab)`);
         },
       ],
@@ -6043,8 +6048,8 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'ops-unknown',
         async () => {
-          assert.deepEqual((await operationRows())[0], operation('Draining the queue', 'Outcome unknown', 'attention', '—', ''), `${engine}: a task that was running when its plugin stopped says Outcome unknown, with no progress (the row)`);
-          assert.equal(await footerOf(), '3 operations', `${engine}: a task that was running when its plugin stopped says Outcome unknown, with no progress (the footer)`);
+          assert.deepEqual((await operationRows())[0], operation('Draining the queue', 'Outcome unknown', 'attention', 'Contact lost', ''), `${engine}: a task that was running when its plugin stopped says Outcome unknown, with no progress (the row)`);
+          assert.deepEqual(await operationParts(), ['Ended today3'], `${engine}: a task that was running when its plugin stopped says Outcome unknown, with no progress (the heading)`);
         },
       ],
     );

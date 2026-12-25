@@ -284,12 +284,26 @@ describe('a row', () => {
       progress: { text: '6 of 14 files', fraction: expect.closeTo(0.428571, 5) },
       source: { id: 'alpha', name: 'Alpha Cloud' },
       target: 'north',
+      connection: { kind: 'connection', plugin: 'alpha', connection: 'c-1' },
       startedAt: T0 + 5000,
       cancel: 'available',
       unread: undefined,
       subject: { kind: 'connection', plugin: 'alpha', connection: 'c-1' },
       message: 'Scanning the second shard',
     });
+  });
+
+  it('cleans the text of a producer: no terminal code, and nothing that turns the words around', () => {
+    const { push, row } = setup();
+    push([task('t1', { title: 'Copy \u202Elive\u202C', message: '\u001b[31mred\u001b[0m' })]);
+    expect(row('t1')).toMatchObject({ title: 'Copy live', message: 'red' });
+  });
+
+  it('says why nobody knows the outcome of a run that was lost', () => {
+    const { push, row } = setup();
+    const lost = task('t1', { state: 'unknown' });
+    push([{ ...lost, task: { state: 'unknown', cancellation: 'unsupported', unknownReason: 'observation-lost' } }]);
+    expect(row('t1')).toMatchObject({ message: 'Contact lost' });
   });
 
   it('is the host\'s own work when the record names no plugin: the host\'s name, no target and no page to go to', () => {

@@ -2,7 +2,7 @@ import { formatUnit, type ActivityTrackPart, type IconName } from '@omniviewdev/
 import type { RecentActivity, RunningActivity, WindowActivity } from '../activity';
 import { HOST_SOURCE } from '../panel/activity';
 import type { BatchParent, Operation, OperationsSnapshot } from '../panel/operations/types';
-import { BATCH_WORDS, PARTIAL_FACE, STATE_FACES, UNANSWERED_FACE, type StateFace } from '../panel/operations/words';
+import { ASKS_FACE, BATCH_WORDS, PARTIAL_FACE, STATE_FACES, UNANSWERED_FACE, type StateFace } from '../panel/operations/words';
 
 // The one place that counts and words the activities of the status bar: the operations of the host's activity service and this window's own short work, as rows of one kind. Each is in exactly one class.
 
@@ -103,9 +103,9 @@ export function tally({ rows, unavailable }: Pick<OperationsSnapshot, 'rows' | '
 
 const timeOf = (row: Operation): number => (row.active ? row.startedAt : (row.endedAt ?? row.startedAt));
 
-/** The rows of a glance: what waits to begin (a question may be open), what runs, then what ended, each the newest first. */
+/** The rows of a glance: what needs an answer, what runs, then what ended, each the newest first. */
 export const listed = (all: Tally): readonly Operation[] => [...WORST_FIRST.flatMap((kind) => all[kind]), ...all.ended]
-  .sort((a, b) => Number(b.active) - Number(a.active) || Number(b.state === 'starting') - Number(a.state === 'starting') || timeOf(b) - timeOf(a));
+  .sort((a, b) => Number(b.active) - Number(a.active) || Number(b.asks === true) - Number(a.asks === true) || timeOf(b) - timeOf(a));
 
 /** It ended badly, and nobody has dealt with it. */
 export const isOpenFailure = (row: Operation): boolean => (row.state === 'failed' || row.state === 'unknown') && !row.dealt;
@@ -126,6 +126,19 @@ export type Held = {
 
 /** A row whose record the window no longer has: as it was last seen, with nothing left to do. */
 const gone = (row: Operation): Operation => (row.active ? { ...row, active: false, state: 'unknown', dealt: true } : isOpenFailure(row) ? { ...row, dealt: true } : row);
+
+const goneRows = new WeakSet<Operation>();
+/** The same for a list that holds its rows: nothing can be done with it, and it keeps its object. */
+export function goneRow(row: Operation): Operation {
+  if (goneRows.has(row)) {
+    return row;
+  }
+
+  const { retry: _retry, asks: _asks, ...rest } = gone(row);
+  const made: Operation = { ...rest, cancel: 'none', unread: undefined, subject: undefined, connection: undefined };
+  goneRows.add(made);
+  return made;
+}
 
 /** Every failure of the window's own work is listed, because no other place has them. `wanted` are rows to list whatever their class. */
 export function hold(all: Tally, before?: Held, wanted: ReadonlySet<string> = new Set()): Held {
@@ -158,7 +171,7 @@ function countWord(all: Tally, kind: (typeof WORST_FIRST)[number]): string {
   const count = countOf(all, kind);
   switch (kind) {
     case 'look':
-      return `${String(count)} ${count === 1 ? 'needs' : 'need'} a look`;
+      return `${String(count)} failing`;
     case 'lost':
       return `${String(count)} no contact`;
     case 'plugin': {
@@ -232,6 +245,10 @@ export function segmentsOf(all: Tally): readonly Segment[] {
 
 /** The state of an activity: the tool's own words, and how many of a batch failed. A failure that was dealt with keeps its word without its colour. */
 export function faceOf(row: Operation): StateFace {
+  if (row.asks) {
+    return ASKS_FACE;
+  }
+
   if (row.unanswered) {
     return UNANSWERED_FACE;
   }

@@ -1,7 +1,9 @@
 import { retryableActivity, subjectOf, type ActivityRecordLike, type ActivitySeverity, type SourceResolver } from '../activity';
 import type { ToolBadge } from '../badge';
+import { cleanText } from '../../core/fields/text';
 import { progressOf } from './progress';
 import type { BatchParent, CancelFailure, Operation, OperationState, Operations, OperationsDeps, OperationsSnapshot } from './types';
+import { CONTACT_LOST } from './words';
 
 // The model of the Operations tool (ch16 S122, S74, S81, S84, S114). It reads the feed's task records (`../activity`: the one subscription the window has to the host's activity service, which the Problems tool reads too) and
 // turns them into rows that already hold every decision a table needs: the order (S122: running work first, then the newest), the producer's words for progress, what Cancel may say (S84), what is unread (S81) and the dot the tab
@@ -24,6 +26,9 @@ const NONE: readonly ActivityRecordLike[] = Object.freeze([]);
 const EMPTY: OperationsSnapshot = Object.freeze({ rows: Object.freeze([]), active: 0, unread: Object.freeze({ ids: Object.freeze([]), errors: 0, warnings: 0 }), badge: undefined, unavailable: undefined });
 
 /** The states that have not finished. A state this table does not know (a newer host) has finished nothing it can claim: it is not active. */
+/** The bounds of a producer's text, which is cleaned: no code that colours a terminal, and none that turns the words around. */
+const LINE = 300;
+const MESSAGE = 2000;
 const ACTIVE: Readonly<Record<OperationState, boolean>> = { starting: true, running: true, paused: true, succeeded: false, failed: false, denied: false, cancelled: false, unknown: false };
 
 const ZERO_STATES: BatchParent['states'] = { starting: 0, running: 0, paused: 0, succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: 0 };
@@ -156,20 +161,6 @@ function cancelOf(task: Task, active: boolean, requested: boolean): Operation['c
 /** The plugin a record names, or `undefined` for the host's own work: an empty id is no plugin. */
 const pluginOf = (record: ActivityRecordLike): string | undefined => (record.source.pluginID === '' ? undefined : record.source.pluginID);
 
-/** The object of a row by its id and where it is. A title that already holds the id as a word of its own names the object, so only where it is remains to be said. */
-function resourceOf(address: NonNullable<ActivityRecordLike['source']['resource']>['reference']['address'] | undefined, title: string): string | undefined {
-  if (address === undefined) {
-    return undefined;
-  }
-
-  const where = address.scope?.map(({ dimension, value }) => `${dimension}: ${value}`).join(', ') ?? '';
-  if (title.split(' ').includes(address.id)) {
-    return where === '' ? undefined : where;
-  }
-
-  return where === '' ? address.id : `${address.id} (${where})`;
-}
-
 /** Where the target of a record is within its connection. A query over several places names none. */
 function scopeOf({ source: { resource }, typeTarget }: TaskRecord): string | undefined {
   const values = resource?.reference.address.scope?.map(({ value }) => value) ??
@@ -182,13 +173,14 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
   const batch: Operation['batch'] = record.batchChild && record.parentId !== undefined
     ? { kind: 'child', parentId: record.parentId, skipped: record.batchSkipped === true } : parent;
   const address = record.source.resource?.reference.address;
-  const resource = resourceOf(address, record.presentation.title);
-
   const plugin = pluginOf(record);
   const connection = record.source.connectionID;
+  const target = plugin === undefined || connection === undefined ? undefined : resolve.connection(plugin, connection);
   // Nothing was run, so nothing failed.
   const state = record.unanswered ? 'denied' : task.state;
   const active = ACTIVE[state];
+  const { title, message, details } = record.presentation;
+  const said = message ?? (active ? undefined : (details ?? (task.unknownReason ? CONTACT_LOST : undefined)));
   const scope = scopeOf(record);
   const { actor } = record;
   const actorLabel = actor?.kind === 'agent' ? (actor.sessionLabel ? `Agent · Session ${actor.sessionLabel}` : 'Agent')
@@ -198,26 +190,27 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     id,
     ...(record.attempt === undefined ? {} : { attempt: { id: record.id, number: record.attempt } }),
     ...(batch === undefined ? {} : { batch }),
-    ...(resource === undefined ? {} : { resource }),
-    ...(address === undefined ? {} : { object: address.id }),
+    ...(address === undefined ? {} : { object: cleanText(address.id, LINE) }),
     ...(scope === undefined ? {} : { scope }),
     ...(record.unanswered ? { unanswered: true } : {}),
+    ...(active && record.asking ? { asks: true } : {}),
     ...(retry === undefined ? {} : { retry }),
-    title: record.presentation.title,
+    title: cleanText(title, LINE),
     actorLabel,
     own: plugin !== undefined && actor === undefined && record.action === undefined,
     state,
     active,
     progress: active ? progressOf(record.presentation.progress) : undefined,
     source: resolve.plugin(plugin),
-    target: plugin === undefined || connection === undefined ? undefined : resolve.connection(plugin, connection),
+    target,
+    ...(plugin === undefined || connection === undefined || target === undefined ? {} : { connection: { kind: 'connection', plugin, connection } }),
     startedAt: Date.parse(record.createdAt),
     endedAt: active || record.finishedAt === undefined ? undefined : Date.parse(record.finishedAt),
     dealt,
     cancel: batch?.kind === 'child' ? 'none' : cancelOf(task, active, requested),
     unread: dealt ? undefined : unreadOf(record, state, active),
     subject: subjectOf(record.source, resolve),
-    message: record.presentation.message ?? (active ? undefined : record.presentation.details),
+    message: said === undefined ? undefined : cleanText(said, MESSAGE),
   };
 }
 

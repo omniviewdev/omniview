@@ -94,6 +94,10 @@ describe('a batch', () => {
     expect(said(all)).toEqual(['Restart 300 services north 1 failed']);
   });
 
+  it('is said by the fact beside others: some of it failed', () => {
+    expect(said(read([run('x', { state: 'failed' }), parent('running'), member(1, 'failed'), member(2, 'running')]))).toEqual(['Restart web north failed', '1 failing']);
+  });
+
   it('counts a member whose batch the window no longer holds as itself', () => {
     expect(counts(read([member(1, 'failed')]))).toEqual({ failed: 1 });
   });
@@ -138,9 +142,9 @@ describe('the words of the bar', () => {
 });
 
 describe('the rows of a list', () => {
-  it('are what waits to begin, what runs, then what ended, the newest first', () => {
+  it('are what needs an answer, what runs, then what ended, the newest first', () => {
     const all = read([
-      run('old', { object: 'old', state: 'failed', at: 1, ended: 300 }), run('waits', { object: 'waits', state: 'starting', at: 5 }), run('runs', { object: 'runs', at: 90 }), run('runs-long', { object: 'runs-long', at: 2 }),
+      run('old', { object: 'old', state: 'failed', at: 1, ended: 300 }), { ...run('waits', { object: 'waits', state: 'starting', at: 5 }), asking: true }, run('runs', { object: 'runs', at: 90 }), run('runs-long', { object: 'runs-long', at: 2 }),
       run('done', { object: 'done', state: 'succeeded', at: 3, ended: 400 }), run('lost', { object: 'lost', state: 'unknown', at: 4, ended: 200 }), task('own', { at: 50 }),
     ]);
     expect(listed(all).map((row) => row.id)).toEqual(['waits', 'runs', 'own', 'runs-long', 'done', 'old', 'lost']);

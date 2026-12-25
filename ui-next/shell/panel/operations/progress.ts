@@ -1,3 +1,4 @@
+import { cleanText } from '../../core/fields/text';
 import type { ActivityProgress } from '../activity';
 import type { ProgressFace } from './types';
 
@@ -43,12 +44,12 @@ export function progressOf(progress: ActivityProgress | undefined): ProgressFace
   const { current, total } = progress;
   const fraction = fractionOf(current, total);
   if (progress.kind === 'steps') {
-    return { text: `${say(current)} of ${say(total)}`, fraction, ...(progress.label === '' ? {} : { step: progress.label }) };
+    return { text: `${say(current)} of ${say(total)}`, fraction, ...(progress.label === '' ? {} : { step: cleanText(progress.label, 120) }) };
   }
 
   if (progress.unit === '%') {
     return { text: `${say(current)}%`, fraction };
   }
 
-  return { text: `${say(current)} of ${say(total)}${progress.unit === '' ? '' : ` ${progress.unit}`}`, fraction };
+  return { text: `${say(current)} of ${say(total)}${progress.unit === '' ? '' : ` ${cleanText(progress.unit, 60)}`}`, fraction };
 }

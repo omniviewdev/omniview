@@ -1,236 +1,148 @@
-import { Chip, DataView, ErrorBody, IconButton, MissingValue, ProgressBar, Status, tip, useAge, type DataTableColumn } from '@omniviewdev/kit';
-import { createContext, useContext, useEffect, useRef, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { ActivityTrack, Button, Chip, DataView, ErrorBody, IconButton, SearchField, SegmentedControl, Select, tip, useAge, type DataTableColumn } from '@omniviewdev/kit';
+import { createContext, useContext, useDeferredValue, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
+import { activity } from '../../activity';
+import { endedWhen, nameOf, trackOf } from '../../activity/model';
+import { OperationState } from '../../activity/OperationState';
+import { countKind, isSection, keyOf, narrowed, NO_FILTERS, pluginsOf, rowsOf, runsOf, targetsOf, type Filters, type Kind, type Row } from '../../activity/rows';
+import { runningFor, runOfBatch } from '../../activity/run/model';
+import { openLabel, RunView, type RunCommands } from '../../activity/run/RunView';
+import { placeOf, StopQuestion } from '../../activity/run/StopQuestion';
+import { useListFocus } from '../../activity/useListFocus';
+import { useSeen } from '../../activity/useSeen';
+import { useSteadyRows } from '../../activity/useSteadyRows';
 import { PanelEmpty } from '../PanelEmpty';
-import type { OpenSubject, Subject } from '../subject';
-import { TargetCell } from '../TargetCell';
+import type { OpenSubject } from '../subject';
 import { ToolColumn } from '../ToolColumn';
-import { ago, stampOf } from './ago';
+import { stampOf } from './stamp';
 import styles from './Operations.module.css';
 import { OPERATIONS_EMPTY, OPERATIONS_ICON, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './tool';
-import type { BatchParent, Operation, Operations } from './types';
-import { BATCH_WORDS, CANCELING, CANCELING_FACE, NO_PROGRESS, NO_START, NO_TARGET, OPEN_ICON, OPENING_RETRY, PARTIAL_FACE, SKIPPED_FACE, STATE_FACES, UNANSWERED_FACE, type StateFace } from './words';
+import type { Operation, Operations } from './types';
+import { CANCELING, OPEN_ICON, OPENING_RETRY } from './words';
 
-// The body of the Operations tool (ch16 S122: "an `H.dataView` over the record store"): the empty words, or what the window says when it could not read the activity service (the feed's error: a failed read holds no task either, and "No operations"
-// would say what the window does not know), or the table of the host's tasks, running first, with the footer's count. It draws what the model says (./model.ts) and decides nothing: the order, the words of progress, what Cancel may say
-// and what is unread are the model's. First slice: no Duration (no producer says when a task finished: `updatedAt` moves with every read mark), no filter, no sort and no inspector. The tool's one command is Columns, in the column of
-// tools at the left of the body where the mock draws the tool's commands (`.panel__tools`, which also holds its Filter, Sort and Clear: not built): the columns a person chose are the host's own (`HOST_SCOPES.operations`), and the
-// table is drawn with them from its first frame.
-
-/** The Target is the connection, whatever the row opens. */
-const targetOf = ({ subject }: Operation): Subject | undefined => (subject?.kind === 'resource' ? { kind: 'connection', plugin: subject.plugin, connection: subject.connection } : subject);
+// The Operations tool: every run of every plugin in one list, by what a person has to do about it (needs an answer, running, ended today, earlier), and the one that is chosen beside it. It draws what the models say
+// (`./model.ts`, `../../activity/rows.ts`) and decides nothing. The columns a person chose are the host's own (`HOST_SCOPES.operations`), so the ids of the columns are never changed.
 
 /** Names the column of tools: what its commands are for. */
 const TOOLS_LABEL = `${OPERATIONS_WORDS.name} tools`;
 
-/**
- * S81, the notification centre's rule: a record is read when the surface that lists it has been open for a second while it was listed. The host mounts this body only while the tool is on screen with the panel open. The second is each
- * record's own, from the moment this body listed it: a record that arrives later neither starts an older one's again nor is read before its own is over.
- */
-const READ_AFTER_MS = 1000;
+/** A cell is a function of its row alone, so what it can do comes down by context. */
+type List = { readonly commands: RunCommands; readonly chosen: string | undefined; readonly choose: (id: string) => void };
+const ListContext = createContext<List | null>(null);
 
-/** The unread ids this body listed in one change, which share one timer: each of them was listed when the others were, so its second ends when that timer does. */
-type Listing = { readonly ids: readonly string[] };
-
-/** The row has no callbacks. Commands come down by context. */
-type Commands = Pick<Operations, 'cancel' | 'retry'> & { readonly open: OpenSubject };
-
-const CommandsContext = createContext<Commands | null>(null);
-
-function useCommands(): Commands {
-  const commands = useContext(CommandsContext);
-  if (commands === null) {
-    throw new Error('A cell of the Operations table was rendered outside its body.');
+function useList(): List {
+  const list = useContext(ListContext);
+  if (list === null) {
+    throw new Error('A cell of the Operations list was rendered outside its body.');
   }
 
-  return commands;
+  return list;
 }
 
-/** Words of a cell that may be cut: the title and the source (the target has its own cell, `../TargetCell`). The cell cuts them with an ellipsis and the window's one tooltip says them whole while they are cut. */
-function Clipped({ children }: { readonly children: ReactNode }) {
+function NameCell({ row }: { readonly row: Operation }) {
+  const { chosen, choose } = useList();
+  const isChosen = chosen === row.id;
+  const by = row.actorLabel === 'You' ? undefined : row.actorLabel;
   return (
-    <span className={styles.clip} data-ov-clip="">
-      {children}
-    </span>
+    <button type="button" tabIndex={0} className={styles.name} data-run={row.id} aria-current={isChosen ? 'true' : undefined} data-current={isChosen ? '' : undefined} onClick={() => {
+      choose(row.id);
+    }}>
+      <span className={styles.clip} data-ov-clip="">{nameOf(row)}</span>
+      {by === undefined ? null : <Chip size="small" tone="muted">{by}</Chip>}
+      {row.attempt === undefined || row.attempt.number < 2 ? null : <Chip size="small" tone="muted">{`Attempt ${String(row.attempt.number)}`}</Chip>}
+    </button>
   );
 }
 
-function operationCell({ title, actorLabel, attempt, batch, resource }: Operation): ReactNode {
-  const retry = attempt !== undefined && attempt.number > 1;
-  if (actorLabel === undefined && batch === undefined && !retry && resource === undefined) {
-    return <Clipped>{title}</Clipped>;
-  }
-
-  return (
-    <Clipped>
-      {batch === undefined ? null : <><Chip size="small" tone="muted">{batch.kind === 'parent' ? 'Batch' : 'Batch item'}</Chip>{' '}</>}
-      {actorLabel === undefined ? null : (
-        <>
-          <span role="note" aria-label={`Started by ${actorLabel}`}>
-            <Chip size="small" tone="muted">{actorLabel}</Chip>
-          </span>
-          {' '}
-        </>
-      )}
-      {retry ? <><Chip size="small" tone="muted">{`Attempt ${String(attempt.number)}`}</Chip>{' '}</> : null}
-      <span>{title}</span>
-      {resource === undefined ? null : <>{' · '}<span>{resource}</span></>}
-    </Clipped>
-  );
-}
-
-function statusOf(face: StateFace, cause: string | undefined) {
-  return face.role === 'progress' ? (
-    <Status role="progress" queued={face.queued} {...tip(cause)}>
-      {face.word}
-    </Status>
-  ) : (
-    <Status role={face.role} {...tip(cause)}>
-      {face.word}
-    </Status>
-  );
-}
-
-/** The state, or "Canceling…" while a stop request is pending. Failure, denial and unknown outcomes show the record's explanation in the tip. */
-function stateCell(row: Operation): ReactNode {
-  if (row.active && row.cancel === 'requested') {
-    return statusOf(CANCELING_FACE, undefined);
-  }
-
-  if (row.batch?.kind === 'child' && row.batch.skipped) {
-    return statusOf(SKIPPED_FACE, row.message);
-  }
-
-  const partial = row.state === 'failed' && row.batch?.kind === 'parent' &&
-    row.batch.states.succeeded > 0 && row.batch.states.succeeded < row.batch.total;
-  const showReason = row.state === 'failed' || row.state === 'denied' || row.state === 'unknown' || (row.batch !== undefined && !row.active);
-  return statusOf(partial ? PARTIAL_FACE : row.unanswered ? UNANSWERED_FACE : STATE_FACES[row.state], showReason ? row.message : undefined);
-}
-
-function batchText({ total, observed, states }: BatchParent): string {
-  const parts = [`${String(total)} ${total === 1 ? 'target' : 'targets'}`];
-  for (const [state, label] of BATCH_WORDS) {
-    if (states[state] > 0) {
-      parts.push(`${String(states[state])} ${label}`);
-    }
-  }
-
-  if (total > observed) {
-    parts.push(`${String(total - observed)} not shown`);
-  }
-
-  return parts.join(' · ');
-}
-
-/** The producer's count: a 4 px bar named for the work (the bar is the picture, the words are the producer's), or a dash for what cannot be measured. A count that is not a part of a whole has its words and no bar. */
 function ProgressCell({ row }: { readonly row: Operation }) {
-  if (row.batch?.kind === 'parent') {
-    return <Clipped>{batchText(row.batch)}</Clipped>;
-  }
-
-  const face = row.progress;
-  if (face === undefined) {
-    return <MissingValue name={NO_PROGRESS} />;
+  const track = trackOf(row);
+  if (track === undefined || row.asks) {
+    return <Muted>{row.asks === true || row.state === 'succeeded' ? undefined : row.message}</Muted>;
   }
 
   return (
     <span className={styles.progress}>
-      {face.fraction === undefined ? null : (
-        <span className={styles.bar}>
-          <ProgressBar label={row.title} value={face.fraction * 100} valueText={face.text} />
-        </span>
-      )}
-      <span className={styles.progressText} data-ov-clip="">
-        {face.text}
-      </span>
+      <span className={styles.bar}><ActivityTrack label={nameOf(row)} total={track.total} parts={track.parts} valueText={track.text} /></span>
+      <Muted>{track.text}</Muted>
     </span>
   );
 }
 
-/** When the host first had the record: the mock's words on the page's one age clock, and the instant in the machine's own time with the seconds as the tip (it has no words of its own: they would be a second rule to disagree with the first). */
-function StartedCell({ at }: { readonly at: number }) {
-  const words = useAge(at, ago);
-  if (!Number.isFinite(at)) {
-    return <MissingValue name={NO_START} />;
+/** How long a run goes on, or when it ended; when it began is the tip. */
+function TimeCell({ row }: { readonly row: Operation }) {
+  const running = useAge(row.active ? row.startedAt : undefined, runningFor);
+  const ended = useAge(row.active ? undefined : (row.endedAt ?? row.startedAt), endedWhen);
+  return Number.isFinite(row.startedAt) ? <time className={styles.time} dateTime={new Date(row.startedAt).toISOString()} {...tip(`Started ${stampOf(row.startedAt)}`)}>{row.active ? running : ended}</time> : null;
+}
+
+/** Words of a cell that may be cut: the window's one tooltip says them whole while they are. */
+function Muted({ children }: { readonly children: ReactNode }) {
+  return children === undefined || children === '' ? null : <span className={styles.muted} data-ov-clip="">{children}</span>;
+}
+
+/** The connection, which is a link to it, and where in it the work is. */
+function PlaceCell({ row }: { readonly row: Operation }) {
+  const { commands } = useList();
+  const { connection, target } = row;
+  if (connection === undefined || target === undefined) {
+    return <Muted>{placeOf(row)}</Muted>;
   }
 
   return (
-    <time dateTime={new Date(at).toISOString()} {...tip(stampOf(at))}>
-      {words}
-    </time>
-  );
-}
-
-/**
- * Cancel or Retry, then Open. Cancel stops the active attempt; Retry opens a new one. A pending button keeps its place, unavailable, with the reason.
- * Open goes to the thing the row is about: its object when a page shows it, else the connection when the window knows it, else the plugin; the host's own work has no page and no Open.
- */
-function ActionsCell({ row }: { readonly row: Operation }) {
-  const { cancel, open, retry } = useCommands();
-  const { subject } = row;
-  const attemptId = row.attempt?.id ?? row.id;
-  const pending = row.cancel === 'requested';
-  const opening = row.retry === 'requested';
-  const where = `Open ${subject?.kind === 'resource' ? subject.address.id : (row.target ?? row.source.name)}`;
-  return (
-    <span className={styles.actions}>
-      {row.cancel === 'none' ? null : (
-        <IconButton
-          icon="close"
-          variant="ghost"
-          size="row"
-          label={`Cancel ${row.title}`}
-          disabledReason={pending ? CANCELING : undefined}
-          {...tip(pending ? CANCELING : 'Cancel')}
-          onClick={() => {
-            void cancel(row.id, attemptId);
-          }}
-        />
-      )}
-      {row.retry === undefined ? null : (
-        <IconButton
-          icon="rotate-cw"
-          variant="ghost"
-          size="row"
-          label={`Retry ${row.title}`}
-          disabledReason={opening ? OPENING_RETRY : undefined}
-          {...tip(opening ? OPENING_RETRY : 'Retry as a new attempt')}
-          onClick={() => {
-            void retry(row.id, attemptId);
-          }}
-        />
-      )}
-      {subject === undefined ? null : (
-        <IconButton
-          icon={OPEN_ICON}
-          variant="ghost"
-          size="row"
-          label={where}
-          {...tip(where)}
-          onClick={(event) => {
-            open(subject, event);
-          }}
-        />
-      )}
+    <span className={styles.place}>
+      <button type="button" tabIndex={0} className={styles.link} data-ov-clip="" onClick={(event) => {
+        commands.open({ subject: connection }, event);
+      }}>{target}</button>
+      {row.scope === undefined ? null : <Muted>{`/ ${row.scope}`}</Muted>}
     </span>
   );
 }
 
-/**
- * The columns of the mock less the Duration, in its widths (shell-panel.css: 128, 160, 152, 144, 104 and 76 px for the actions). The Operation column is the identity column: it takes the room the fixed ones leave (the mock's own
- * collapsed on a narrow table) and clips last. One list for the life of the module: the table's cells and its fit are made from it once.
- */
-const COLUMNS: ReadonlyArray<DataTableColumn<Operation>> = [
-  { id: 'operation', header: 'Operation', fit: 'id', text: ({ actorLabel, title, resource }) => `${actorLabel === undefined ? '' : `${actorLabel} `}${title}${resource === undefined ? '' : ` · ${resource}`}`, cell: operationCell },
-  { id: 'source', header: 'Source', fit: 'fixed', width: 128, cell: (row) => <Clipped>{row.source.name}</Clipped> },
-  { id: 'target', header: 'Target', fit: 'fixed', width: 160, cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={targetOf(row)} />) },
-  { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: stateCell },
-  { id: 'progress', header: 'Progress', fit: 'fixed', width: 144, cell: (row) => <ProgressCell row={row} /> },
-  { id: 'started', header: 'Started', fit: 'fixed', width: 104, cell: (row) => <StartedCell at={row.startedAt} /> },
-  { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 76, cell: (row) => <ActionsCell row={row} /> },
+/** Stop, Retry, Open: each has a place of its own, so that none comes under a pointer that was on its way to another. */
+function ActionsCell({ row }: { readonly row: Operation }) {
+  const { commands } = useList();
+  const name = nameOf(row);
+  const stopping = row.cancel === 'requested';
+  const opening = row.retry === 'requested';
+  return (
+    <span className={styles.actions}>
+      {row.cancel === 'none' ? <span /> : <IconButton icon="octagon-x" variant="ghost" size="row" label={`Stop ${name}`} disabledReason={stopping ? CANCELING : undefined} {...tip(stopping ? CANCELING : `Stop ${name}…`)} onClick={() => {
+        commands.stop(row);
+      }} />}
+      {row.retry === undefined ? <span /> : <IconButton icon="rotate-cw" variant="ghost" size="row" label={`Retry ${name}`} disabledReason={opening ? OPENING_RETRY : undefined} {...tip(opening ? OPENING_RETRY : `Retry ${name}`)} onClick={() => {
+        commands.retry(row);
+      }} />}
+      {row.subject === undefined ? null : <IconButton icon={OPEN_ICON} variant="ghost" size="row" label={openLabel(row)} {...tip(openLabel(row))} onClick={(event) => {
+        commands.open(row, event);
+      }} />}
+    </span>
+  );
+}
+
+const run = (cell: (row: Operation) => ReactElement) => (row: Row): ReactElement | null => (isSection(row) ? null : cell(row));
+
+/** The room of the progress, the same whatever the runs say: a run that ends must not move the columns under a pointer. */
+const PROGRESS_ROOM = 'The words of a run';
+
+/** One list for the life of the module: the table's cells and its fit are made from it once. */
+const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
+  {
+    id: 'operation', header: 'Operation', fit: 'id', lead: 12, text: (row) => (isSection(row) ? row.title : `${nameOf(row)}${row.actorLabel === 'You' || row.actorLabel === undefined ? '' : ` ${row.actorLabel}`}`),
+    cell: (row) => (isSection(row) ? <span className={styles.section}><strong>{row.title}</strong>{row.count === 0 ? null : <span>{row.count.toLocaleString('en-US')}</span>}</span> : <NameCell row={row} />),
+  },
+  { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: run((row) => <OperationState row={row} />) },
+  { id: 'progress', header: 'Progress', fit: 'flex', text: () => PROGRESS_ROOM, cell: run((row) => <ProgressCell row={row} />) },
+  { id: 'target', header: 'Connection', fit: 'fixed', width: 176, cell: run((row) => <PlaceCell row={row} />) },
+  { id: 'source', header: 'Plugin', fit: 'fixed', width: 128, cell: run(({ source }) => <Muted>{source.name === '' ? 'Omniview' : source.name}</Muted>) },
+  { id: 'started', header: 'Time', fit: 'fixed', width: 96, align: 'end', cell: run((row) => <TimeCell row={row} />) },
+  { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 100, cell: run((row) => <ActionsCell row={row} />) },
 ];
 
-const keyOf = (row: Operation): string => row.id;
+/** Beside the run that is shown, which says the rest. */
+const BESIDE = COLUMNS.filter(({ id }) => id === 'operation' || id === 'state' || id === 'started');
+
+const startOfToday = (): number => new Date().setHours(0, 0, 0, 0);
 
 export type OperationsBodyProps = {
   readonly operations: Operations;
@@ -239,58 +151,49 @@ export type OperationsBodyProps = {
 };
 
 export function OperationsBody({ operations, open }: OperationsBodyProps): ReactElement {
-  const { rows, unread, unavailable } = useSyncExternalStore(operations.subscribe, operations.getSnapshot);
-  const ids = unread.ids;
+  const snapshot = useSyncExternalStore(operations.subscribe, operations.getSnapshot);
+  const work = useSyncExternalStore(activity.subscribe, activity.getSnapshot);
   const columns = useHostColumns(HOST_SCOPES.operations, COLUMNS, 'tools');
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [chosen, setChosen] = useState<string>();
+  const [stopping, setStopping] = useState<Operation>();
+  const [view, setView] = useState<HTMLDivElement | null>(null);
 
-  // The unread ids this body lists, each with the listing (and so the timer) that carries its second. An id is asked for once, when its listing's timer runs, and not again while it stays unread: a failed mark leaves the id unread and
-  // listed, the model logs it, and the row stays unread for the next time the tool is shown. An id that is read (here, or from another window) leaves, and a later unread of the same id is a new listing with a second of its own.
-  const listed = useRef(new Map<string, Listing>());
-  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
-  useEffect(() => {
-    const unreadNow = new Set(ids);
-    for (const id of listed.current.keys()) {
-      if (!unreadNow.has(id)) {
-        listed.current.delete(id);
-      }
-    }
+  const words = useDeferredValue(filters.words);
+  const runs = useMemo(() => runsOf(snapshot, work), [snapshot, work]);
+  const left = useMemo(() => narrowed(runs, snapshot.rows, { ...filters, words }), [runs, snapshot.rows, filters, words]);
+  const midnight = startOfToday();
+  const wanted = useMemo(() => rowsOf(left, filters.kind, midnight), [left, filters.kind, midnight]);
+  const listed = useMemo(() => new Set(wanted.map(keyOf)), [wanted]);
+  const focus = useListFocus(view, listed);
+  const { rows, fresh, moved, update } = useSteadyRows(wanted, runs, focus.busy, JSON.stringify([filters.kind, filters.plugin, filters.target, words]));
+  useSeen(operations, view);
+  // React writes the attributes of a controlled field again at each draw: the field is drawn when its words change, not at each step of a run.
+  const search = useMemo(() => (
+    <span className={styles.search}>
+      <SearchField label={`Search ${OPERATIONS_WORDS.many}`} placeholder="Search" value={filters.words} onValueChange={(next) => {
+        setFilters((before) => ({ ...before, words: next }));
+      }} />
+    </span>
+  ), [filters.words]);
+  const plugins = useMemo(() => pluginsOf(runs), [runs]);
+  const targets = useMemo(() => targetsOf(runs), [runs]);
+  const shown = chosen === undefined ? undefined : runs.find(({ id }) => id === chosen);
+  const detail = useMemo(() => (shown === undefined ? undefined : runOfBatch(shown, snapshot.rows)), [shown, snapshot.rows]);
 
-    const fresh = ids.filter((id) => !listed.current.has(id));
-    if (fresh.length === 0) {
-      return;
-    }
-
-    const listing: Listing = { ids: fresh };
-    for (const id of fresh) {
-      listed.current.set(id, listing);
-    }
-
-    const timer = setTimeout(() => {
-      timers.current.delete(timer);
-      const current = operations.getSnapshot().unread.ids;
-      const unreadAtMark = current === ids ? unreadNow : new Set(current);
-      const due = listing.ids.filter((id) => listed.current.get(id) === listing && unreadAtMark.has(id));
-      if (due.length > 0) {
-        void operations.markRead(due);
-      }
-    }, READ_AFTER_MS);
-    timers.current.add(timer);
-  }, [operations, ids]);
-
-  // The tool leaves the screen: no second runs any more, and the next time it is shown every unread failure begins its own.
-  useEffect(
-    () => () => {
-      for (const timer of timers.current) {
-        clearTimeout(timer);
-      }
-
-      timers.current.clear();
-      listed.current.clear();
+  const commands = useMemo<RunCommands>(() => ({
+    stop: setStopping,
+    retry: (row) => {
+      void operations.retry(row.id, row.attempt?.id ?? row.id);
     },
-    [operations],
-  );
+    open: (row, event) => {
+      if (row.subject !== undefined) {
+        open(row.subject, event);
+      }
+    },
+  }), [operations, open]);
+  const context = useMemo<List>(() => ({ commands, chosen, choose: setChosen }), [commands, chosen]);
 
-  // The tool's body: its column of tools where the window keeps choices of columns, and what the state of the tool draws beside it.
   const frame = (content: ReactNode): ReactElement => (
     <div className={styles.operations}>
       {columns.chooser === undefined ? null : <ToolColumn label={TOOLS_LABEL}>{columns.chooser}</ToolColumn>}
@@ -298,39 +201,130 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
     </div>
   );
 
-  if (rows.length === 0) {
-    // A failed read and a read of no activity both hold no row: only the second is "No operations". Rows the window already holds are listed whatever the feed says, so this is the case of none.
-    return frame(
-      unavailable === undefined ? (
-        <PanelEmpty icon={OPERATIONS_ICON} title={OPERATIONS_EMPTY.title} hint={OPERATIONS_EMPTY.hint} />
-      ) : (
-        <div className={styles.view}>
-          <ErrorBody title={OPERATIONS_UNAVAILABLE.title} message={unavailable} />
-        </div>
-      ),
-    );
+  // A failed read and a read of no activity both hold no row: only the second is "No operations".
+  if (runs.length === 0) {
+    return frame(snapshot.unavailable === undefined
+      ? <PanelEmpty icon={OPERATIONS_ICON} title={OPERATIONS_EMPTY.title} />
+      : <div className={styles.view}><ErrorBody title={OPERATIONS_UNAVAILABLE.title} message={snapshot.unavailable} /></div>);
   }
 
-  const activate = (row: Operation, event: MouseEvent<HTMLElement>): void => {
-    if (row.subject !== undefined) {
-      open(row.subject, event);
+  const close = () => {
+    setChosen(undefined);
+    focus.focusRun(chosen);
+  };
+
+  /** Escape closes the run that is shown, wherever the focus is but in a field. */
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape' && shown !== undefined && !event.defaultPrevented && !(event.target instanceof HTMLInputElement)) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
     }
   };
 
-  // While the host's first read of the person's choices is out (at most `FIRST_READ_MS`) the table is not drawn: it is never drawn with the columns it declares and then moved.
-  return (
-    <CommandsContext value={{ cancel: operations.cancel, retry: operations.retry, open }}>
-      {frame(
-        <div className={styles.view}>
+  /** Up and Down go from run to run, over the headings, and take the shown one along; Home and End to the first and the last. It hears them before the table's own arrows, which move the focus alone. */
+  const onRunKey = (event: KeyboardEvent<HTMLElement>) => {
+    const at = event.target instanceof HTMLElement ? event.target.dataset.run : undefined;
+    const step = { ArrowDown: 1, ArrowUp: -1, Home: 1, End: -1 }[event.key];
+    if (at === undefined || step === undefined || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    const isEnd = event.key === 'Home' || event.key === 'End';
+    let index = !isEnd ? rows.findIndex((row) => keyOf(row) === at) + step : step > 0 ? 0 : rows.length - 1;
+    while (rows[index] !== undefined && isSection(rows[index])) {
+      index += step;
+    }
+
+    const next = rows[index];
+    if (next === undefined) {
+      return;
+    }
+
+    if (isEnd) {
+      focus.focusEnd(keyOf(next), step > 0 ? 'first' : 'last');
+    } else {
+      focus.focusRun(keyOf(next));
+    }
+
+    if (shown !== undefined) {
+      setChosen(keyOf(next));
+    }
+  };
+
+  const set = (change: Partial<Filters>) => {
+    setFilters((before) => ({ ...before, ...change }));
+  };
+
+  const option = (value: Kind, label: string) => {
+    const count = countKind(left, value);
+    return { value, label: count === 0 ? label : `${label} ${count.toLocaleString('en-US')}` };
+  };
+
+  const isFiltered = filters.kind !== 'all' || filters.plugin !== '' || filters.target !== '' || filters.words !== '';
+  const waiting = fresh > 0 ? `${fresh.toLocaleString('en-US')} new` : moved && focus.byKeys ? 'Update list' : undefined;
+  const asked = stopping === undefined ? undefined : runs.find(({ id }) => id === stopping.id);
+  return frame(
+    // The list and the run share their keys: Escape in the run closes it.
+    <div ref={setView} className={styles.view} onKeyDown={onKeyDown} {...focus.view}>
+      <div className={styles.filters}>
+        <div className={styles.tools} role="group" aria-label="Filters">
+          <div className={styles.line}>
+            <SegmentedControl<Kind> label="State" value={filters.kind} onValueChange={(kind) => {
+              set({ kind });
+            }} options={[{ value: 'all', label: 'All' }, option('asks', 'Needs an answer'), option('running', 'Running'), option('failed', 'Failed'), option('unknown', 'Unknown'), { value: 'ended', label: 'Ended' }]} />
+            {/* Its room is always there: a word that comes must not move the list. Under the pointer the list takes what waits when the pointer leaves it; the keys have to say so. */}
+            <span className={styles.waiting}>
+              {waiting === undefined ? null : !focus.byKeys ? <span className={styles.muted}>{waiting}</span> : <Button size="compact" variant="ghost" data-fresh="" onClick={() => {
+                flushSync(update);
+                focus.focusRun(undefined);
+              }}>{waiting}</Button>}
+            </span>
+          </div>
+          <div className={styles.line}>
+            {search}
+            {plugins.length < 2 && filters.plugin === '' ? null : <Select label="Plugin" value={filters.plugin} options={[{ value: '', label: 'All plugins' }, ...plugins]} onValueChange={(plugin) => {
+              set({ plugin });
+            }} />}
+            {targets.length < 2 && filters.target === '' ? null : <Select label="Connection" value={filters.target} options={[{ value: '', label: 'All connections' }, ...targets.map((name) => ({ value: name, label: name }))]} onValueChange={(target) => {
+              set({ target });
+            }} />}
+            {isFiltered ? <Button size="compact" variant="ghost" onClick={() => {
+              setFilters(NO_FILTERS);
+            }}>Clear filters</Button> : null}
+          </div>
+        </div>
+      </div>
+      <div className={styles.split} data-detail={shown === undefined ? undefined : ''}>
+        <div className={styles.list} onKeyDownCapture={onRunKey} {...focus.list}>
           {columns.waiting ? null : (
-            <DataView<Operation>
-              label={OPERATIONS_WORDS.name}
-              table={{ rows, getRowKey: keyOf, columns: COLUMNS, layout: columns.layout, onLayoutChange: columns.onLayoutChange, lines: 1, rowsAreImmutable: true, onRowActivate: activate }}
-              footer={{ shown: rows.length, total: { kind: 'exact', value: rows.length }, noun: OPERATIONS_WORDS.one, plural: OPERATIONS_WORDS.many }}
-            />
+            <ListContext value={context}>
+              <DataView<Row>
+                label={OPERATIONS_WORDS.name}
+                state={rows.length > 0 ? { kind: 'ready' } : { kind: 'no-match', title: 'No match' }}
+                table={{
+                  rows, getRowKey: keyOf, columns: shown === undefined ? COLUMNS : BESIDE, layout: columns.layout, onLayoutChange: shown === undefined ? columns.onLayoutChange : undefined, lines: 1, rowsAreImmutable: true,
+                  onRowActivate: (row) => {
+                    if (!isSection(row)) {
+                      context.choose(row.id);
+                    }
+                  },
+                }}
+                footer={{ shown: rows.length, total: { kind: 'exact', value: runs.length }, noun: OPERATIONS_WORDS.one, plural: OPERATIONS_WORDS.many }}
+                hideFooter
+              />
+            </ListContext>
           )}
-        </div>,
-      )}
-    </CommandsContext>
+        </div>
+        {shown === undefined ? null : <div className={styles.detail}><RunView key={shown.id} row={shown} run={detail} commands={commands} onClose={close} /></div>}
+      </div>
+      {stopping === undefined ? null : <StopQuestion row={stopping} ended={asked?.active !== true} onStop={() => {
+        void operations.cancel(stopping.id, stopping.attempt?.id ?? stopping.id);
+      }} onClose={() => {
+        setStopping(undefined);
+      }} />}
+    </div>,
   );
 }
