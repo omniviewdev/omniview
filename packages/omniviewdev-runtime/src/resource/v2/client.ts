@@ -146,6 +146,9 @@ export const StopConnectionInUse = (pluginID: string, id: string) =>
   invoke<boolean>('StopConnectionInUse', pluginID, id);
 export const RemoveConnection = (pluginID: string, id: string) =>
   invoke<void>('RemoveConnection', pluginID, id);
+/** Removes a connection that operations run on, as `StopConnectionInUse` stops one. */
+export const RemoveConnectionInUse = (pluginID: string, id: string) =>
+  invoke<boolean>('RemoveConnectionInUse', pluginID, id);
 export const RenameConnection = (pluginID: string, id: string, name: string) =>
   invoke<void>('RenameConnection', pluginID, id, name);
 export const GetResourceGroups = (pluginID: string, route: AccessRoute) =>

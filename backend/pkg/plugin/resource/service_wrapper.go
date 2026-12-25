@@ -216,6 +216,20 @@ func (s *ServiceWrapper) RemoveConnection(ctx context.Context, pluginID string, 
 	defer release()
 	return s.Ctrl.RemoveConnection(s.realmContext(ctx), pluginID, connectionID)
 }
+
+// RemoveConnectionInUse is RemoveConnection as StopConnectionInUse is StopConnection.
+func (s *ServiceWrapper) RemoveConnectionInUse(ctx context.Context, pluginID string, connectionID string) (bool, error) {
+	release, ran, err := s.prepareEnd(ctx, pluginID, connectionID, "Remove connection", "remove")
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	if !ran {
+		return false, nil
+	}
+	err = s.Ctrl.RemoveConnection(s.realmContext(ctx), pluginID, connectionID)
+	return err == nil, err
+}
 func (s *ServiceWrapper) RenameConnection(ctx context.Context, pluginID string, connectionID string, name string) error {
 	return s.Ctrl.RenameConnection(s.realmContext(ctx), pluginID, connectionID, name)
 }
