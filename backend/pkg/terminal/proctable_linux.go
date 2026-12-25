@@ -116,6 +116,16 @@ func processStart(pid int) (uint64, bool) {
 	return p.start, ok
 }
 
+// runningStart is the start time of a process that has not exited.
+func runningStart(pid int) (uint64, bool) {
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return 0, false
+	}
+	p, ok := parseStat(pid, raw)
+	return p.start, ok && !exited(p.state)
+}
+
 // fileID names a file by the device it is on and the device it is: a pts of one devpts instance is not a pts of another, whatever the
 // path it is reached by says, and two instances give the same numbers.
 type fileID struct{ dev, rdev uint64 }

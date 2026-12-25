@@ -24,7 +24,7 @@ func TestACloseNeverSignalsTheTerminalThatTookItsDeviceNumber(t *testing.T) {
 	start := func(name string) (Session, string) {
 		t.Helper()
 		out := filepath.Join(dir, name)
-		info, err := m.Start(Options{Command: []string{sh(t), "-c", "tty > " + out + "; exec sleep 600"}}, nil)
+		info, err := m.Start(Options{Command: []string{sh(t), "-c", `tty > "$1"; exec sleep 600`, "sh", out}}, nil)
 		require.NoError(t, err)
 		var device string
 		require.Eventually(t, func() bool {
@@ -54,8 +54,12 @@ func TestACloseNeverSignalsTheTerminalThatTookItsDeviceNumber(t *testing.T) {
 	}
 
 	var signalled []int
-	l.kill = func(pid int, _ syscall.Signal) { signalled = append(signalled, pid) }
-	// shellLives is true: it was asked before the shell was reaped.
-	require.True(t, l.signalWith(syscall.SIGHUP, true, false, false, false, 0))
+	l.kill = func(pid int, _ syscall.Signal) error {
+		signalled = append(signalled, pid)
+		return nil
+	}
+	// shellLives is true: it was asked before the shell was reaped. The answer is false where a process went while its row was read (a busy
+	// host): the look is made again, until one read the whole table.
+	require.Eventually(t, func() bool { return l.signalWith(syscall.SIGHUP, true, false, false, false, 0) }, 20*time.Second, time.Millisecond)
 	assert.Empty(t, signalled, "the closed terminal signals nothing of the terminal on %s, whose shell is %d", number, next.PID)
 }

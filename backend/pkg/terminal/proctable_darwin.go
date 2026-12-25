@@ -67,6 +67,15 @@ func processStart(pid int) (uint64, bool) {
 	return startOf(p), true
 }
 
+// runningStart is the start time of a process that has not exited.
+func runningStart(pid int) (uint64, bool) {
+	p, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil || p.Proc.P_stat == zombie {
+		return 0, false
+	}
+	return startOf(p), true
+}
+
 // ptyHolders: finding the processes that hold a pts open needs proc_pidinfo (PROC_PIDLISTFDS), which the host's
 // pure-Go build cannot call; on macOS the processes of the terminal are the session's and the tree's.
 func ptyHolders(*os.File) ([]int, uint64) { return nil, 0 }

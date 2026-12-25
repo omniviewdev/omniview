@@ -23,3 +23,6 @@ func treeRows(int, []int) ([]procInfo, bool) { return nil, false }
 
 // sessionPids: no process can be listed here (see lineage.listing).
 func sessionPids(uint64) ([]int, bool) { return nil, true }
+
+// runningStart: see processStart.
+func runningStart(int) (uint64, bool) { return 0, false }

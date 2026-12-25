@@ -6,6 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"syscall"
 	"testing"
 	"time"
 
@@ -32,14 +35,14 @@ func TestACloseAsksAboutWhatItWouldEndThoughItHasLeftTheShellsTreeOrSession(t *t
 	require.Eventually(t, func() bool {
 		got, err = m.Busy(info.ID)
 		return err == nil && got.State == StateBusy && got.Cause == CauseChildren && got.Jobs == 1 && got.Name == "sleep"
-	}, 20*time.Second, 10*time.Millisecond, "a process that was handed to init is in the shell's session, and a close ends it: %+v", got)
+	}, 20*time.Second, 10*time.Millisecond, "a process that was handed to init is in the shell's session, and a close ends it: %+v", &got)
 
 	send(t, m, info.ID, sessionChild(ready+"-session")+" &")
 	waitFile(t, ready+"-session")
 	require.Eventually(t, func() bool {
 		got, err = m.Busy(info.ID)
 		return err == nil && got.Jobs == 3
-	}, 20*time.Second, 10*time.Millisecond, "the job, its child that left the session, and the orphan: %+v", got)
+	}, 20*time.Second, 10*time.Millisecond, "the job, its child that left the session, and the orphan: %+v", &got)
 }
 
 // powerlevel10k starts gitstatusd, on Linux, in a group of its own in the shell's session, with the shell that waits for it: no close asks
@@ -78,23 +81,63 @@ func TestACloseAsksAboutAJobAStartupFileStartedAndNotAboutAPromptWorker(t *testi
 		got, err = m.Busy(info.ID)
 		return err == nil && got.Cause == CauseChildren && got.Jobs == 1 && got.Name == "sleep"
 	}
-	require.Eventually(t, theJobAlone, 20*time.Second, 10*time.Millisecond, "before the person typed: %+v", got)
+	require.Eventually(t, theJobAlone, 20*time.Second, 10*time.Millisecond, "before the person typed: %+v", &got)
 
 	typed := filepath.Join(dir, "typed")
 	send(t, m, info.ID, "echo y > "+typed)
 	waitFile(t, typed)
-	require.Eventually(t, theJobAlone, 20*time.Second, 10*time.Millisecond, "after the first Enter: %+v", got)
+	require.Eventually(t, theJobAlone, 20*time.Second, 10*time.Millisecond, "after the first Enter: %+v", &got)
 }
 
-// A signal the system refuses leaves the process running (a `sudo` job): the close names it.
+// Ctrl+O runs a line in bash with no end of line: what it starts is the person's, though it leaves the shell's session. A terminal's reply to
+// a query is not the person's input.
+func TestACloseAsksAboutWhatALineThatNoEnterRanStarted(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	require.NoError(t, err)
+	home := quietHome(t)
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".bash_profile"), []byte("PS1='omniready$ '\n"), 0o600))
+	sink := newChunkSink()
+	m := newChunkManager(t, sink)
+	info, err := m.Start(Options{Command: []string{bash}}, nil)
+	require.NoError(t, err)
+	sink.waitFor(t, info.ID, "omniready$ ")
+	s := m.session(t, info.ID)
+	s.beforeInput([]byte("\x1b[?1;2c"))
+	require.Nil(t, s.startup.Load(), "a reply is not the person's input")
+	ready := filepath.Join(t.TempDir(), "ready")
+
+	require.NoError(t, m.Write(info.ID, 0, []byte(sessionChild(ready)+" &\x0f")))
+	waitFile(t, ready)
+
+	var got Foreground
+	require.Eventually(t, func() bool {
+		got, err = m.Busy(info.ID)
+		return err == nil && got.Jobs == 2
+	}, 20*time.Second, 10*time.Millisecond, "the job and its child that left the session: %+v", &got)
+}
+
+// What the system refused to signal and still runs is named: every member of a refused group, and neither one that has exited and is not
+// reaped nor a process that has the pid of one that was refused.
 func TestWhatTheSystemRefusesToSignalIsNamed(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("the system refuses root nothing")
+	run := func(name string, args ...string) procInfo {
+		t.Helper()
+		cmd := exec.Command(name, args...)
+		require.NoError(t, cmd.Start())
+		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+		start, ok := processStart(cmd.Process.Pid)
+		require.True(t, ok)
+		return procInfo{pid: cmd.Process.Pid, ppid: os.Getpid(), pgid: 7, session: 7, start: start, tty: 0, state: 'S'}
 	}
+	one, two, done := run("sleep", "60"), run("sleep", "61"), run("true")
+	require.Eventually(t, func() bool { _, runs := runningStart(done.pid); return !runs }, 20*time.Second, 5*time.Millisecond)
+	earlier := run("sleep", "62")
+	earlier.start--
 	l := newLineage(os.Getpid(), 0, nil)
-	// Signal 0 asks and sends nothing; process 1 is another user's.
-	l.kill(1, 0)
-	left := l.stillRunning()
-	require.Len(t, left, 1)
-	assert.Contains(t, left[0], "(pid 1)")
+	l.kill = func(int, syscall.Signal) error { return syscall.EPERM }
+
+	l.deliver(-7, []procInfo{one, two, done, earlier}, syscall.SIGKILL, false)
+
+	want := []string{"sleep (pid " + strconv.Itoa(one.pid) + ")", "sleep (pid " + strconv.Itoa(two.pid) + ")"}
+	slices.Sort(want)
+	assert.Equal(t, want, l.stillRunning())
 }
