@@ -1657,12 +1657,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 11,
+      "revision": 12,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:c421a76c50306246220b6361cff2747f0300ee085c0739b18588a2328ee7a5ed",
+      "digest": "sha256:5836ce546a1e9fc5cba18708ab2c9b2dbcba079f5d8a731907f4643121a7cfc5",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",

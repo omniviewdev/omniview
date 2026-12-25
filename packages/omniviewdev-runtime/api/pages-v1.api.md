@@ -286,6 +286,7 @@ export type DetailListRow = {
 // @public
 export type DetailListSection = DetailSectionBase & {
     readonly kind: 'list';
+    readonly meta?: string | undefined;
     readonly placement?: DetailPlacement | undefined;
     readonly rows: readonly DetailListRow[];
 };
