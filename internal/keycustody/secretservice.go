@@ -96,15 +96,15 @@ func attributesOf(item keychainItem) map[string]string {
 
 // find is the items of the name. It answers secretNoItem only when that is certain: a keyring that is locked may hide its items,
 // and a service with no default keyring may not have opened the one that holds them, and neither is a key that is gone.
-func find(ctx context.Context, session secretSession, item keychainItem, interactive bool) (open, shut []string, status int32) {
+func find(ctx context.Context, session secretSession, item keychainItem, interactive bool) ([]string, []string, int32) {
 	for unlocked := false; ; unlocked = true {
-		open, shut, status = session.search(ctx, attributesOf(item))
+		open, shut, status := session.search(ctx, attributesOf(item))
 		if status != secretOK || len(open)+len(shut) > 0 {
 			return open, shut, status
 		}
-		keyring, status := session.defaultKeyring(ctx)
-		if status != secretOK {
-			return nil, nil, status
+		keyring, asked := session.defaultKeyring(ctx)
+		if asked != secretOK {
+			return nil, nil, asked
 		}
 		if keyring == "" {
 			return nil, nil, secretNoKeyring
@@ -150,9 +150,9 @@ func put(ctx context.Context, session secretSession, item keychainItem, secret [
 	}
 	if !replace {
 		// The service makes a second item of the same attributes and does not refuse it, so the look is made here.
-		open, shut, status := session.search(ctx, attributesOf(item))
-		if status != secretOK {
-			return status
+		open, shut, searched := session.search(ctx, attributesOf(item))
+		if searched != secretOK {
+			return searched
 		}
 		if len(open)+len(shut) > 0 {
 			return secretItemExists

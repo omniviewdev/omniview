@@ -63,7 +63,7 @@ func NewRegistryTokenStore() RegistryTokenStore {
 func statusOf(err error) int32 {
 	var errno windows.Errno
 	if errors.As(err, &errno) && errno != 0 {
-		return int32(errno) //nolint:gosec // G115: a Win32 error number is small.
+		return int32(errno)
 	}
 	return -2 // A failure that has no number is one that the custody does not tell apart.
 }

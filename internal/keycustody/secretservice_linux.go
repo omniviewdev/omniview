@@ -28,6 +28,9 @@ const (
 // timeout that D-Bus clients have by default. A prompt that waits for a person has no limit but the context.
 const secretReplyLimit = 25 * time.Second
 
+// signalBuffer holds the signals of a connection while a prompt is waited for: the prompt's one, and those the bus sends of its own.
+const signalBuffer = 8
+
 // ForProduction returns the key custody of a production instance on this platform: the Secret Service of the user's session, when
 // the marker is a production instance's. It does not touch the bus: the first call that asks for a key does.
 func ForProduction(marker ProductionMarker) Custody {
@@ -159,9 +162,9 @@ func (s *busSession) lockedKeyrings(ctx context.Context) ([]string, int32) {
 	return shut, secretOK
 }
 
-func (s *busSession) search(ctx context.Context, attributes map[string]string) (open, shut []string, status int32) {
+func (s *busSession) search(ctx context.Context, attributes map[string]string) ([]string, []string, int32) {
 	var unlocked, locked []dbus.ObjectPath
-	status = s.call(ctx, secretBusPath, secretServiceName+".SearchItems", []any{attributes}, &unlocked, &locked)
+	status := s.call(ctx, secretBusPath, secretServiceName+".SearchItems", []any{attributes}, &unlocked, &locked)
 	return pathNames(unlocked), pathNames(locked), status
 }
 
@@ -250,7 +253,7 @@ func (s *busSession) prompt(ctx context.Context, path dbus.ObjectPath, interacti
 	if !interactive {
 		return secretLocked
 	}
-	signals := make(chan *dbus.Signal, 8)
+	signals := make(chan *dbus.Signal, signalBuffer)
 	s.conn.Signal(signals)
 	defer s.conn.RemoveSignal(signals)
 	bounded, cancel := s.limit(ctx)

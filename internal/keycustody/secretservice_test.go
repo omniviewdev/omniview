@@ -64,9 +64,10 @@ func (f *fakeSecrets) lockedKeyrings(context.Context) ([]string, int32) {
 	return slices.Sorted(maps.Keys(f.locked)), secretOK
 }
 
-func (f *fakeSecrets) search(_ context.Context, attributes map[string]string) (open, shut []string, status int32) {
+func (f *fakeSecrets) search(_ context.Context, attributes map[string]string) ([]string, []string, int32) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	var open, shut []string
 	for path, item := range f.items {
 		switch {
 		case !maps.Equal(item.attributes, attributes):

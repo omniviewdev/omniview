@@ -145,9 +145,9 @@ func TestALockedKeyringIsLockedAndNeverAKeyThatIsGone(t *testing.T) {
 	quiet := WithoutPrompts(t.Context())
 
 	for name, operate := range map[string]func() error{
-		"open the key":                 func() error { _, err := custody.Open(quiet, scope); return err },
-		"open a key that is not there": func() error { _, err := custody.Open(quiet, NewKeyID()); return err },
-		"make a key":                   func() error { _, err := custody.Create(quiet, NewKeyID()); return err },
+		"open the key":                 func() error { _, openErr := custody.Open(quiet, scope); return openErr },
+		"open a key that is not there": func() error { _, openErr := custody.Open(quiet, NewKeyID()); return openErr },
+		"make a key":                   func() error { _, createErr := custody.Create(quiet, NewKeyID()); return createErr },
 		"delete the key":               func() error { return custody.Delete(quiet, scope) },
 	} {
 		err = operate()
@@ -219,16 +219,14 @@ func startScripted(t *testing.T, service *scriptedService) {
 		close(service.release)
 		_ = conn.Close()
 	})
-	methods := map[dbus.ObjectPath]map[string]any{
-		secretBusPath: {
-			secretServiceName: map[string]any{"SearchItems": service.search, "Unlock": service.unlock, "OpenSession": service.open},
-		},
-		scriptedItem:   {secretItemName: map[string]any{"GetSecret": service.get}},
-		scriptedPrompt: {secretPromptName: map[string]any{"Prompt": service.prompt}},
+	methods := map[dbus.ObjectPath]map[string]map[string]any{
+		secretBusPath:  {secretServiceName: {"SearchItems": service.search, "Unlock": service.unlock, "OpenSession": service.open}},
+		scriptedItem:   {secretItemName: {"GetSecret": service.get}},
+		scriptedPrompt: {secretPromptName: {"Prompt": service.prompt}},
 	}
 	for path, interfaces := range methods {
 		for name, table := range interfaces {
-			require.NoError(t, conn.ExportMethodTable(table.(map[string]any), path, name))
+			require.NoError(t, conn.ExportMethodTable(table, path, name))
 		}
 	}
 	reply, err := conn.RequestName(secretBusName, dbus.NameFlagDoNotQueue)
