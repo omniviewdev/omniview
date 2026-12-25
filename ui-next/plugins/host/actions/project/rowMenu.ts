@@ -69,12 +69,19 @@ export function projectRowMenu(
   return { regular, destructive };
 }
 
-/** Keep the extension source's item IDs and callbacks; put destructive items in the final section. */
-export function joinRowMenu(existing: readonly MenuItem[], { regular, destructive }: RowMenuSections): readonly MenuItem[] {
+/**
+ * Keep the extension source's item IDs and callbacks; put destructive items in the final section. `between` stands before the regular items that are added, where something is above them.
+ * `existing` may be a menu this made: its destructive section is taken apart and made again, so that what is added goes before it.
+ */
+export function joinRowMenu(existing: readonly MenuItem[], { regular, destructive }: RowMenuSections, between: MenuItem | undefined = ACTIONS): readonly MenuItem[] {
   const menu: MenuItem[] = [];
   const existingDanger: MenuItem[] = [];
   for (const item of existing) {
-    if ('destructive' in item && item.destructive) {
+    if (item.id === DANGER.id) {
+      continue;
+    }
+
+    if (('destructive' in item && item.destructive) || item.id.startsWith(`${PREFIX}:danger-group:`)) {
       existingDanger.push(item);
     } else {
       menu.push(item);
@@ -82,8 +89,8 @@ export function joinRowMenu(existing: readonly MenuItem[], { regular, destructiv
   }
 
   if (regular.length > 0) {
-    if (menu.length > 0) {
-      menu.push(ACTIONS);
+    if (menu.length > 0 && between !== undefined) {
+      menu.push(between);
     }
 
     menu.push(...regular);
