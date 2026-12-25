@@ -208,11 +208,11 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
           </p>
         </header>
       )}
-      {row.message === undefined || row.asks ? null : <p className={styles.cause} data-tone={row.state === 'failed' ? 'bad' : undefined}>{row.message}</p>}
+      {row.message === undefined || row.asks ? null : <p className={styles.cause} data-tone={row.state === 'failed' ? 'bad' : undefined} data-ov-clip={row.active ? '' : undefined}>{row.message}</p>}
       {reached === undefined || reached === row.message ? null : <p className={styles.reached}>{reached}</p>}
       {raw === '' || row.asks ? null : <Disclosure title="Details"><pre className={styles.raw} data-ov-selectable="">{raw}</pre></Disclosure>}
       {run?.phases === undefined || run.phases.length === 0 ? null : <Phases phases={run.phases} more={run.morePhases ?? 0} runEnded={row.active ? undefined : row.endedAt} />}
-      {track === undefined ? null : <div className={styles.progress}><ActivityTrack label={name} total={track.total} parts={track.parts} valueText={track.text} />{track.text === undefined ? null : <span>{track.text}</span>}</div>}
+      {track === undefined ? null : <div className={styles.progress}><ActivityTrack label={name} total={track.total} parts={track.parts} valueText={track.text} />{track.text === undefined || track.text === row.message ? null : <span>{track.text}</span>}</div>}
       <div className={styles.body}>
         <div className={styles.main}>
           {view === undefined || view.trouble.length === 0 ? null : <ul className={styles.items} aria-label="Failing">{view.trouble.map((item) => <Item key={item.id} row={row} item={item} commands={commands} />)}</ul>}

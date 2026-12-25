@@ -5,7 +5,7 @@ import { createActivity } from '../../activity';
 import { createActivityFeed, type ActivityRecordLike } from '../../panel/activity';
 import { createOperations } from '../../panel/operations';
 import { OperationsBody } from '../../panel/operations/OperationsBody';
-import { names, task } from '../../panel/operations/testing';
+import { names, task, units } from '../../panel/operations/testing';
 import type { OpenSubject } from '../../panel/subject';
 import { faceOf, segmentsOf, tally } from '../model';
 import { runNameOf, runOf } from '../page/route';
@@ -147,6 +147,20 @@ describe('how a run stands', () => {
       expect(states(phase('a', 'running'), phase('b', 'blocked'))).toEqual(['unknown', 'unknown']);
       expect(states(phase('a', 'blocked'))).toEqual(['failed']);
     });
+  });
+
+  it('says in the list and once in the detail what the run says of itself, where there is no count: before its phase, on one line', async () => {
+    const said = 'web-1 waits for budget web-budget, +2';
+    const record = running({ revision: 1, phase: 'Update' });
+    const { user, push } = mount({ ...record, presentation: { ...record.presentation, message: said } }, async () => ({ revision: 1, run: undefined }));
+    expect(screen.getByText(said)).toHaveAttribute('data-ov-clip');
+    await user.click(screen.getByRole('button', { name: 'Update' }));
+    const detail = within(screen.getByRole('region', { name: 'Update' }));
+    expect(detail.getByText(said)).toHaveAttribute('data-ov-clip');
+    await user.click(detail.getByRole('button', { name: 'Close' }));
+    push({ ...record, presentation: { ...record.presentation, message: said, progress: units('3', '5', 'items') } });
+    expect(screen.queryByText(said)).toBeNull();
+    expect(screen.getByText('Update', { selector: '[data-ov-clip]:not([data-run] *)' })).toBeInTheDocument();
   });
 
   it('has no link where the window has no page', async () => {

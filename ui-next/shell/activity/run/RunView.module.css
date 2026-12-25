@@ -66,6 +66,13 @@
     overflow-wrap: anywhere;
   }
 
+  /* What a run says while it goes on changes: one line, so that nothing under it moves. */
+  .cause[data-ov-clip] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .cause[data-tone='bad'] {
     color: var(--ov-error-fg);
   }

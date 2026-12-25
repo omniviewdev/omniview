@@ -129,6 +129,9 @@
 
   .activityStep {
     flex: 0 0 auto;
+    max-inline-size: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--ov-fg-muted);
   }
 

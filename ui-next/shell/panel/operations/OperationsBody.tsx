@@ -66,10 +66,6 @@ function ProgressCell({ row }: { readonly row: Operation }) {
   }
 
   const track = trackOf(row);
-  if (track === undefined && row.active && row.run?.phase !== undefined) {
-    return <Muted>{row.run.phase}</Muted>;
-  }
-
   if (track === undefined) {
     return <Muted>{row.state === 'succeeded' ? undefined : row.batch === undefined ? (row.message ?? reachedOf(row)) : (reachedOf(row) ?? row.message)}</Muted>;
   }
@@ -77,7 +73,7 @@ function ProgressCell({ row }: { readonly row: Operation }) {
   return (
     <span className={styles.progress}>
       <span className={styles.bar}><ActivityTrack label={nameOf(row)} total={track.total} parts={track.parts} valueText={track.text} /></span>
-      <Muted>{row.active ? (row.run?.phase ?? track.text) : track.text}</Muted>
+      <Muted>{row.progress === undefined ? (track.text ?? row.run?.phase) : (row.run?.phase ?? track.text)}</Muted>
     </span>
   );
 }

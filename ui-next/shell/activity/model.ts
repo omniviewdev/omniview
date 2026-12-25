@@ -222,7 +222,7 @@ const placed = (row: Operation): string => [middle(nameOf(row), 40), row.target 
 
 function leftOf(row: Operation): string | undefined {
   if (!isParent(row.batch)) {
-    return row.progress?.step ?? row.progress?.text;
+    return row.progress?.step ?? row.progress?.text ?? row.message;
   }
 
   const { total, states } = row.batch;
@@ -302,7 +302,7 @@ const ROLES = { succeeded: 'good', running: 'near', failed: 'bad', denied: 'old'
 
 export type TrackFace = { readonly total: number | undefined; readonly parts: readonly ActivityTrackPart[]; readonly text: string | undefined };
 
-/** How far an activity that has not ended is. A batch counts its members; other work draws the part its producer says is done. */
+/** How far an activity that has not ended is. A batch counts its members; other work draws the part its producer says is done, and says its message where there is no count. */
 export function trackOf(row: Operation): TrackFace | undefined {
   if (!row.active) {
     return undefined;
@@ -321,7 +321,7 @@ export function trackOf(row: Operation): TrackFace | undefined {
   }
 
   const { progress } = row;
-  return { total: progress?.fraction === undefined ? undefined : 1, parts: [{ role: 'good', count: progress?.fraction ?? 0, label: '' }], text: progress?.step ?? progress?.text };
+  return { total: progress?.fraction === undefined ? undefined : 1, parts: [{ role: 'good', count: progress?.fraction ?? 0, label: '' }], text: progress?.step ?? progress?.text ?? row.message };
 }
 
 /** What a run that did not reach its end came to: a batch counts what was done and what was left, other work says what its producer says of it, else how far it was. */
