@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 17,
+  "revision": 18,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:19cd3aa0d65e09571e34fa0d67910bbf8d15c63f68c60c7d7e4144bba83ed1e7",
+  "digest": "sha256:74e592bca4c642ff2086a5bcdc036391124ca36848f87f73fd992adfe61e322c",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1866,6 +1866,10 @@
       "since": 0
     },
     {
+      "key": "export:MeterReference",
+      "since": 18
+    },
+    {
       "key": "export:MiddleEllipsis",
       "since": 0
     },
@@ -3656,6 +3660,10 @@
     {
       "key": "export:undatedChangeTimes",
       "since": 0
+    },
+    {
+      "key": "export:usageScale",
+      "since": 18
     },
     {
       "key": "export:useAge",
@@ -11002,6 +11010,14 @@
       "since": 0
     },
     {
+      "key": "member:MeterProps.age",
+      "since": 18
+    },
+    {
+      "key": "member:MeterProps.cap",
+      "since": 18
+    },
+    {
       "key": "member:MeterProps.end",
       "since": 0
     },
@@ -11026,12 +11042,28 @@
       "since": 0
     },
     {
+      "key": "member:MeterProps.valuePlace",
+      "since": 18
+    },
+    {
       "key": "member:MeterProps.valueText",
       "since": 0
     },
     {
       "key": "member:MeterProps.valueWidth",
       "since": 0
+    },
+    {
+      "key": "member:MeterReference.name",
+      "since": 18
+    },
+    {
+      "key": "member:MeterReference.role",
+      "since": 18
+    },
+    {
+      "key": "member:MeterReference.value",
+      "since": 18
     },
     {
       "key": "member:MiddleEllipsisProps.children",
@@ -16640,6 +16672,26 @@
     {
       "key": "member:sortableStep.().before",
       "since": 0
+    },
+    {
+      "key": "member:usageScale.().cap",
+      "since": 18
+    },
+    {
+      "key": "member:usageScale.().end",
+      "since": 18
+    },
+    {
+      "key": "member:usageScale.().marks",
+      "since": 18
+    },
+    {
+      "key": "member:usageScale.().max",
+      "since": 18
+    },
+    {
+      "key": "member:usageScale.().parts",
+      "since": 18
     }
   ]
 }
