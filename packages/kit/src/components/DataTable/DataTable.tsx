@@ -11,6 +11,8 @@ import type { DataTableColumn, DataTableDirection, DataTableLayout, DataTablePro
 import { heightOf, useMeasure, widthOf } from './useMeasure';
 import { useResize } from './useResize';
 import { useRowModel, type SortedRow } from './useRowModel';
+import { useRowArrows } from './useRowArrows';
+import { useRowTabStop } from './useRowTabStop';
 import { useVisibleColumns } from './useVisibleColumns';
 
 /** Rows mounted beyond the viewport on each side. Measured, not assumed (plan 3.3 item 3). */
@@ -61,9 +63,11 @@ function widthGiven<TRow>(widths: DataTableLayout['widths'], column: DataTableCo
 
 /** The width the menu button adds to the commands that end a row. */
 const MENU_ROOM = 30;
+/** What `count` row buttons add to the column of the menu button: 24 px and a gap of 4 for each. */
+const buttonsRoom = (count: number) => count * 28;
 
 /** The columns drawn, in the form the fit takes; the selection column leads the table when there is one. */
-function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, menu: 'none' | 'own' | 'shared', sortable: boolean, widths: DataTableLayout['widths']): Array<FitColumn<SortedRow<TRow>>> {
+function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, menu: 'none' | 'own' | 'shared', sortable: boolean, widths: DataTableLayout['widths'], buttons: number): Array<FitColumn<SortedRow<TRow>>> {
   // The fit samples the sorted rows (the rows in view are rows of the sorted order); a column reads its text from the caller's row.
   const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column, index) => {
     const sorts = sortable && column.sortKey !== undefined;
@@ -77,7 +81,7 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       header: column.hideHeader === true && !sorts ? '' : column.header,
       sortable: sorts,
       // The row's commands make room for the menu button that stands with them.
-      width: menu === 'shared' && trailing && column.width !== undefined ? column.width + MENU_ROOM : column.width,
+      width: menu === 'shared' && trailing && column.width !== undefined ? column.width + MENU_ROOM + buttonsRoom(buttons) : column.width,
       user: widthGiven(widths, column, trailing),
       lead: column.lead,
       trail: column.trail,
@@ -88,7 +92,7 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
     };
   });
   const led: Array<FitColumn<SortedRow<TRow>>> = hasSelection ? [{ id: 'selection', kind: 'fixed', header: '', sortable: false, width: 46, utility: true, text: () => '' }, ...declared] : declared;
-  return menu === 'own' ? [...led, { id: 'row-menu', kind: 'fixed', header: '', sortable: false, width: 46, trailing: true, text: () => '' }] : led;
+  return menu === 'own' ? [...led, { id: 'row-menu', kind: 'fixed', header: '', sortable: false, width: 46 + buttonsRoom(buttons), trailing: true, text: () => '' }] : led;
 }
 
 /** `data-ov-scrolled` for each set of scrolled axes (bit 1 sideways, bit 2 down): a word list the stylesheet reads with `~=`. */
@@ -96,7 +100,7 @@ const SCROLLED_AXES = [undefined, 'inline', 'block', 'inline block'] as const;
 
 /**
  * A table of rows: a named scroll region holding a native table, with a sticky header, sortable columns, an optional selection column and
- * rows that are mounted only while they are in view. It is built on TanStack Table (the row model and the adaptive sort) and TanStack
+ * rows that are mounted only while they are in view. The controls in the rows are one Tab stop (`useRowTabStop`), and the arrows move between them (`useRowArrows`). It is built on TanStack Table (the row model and the adaptive sort) and TanStack
  * Virtual (the window). Rows have one fixed height from the density tokens, and nothing in a row measures or subscribes: a patch to one
  * record renders one row, a click on a checkbox two at most, hover none, and the table has one click handler however many rows it holds.
  * Column widths come from `TableFit`: declared widths, plus a sampled measurement for text columns, and the widths of the person's `layout`.
@@ -126,6 +130,7 @@ export function DataTable<TRow>({
   maxHeight,
   rowMenu,
   rowMenuLabel,
+  rowButtons,
   pending = false,
   rowGlyph,
   groupStart,
@@ -133,6 +138,8 @@ export function DataTable<TRow>({
 }: DataTableProps<TRow>) {
   const regionRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLSpanElement>(null);
+  useRowArrows(regionRef);
+  useRowTabStop(regionRef);
   // Which axes the region is scrolled on, as bits (1 sideways, 2 down): the pinned edge's line shows by it, and on glass, where a sticky cell is clear at rest, so does its cover.
   const [scrolled, setScrolled] = useState(0);
   const scrolledRef = useRef(0);
@@ -157,6 +164,8 @@ export function DataTable<TRow>({
   const hasSelection = selection !== undefined;
   const menuLabel = rowMenu === undefined ? undefined : rowMenuLabel;
   const hasMenu = menuLabel !== undefined;
+  const buttons = hasMenu && rowButtons !== undefined && rowButtons.items.length > 0 ? rowButtons : undefined;
+  const buttonCount = buttons?.items.length ?? 0;
   const placeholder = pending && sorted.length === 0;
   // The selection is unavailable for a reason: its column stays, its checkboxes say why and do nothing. A blank reason is no reason, as a command reads its own.
   const reasonId = useId();
@@ -166,7 +175,7 @@ export function DataTable<TRow>({
   // Rows that end in their own commands keep the menu button in the same cell, so that all of them stay at the end edge.
   const sharesMenu = hasMenu && endsRow(visible, visible.length - 1, canSort);
   const widths = layout?.widths;
-  const fitted = useMemo(() => fitColumns(visible, hasSelection, sharesMenu ? 'shared' : hasMenu ? 'own' : 'none', canSort, widths), [visible, hasSelection, hasMenu, sharesMenu, canSort, widths]);
+  const fitted = useMemo(() => fitColumns(visible, hasSelection, sharesMenu ? 'shared' : hasMenu ? 'own' : 'none', canSort, widths, buttonCount), [visible, hasSelection, hasMenu, sharesMenu, canSort, widths, buttonCount]);
   const first = items?.[0];
   const last = items?.at(-1);
   const { plan, inputs } = useTableFit({
@@ -279,6 +288,12 @@ export function DataTable<TRow>({
 
     const control = target.closest(INTERACTIVE);
     if (control !== null && element.contains(control)) {
+      // One handler for every row's buttons, as for every row's checkbox.
+      const pressed = control.getAttribute('data-ov-row-button');
+      if (pressed !== null && control instanceof HTMLElement && control.getAttribute('aria-disabled') !== 'true') {
+        buttons?.onPress(original, pressed, control);
+      }
+
       // The row's own checkbox is the one control the table handles: one handler for every row's. While the selection is unavailable it does nothing.
       if (control.hasAttribute('data-ov-select') && selectReason === undefined) {
         selection?.onToggle(original);
@@ -288,7 +303,7 @@ export function DataTable<TRow>({
     }
 
     onRowActivate?.(original, event);
-  }, [sorted, selectReason, selection, onRowActivate]);
+  }, [sorted, selectReason, selection, onRowActivate, buttons]);
 
   const { totalSize } = windowed;
   const body = useMemo(() => (
@@ -305,12 +320,13 @@ export function DataTable<TRow>({
       menu={rowMenu}
       menuLabel={menuLabel}
       sharesMenu={sharesMenu}
+      buttons={buttons}
       groupStart={sort === undefined ? groupStart : undefined}
       span={fitted.length}
       placeholder={placeholder}
       onClick={onBodyClick}
     />
-  ), [sorted, items, totalSize, rowHeight, visible, selection, selectReason, reasonId, pins, rowMenu, menuLabel, sharesMenu, sort, groupStart, fitted.length, placeholder, onBodyClick]);
+  ), [sorted, items, totalSize, rowHeight, visible, selection, selectReason, reasonId, pins, rowMenu, menuLabel, sharesMenu, buttons, sort, groupStart, fitted.length, placeholder, onBodyClick]);
 
   // Moving the body window changes none of the header controls or their drag bindings.
   const header = useMemo(() => (
