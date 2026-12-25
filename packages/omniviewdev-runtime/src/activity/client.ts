@@ -109,6 +109,9 @@ export const activityClient = {
     invoke<ActivityRecord>('RequestCancellation', id).then(projectActivityRecord),
   /** Brings the question a run waits for to the front. `another`: the one that is open is not of this run, and `other` is the run it is of. */
   showQuestion: (id: string) => invoke<{ readonly shown: boolean; readonly another: boolean; readonly other?: string }>('ShowQuestion', id),
+  /** Asks which of these runs this window tells the person of. The others are told of elsewhere, or were already; `later`: ask again. */
+  takeNotices: (ids: readonly string[], question: boolean, visible: boolean, focused: boolean) =>
+    invoke<{ readonly mine: readonly string[]; readonly later: readonly string[] }>('TakeNotices', ids, question, visible, focused),
   startResourceAction: startResourceOnlyAction,
 };
 export type ActivityClient = typeof activityClient;

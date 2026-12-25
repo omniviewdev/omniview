@@ -58,6 +58,8 @@ export type ActivityRecordLike = {
   readonly declined?: boolean | undefined;
   /** The run waits for the answer to its question. */
   readonly asking?: boolean | undefined;
+  /** RFC 3339: when that question was answered. The work began then. */
+  readonly answeredAt?: string | undefined;
   /** There is a run to read (`ActivityFeed.readRun`), and what a list shows of it. */
   readonly run?: { readonly revision: number; readonly phase?: string | undefined; readonly failed?: number | undefined; readonly blocked?: boolean | undefined; readonly unknown?: boolean | undefined } | undefined;
   readonly presentation: {
@@ -88,6 +90,9 @@ export function retryableActivity(record: ActivityRecordLike): boolean {
 /** What became of the wish to see a question. `another`: the one that is open is not of this run; `other` is the run it is of, where it is of one. */
 export type QuestionShown = { readonly shown: boolean; readonly another: boolean; readonly other?: string | undefined };
 
+/** `mine`: this window tells of them. `later`: another one may first, and this one asks again. */
+export type NoticeTurns = { readonly mine: readonly string[]; readonly later: readonly string[] };
+
 /** The records as the window holds them, what a failed observation of the service says, and the two things a tool asks of the service. `getSnapshot` answers the same array until the records change. */
 export type ActivityFeed = {
   readonly getSnapshot: () => readonly ActivityRecordLike[];
@@ -108,6 +113,8 @@ export type ActivityFeed = {
   readonly restore: (id: string) => Promise<unknown>;
   /** Brings the question a run waits for to the front. False: there is none to bring. */
   readonly showQuestion: (id: string) => Promise<QuestionShown>;
+  /** Asks which of these runs this window tells of (`TakeNotices`): that they ended, or that they wait for an answer. Absent: the window tells of none. */
+  readonly takeNotices?: ((ids: readonly string[], question: boolean, isVisible: boolean, isFocused: boolean) => Promise<NoticeTurns>) | undefined;
   /** How a run stands, for this window only. Absent: the window reads none. */
   readonly readRun?: ((id: string) => Promise<RunAnswer>) | undefined;
 };
@@ -173,7 +180,7 @@ export type ActivityFeedControl = {
 
 const NONE: readonly ActivityRecordLike[] = Object.freeze([]);
 
-export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRead' | 'clear' | 'restore' | 'readRun'> & Partial<Pick<ActivityFeed, 'showQuestion'>>): ActivityFeedControl {
+export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRead' | 'clear' | 'restore' | 'readRun'> & Partial<Pick<ActivityFeed, 'showQuestion' | 'takeNotices'>>): ActivityFeedControl {
   let records = NONE;
   let failure: string | undefined;
   const listeners = new Set<() => void>();
@@ -193,6 +200,7 @@ export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRea
       restore: async (id) => calls.restore(id),
       showQuestion: async (id) => (await calls.showQuestion?.(id)) ?? { shown: false, another: false },
       readRun: calls.readRun,
+      takeNotices: calls.takeNotices,
     },
     push: (next, unavailable) => {
       if (next === records && unavailable === failure) {

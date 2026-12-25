@@ -283,6 +283,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   2352399502: 'UiInspection.GetStatus',
   2366942716: 'WindowClient.MoveToPointer',
   2377770278: '_metric_servicewrapper.SaveMetricViewSourceSelection',
+  2380225135: '_activity_frontendservice.TakeNotices',
   2381063937: 'DevServerManager.RebuildPlugin',
   2385724176: '_plugin_credentialservice.SetCredentialBinding',
   2385742367: '_actions_service.Preview',
