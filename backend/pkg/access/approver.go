@@ -237,6 +237,9 @@ func (e LinkedEvidence) Consistent() bool {
 // Confirmation describes one host-admitted request awaiting an approver's answer. It is what the consent window shows a person, field for
 // field: its JSON is the prompt the window decodes, so a member is not renamed, retyped or dropped without the window. A question of kind
 // automation is the one that the window is never shown: it is put to the approver of the grant that asks, and the window refuses a kind it does not know.
+//
+// Message is a plugin's words where ProviderDeclared, and the host's otherwise. In the host's, each line ahead of the first empty line is a consequence that the window keeps in the open; what
+// follows that line explains, and the window puts it behind a help glyph.
 type Confirmation struct {
 	ID             string `json:"id"`
 	MCPName        string `json:"mcpName"`

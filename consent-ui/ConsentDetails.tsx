@@ -223,11 +223,12 @@ function Linked({ evidence }: { readonly evidence: LinkedEvidence }) {
   );
 }
 
-function Prose({ title, message }: { readonly title: string; readonly message: string }) {
+/** `isHosts` says that the message is the host's own, whose line feeds are its lines; in anyone else's a line feed is a character to be seen. */
+function Prose({ title, message, isHosts }: { readonly title: string; readonly message: string; readonly isHosts: boolean }) {
   return (
     <>
       {title && <p><bdi>{visibleText(title)}</bdi></p>}
-      {message && <p><bdi>{visibleText(message)}</bdi></p>}
+      {message && <p><bdi>{visibleText(message, isHosts)}</bdi></p>}
     </>
   );
 }
@@ -348,6 +349,8 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
   // Effect classification does not attest who authored the display text.
   const hasHostProse = request.stage === 'settings' || request.stage === 'credential' || request.stage === 'resource-delete' || request.stage === 'plugin-install';
   const hasProse = request.title !== '' || request.message !== '';
+  // What changed since a deletion was asked names what a plugin named, so its line feeds are not the host's.
+  const isHostLines = !request.providerDeclared && request.stage !== 'resource-delete';
   const hasDisplayNames = request.pluginName !== '' || request.connectionName !== '';
   const details = request.stage === 'action-batch' || request.stage === 'resource-delete' || request.stage === 'command'
     ? request.details : undefined;
@@ -472,13 +475,13 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
       {hasHostProse && hasProse && (
         <section aria-label="Host details">
           <h2>Host details</h2>
-          <Prose title={request.title} message={request.message} />
+          <Prose title={request.title} message={request.message} isHosts={isHostLines} />
         </section>
       )}
       {((!hasHostProse && hasProse) || hasDisplayNames) && (
         <section aria-label={REQUEST_DETAILS}>
           <h2>{REQUEST_DETAILS}</h2>
-          {!hasHostProse && <Prose title={request.title} message={request.message} />}
+          {!hasHostProse && <Prose title={request.title} message={request.message} isHosts={isHostLines} />}
           {hasDisplayNames && <dl>
             {request.pluginName && <>
               <dt>Provider name</dt>

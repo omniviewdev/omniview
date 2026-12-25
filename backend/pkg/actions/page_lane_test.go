@@ -798,6 +798,9 @@ func TestReadLaneAsksForAReadThatDeclaresAConfirmation(t *testing.T) {
 	_, err = hub.Action(pageLaneContext(ctx, laneRead), pipelineGuardPlugin, request)
 	requirePipelineCode(t, err, "DECLINED")
 	page := <-presented
+	// The question of a page's call says that a page of the plugin asks, on this lane as on the run lane.
+	require.Empty(t, menu.PageOf)
+	require.Equal(t, pipelineGuardPlugin, page.PageOf)
 	require.Equal(t, menu.Title, page.Title)
 	require.Equal(t, menu.Effect, page.Effect)
 	require.Equal(t, menu.ArgumentsJSON, page.ArgumentsJSON)

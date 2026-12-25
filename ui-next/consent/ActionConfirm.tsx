@@ -8,8 +8,8 @@ import styles from './ActionConfirm.module.css';
 // A parameter's value and name are cut where they are long, and the cut is said. The whole text is in Details.
 const VALUE_LIMIT = 300;
 const NAME_LIMIT = 100;
-// The first sentence of a message, and what follows it.
-const FIRST_SENTENCE = /^(.*?[.!?])\s+(\S.*)$/s;
+// What divides the host's own message: each line ahead of it stays in the open, and what follows it explains.
+const EXPLAINS = '\n\n';
 // How many types or scopes a fact names beside its number, and how many parts of a scope have a row. The details name them all.
 const NAMED_LIMIT = 2;
 const SCOPE_LIMIT = 3;
@@ -351,15 +351,17 @@ function Clamped({ text, isOpen, isCut, onCut, onToggle }: { readonly text: stri
   );
 }
 
-/** The host's own message: one sentence in the open, and what explains it behind a help glyph, whole in Details. */
+/** The host's own message: each consequence a line in the open, and what explains them behind a help glyph, whole in Details. */
 function Said({ text }: { readonly text: string }) {
-  const [, first = text, rest] = FIRST_SENTENCE.exec(text) ?? [];
-  return (
-    <Text as="p">
-      <bdi>{first}</bdi>
-      {rest !== undefined && <>{' '}<Badge icon="circle-help" label="About this request" detail={rest} /></>}
+  const at = text.indexOf(EXPLAINS);
+  const lines = (at < 0 ? text : text.slice(0, at)).split('\n');
+  const why = at < 0 ? '' : visibleText(text.slice(at + EXPLAINS.length));
+  return lines.map((line, index) => (
+    <Text key={index} as="p">
+      <bdi>{visibleText(line)}</bdi>
+      {why !== '' && index === lines.length - 1 && <>{' '}<Badge icon="circle-help" label="About this request" detail={why} /></>}
     </Text>
-  );
+  ));
 }
 
 // The page is the window: no card, no backdrop, no close control. The native window's own close denies.
@@ -466,7 +468,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
       : batch !== undefined ? joined(batch.targets.map(({ reference }) => reference.address.scope)) : scopeOfTarget(request.target.Scope)
         // An action on a type names no object: that its scope takes any id is not a fact of a target.
         ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);
-  const message = visibleText(request.message.trim());
+  const message = request.message.trim();
   // What a person types before a destructive request can be approved: the name of its one subject, when it is short enough to be read and typed and is drawn as it is, with no marker for a hidden character, so that what is read is what is
   // typed. Otherwise it is a word of the host's own, never one that a plugin wrote: a batch has no one name, a name that is cut or marked cannot be typed, and a question with no subject (an agent's) has none to ask for.
   const isBatch = 'details' in request && request.details.kind === 'batch' && request.details.targets.length > 1;
@@ -523,11 +525,11 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
         </dl>}
         {/* It follows the facts, so that no message, whoever writes it, ever pushes one of them out of view. */}
         {message !== '' && <div id={messageId} className={styles.message}>
-          {request.providerDeclared ? <Clamped text={message} isOpen={isMore} isCut={isCut} onCut={onCut} onToggle={() => {
+          {request.providerDeclared ? <Clamped text={visibleText(message)} isOpen={isMore} isCut={isCut} onCut={onCut} onToggle={() => {
             setMore(!isMore);
           }} />
-            // What changed since a deletion was asked is a fact of it, each sentence, and none of them explains.
-            : request.stage === 'resource-delete' ? <Text as="p"><bdi>{message}</bdi></Text> : <Said text={message} />}
+            // What changed since a deletion was asked names what a plugin named: no line of it is the host's to give away.
+            : request.stage === 'resource-delete' ? <Text as="p"><bdi>{visibleText(message)}</bdi></Text> : <Said text={message} />}
         </div>}
         {borrowed?.given !== undefined && borrowed.given.length > 0 && <Given parameters={borrowed.given} />}
         {context !== undefined && <Why context={context} />}

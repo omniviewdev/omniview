@@ -36,7 +36,8 @@ const (
 	installStage  = "plugin-install"
 	installAction = "plugin.install-file"
 	// unsignedTrust comes first: the consent page cuts a long message.
-	unsignedTrust = "Not signed: it runs code with your permissions. Install only what you trust."
+	unsignedTrust = "Not signed: it runs code with your permissions."
+	trustAdvice   = "Install only what you trust."
 	// quotedName is how much of a name that a package gives is quoted in the question, and quotedVersion of a version.
 	quotedName    = 24
 	quotedVersion = 32
@@ -239,23 +240,24 @@ func shownVersion(version string) string {
 }
 
 // installQuestion is what the consent window says of a package: that nobody signed it, which installed plugin it replaces and
-// what that one keeps, and what happens to it. What matters comes first: the page cuts a long message.
+// what that one hands over, and what happens to it. What it costs is a line each in the open; what explains it follows an empty
+// line, which the page puts behind a help glyph (see [access.Confirmation]).
 func installQuestion(selection *localPluginSelection, installed installedIdentity) (access.Confirmation, error) {
 	meta := selection.meta
 	name := shownName(meta.Name, meta.ID)
-	verb, message := "Install", []string{unsignedTrust}
+	verb, open, why := "Install", []string{unsignedTrust}, []string{trustAdvice}
 	if installed.present {
 		// The plugin that is replaced is named as it is installed, whatever the file calls itself.
 		offered := name
 		name = shownName(installed.name, meta.ID)
-		var said []string
-		verb, said = replacementSentences(installed, meta, name, offered)
-		message = append(message, said...)
+		var lines, said []string
+		verb, lines, said = replacementSentences(installed, meta, name, offered)
+		open, why = append(open, lines...), append(why, said...)
 	} else {
-		message = append(message, fmt.Sprintf("Plugin id: %s.", meta.ID))
+		why = append(why, fmt.Sprintf("Plugin id: %s.", meta.ID))
 	}
 	if selection.rosetta {
-		message = append(message, "It is built for Intel Macs and runs through Rosetta.")
+		why = append(why, "It is built for Intel Macs and runs through Rosetta.")
 	}
 	// "Update Flux to 2.0.0?", and "Install Flux 2.0.0?".
 	link := " "
@@ -282,52 +284,55 @@ func installQuestion(selection *localPluginSelection, installed installedIdentit
 		Target:         invocation.Target{Provider: "", Connection: "", ResourceType: "", Object: meta.ID, Action: installAction, Scope: nil},
 		PolicyRevision: 0, CatalogRevision: 0, Stage: installStage,
 		Title:   fmt.Sprintf("%s %s%s%s?", verb, name, link, shownVersion(meta.Version)),
-		Message: strings.Join(message, " "), Label: verb, Effect: "write", ProviderDeclared: false,
+		Message: strings.Join(open, "\n") + "\n\n" + strings.Join(why, " "), Label: verb, Effect: "write", ProviderDeclared: false,
 		DescriptorDigest: "", Generation: "", Incarnation: "", GrantID: "",
 		Subject: &access.Subject{Name: name, Kind: "Plugin package", Meta: filepath.Base(selection.path)},
 		Origin:  nil, PageOf: "", Context: nil, DependentCounts: nil, LinkedEvidence: nil,
 	}, nil
 }
 
-// replacementSentences are the verb of a question about a package of an installed plugin, called name, and what is said of
-// the replacement. offered is what the package calls itself.
-func replacementSentences(installed installedIdentity, meta *config.PluginMeta, name, offered string) (string, []string) {
-	verb, age := replacement(installed.version, meta.Version)
-	said := []string{fmt.Sprintf("This replaces “%s” (%s) %s. The new code gets its data and saved credentials.",
-		name, meta.ID, shownVersion(installed.version))}
+// replacementSentences are the verb of a question about a package of an installed plugin, called name, the lines that say in the
+// open what the replacement costs, and the sentences that explain it. offered is what the package calls itself.
+func replacementSentences(installed installedIdentity, meta *config.PluginMeta, name, offered string) (string, []string, []string) {
+	verb, age, risk := replacement(installed.version, meta.Version)
+	open := []string{fmt.Sprintf("Replaces “%s”. Gets its data and sign-ins.", name)}
+	why := []string{fmt.Sprintf("This replaces “%s” (%s) %s.", name, meta.ID, shownVersion(installed.version))}
 	if offered != name {
-		said = append(said, fmt.Sprintf("This file calls itself “%s”.", offered))
+		open = append(open, fmt.Sprintf("This file calls itself “%s”.", offered))
+	}
+	if risk != "" {
+		open = append(open, risk)
 	}
 	if installed.fromRegistry {
-		said = append(said, "The installed copy came from a registry; this file did not.")
+		why = append(why, "The installed copy came from a registry; this file did not.")
 	}
 	if age != "" {
-		said = append(said, age)
+		why = append(why, age)
 	}
 	if installed.devPath != "" {
-		said = append(said, "It also removes the link to its development folder.")
+		why = append(why, "It also removes the link to its development folder.")
 	}
 	switch {
 	case !installed.enabled:
-		said = append(said, "The plugin is turned off and stays off.")
+		why = append(why, "The plugin is turned off and stays off.")
 	case installed.running:
-		said = append(said, "Omniview restarts it.")
+		why = append(why, "Omniview restarts it.")
 	}
-	return verb, said
+	return verb, open, why
 }
 
-// replacement is the verb of a question about a package of a plugin that is installed at version have, and what is to be said
-// of the two versions.
-func replacement(have, version string) (string, string) {
+// replacement is the verb of a question about a package of a plugin that is installed at version have, what is to be said of
+// the two versions, and what of them may cost the person something.
+func replacement(have, version string) (string, string, string) {
 	installed, offered := "v"+strings.TrimPrefix(have, "v"), "v"+strings.TrimPrefix(version, "v")
 	switch {
 	case have == version:
-		return "Reinstall", "It is the same version."
+		return "Reinstall", "It is the same version.", ""
 	case !semver.IsValid(installed) || !semver.IsValid(offered):
-		return "Replace", ""
+		return "Replace", "", ""
 	case semver.Compare(offered, installed) < 0:
-		return "Downgrade", "This file is older: the data may not work with it."
+		return "Downgrade", "", "This file is older: the data may not work with it."
 	default:
-		return "Update", ""
+		return "Update", "", ""
 	}
 }

@@ -580,7 +580,8 @@ func TestApplyShowsNoNameBeneathAHiddenField(t *testing.T) {
 	problem := requireAppError(t, err)
 	require.Equal(t, "The resource changed since it was read. These fields no longer hold what was read: note.", problem.Detail)
 	require.Len(t, provider.patches[0].Patch, 4, "the plugin is sent each change")
-	require.Contains(t, f.asked[0].Message, merged)
+	open, _, _ := strings.Cut(f.asked[0].Message, "\n\n")
+	require.Equal(t, "Changes only the listed fields.\n"+merged, open, "what else changes is said in the open")
 	require.Zero(t, f.asked[0].Context.OmittedChanges)
 	for _, part := range []any{f.asked, preview, problem, record, f.activity.Snapshot(), f.logs.Records()} {
 		shown := fmt.Sprintf("%+v", part)
@@ -596,7 +597,7 @@ func TestApplyQuestionSaysThePluginCannotPreview(t *testing.T) {
 	f.withModes(t, applyModes{patch: true})
 	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
 	require.NoError(t, err)
-	require.Equal(t, "Changes only the listed fields. "+cannotPreview, f.asked[0].Message)
+	require.Equal(t, "Changes only the listed fields.\n\n"+cannotPreview, f.asked[0].Message)
 }
 
 // No dry run is made for a question that could not be asked.
@@ -773,7 +774,7 @@ func TestApplySendsAPatchOfExactlyWhatTheQuestionShows(t *testing.T) {
 		{Path: "/ports", Op: "replace", Before: `[80,81]`, After: `[80,82]`},
 		{Path: "/replicas", Op: "replace", Before: "1", After: "3"},
 	}, f.asked[0].Context.Changes)
-	require.Equal(t, "Changes only the listed fields. "+cannotPreview, f.asked[0].Message)
+	require.Equal(t, "Changes only the listed fields.\n\n"+cannotPreview, f.asked[0].Message)
 	require.Contains(t, f.asked[0].ArgumentsJSON, `"patch":{"sha256":"`)
 	require.NotContains(t, f.asked[0].ArgumentsJSON, `"object"`)
 	requireNoSecret(t, f)
@@ -836,7 +837,7 @@ func TestApplyThatNoPatchCanCarryReplacesTheObjectAndSaysSo(t *testing.T) {
 	require.Empty(t, provider.patches)
 	require.Len(t, f.mutations, 1)
 	require.Nil(t, f.mutations[0].Patch)
-	require.Equal(t, "Replaces the whole resource. "+cannotPreview, f.asked[0].Message)
+	require.Equal(t, "Replaces the whole resource.\n\n"+cannotPreview, f.asked[0].Message)
 }
 
 // A conflict names fields in the host's words: only places the host sent are named, from the host's own paths, the rest are counted, and nothing of the

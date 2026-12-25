@@ -1090,20 +1090,24 @@ describe('next consent window', () => {
     expect(short.prompt.queryByRole('button', { name: 'More' })).toBeNull();
   });
 
-  it('keeps one sentence of the host\'s own message in the open, and the sentences that explain it behind a help glyph and in Details', async () => {
-    const message = 'Replaces the whole resource. This plugin cannot preview a write. The dry run stores something else.';
+  it('keeps each consequence of the host\'s own message on a line in the open, and what explains them behind a help glyph and in Details', async () => {
+    const message = 'Not signed: it runs code with your permissions.\nReplaces “Flux”. Gets its data and sign-ins.\n\nInstall only what you trust. The installed copy came from a registry.';
     const { prompt } = await show({ providerDeclared: false, message });
-    expect(prompt.getByText('Replaces the whole resource.')).toBeVisible();
-    expect(prompt.queryByText(message)).toBeNull();
+    expect(prompt.getByText('Not signed: it runs code with your permissions.')).toBeVisible();
+    expect(prompt.getByText('Replaces “Flux”. Gets its data and sign-ins.')).toBeVisible();
+    expect(prompt.getByText(/Install only what you trust/)).not.toBeVisible();
     const help = prompt.getByRole('img', { name: 'About this request' });
     expect(help).toHaveAttribute('tabindex', '0');
-    expect(help).toHaveAttribute('data-ov-tip', 'About this request\nThis plugin cannot preview a write. The dry run stores something else.');
+    expect(help).toHaveAttribute('data-ov-tip', 'About this request\nInstall only what you trust. The installed copy came from a registry.');
     await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
-    expect(prompt.getByText(message)).toBeVisible();
+    expect(prompt.getByRole('region', { name: 'Request details (may include provider text)' }).textContent).toContain(message);
     cleanup();
 
-    const one = await show({ providerDeclared: false, message: 'This cannot be undone.' });
-    expect(one.prompt.queryByRole('img', { name: 'About this request' })).toBeNull();
+    // A message that marks no explanation is whole in the open, however many sentences it has.
+    const all = 'This preset can allow more tools. Applying it clears overrides.';
+    const whole = await show({ providerDeclared: false, message: all });
+    expect(whole.prompt.getByText(all)).toBeVisible();
+    expect(whole.prompt.queryByRole('img', { name: 'About this request' })).toBeNull();
   });
 
   it('never lets a label of a plugin with more spaces in it pass for one of the host\'s own', async () => {

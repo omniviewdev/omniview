@@ -133,20 +133,25 @@ func (d *applyDiff) refusal() string {
 
 // message is what the question says of the write beside its lists.
 func (r *applyReview) message(write applyWrite) string {
-	message := applyReplaces
+	// What the write does, and what else it changes, are lines in the open; why the server was not asked, or answers otherwise, follows an empty line (see [access.Confirmation]).
+	open := applyReplaces
 	if write.sent.Patch != nil {
-		message = applyPatches
-	}
-	if !write.previews {
-		message += " " + ApplyNoPreviewWarning
-	}
-	if len(r.server.changes) > 0 || r.server.unlisted() > 0 {
-		message += " " + ApplyStoresOtherWarning
+		open = applyPatches
 	}
 	if r.sent.merged > 0 {
-		message += " " + strconv.Itoa(r.sent.merged) + applyMergedSuffix
+		open += "\n" + strconv.Itoa(r.sent.merged) + applyMergedSuffix
 	}
-	return message
+	var why []string
+	if !write.previews {
+		why = append(why, ApplyNoPreviewWarning)
+	}
+	if len(r.server.changes) > 0 || r.server.unlisted() > 0 {
+		why = append(why, ApplyStoresOtherWarning)
+	}
+	if len(why) == 0 {
+		return open
+	}
+	return open + "\n\n" + strings.Join(why, " ")
 }
 
 // applyRows is a list as the question carries it, every row of it: the host built each text to read as it is, so none is cleaned again.

@@ -457,7 +457,7 @@ const (
 
 // pageOf is the plugin whose page started this run, or empty for the window's own.
 func pageOf(ctx context.Context, target invocation.Target) string {
-	if pageLaneOf(ctx) != laneRun {
+	if pageLaneOf(ctx) == "" {
 		return ""
 	}
 	return target.Provider
