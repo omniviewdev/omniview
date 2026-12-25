@@ -107,7 +107,10 @@ export function ListRows({ label, rows, ...rest }: ListRowsProps) {
 }
 
 function Item({ row }: { readonly row: ListRow }) {
+  // Of the row's one description or of its panel: a row has only one of the two.
   const reasonId = useId();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const cells = (
     <>
       {drawn(row.icon) ? (
@@ -141,7 +144,27 @@ function Item({ row }: { readonly row: ListRow }) {
       </Link>
     );
   } else if (row.panel !== undefined) {
-    body = <PanelControl panel={row.panel} hint={row.tip}>{cells}</PanelControl>;
+    // The row's tip is the control's, so that it is not said over the panel, which is a child of the row.
+    body = (
+      <>
+        <button {...dataAttributes(tip(row.tip))} ref={trigger} type="button" data-ov-action="panel" aria-haspopup="dialog" aria-expanded={open} onClick={() => {
+          setOpen(!open);
+        }}>
+          {cells}
+        </button>
+        {open ? (
+          <PopoverPanel id={reasonId} label={row.panel.label} anchor={trigger} width={360} align="start" onClose={(back) => {
+            if (back) {
+              trigger.current?.focus({ preventScroll: true });
+            }
+
+            setOpen(false);
+          }}>
+            {row.panel.content}
+          </PopoverPanel>
+        ) : null}
+      </>
+    );
   } else if (row.onActivate !== undefined) {
     const reason = row.disabledReason !== undefined && row.disabledReason.trim() !== '' ? row.disabledReason : undefined;
     const activate = row.onActivate;
@@ -177,43 +200,5 @@ function Item({ row }: { readonly row: ListRow }) {
         </div>
       ) : null}
     </li>
-  );
-}
-
-/** The control of a row with a panel. The row's tip is the control's, so that it is not said over the panel, which is a child of the row. */
-function PanelControl({ panel, hint, children }: { readonly panel: ListRowPanel; readonly hint: string | undefined; readonly children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const id = useId();
-  const close = (returnToTrigger: boolean) => {
-    if (returnToTrigger) {
-      trigger.current?.focus({ preventScroll: true });
-    }
-
-    setOpen(false);
-  };
-
-  return (
-    <>
-      <button
-        {...dataAttributes(tip(hint))}
-        ref={trigger}
-        type="button"
-        data-ov-action="panel"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={() => {
-          setOpen(!open);
-        }}
-      >
-        {children}
-      </button>
-      {open ? (
-        <PopoverPanel id={id} label={panel.label} anchor={trigger} width={360} align="start" onClose={close}>
-          {panel.content}
-        </PopoverPanel>
-      ) : null}
-    </>
   );
 }
