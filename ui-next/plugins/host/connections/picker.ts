@@ -67,7 +67,7 @@ export function pickerOf({ plugin, connections, named, text, icon, onOpen, onCho
     id: connection.key,
     label: connection.name,
     detail: connection.detail,
-    state: faceOf(connection.state),
+    state: faceOf(connection),
     reason: reasonOf(connection),
     busy: connection.state === 'connecting',
   }));

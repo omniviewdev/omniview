@@ -218,7 +218,7 @@ function namesOf(state: ConnectionsState): ConnectionNames {
   for (const connection of state.connections) {
     const name = plain(connection.name, BOUNDS.label);
     const connected = connection.state === 'connected';
-    byKey.set(JSON.stringify([connection.plugin, connection.key]), { name, face: faceOf(connection.state), connected, code: connection.code });
+    byKey.set(JSON.stringify([connection.plugin, connection.key]), { name, face: faceOf(connection), connected, code: connection.code });
     byPlugin.set(connection.plugin, [...(byPlugin.get(connection.plugin) ?? []), { key: connection.key, name, connected }]);
   }
 

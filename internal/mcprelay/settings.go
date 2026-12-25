@@ -175,6 +175,35 @@ func (s *ServiceWrapper) updateSettings(ctx context.Context, change settingsChan
 	return err
 }
 
+// EndConnectionGrants ends what the rules of a connection give agents (Config.endGrants): it was given for the system that the connection
+// reached before. It asks no one, being a narrowing, and fails where the change could not be saved: a restart would give it back.
+func (r *Relay) EndConnectionGrants(ctx context.Context, pluginID, connectionID string) error {
+	r.mu.Lock()
+	if !r.loaded {
+		r.mu.Unlock()
+		return errSettingsNotLoaded
+	}
+	next := r.cfg.clone()
+	if !next.endGrants(pluginID, connectionID, r.readTools()) && !r.unsaved {
+		r.mu.Unlock()
+		return nil
+	}
+	r.adoptPolicyLocked(next)
+	r.projectPolicyLocked(r.configRevision, false)
+	ready, err := r.inventoryReady, r.save(next)
+	r.unsaved = err != nil
+	r.mu.Unlock()
+	if !ready {
+		r.resync()
+	}
+	r.emit(EventConfigChanged, "")
+	if err != nil {
+		r.log.Errorw(ctx, "mcp relay: a change that takes access away is in force and could not be saved", errorLogFields(err)...)
+		return fmt.Errorf("%w: %w", errNotSaved, err)
+	}
+	return nil
+}
+
 // keyChange describes a change of an agent sharing control to [ServiceWrapper.updateKey].
 type keyChange struct {
 	// operation names the change in the question to the person, in the admission and in the record.

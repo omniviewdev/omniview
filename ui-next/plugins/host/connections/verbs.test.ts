@@ -16,6 +16,7 @@ async function build(reach = { tabs: 0, sessions: 0 }, history?: ConnectionHisto
   let listed: StateRecord[] = [record('north', 'CONNECTED'), record('south', 'DISCONNECTED')];
   const api = {
     ...unusedVerbs,
+    accept: vi.fn<ConnectionsApi['accept']>(),
     states: vi.fn(async () => Promise.resolve({ acme: listed })),
     start: vi.fn<ConnectionsApi['start']>(async () => Promise.resolve({ status: 'CONNECTED' })),
     check: vi.fn<ConnectionsApi['check']>(),

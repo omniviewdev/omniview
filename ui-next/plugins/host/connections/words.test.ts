@@ -93,14 +93,14 @@ describe('faceOf', () => {
     ['unreachable', 'error', 'Not responding'],
     ['failed', 'error', 'Connection failed'],
   ] as const)('says %s with the role %s and the word "%s"', (state, role, word) => {
-    expect(faceOf(state)).toEqual({ role, word });
+    expect(faceOf({ state })).toEqual({ role, word });
   });
 
   it('has one word for each state, so that no two states are told apart by their glyph alone', () => {
     const everyState: Readonly<Record<ConnectionState, true>> = { connected: true, connecting: true, disconnected: true, unauthorized: true, forbidden: true, certificate: true, unreachable: true, failed: true };
     const states = Object.keys(everyState) as ConnectionState[];
 
-    const words = states.map((state) => faceOf(state).word);
+    const words = states.map((state) => faceOf({ state }).word);
 
     expect(new Set(words).size).toBe(states.length);
     expect(words.every((word) => word.trim() !== '')).toBe(true);

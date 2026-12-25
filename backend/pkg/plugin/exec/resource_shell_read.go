@@ -43,6 +43,19 @@ const (
 	shellReasonDetailLimit = 512
 )
 
+// What the screen of a shell says when it is over because its connection now reaches another system. Written after the shell's own output.
+const shellMovedLine = "\r\nThe connection points at another cluster now.\r\n"
+
+// toldMoved ends the last frame of a shell of such a connection with that line, whatever else was to be said of its end.
+func (c *controller) toldMoved(s *resourceShell, frame *ResourceShellRead) *ResourceShellRead {
+	// The plugin may end the shell before the host has closed it.
+	if s.moved || c.moved != nil && c.moved(s.plugin, s.route.Connection) {
+		frame.State, frame.Reason = shellEnded, nil
+		frame.Data = append(frame.Data[:len(frame.Data):len(frame.Data)], shellMovedLine...)
+	}
+	return frame
+}
+
 // Protected by controller.mu. No fanout, polling, unbounded channel, or per-keystroke provider read.
 // A stalled window cannot block the shared provider mux. Overflow fails this session explicitly.
 type shellOutput struct {
@@ -118,7 +131,7 @@ func (c *controller) readResourceShell(ctx context.Context, owner shellOwner, id
 			return nil, err
 		}
 		if c.resourceShells[id] != s {
-			return shellRead(nil, shellDetached), nil
+			return c.toldMoved(s, shellRead(nil, shellDetached)), nil
 		}
 		// The output is read for the provider's report in the order the window gets it, the replay first: a report that has not all come yet waits for the rest.
 		data, final := s.output.pending, s.output.final
@@ -135,7 +148,7 @@ func (c *controller) readResourceShell(ctx context.Context, owner shellOwner, id
 			frame.Reason = s.output.reason // only the provider's error sets one, and it fails the shell in the same step
 			frame.Shell = shell
 			c.forgetResourceShellLocked(s)
-			return frame, nil
+			return c.toldMoved(s, frame), nil
 		}
 		c.mu.Unlock()
 		select {
