@@ -229,6 +229,11 @@ export class RunResult {
     "record"?: activity$0.Record | null;
     "delete"?: DeleteBatchResult | null;
 
+    /**
+     * ActivityID is the record of a page's run that was answered while it goes on, and empty for every other run.
+     */
+    "activityId"?: string;
+
     /** Creates a new RunResult instance. */
     constructor($$source: Partial<RunResult> = {}) {
 
