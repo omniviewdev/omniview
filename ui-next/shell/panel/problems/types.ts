@@ -30,6 +30,10 @@ export type Condition = {
   readonly fixes?: Fixes | undefined;
   /** The finding the row is of, where it is one: it has a sheet. */
   readonly finding?: FindingRef | undefined;
+  /** A row that stands for what one check says of the things of one owner: how many of what, and whether they are listed under it. */
+  readonly group?: { readonly id: string; readonly count: number; readonly owner: string; readonly things: string; readonly open: boolean } | undefined;
+  /** A row listed under its group. */
+  readonly member?: boolean | undefined;
 };
 
 export type Fixes = ReadonlyArray<{
@@ -77,6 +81,8 @@ export type Problems = {
   readonly subscribe: (listener: () => void) => () => void;
   /** Lists what matches this search, in the host's query language: the text is sent as it is. */
   readonly search: (query: string) => void;
+  /** Lists the members of a group under its row, or stops listing them. */
+  readonly toggle: (group: string) => void;
   /** Reads the list again. */
   readonly retry: () => void;
 };

@@ -126,7 +126,10 @@ func newRig(t *testing.T) *rig {
 		ID: checkID, Version: "1.0.0", Title: "Widget has failed", Category: check.CategoryReliability,
 		Severity: severity.Error, Maturity: check.MaturityStable, Target: check.Target{Provider: plugin, Type: "widget"},
 		When: `self.facts.status == "failed"`, Message: "the widget has failed",
-		Evidence: map[string]string{"status": "self.facts.status", "token": `has(self.facts.token) ? self.facts.token : ""`},
+		Evidence: map[string]string{
+			"status": "self.facts.status", "token": `has(self.facts.token) ? self.facts.token : ""`,
+			"ownerKind": `has(self.facts.owner) ? "Set" : ""`, "ownerName": `has(self.facts.owner) ? self.facts.owner : ""`,
+		},
 	}}}}))
 	require.NoError(t, r.engine.Observe(observed()))
 	r.host = &host{engine: r.engine, mu: sync.Mutex{}, gone: false, damaged: false, coverage: resource.CheckConnectionCoverage{}, background: true}
@@ -251,6 +254,25 @@ func TestAFindingsRecordSaysWhatTheFindingSays(t *testing.T) {
 
 		r.engine.Reenable(checkID, engineID)
 		r.host.engine.Findings(checks.Query{})
+	})
+}
+
+// What owns a thing is what the check's evidence says of it: the host follows nothing to find it.
+func TestAFindingsRecordNamesTheOwnerItsEvidenceSays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		owned := failed("one", "failed")
+		owned.Facts["owner"] = resourcev2.StringFact("web")
+		r.put(owned, failed("two", "failed"))
+		r.changed()
+
+		rows := r.rows()
+		require.Equal(t, "web", rows["finding one"].Labels["owner"])
+		require.Equal(t, "Set", rows["finding one"].Labels["ownerKind"])
+		require.NotEmpty(t, rows["finding one"].Group)
+		require.NotContains(t, rows["finding two"].Labels, "owner")
+		require.NotContains(t, rows["finding two"].Labels, "ownerKind")
+		require.Empty(t, rows["finding two"].Group)
 	})
 }
 

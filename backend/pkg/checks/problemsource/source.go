@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
@@ -335,10 +336,24 @@ func uncertain(title, reason string) problems.Record {
 }
 
 // finding is the record of a finding.
+// evidenceText is the text that the evidence of a name holds, or "" where it holds none.
+func evidenceText(items []check.EvidenceItem, name string) string {
+	at := slices.IndexFunc(items, func(item check.EvidenceItem) bool { return item.Name == name })
+	var text string
+	if at < 0 || json.Unmarshal(items[at].Value, &text) != nil {
+		return ""
+	}
+	return clean(text)
+}
+
 func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedCheck) problems.Record {
 	labels := map[string]string{"check": f.Check, "type": f.Type}
 	for _, entry := range f.Reference.Address.Scope {
 		labels["scope."+entry.Dimension] = entry.Value
+	}
+	// What a check says of the owner of its subject, by which the list folds the findings of one owner into one row.
+	if owner := evidenceText(f.Evidence, "ownerName"); owner != "" {
+		labels["owner"], labels["ownerKind"] = owner, evidenceText(f.Evidence, "ownerKind")
 	}
 	state := problems.StateOpen
 	if f.State == checks.StateSuppressed {

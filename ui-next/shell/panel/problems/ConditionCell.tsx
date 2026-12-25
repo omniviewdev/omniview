@@ -10,7 +10,7 @@ import { ROLE_OF } from './words';
 export function ConditionCell({ condition }: { readonly condition: Condition }) {
   return (
     <>
-      <Status role={ROLE_OF[condition.severity]} {...tip(condition.title)}>
+      <Status role={ROLE_OF[condition.severity]} data-problem-member={condition.member === true ? '' : undefined} {...tip(condition.title)}>
         {condition.state === undefined ? condition.label : `${condition.label} (${condition.state})`}
       </Status>
       {condition.title === condition.label ? null : <span className={styles.description}>{condition.title}</span>}

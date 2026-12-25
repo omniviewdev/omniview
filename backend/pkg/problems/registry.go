@@ -394,7 +394,12 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 		it.first = record.FirstSeen
 	}
 	record = kept(record)
-	record.Order = orderOf(&record, r.collated(record.SourceName), r.collated(record.TargetName))
+	record.Group = groupOf(&record)
+	var owner []byte
+	if record.Group != "" {
+		owner = r.collated(record.Labels[ownerLabel])
+	}
+	record.Order = orderOf(&record, r.collated(record.SourceName), r.collated(record.TargetName), owner)
 	record.Words = textfold.Fold(strings.Join([]string{
 		record.Label, record.Title, record.SourceName, record.TargetName, record.ConnectionName,
 	}, "\n"))

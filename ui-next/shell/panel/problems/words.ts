@@ -34,6 +34,12 @@ export const NO_PAGE = 'This problem has no page of its own';
 /** The kit's role of each severity: the glyph of the Condition cell is the role's, and the word beside it is the condition's own. A warning is `attention`: it needs a look, and nothing is broken. */
 export const ROLE_OF: Readonly<Record<Severity, StatusRole>> = { fatal: 'error', error: 'error', warning: 'attention', info: 'info' };
 
+/** The name of the button of a folded row, which is pressed while its members are listed. */
+export const membersLabel = (group: NonNullable<Condition['group']>): string => `List the ${String(group.count)} ${group.things} of ${group.owner}`;
+
+/** How many problems rows stand for: a folded row for all of its members, which are not counted again where they are listed. */
+export const problemCount = (rows: readonly Condition[]): number => rows.reduce((count, row) => (row.member === true ? count : count + (row.group?.count ?? 1)), 0);
+
 export const DETAILS_ICON = 'info';
 
 /** The name of the button that opens a finding's sheet: what is wrong, and with what. */

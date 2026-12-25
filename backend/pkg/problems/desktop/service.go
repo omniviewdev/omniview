@@ -303,6 +303,11 @@ type Row struct {
 	Unknown        bool              `json:"unknown,omitempty"`
 	Flapping       bool              `json:"flapping,omitempty"`
 	Reason         string            `json:"reason,omitempty"`
+	// Members is how many problems a row of a folded search stands for, where that is more than one. Group is what its
+	// members are asked for by, and TypeName what one of them is.
+	Members  int    `json:"members,omitempty"`
+	Group    string `json:"group,omitempty"`
+	TypeName string `json:"typeName,omitempty"`
 }
 
 // idOf names one record to a window: its source and key.
@@ -339,10 +344,13 @@ type searchRequest struct {
 	Query  string `json:"query"`
 	Cursor string `json:"cursor"`
 	Limit  int    `json:"limit"`
+	// Fold makes one row of what one check says of the things of one owner; Group asks for the members of one.
+	Fold  bool   `json:"fold"`
+	Group string `json:"group"`
 }
 
 func (r *searchRequest) check() error {
-	if r.Limit < 0 {
+	if r.Limit < 0 || len(r.Group) > maxNameBytes {
 		return errInvalid()
 	}
 	return nil
@@ -399,12 +407,20 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 		// The errors of a query are of the host's words and name a key of the host.
 		return nil, refusal(codeInvalid, err.Error())
 	}
+	asked.Fold, asked.Group = in.Fold && in.Group == "", in.Group
 	found, err := query.Search(s.config.Registry.Snapshot(), s.access(), asked, in.Cursor, in.Limit)
 	if err != nil {
 		return nil, errInvalid()
 	}
+	rows := rowsOf(found.Rows)
+	for i, fold := range found.Folds {
+		if fold.Count > 1 {
+			first := found.Rows[i]
+			rows[i].Members, rows[i].Group, rows[i].TypeName, rows[i].State = fold.Count, first.Group, first.TypeNames[0], string(fold.State)
+		}
+	}
 	return &SearchAnswer{
-		Rows: rowsOf(found.Rows), Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, Badge: found.Badge, Warnings: found.Warnings,
+		Rows: rows, Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, Badge: found.Badge, Warnings: found.Warnings,
 		LeftOut:  found.LeftOut,
 		Revision: found.Revision,
 		Facets: Facets{
