@@ -145,6 +145,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   1234328115: '_activity_frontendservice.SetPresentation',
   1235170530: 'WindowClient.EndDrag',
   1247513706: '_plugin_credentialservice.GetCredentialDeclarations',
+  1248744618: '_activity_frontendservice.ReadRun',
   1278829964: '_derived_resourcevisuals.Watch',
   1283610385: '_mcprelay_servicewrapper.SetContextSharing',
   1292017045: '_resource_graphqueryservice.Linked',

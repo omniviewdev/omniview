@@ -78,6 +78,7 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 	omitProposals := stored.Record.Alert != nil && s.producerUnavailableLocked(stored.Owner)
 	out := Record{
 		Record: cloneProjectedRecord(stored.Record, omitProposals), Actor: nil, Origin: cloneOrigin(stored.Origin),
+		Run:         s.runSummaryLocked(stored.Record.ID),
 		RetryRootID: "", Attempt: 0, RetryEligible: false, RetrySuperseded: false, TypeTarget: nil,
 		BatchSize: 0, BatchChild: false, BatchSkipped: false,
 		Unanswered: stored.Record.Task != nil && stored.Record.Task.State == stateFailed && stored.Record.Presentation.Details == QuestionExpired &&
@@ -129,6 +130,7 @@ func clonePresentation(presentation resourcev2.ActivityPresentation) resourcev2.
 }
 
 func cloneProjectedPresentation(presentation resourcev2.ActivityPresentation, omitProposals bool) resourcev2.ActivityPresentation {
+	presentation.Run = nil // It is held apart from the records.
 	if presentation.Progress != nil {
 		progress := *presentation.Progress
 		presentation.Progress = &progress

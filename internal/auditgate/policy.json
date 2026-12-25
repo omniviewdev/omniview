@@ -29,6 +29,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.FinishTask", "decision": "deny", "reason": "creates or updates a persisted activity task record"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.Heartbeat", "decision": "allow", "reason": "renews the caller's in-memory activity producer lease; no persistence"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.PublishMessage", "decision": "deny", "reason": "writes or clears persisted activity messages, alerts or presentation state"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.ReadRun", "decision": "deny", "reason": "answers a producer's run with the lines of its log, which are for a person's screen only"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.ReportTask", "decision": "deny", "reason": "creates or updates a persisted activity task record"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.RequestCancellation", "decision": "deny", "reason": "records a cancellation request and invokes the task's cancel callback"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.ResolveAlert", "decision": "deny", "reason": "writes or clears persisted activity messages, alerts or presentation state"},

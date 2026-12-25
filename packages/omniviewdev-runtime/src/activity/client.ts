@@ -6,6 +6,7 @@ import type {
   ActivityChange,
   ActivityObservationError,
   ActivityRecord,
+  ActivityRunDetail,
   ActivitySnapshot,
   ActivitySpec,
   ActivitySubscription,
@@ -72,6 +73,7 @@ export const activityClient = {
   subscribe,
   attach: (id: string) => invoke<ActivitySnapshot>('Attach', id).then(snapshot => projectActivityRecords(snapshot)),
   snapshot: () => invoke<ActivitySnapshot>('Snapshot').then(snapshot => projectActivityRecords(snapshot)),
+  readRun: (id: string) => invoke<ActivityRunDetail>('ReadRun', id),
   unsubscribe: (id: string) => invoke<void>('Unsubscribe', id),
   listen: (id: string, apply: (change: ActivityChange) => void) =>
     Events.On(`activity/change/${id}`, (event) => {

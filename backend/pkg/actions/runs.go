@@ -41,6 +41,9 @@ type ActionEventDTO struct {
 	Data     *resourcev2.Value                `json:"data,omitempty"`
 	Error    *apperror.AppError               `json:"error,omitempty"`
 	Activity *resourcev2.ActivityPresentation `json:"activity,omitempty"`
+	// Run is how the run stands, apart from Activity: only the activity of the action takes it. It is in no JSON, so that no window,
+	// agent or store that a snapshot is sent to gets a producer's log.
+	Run *resourcev2.ActivityRun `json:"-"`
 }
 
 // ActionSnapshot is the latest event and its position in an action stream.
@@ -299,6 +302,7 @@ func (r *Runs) commit(ctx context.Context, reservation *actionReservation) (*act
 		return nil, err
 	}
 	r.releaseLocked(reservation)
+	ready, run := splitRun(reservation.ready)
 	handle := &actionHandle{
 		delivery:      sync.Mutex{},
 		id:            uuid.NewString(),
@@ -312,7 +316,7 @@ func (r *Runs) commit(ctx context.Context, reservation *actionReservation) (*act
 		detachOnly:    reservation.detachOnly,
 		snapshot: ActionSnapshot{
 			Sequence:          1,
-			Event:             ActionEventDTO{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: reservation.ready},
+			Event:             ActionEventDTO{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: ready, Run: run},
 			Terminal:          false,
 			ResultUnavailable: false,
 		},
@@ -403,6 +407,7 @@ func (handle *actionHandle) observe(snapshot ActionSnapshot) {
 	if handle.record != nil {
 		handle.record(snapshot)
 	}
+	snapshot.Event.Run = nil // For the activity of the action only.
 	if handle.observer != nil && (snapshot.Event.Type != sdkaction.EventReady || snapshot.Event.Activity != nil) {
 		handle.observer(snapshot)
 	}
