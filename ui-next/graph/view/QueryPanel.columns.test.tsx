@@ -39,7 +39,7 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
         aria-label={props.accessibleLabel}
         value={props.value}
         onChange={(event) => {
-          props.onChange?.(event.target.value);
+          props.onChange?.(event.target.value, { history: false });
         }}
       />
     ),

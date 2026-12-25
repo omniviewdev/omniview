@@ -586,7 +586,9 @@ export type CodeEditorProps = {
     readonly uri: string;
     readonly language: EditorLanguage | EditorLanguageDefinition;
     readonly value: string;
-    readonly onChange?: ((value: string) => void) | undefined;
+    readonly onChange?: ((value: string, change: {
+        readonly history: boolean;
+    }) => void) | undefined;
     readonly accessibleLabel: string;
     readonly readOnly?: boolean | undefined;
     readonly schema?: EditorSchema | undefined;
