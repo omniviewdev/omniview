@@ -970,7 +970,7 @@ describe('a retry of a failed read', () => {
     const view = renderHook(() => ({ read: useBinding(binding), connection: useConnectionReadiness({ pluginID: 'plugin', connectionID: 'c' }) }), { wrapper });
     await waitFor(() => { expect(view.result.current.read.state.phase).toBe('failed'); });
     mocks.check.mockResolvedValue({ status: 'DISCONNECTED', connection: { id: 'c' }, error: '', details: '' });
-    await act(async () => { await view.result.current.read.refresh(); });
+    await act(async () => { await expect(view.result.current.read.refresh()).rejects.toThrow(); });
     expect(view.result.current.connection.phase).toBe('disconnected');
   });
 });

@@ -198,9 +198,9 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
     again?.();
     const live = registry?.views.get(viewKey);
     if (!registry || !open || !source || !live || generation === undefined) return;
-    // A failed read asks first whether the connection is still there. The host may have ended it without this window hearing, and a page offers to connect again only for a connection it knows to be gone.
+    // A failed read asks first whether the connection is still there. The host may have ended it without this window hearing, and a page offers to connect again only for a connection it knows to be gone. One that is not there rejects the refresh: the host took none.
     if (failed) {
-      try { await requireConnectionReady(pluginID, connectionID); } catch { return; }
+      await requireConnectionReady(pluginID, connectionID);
     }
     await refreshView(registry, viewKey, live, specOf(open, source, key), generation).catch((error: unknown) => {
       if (!(error instanceof CancelledError)) throw error;

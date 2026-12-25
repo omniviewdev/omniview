@@ -2176,7 +2176,11 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
       return mine.length > 1 ? 'unchosen' : undefined;
     }
 
-    return mine.some((one) => one.key === named) ? undefined : 'gone';
+    if (mine.some((one) => one.key === named)) {
+      return undefined;
+    }
+
+    return mine.length === 0 ? 'none' : 'gone';
   });
   // A page of the host's own, in a boundary of its own so that a page that throws loses itself and nothing of the window.
   const hosted = hostPageOf(route);
@@ -2209,9 +2213,12 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
         <PlacementBoundary placement={`${entry.id} page ${page}`} plugin={entry.id} resetKey={isSchemaPage(page) ? `${page}:${textParamsOf(route).type ?? ''}` : page}
           fallback={(retry) => <FailedPluginPage tabs={tabs} tabId={tabId} location={location} title={title} retry={retry} />}>
           {/* A plugin's page says itself that the connection it names is gone; a schema page is the host's, so the host does. */}
-          {!readsNoConnection(found) && (without === 'unchosen' || (without === 'gone' && isSchemaPage(page))) ? (
+          {!readsNoConnection(found) && without !== undefined && (without === 'unchosen' || isSchemaPage(page)) ? (
             <Suspense>
-              <NothingChosen frames={frames} route={route} pluginName={contribution.plugin.name} title={isSchemaPage(page) ? (textParamsOf(route).type ?? title) : title} icon={iconOfPage(contribution, page)} gone={without === 'gone'} />
+              <NothingChosen frames={frames} route={route} pluginName={contribution.plugin.name} title={isSchemaPage(page) ? (textParamsOf(route).type ?? title) : title} icon={iconOfPage(contribution, page)} without={without}
+                onConnections={contribution.landing === undefined ? undefined : () => {
+                  tabs.navigate(tabId, { route: { plugin: entry.id, contribution: contribution.landing ?? contribution.home, params: {} } }, { history: 'push', source: 'page' });
+                }} />
             </Suspense>
           ) : page === SCHEMA_LIST_PAGE ? (
             <SchemaList plugin={entry.id} contribution={contribution} type={textParamsOf(route).type ?? ''} connection={panelConnection} connectionName={connectionName}>

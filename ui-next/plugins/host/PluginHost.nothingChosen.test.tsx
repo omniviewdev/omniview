@@ -7,6 +7,7 @@ import { openSession, SESSION_VERSION } from '../../shell/session';
 import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import { unusedVerbs } from './homeTesting';
+import { iconOfPage } from './contributions';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE } from './route';
@@ -82,8 +83,26 @@ describe('a page with no connection to be read in', () => {
     await state();
   });
 
+  it('offers no picker where no connection is left, and leads to the plugin\'s connections', async () => {
+    await reopen([], 'omniview.schema', { connection: 'gone', type: 'demo/widgets' });
+    await vi.waitFor(() => {
+      expect(screen.getByText('No connections')).toBeTruthy();
+    });
+    expect(screen.queryByRole('button', { name: 'Choose connection' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Connection:/ })).toBeNull();
+  });
+
   it('keeps the plugin page where there is nothing to choose between', async () => {
     await reopen([connected('north')], 'widgets', {});
     expect(screen.queryByText('Choose a connection')).toBeNull();
+  });
+});
+
+describe('the glyph of a page the host draws in the place of the plugin\'s', () => {
+  it('is that of the entry that opens the page, by what the entry opens and not its id', () => {
+    const contribution = acme();
+    const nodes = [{ id: 'mine', label: 'Mine', icon: 'server', connection: 'north' }, { id: 'recent', label: 'Recent', icon: 'clock', page: 'items' }] as const;
+    expect(iconOfPage({ ...contribution, sidebar: { ...contribution.sidebar, nodes } }, 'items')).toBe('clock');
+    expect(iconOfPage({ ...contribution, sidebar: { ...contribution.sidebar, nodes } }, 'mine')).toBe('box');
   });
 });
