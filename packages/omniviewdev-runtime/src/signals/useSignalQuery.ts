@@ -248,10 +248,18 @@ function keep({ subjects, signals, window, intervalMs }: AskedSignals, data: Res
       if (result?.status === 'denied') {
         forget((other) => other.connection === owner.connection && other.signal === signal);
       }
-      // As long as two reads apart, a value is what the source says now.
-      remember(key, owner, result, 2 * (intervalMs as number));
+      // As long as two reads apart, a value is what the source says now. A single read says nothing of how long, and only takes away.
+      if (intervalMs !== undefined || result?.status !== 'ok') {
+        remember(key, owner, result, 2 * (intervalMs ?? 0));
+      }
     }
   }
+}
+
+/** A read that loses its values takes what was kept of its connections with it. */
+function drop({ subjects }: AskedSignals): void {
+  const connections = new Set(subjects.map(({ route }) => route.connection));
+  forget(({ connection }) => connections.has(connection));
 }
 
 const endedError = (cause: EndCause): AppError => ({
@@ -278,12 +286,6 @@ export function watchSignals(asked: AskedSignals, publish: (snapshot: QuerySnaps
     publish({ phase, data, error, stale, answeredAt, tookMs });
   };
 
-  /** A watch that loses its values takes what was kept of its connections with it. */
-  const drop = (): void => {
-    const connections = new Set(asked.subjects.map(({ route }) => route.connection));
-    forget(({ connection }) => connections.has(connection));
-  };
-
   const onState = (state: SessionState): void => {
     if (state.status === 'opening') {
       // The first answer is timed from the last attempt that opened.
@@ -293,11 +295,11 @@ export function watchSignals(asked: AskedSignals, publish: (snapshot: QuerySnaps
         say('loading');
       }
     } else if (state.status === 'failed') {
-      drop();
+      drop(asked);
       data = undefined;
       say('error', state.error);
     } else if (state.status === 'ended' && state.cause !== 'completed') {
-      drop();
+      drop(asked);
       data = undefined;
       if (state.cause === 'restarted' || state.cause === 'reconfigured') {
         say('loading', state.error);
@@ -353,11 +355,13 @@ function querySignals(asked: AskedSignals, publish: (snapshot: QuerySnapshot) =>
       (answer) => {
         if (call === made) {
           data = resultsOf(asked, (answer?.frames ?? []).map(decodeFrame), answer?.noData ?? [], data);
+          keep(asked, data);
           publish({ phase: 'ready', data, error: undefined, stale: false });
         }
       },
     ).catch((error: unknown) => {
       if (call === made) {
+        drop(asked);
         data = undefined;
         publish({ phase: 'error', data, error: parseAppError(error), stale: false });
       }
