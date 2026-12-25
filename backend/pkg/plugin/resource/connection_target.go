@@ -359,7 +359,7 @@ func (c *controller) answerMove(ctx context.Context, pluginID, connectionID, mov
 	c.answeredLocked(pluginID)[connectionID] = id
 	delete(c.targets.moves, key)
 	if err := c.writeConnectionTexts(pluginID, connectionMovesStoreName, c.targets.answered[pluginID]); err != nil {
-		c.logger.Warnw(context.Background(), "the answered move could not be saved", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+		c.logger.Warnw(ctx, "the answered move could not be saved", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 	}
 	if left != nil {
 		// The answer is taken: a forward that cannot be closed holds nobody, and it is listed with the others.
