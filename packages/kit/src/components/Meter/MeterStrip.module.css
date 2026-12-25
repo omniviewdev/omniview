@@ -16,7 +16,9 @@
     line-height: var(--ov-lh-16);
   }
 
+  /* The item is what its words are measured against. */
   .item {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-4);
@@ -32,5 +34,14 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* Too narrow for the share and what else bounds it on one line: they wrap, in two lines that are held whatever the line says, so that nothing below moves. */
+  @container (width < 300px) {
+    .words {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      min-block-size: calc(2 * var(--ov-lh-16));
+    }
   }
 }
