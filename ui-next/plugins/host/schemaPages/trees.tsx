@@ -34,7 +34,7 @@ function openRows(value: unknown): number {
 export function ObjectSections({ body, covered, incarnation, presentation }: { readonly body: Value; readonly covered: Covered; readonly incarnation: string; readonly presentation: TypePresentation | undefined }) {
   const say = useMaybeNotices()?.announcer.polite.announce;
   const { fields, hidden } = useMemo(() => {
-    const all = treeFields(body, presentation);
+    const all = treeFields(body, presentation, covered);
     // The kit reads a value once for its identity, so each is made here once for the record.
     const shown = all.slice(0, SECTION_LIMITS.sections).map(([name, value]) => ({ name, value: coveredJSON(value, covered.filter(([field]) => field === name), 1, incarnation) }));
     return { fields: shown, hidden: all.length - shown.length };

@@ -73,6 +73,7 @@ type actionReservation struct {
 	record        func(ActionSnapshot)
 	affected      actionAffectedObserver
 	ready         *resourcev2.ActivityPresentation
+	stoppable     *stoppableRun // Nil for a run that an end does not ask about.
 }
 
 type actionHandle struct {
@@ -96,6 +97,7 @@ type actionHandle struct {
 	record          func(ActionSnapshot)
 	affected        actionAffectedObserver
 	observationDone chan struct{}
+	stoppable       *stoppableRun
 }
 
 // Runs manages pending and accepted action streams and their owner-bound handles.
@@ -107,6 +109,9 @@ type Runs struct {
 	grants    map[string]int // The runs in flight of each grant of an automation, by the grant's id.
 	previews  map[invocation.Principal]int
 	accesses  map[string]int // The provider access calls in flight of each caller, by grant or by owner.
+	ending    map[*endHold]struct{}
+	tracked   uint64
+	changed   chan struct{} // Closed and made anew when a run that an end cuts off starts, is accepted or ends.
 	closed    bool
 	afterFunc func(time.Duration, func()) actionTimer
 	// Remote Wails cancellation cannot synchronously reenter delivery.
@@ -122,6 +127,9 @@ func newRuns(emit func(string, ActionSnapshot)) *Runs {
 		grants:    make(map[string]int),
 		previews:  make(map[invocation.Principal]int),
 		accesses:  make(map[string]int),
+		ending:    make(map[*endHold]struct{}),
+		tracked:   0,
+		changed:   make(chan struct{}),
 		closed:    false,
 		afterFunc: func(d time.Duration, fn func()) actionTimer { return time.AfterFunc(d, fn) },
 		emit:      emit,
@@ -228,6 +236,9 @@ func (r *Runs) reserve(request invocation.Request, cancel context.CancelFunc) (*
 	if r.closed || r.blocked[provider] {
 		return nil, unavailableAction()
 	}
+	if err := r.endingLocked(provider, "", request.Target().Connection); err != nil {
+		return nil, err
+	}
 	count := 0
 	for pending := range r.pending {
 		if pending.request.Principal() == request.Principal() {
@@ -272,6 +283,7 @@ func (r *Runs) release(reservation *actionReservation) {
 
 func (r *Runs) releaseLocked(reservation *actionReservation) {
 	delete(r.pending, reservation)
+	r.changedLocked()
 	if reservation.recordDone != nil {
 		close(reservation.recordDone)
 	}
@@ -311,6 +323,7 @@ func (r *Runs) commit(ctx context.Context, reservation *actionReservation) (*act
 		record:          reservation.record,
 		affected:        reservation.affected,
 		observationDone: make(chan struct{}),
+		stoppable:       reservation.stoppable,
 	}
 	r.entries[handle.id] = handle
 	if !handle.detached && handle.observer == nil {
@@ -452,6 +465,9 @@ func (r *Runs) update(handle *actionHandle, event ActionEventDTO, terminal bool)
 		stopActionTimer(&handle.lifetimeTimer)
 		handle.terminalTimer = r.afterFunc(actionTerminalRetention, func() { r.expire(handle, false) })
 	}
+	if terminal {
+		r.changedLocked()
+	}
 	snapshot, attached, emit := handle.snapshot, handle.attached, r.emit
 	r.mu.Unlock()
 	handle.observe(snapshot)
@@ -488,6 +504,7 @@ func (r *Runs) removeLocked(handle *actionHandle) {
 	}
 	// Keep closing handles discoverable by concurrent stop calls until fenced.
 	handle.closing = true
+	r.changedLocked()
 	close(handle.observationDone)
 	r.detachLocked(handle)
 	stopActionTimer(&handle.terminalTimer)

@@ -11,7 +11,7 @@ import { fitsUtf8 } from '../../../shell/core/tabs/json';
 import { cellAt, hasStatus, readWhole, statusCell } from './cells';
 import { claimsDetail, listedByHost } from './claims';
 import { schemaObjectTarget } from './routes';
-import { CatalogRead, SchemaState, useSchemaType } from './type';
+import { CatalogRead, MissingType, SchemaState, useSchemaType } from './type';
 
 // The host's list of a type that no page of its plugin claims. It is a list page like a plugin's, made from the plugin's catalog, and drawn by the host's own list machinery, so search, sort, selection, the row menu of the host's catalog and the
 // keyboard are those of every list. It reads the catalog, the target of the type and one view of its records that names the fields it draws, and never a schema.
@@ -294,7 +294,7 @@ export function SchemaList({ plugin, contribution, type: name, connection, conne
   const read = useSchemaType(plugin, connection, name);
   const unavailable = <SchemaState title={name} state={{ kind: 'failed', message: 'This list is not available.' }} />;
   if (!read.found) {
-    return read.state === undefined ? unavailable : <SchemaState title={name} state={read.state} />;
+    return read.state === undefined ? <MissingType name={name} /> : <SchemaState title={name} state={read.state} />;
   }
 
   const { type, target, reading } = read;

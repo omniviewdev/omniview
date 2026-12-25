@@ -323,12 +323,18 @@ describe('the State column', () => {
     ['paused', 'stopped', 'circle-minus', 'Paused'],
     ['succeeded', 'healthy', 'status-success', 'Succeeded'],
     ['failed', 'error', 'status-error', 'Failed'],
-    ['denied', 'attention', 'status-warning', 'Denied'],
+    ['denied', 'stopped', 'circle-minus', 'Denied'],
     ['cancelled', 'stopped', 'circle-minus', 'Canceled'],
     ['unknown', 'attention', 'status-warning', 'Outcome unknown'],
   ])('says a task that is %s with the %s role (glyph %s) and the word "%s"', (state, role, glyph, word) => {
     mount([task('a', { title: 'The work', state })]);
     expect(stateOf('The work')).toMatchObject({ role, glyph, word });
+  });
+
+  it('says that a question was not answered, without the colour of a failure, and why in the tip', () => {
+    const asked = task('a', { title: 'Asked', state: 'failed' });
+    mount([{ ...asked, unanswered: true, presentation: { ...asked.presentation, details: 'The confirmation expired.' } }]);
+    expect(stateOf('Asked')).toMatchObject({ role: 'stopped', glyph: 'circle-minus', word: 'Not answered', tip: 'The confirmation expired.' });
   });
 
   it('draws work that has not started with the clock, not the loader of work that is under way: waiting is not moving (SR1)', () => {
@@ -553,15 +559,11 @@ describe('the actions of a row', () => {
     expect(screen.getByRole('button', { name: 'Open north' })).toBeInTheDocument();
   });
 
-  it('are Tab stops, in the order of the row: a row is not one, so the same action is a button in it (A14)', async () => {
+  it('are reached by the keys, in the order of the row: the rows\' controls are one Tab stop with the arrows between them', async () => {
     const { user } = mount([cancellable()]);
     const buttons = [screen.getByRole('button', { name: 'Cancel Reindexing the catalogue' }), screen.getByRole('button', { name: 'Open north' })];
-    for (const button of buttons) {
-      expect(button).not.toHaveAttribute('tabindex', '-1');
-    }
-
     buttons[0]?.focus();
-    await user.tab();
+    await user.keyboard('{ArrowRight}');
     expect(buttons[1]).toHaveFocus();
   });
 

@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 22,
+  "revision": 23,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:4ea5453a8693f12877093213278e7a466d15f0174223bce917edd313e1caf442",
+  "digest": "sha256:68fb85c4b28118b48a2732ceed036222cef898f6ecf6e7f372d3c930c266af5f",
   "items": [
     {
       "key": "export:AccessChip",
@@ -492,6 +492,14 @@
     {
       "key": "export:DataTableProps",
       "since": 0
+    },
+    {
+      "key": "export:DataTableRowButton",
+      "since": 22
+    },
+    {
+      "key": "export:DataTableRowButtons",
+      "since": 22
     },
     {
       "key": "export:DataTableSelection",
@@ -2027,11 +2035,11 @@
     },
     {
       "key": "export:PageLiveChoice",
-      "since": 22
+      "since": 23
     },
     {
       "key": "export:PageLiveProvider",
-      "since": 22
+      "since": 23
     },
     {
       "key": "export:PageOperation",
@@ -3706,6 +3714,10 @@
       "since": 0
     },
     {
+      "key": "export:useOpenMenu",
+      "since": 22
+    },
+    {
       "key": "export:usePendingVisible",
       "since": 0
     },
@@ -4802,6 +4814,26 @@
       "since": 0
     },
     {
+      "key": "member:ChooserPanelProps.chosen",
+      "since": 22
+    },
+    {
+      "key": "member:ChooserPanelProps.chosen.full",
+      "since": 22
+    },
+    {
+      "key": "member:ChooserPanelProps.chosen.heading",
+      "since": 22
+    },
+    {
+      "key": "member:ChooserPanelProps.chosen.limit",
+      "since": 22
+    },
+    {
+      "key": "member:ChooserPanelProps.chosen.missing",
+      "since": 22
+    },
+    {
       "key": "member:ChooserPanelProps.columns",
       "since": 0
     },
@@ -4820,6 +4852,10 @@
     {
       "key": "member:ChooserPanelProps.layout",
       "since": 0
+    },
+    {
+      "key": "member:ChooserPanelProps.note",
+      "since": 22
     },
     {
       "key": "member:ChooserPanelProps.noun",
@@ -5206,6 +5242,10 @@
       "since": 0
     },
     {
+      "key": "member:ColumnChooserColumn.icon",
+      "since": 22
+    },
+    {
       "key": "member:ColumnChooserColumn.id",
       "since": 0
     },
@@ -5220,6 +5260,10 @@
     {
       "key": "member:ColumnChooserProps.available",
       "since": 0
+    },
+    {
+      "key": "member:ColumnChooserProps.below",
+      "since": 22
     },
     {
       "key": "member:ColumnChooserProps.columns",
@@ -5482,6 +5526,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableLayout.rowButtons",
+      "since": 22
+    },
+    {
       "key": "member:DataTableLayout.widths",
       "since": 0
     },
@@ -5550,6 +5598,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableProps.rowButtons",
+      "since": 22
+    },
+    {
       "key": "member:DataTableProps.rowGlyph",
       "since": 0
     },
@@ -5576,6 +5628,38 @@
     {
       "key": "member:DataTableProps.sort",
       "since": 0
+    },
+    {
+      "key": "member:DataTableRowButton.destructive",
+      "since": 22
+    },
+    {
+      "key": "member:DataTableRowButton.disabled",
+      "since": 22
+    },
+    {
+      "key": "member:DataTableRowButton.icon",
+      "since": 22
+    },
+    {
+      "key": "member:DataTableRowButton.id",
+      "since": 22
+    },
+    {
+      "key": "member:DataTableRowButton.label",
+      "since": 22
+    },
+    {
+      "key": "member:DataTableRowButtons.items",
+      "since": 22
+    },
+    {
+      "key": "member:DataTableRowButtons.onPress",
+      "since": 22
+    },
+    {
+      "key": "member:DataTableRowButtons.rowName",
+      "since": 22
     },
     {
       "key": "member:DataTableSelection.all",
@@ -5736,6 +5820,10 @@
     {
       "key": "member:DataViewProps.table.pending",
       "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.rowButtons",
+      "since": 22
     },
     {
       "key": "member:DataViewProps.table.rowGlyph",
@@ -11326,6 +11414,10 @@
       "since": 0
     },
     {
+      "key": "member:NumberInputProps.onEnter",
+      "since": 22
+    },
+    {
       "key": "member:NumberInputProps.onRevert",
       "since": 0
     },
@@ -11340,6 +11432,10 @@
     {
       "key": "member:NumberInputProps.readOnly",
       "since": 0
+    },
+    {
+      "key": "member:NumberInputProps.start",
+      "since": 22
     },
     {
       "key": "member:NumberInputProps.step",
@@ -11554,6 +11650,10 @@
       "since": 0
     },
     {
+      "key": "member:PageHeaderProps.layout",
+      "since": 22
+    },
+    {
       "key": "member:PageHeaderProps.level",
       "since": 0
     },
@@ -11647,43 +11747,43 @@
     },
     {
       "key": "member:PageLiveChoice.label",
-      "since": 22
+      "since": 23
     },
     {
       "key": "member:PageLiveChoice.onChange",
-      "since": 22
+      "since": 23
     },
     {
       "key": "member:PageLiveChoice.onRefresh",
-      "since": 22
+      "since": 23
     },
     {
       "key": "member:PageLiveChoice.options",
-      "since": 22
+      "since": 23
     },
     {
       "key": "member:PageLiveChoice.options.face",
-      "since": 22
+      "since": 23
     },
     {
       "key": "member:PageLiveChoice.options.id",
-      "since": 22
+      "since": 23
     },
     {
       "key": "member:PageLiveChoice.options.label",
-      "since": 22
+      "since": 23
     },
     {
       "key": "member:PageLiveChoice.value",
-      "since": 22
+      "since": 23
     },
     {
       "key": "member:PageLiveProvider.(0).children",
-      "since": 22
+      "since": 23
     },
     {
       "key": "member:PageLiveProvider.(0).choice",
-      "since": 22
+      "since": 23
     },
     {
       "key": "member:PageOperation.actions",
@@ -13554,6 +13654,14 @@
       "since": 0
     },
     {
+      "key": "member:SchemaFormField.maximum",
+      "since": 22
+    },
+    {
+      "key": "member:SchemaFormField.minimum",
+      "since": 22
+    },
+    {
       "key": "member:SchemaFormField.name",
       "since": 0
     },
@@ -13618,6 +13726,14 @@
       "since": 0
     },
     {
+      "key": "member:SchemaFormItem.maximum",
+      "since": 22
+    },
+    {
+      "key": "member:SchemaFormItem.minimum",
+      "since": 22
+    },
+    {
       "key": "member:SchemaFormItem.readOnly",
       "since": 0
     },
@@ -13664,6 +13780,10 @@
     {
       "key": "member:SchemaFormProps.submit",
       "since": 0
+    },
+    {
+      "key": "member:SchemaFormProps.unsetLabel",
+      "since": 22
     },
     {
       "key": "member:SchemaFormProps.value",

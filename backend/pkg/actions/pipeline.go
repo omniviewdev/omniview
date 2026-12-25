@@ -164,6 +164,9 @@ func (a preparedAction) detachedLifetime() (context.Context, context.CancelFunc)
 }
 
 func (h *Hub) admitActionPolicy(ctx context.Context, operation string, target invocation.Target) (context.Context, error) {
+	if err := h.runs.refusesEnding(target); err != nil {
+		return ctx, err
+	}
 	checkCtx, span := startActionStage(ctx, actionPolicySpan)
 	admitted, err := h.host.Admit(checkCtx, operation, target)
 	endActionStage(span, err)
@@ -178,8 +181,12 @@ func recheckActionPolicy(ctx context.Context) error {
 }
 
 func (h *Hub) checkStart(ctx context.Context, pluginID string, a preparedAction) error {
-	if h.runs.Blocked(pluginID) {
-		return unavailableAction()
+	owner := ""
+	if a.Request.ExpectedDescriptor != nil {
+		owner = a.Request.ExpectedDescriptor.ConnectionOwner
+	}
+	if err := h.runs.refuses(pluginID, owner, a.Request.Route.Connection); err != nil {
+		return err
 	}
 	if err := a.Check(ctx); err != nil {
 		return err

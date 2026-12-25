@@ -944,6 +944,13 @@ func (r *Relay) ownerOfLocked(mcpName string) string {
 	return ""
 }
 
+// runsOnNoConnectionLocked says that the tool named mcpName in the catalog now is a plugin's own: it takes no connection, so no connection's choice reaches it.
+func (r *Relay) runsOnNoConnectionLocked(mcpName string) bool {
+	return slices.ContainsFunc(r.catalog, func(tool ToolInfo) bool {
+		return tool.MCPName == mcpName && tool.Status == StatusOK && tool.Scope != ScopeConnection
+	})
+}
+
 // refusedIDs are the ids of the installed plugins that the host refuses for their id, as the application says now.
 func (r *Relay) refusedIDs() ([]string, error) {
 	if r.refusedPluginIDs == nil {

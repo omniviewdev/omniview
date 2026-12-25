@@ -44,7 +44,7 @@ export type Questions = {
 };
 
 /** What a person who answered no is told, to a plugin that shows what it is told: nothing ran, and `cancelled` says so. */
-const CANCELLED: ConnectionVerbResultV1 = Object.freeze({ ok: false, reason: 'Cancelled.', cancelled: true });
+export const CANCELLED: ConnectionVerbResultV1 = Object.freeze({ ok: false, reason: 'Cancelled.', cancelled: true });
 
 const OCCUPIED = 'Another question is waiting for an answer.';
 
@@ -90,8 +90,8 @@ export function createQuestions(): Questions {
     show({ ...asked, shown: { ...asked.shown, busy: true, error: undefined } });
     void asked.run(asked.shown.checked).then((result) => {
       const stays = open?.shown.id === asked.shown.id;
-      if (result.ok || !stays) {
-        // Worked, or the person left while it ran: the dialog goes (it is gone already when they left), and the answer is what the operation came to.
+      if (result.ok || result.cancelled === true || !stays) {
+        // Worked, or the person took it back in the host's own window, or left while it ran: the dialog goes (it is gone already when they left), and the answer is what the operation came to.
         if (stays) {
           show(null);
         }

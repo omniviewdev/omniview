@@ -12,7 +12,7 @@ export type OperationState = TaskState;
  * What the producer said of how far the work is (S122: "the record's own: '6 of 14 files', steps '2 of 5', a 4 px bar is only its picture, never a derived percentage"): its words, and the part of the 4 px bar that is done.
  * `fraction` is 0 to 1; it is `undefined` when the numbers do not say a part of a whole (a whole of zero, a count that is not a number), and the text is then still what the producer said.
  */
-export type ProgressFace = { readonly text: string; readonly fraction: number | undefined };
+export type ProgressFace = { readonly text: string; readonly fraction: number | undefined; /** What the producer calls the step it is at. */ readonly step?: string };
 
 export type BatchParent = {
   readonly kind: 'parent';
@@ -30,6 +30,10 @@ export type Operation = {
   readonly resource?: string;
   /** The id of that object, for a place with no room for where it is. */
   readonly object?: string;
+  /** Where that object is within its connection: the values of its scope, without what each is called. */
+  readonly scope?: string;
+  /** Nobody answered the question before the run in time, so it never began. Its state is `denied`. */
+  readonly unanswered?: boolean;
   /** A plugin's own work: neither a person nor an agent started it. */
   readonly own: boolean;
   /** Another attempt can be started explicitly. This never describes a request to cancel work. */
@@ -57,7 +61,7 @@ export type Operation = {
    */
   readonly cancel: 'none' | 'available' | 'requested';
   /**
-   * A task that finished and needs a look that nobody has had (S81: an active task is never unread, it becomes unread when it finishes): `error` for a failure, `warning` for a denial or unknown outcome, and either one
+   * A task that finished and needs a look that nobody has had (S81: an active task is never unread, it becomes unread when it finishes): `error` for a failure, `warning` for an unknown outcome, and either one
    * for a task whose record says so (S74: the severity of a finished task is raised by its record, never lowered). `undefined` for a task that is read, one that is still active and one that finished well.
    */
   readonly unread: 'error' | 'warning' | undefined;

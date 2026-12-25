@@ -291,6 +291,7 @@ describe('CollectionFooter', () => {
             observe: () => {
               watchers.add(callback);
             },
+            unobserve: () => undefined,
             disconnect: () => {
               watchers.delete(callback);
             },

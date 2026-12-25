@@ -6,6 +6,7 @@ const REQUEST_PATH = '/__omniview_consent/request';
 const ANSWER_PATH = '/__omniview_consent/answer';
 const RENDERED_PATH = '/__omniview_consent/rendered';
 const RESIZE_PATH = '/__omniview_consent/resize';
+const ALIVE_PATH = '/__omniview_consent/alive';
 const privateFetch = { cache: 'no-store', credentials: 'omit', redirect: 'error' } as const;
 
 const requestFields = [
@@ -123,7 +124,12 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
 type Confirmation = BaseConfirmation & (
   | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' | 'plugin-install' }
   | { readonly stage: NativeStage; readonly details: NativeDetails }
+  /** What an end of the app, a plugin or a connection would cut off. `stopping`: they were asked to stop, and the window shows the wait. */
+  | { readonly stage: 'end-operations'; readonly operations: readonly EndedOperation[]; readonly stopping: boolean; /** What else ends, in the host's words. */ readonly alsoEnds: string }
 );
+
+/** The title is a plugin's text, the state the host's word; `plugin` and `where` name the plugin that runs it, from the host's records, and the connection. */
+export type EndedOperation = { readonly title: string; readonly state: string; readonly plugin: string; readonly where?: string };
 
 export type TitlePart = { readonly text: string; readonly value?: true; readonly name?: string };
 
@@ -182,6 +188,9 @@ function decodeSubject(value: unknown): Subject | undefined {
 
 const isTitlePart = (part: unknown) => isJsonObject(part) && hasOnly(part, ['text', 'value', 'name']) && isText(part.text) && part.text !== ''
   && (part.value === undefined || part.value === true) && isOptionalText(part.name);
+
+const isEndedOperation = (value: unknown): value is EndedOperation => isJsonObject(value) && hasOnly(value, ['title', 'state', 'plugin', 'where']) && isText(value.title) && isText(value.state) && value.state !== '' && isText(value.plugin) && value.plugin !== '' && isOptionalText(value.where);
+const areEndedOperations = (value: unknown): value is readonly EndedOperation[] => Array.isArray(value) && value.length > 0 && value.every(isEndedOperation);
 
 const isTypeTarget = (value: unknown) => isJsonObject(value) && hasOnly(value, ['name', 'id', 'idDimension']) && isText(value.name) && isOptionalText(value.id) && isOptionalText(value.idDimension);
 
@@ -305,7 +314,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     return undefined;
   }
 
-  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown };
+  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly operations?: unknown; readonly stopping?: unknown; readonly alsoEnds?: unknown };
   const { stage } = data;
   if ((data.kind !== 'window' && data.kind !== 'agent')
     || typeof data.providerDeclared !== 'boolean'
@@ -345,6 +354,12 @@ function decodePrompt(value: unknown): Prompt | undefined {
     return { challenge, request: { ...request, stage } };
   }
 
+  if (stage === 'end-operations') {
+    const { operations, stopping, alsoEnds = '' } = data;
+    return request.kind === 'window' && areEndedOperations(operations) && (stopping === undefined || stopping === true) && isText(alsoEnds)
+      ? { challenge, request: { ...request, stage, operations, stopping: stopping === true, alsoEnds } } : undefined;
+  }
+
   if ((stage !== 'action-batch' && stage !== 'resource-delete' && stage !== 'command')
     || request.kind !== 'window' || !request.target.Provider || data.pluginID !== request.target.Provider
     || (request.effect !== 'write' && request.effect !== 'destructive')
@@ -372,6 +387,21 @@ async function getPrompt(signal: AbortSignal, onTheme: OnTheme | undefined): Pro
   onTheme?.((body as { readonly theme?: unknown }).theme);
 
   return prompt;
+}
+
+/** Says that the question of an end is on the page, again on every answer, and hears what changed of it. The host holds each answer back for a while. */
+async function live(signal: AbortSignal, onChange: (change: { readonly title: string; readonly operations: readonly EndedOperation[] }) => void): Promise<void> {
+  while (!signal.aborted) {
+    const response = await fetch(ALIVE_PATH, { ...privateFetch, signal, method: 'POST' });
+    if (response.status !== 200 && response.status !== 204) {
+      return;
+    }
+
+    const change: unknown = response.status === 200 ? await response.json() : undefined;
+    if (isJsonObject(change) && isText(change.title) && areEndedOperations(change.operations)) {
+      onChange({ title: change.title, operations: change.operations });
+    }
+  }
 }
 
 async function sendDecision(challenge: string, approved: boolean): Promise<void> {
@@ -423,6 +453,7 @@ function windowSignals() {
       await document.fonts?.ready;
       drawn = true;
       send(RENDERED_PATH, height);
+      await sent;
     },
   };
 }
@@ -464,12 +495,26 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
   }, [onTheme]);
 
   const isConfirming = state.phase === 'confirm';
+  const isEnd = isConfirming && state.prompt.request.stage === 'end-operations';
   useEffect(() => {
-    // Once per prompt, after its first commit: styles are final and the question is in the document.
-    if (isConfirming) {
-      void signals.rendered();
+    if (!isConfirming) {
+      return undefined;
     }
-  }, [isConfirming, signals]);
+
+    // Once per prompt, after its first commit: styles are final and the question is in the document.
+    const lifetime = new AbortController();
+    const drawn = signals.rendered();
+    if (isEnd) {
+      // A page that lost its question stops here, and the host then asks in another way.
+      void drawn.then(async () => live(lifetime.signal, change => {
+        setState(now => now.phase === 'confirm' && now.prompt.request.stage === 'end-operations' ? { ...now, prompt: { ...now.prompt, request: { ...now.prompt.request, ...change } } } : now);
+      })).catch(() => undefined);
+    }
+
+    return () => {
+      lifetime.abort();
+    };
+  }, [isConfirming, isEnd, signals]);
 
   if (state.phase !== 'confirm') {
     const hasError = state.phase === 'unavailable' || state.phase === 'unacknowledged';

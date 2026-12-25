@@ -8,7 +8,7 @@ import * as examples from './SourceChips.examples';
 
 let boxWidth = 0;
 /** The observers of the page and what each watches. */
-const watchers: Array<{ readonly callback: () => void; readonly observed: Element[] }> = [];
+const watchers: Array<{ readonly callback: (entries: Array<{ readonly target: Element }>) => void; readonly observed: Element[] }> = [];
 
 beforeEach(() => {
   boxWidth = 0;
@@ -18,7 +18,7 @@ beforeEach(() => {
     class {
       readonly watcher: (typeof watchers)[number];
 
-      constructor(callback: () => void) {
+      constructor(callback: (entries: Array<{ readonly target: Element }>) => void) {
         this.watcher = { callback, observed: [] };
         watchers.push(this.watcher);
       }
@@ -26,6 +26,13 @@ beforeEach(() => {
       observe(element: Element) {
         this.watcher.observed.push(element);
       }
+
+      unobserve(element: Element) {
+
+        this.watcher.observed.splice(this.watcher.observed.indexOf(element), 1);
+
+      }
+
 
       disconnect() {
         this.watcher.observed.length = 0;
@@ -62,7 +69,7 @@ const show = (Example: () => ReactElement, width: number) => {
   act(() => {
     for (const watcher of watchers) {
       if (watcher.observed.length > 0) {
-        watcher.callback();
+        watcher.callback(watcher.observed.map((target) => ({ target })));
       }
     }
   });

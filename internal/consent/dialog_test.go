@@ -3,6 +3,7 @@
 package consent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -642,4 +643,40 @@ func TestFirstShowIsAtTheHeightTheContentNeeds(t *testing.T) {
 	}
 	// No screen gives the window more than it has to show in.
 	require.Equal(t, 150, heightFor(400, application.Rect{X: 0, Y: 0, Width: 800, Height: 150}))
+}
+
+func TestAFollowedPageSaysThatItLivesAndHearsWhatChanged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newWarmTestDialog(t.Context())
+		beats := 0
+		d.beat = func() { beats++ }
+		alive := func() *httptest.ResponseRecorder { return call(d, http.MethodPost, alivePath, allowedWindowStamp, "") }
+		frame := testFrame()
+		frame.Followed = true
+		d.arm(frame)
+		issueTestPrompt(t, d)
+		require.Equal(t, http.StatusGone, alive().Code, "a page that drew nothing shows nothing")
+		require.Zero(t, beats)
+		require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+		begun := time.Now()
+		require.Equal(t, http.StatusNoContent, alive().Code)
+		require.Equal(t, aliveInterval, time.Since(begun))
+		require.Equal(t, 1, beats)
+
+		d.follow(access.EndChange{Raise: false, Title: "Quit and stop 2 running operations?", Operations: []access.EndedOperation{{Title: "a", State: "Running", Plugin: "p", Where: ""}}})
+		answer := alive()
+		require.Equal(t, http.StatusOK, answer.Code)
+		require.JSONEq(t, `{"title":"Quit and stop 2 running operations?","operations":[{"title":"a","state":"Running","plugin":"p"}]}`, answer.Body.String())
+		d.invalidate()
+		var output bytes.Buffer
+		d.report(&output)
+		require.Empty(t, output.Bytes(), "a page that is gone is no answer of the person")
+	})
+}
+
+func TestAPageThatIsNotFollowedHasNoSignsOfLife(t *testing.T) {
+	d := newTestDialog(t.Context())
+	issueTestPrompt(t, d)
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+	require.Equal(t, http.StatusGone, call(d, http.MethodPost, alivePath, allowedWindowStamp, "").Code)
 }

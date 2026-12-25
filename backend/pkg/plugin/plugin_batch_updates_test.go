@@ -2,16 +2,20 @@ package plugin
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -302,7 +306,118 @@ func (*oldOwnerController) OnPluginStart(id string, meta config.PluginMeta, _ pl
 
 // The automatic pass takes an owner before its borrower: the borrower's new version needs the owner to run.
 func TestHostChannelSyncUpdatesAnOwnerBeforeItsBorrower(t *testing.T) {
+	pm, _ := ownerAndBorrowerUpdates(t, "1.0.1-feature-abc.1.1")
+	pm.syncHostChannelPlugins(t.Context())
+	pm.borrowerStarts.Wait()
+
+	require.Equal(t, "1.0.1-feature-abc.1.1", pm.records["owner"].Metadata.Version)
+	require.Equal(t, "1.0.1-feature-abc.1.1", pm.records[borrowerID].Metadata.Version, "%v", pm.syncResults.failed)
+}
+
+// inUse is what runs in the owner: how many operations, and from which look at it on.
+type inUse struct {
+	mu      sync.Mutex
+	running int
+	after   int // This many looks still find nothing.
+	changed chan struct{}
+}
+
+func (u *inUse) set(running, after int) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.running, u.after = running, after
+	close(u.changed)
+	u.changed = make(chan struct{})
+}
+
+func (u *inUse) look(id string) (func(), int, <-chan struct{}) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if id != "owner" || u.running == 0 || u.after > 0 {
+		if id == "owner" {
+			u.after--
+		}
+		return func() {}, 0, u.changed
+	}
+	return nil, u.running, u.changed
+}
+
+func TestAnAutomaticUpdateAsksNobodyAndWaitsForWhatRuns(t *testing.T) {
 	const next = "1.0.1-feature-abc.1.1"
+	pm, asked := ownerAndBorrowerUpdates(t, next)
+	owner := &inUse{running: 2, changed: make(chan struct{})}
+	pm.SetPrepareReplace(func(context.Context, string) (func(), error) {
+		t.Error("an update that nobody asked for asked a person")
+		return nil, errors.New("asked")
+	}, owner.look)
+	versions := func() [2]string {
+		pm.recordsMu.RLock()
+		defer pm.recordsMu.RUnlock()
+		return [2]string{pm.records["owner"].Metadata.Version, pm.records[borrowerID].Metadata.Version}
+	}
+	waits := func(want int) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			pm.syncResults.mu.Lock()
+			defer pm.syncResults.mu.Unlock()
+			return pm.syncResults.waiting["owner"] == want
+		}, time.Minute, 5*time.Millisecond)
+	}
+
+	done := make(chan struct{})
+	go func() { defer close(done); pm.syncHostChannelPlugins(t.Context()) }()
+	waits(2)
+	listed := map[string]int{}
+	for _, update := range pm.ListPluginUpdates(t.Context()).Available {
+		listed[update.PluginID] = update.WaitsFor
+	}
+	require.Equal(t, map[string]int{"owner": 2, borrowerID: 0}, listed)
+	owner.set(1, 0)
+	waits(1)
+	// Nothing runs when the download starts, and three operations do when the package is to be replaced.
+	owner.set(3, 2)
+	waits(3)
+	require.Equal(t, [2]string{"1.0.0", "1.0.0"}, versions(), "the borrower waits for its owner")
+	require.Empty(t, pm.syncResults.failed, "a wait is no failure")
+
+	owner.set(0, 0)
+	<-done
+	pm.borrowerStarts.Wait()
+	require.Equal(t, [2]string{next, next}, versions(), "%v", pm.syncResults.failed)
+	require.Empty(t, pm.syncResults.waiting)
+	require.EqualValues(t, 2, asked.downloads.Load(), "each package is downloaded once, however often its plugin is in use")
+}
+
+// Short operations that come again and again leave the plugin idle for a moment only: never long enough to replace it.
+func TestAnAutomaticUpdateOfAPluginThatIsNeverIdleGivesUp(t *testing.T) {
+	pm, asked := ownerAndBorrowerUpdates(t, "1.0.1-feature-abc.1.1")
+	ended := make(chan struct{})
+	close(ended)
+	pm.SetPrepareReplace(func(context.Context, string) (func(), error) { return nil, errors.New("asked") }, func(string) (func(), int, <-chan struct{}) {
+		// One runs whenever the package is unpacked, and has ended when it is looked at again.
+		if stages, _ := filepath.Glob(pm.pluginsRoot.ResolvePath(archiveStagePrefix + "owner-*")); len(stages) != 0 {
+			return nil, 1, ended
+		}
+		return func() {}, 0, ended
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	pm.syncHostChannelPlugins(ctx)
+	require.NoError(t, ctx.Err(), "it tried again and again")
+	require.LessOrEqual(t, asked.downloads.Load(), int32(2))
+	require.LessOrEqual(t, asked.checks.Load(), int32(2))
+	require.Equal(t, "1.0.0", pm.records["owner"].Metadata.Version)
+	require.Contains(t, pm.syncResults.failed["owner"].Message, "next start")
+	require.Empty(t, pm.syncResults.waiting)
+}
+
+// registryCounts is how often a registry was asked for updates and for packages.
+type registryCounts struct{ checks, downloads atomic.Int32 }
+
+// ownerAndBorrowerUpdates is a manager with an owner and its borrower, whose registry offers both in the version next.
+func ownerAndBorrowerUpdates(t *testing.T, next string) (*pluginManager, *registryCounts) {
+	t.Helper()
+	asked := new(registryCounts)
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	type artifact struct {
@@ -324,6 +439,7 @@ func TestHostChannelSyncUpdatesAnOwnerBeforeItsBorrower(t *testing.T) {
 			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": body}))
 		}
 		if r.URL.Path == "/v1/plugins/updates" {
+			asked.checks.Add(1)
 			var body struct {
 				Plugins []regclient.InstalledPlugin `json:"plugins"`
 			}
@@ -338,6 +454,9 @@ func TestHostChannelSyncUpdatesAnOwnerBeforeItsBorrower(t *testing.T) {
 			return
 		}
 		if id, ok := strings.CutPrefix(r.URL.Path, "/artifact/"); ok {
+			if strings.HasPrefix(r.Header.Get("Range"), "bytes=0-") || r.Header.Get("Range") == "" {
+				asked.downloads.Add(1)
+			}
 			http.ServeContent(w, r, "artifact.tar.gz", time.Time{}, bytes.NewReader(artifacts[id].data))
 			return
 		}
@@ -350,7 +469,7 @@ func TestHostChannelSyncUpdatesAnOwnerBeforeItsBorrower(t *testing.T) {
 			regclient.CurrentPlatform(): map[string]string{"checksum": artifacts[id].checksum, "signature": artifacts[id].signature},
 		}})
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
 	pm := borrowingManager(t, "supported", map[string]bool{})
 	pm.connfullControllers[capability.Resource] = &oldOwnerController{}
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
@@ -360,12 +479,7 @@ func TestHostChannelSyncUpdatesAnOwnerBeforeItsBorrower(t *testing.T) {
 		_, loadErr := pm.LoadPlugin(id, nil)
 		require.Error(t, loadErr, "the owner needs its update, and the borrower waits for it")
 	}
-
-	pm.syncHostChannelPlugins(t.Context())
-	pm.borrowerStarts.Wait()
-
-	require.Equal(t, next, pm.records["owner"].Metadata.Version)
-	require.Equal(t, next, pm.records[borrowerID].Metadata.Version, "%v", pm.syncResults.failed)
+	return pm, asked
 }
 
 func TestPluginUpdatesSendTheInstalledVersionWithoutItsPrefix(t *testing.T) {

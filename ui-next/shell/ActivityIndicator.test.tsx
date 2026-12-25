@@ -65,17 +65,34 @@ it('shows nothing when nothing was ever done', () => {
 });
 
 describe('a failed operation', () => {
-  it('stays when it was looked at, without its colour, and opens its object', async () => {
+  it('is counted until the list was opened, stays in it, and opens its object', async () => {
     const user = userEvent.setup();
     const { open } = mount([record('web', 'failed'), record('api', 'running')]);
     expect(trigger()).toHaveAccessibleName(/^Operations: Restart web north failed \d\d:\d\d, 1 running$/);
     expect(trigger()).toHaveAccessibleDescription('Image not found');
     await user.click(trigger());
+    expect(trigger()).toHaveAccessibleName(/^Operations: Restart api/);
+    expect(list().getAllByRole('listitem').map((row) => row.getAttribute('data-activity'))).toEqual(['api', 'web']);
+    expect(list().getByRole('button', { name: /^Restart web, north \/ z,/ })).toHaveTextContent('north / z');
     await user.click(list().getByRole('button', { name: /^Restart web/ }));
     expect(open.mock.calls.map(([subject]) => subject)).toEqual([{ kind: 'resource', plugin: 'alpha', connection: 'c-1', address: { provider: 'p', type: 'service', id: 'web', scope: [{ dimension: 'zone', value: 'z' }] } }]);
     expect(screen.queryByRole('dialog', { name: NAME })).toBeNull();
-    expect(trigger()).toHaveTextContent('Restart web');
-    expect(trigger().querySelector('[data-class="failed"]')).toHaveAttribute('data-quiet');
+    expect(trigger()).toHaveAccessibleName(/^Operations: Restart api/);
+    await user.click(trigger());
+    expect(list().getByRole('button', { name: 'Clear Restart web' })).toBeInTheDocument();
+  });
+
+  it('that comes while the list is open is counted until the list closes', async () => {
+    const user = userEvent.setup();
+    const { push } = mount([record('web', 'failed')]);
+    await user.click(trigger());
+    expect(trigger()).toHaveAccessibleName('Operations');
+    act(() => {
+      push([record('api', 'failed'), record('web', 'failed', { visibility: { read: true } })]);
+    });
+    expect(trigger()).toHaveAccessibleName(/^Operations: Restart api north failed/);
+    await user.keyboard('{Escape}');
+    expect(trigger()).toHaveAccessibleName('Operations');
   });
 
   it('leaves the bar when it is cleared, stays in the open list, and comes back with Undo on the button that has the focus', async () => {
@@ -86,12 +103,10 @@ describe('a failed operation', () => {
     const name = button.getAttribute('aria-label')!;
     button.focus();
     await user.keyboard('{Enter}');
-    expect(trigger()).toHaveTextContent(/^Restart/);
     expect(list().getAllByRole('listitem')).toHaveLength(2);
     expect(button).toHaveFocus();
     expect(button).toHaveAccessibleName(`Undo ${name[0].toLowerCase()}${name.slice(1)}`);
     await user.keyboard('{Enter}');
-    expect(trigger()).toHaveAccessibleName('Operations: 2 failed');
     expect(button).toHaveAccessibleName(name);
   });
 
@@ -104,7 +119,7 @@ describe('a failed operation', () => {
     await user.keyboard('{Escape}');
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Undo clear' }));
-    expect(trigger()).toHaveAccessibleName('Operations: 2 failed');
+    expect(list().getByRole('button', { name: 'Clear 2' })).toBeInTheDocument();
   });
 
   it('keeps Clear for the rest when two were cleared one by one', async () => {
@@ -115,7 +130,7 @@ describe('a failed operation', () => {
     await user.click(list().getByRole('button', { name: 'Clear Restart b' }));
     expect(list().getByRole('button', { name: 'Undo clear' })).toBeInTheDocument();
     await user.click(list().getByRole('button', { name: 'Clear 2' }));
-    expect(trigger()).toHaveAccessibleName('Operations');
+    expect(list().queryByRole('button', { name: /^Clear/ })).toBeNull();
   });
 
   it('says how many came since the list was opened, and leaves them out of Clear', async () => {
@@ -145,7 +160,7 @@ describe('a failed operation', () => {
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Clear 2' }));
     expect(clearFailed).toHaveBeenCalledExactlyOnceWith(2);
-    expect(trigger()).toHaveTextContent('2 failed');
+    expect(list().getByRole('button', { name: 'Clear 2' })).toBeInTheDocument();
   });
 });
 
@@ -160,13 +175,13 @@ it('goes from row to row with the arrows, and every control is a Tab stop', asyn
   await user.click(trigger());
   await user.tab();
   const at = () => document.activeElement?.closest('li')?.textContent ?? '';
-  expect(at()).toContain('Restart web');
+  const first = at();
   await user.keyboard('{End}');
-  const last = at();
-  await user.keyboard('{Home}{ArrowDown}{ArrowDown}');
-  expect(at()).toBe(last);
-  await user.keyboard('{ArrowUp}{ArrowUp}');
   expect(at()).toContain('Restart web');
+  await user.keyboard('{Home}{ArrowDown}{ArrowDown}');
+  expect(at()).toContain('Restart web');
+  await user.keyboard('{ArrowUp}{ArrowUp}');
+  expect(at()).toBe(first);
   expect(list().getAllByRole('button').every((button) => button.getAttribute('tabindex') === '0')).toBe(true);
   await user.keyboard('{Escape}');
   expect(trigger()).toHaveFocus();

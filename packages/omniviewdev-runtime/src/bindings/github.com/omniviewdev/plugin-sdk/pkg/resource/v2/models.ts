@@ -1031,6 +1031,14 @@ export enum Feature {
     FeatureStatusConditions = "statusConditions",
 
     /**
+     * FeatureConditionsWithoutStatus is announced by a host that reads
+     * ConditionsHint.WithoutStatus. A plugin sends a hint that says it only on calls that
+     * announce it: a host from before the field refuses the whole catalog that carries
+     * it, so such a host is sent the block without the conditions.
+     */
+    FeatureConditionsWithoutStatus = "conditionsWithoutStatus",
+
+    /**
      * FeatureAgentValues is announced by a host that reads
      * ResourceType.AgentValues. A plugin sends the member only on calls that
      * announce it, so a host that predates it never receives a field its strict

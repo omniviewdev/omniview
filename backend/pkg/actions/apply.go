@@ -294,8 +294,8 @@ func (h *Hub) admitApply(ctx context.Context, pluginID, operation string, reques
 	if originOf(ctx) != nil {
 		return ctx, invalidApply("An apply cannot have a run origin.")
 	}
-	if h.runs.Blocked(pluginID) {
-		return ctx, unavailableAction()
+	if err = h.runs.refuses(pluginID, "", request.Route.Connection); err != nil {
+		return ctx, err
 	}
 	return ctx, nil
 }
@@ -391,8 +391,8 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 		}
 		err = unsaved(err, applyUnsavedSentence)
 	}
-	if err == nil && h.runs.Blocked(pluginID) {
-		err = unavailableAction()
+	if err == nil {
+		err = h.runs.refuses(pluginID, "", request.Route.Connection)
 	}
 	if err == nil {
 		err = pending.commit()

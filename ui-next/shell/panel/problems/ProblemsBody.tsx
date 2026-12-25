@@ -10,7 +10,7 @@ import { sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
 import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
 import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot } from './types';
-import { DETAILS_ICON, detailsLabel, leftOutLabel, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
+import { DETAILS_ICON, detailsLabel, leftOutLabel, membersLabel, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
 // the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. Above it, the search (the host's query language, sent as it is typed and judged by the
@@ -32,6 +32,7 @@ const TOOLS_LABEL = 'Problems tools';
 const OpenContext = createContext<OpenSubject | null>(null);
 const FixMenuContext = createContext<string | null>(null);
 const DetailsContext = createContext<((condition: Condition) => void) | null>(null);
+const ToggleContext = createContext<Problems['toggle'] | null>(null);
 
 function useOpen(): OpenSubject {
   const open = useContext(OpenContext);
@@ -73,12 +74,34 @@ function DetailsButton({ condition }: { readonly condition: Condition }) {
   return <IconButton icon={DETAILS_ICON} label={detailsLabel(condition)} variant="ghost" size="row" data-problem-command="details" data-problem={condition.key} onClick={() => details?.(condition)} />;
 }
 
+/** The button of a folded row, in the place of the Open of a row of one. */
+function GroupButton({ condition, group }: { readonly condition: Condition; readonly group: NonNullable<Condition['group']> }) {
+  const toggle = useContext(ToggleContext);
+  return (
+    <IconButton
+      icon={group.open ? 'chevron-down' : 'chevron-right'}
+      label={membersLabel(group)}
+      variant="ghost"
+      size="row"
+      pressed={group.open}
+      data-problem-command="group"
+      data-problem={condition.key}
+      onClick={() => toggle?.(group.id)}
+    />
+  );
+}
+
+/** A row's first command: what lists the members of a folded row, else what opens its subject. */
+function FirstButton({ condition }: { readonly condition: Condition }) {
+  return condition.group === undefined ? <OpenButton condition={condition} /> : <GroupButton condition={condition} group={condition.group} />;
+}
+
 function ProblemCommands({ condition }: { readonly condition: Condition }) {
   const menu = useContext(FixMenuContext);
   const { fixes } = condition;
   const fix = fixes?.[0];
   if (fix === undefined) {
-    return condition.finding === undefined ? <OpenButton condition={condition} /> : (
+    return condition.finding === undefined ? <FirstButton condition={condition} /> : (
       <div className={styles.actions}>
         <OpenButton condition={condition} />
         <DetailsButton condition={condition} />
@@ -161,15 +184,16 @@ function Unsure({ rows, total }: { readonly rows: readonly Condition[]; readonly
     return null;
   }
 
+  const listed = problemCount(rows);
   return (
     <details className={styles.unsure}>
-      <summary>{`${UNSURE_LABEL} (${rows.length < total ? `${String(rows.length)} of ${String(total)}` : String(total)})`}</summary>
+      <summary>{`${UNSURE_LABEL} (${listed < total ? `${String(listed)} of ${String(total)}` : String(total)})`}</summary>
       <ul aria-label={UNSURE_LABEL}>
         {rows.map((row) => (
           <li key={row.key}>
-            <span>{row.title}</span>
+            <span className={row.member === true ? styles.member : undefined}>{row.title}</span>
             <span className={styles.actions}>
-              <OpenButton condition={row} />
+              <FirstButton condition={row} />
               <DetailsButton condition={row} />
             </span>
           </li>
@@ -203,7 +227,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
     width: 200,
     cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={row.subject} />),
   },
-  { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 48, cell: (row) => <OpenButton condition={row} /> },
+  { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 48, cell: (row) => <FirstButton condition={row} /> },
 ];
 
 const COMMAND_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
@@ -353,36 +377,40 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
     <OpenContext value={open}>
       <FixMenuContext value={fixMenu}>
         <DetailsContext value={showDetails}>
-          {frame(
-            <div className={styles.view}>
-              <Search problems={problems} snapshot={snapshot} />
-              {nothing()}
-              {columns.waiting || rows.length === 0 ? null : (
-                <DataView<Condition>
-                  label={PROBLEMS_LABEL}
-                  table={{
-                    rows,
-                    getRowKey: keyOf,
-                    columns: rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined) ? COMMAND_COLUMNS : COLUMNS,
-                    layout: columns.layout,
-                    onLayoutChange: columns.onLayoutChange,
-                    lines: 1,
-                    rowsAreImmutable: true,
-                    onRowActivate: (row, event) => {
-                      if (row.finding !== undefined) {
-                        showDetails(row);
-                      } else if (row.subject !== undefined) {
-                        open(row.subject, event);
-                      }
-                    },
-                  }}
-                  footer={{ shown: rows.length, total: { kind: 'exact', value: total - unsureTotal }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
-                />
-              )}
-              <Unsure rows={unsure} total={unsureTotal} />
-              {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
-            </div>,
-          )}
+          <ToggleContext value={problems.toggle}>
+            {frame(
+              <div className={styles.view}>
+                <Search problems={problems} snapshot={snapshot} />
+                {nothing()}
+                {columns.waiting || rows.length === 0 ? null : (
+                  <DataView<Condition>
+                    label={PROBLEMS_LABEL}
+                    table={{
+                      rows,
+                      getRowKey: keyOf,
+                      columns: rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined) ? COMMAND_COLUMNS : COLUMNS,
+                      layout: columns.layout,
+                      onLayoutChange: columns.onLayoutChange,
+                      lines: 1,
+                      rowsAreImmutable: true,
+                      onRowActivate: (row, event) => {
+                        if (row.group !== undefined) {
+                          problems.toggle(row.group.id);
+                        } else if (row.finding !== undefined) {
+                          showDetails(row);
+                        } else if (row.subject !== undefined) {
+                          open(row.subject, event);
+                        }
+                      },
+                    }}
+                    footer={{ shown: problemCount(rows), total: { kind: 'exact', value: total - unsureTotal }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
+                  />
+                )}
+                <Unsure rows={unsure} total={unsureTotal} />
+                {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
+              </div>,
+            )}
+          </ToggleContext>
           {opened?.finding === undefined ? null : details(opened, opened.finding, () => {
             setOpened(null);
           })}

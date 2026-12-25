@@ -69,6 +69,10 @@ const CodeDeclined = "DECLINED"
 // the host raises it, with ConfirmationUnavailable; a provider's error with this code is not passed on as it.
 const CodeConfirmationUnavailable = "CONFIRMATION_UNAVAILABLE"
 
+// CodeEnding is the class of a run that the host refuses because what it would run on is ending: Omniview itself, its plugin or its
+// connection. The action was not sent. The words of the class are the host's own.
+const CodeEnding = "ENDING"
+
 // confirmationUnavailableError is the host's own refusal, which a provider's error cannot be.
 type confirmationUnavailableError struct {
 	*resource.ResourceOperationError
@@ -120,6 +124,8 @@ func classifyResource(code string) (string, resourceClass) {
 		c = resourceClass{TypeConnectionFailed, 503, "reconnect", "Source unavailable", "The source is unavailable."}
 	case CodeConfirmationUnavailable:
 		c = resourceClass{TypeConnectionFailed, 503, "none", "Confirmation unavailable", "Omniview could not ask for a confirmation."}
+	case CodeEnding:
+		c = resourceClass{TypeConnectionFailed, 503, "none", "Not started", "The action did not run: what it runs on is ending."}
 	case "CERTIFICATE_ERROR":
 		c = resourceClass{TypeConnectionFailed, 502, "reconnect", "Connection failed", "The provider connection could not be verified."}
 	case "RESOURCE_LIMIT":
@@ -236,7 +242,7 @@ func codeFromType(e *AppError) string {
 // The class decides the title and the sentence the user reads. For a class that may
 // show provider text the provider's own sentence replaces the class's, after
 // PublicText has cleaned it, and the class's stays when there is none or it is
-// refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR, CANCELLED, DECLINED, CONFIRMATION_UNAVAILABLE, CREDENTIAL_STORE_UNREADABLE, CREDENTIAL_RECORD_DAMAGED,
+// refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR, CANCELLED, DECLINED, CONFIRMATION_UNAVAILABLE, ENDING, CREDENTIAL_STORE_UNREADABLE, CREDENTIAL_RECORD_DAMAGED,
 // CREDENTIAL_REMOVAL_LIST_UNUSABLE, CREDENTIAL_ISSUER_UNAVAILABLE, CREDENTIAL_UNUSABLE, CREDENTIAL_TARGET_MISMATCH and
 // CREDENTIAL_AUDIENCE_MISMATCH always use the class's text.
 func ForResource(err error, requestID string) *AppError {
@@ -350,7 +356,7 @@ func providerSentence(roe *resource.ResourceOperationError) string {
 // whatever a provider says.
 func classTextOnly(code string) bool {
 	switch code {
-	case "FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeDeclined, CodeConfirmationUnavailable, CodeCredentialStoreUnreadable, CodeCredentialRecordDamaged,
+	case "FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeDeclined, CodeConfirmationUnavailable, CodeEnding, CodeCredentialStoreUnreadable, CodeCredentialRecordDamaged,
 		CodeCredentialRemovalListUnusable, CodeCredentialIssuerUnavailable, CodeCredentialUnusable, CodeCredentialTargetMismatch, CodeCredentialAudienceMismatch:
 		return true
 	}

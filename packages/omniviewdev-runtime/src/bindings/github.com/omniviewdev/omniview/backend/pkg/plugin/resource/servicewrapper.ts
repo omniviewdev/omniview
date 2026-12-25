@@ -308,6 +308,14 @@ export function StopConnection(pluginID: string, connectionID: string): $Cancell
     });
 }
 
+/**
+ * StopConnectionInUse stops the connection if operations run on it: the host asks about them, and that is the only question. False: none
+ * ran, nothing was asked and nothing was done, so the window asks its own question before it calls StopConnection.
+ */
+export function StopConnectionInUse(pluginID: string, connectionID: string): $CancellablePromise<boolean> {
+    return $Call.ByID(1214853869, pluginID, connectionID);
+}
+
 export function WatchScopeValues(pluginID: string, route: resourcev2$0.AccessRoute, dimension: string): $CancellablePromise<string> {
     return $Call.ByID(1161592594, pluginID, route, dimension);
 }

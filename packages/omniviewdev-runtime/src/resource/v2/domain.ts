@@ -104,7 +104,10 @@ export interface ColumnHint {
 export interface ConditionsHint {
   path: FieldPath;
   type: string;
-  status: string;
+  /** Absent where `withoutStatus` says that the conditions have none. */
+  status?: string;
+  /** The conditions of the type have no status member: each is listed while it holds, and is drawn with no verdict of its own. */
+  withoutStatus?: boolean;
   reason?: string;
   message?: string;
   time?: string;

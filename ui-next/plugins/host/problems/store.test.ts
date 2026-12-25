@@ -18,7 +18,7 @@ const answer = (rows: Row[], over: Partial<SearchAnswer> = {}): SearchAnswer => 
 function host() {
   /** The reads of the badge, one row each, apart from the reads of the list. */
   const badges: Array<(found: SearchAnswer) => Promise<void>> = [];
-  const asked: Array<{ readonly query: string; readonly reply: (found: SearchAnswer) => Promise<void>; readonly fail: (error: unknown) => Promise<void> }> = [];
+  const asked: Array<{ readonly query: string; readonly fold?: boolean; readonly group?: string; readonly reply: (found: SearchAnswer) => Promise<void>; readonly fail: (error: unknown) => Promise<void> }> = [];
   const published: string[] = [];
   const refusing = { publications: 0 };
   /** Publications that are out until the test ends them. */
@@ -37,7 +37,7 @@ function host() {
         await Promise.resolve();
       };
 
-      const { query, limit } = JSON.parse(encoded) as { query: string; limit: number };
+      const { query, limit, fold, group } = JSON.parse(encoded) as { query: string; limit: number; fold?: boolean; group?: string };
       if (limit === 1) {
         badges.push(async (found) => {
           resolve(found);
@@ -48,6 +48,8 @@ function host() {
 
       asked.push({
         query,
+        fold,
+        group,
         reply: async (found) => {
           resolve(found);
           await after();
@@ -473,5 +475,44 @@ describe('what bounds a read and a publication', () => {
     const body = JSON.parse(publication('extensions', rows)) as { rows: unknown[] };
 
     expect(body.rows).toHaveLength(500);
+  });
+});
+
+describe('the problems of one owner, which the host folds into one row', () => {
+  const head = (id: string, members: number): Row => row(id, {
+    label: 'Cannot start', targetName: id, members, group: 'g1', typeName: 'Widget', labels: { owner: 'web', ownerKind: 'Set' },
+  });
+
+  it('is one row that says how many of what, under one key while the members come and go', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    expect(of.asked[0].fold).toBe(true);
+    await of.asked[0].reply(answer([head('web-b', 2)], { total: 2 }));
+    const [before] = store.getSnapshot().rows;
+    expect([before.key, before.target, before.group]).toEqual(['group:g1', 'web · 2 Widgets', { id: 'g1', count: 2, owner: 'web', things: 'Widgets', open: false }]);
+
+    of.change();
+    // A member whose name sorts first joins: the host now lists the row under it.
+    await of.asked[1].reply(answer([head('web-a', 3)], { total: 3 }));
+    const [after] = store.getSnapshot().rows;
+    expect([after.key, after.target]).toEqual(['group:g1', 'web · 3 Widgets']);
+  });
+
+  it('opens into its members, which follow it, and closes at once', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([head('web-a', 2), row('other')], { total: 3 }));
+
+    store.toggle('g1');
+    expect(store.getSnapshot().rows[0].group?.open).toBe(true);
+    await of.asked[1].reply(answer([head('web-a', 2), row('other')], { total: 3 }));
+    expect([of.asked[2].group, of.asked[2].query]).toEqual(['g1', '-is:snoozed -is:suppressed']);
+    await of.asked[2].reply(answer([row('web-a'), row('web-b')]));
+    expect(store.getSnapshot().rows.map((one) => [one.key, one.member === true])).toEqual([['group:g1', false], ['web-a', true], ['web-b', true], ['other', false]]);
+
+    store.toggle('g1');
+    expect(store.getSnapshot().rows.map((one) => one.key)).toEqual(['group:g1', 'other']);
   });
 });

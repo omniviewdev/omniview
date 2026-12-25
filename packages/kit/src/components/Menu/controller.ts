@@ -24,6 +24,8 @@ type Trigger = {
   readonly id: string;
   readonly mode: MenuTriggerMode;
   readonly key: string | null;
+  /** Opened by code (`openAt`): the element carries no trigger attributes of its own. */
+  readonly asked?: true | undefined;
 };
 
 type Focus = 'first' | 'last' | 'panel' | 'none';
@@ -57,6 +59,8 @@ export type MenuController = {
   readonly snapshot: () => MenuView | null;
   readonly setMenus: (menus: MenuRegistry | undefined) => void;
   readonly register: (id: string, definition: MenuDefinition) => () => void;
+  /** Opens the menu `id` at `element` for `key`, as a press on a trigger does: for a button whose press acts, and needs a menu only when it cannot. A second call for the same element closes it. */
+  readonly openAt: (element: HTMLElement, id: string, key?: string) => void;
   readonly invalidate: (id: string) => void;
   readonly attachPanel: (level: MenuLevel, element: HTMLDivElement) => () => void;
   /** Where the root level's trigger is while the menu is laid out against it: the box the panel measured, or, for a menu that opens at a point, the one the controller reads. A scroll that leaves it there does not dismiss the menu. */
@@ -109,9 +113,9 @@ function triggerAt(target: EventTarget | null, mode: MenuTriggerMode): Trigger |
   return id !== null ? { element, id, mode, key: element.getAttribute(KEY) } : null;
 }
 
-function isLive({ element, id, mode, key }: Trigger): boolean {
-  return element.isConnected && element.getAttribute(MENU) === id && element.getAttribute(MODE) === mode &&
-    element.getAttribute(KEY) === key && !element.matches(':disabled, [aria-disabled="true"]') &&
+function isLive({ element, id, mode, key, asked }: Trigger): boolean {
+  return element.isConnected && (asked === true || (element.getAttribute(MENU) === id && element.getAttribute(MODE) === mode &&
+    element.getAttribute(KEY) === key)) && !element.matches(':disabled, [aria-disabled="true"]') &&
     element.closest('[hidden], [inert], dialog:not([open])') === null;
 }
 
@@ -1190,6 +1194,9 @@ export function createMenuController(rootId: string): MenuController {
       if (session !== undefined && definitionFor(session.trigger.id) === undefined) {
         close();
       }
+    },
+    openAt(element: HTMLElement, id: string, key?: string): void {
+      openMenu({ element, id, mode: 'dropdown', key: key ?? null, asked: true }, 'first', { kind: 'trigger', element });
     },
     register(id: string, definition: MenuDefinition): () => void {
       local.set(id, definition);

@@ -50,10 +50,10 @@ function DetailHeaderView({ target, capture }: Pick<Parameters<typeof ListAction
   return <PageHeader title="Item" commands={useActionHeader(undefined, 'instance', target, capture)} />;
 }
 
-function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial = target) {
+function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial = target, askAccess?: Parameters<typeof createActionStore>[3]) {
   // What the window offers is of the page's target as it is now.
   let shown = initial;
-  const store = createActionStore(async () => [descriptor]);
+  const store = createActionStore(async () => [descriptor], undefined, undefined, askAccess);
   const readItems = vi.spyOn(store, 'items');
   const runner = createActionRunner(store);
   const publications = new Set<() => void>();
@@ -132,7 +132,7 @@ it('refuses a form submission when the list evidence changes before the header r
   });
   fireEvent.click(await screen.findByRole('button', { name: 'Inspect collection' }));
   const form = within(await screen.findByRole('dialog', { name: 'Inspect collection' }));
-  fireEvent.change(form.getByRole('textbox', { name: 'mode' }), { target: { value: 'summary' } });
+  fireEvent.change(form.getByRole('textbox', { name: 'Mode' }), { target: { value: 'summary' } });
 
   mounted.capture.live = false;
   fireEvent.click(form.getByRole('button', { name: /^(Inspect collection|Tag item|Update item)$/ }));
@@ -157,13 +157,13 @@ it('keeps the form of a detail page through many versions of its object, and say
   }, undefined, at('1'));
   fireEvent.click(await screen.findByRole('button', { name: 'Tag item' }));
   const form = within(await screen.findByRole('dialog', { name: /^Tag item/ }));
-  fireEvent.change(form.getByRole('textbox', { name: 'tag' }), { target: { value: 'kept' } });
+  fireEvent.change(form.getByRole('textbox', { name: 'Tag' }), { target: { value: 'kept' } });
   for (let version = 2; version < 6; version++) {
     mounted.show(at(String(version)));
   }
 
   expect(form.queryByRole('alert')).toBeNull();
-  expect(form.getByRole('textbox', { name: 'tag' })).toHaveValue('kept');
+  expect(form.getByRole('textbox', { name: 'Tag' })).toHaveValue('kept');
   await act(async () => {
     fireEvent.click(form.getByRole('button', { name: /^(Inspect collection|Tag item|Update item)$/ }));
   });
@@ -235,3 +235,37 @@ it.each(['publication', 'commit'] as const)('cancels pending native consent when
   expect(cancel).toHaveBeenCalledOnce();
   act(mounted.dispose);
 });
+
+it('asks the provider of an action its header draws, and again for a new version, without which the action is never on', async () => {
+  const object: ActionTargetV1 = { ...target, typeTarget: undefined, reference: { address: { provider: 'fixture', authority: 'realm', type: 'fixture/item', scope: [], id: 'one' }, incarnation: 'birth' } };
+  const asked = vi.fn(async () => [{ action: 'restart', state: 'allowed' as const }]);
+  native.startResourceAction.mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel: async () => undefined }));
+  native.withHostActionConnectionReady.mockImplementation(async (_plugin, _route, run: () => unknown) => run());
+  native.watchHostActionReadiness.mockReturnValue(() => undefined);
+  const page = setup({ ...inspect, id: 'restart', label: 'Restart', scope: 'instance', effect: 'write', availability: { reason: 'Not permitted.', provider: { operations: ['items:restart'] } } }, undefined, object, asked);
+  const restart = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Item' }));
+    return screen.findByRole('menuitem', { name: 'Restart' });
+  };
+
+  const item = await restart();
+  await waitFor(() => {
+    expect(item.getAttribute('aria-disabled')).toBeNull();
+  });
+  expect(asked).toHaveBeenCalledOnce();
+  fireEvent.keyDown(item, { key: 'Escape' });
+  page.show({ ...object, record: { reference: object.reference!, sourceRevision: '2' } satisfies Partial<NonNullable<ActionTargetV1['record']>> as never });
+  const newer = await restart();
+  await waitFor(() => {
+    expect(newer.getAttribute('aria-disabled')).toBeNull();
+  });
+  expect(asked).toHaveBeenCalledTimes(2);
+
+  fireEvent.click(newer);
+
+  await waitFor(() => {
+    expect(native.startResourceAction).toHaveBeenCalledOnce();
+  });
+  page.dispose();
+});
+

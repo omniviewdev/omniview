@@ -52,6 +52,7 @@ describe('describeFailure', () => {
 
   it('says nothing of a cancellation: the person asked for it', () => {
     expect(describeFailure('reload', 'Alpha Metrics', wails('omniview:cancelled', 499, 'The operation was cancelled.'))).toBeUndefined();
+    expect(describeFailure('reload', 'Alpha Metrics', wails('omniview:action/declined', 499, 'The request was not approved.'))).toBeUndefined();
   });
 });
 

@@ -35,7 +35,7 @@ import { overviewSections } from './overview';
 import { SCHEMA_OBJECT_PAGE, schemaObjectOf } from './routes';
 import { useVouchedSchema } from './schema';
 import { ObjectSections } from './trees';
-import { CatalogRead, SchemaState, useSchemaType } from './type';
+import { CatalogRead, MissingType, SchemaState, useSchemaType } from './type';
 import { WITHHELD, withheldOf, withholdWriteOnly } from './withheld';
 
 // The host's page of one object of a type that no detail page of its plugin claims. It is the detail page of every object, given what the plugin's catalog says of the type and the one record of the object, read by its ID. The values of a sensitive
@@ -101,7 +101,8 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const places = useMemo(() => (type.writeOnly === undefined ? undefined : withheldOf(type.writeOnly)), [type.writeOnly]);
   const held = useMemo(() => (whole === undefined || places === undefined ? undefined : withholdWriteOnly(whole, places, HIDDEN).body), [whole, places]);
   // Nor before the host says which of them may be secret. The Raw tab is the body as it is but for its write-only values; the Overview covers those until a person asks for one.
-  const screen = useCovered(plugin, connection, type.type, places, held);
+  const incarnation = record?.record.reference.incarnation ?? '';
+  const screen = useCovered(plugin, connection, type.type, places, incarnation, held);
   const overview = useMemo(() => (screen?.paths === undefined ? undefined : cover(screen.body, screen.paths, COVERED)), [screen]);
   const unscreened = screen !== undefined && screen.paths === undefined ? UNSCREENED : undefined;
   const unjudged = whole !== undefined && places === undefined;
@@ -285,7 +286,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
             {unsaid === undefined ? null : <Notice>{unsaid}</Notice>}
             {unscreened === undefined ? null : <Notice>{unscreened}</Notice>}
             {uneditable === undefined ? null : <Text as="p" tone="muted">{uneditable}</Text>}
-            {screen?.paths === undefined ? null : <ObjectSections body={screen.body} covered={screen.paths} incarnation={record?.record.reference.incarnation ?? ''} presentation={type.presentation} />}
+            {screen?.paths === undefined ? null : <ObjectSections body={screen.body} covered={screen.paths} incarnation={incarnation} presentation={type.presentation} />}
           </>
         )}
         relationships={relationships}
@@ -308,7 +309,7 @@ export function SchemaObject({ connection, ...page }: SchemaObjectProps) {
   const object = useMemo(() => (dimensions === undefined ? undefined : schemaObjectOf(textParamsOf(page.route), dimensions)), [page.route, dimensions]);
   const unavailable = <SchemaState title={name} state={{ kind: 'failed', message: 'A detail page for this type is not available.' }} />;
   if (!read.found) {
-    return read.state === undefined ? unavailable : <SchemaState title={name} state={read.state} />;
+    return read.state === undefined ? <MissingType name={name} /> : <SchemaState title={name} state={read.state} />;
   }
 
   const { type, target, reading } = read;

@@ -1,4 +1,4 @@
-import { CellView, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
+import { CellView, Link, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipCell, clipText, isRecord } from './sectionClip';
@@ -317,6 +317,11 @@ export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
 
     if (shown.kind === 'text') {
       return { id, label, value: shown.tip === undefined ? shown.text : <span data-ov-tip={shown.tip}>{shown.text}</span>, mono: shown.mono, wide };
+    }
+
+    // A reference is a name: its text is the list's to cut, in the middle.
+    if (shown.kind === 'ref' && shown.tip === undefined) {
+      return { id, label, value: shown.to === undefined ? shown.text : <Link to={shown.to}><MiddleEllipsis>{shown.text}</MiddleEllipsis></Link>, wide };
     }
 
     return { id, label, value: <CellView cell={shown} />, wide };

@@ -410,6 +410,8 @@ type RegistryRelease struct {
 	PinChannel       bool    `json:"pinChannel"`
 	// Unreviewed is set on a release that no one chose in a review: it gives no process to a plugin that has none.
 	Unreviewed bool `json:"unreviewed,omitempty"`
+	// automatic is set on a release that the host installs by itself. It keeps the package while the plugin is in use.
+	automatic *automaticUpdate
 }
 
 // checkInstalled holds the selection to the installation it was made for, and, once the downloaded manifest is known, to
@@ -467,6 +469,7 @@ type archiveVerification struct {
 	digest          string
 	registry        Registry
 	requireDataOnly bool // No consent to install code, whether reviewed as data or updated automatically.
+	automatic       bool // Nobody asked for it: it never asks, and waits for what runs in the plugin.
 }
 
 func (v archiveVerification) provenance() plugintypes.ArchiveProvenance {
@@ -553,7 +556,7 @@ func (pm *pluginManager) downloadRegistryArchive(ctx context.Context, id, versio
 		return "", archiveVerification{}, apperror.New(apperror.TypePluginSelectionChanged, http.StatusConflict,
 			"Registry package changed", "Refresh and review the newly published package before installing it.")
 	}
-	return path, archiveVerification{digest: digest, registry: origin, requireDataOnly: selection != nil && selection.RequireDataOnly}, nil
+	return path, archiveVerification{digest: digest, registry: origin, requireDataOnly: selection != nil && selection.RequireDataOnly, automatic: selection != nil && selection.automatic != nil}, nil
 }
 
 // installPluginVersionLocked requires the plugin's installation lock. person is the one who asked for the install, or no one.
@@ -574,6 +577,9 @@ func (pm *pluginManager) installPluginVersionLocked(
 		return nil, err
 	}
 	pm.emitter.Emit(EventUpdateStarted, UpdatePayload{PluginID: pluginID, Version: version})
+	if selection != nil && selection.automatic.kept() {
+		return pm.installAutomaticUpdate(ctx, pluginID, version, channel, selection)
+	}
 
 	downloadCtx, downloadSpan := installSpanChild(ctx, "plugin.Download", pluginID, attribute.String("version", version))
 	tmpPath, verification, err := pm.downloadRegistryArchive(person.Context(downloadCtx), pluginID, version, selection, allowPrivate)
@@ -590,6 +596,10 @@ func (pm *pluginManager) installPluginVersionLocked(
 			"bytes", info.Size())
 	}
 	installSpanEnd(downloadSpan, nil)
+	if selection != nil && selection.automatic != nil {
+		selection.automatic.path, selection.automatic.verification = tmpPath, verification
+		return pm.installAutomaticUpdate(ctx, pluginID, version, channel, selection)
+	}
 	defer os.Remove(tmpPath) // DownloadPlugin transfers ownership of this temporary archive.
 	check := keepUnreviewedUpdateDataOnly
 	if selection != nil {
@@ -603,6 +613,33 @@ func (pm *pluginManager) installPluginVersionLocked(
 		return meta, err
 	}
 
+	pm.emitter.Emit(EventUpdateComplete, UpdatePayload{PluginID: pluginID, Version: version})
+	return meta, nil
+}
+
+// installAutomaticUpdate installs the package that an automatic update has downloaded, once nothing runs in the plugin.
+func (pm *pluginManager) installAutomaticUpdate(ctx context.Context, pluginID, version, channel string, selection *RegistryRelease) (*config.PluginMeta, error) {
+	update := selection.automatic
+	if pm.replaceWhenIdle != nil {
+		release, err := pm.replaceIdle(ctx, pluginID)
+		if err != nil {
+			return nil, err // Before the package is unpacked.
+		}
+		release()
+	}
+	update.tries++
+	meta, err := pm.installPluginArchive(ctx, update.path, pluginID, version, channel, update.verification, selection.checkInstalled)
+	if errors.Is(err, errPluginInUse) && update.tries < automaticUpdateTries {
+		return meta, err
+	}
+	update.drop()
+	if errors.Is(err, errPluginInUse) {
+		err = errPluginNeverIdle
+	}
+	if err != nil {
+		pm.emitter.Emit(EventUpdateError, UpdateErrorPayload{PluginID: pluginID, Error: err.Error()})
+		return meta, err
+	}
 	pm.emitter.Emit(EventUpdateComplete, UpdatePayload{PluginID: pluginID, Version: version})
 	return meta, nil
 }

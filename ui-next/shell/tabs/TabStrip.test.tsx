@@ -667,6 +667,7 @@ describe('layout it cannot see', () => {
     const disconnect = vi.fn();
     vi.stubGlobal('ResizeObserver', class {
       observe = observe;
+      unobserve = vi.fn();
       disconnect = disconnect;
       constructor(callback: () => void) {
         resized = callback;

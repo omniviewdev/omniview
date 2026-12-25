@@ -2,6 +2,7 @@ package activity
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -79,6 +80,8 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 		Record: cloneProjectedRecord(stored.Record, omitProposals), Actor: nil, Origin: cloneOrigin(stored.Origin),
 		RetryRootID: "", Attempt: 0, RetryEligible: false, RetrySuperseded: false, TypeTarget: nil,
 		BatchSize: 0, BatchChild: false, BatchSkipped: false,
+		Unanswered: stored.Record.Task != nil && stored.Record.Task.State == stateFailed && stored.Record.Presentation.Details == QuestionExpired &&
+			strings.HasPrefix(stored.Owner, "native:"),
 	}
 	if out.Origin != nil {
 		out.Origin.EvidenceHash = ""

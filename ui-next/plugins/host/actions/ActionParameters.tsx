@@ -11,6 +11,7 @@ import { ActionSheet } from './ActionPlace';
 import type { ConnectionNames } from '../connectionName';
 import { actionTitle, actionVerb } from './title';
 import { schemaAdditional, schemaFields } from './schemaModel';
+import { worded } from './title';
 import type { ActionItemV1 } from './types';
 import styles from './ActionParameters.module.css';
 
@@ -340,7 +341,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
     setProblem(known);
   };
 
-  const revisionHelp = schema?.properties?.[EXPECTED_SOURCE_REVISION]?.description ?? 'From the displayed resource.';
+  const revisionHelp = schema?.properties?.[EXPECTED_SOURCE_REVISION]?.description;
   const revisionError = problem?.kind === 'refused' ? problem.revision : errors?.[pointerOf([EXPECTED_SOURCE_REVISION])];
   return (
     <ActionSheet
@@ -393,7 +394,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
           )}
           {revision === undefined ? null : (
             <Field
-              label={EXPECTED_SOURCE_REVISION} required layout="stacked" help={revisionHelp}
+              label={worded(EXPECTED_SOURCE_REVISION)} required layout="stacked" help={revisionHelp}
               message={revisionError === undefined ? undefined : { kind: 'error', text: revisionError }}
             >
               <TextArea rows={1} mono readOnly value={revision} onValueChange={() => undefined} />
@@ -403,6 +404,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
             ? (
               <SchemaForm
                 label="Parameters"
+                unsetLabel="Default"
                 fields={fields}
                 additional={additional}
                 value={draft}
@@ -413,7 +415,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
                 }}
               />
             )
-            : revision === undefined ? <Text as="p" tone="muted">This action has no parameters.</Text> : null}
+            : null}
           {previewable || step.status !== 'idle' ? <ActionPreviewResult step={step} pluginName={pluginName ?? item.ref.target.pluginID} /> : null}
         </Stack>
       </div>

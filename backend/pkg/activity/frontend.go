@@ -28,6 +28,9 @@ type Actor struct {
 	SessionLabel string `json:"sessionLabel,omitempty"`
 }
 
+// QuestionExpired is the detail of a run whose question nobody answered in time.
+const QuestionExpired = "The confirmation expired."
+
 // Record is the activity view. Producers only report and receive SDK records.
 type Record struct {
 	sdk.Record
@@ -41,6 +44,8 @@ type Record struct {
 	BatchSize       int                          `json:"batchSize,omitempty"`
 	BatchChild      bool                         `json:"batchChild,omitempty"`
 	BatchSkipped    bool                         `json:"batchSkipped,omitempty"`
+	// Unanswered says that the run never began, because nobody answered its question in time. Its saved state is "failed".
+	Unanswered bool `json:"unanswered,omitempty"`
 }
 
 type Snapshot struct {

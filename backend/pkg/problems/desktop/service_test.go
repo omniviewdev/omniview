@@ -167,6 +167,40 @@ func TestSearchGetAndForSubjectServeOnlyWhatStillHolds(t *testing.T) {
 	})
 }
 
+// The window's list asks for folded rows: one row says how many it stands for and of what, and its members are asked for by its group.
+func TestAFoldedSearchSaysWhatARowStandsForAndListsItsMembers(t *testing.T) {
+	r := newRig(t)
+	records := make([]problems.Record, 0, 2)
+	for _, name := range []string{"web-b", "web-a"} {
+		records = append(records, problems.Record{
+			Key: "other:" + name, Severity: severity.Error, Label: "Cannot start", Title: name + " cannot start.", TargetName: name,
+			Subject: problems.Subject{Kind: problems.SubjectResource, Plugin: "p", Connection: "c", AddressKey: name},
+			Labels:  map[string]string{"check": "start", "owner": "web"}, TypeNames: [3]string{"Widget"},
+		})
+	}
+	r.registry.Publish(problems.Source{Name: "checks", Plugin: "p", Connection: "c"}, records, nil)
+
+	answer, err := r.service.Search(t.Context(), `{"fold":true}`)
+	require.NoError(t, err)
+	require.Len(t, answer.Rows, 1)
+	row := answer.Rows[0]
+	require.Equal(t, 2, row.Members)
+	require.Equal(t, "Widget", row.TypeName)
+	require.Equal(t, "web", row.Labels["owner"])
+	require.Equal(t, 2, answer.Total)
+
+	members, err := r.service.Search(t.Context(), `{"fold":true,"group":"`+row.Group+`"}`)
+	require.NoError(t, err)
+	require.Len(t, members.Rows, 2)
+	require.Equal(t, []string{"web-a", "web-b"}, []string{members.Rows[0].TargetName, members.Rows[1].TargetName})
+	require.Zero(t, members.Rows[0].Members)
+
+	// A search that does not ask for folded rows, as before.
+	plain, err := r.service.Search(t.Context(), `{}`)
+	require.NoError(t, err)
+	require.Len(t, plain.Rows, 2)
+}
+
 func TestAWindowPublishesItsOwnRowsUntilItCloses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)

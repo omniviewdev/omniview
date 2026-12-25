@@ -142,7 +142,7 @@ describe('what is not drawn, and why', () => {
   const reason = (id: string): string | undefined => model.notDrawn.find((entry) => entry.id === id)?.reason;
 
   it('draws the theme through its declared editor, with its declared condition, and the declared controls', () => {
-    expect(fieldOf('appearance.theme')).toMatchObject({ kind: 'text', editor: 'host:theme-picker', group: 'theme', default: 'void', help: 'The color theme for the application UI', visibleWhen: { field: 'appearance.themeMode', notEquals: 'system' } });
+    expect(fieldOf('appearance.theme')).toMatchObject({ kind: 'text', editor: 'host:theme-picker', group: 'theme', default: 'void', visibleWhen: { field: 'appearance.themeMode', notEquals: 'system' } });
     expect(fieldOf('appearance.theme')?.validate).toBeUndefined();
     expect(fieldOf('appearance.themeDark')).toMatchObject({ editor: 'host:theme-picker', visibleWhen: { field: 'appearance.themeMode', equals: 'system' } });
     expect(fieldOf('appearance.density')).toMatchObject({ kind: 'select', display: 'segmented' });

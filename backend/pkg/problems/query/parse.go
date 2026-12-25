@@ -61,6 +61,11 @@ type pred func(*problems.Record) bool
 
 // Query is a search as read: every one of all holds, one of each group, and none of the excluded.
 type Query struct {
+	// Fold makes one row of the problems of one check that are about things of one owner. Group asks for the members of
+	// one such row, by the [problems.Record.Group] of its members. No text of a query says either.
+	Fold  bool
+	Group string
+
 	all, none []pred
 	groups    map[string][]pred
 }

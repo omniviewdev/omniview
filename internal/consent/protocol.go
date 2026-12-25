@@ -37,7 +37,12 @@ type prompt struct {
 type promptFrame struct {
 	prompt
 	Anchor *application.Rect `json:"anchor,omitempty"`
+	// Followed says that packets with an access.EndChange come after this one, and that the child says that its window lives, with beats.
+	Followed bool `json:"followed,omitempty"`
 }
+
+// beat is a packet of no length, which the child of a followed prompt writes before its proof: its window shows the question and answers.
+var beat [frameHeaderBytes]byte //nolint:gochecknoglobals // Never written.
 
 // valid rejects a frame the child must not show: nothing identifies or
 // authenticates it, or it is already out of time.

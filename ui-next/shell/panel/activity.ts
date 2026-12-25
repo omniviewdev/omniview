@@ -51,6 +51,8 @@ export type ActivityRecordLike = {
   readonly batchChild?: boolean | undefined;
   /** This child never dispatched; a generic cancelled state cannot prove that. */
   readonly batchSkipped?: boolean | undefined;
+  /** The run never began: nobody answered its question in time. */
+  readonly unanswered?: boolean | undefined;
   readonly presentation: {
     readonly title: string;
     readonly message?: string | undefined;

@@ -168,8 +168,8 @@ func (h *Hub) askAndCommit(ctx context.Context, entry hostRunEntry, input []byte
 	if err = h.askSeated(admitted, place, confirmation); err != nil {
 		return record, err
 	}
-	if h.runs.Blocked(call.Plugin) {
-		return record, unavailableAction()
+	if err = h.runs.refuses(call.Plugin, "", call.Connection); err != nil {
+		return record, err
 	}
 	if err = invocation.Recheck(admitted); err != nil {
 		return record, err

@@ -95,7 +95,7 @@ const RELEASE_WORK: Readonly<Record<ReleaseVerb, string>> = {
 // An automatic update that would add plugin code to a data-only plugin waits for a person.
 const HELD_BACK_UPDATE: ReleaseFailure = {
   title: 'Automatic update held back',
-  detail: 'An automatic update was held back because the new release adds plugin code. Choose the release to review it.',
+  detail: 'Update held back: the new release adds plugin code. Choose it to review.',
 };
 
 // Show the SDK's line and key path, never arbitrary host or plugin diagnostics.
@@ -151,6 +151,11 @@ function releaseOperations(client: RegistryClient) {
         },
         (error: unknown) => {
           const problem = parseAppError(error);
+          if (problem.code === 'DECLINED') {
+            publish({ running: null, failed: null });
+            return;
+          }
+
           const { type } = problem;
           const refusal = manifestRefusal(problem, change.from !== undefined) ?? releaseRefusal(problem);
           const failure = refusal ?? { title: `${change.verb} failed`, detail: 'The host couldn’t complete the release change. Check the current version before trying again.' };

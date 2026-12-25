@@ -1495,3 +1495,42 @@ describe('the choice of how live the page is', () => {
     expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
   });
 });
+
+describe('the layout slot', () => {
+  const layout = <span data-testid="layouts">switch</span>;
+  const lane = () => screen.getByRole('group', { name: 'orders-api commands' });
+
+  it('stands first in the commands lane, before the primary command, and makes a lane where there is no command', () => {
+    const { rerender } = render(header({ layout, commands: { primary: { id: 'add', label: 'Add', onSelect: () => undefined } } }));
+    expect(lane().firstElementChild?.textContent).toBe('switch');
+
+    rerender(header({ layout }));
+    expect(within(lane()).getByTestId('layouts')).toBeTruthy();
+  });
+
+  it('is counted in the lane\'s width, so that the lane drops and the switch is not cut', () => {
+    const commands = { primary: { id: 'add', label: 'Add source', onSelect: () => undefined }, utility: { id: 'refresh', label: 'Refresh', onSelect: () => undefined } };
+    const { container, rerender } = render(header({ commands }));
+    expect(container.querySelector('header')?.getAttribute('data-ov-lane')).toBe('short');
+
+    rerender(header({ commands, layout }));
+    expect(container.querySelector('header')?.getAttribute('data-ov-lane')).toBe('beside');
+  });
+});
+
+describe('a header with a layout switch and a choice of how live the page is', () => {
+  const choice = { label: 'Live metrics', value: 'normal', options: [{ id: 'normal', label: 'Normal', face: 'Live' }], onChange: () => undefined };
+  const commands: PageHeaderCommands = { primary: { id: 'add', label: 'Add source', onSelect: () => undefined }, utility: { id: 'refresh', label: 'Refresh', onSelect: () => undefined } };
+  const props = { commands, layout: <span>switch</span>, title: 'a-title-of-thirty-characters-x' };
+  const mode = () => document.querySelector('[data-ov-lane]')?.getAttribute('data-ov-lane');
+
+  it('holds both, the switch first and the choice before Refresh, and counts both in the lane\'s width', () => {
+    const { rerender } = render(header(props));
+    expect(mode()).toBe('beside');
+
+    rerender(<PageLiveProvider choice={choice}>{header(props)}</PageLiveProvider>);
+    expect(mode()).toBe('default');
+    const lane = screen.getByRole('group', { name: `${props.title} commands` });
+    expect([...lane.children].map((child) => child.getAttribute('aria-label') ?? child.textContent)).toEqual(['switch', 'Add source', 'Live', 'Refresh']);
+  });
+});

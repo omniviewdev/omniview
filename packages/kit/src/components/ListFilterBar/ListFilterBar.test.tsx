@@ -233,7 +233,7 @@ describe('ListFilterBar', () => {
     const resize = new Set<() => void>();
     vi.stubGlobal('ResizeObserver', function ResizeObserver(callback: () => void) {
       resize.add(callback);
-      return { observe: () => undefined, disconnect: () => resize.delete(callback) };
+      return { observe: () => undefined, unobserve: () => undefined, disconnect: () => resize.delete(callback) };
     });
     render(<Harness />);
     const lane = add().nextElementSibling as HTMLElement;
@@ -419,7 +419,7 @@ describe('ListFilterBar', () => {
     });
     vi.stubGlobal('ResizeObserver', function ResizeObserver(callback: () => void) {
       resize.add(callback);
-      return { observe: () => undefined, disconnect: () => resize.delete(callback) };
+      return { observe: () => undefined, unobserve: () => undefined, disconnect: () => resize.delete(callback) };
     });
 
     render(<Harness initial={{ node: ['Worker 01'] }} />);

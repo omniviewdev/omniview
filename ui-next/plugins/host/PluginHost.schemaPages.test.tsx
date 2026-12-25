@@ -163,6 +163,8 @@ dialog.showModal ??= function showModal(this: HTMLDialogElement) {
   this.setAttribute('open', '');
 };
 
+const MISSING = 'This connection has no type with the ID \u201cnothing\u201d. It may have been removed.';
+
 const hints: TypePresentation = {
   columns: [
     { id: 'size', title: 'Size', path: ['config', 'size'], cell: 'number', priority: 0 },
@@ -467,10 +469,16 @@ describe('the schema list of a type no page claims', () => {
     ['a list page of the plugin names', 'widgets'],
     ['a detail page whose list is a page of the plugin names', 'grouped'],
     ['the plugin says is listed only where it lists it', 'quiet'],
-    ['the plugin does not serve', 'nothing'],
   ])('is not available for a type that %s', async (_case, type) => {
     show(at(type));
     expect(await screen.findByText('This list is not available.', undefined, LONG)).toBeVisible();
+    expect(opens()).toEqual([]);
+  });
+
+  it('is titled in words for a type the catalog does not have, with the ID beside the finding', async () => {
+    show(at('nothing'));
+    expect(await screen.findByText(MISSING, undefined, LONG)).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Type not found' })).toBeVisible();
     expect(opens()).toEqual([]);
   });
 
@@ -751,7 +759,7 @@ describe('the schema page of one object', () => {
     ['with no id', objectAt('pumps', '')],
   ])('is not available, and reads nothing, for a route %s', async (_case, route) => {
     show(route);
-    expect(await screen.findByText('A detail page for this type is not available.', undefined, LONG)).toBeVisible();
+    expect(await screen.findByText(/A detail page for this type is not available\.|has no type with the ID/, undefined, LONG)).toBeVisible();
     expect(opens()).toEqual([]);
   });
 });
@@ -1668,7 +1676,7 @@ describe('a schema page of a connection that is not started', () => {
       expect(opens()).toHaveLength(1);
     }, LONG);
     await shows(user, /nothing/);
-    await screen.findByText('This list is not available.', undefined, LONG);
+    await screen.findByText(MISSING, undefined, LONG);
 
     wire.checked = 'DISCONNECTED';
     await tell('connection/status', { pluginID: 'acme', connectionID: 'north', status: 'DISCONNECTED' });
@@ -1915,7 +1923,7 @@ describe('a type the catalog did not hold', () => {
     const user = userEvent.setup();
     wire.types = TYPES.filter(({ type }) => type !== 'cogs');
     reopen({ one: at('cogs'), two: at('sprockets') }, 'one');
-    await screen.findByText('This list is not available.', undefined, LONG);
+    await screen.findByRole('heading', { name: 'Type not found' }, LONG);
     await settled();
     expect(catalogs()).toBe(2);
     await user.click(screen.getAllByRole('tab', { name: /Sprocket|sprockets/ })[0]);
@@ -1933,7 +1941,7 @@ describe('a type the catalog did not hold', () => {
   it('is read again once, and then is not available', async () => {
     show(at('nothing'));
 
-    await screen.findByText('This list is not available.', undefined, LONG);
+    await screen.findByText(MISSING, undefined, LONG);
     await settled();
     expect(catalogs()).toBe(2);
   });
@@ -1984,6 +1992,48 @@ describe('values that may be secret on the host page of one object', () => {
     expect(held()).not.toMatch(/planted-(key|copy|message)/);
     await user.click(screen.getByRole('button', { name: 'Hide password' }));
     expect(held()).not.toMatch(PLANTED);
+  });
+
+  it('lets a covered condition message be revealed, in the field it is of', async () => {
+    wire.covered = () => COVERED;
+    const user = userEvent.setup();
+    await openSafe();
+    await waitFor(() => {
+      expect(sections()).toContain('field:checks');
+    }, LONG);
+    await openEveryGroup(user);
+    await user.click(screen.getByRole('button', { name: 'Reveal note' }));
+    expect(await screen.findByRole('textbox', { name: 'note' })).toHaveTextContent('planted-message');
+  });
+
+  it('draws nothing of the object that was there for one made again at its address', async () => {
+    const answers: Array<PromiseWithResolvers<unknown>> = [];
+    wire.covered = async () => {
+      answers.push(Promise.withResolvers<unknown>());
+
+      return answers.at(-1)!.promise;
+    };
+
+    wire.types = [addressed('safes', 'Safe')];
+    const of = (incarnation: string, body: Value) => {
+      const told = safeOf(body);
+
+      return { ...told, record: { ...told.record, reference: { ...told.record.reference, incarnation } } };
+    };
+
+    const shown = await openValve(SAFE, 'safes', of('one', map({ spec: map({ plain: text('of-the-old') }) })));
+    await waitFor(() => {
+      expect(answers).toHaveLength(1);
+    }, LONG);
+    await act(async () => {
+      answers[0].resolve([]);
+      await answers[0].promise;
+    });
+    await waitFor(() => {
+      expect(sections()).toContain('field:spec');
+    }, LONG);
+    await shown.later(of('two', map({ spec: map({ plain: text('of-the-new') }) })));
+    expect(sections()).not.toContain('field:spec');
   });
 
   it('writes no covered value to the clipboard with the object that holds it', async () => {
