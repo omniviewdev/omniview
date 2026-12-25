@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { DataTableLayout } from '../DataTable';
 import { Icon } from '../Icon';
 import { Popover } from '../Popover';
 import { ChooserPanel } from './ChooserPanel';
+import styles from './ChooserPanel.module.css';
 import type { ColumnChooserColumn } from './columnChoices';
 
 export type ColumnChooserProps = {
@@ -23,6 +25,8 @@ export type ColumnChooserProps = {
   readonly disabledReason?: string | undefined;
   /** The trigger is the square icon command of a column of tools (a panel's vertical toolbar), named by `label`, where the default is the labelled button of a toolbar lane. Say what it is in a tooltip with the `data-*` the trigger takes. */
   readonly iconOnly?: boolean | undefined;
+  /** A further section of the panel, under the columns: a list of the caller's own that is chosen in the same place (`ChooserPanel`). */
+  readonly below?: ReactNode;
 } & DataAttributes;
 
 /**
@@ -39,7 +43,7 @@ export type ColumnChooserProps = {
  * @category Tables & lists
  * @icon eye
  */
-export function ColumnChooser({ label, columns, layout, onLayoutChange, available, disabledReason, iconOnly, ...rest }: ColumnChooserProps) {
+export function ColumnChooser({ label, columns, layout, onLayoutChange, available, disabledReason, iconOnly, below, ...rest }: ColumnChooserProps) {
   return (
     <Popover
       {...dataAttributes(rest)}
@@ -59,6 +63,7 @@ export function ColumnChooser({ label, columns, layout, onLayoutChange, availabl
         )
       }
     >
+      <div className={below === undefined || below === null ? styles.alone : styles.sections}>
       <ChooserPanel
         label={label}
         columns={columns}
@@ -71,6 +76,8 @@ export function ColumnChooser({ label, columns, layout, onLayoutChange, availabl
         reset={{ label: 'Reset columns', unchanged: 'The columns are as they are declared.' }}
         widthReset={{ label: 'Reset column widths', unchanged: 'No column width is set.' }}
       />
+        {below}
+      </div>
     </Popover>
   );
 }

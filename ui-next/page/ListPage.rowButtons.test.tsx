@@ -123,3 +123,55 @@ describe('ListPage: the row actions a page declares', () => {
     expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['One']);
   });
 });
+
+describe('ListPage: the Columns command adds and removes row buttons', () => {
+  function drawStored() {
+    const listeners = new Set<() => void>();
+    let state = { layout: {} as { readonly rowButtons?: readonly string[] }, writable: true };
+    const write = (layout: typeof state.layout) => {
+      state = { layout, writable: true };
+      listeners.forEach((notify) => {
+        notify();
+      });
+    };
+    const store = { subscribe: (notify: () => void) => {
+      listeners.add(notify);
+      return () => listeners.delete(notify);
+    }, snapshot: () => state, writer: () => write, unreadable: () => false, waiting: () => false };
+    render(
+      <MenuHost>
+        <ListPage definition={definition} source={source} columnLayout={{ scope: 'items', store } as unknown as ColumnLayoutBinding} offeredRowButtons={[...offered, ...['a', 'b'].map((id) => ({ id, item: id, label: id }))]} />
+      </MenuHost>,
+    );
+    return () => state.layout.rowButtons;
+  }
+
+  const box = (name: string) => screen.getByRole('checkbox', { name });
+
+  it('adds the chosen action to every row and takes it off again, keeping the order chosen', async () => {
+    const stored = drawStored();
+    await userEvent.click(screen.getByRole('button', { name: 'Columns' }));
+
+    await userEvent.click(box('Stop'));
+    await userEvent.click(box('Run'));
+
+    expect(stored()).toEqual(['x:stop', 'x:run']);
+    expect(await screen.findByRole('button', { name: 'Run for alpha' })).toBeTruthy();
+    await userEvent.click(box('Run'));
+    expect(stored()).toEqual(['x:stop']);
+    expect(screen.queryByRole('button', { name: 'Run for alpha' })).toBeNull();
+  });
+
+  it('lets a fifth be added by no one, and says the limit', async () => {
+    const stored = drawStored();
+    await userEvent.click(screen.getByRole('button', { name: 'Columns' }));
+    for (const name of ['Run', 'Stop', 'Other', 'a']) {
+      await userEvent.click(box(name));
+    }
+
+    await userEvent.click(box('b'));
+
+    expect(stored()).toHaveLength(4);
+    expect(document.getElementById(box('b').getAttribute('aria-describedby') ?? '')?.textContent).toBe('4 at most');
+  });
+});

@@ -33,7 +33,7 @@ export type ChooserPanelProps = {
    * The list is of what a person added: the shown rows stand first under `heading` with their count, in the person's order whatever their group, and move only among themselves; the rest follow under their groups. A row that is added
    * goes to the end of them. With `limit` of them shown no other can be, and its box says `full`. A row the person chose that is not declared now counts too.
    */
-  readonly chosen?: { readonly heading: string; readonly limit: number; readonly full: string } | undefined;
+  readonly chosen?: { readonly heading: string; readonly limit: number; readonly full: string; readonly missing?: ((id: string) => string) | undefined } | undefined;
   /** What the rows are, in the plural and as the caller names them ("columns", "tabs"): the search field's name and the empty states are said in it. The panel has no word of its own for them. */
   readonly noun: string;
   /** What a drag or the keys do, said under the list while more than one row can move ("Drag a column, or press Alt with Up or Down, to move it."). Absent: nothing is said. */
@@ -50,7 +50,8 @@ type SectionModel = { readonly key: string; readonly heading: string | undefined
 function addedSections(rows: readonly Choice[], groups: readonly string[], heading: string): SectionModel[] {
   const added = { key: 'added', heading, rows: rows.filter((row) => row.shown && row.kind !== 'missing') };
   const rest = sectionsOf(rows.filter((row) => !row.shown || row.kind === 'missing'), groups).map((section) => ({ ...section, still: true }));
-  return added.rows.length === 0 ? rest : [added, ...rest];
+  // Drawn with none added too: the heading says what the list is, and how many it takes.
+  return [added, ...rest];
 }
 
 /** The rows under their headings: the rows with no group first, then each group in the order the rows declare them, then the rows that are not offered now. A heading is drawn only for a group that has rows. */
@@ -117,7 +118,7 @@ export function ChooserPanel({ label, columns, layout, onLayoutChange, available
   const searchable = choices.rows.length > SEARCHABLE_ABOVE;
   const needle = searchable ? query.trim().toLowerCase() : '';
   const drawn = needle === '' ? choices.rows : choices.rows.filter((row) => matches(row, needle));
-  const sections = chosen === undefined ? sectionsOf(drawn, choices.groups) : addedSections(drawn, choices.groups, `${chosen.heading}, ${String(taken)} of ${String(chosen.limit)}`);
+  const sections = chosen === undefined ? sectionsOf(drawn, choices.groups) : addedSections(drawn.map((row) => (row.kind === 'missing' && chosen.missing !== undefined ? { ...row, name: chosen.missing(row.id) } : row)), choices.groups, `${chosen.heading}, ${String(taken)} of ${String(chosen.limit)}`);
   const movable = choices.rows.filter((row) => row.kind === 'movable').length;
 
   return (

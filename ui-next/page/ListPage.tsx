@@ -5,7 +5,7 @@ import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
 import type { ListFilterCatalog, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, ListSummaryV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { useColumnLayout, useColumnLayoutUnreadable, type ColumnLayoutBinding } from './columnLayout';
-import { chooserColumns, ColumnsSeat, ColumnsSeatContext, columnsReason, type ColumnsSeatState } from './ColumnsSeat';
+import { chooserColumns, ColumnsSeat, ColumnsSeatContext, columnsReason, OfferedButtonsContext, type ColumnsSeatState } from './ColumnsSeat';
 import { beforeCommands, useFieldColumns } from './fieldColumns';
 import type { LinkedColumns } from './linkedColumns';
 import { FilterDock } from './FilterDock';
@@ -14,6 +14,7 @@ import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
 import { FailureTrace } from './FailureTrace';
 import styles from './ListPage.module.css';
 import type { RowButtonsSeatProps } from './RowButtonsSeat';
+import { pageButtons } from './pageButtons';
 import type { OfferedRowButton } from './rowButtons';
 import { unplaced } from './unplaced';
 import { ListSummary } from './ListSummary';
@@ -171,7 +172,6 @@ type FilterListProps<TRow> = ListShellProps<TRow> & {
 
 export type ListPageProps<TRow> = LegacyListProps<TRow> | FilterListProps<TRow>;
 
-const NO_BUTTONS: readonly OfferedRowButton[] = [];
 const RowButtonsSeat = lazy(async () => import('./RowButtonsSeat')) as <TRow>(props: RowButtonsSeatProps<TRow>) => ReactElement | null;
 const NO_ITEMS: readonly MenuItem[] = [];
 const NO_SELECTED: ReadonlySet<string> = new Set();
@@ -969,12 +969,13 @@ function ListCollection<TRow>({
   const rowMenu = useMenu(menuOf, rowMenuRevision);
 
   // Nothing of the buttons is loaded or made for a list whose person added none.
-  const chosen = (offeredRowButtons === undefined && definition.rowActions === undefined) || layout?.rowButtons === undefined || layout.rowButtons.length === 0 ? undefined : layout.rowButtons;
+  const offered = useMemo(() => [...pageButtons(definition.rowActions), ...offeredRowButtons ?? []], [definition.rowActions, offeredRowButtons]);
+  const chosen = offered.length === 0 || layout?.rowButtons === undefined || layout.rowButtons.length === 0 ? undefined : layout.rowButtons;
   const [rowButtons, setRowButtons] = useState<DataTableRowButtons<TRow>>();
 
   const headerMenuRevision = menuRevision === undefined ? menuScope : JSON.stringify([menuScope, menuRevision]);
   const header = <PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={headerMenuRevision} onMenuRefused={() => onRowMenuNotice?.(`${definition.title} changed, so nothing was done.`)} operation={operation} stale={stale} />;
-  return <>
+  return <OfferedButtonsContext.Provider value={offered}>
     <DataView<TRow>
       label={definition.title}
       header={
@@ -1022,11 +1023,11 @@ function ListCollection<TRow>({
     />
     {chosen === undefined ? null : (
       <Suspense fallback={null}>
-        <RowButtonsSeat offered={offeredRowButtons ?? NO_BUTTONS} declared={definition.rowActions} chosen={chosen} menuOf={menuOf} menuRevision={rowMenuRevision} getRowKey={getRowKey} heldReason={heldReason} publish={setRowButtons}
+        <RowButtonsSeat offered={offered} chosen={chosen} menuOf={menuOf} menuRevision={rowMenuRevision} getRowKey={getRowKey} heldReason={heldReason} publish={setRowButtons}
           rowName={(row: TRow) => rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one} />
       </Suspense>
     )}
-  </>;
+  </OfferedButtonsContext.Provider>;
 }
 
 

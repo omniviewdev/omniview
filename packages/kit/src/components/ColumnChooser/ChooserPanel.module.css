@@ -7,6 +7,22 @@
     min-width: 0;
   }
 
+  /* A panel with a second section under the first (`ColumnChooser.below`): each list scrolls in less room, so that both and their commands stay in view. */
+  .alone {
+    display: contents;
+  }
+
+  .sections {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    min-width: 0;
+  }
+
+  .sections .list {
+    max-block-size: min(190px, 24vh);
+  }
+
   /* The search field is a flex item of a row (it takes what the lane gives it), so it sits in a row of its own: in the panel's column it would take its 220 px of basis as height. */
   .search {
     display: flex;
