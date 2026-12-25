@@ -1,5 +1,6 @@
 // The words of the status strip (the mock's `statText`, S120): how many lines, how fast, where the list is, and what was dropped. A pure function of
 // numbers; the strip is its only reader.
+import type { LogFeedSource } from './types';
 import { WRAP_MAX_ROWS } from './wrapRows';
 
 export type StatInput = {
@@ -89,4 +90,46 @@ export function statText({ shown, total, rate, live, paused, held, following, un
  */
 export function wrapCapNote(cap: number | undefined): string | undefined {
   return cap === undefined || cap >= WRAP_MAX_ROWS ? undefined : `Long lines show ${plural(cap, 'row')}: the log is too tall for more`;
+}
+
+/** What is said of the sources a session follows: whether none of them is read, and the sentence the strip's note says (none while all of them are). */
+export type SourcesRead = { readonly none: boolean; readonly sentence: string | undefined };
+
+/**
+ * Which of the sources a session follows are read. One that is only available (in the catalog and not selected) or was removed is not followed; one the feed says nothing of the state of is taken to be read.
+ * Undefined when the feed follows none. While none is read the sentence is what they are doing, the most hopeful first; else it says how many are not read, which a source that ended is not: its lines are all in.
+ */
+export function sourcesRead(sources: readonly LogFeedSource[] | undefined): SourcesRead | undefined {
+  let followed = 0;
+  let ended = 0;
+  let unread = 0;
+  let reconnecting = false;
+  let connecting = false;
+  let waiting = false;
+  for (const { state } of sources ?? []) {
+    if (state === 'available' || state === 'removed') {
+      continue;
+    }
+
+    followed += 1;
+    if (state === 'ended') {
+      ended += 1;
+    } else if (state !== undefined && state !== 'streaming') {
+      unread += 1;
+      reconnecting ||= state === 'reconnecting';
+      connecting ||= state === 'connecting';
+      waiting ||= state === 'waiting' || state === 'pending';
+    }
+  }
+
+  if (followed === 0) {
+    return undefined;
+  }
+
+  if (ended + unread < followed) {
+    return { none: false, sentence: unread === 0 ? undefined : `${NUMBER.format(unread)} of ${plural(followed, 'source')} ${unread === 1 ? 'is' : 'are'} not read` };
+  }
+
+  const sentence = reconnecting ? 'Reconnecting…' : connecting ? 'Connecting…' : waiting ? 'Waiting…' : unread === 0 ? 'Every source has ended' : ended === 0 ? 'Every source has failed' : 'Every source has ended or failed';
+  return { none: true, sentence };
 }

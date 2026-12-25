@@ -72,8 +72,8 @@ export type LogViewProps = {
   /**
    * A sentence the host adds to the status strip, after the state: how the session ended ("The read ended: 3 sources were not read."), or what a change the reader asked for could not do. It is a polite status, so it is said
    * when it comes, in a region that is always in the strip, empty at rest; the strip stays one line, and a note it cuts has its whole text as its tip. Absent, or only white space: the strip says what it says, and that is, in this order,
-   * how many rows a long line shows when a list that wraps has to show fewer than 50 ("Long lines show 43 rows: the log is too tall for more"), or, when the session goes on while every source the feed lists has ended (a finished batch, which a follow
-   * leaves open), "Every source has ended", in the same region, in the place of the rate and of Following.
+   * how many rows a long line shows when a list that wraps has to show fewer than 50 ("Long lines show 43 rows: the log is too tall for more"), or, when the session goes on while not every source it follows is read,
+   * what those sources are doing ("Reconnecting…", "Every source has ended"), in the same region and in the place of the rate and of Following, or how many are not read ("1 of 3 sources is not read") beside them.
    */
   readonly statusNote?: string | undefined;
   /**
