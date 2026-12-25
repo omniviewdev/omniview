@@ -242,13 +242,13 @@ function leftOf(row: Operation): string | undefined {
 }
 
 /**
- * The run that ended last, however it ended: an older success in its place would say what is not so. A failure that was seen or cleared is not named again, and neither is anything before it. This window's own work is left out: no
+ * The run that ended last, however it ended: an older success in its place would say what is not so. A failure that was seen or cleared is not named again, and neither is anything before it. A run that the person said no to never began, and is left out. So is this window's own work: no
  * other window has it, nor this one after a restart.
  */
 function lastOf(all: Tally): Operation | undefined {
   let last: Operation | undefined;
   for (const row of [...all.failed, ...all.unknown, ...all.ended]) {
-    if (!row.own && windowWorkOf(row) === undefined && (last === undefined || timeOf(row) > timeOf(last))) {
+    if (!row.own && row.declined !== true && windowWorkOf(row) === undefined && (last === undefined || timeOf(row) > timeOf(last))) {
       last = row;
     }
   }
