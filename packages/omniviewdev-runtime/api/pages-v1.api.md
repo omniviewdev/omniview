@@ -234,6 +234,8 @@ export type DetailChartSection = DetailSectionBase & {
     readonly max?: number | undefined;
     readonly thresholds?: readonly LineChartThreshold[] | undefined;
     readonly height?: LineChartHeight | undefined;
+    readonly needsSource?: 'metrics' | undefined;
+    readonly loading?: boolean | undefined;
 };
 
 // @public
