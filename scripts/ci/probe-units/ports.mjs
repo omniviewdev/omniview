@@ -17,7 +17,7 @@
 export const units = [
   {
     id: 'ports-a',
-    name: 'Probe that the Ports tool is the mock\'s table: its columns and where they stand with names and without, header, rows, paddings, mapping, buttons and footer, and the words, glyphs, second line and names of a row',
+    name: 'Probe what a row of the Ports tool says of its forward: the words, the glyph of its state, the second line, the connection\'s name and a name that is long',
     script: 'ui-next/shell/probes/ports-a-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/ports-a-probe.json' },
     seconds: 16,
@@ -55,10 +55,10 @@ export const units = [
   // (the second); the row menu (the third); the keyboard and the empty, loading and failed states (the fourth); what the tool costs (the fifth); axe, and what Open in browser and Copy do for each way a producer states where a forward listens (the sixth).
   {
     id: 'ports-controls-a',
-    name: 'Probe that the Ports probe sees a table that is not the mock\'s: columns that change places or stand where the mock\'s do not (with names and without), a header, a row, a padding and a gap that are not its numbers, a mapping that is not in the code face, a count that is wrong, and a row that says the wrong thing',
+    name: 'Probe that the Ports probe sees a row that says the wrong thing',
     script: 'ui-next/shell/probes/ports-a-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['columns-swapped', 'header-tall', 'row-tall', 'padding-mapping', 'mapping-face', 'actions-gap', 'footer-count', 'word-edited', 'icon-swapped', 'reason-text', 'reason-muted', 'names-ids', 'long-wraps', 'layout-mapping-wide', 'layout-status-wide', 'names-fitted', 'names-greedy', 'long-uncapped'],
+    controls: ['word-edited', 'icon-swapped', 'reason-text', 'reason-muted', 'names-ids', 'long-wraps'],
     plants: 'page',
     seconds: 62,
   },

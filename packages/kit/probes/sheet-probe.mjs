@@ -121,8 +121,8 @@ async function openWithKeyboard(page) {
   await page.waitForSelector(`${SHEET}[open]`);
 }
 
-/** Waits until no dialog is open (an assertion that it closes), without throwing when it never does. */
-const closed = (page) => page.waitForSelector(`${SHEET}[open]`, { state: 'detached', timeout: 1500 }).then(() => true, () => false);
+/** Waits until no dialog is open (an assertion that it closes), without throwing when it never does. The bound is on a sheet that never closes: how soon it does is not asserted, and the runner's WebKit took longer than 1.5 s. */
+const closed = (page) => page.waitForSelector(`${SHEET}[open]`, { state: 'detached', timeout: 10_000 }).then(() => true, () => false);
 
 /** A sheet left open by a step that did not close it, or a fault that closed it: the next step starts from a closed page. */
 async function reset(page) {

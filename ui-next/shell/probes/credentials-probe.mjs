@@ -3202,7 +3202,7 @@ const OVERFLOW_READ = (selector) => {
   const sticking = (container) => [...container.querySelectorAll('*')].filter((element) => element.children.length === 0 && reach(element) > container.getBoundingClientRect().left + container.clientWidth + 1).slice(0, 4).map((element) => `${element.tagName.toLowerCase()}[${element.getAttribute('data-ov-part') ?? ''}] "${(element.textContent ?? '').slice(0, 10)}" to ${Math.round(reach(element))}`);
   // WebKit reports a body's scroll width 8 px over its client width on a sheet that holds nothing wide (the same sheet, with ordinary labels): what scrolls sideways is what has something reaching past the container.
   const scrolls = [...dialog.querySelectorAll('*')].filter((element) => element.scrollWidth > element.clientWidth + 1 && ['auto', 'scroll'].includes(getComputedStyle(element).overflowX) && sticking(element).length > 0).map((element) => `${element.tagName.toLowerCase()} ${element.scrollWidth} > ${element.clientWidth} (${sticking(element).join(', ')})`);
-  const past = [...dialog.querySelectorAll('label')].filter((label) => label.getBoundingClientRect().right > edge + 1).map((label) => (label.textContent ?? '').slice(0, 12));
+  const past = [...dialog.querySelectorAll('label')].filter((label) => label.getBoundingClientRect().right > edge + 1 || label.scrollWidth > label.clientWidth + 1).map((label) => (label.textContent ?? '').slice(0, 12));
   return { scrolls, past };
 };
 
