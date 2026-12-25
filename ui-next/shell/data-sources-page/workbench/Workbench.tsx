@@ -20,10 +20,10 @@ const SEARCH_FROM = 10;
 /** Under this width the list and what was chosen take the page in turn. */
 const ONE_COLUMN_UNDER = 700;
 
-/** Whether an element is narrow, known before it is first painted. One with no width yet is not. */
+/** Whether an element is narrow: `undefined` until it is measured, which is before it is first painted. Nothing is drawn in it until then, so that no scroll offset is put back into a column of another width. */
 function useNarrow() {
   const ref = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState(false);
+  const [narrow, setNarrow] = useState<boolean>();
   useLayoutEffect(() => {
     const element = ref.current!;
     const measure = () => {
@@ -132,7 +132,7 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
 
   return (
     <div ref={ref} className={styles.split}>
-      {narrow && chosen ? null : (
+      {narrow === undefined || narrow && chosen ? null : (
         <div ref={list} className={narrow ? styles.only : styles.list}>
           {sources.length < SEARCH_FROM ? null : (
             <div className={styles.search}>
@@ -159,7 +159,7 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
           </Scroller>
         </div>
       )}
-      {narrow && !chosen ? null : (
+      {narrow === undefined || narrow && !chosen ? null : (
         <div className={styles.detail}>
           {narrow && (adding || native !== undefined) ? (
             <div className={styles.back}>

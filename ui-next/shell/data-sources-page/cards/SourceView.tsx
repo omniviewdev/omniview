@@ -157,7 +157,8 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
           level={2}
           title={name}
           subtitle={productName({ keeper, type })}
-          path={[{ label: 'Sources', onSelect: back }, { label: name }]}
+          // Beside the list there is nowhere to go back to.
+          path={takes ? [{ label: 'Sources', onSelect: back }, { label: name }] : undefined}
           tile={{ icon: isIconName(icon) ? icon : 'box', image: sourceMarkImage(icon), brand: brandMarkOfIconName(icon) }}
           state={standing.role === 'progress' ? undefined : { role: standing.role, label: standing.word }}
           facts={[

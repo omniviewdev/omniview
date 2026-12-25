@@ -1,7 +1,9 @@
 @layer ov.shell {
+  /* The frame makes its one child a column, as a document is: this one is two columns. */
   .split {
     display: flex;
     flex: 1 1 auto;
+    flex-direction: row;
     min-width: 0;
     min-height: 0;
   }

@@ -86,6 +86,8 @@ describe('the Workbench', () => {
     expect(screen.getByRole('region', { name: 'Main' })).toBeTruthy();
     // The same commands as Cards, and the switch with them.
     expect(commands()).toEqual(['Add source', 'Refresh']);
+    // Nothing to go back to where the list is beside.
+    expect(screen.queryByRole('button', { name: 'Sources' })).toBeNull();
   });
 
   it('keeps the source that is open through the switch, both ways, with the focus on the switch', async () => {
