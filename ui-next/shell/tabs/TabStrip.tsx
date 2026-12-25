@@ -9,6 +9,7 @@ import { useTablist } from '../tablist';
 import { tabCommands, TAB_MENU_GROUPS, WINDOW_GROUP } from './commands';
 import { useTabs } from './context';
 import { useActiveId, useTabIds } from './hooks';
+import { AllTabs } from './AllTabs';
 import { Tab } from './Tab';
 import styles from './TabStrip.module.css';
 
@@ -101,6 +102,7 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
           <Icon name="plus" />
         </button>
       )}
+      <AllTabs scroller={ref} />
     </div>
   );
 }

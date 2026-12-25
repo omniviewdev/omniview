@@ -1,0 +1,11 @@
+/* The button of the list of all tabs: its place at the end of the strip. */
+@layer ov.shell {
+  .seat {
+    display: grid;
+    flex: 0 0 28px;
+    place-items: center;
+    /* Its width as well as its basis: the strip is as wide as what it holds, and an empty box's basis alone is not counted in that. */
+    inline-size: 28px;
+    block-size: 28px;
+  }
+}
