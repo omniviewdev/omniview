@@ -1657,12 +1657,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 13,
+      "revision": 14,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:06c2e734c09f42557fcc9c3180593aa1ec8f350b5ff2af614ed284726ac9043f",
+      "digest": "sha256:69c2b5e76015bc1de4ccf89da6ea35c705f679b71a324777b75295fafb3fb605",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2450,13 +2450,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 21,
+      "revision": 22,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:b041e666ef47fb6ef4d0eb5a7d9449406cf339cae2a133cbb15a726b687819ad",
+      "digest": "sha256:5c2c391037ecb601d4dbe675bd3c90edbd41dbc952eb020bca505cd8fd75f1e9",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2941,6 +2941,14 @@
         {
           "key": "export:DataTableProps",
           "since": 0
+        },
+        {
+          "key": "export:DataTableRowButton",
+          "since": 22
+        },
+        {
+          "key": "export:DataTableRowButtons",
+          "since": 22
         },
         {
           "key": "export:DataTableSelection",
@@ -6145,6 +6153,10 @@
         {
           "key": "export:useMenu",
           "since": 0
+        },
+        {
+          "key": "export:useOpenMenu",
+          "since": 22
         },
         {
           "key": "export:usePendingVisible",
