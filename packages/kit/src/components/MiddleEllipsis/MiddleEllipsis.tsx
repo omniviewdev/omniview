@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import styles from './MiddleEllipsis.module.css';
 
@@ -30,6 +31,19 @@ function pathTail(characters: readonly string[]): number | undefined {
   return keep;
 }
 
+/** On the root of a name in two halves while it is cut: the halves are drawn, and the name lies over them for a selection to take whole. */
+const CUT = 'data-ov-cut';
+
+let watcher: ResizeObserver | undefined;
+
+/** Every name is measured by one observer, all the widths read before any is written. The width of the root is that of the whole name whichever way it is drawn. */
+function measure(entries: readonly ResizeObserverEntry[]): void {
+  const cut = entries.map(({ target }) => target.scrollWidth > target.clientWidth);
+  for (const [index, { target }] of entries.entries()) {
+    target.toggleAttribute(CUT, cut[index] === true);
+  }
+}
+
 export type MiddleEllipsisProps = {
   /** The name. Whatever is cut on screen, it reads once and whole. */
   readonly children: string;
@@ -41,7 +55,8 @@ export type MiddleEllipsisProps = {
 
 /**
  * A name that keeps its distinguishing end when it is cut (design 13 COL4, T5): the start gives way with an ellipsis and the tail stays
- * whole. CSS decides where the cut falls, so nothing is measured and no listener is added. The root is the clipping box and carries
+ * whole. A name that fits is its own text, which a person selects and copies as any other. While it is cut it is drawn in the two halves, CSS deciding where the cut falls, and the whole name lies over them unseen: a selection takes all of it,
+ * so what is copied is never the cut words. Whether it is cut is measured by one `ResizeObserver` for all names, and no listener is added. The root is the clipping box and carries
  * the signal for the shared tip host: the marker `data-ov-clip`, and in two halves `data-ov-full`, the whole name; the host shows the
  * full name only while the root is cut (its scroll width exceeds its width). It is a block-level box: in a block container it fills the
  * width, in a flex row it takes the width of its name up to the space it is given; its type is the context's. Props are closed: no
@@ -49,7 +64,7 @@ export type MiddleEllipsisProps = {
  *
  * The name is announced and copied once, whole. The two halves are boxes of a flex row, which assistive technology reads as two words
  * (`alertmanager-5d5bcf5596 -qxv45`) and a selection copies with a line break between, so they hold no text: each is hidden from assistive
- * technology and draws its half from an attribute in the stylesheet, and the name is real text in one element of its own that takes no room.
+ * technology and draws its half from an attribute in the stylesheet, and the name is real text in one element of its own.
  * @category Text
  * @icon scaling
  */
@@ -62,6 +77,21 @@ export function EllipsisName({ children, tail, path, clipTip = true, ...rest }: 
   const clip = clipTip ? '' : undefined;
   // Characters, not code units: a pair is never split.
   const characters = Array.from(children);
+  const root = useRef<HTMLSpanElement>(null);
+  // Observed again for another name: an observer answers a new observation, and not a new text in a box of the same size.
+  useEffect(() => {
+    const element = root.current;
+    if (element === null || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    watcher ??= new ResizeObserver(measure);
+    const watched = watcher;
+    watched.observe(element);
+    return () => {
+      watched.unobserve(element);
+    };
+  }, [children]);
   if (characters.length < SPLIT_FROM) {
     return (
       <span {...dataAttributes(rest)} className={styles.root} data-ov-shape="plain" data-ov-clip={clip}>
@@ -75,10 +105,10 @@ export function EllipsisName({ children, tail, path, clipTip = true, ...rest }: 
   const keep = Math.min(characters.length - 1, wanted);
 
   return (
-    <span {...dataAttributes(rest)} className={styles.root} data-ov-shape="split" data-ov-clip={clip} data-ov-full={children}>
+    <span {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-shape="split" data-ov-clip={clip} data-ov-full={children}>
       <span aria-hidden="true" className={styles.head} data-ov-text={characters.slice(0, -keep).join('')} />
       <span aria-hidden="true" className={styles.tail} data-ov-text={characters.slice(-keep).join('')} />
-      <span className={styles.name}>{children}</span>
+      <span className={styles.name} data-ov-whole="">{children}</span>
     </span>
   );
 }
