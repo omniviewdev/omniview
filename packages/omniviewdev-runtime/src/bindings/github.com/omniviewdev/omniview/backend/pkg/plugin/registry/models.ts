@@ -428,6 +428,11 @@ export class VersionInfo {
     "discovery_supported": boolean;
     "artifact_size": number;
     "artifact_checksum": string;
+
+    /**
+     * BuiltForOlder says that the release is of the plugin format before this host's, so that no earlier one fits either.
+     */
+    "built_for_older"?: boolean;
     "platform_available"?: boolean | null;
     "registry_source": string;
 
