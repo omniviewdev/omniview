@@ -41,30 +41,36 @@ func questionParameters(descriptor *sdkaction.Descriptor, input resourcev2.Value
 // addedDefaults appends what filled has and sent does not, under the objects and lists that sent does have.
 func addedDefaults(path string, sent, filled resourcev2.Value, added *[]access.Given) error {
 	switch {
-	case filled.Kind == "map":
-		for _, name := range slices.Sorted(maps.Keys(filled.Map)) {
-			at := name
-			if path != "" {
-				at = path + "." + name
-			}
-			if value, ok := sent.Map[name]; ok && sent.Kind == "map" {
-				if err := addedDefaults(at, value, filled.Map[name], added); err != nil {
-					return err
-				}
-				continue
-			}
-			text, err := parameterText(filled.Map[name])
-			if err != nil {
-				return err
-			}
-			*added = append(*added, access.Given{Name: at, Value: text, Filled: false, Default: true, Label: ""})
-		}
+	case filled.Kind == mcpMapKind:
+		return addedMembers(path, sent, filled, added)
 	case filled.Kind == "list" && len(sent.List) == len(filled.List):
 		for i := range filled.List {
 			if err := addedDefaults(path+"["+strconv.Itoa(i)+"]", sent.List[i], filled.List[i], added); err != nil {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// addedMembers is addedDefaults of an object: a member that sent does not have is a default.
+func addedMembers(path string, sent, filled resourcev2.Value, added *[]access.Given) error {
+	for _, name := range slices.Sorted(maps.Keys(filled.Map)) {
+		at := name
+		if path != "" {
+			at = path + "." + name
+		}
+		if value, ok := sent.Map[name]; ok && sent.Kind == mcpMapKind {
+			if err := addedDefaults(at, value, filled.Map[name], added); err != nil {
+				return err
+			}
+			continue
+		}
+		text, err := parameterText(filled.Map[name])
+		if err != nil {
+			return err
+		}
+		*added = append(*added, access.Given{Name: at, Value: text, Filled: false, Default: true, Label: ""})
 	}
 	return nil
 }

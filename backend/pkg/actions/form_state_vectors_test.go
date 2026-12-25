@@ -28,42 +28,48 @@ func TestFormStateVectorsAreWhatTheSDKReads(t *testing.T) {
 	require.NoError(t, json.Unmarshal(read, &fixture))
 	require.NotEmpty(t, fixture.Cases)
 
-	scalar := func(value *resourcev2.Value) any {
-		switch value.Kind {
-		case "bool":
-			return value.Bool
-		case "string":
-			return value.String
-		case "int64":
-			return value.Int
-		case "uint64":
-			return value.Uint
-		default:
-			return strconv.FormatFloat(value.Double, 'g', -1, 64)
-		}
-	}
 	for _, vector := range fixture.Cases {
-		state, err := resourcev2.ParseFormState(vector.Result, fixture.Params)
+		state, refused := resourcev2.ParseFormState(vector.Result, fixture.Params)
 		if vector.Fields == nil {
-			require.Error(t, err, vector.Name)
+			require.Error(t, refused, vector.Name)
 			continue
 		}
-		require.NoError(t, err, vector.Name)
-		got := make(map[string]map[string]any, len(state.Fields))
-		for name, field := range state.Fields {
-			members := map[string]any{}
-			for member, value := range map[string]*resourcev2.Value{"current": field.Current, "minimum": field.Minimum, "maximum": field.Maximum} {
-				if value != nil {
-					members[member] = scalar(value)
-				}
+		require.NoError(t, refused, vector.Name)
+		require.Equal(t, vector.Fields, asTheVectorsWriteIt(state), vector.Name)
+	}
+}
+
+// asTheVectorsWriteIt is a form state as the vectors write one: every scalar as a text or a yes or no.
+func asTheVectorsWriteIt(state resourcev2.FormState) map[string]map[string]any {
+	written := make(map[string]map[string]any, len(state.Fields))
+	for name, field := range state.Fields {
+		members := map[string]any{}
+		for member, value := range map[string]*resourcev2.Value{"current": field.Current, "minimum": field.Minimum, "maximum": field.Maximum} {
+			if value != nil {
+				members[member] = scalarAsWritten(*value)
 			}
-			for member, text := range map[string]string{"unit": field.Unit, "setBy": field.SetBy} {
-				if text != "" {
-					members[member] = text
-				}
-			}
-			got[name] = members
 		}
-		require.Equal(t, vector.Fields, got, vector.Name)
+		for member, text := range map[string]string{"unit": field.Unit, "setBy": field.SetBy} {
+			if text != "" {
+				members[member] = text
+			}
+		}
+		written[name] = members
+	}
+	return written
+}
+
+func scalarAsWritten(value resourcev2.Value) any {
+	switch value.Kind {
+	case "bool":
+		return value.Bool
+	case "string":
+		return value.String
+	case "int64":
+		return value.Int
+	case "uint64":
+		return value.Uint
+	default:
+		return strconv.FormatFloat(value.Double, 'g', -1, 64)
 	}
 }
