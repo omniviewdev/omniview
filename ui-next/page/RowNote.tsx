@@ -11,7 +11,7 @@ export type RowNoteProps = {
   readonly note: string;
 };
 
-/** The card of a list row that has a note: what the row says, when, and the note whole, to select or to copy. */
+/** The card of a list row that has a note, or a state and a time: what the row says, when, and the note whole, to select or to copy. */
 export function RowNote({ state, title, meta, note }: RowNoteProps) {
   // What was copied, so that a note that has changed since is offered again.
   const [outcome, setOutcome] = useState<{ readonly of: string; readonly label: string }>();
@@ -42,7 +42,7 @@ export function RowNote({ state, title, meta, note }: RowNoteProps) {
         {title === undefined ? null : <Text>{title.kind === 'text' ? title.text : <CellView cell={title} />}</Text>}
       </div>
       {at === undefined ? null : <Text variant="caption" tone="muted"><CellView cell={{ kind: 'time', at }} /></Text>}
-      <div className={styles.note} data-ov-selectable="">{note}</div>
+      {note === '' ? null : <div className={styles.note} data-ov-selectable="">{note}</div>}
       <Stack direction="row">
         <Button variant="ghost" size="compact" icon="copy" onClick={() => {
           void copy();
