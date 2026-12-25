@@ -4,6 +4,7 @@ package terminal
 
 import (
 	"os"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -85,3 +86,8 @@ func treeRows(int, []int) ([]procInfo, bool) { return nil, false }
 
 // sessionPids: the system is not asked for a session's processes alone here; a scan reads the whole table (see lineage.tree).
 func sessionPids(uint64) ([]int, bool) { return nil, true }
+
+// stampNow is this moment as startOf writes a start time: microseconds since the epoch.
+func stampNow() uint64 {
+	return uint64(time.Now().UnixMicro())
+}

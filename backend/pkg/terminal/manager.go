@@ -203,6 +203,8 @@ type session struct {
 	injection *injection
 	// reaped has the result of the shell's Wait, once: the reaper of the shell runs from its start.
 	reaped <-chan error
+	// reapedAt is when the shell was reaped, as a process's start time is written (stampNow): zero until then.
+	reapedAt *atomic.Uint64
 
 	cmd    *exec.Cmd
 	master *os.File
@@ -335,6 +337,7 @@ func (s *session) hangup(term, grace time.Duration) {
 	cmd, master, exited, cancel := s.cmd, s.master, s.exited, s.cancel
 	ladderDone, once, book, log := s.ladderDone, &s.ladderOnce, s.ladders, s.log
 	l := newLineage(cmd.Process.Pid, s.shellStart, master)
+	l.reapedAt = s.reapedAt.Load
 	shellLives := func() bool {
 		select {
 		case <-exited:
@@ -649,7 +652,7 @@ func (m *Manager) launch(id string, opts Options, cols, rows uint16, owner Owner
 			Cwd: dir, Cols: int(cols), Rows: int(rows), Limits: m.limits(), Environment: environmentOf(m.probe()),
 			Integration: started.fact, LeaseMs: int(lease / time.Millisecond), Cap: "",
 		},
-		nonce: started.nonce, injection: started.pending, reaped: started.reaped,
+		nonce: started.nonce, injection: started.pending, reaped: started.reaped, reapedAt: started.reapedAt,
 		cmd: cmd, master: polled, cancel: started.cancel, ladderDone: make(chan struct{}), ladders: m.ladders, outMu: sync.Mutex{}, emitMu: sync.Mutex{},
 		ring:  newReplayRing(m.ringLimit(opts), Size{Cols: int(cols), Rows: int(rows)}),
 		queue: nil, flow: m.newCredit(id),
@@ -674,8 +677,9 @@ type process struct {
 	cmd    *exec.Cmd
 	master *os.File
 	cancel context.CancelFunc
-	// reaped has the result of the shell's Wait, once.
-	reaped chan error
+	// reaped has the result of the shell's Wait, once, and reapedAt the stamp of that moment (session.reapedAt).
+	reaped   chan error
+	reapedAt *atomic.Uint64
 }
 
 // discard ends a shell that has already been reaped and lets its pty go.
@@ -807,8 +811,14 @@ func (m *Manager) spawn(id, path string, args []string, dir string, env []string
 		return nil, startError(err)
 	}
 	reaped := make(chan error, 1)
-	go func() { reaped <- cmd.Wait() }()
-	return &process{cmd: cmd, master: polled, cancel: cancel, reaped: reaped}, nil
+	reapedAt := &atomic.Uint64{}
+	go func() {
+		waitErr := cmd.Wait()
+		// Before the result is handed over: whoever knows that the shell is reaped finds the stamp.
+		reapedAt.Store(stampNow())
+		reaped <- waitErr
+	}()
+	return &process{cmd: cmd, master: polled, cancel: cancel, reaped: reaped, reapedAt: reapedAt}, nil
 }
 
 // replaceEnvironment is env with the entries of set in place of the ones that have the same names.

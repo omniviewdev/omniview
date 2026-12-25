@@ -45,7 +45,9 @@ type lineage struct {
 	startOf    func(pid int) (uint64, bool)
 	holders    func() ([]int, uint64)
 	shellStart uint64
-	kill       func(pid int, sig syscall.Signal) error
+	// reapedAt says when the shell was reaped, as a process\'s start time is written: zero until then.
+	reapedAt func() uint64
+	kill     func(pid int, sig syscall.Signal) error
 	// sessionPids lists the processes of a session by one system call each (getsid), without reading a row of the table: a quick scan then
 	// finds what the shell's death orphaned and left in the session. Where the system is not asked it lists none, and the scan reads the whole table.
 	sessionPids func(session uint64) ([]int, bool)
@@ -67,8 +69,9 @@ func newLineage(shell int, shellStart uint64, master *os.File) *lineage {
 	l := &lineage{
 		shell: shell, shellStart: shellStart, mu: sync.Mutex{}, session: 0, tty: 0, known: map[int]procInfo{}, refused: map[int]uint64{},
 		list: processTable, tree: treeRows, sessionPids: sessionPids, startOf: processStart, holders: func() ([]int, uint64) { return ptyHolders(master) },
-		kill:   syscall.Kill,
-		ticket: atomic.Uint64{}, committed: 0, afterRead: nil,
+		kill:     syscall.Kill,
+		reapedAt: func() uint64 { return 0 },
+		ticket:   atomic.Uint64{}, committed: 0, afterRead: nil,
 		ownPid: os.Getpid(), ownGroup: syscall.Getpgrp(), listing: listingSupported,
 	}
 	l.learnSession()
@@ -107,7 +110,7 @@ func (s snapshot) owned(p procInfo) bool {
 }
 
 // scan reads the table and finds the terminal's processes. The shell is the process with its pid and the start time it had at its spawn,
-// and only while it has not been reaped (a reaped shell's pid may be anyone's); the session's members are found after the shell is gone too, while one that was seen is still in it. What was seen before counts while it is the same process (same start time). It keeps
+// and only while it has not been reaped (a reaped shell's pid may be anyone's); the session's members are found after the shell is gone too (seed). What was seen before counts while it is the same process (same start time). It keeps
 // nothing but the table and the set it returns (no index of the table): it runs after the terminal has ended, when the host's heap is read.
 // The table is read without the lock, so two scans can overlap: a scan keeps its result only if no scan that began after it has kept
 // its own (an older reading must not take back what a newer one found); one that is older is still given what the newer one knew, whose
@@ -267,9 +270,13 @@ func (m *memberSet) descend(table []procInfo) {
 }
 
 // seed adds what is the terminal's without being a descendant of anything found yet: the shell, what was seen before and is the same
-// process, the members of the session while one of them is known to be ours (see below), and the processes that hold the terminal's pts
-// and have no controlling terminal or this one: a process that has another terminal's belongs to that terminal, which holds this pts by its
-// own doing, and is left alone.
+// process, the members of the session (see below), and the processes that hold the terminal's pts and have no controlling terminal or this
+// one: a process that has another terminal's belongs to that terminal, which holds this pts by its own doing, and is left alone.
+//
+// The session's number is the shell's pid, and no other session can have it while the shell is not reaped. So a process of the session is
+// the terminal's when the shell is not reaped yet, or when the process started before it was: seen before or not, as a job that was orphaned
+// before the close. After the reap the number is free once the session is empty, and a process that started later may be a stranger's (the
+// child of a new session leader that took the number and is gone): it is the terminal's only while a member that was seen before is there.
 func (l *lineage) seed(members *memberSet, table []procInfo, shellLives bool, holders map[int]struct{}, tty uint64) {
 	for _, p := range table {
 		if p.pid == l.shell && shellLives && (l.shellStart == 0 || p.start == l.shellStart) {
@@ -279,24 +286,17 @@ func (l *lineage) seed(members *memberSet, table []procInfo, shellLives bool, ho
 			members.add(p)
 		}
 	}
-	// The session's number says nothing by itself: when all of the session has gone the number may be a new session leader's, whose child can
-	// outlive it before any table shows that pid. So the number admits only while this table holds a member of it that is known to be ours by
-	// its start time: the shell, or one seen before.
-	ours := l.session != 0 && slices.ContainsFunc(table, func(p procInfo) bool {
-		if p.session != l.session {
-			return false
-		}
-		if p.pid == l.shell && shellLives && (l.shellStart == 0 || p.start == l.shellStart) {
-			return true
-		}
+	// Asked after the table was read: a shell that is not reaped now was not while it was.
+	reapedAt := l.reapedAt()
+	open := (shellLives && reapedAt == 0) || slices.ContainsFunc(table, func(p procInfo) bool {
 		kept, wasSeen := l.known[p.pid]
-		return wasSeen && kept.start == p.start
+		return wasSeen && kept.start == p.start && p.session == l.session
 	})
 	for _, p := range table {
 		_, held := holders[p.pid]
 		isHolder := held && (p.tty == 0 || p.tty == tty)
 		kept, wasSeen := l.known[p.pid]
-		inSession := ours && p.session == l.session
+		inSession := l.session != 0 && p.session == l.session && (open || p.start <= reapedAt)
 		if isHolder || (wasSeen && kept.start == p.start) || inSession {
 			members.add(p)
 		}

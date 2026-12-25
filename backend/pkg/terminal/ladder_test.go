@@ -316,24 +316,27 @@ func TestALineageDoesNotTakeAProcessThatHasTheShellsPidButNotItsStartTime(t *tes
 	assert.Empty(t, k.all())
 }
 
-// All of the session has gone and its number is a new session leader's, which left a child and went before the next look: nothing says that
-// the child is the terminal's, whether or not the shell had been reaped when it was asked about.
-func TestALineageDoesNotTakeASessionsNumberForTheSessionWhenNoMemberItKnowsIsLeft(t *testing.T) {
+// What a job of the session was before the shell was reaped, no scan having seen it (it was orphaned before the close), is the terminal's by
+// its start time. A process that started after the reap, with no member left that was seen, may be the child of a new session leader that
+// took the number and is gone: it is not, whether or not the shell was known to be reaped when it was asked about.
+func TestALineageTakesAnUnseenMemberOfItsSessionOnlyIfItStartedBeforeTheShellWasReaped(t *testing.T) {
 	for name, shellLives := range map[string]bool{"the shell is known to be gone": false, "the shell was asked about before it was reaped": true} {
 		t.Run(name, func(t *testing.T) {
-			table := []procInfo{
-				{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10},
-				{pid: 101, ppid: 100, pgid: 101, session: 100, start: 11},
-			}
+			table := []procInfo{{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10}}
 			k := &kills{}
 			l := lineageOn(&table, k)
 			require.True(t, l.signalWith(syscall.SIGHUP, true, false, true, false, 0))
 
-			table = []procInfo{{pid: 301, ppid: 1, pgid: 301, session: 100, start: 31}}
+			table = []procInfo{
+				{pid: 101, ppid: 1, pgid: 101, session: 100, start: 11}, // the terminal's
+				{pid: 301, ppid: 1, pgid: 301, session: 100, start: 31}, // a stranger's
+			}
+			l.reapedAt = func() uint64 { return 20 }
+			l.known = map[int]procInfo{} // nothing that was seen is left
 			k.sent = nil
 			require.True(t, l.signalWith(syscall.SIGKILL, shellLives, false, true, false, 0))
 
-			assert.Empty(t, k.all())
+			assert.Equal(t, []string{"-101 9"}, k.all())
 		})
 	}
 }
@@ -385,23 +388,32 @@ func TestALineageFindsAProcessThatForkedIntoTheSessionAfterItsShellWasGone(t *te
 	assert.Equal(t, []string{"-150 9", "-151 9"}, k.all())
 }
 
-// The quick look reads the processes of the session too, by pid (a cheap listing, not the table): what the shell's death orphaned is in
-// no tree and holds no descriptor of the terminal, and is signalled beside a member that was seen.
-func TestAQuickLookSignalsWhatTheSessionListingNamesBesideAMemberItKnows(t *testing.T) {
-	seen := procInfo{pid: 101, ppid: 1, pgid: 101, session: 100, start: 11}
-	orphan := procInfo{pid: 160, ppid: 1, pgid: 160, session: 100, start: 60}
-	table := []procInfo{seen, orphan}
-	k := &kills{}
-	l := lineageOn(&table, k)
+// The quick look reads the processes of the session too, by pid (a cheap listing, not the table): what the
+// shell's death orphaned is in no tree and holds no descriptor of the terminal, and the end of a ladder does not wait for the kill that
+// it needs.
+func TestAnEmptyQuickLookIsNotTheEndWhileAProcessOfTheSessionLives(t *testing.T) {
+	table := []procInfo{}
+	l := lineageOn(&table, &kills{})
 	l.session = 100
-	l.known[seen.pid] = seen
+	l.reapedAt = func() uint64 { return 100 } // the shell was reaped, after the orphan started
 	l.holders = func() ([]int, uint64) { return nil, 0 }
-	l.sessionPids = func(uint64) ([]int, bool) { return []int{orphan.pid}, true }
-	l.tree = func(_ int, extra []int) ([]procInfo, bool) {
-		return slices.DeleteFunc(slices.Clone(table), func(p procInfo) bool { return !slices.Contains(extra, p.pid) }), true
+	orphan := procInfo{pid: 160, ppid: 1, pgid: 160, session: 100, start: 60}
+	living := true
+	l.sessionPids = func(session uint64) ([]int, bool) {
+		if session == 100 && living {
+			return []int{160}, true
+		}
+		return nil, true
 	}
-	require.True(t, l.signalWith(syscall.SIGHUP, false, false, true, true, 0))
-	assert.Equal(t, []string{"-101 1", "-160 1"}, k.all())
+	l.tree = func(_ int, extra []int) ([]procInfo, bool) {
+		if slices.Contains(extra, 160) && living {
+			return []procInfo{orphan}, true
+		}
+		return []procInfo{}, true
+	}
+	assert.False(t, l.empty(false), "the tree and what was seen are empty and a process of the session is not")
+	living = false
+	assert.True(t, l.empty(false), "nothing of the session is left")
 }
 
 // The identity of a process is looked at right before its own signal, not once for the list: a process that was replaced while an
@@ -772,10 +784,11 @@ func TestALineageForgetsASessionWhoseLeaderPidHasComeBackAsAStrangersLeader(t *t
 	l = lineageOn(&table, k)
 	table = []procInfo{{pid: 100, ppid: 50, pgid: 100, session: 100, start: 10}, {pid: 101, ppid: 100, pgid: 101, session: 100, start: 11}}
 	require.True(t, l.signalWith(syscall.SIGTERM, true, true, true, false, 0))
-	table = []procInfo{{pid: 101, ppid: 1, pgid: 101, session: 100, start: 11}, {pid: 160, ppid: 1, pgid: 160, session: 100, start: 60}}
+	table = []procInfo{{pid: 160, ppid: 1, pgid: 160, session: 100, start: 60}}
+	l.reapedAt = func() uint64 { return 100 }
 	k.sent = nil
 	require.True(t, l.signalWith(syscall.SIGKILL, false, false, true, false, 0))
-	assert.Equal(t, []string{"-101 9", "-160 9"}, k.all(), "the leader is gone and 101 is who it was: the session is still A's")
+	assert.Equal(t, []string{"-160 9"}, k.all(), "the leader is gone and nobody has its pid: the session is still A's")
 }
 
 // A table that was not whole forgets nothing: a process that was seen and is not in it is remembered, and found by the next whole table

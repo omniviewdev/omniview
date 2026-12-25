@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -336,4 +337,11 @@ func sessionPids(session uint64) ([]int, bool) {
 		}
 	}
 	return pids, true
+}
+
+// stampNow is this moment as processStart writes a start time: ticks since boot. USER_HZ is 100 on every architecture the host is built for.
+func stampNow() uint64 {
+	var now unix.Timespec
+	_ = unix.ClockGettime(unix.CLOCK_BOOTTIME, &now)
+	return uint64(now.Nano()) / uint64(time.Second/100) //nolint:gosec,mnd // a time since boot
 }

@@ -89,7 +89,9 @@ func (s *session) withChildren(fg Foreground) Foreground {
 // members is the terminal's processes as the close ladder finds them; holders says to look for what holds the pts too, the dear half (on Linux
 // a pass over the open files of all the user's processes).
 func (s *session) members(holders bool) (snapshot, bool) {
-	return newLineage(s.cmd.Process.Pid, s.shellStart, s.master).scanWith(!s.hasExited(), holders, true)
+	l := newLineage(s.cmd.Process.Pid, s.shellStart, s.master)
+	l.reapedAt = s.reapedAt.Load
+	return l.scanWith(!s.hasExited(), holders, true)
 }
 
 // beforeInput is told what is about to be written to the pty. At the person's first input nothing they typed has run yet, so a process of
