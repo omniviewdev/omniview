@@ -43,6 +43,15 @@ export type SensitiveValueProps = {
 /** What the part draws for a value that is covered: a fixed mask, never as long as the value, so that the page does not tell how long it is. */
 const MASK = '••••••••';
 
+/** The dots of a value that is not here to be revealed, as a cell of a list draws it: `label` says why, as the tip and as the name. */
+export function HiddenValue({ label }: { readonly label: string }) {
+  return (
+    <span className={styles.mask} role="img" aria-label={label} data-ov-tip={label} data-ov-part="mask">
+      {MASK}
+    </span>
+  );
+}
+
 /** How long the copy glyph says Copied (or that the copy failed) before it is the copy glyph again. */
 const FEEDBACK_MS = 2000;
 

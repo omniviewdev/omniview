@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 32,
+  "revision": 33,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:60d1f7c4b0755272548aa41d5e18f927879f5dd4742f685398e3d5d16f2f81b3",
+  "digest": "sha256:61b2d3586edf80343eed0d49d6ddb219bfd8abc6ead3fa0c0cfcc9ed4614fa32",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1232,6 +1232,10 @@
     {
       "key": "export:HeatmapTick",
       "since": 0
+    },
+    {
+      "key": "export:HiddenValue",
+      "since": 33
     },
     {
       "key": "export:Highlight",
@@ -8760,6 +8764,10 @@
     {
       "key": "member:HeatmapTick.label",
       "since": 0
+    },
+    {
+      "key": "member:HiddenValue.(0).label",
+      "since": 33
     },
     {
       "key": "member:HighlightProps.matcher",
