@@ -206,6 +206,11 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 	if err := s.restore(root); err != nil {
 		return nil, err
 	}
+	for id, v := range s.state.Records {
+		// An earlier host kept the text of a plugin as it came. What is cleaned here is written below.
+		v.Record.Presentation = storedPresentation(v.Record.Presentation)
+		s.state.Records[id] = v
+	}
 	recoveredAt := time.Now().UTC()
 	recoveredTimestamp := recoveredAt.Format(time.RFC3339Nano)
 	for _, v := range s.state.Records {
@@ -367,7 +372,8 @@ func (s *Service) writeCheckpoint(timer **time.Timer) {
 		return // Another write took the progress with it.
 	}
 	s.checkpoint = nil
-	_, err := s.persistFittedLocked("")
+	removed, err := s.persistFittedLocked("")
+	s.dropRunsLocked(removed)
 	if err != nil {
 		// The progress was published, so nothing is rolled back.
 		s.armCheckpointLocked()
@@ -788,7 +794,7 @@ func (s *Service) specLocked(owner string, spec sdk.Spec, createdAt string) (sdk
 	record.Source = source
 	record.Severity = severity
 	record.CreatedAt = createdAt
-	record.Presentation = clonePresentation(spec.Presentation)
+	record.Presentation = storedPresentation(spec.Presentation)
 	record.ParentID = spec.ParentID
 	return record, nil
 }
@@ -915,7 +921,7 @@ func (s *Service) prepareTaskReportLocked(owner string, req *sdk.ReportTaskReque
 		req.State = stateRunning
 	}
 	s.takeRunLocked(req.ID, owner, &req.Presentation)
-	req.Presentation = clonePresentation(req.Presentation)
+	req.Presentation = storedPresentation(req.Presentation)
 	return v, true, nil
 }
 
@@ -997,7 +1003,7 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 			return sdk.Record{}, err
 		}
 		s.takeRunLocked(req.ID, owner, &presentation)
-		v.Record.Presentation = clonePresentation(presentation)
+		v.Record.Presentation = storedPresentation(presentation)
 	}
 	v.Record.Task.State = req.State
 	switch req.State {
@@ -1006,8 +1012,13 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	case stateUnknown:
 		markObservationLost(v.Record.Task)
 	}
+	open, held := s.runs[req.ID]
+	s.endRunLocked(req.ID, owner, req.State == stateUnknown)
 	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil)
 	if err != nil {
+		if held {
+			s.holdRunLocked(req.ID, owner, open.run) // It has not ended.
+		}
 		if v.isNativeStreamingAttempt() {
 			durable := s.state.Records[req.ID]
 			s.withdrawActionStopLocked(&durable)

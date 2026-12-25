@@ -101,7 +101,8 @@ func TestARunIsAnsweredToItsPageAndIsInNoRecord(t *testing.T) {
 	require.NoError(t, err)
 	ended, ok := s.Run(id)
 	require.True(t, ok)
-	require.Equal(t, next, ended, "the run stays after the end")
+	require.Equal(t, next.Run.Items, ended.Run.Items, "the run stays after the end")
+	require.Equal(t, resourcev2.ActivityUnknown, ended.Run.Phases[1].State, "nobody told how the phase that ran ended")
 }
 
 // The run is written with the checkpoints in a file of its own: a host from before it reads the history as ever, and no line of a log
@@ -303,7 +304,7 @@ func TestRunsAreBoundedAndAFloodTakesItsOwnRoom(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, saved.Runs, "open", "an open run is written before the ended ones")
 	require.Contains(t, saved.Runs, strconv.Itoa(flood-1))
-	require.NotContains(t, saved.Runs, "other")
+	require.Contains(t, saved.Runs, "other", "a producer has its share")
 }
 
 // A list says how many failed. A group counts what its run left out, and no item is counted twice.
@@ -340,4 +341,193 @@ func TestTheSummaryOfARunCountsWhatFailed(t *testing.T) {
 		run.Phases, run.Groups, run.Items = test.phases, test.groups, test.items
 		require.Equal(t, test.want, summaryOf(&run, 1).Failed, name)
 	}
+}
+
+const (
+	leakyURL    = "pull https://user:hunter2@registry.example/app failed"
+	leakySecret = "hunter2"
+)
+
+func leakyRun() *resourcev2.ActivityRun {
+	return &resourcev2.ActivityRun{
+		Phases: []resourcev2.ActivityPhase{{ID: "pull", Title: leakyURL, State: resourcev2.ActivityRunning}},
+		Groups: []resourcev2.ActivityGroup{{ID: "https://user:hunter2@a", Phase: "pull", Title: leakyURL, State: resourcev2.ActivityRunning, Message: leakyURL}},
+		Items:  []resourcev2.ActivityItem{{ID: "https://user:hunter2@b", Group: "https://user:hunter2@a", State: resourcev2.ActivityFailed, Reason: "token=hunter2", Message: leakyURL}},
+	}
+}
+
+// What a plugin writes can hold a credential. The host takes it out before a record, a file or a page has it.
+func TestACredentialInTheTextOfAnActivityIsKeptNowhere(t *testing.T) {
+	s, root := testService(t)
+	var changes []Change
+	watchActionBaseline(t, s, func(_ string, change Change) { changes = append(changes, change) })
+	id := beginRunTask(t, s)
+	leaky := resourcev2.ActivityPresentation{
+		Title: leakyURL, Message: leakyURL, Details: "password=hunter2", Run: leakyRun(),
+		Progress: &resourcev2.ActivityProgress{Kind: "indeterminate", Message: leakyURL},
+		Metrics:  []resourcev2.ActivityMetric{{ID: "m", Label: "Source", Value: "https://user:hunter2@c"}},
+	}
+	_, err := s.ReportOwnedTask(checkpointOwner, sdk.ReportTaskRequest{ID: id, Presentation: leaky})
+	require.NoError(t, err)
+	_, err = s.publishMessage(checkpointOwner, sdk.Spec{Presentation: resourcev2.ActivityPresentation{Title: leakyURL}})
+	require.NoError(t, err)
+	detail, ok := s.Run(id)
+	require.True(t, ok)
+	require.Equal(t, detail.Run.Groups[0].ID, detail.Run.Items[0].Group, "an item keeps its group")
+	s.writeRuns()
+	require.NoError(t, s.Shutdown())
+	for name, told := range map[string]any{"page": detail, "snapshot": s.Snapshot(), "changes": changes} {
+		data, marshalErr := json.Marshal(told)
+		require.NoError(t, marshalErr)
+		require.NotContains(t, string(data), leakySecret, name)
+	}
+	require.NotContains(t, stateFiles(t, root), leakySecret)
+	require.Equal(t, leakyURL, leaky.Title, "the caller's text is its own")
+}
+
+// What an earlier host saved is cleaned when it is read, and the files with it.
+func TestACredentialInTheSavedHistoryIsCleanedWhenItIsLoaded(t *testing.T) {
+	s, root := testService(t)
+	id := beginRunTask(t, s)
+	s.mu.Lock()
+	stored := s.state.Records[id]
+	stored.Record.Presentation.Title = leakyURL
+	stored.Record.Presentation.Message = strings.Repeat("token=hunter2 ", 290)
+	stored.Record.Presentation.Details = "password=hunter2"
+	s.state.Records[id] = stored
+	s.holdRunLocked(id, checkpointOwner, leakyRun())
+	_, err := s.persistFittedLocked("")
+	s.mu.Unlock()
+	require.NoError(t, err)
+	s.writeRuns()
+	require.Contains(t, stateFiles(t, root), leakySecret)
+
+	reopened, err := NewService(root, nil)
+	require.NoError(t, err)
+	require.Nil(t, reopened.LoadFailure())
+	require.Len(t, reopened.Snapshot().Records, 1)
+	_, ok := reopened.Run(id)
+	require.True(t, ok)
+	reopened.writeRuns()
+	require.NotContains(t, stateFiles(t, root), leakySecret)
+	again, err := NewService(root, nil)
+	require.NoError(t, err)
+	require.Nil(t, again.LoadFailure(), "a text that grew by its marker is still in its limit")
+}
+
+// One plugin's large runs leave the others their place in the file.
+func TestAProducerThatFillsTheRunsFileLeavesTheOthersTheirs(t *testing.T) {
+	s, root := testService(t)
+	hold := func(id, owner string, run *resourcev2.ActivityRun) {
+		bounded := resourcev2.BoundActivityRun(*run)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.state.Records[id] = storedRecord{Owner: owner, Record: sdk.Record{ID: id, Kind: "task", FinishedAt: "2026-01-01T00:00:00Z", Task: &sdk.Task{State: stateSucceeded}}}
+		s.holdRunLocked(id, owner, &bounded)
+	}
+	hold("small", "native:gamma", importRun("Duplicate"))
+	for i := range 20 {
+		hold("beta"+strconv.Itoa(i), "native:beta", largeRun())
+	}
+	const flood = 2 * maxRunsFileBytes / resourcev2.MaxActivityRunBytes
+	for i := range flood {
+		hold("alpha"+strconv.Itoa(i), checkpointOwner, largeRun())
+	}
+	s.writeRuns()
+	saved, err := readRunsFile(root)
+	require.NoError(t, err)
+	counts := map[string]int{}
+	for id := range saved.Runs {
+		counts[strings.TrimRight(id, "0123456789")]++
+	}
+	require.Equal(t, 1, counts["small"])
+	require.Equal(t, 20, counts["beta"], "less than its share, so all of it")
+	require.Contains(t, saved.Runs, "alpha"+strconv.Itoa(flood-1), "the newest of the one that floods")
+	require.Greater(t, counts["alpha"], 20, "what the others leave is its own")
+}
+
+// After the end nothing runs: a part that nobody told the end of is unknown.
+func TestNothingOfAnEndedActivityStillRuns(t *testing.T) {
+	parts := func() *resourcev2.ActivityRun {
+		return &resourcev2.ActivityRun{
+			Phases: []resourcev2.ActivityPhase{{ID: "a", Title: "Read", State: resourcev2.ActivityDone}, {ID: "b", Title: "Write", State: resourcev2.ActivityRunning}},
+			Groups: []resourcev2.ActivityGroup{{ID: "g", Title: "G", State: resourcev2.ActivityWaiting}},
+			Items:  []resourcev2.ActivityItem{{ID: "i", Title: "I", State: resourcev2.ActivityBlocked}},
+		}
+	}
+	const done, blocked, unknown = resourcev2.ActivityDone, resourcev2.ActivityBlocked, resourcev2.ActivityUnknown
+	requireParts := func(s *Service, id string, item resourcev2.ActivityState) {
+		t.Helper()
+		got, ok := s.Run(id)
+		require.True(t, ok)
+		require.Equal(t, []resourcev2.ActivityState{done, unknown, unknown, item},
+			[]resourcev2.ActivityState{got.Run.Phases[0].State, got.Run.Phases[1].State, got.Run.Groups[0].State, got.Run.Items[0].State})
+	}
+	s, root := testService(t)
+	require.NoError(t, s.ActivateProducer(checkpointOwner))
+	ended, lost := beginRunTask(t, s), beginRunTask(t, s)
+	reportRun(t, s, ended, parts())
+	reportRun(t, s, lost, parts())
+	s.writeRuns()
+
+	// The host that wrote the file did not shut down.
+	reopened, err := NewService(root, nil)
+	require.NoError(t, err)
+	requireParts(reopened, lost, unknown)
+
+	_, err = s.FinishOwnedTask(checkpointOwner, sdk.FinishTaskRequest{ID: ended, State: stateFailed})
+	require.NoError(t, err)
+	requireParts(s, ended, blocked)
+	require.NoError(t, s.retire(checkpointOwner))
+	requireParts(s, lost, unknown)
+	require.True(t, s.Snapshot().Records[0].Run.Unknown)
+}
+
+func TestRunsAreLoadedOldestFirst(t *testing.T) {
+	s, root := testService(t)
+	var ids []string
+	for i := range 12 {
+		id := beginRunTask(t, s)
+		reportRun(t, s, id, importRun(strconv.Itoa(i)))
+		_, err := s.FinishOwnedTask(checkpointOwner, sdk.FinishTaskRequest{ID: id, State: stateSucceeded})
+		require.NoError(t, err)
+		ids = append(ids, id)
+	}
+	require.NoError(t, s.Shutdown())
+	reopened, err := NewService(root, nil)
+	require.NoError(t, err)
+	last := uint64(0)
+	for _, id := range ids {
+		got, ok := reopened.Run(id)
+		require.True(t, ok)
+		require.Greater(t, got.Revision, last)
+		last = got.Revision
+	}
+}
+
+// A checkpoint that has no room removes old records, and their runs with them.
+func TestARecordThatACheckpointRemovedHasNoRun(t *testing.T) {
+	s, _ := testService(t)
+	id := beginRunTask(t, s)
+	reportRun(t, s, id, importRun("Duplicate"))
+	_, err := s.FinishOwnedTask(checkpointOwner, sdk.FinishTaskRequest{ID: id, State: stateSucceeded})
+	require.NoError(t, err)
+	s.mu.Lock()
+	for i := range 300 {
+		big := s.state.Records[id]
+		big.Record.ID = strings.Repeat("0", 29) + strconv.Itoa(100+i)
+		big.Record.UpdatedAt = time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)
+		big.Record.Presentation.Details = strings.Repeat("x", 65000)
+		s.state.Records[big.Record.ID] = big
+	}
+	s.armCheckpointLocked()
+	timer := s.checkpoint
+	s.mu.Unlock()
+	s.writeCheckpoint(&timer)
+	s.mu.Lock()
+	_, kept := s.state.Records[id]
+	s.mu.Unlock()
+	require.False(t, kept, "the test needs a history without room")
+	_, ok := s.Run(id)
+	require.False(t, ok)
 }

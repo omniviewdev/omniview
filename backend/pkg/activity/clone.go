@@ -125,10 +125,6 @@ func (s *Service) viewChangeLocked(principal invocation.Principal, records []*st
 	return out
 }
 
-func clonePresentation(presentation resourcev2.ActivityPresentation) resourcev2.ActivityPresentation {
-	return cloneProjectedPresentation(presentation, false)
-}
-
 func cloneProjectedPresentation(presentation resourcev2.ActivityPresentation, omitProposals bool) resourcev2.ActivityPresentation {
 	presentation.Run = nil // It is held apart from the records.
 	if presentation.Progress != nil {

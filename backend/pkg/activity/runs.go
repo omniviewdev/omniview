@@ -65,7 +65,7 @@ func (s *Service) takeRunLocked(id, owner string, presentation *resourcev2.Activ
 	if presentation.Run == nil {
 		return
 	}
-	run := presentation.Run
+	run := redactRun(presentation.Run)
 	presentation.Run = nil
 	s.holdRunLocked(id, owner, run)
 	s.armRunsLocked()
@@ -86,6 +86,35 @@ func (s *Service) holdRunLocked(id, owner string, run *resourcev2.ActivityRun) {
 	s.runRevision++
 	s.runBytes += len(data)
 	s.runs[id] = heldRun{run: run, summary: summaryOf(run, s.runRevision), size: len(data)}
+}
+
+// endRunLocked says of every part of an ended activity that still ran, or waited for its turn, that nobody knows how it ended. A part
+// that was blocked stays so when the producer ended the work itself, since that can be its last word, and not when the host lost it.
+func (s *Service) endRunLocked(id, owner string, lost bool) {
+	held, ok := s.runs[id]
+	if !ok {
+		return
+	}
+	run, changed := *held.run, false
+	end := func(state *resourcev2.ActivityState) {
+		if *state == resourcev2.ActivityRunning || *state == resourcev2.ActivityWaiting || lost && *state == resourcev2.ActivityBlocked {
+			*state, changed = resourcev2.ActivityUnknown, true
+		}
+	}
+	run.Phases, run.Groups, run.Items = slices.Clone(run.Phases), slices.Clone(run.Groups), slices.Clone(run.Items)
+	for i := range run.Phases {
+		end(&run.Phases[i].State)
+	}
+	for i := range run.Groups {
+		end(&run.Groups[i].State)
+	}
+	for i := range run.Items {
+		end(&run.Items[i].State)
+	}
+	if changed {
+		s.holdRunLocked(id, owner, &run)
+		s.armRunsLocked()
+	}
 }
 
 func summaryOf(run *resourcev2.ActivityRun, revision uint64) RunSummary {
@@ -211,7 +240,7 @@ func (s *Service) armRunsLocked() {
 	s.runsTimer = time.AfterFunc(checkpointInterval, s.writeRuns)
 }
 
-// writeRuns writes the runs without their logs: those of all open activities, and of the ended ones the newest that fit.
+// writeRuns writes the runs without their logs, as many as fit: see fittingRuns.
 func (s *Service) writeRuns() {
 	s.runsWrite.Lock()
 	defer s.runsWrite.Unlock()
@@ -221,14 +250,16 @@ func (s *Service) writeRuns() {
 		s.runsTimer = nil
 	}
 	held := maps.Clone(s.runs)
-	open := make(map[string]bool, len(held))
-	for id := range held {
-		open[id] = active(s.state.Records[id].Record)
+	queues := map[string][]savedRun{}
+	for id, v := range held {
+		stored := s.state.Records[id]
+		by := producer(stored.Owner)
+		queues[by] = append(queues[by], savedRun{id: id, heldRun: v, open: active(stored.Record)})
 	}
 	root := s.root
 	s.mu.Unlock()
 
-	if err := writeRunsFile(root, held, open); err != nil {
+	if err := writeRunsFile(root, queues); err != nil {
 		slog.Warn("Activity runs could not be written; they will be tried again", telemetryutil.LogKeyErrorType, telemetryutil.ErrorType(err))
 		s.mu.Lock()
 		s.armRunsLocked()
@@ -236,33 +267,68 @@ func (s *Service) writeRuns() {
 	}
 }
 
-func writeRunsFile(root activityStore, held map[string]heldRun, open map[string]bool) error {
-	if len(held) == 0 {
+// savedRun is a run that waits for its place in the file.
+type savedRun struct {
+	heldRun
+
+	id   string
+	open bool
+}
+
+// fittingRuns chooses what the file has room for. The next place goes to the producer that has the least in the file, so one with many
+// large runs takes only what the others leave. A producer's open runs come before its ended ones, and the newest first.
+func fittingRuns(queues map[string][]savedRun, room int) []savedRun {
+	const memberBytes = 40 // The ID of the record and its punctuation.
+	type share struct {
+		waiting []savedRun
+		by      string
+		used    int
+	}
+	shares := make([]share, 0, len(queues))
+	for by, waiting := range queues {
+		slices.SortFunc(waiting, func(a, b savedRun) int {
+			if a.open != b.open {
+				if a.open {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Compare(b.summary.Revision, a.summary.Revision)
+		})
+		shares = append(shares, share{waiting: waiting, by: by, used: 0})
+	}
+	var chosen []savedRun
+	for len(shares) != 0 {
+		least := slices.MinFunc(shares, func(a, b share) int {
+			return cmp.Or(cmp.Compare(a.used, b.used), cmp.Compare(a.by, b.by))
+		})
+		at := slices.IndexFunc(shares, func(v share) bool { return v.by == least.by })
+		next := least.waiting[0]
+		if size := next.size + memberBytes; size <= room {
+			room -= size
+			shares[at].used += size
+			chosen = append(chosen, next)
+		}
+		if shares[at].waiting = least.waiting[1:]; len(shares[at].waiting) == 0 {
+			shares = slices.Delete(shares, at, at+1)
+		}
+	}
+	return chosen
+}
+
+func writeRunsFile(root activityStore, queues map[string][]savedRun) error {
+	if len(queues) == 0 {
 		if err := root.Remove(runsFile); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil
 	}
-	order := slices.SortedFunc(maps.Keys(held), func(a, b string) int {
-		if open[a] != open[b] {
-			if open[a] {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(held[b].summary.Revision, held[a].summary.Revision)
-	})
 	const envelope = 1024
-	const memberBytes = 40 // The ID of the record and its punctuation.
-	saved := savedRuns{Version: runsFileVersion, Runs: make(map[string]*resourcev2.ActivityRun, len(held))}
-	size := envelope
-	for _, id := range order {
-		if size += held[id].size + memberBytes; size > maxRunsFileBytes {
-			break
-		}
-		kept := *held[id].run
+	saved := savedRuns{Version: runsFileVersion, Runs: map[string]*resourcev2.ActivityRun{}}
+	for _, v := range fittingRuns(queues, maxRunsFileBytes-envelope) {
+		kept := *v.run
 		kept.Log = nil
-		saved.Runs[id] = &kept
+		saved.Runs[v.id] = &kept
 	}
 	data, err := json.Marshal(saved)
 	if err != nil {
@@ -271,7 +337,7 @@ func writeRunsFile(root activityStore, held map[string]heldRun, open map[string]
 	return replaceFile(root, runsFile, data)
 }
 
-// loadRuns reads the runs of the records there are. A file that cannot be read costs the runs and nothing else.
+// loadRuns reads the runs of the records there are, the oldest record first, so that a revision still tells their age. A file that cannot be read costs the runs and nothing else.
 func (s *Service) loadRuns() {
 	saved, err := readRunsFile(s.root)
 	if err != nil {
@@ -279,11 +345,15 @@ func (s *Service) loadRuns() {
 		s.armRunsLocked() // The next write replaces it.
 		return
 	}
+	order := make([]activityTimeOrder, 0, len(saved.Runs))
 	for id, run := range saved.Runs {
-		stored, ok := s.state.Records[id]
-		if !ok || run == nil {
-			continue
+		if stored, ok := s.state.Records[id]; ok && run != nil {
+			order = append(order, orderedActivityTime(id, stored.Record.UpdatedAt, stored.Record.Revision))
 		}
+	}
+	sortActivityTimes(order)
+	for _, at := range order {
+		id, run, stored := at.id, saved.Runs[at.id], s.state.Records[at.id]
 		run.Log = nil
 		read := resourcev2.ActivityPresentation{
 			Title: "run", Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil, Run: run,
@@ -291,7 +361,14 @@ func (s *Service) loadRuns() {
 		if read == nil {
 			continue
 		}
-		s.holdRunLocked(id, stored.Owner, read)
+		clean := redactRun(read)
+		if clean != read {
+			s.armRunsLocked() // The file still has what was taken out.
+		}
+		s.holdRunLocked(id, stored.Owner, clean)
+		if stored.Record.Task != nil && stored.Record.FinishedAt != "" {
+			s.endRunLocked(id, stored.Owner, stored.Record.Task.State == stateUnknown)
+		}
 	}
 	if len(s.runs) != len(saved.Runs) {
 		s.armRunsLocked()

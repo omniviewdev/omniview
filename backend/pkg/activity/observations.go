@@ -190,7 +190,7 @@ func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, e
 		v.Record.Alert.State = stateFiring
 		v.Record.Alert.Occurrences++
 		v.Record.ObservedAt = req.ObservedAt
-		v.Record.Presentation = clonePresentation(req.Presentation)
+		v.Record.Presentation = storedPresentation(req.Presentation)
 		if req.Severity != "" {
 			v.Record.Severity = req.Severity
 		}
@@ -462,6 +462,7 @@ func (s *Service) retire(owner string) error {
 		case active(v.Record):
 			v = detach(v)
 			markObservationLost(v.Record.Task)
+			s.endRunLocked(id, v.Owner, true)
 		case v.Record.Alert != nil && v.Record.Alert.State == stateFiring:
 			v = detach(v)
 			v.Record.Alert.State = stateUnknown
