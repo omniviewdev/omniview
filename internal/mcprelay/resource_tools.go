@@ -271,8 +271,8 @@ func buildResourceCatalog(
 					continue
 				}
 				seen[capability.Operation] = true
-				binding := ResourceBinding{PluginID: route.PluginID, Route: route.Route, Type: descriptor.Type, Descriptor: descriptor, SharedName: shared, Observation: observation, Target: target}
-				binding.Facts = readers.Facts
+				binding := ResourceBinding{PluginID: route.PluginID, Route: route.Route, Type: descriptor.Type, Descriptor: descriptor, Observation: observation, Target: target}
+				binding.Facts, binding.SharedName = readers.Facts, shared
 				binding.Target.Scope = capability.Scope
 				switch capability.Operation {
 				case resourcev2.OperationGet:
