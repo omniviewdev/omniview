@@ -13,7 +13,10 @@ export function TypeField({ field, value, onChange, error }: { readonly field: P
       ) : field.type === 'choice' ? (
         <Select value={value} onValueChange={onChange} options={field.choices.map((choice) => ({ value: choice, label: choice }))} placeholder="Choose" />
       ) : (
-        <TextInput label={label} value={value} onValueChange={onChange} mono={field.type !== 'string' && field.type !== 'text'} placeholder={field.example || undefined} />
+        <TextInput label={label} value={value} onValueChange={(next) => {
+          // An address is often pasted with the spaces or the newline around it, which it cannot hold.
+          onChange(field.type === 'url' ? next.trim() : next);
+        }} mono={field.type !== 'string' && field.type !== 'text'} placeholder={field.example || undefined} />
       )}
     </Field>
   );

@@ -53,4 +53,10 @@ describe('laneMode', () => {
   it('does not make a lane of three controls or fewer anything but short, whatever its chevrons', () => {
     expect(lane({ labels: ['Logs', 'Shell'], icons: 1, titleLength: 60, hasTile: true, chevrons: 2 })).toBe('short');
   });
+
+  it('counts a layout switch as two controls of their words, so that the lane drops and the switch is not cut', () => {
+    expect(lane({ labels: ['Add source'], icons: 1 })).toBe('short');
+    expect(lane({ labels: ['Add source'], icons: 1, layout: true })).toBe('beside');
+    expect(lane({ labels: ['Add source'], icons: 1, layout: true, titleLength: 40 })).toBe('default');
+  });
 });
