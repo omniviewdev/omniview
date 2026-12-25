@@ -326,8 +326,10 @@ type pluginManager struct {
 	logger    logging.Logger
 	stateRoot *appstate.ScopedRoot // scoped to ~/.omniview (for state files)
 	// safeStart is set for one launch after a crash loop (SetSafeStart): Initialize loads no plugin.
-	safeStart           atomic.Bool
-	pluginsRoot         *appstate.ScopedRoot // scoped to ~/.omniview/plugins
+	safeStart   atomic.Bool
+	pluginsRoot *appstate.ScopedRoot // scoped to ~/.omniview/plugins
+	// unbackedSeen says that a plugin with window code and no backend has been enabled since the app started.
+	unbackedSeen        atomic.Bool
 	recordsMu           sync.RWMutex
 	records             map[string]*plugintypes.PluginRecord
 	catalog             *Catalog
@@ -1277,10 +1279,15 @@ func (pm *pluginManager) ListPlugins() []plugintypes.PluginInfo {
 
 // HasUnbackedUI reports whether an enabled plugin runs code in the window and has no backend of its own. Such code has no access of its own, so the host asks what it asks apart while one is there.
 func (pm *pluginManager) HasUnbackedUI() bool {
+	// Once true it stays so until the app starts again: a plugin that is turned off can leave its script in a window that has not reloaded.
+	if pm.unbackedSeen.Load() {
+		return true
+	}
 	pm.recordsMu.RLock()
 	defer pm.recordsMu.RUnlock()
 	for _, record := range pm.records {
 		if record.Enabled && record.Metadata.HasUICapabilities() && !record.Metadata.HasBackendCapabilities() {
+			pm.unbackedSeen.Store(true)
 			return true
 		}
 	}

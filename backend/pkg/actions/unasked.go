@@ -54,6 +54,19 @@ func (b *pageBursts) count(key invocation.Principal, now time.Time) bool {
 	return quiet
 }
 
+// full reports whether the next change of a window would be one of a burst, and counts nothing.
+func (b *pageBursts) full(key invocation.Principal, now time.Time) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	recent := 0
+	for _, at := range b.changes[key] {
+		if now.Sub(at) < pageBurstWindow {
+			recent++
+		}
+	}
+	return recent >= pageBurstLimit
+}
+
 // pageRunsUnasked counts a change that a page asks for and reports whether it runs with no window: the window sent it as the person's ([withApproval]) and it is not one of a burst. A call that no page made is
 // never answered here. Nothing is remembered as allowed: each call is judged by itself.
 func (h *Hub) pageRunsUnasked(ctx context.Context) bool {

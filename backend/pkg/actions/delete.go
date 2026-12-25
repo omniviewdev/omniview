@@ -307,7 +307,9 @@ func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input D
 func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.MutationRequest, key deleteFlightKey, prepare func(context.Context, []resourcev2.MutationRequest) (NativeDeletePlan, error)) (DeleteBatchResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, ExecutionDeadline)
 	defer cancel()
-	if err := h.deletions.begin(ctx, key, cancel); err != nil {
+	// A yes to a live question comes with the token its question was asked with, however long the person read.
+	_, answered := ctx.Value(shownEvidenceKey{}).([]*DeleteEvidence)
+	if err := h.deletions.begin(ctx, key, cancel, answered); err != nil {
 		return DeleteBatchResult{}, err
 	}
 	// A call that was only answered with the question spends no token: the person's yes comes with the same one.
@@ -346,12 +348,15 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 	if err != nil {
 		return result, err
 	}
-	if hasDialog(ctx) {
+	// Where a rail holds, the delete is asked once, apart.
+	if hasDialog(ctx) && (h.unbacked() || h.bursting(ctx)) {
+		ctx = context.WithValue(ctx, approvedKey{}, false)
+	} else if hasDialog(ctx) {
 		// The yes of a delete is to its question, and to what that showed: a form's button is none, and what has changed since is asked again.
 		shown, _ := ctx.Value(shownEvidenceKey{}).([]*DeleteEvidence)
 		changed := ""
 		if shown != nil {
-			changed = deleteChanges(shown, DeleteRecheck{Evidence: plan.Evidence, Lost: nil}, plan.TypeName)
+			changed = deleteChanges(everyEvidence(shown), DeleteRecheck{Evidence: everyEvidence(plan.Evidence), Lost: nil}, plan.TypeName)
 		}
 		if !approved(ctx) || shown == nil || changed != "" {
 			counts := make([]*access.DependentCounts, len(plan.Evidence))
@@ -369,9 +374,7 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 			}
 			return result, putToWindow(ctx, &confirmation, len(requests), plan.TypeName)
 		}
-		if h.burst(ctx) || h.unbacked() {
-			ctx = context.WithValue(ctx, approvedKey{}, false)
-		}
+		h.burst(ctx)
 	}
 	parent, children, approval, err := h.confirmBatch(ctx, plan.Lifetime, confirmation, records, nil)
 	if err == nil {
@@ -787,6 +790,17 @@ func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot Act
 	snapshot.Event.Activity = &presentation
 	snapshot.Event.Error = nil
 	recordActionSnapshot(child, snapshot)
+}
+
+// everyEvidence is the evidence of each target, empty where a target has none.
+func everyEvidence(evidence []*DeleteEvidence) []*DeleteEvidence {
+	every := slices.Clone(evidence)
+	for i := range every {
+		if every[i] == nil {
+			every[i] = new(DeleteEvidence)
+		}
+	}
+	return every
 }
 
 // deleteBatchConfirmation is the question of a delete. changed, for a question asked again, says what differs from the last one.

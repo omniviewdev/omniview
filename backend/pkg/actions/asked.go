@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -49,11 +50,14 @@ func (h *Hub) whoIsAsked(ctx context.Context, descriptor *sdkaction.Descriptor) 
 	}
 	needsYes := originOf(ctx) != nil || retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
 	// The rails hold on every lane, as script in the window can call any of them: a burst is asked apart, and so is what needs a yes while a plugin with no process of its own runs code in the window.
-	if descriptor.Effect != sdkaction.EffectRead && h.burst(ctx) {
-		return askApart
-	}
+	// Where a rail holds, the person is asked once, apart: no dialog first. A change counts when it runs, not when it is only asked about.
 	if needsYes && h.unbacked() {
 		return askApart
+	}
+	if descriptor.Effect != sdkaction.EffectRead {
+		if runs := !needsYes || approvedFor(ctx, descriptor); runs && h.burst(ctx) || !runs && h.bursting(ctx) {
+			return askApart
+		}
 	}
 	mark, page := ctx.Value(pageLaneKey{}).(pageLaneMark)
 	if page && !mark.front && !approvedCall(ctx) && (needsYes || descriptor.Effect != sdkaction.EffectRead) {
@@ -78,15 +82,25 @@ func hasDialog(ctx context.Context) bool {
 
 // burst counts a change of the calling window and reports whether it is one of a burst.
 func (h *Hub) burst(ctx context.Context) bool {
+	window, ok := callingWindow(ctx)
+	return ok && !h.bursts.count(window, h.registry.now())
+}
+
+// bursting reports whether the calling window's next change would be one of a burst.
+func (h *Hub) bursting(ctx context.Context) bool {
+	window, ok := callingWindow(ctx)
+	return ok && h.bursts.full(window, h.registry.now())
+}
+
+func callingWindow(ctx context.Context) (invocation.Principal, bool) {
 	request, ok := invocation.FromContext(ctx)
 	if !ok || request.Principal().Kind() != invocation.KindWindow {
-		return false
+		return invocation.Principal{}, false
 	}
-	window := request.Principal()
 	if mark, page := ctx.Value(pageLaneKey{}).(pageLaneMark); page {
-		window = mark.window
+		return mark.window, true
 	}
-	return !h.bursts.count(window, h.registry.now())
+	return request.Principal(), true
 }
 
 func (h *Hub) unbacked() bool { return h.unbackedUI != nil && h.unbackedUI() }
@@ -97,6 +111,13 @@ func (h *Hub) SetUnbackedUI(unbacked func() bool) { h.unbackedUI = unbacked }
 type approvedDigestKey struct{}
 
 type shownEvidenceKey struct{}
+
+type askedStampKey struct{}
+
+// stampKey is what of a source's stamp says which connection, and which system and credential behind it, a question was about.
+func stampKey(stamp Stamp) string {
+	return strconv.FormatUint(stamp.Epoch, 10) + "/" + strconv.FormatUint(stamp.AuthorityChanges, 10) + "/" + stamp.Binding
+}
 
 // approvedCall says that the window sent the call as the person's yes.
 func approvedCall(ctx context.Context) bool { return approved(ctx) }
@@ -122,18 +143,22 @@ func approvedFor(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
 const (
 	confirmedInDialog = "Confirmed in the window"
 	startedFromForm   = "Started from a form"
+	confirmedOnSheet  = "Confirmed on the page's sheet"
 	startedFromPage   = "Started from the page"
 )
 
 func saidYes(ctx context.Context) string {
 	bound, _ := ctx.Value(approvedDigestKey{}).(string)
+	page := pageLaneOf(ctx) != ""
 	switch {
-	case bound != "":
+	case approved(ctx) && bound != "":
 		return confirmedInDialog
-	case pageLaneOf(ctx) != "":
-		return startedFromPage
+	case approved(ctx) && page:
+		return confirmedOnSheet
 	case approved(ctx):
 		return startedFromForm
+	case page:
+		return startedFromPage
 	}
 	return ""
 }
@@ -149,6 +174,8 @@ type questionSlot struct {
 	digest   string
 	// shown is what a delete's question showed, which the yes is held to.
 	shown []*DeleteEvidence
+	// stamp is the connection the question was about ([stampKey]); empty where the question pins it otherwise.
+	stamp string
 }
 
 // putToWindow hands the question to the window and refuses the run.
@@ -162,13 +189,35 @@ func putToWindow(ctx context.Context, confirmation *access.Confirmation, targets
 // manyTargets is the most things that are changed on one press with nothing typed.
 const manyTargets = 20
 
+// The most parameters a small dialog lists, and the most runes of one; more than that is asked apart, where all of it can be read.
+const (
+	questionRows      = 8
+	questionRowLength = 120
+)
+
+// showable is the parameters of a confirmation that the small dialog can list whole, those the title already says left out; false where one of them cannot be listed.
+func showable(confirmation *access.Confirmation) ([]access.Given, bool) {
+	var rows []access.Given
+	for _, given := range confirmation.Parameters {
+		if given.Unset || slices.ContainsFunc(confirmation.TitleParts, func(part access.TitlePart) bool { return part.Value && part.Name == given.Name }) {
+			continue
+		}
+		if len(rows) == questionRows || utf8.RuneCountInString(given.Value) > questionRowLength || strings.ContainsAny(given.Value, "\r\n") {
+			return nil, false
+		}
+		rows = append(rows, given)
+	}
+	return rows, true
+}
+
 // windowQuestion says a confirmation as the window's small dialog does: a title, one line at most, the verb. typeName is what the catalog calls a type, or nil.
 func windowQuestion(confirmation *access.Confirmation, targets int, typeName func(string) string) *Question {
 	message, _, _ := strings.Cut(strings.TrimSpace(confirmation.Message), "\n")
 	question := &Question{
 		ID: "", Title: confirmation.Title, Message: message, Label: confirmation.Label,
-		Destructive: confirmation.Effect == string(sdkaction.EffectDestructive), TypedName: "", Dependents: dependentsLine(confirmation.DependentCounts, typeName),
+		Destructive: confirmation.Effect == string(sdkaction.EffectDestructive), TypedName: "", Dependents: dependentsLine(confirmation.DependentCounts, typeName), Given: nil,
 	}
+	question.Given, _ = showable(confirmation)
 	if targets > manyTargets {
 		question.TypedName = strconv.Itoa(targets)
 	}
@@ -252,6 +301,7 @@ type askedQuestion struct {
 	request [sha256.Size]byte
 	at      time.Time
 	shown   []*DeleteEvidence
+	stamp   string
 }
 
 // askedQuestions holds what was asked, so that a yes is good for that and once. The zero value is ready.
@@ -285,7 +335,7 @@ func (q *askedQuestions) add(window invocation.Principal, plugin, lane, encoded 
 		q.held = append(q.held[:oldest], q.held[oldest+1:]...)
 	}
 	id := uuid.NewString()
-	q.held = append(q.held, askedQuestion{window: window, id: id, plugin: plugin, lane: lane, digest: slot.digest, shown: slot.shown, at: q.clock(), request: sha256.Sum256([]byte(encoded))})
+	q.held = append(q.held, askedQuestion{window: window, id: id, plugin: plugin, lane: lane, digest: slot.digest, shown: slot.shown, stamp: slot.stamp, at: q.clock(), request: sha256.Sum256([]byte(encoded))})
 	return id
 }
 

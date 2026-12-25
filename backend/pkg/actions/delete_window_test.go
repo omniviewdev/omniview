@@ -172,21 +172,10 @@ func (f *wailsDeleteFixture) start(token string) <-chan wailsDeleteReceipt {
 	encoded := `{"route":{"connection":"conn-1"},"targets":[{"reference":` + reference + `}],"token":"` + token + `"}`
 	done := make(chan wailsDeleteReceipt, 1)
 	go func() {
-		result, err := f.runApart(f.caller, laneDelete, encoded)
+		result, err := f.service.Run(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
 		done <- wailsDeleteReceipt{result: result, err: err}
 	}()
 	return done
-}
-
-// runApart is Run for a call that no window's dialog answers: the delete's question is asked apart, as one asked again is.
-func (f *wailsDeleteFixture) runApart(ctx context.Context, lane, encoded string) (RunResult, error) {
-	ctx, scope, err := f.service.admit(ctx)
-	if err != nil {
-		return RunResult{}, err
-	}
-	ctx, done := FollowCaller(ctx)
-	defer done()
-	return f.service.dispatch(ctx, scope, wailsTestDeletePlugin, lane, encoded)
 }
 
 func (f *wailsDeleteFixture) withdraw(t *testing.T, token string) {
@@ -427,7 +416,7 @@ func TestADeleteSentBeforeItsWindowClosedRunsToItsEnd(t *testing.T) {
 		encoded := `{"route":{"connection":"conn-1"},"targets":[` + first + `,` + second + `],"token":"` + wailsTestDeleteToken() + `"}`
 		done := make(chan wailsDeleteReceipt, 1)
 		go func() {
-			result, err := f.runApart(f.caller, laneDelete, encoded)
+			result, err := f.service.Run(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
 			done <- wailsDeleteReceipt{result: result, err: err}
 		}()
 		receiveConsentTest(t, f.prompt)

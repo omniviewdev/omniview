@@ -314,6 +314,7 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		action + "Access",
 		action + "Run",
 		action + "RunApproved",
+		action + "RunAsking",
 		action + "Attach",
 		action + "Cancel",
 		// Metric provider credentials and persisted plugin data.

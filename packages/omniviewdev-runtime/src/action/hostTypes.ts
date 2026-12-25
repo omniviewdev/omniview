@@ -83,6 +83,8 @@ export type ActionQuestion = {
   readonly destructive?: boolean;
   readonly typedName?: string;
   readonly dependents?: string;
+  /** What the action is given that the title does not say: values the person did not enter. */
+  readonly given?: readonly { readonly name: string; readonly value: string; readonly label?: string; readonly default?: boolean }[];
 };
 
 /** The person's yes to a run: `ask` puts the host's question to them, and `reviewed` says that the press that made the call was it already (the button of a form or of a review sheet). */

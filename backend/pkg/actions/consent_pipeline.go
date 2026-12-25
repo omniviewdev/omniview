@@ -608,8 +608,18 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 		return nil, err
 	}
 	who := h.whoIsAsked(ctx, action.Request.ExpectedDescriptor)
+	// A yes to a question about another connection than the one the action would now run on is asked again.
+	if asked, _ := ctx.Value(askedStampKey{}).(string); who == askNobody && asked != "" {
+		if stamp, stampErr := sourceStamp(ctx, action.source); stampErr == nil && stampKey(stamp) != asked {
+			who = askWindow
+		}
+	}
 	if who == askWindow {
-		return nil, h.askInWindow(ctx, plugin, action)
+		if err = h.askInWindow(ctx, plugin, action); err != nil {
+			return nil, err
+		}
+		// What the small dialog cannot list whole is asked apart.
+		who = askApart
 	}
 	ask := who == askApart
 	// The person's yes came with the call: the window takes nothing back after it, as after a yes given to a question.
@@ -769,6 +779,12 @@ func (h *Hub) askInWindow(ctx context.Context, plugin string, action *preparedAc
 		confirmation.DependentCounts = &evidence.Counts
 	}
 	// The catalog names the type of what is changed; a dependent of another type is a resource.
+	if _, whole := showable(&confirmation); !whole {
+		return nil
+	}
+	if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
+		slot.stamp = stampKey(stamp)
+	}
 	return putToWindow(ctx, &confirmation, 1, func(id string) string {
 		if id == action.Type.Type {
 			return action.Type.DisplayName

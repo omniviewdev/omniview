@@ -228,7 +228,7 @@ func TestDeleteWithdrawalCannotExpireBeforeAnOldAdmission(t *testing.T) {
 		key.token = delayed
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		require.ErrorIs(t, flights.begin(ctx, key, cancel), context.DeadlineExceeded)
+		require.ErrorIs(t, flights.begin(ctx, key, cancel, false), context.DeadlineExceeded)
 	})
 }
 
@@ -241,7 +241,7 @@ func TestAWindowHasOneDeletionQuestionPendingAtATime(t *testing.T) {
 	begin := func(flights *deleteFlights, key deleteFlightKey) error {
 		_, cancel := context.WithCancel(t.Context())
 		t.Cleanup(cancel)
-		return flights.begin(t.Context(), key, cancel)
+		return flights.begin(t.Context(), key, cancel, false)
 	}
 	var flights deleteFlights
 	window := invocation.NewScope(invocation.KindWindow).Principal()
@@ -279,7 +279,7 @@ func TestDeleteTokenRejectsNoncanonicalAndFutureTimestamps(t *testing.T) {
 	token, err := parseDeleteToken(wire)
 	require.NoError(t, err)
 	key := deleteFlightKey{owner: invocation.NewScope(invocation.KindWindow).Principal(), plugin: "provider", token: token}
-	err = flights.begin(ctx, key, cancel)
+	err = flights.begin(ctx, key, cancel, false)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(flights.withdraw(key)))
 }
@@ -293,7 +293,7 @@ func TestNativeDeleteRespectsWithdrawalAfterAdmissionExpires(t *testing.T) {
 		token, err := parseDeleteToken(wire)
 		require.NoError(t, err)
 		key := deleteFlightKey{owner: invocation.NewScope(invocation.KindWindow).Principal(), plugin: "provider", token: token}
-		require.NoError(t, flights.begin(ctx, key, cancel))
+		require.NoError(t, flights.begin(ctx, key, cancel, false))
 		time.Sleep(deleteTokenRetention)
 		require.NoError(t, flights.withdraw(key))
 		require.ErrorIs(t, ctx.Err(), context.Canceled)

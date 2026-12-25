@@ -27,10 +27,10 @@ describe('a run the person is asked about in the window', () => {
     const ask = vi.fn(async () => yes.promise);
     const run = runAction('p', 'unary', '{"a":1}', { ask });
     await vi.waitFor(() => { expect(ask).toHaveBeenCalledExactlyOnceWith(question); });
-    expect(sent()).toEqual([['Run', '{"a":1}']]);
+    expect(sent()).toEqual([['RunAsking', '{"a":1}']]);
     yes.resolve(true);
     await expect(run).resolves.toEqual(answer);
-    expect(sent()).toEqual([['Run', '{"a":1}'], ['RunApproved', '{"a":1}', 'q-1']]);
+    expect(sent()).toEqual([['RunAsking', '{"a":1}'], ['RunApproved', '{"a":1}', 'q-1']]);
   });
 
   it('asks again where the host answers a new question', async () => {
@@ -46,7 +46,7 @@ describe('a run the person is asked about in the window', () => {
     native.invoke.mockResolvedValueOnce({ question });
     const refused = await runAction('p', 'tracked', 'e', { ask: async () => false }).catch((error: unknown) => parseAppError(error));
     expect(refused).toMatchObject({ code: 'DECLINED', notDispatched: true });
-    expect(sent()).toEqual([['Run', 'e']]);
+    expect(sent()).toEqual([['RunAsking', 'e']]);
   });
 
   it('takes the press of a form\'s own button for the yes', async () => {
@@ -75,6 +75,6 @@ describe('a run the person is asked about in the window', () => {
     await expect(second).rejects.toBeDefined();
     yes.resolve(true);
     await Promise.resolve();
-    expect(sent()).toEqual([['Run', 'e']]);
+    expect(sent()).toEqual([['RunAsking', 'e']]);
   });
 });

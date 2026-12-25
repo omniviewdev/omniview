@@ -8,7 +8,7 @@ import type { ActionAnswer, Approval, DeleteBatchResult } from './hostTypes';
 const service = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service';
 
 export function invokeAction<T>(
-  method: 'List' | 'ListPinned' | 'ListHost' | 'Get' | 'Run' | 'RunApproved' | 'Preview' | 'Access' | 'Attach' | 'Cancel',
+  method: 'List' | 'ListPinned' | 'ListHost' | 'Get' | 'Run' | 'RunAsking' | 'RunApproved' | 'Preview' | 'Access' | 'Attach' | 'Cancel',
   ...args: unknown[]
 ): CancellablePromise<T> {
   return Call.ByName(`${service}.${method}`, ...args);
@@ -59,7 +59,8 @@ function approvedRun<T>(
   let running: CancellablePromise<Answer>;
   let cancelled = false;
   const send = (question: string | undefined) => {
-    running = question === undefined ? invokeAction<Answer>('Run', ...request) : invokeAction<Answer>('RunApproved', ...request, question);
+    // `RunAsking` says that this window draws a question; a caller of `Run` is never answered with one.
+    running = question === undefined ? invokeAction<Answer>('RunAsking', ...request) : invokeAction<Answer>('RunApproved', ...request, question);
     return running.then((answer) => {
       if (!answer.question) {
         ran?.(answer);

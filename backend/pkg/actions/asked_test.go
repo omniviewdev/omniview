@@ -63,7 +63,7 @@ func TestARunThatNeedsAYesAnswersTheQuestionAndRunsNothing(t *testing.T) {
 	rig := newAskedRig(t, sdkaction.EffectDestructive, true)
 	encoded := rig.encoded(t)
 
-	answer, err := rig.service.Run(rig.window, pipelineGuardPlugin, laneUnary, encoded)
+	answer, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneUnary, encoded)
 	require.NoError(t, err)
 	require.NotNil(t, answer.Question)
 	require.NotEmpty(t, answer.Question.ID)
@@ -88,7 +88,7 @@ func TestARunThatNeedsAYesAnswersTheQuestionAndRunsNothing(t *testing.T) {
 // A yes is for what was asked: the same question with another input is a new question.
 func TestAYesIsBoundToWhatWasAsked(t *testing.T) {
 	rig := newAskedRig(t, sdkaction.EffectDestructive, true)
-	answer, err := rig.service.Run(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t))
+	answer, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t))
 	require.NoError(t, err)
 	require.NotNil(t, answer.Question)
 
@@ -107,7 +107,7 @@ func TestAFormsButtonAndAChangeThatNeedsNoYesRunAtOnce(t *testing.T) {
 	require.Nil(t, ran.Question)
 
 	plain := newAskedRig(t, sdkaction.EffectWrite, false)
-	ran, err = plain.service.Run(plain.window, pipelineGuardPlugin, laneUnary, plain.encoded(t))
+	ran, err = plain.service.RunAsking(plain.window, pipelineGuardPlugin, laneUnary, plain.encoded(t))
 	require.NoError(t, err)
 	require.Nil(t, ran.Question)
 	require.Zero(t, rig.apart+plain.apart)
@@ -116,7 +116,7 @@ func TestAFormsButtonAndAChangeThatNeedsNoYesRunAtOnce(t *testing.T) {
 // A page fills an action's parameters itself: that is no form, hidden action or not, and its run from the page in front is asked in the window.
 func TestAPagesOwnRunThatNeedsAYesIsAsked(t *testing.T) {
 	rig := newAskedRig(t, sdkaction.EffectWrite, true)
-	answer, err := rig.service.Run(rig.window, pipelineGuardPlugin, laneFront, rig.encoded(t))
+	answer, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneFront, rig.encoded(t))
 	require.NoError(t, err)
 	require.NotNil(t, answer.Question)
 	require.Zero(t, int(rig.provider.dispatches.Load()))
@@ -125,18 +125,18 @@ func TestAPagesOwnRunThatNeedsAYesIsAsked(t *testing.T) {
 // The rails of a page's change that needs no yes: from the page in front it just runs; from a page the person is not at, and past a burst, it is asked in a window apart.
 func TestAPagesChangeRunsUnaskedOnlyInFrontAndNotInABurst(t *testing.T) {
 	rig := newAskedRig(t, sdkaction.EffectWrite, false)
-	_, err := rig.service.Run(rig.window, pipelineGuardPlugin, laneRun, rig.encoded(t))
+	_, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneRun, rig.encoded(t))
 	require.NoError(t, err)
 	require.Equal(t, 1, rig.apart, "a page the person is not at is asked for")
 
 	rig = newAskedRig(t, sdkaction.EffectWrite, false)
 	for range pageBurstLimit {
-		_, err = rig.service.Run(rig.window, pipelineGuardPlugin, laneFront, rig.encoded(t))
+		_, err = rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneFront, rig.encoded(t))
 		require.NoError(t, err)
 	}
 	require.Zero(t, rig.apart)
 	require.Equal(t, startedFromPage, rig.records.Snapshot().Records[0].Presentation.Message, "the record says that nobody was asked in a window")
-	_, err = rig.service.Run(rig.window, pipelineGuardPlugin, laneFront, rig.encoded(t))
+	_, err = rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneFront, rig.encoded(t))
 	require.NoError(t, err)
 	require.Equal(t, 1, rig.apart, "the sixth change in two seconds is a script's")
 }
@@ -145,11 +145,11 @@ func TestAPagesChangeRunsUnaskedOnlyInFrontAndNotInABurst(t *testing.T) {
 func TestABurstIsAskedApartOnEveryLane(t *testing.T) {
 	rig := newAskedRig(t, sdkaction.EffectWrite, false)
 	for range pageBurstLimit {
-		_, err := rig.service.Run(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t))
+		_, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t))
 		require.NoError(t, err)
 	}
 	require.Zero(t, rig.apart)
-	_, err := rig.service.Run(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t))
+	_, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t))
 	require.NoError(t, err)
 	require.Equal(t, 1, rig.apart)
 }
@@ -207,7 +207,7 @@ func TestAQuestionExpires(t *testing.T) {
 	rig := newAskedRig(t, sdkaction.EffectDestructive, true)
 	now := time.Unix(100, 0)
 	rig.service.asked.now = func() time.Time { return now }
-	answer, err := rig.service.Run(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t))
+	answer, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t))
 	require.NoError(t, err)
 	now = now.Add(questionLife)
 	late, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t), answer.Question.ID)
@@ -238,6 +238,76 @@ func TestADeletesYesIsHeldToWhatWasShown(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, done.Question)
 	require.EqualValues(t, 1, f.dispatched.Load())
+}
+
+// The shell that draws no question calls Run as it always did: it is asked in the host's own window, and never answered with a question it would drop.
+func TestACallerOfRunIsAskedInTheHostsWindow(t *testing.T) {
+	rig := newAskedRig(t, sdkaction.EffectDestructive, true)
+	answer, err := rig.service.Run(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t))
+	require.NoError(t, err)
+	require.Nil(t, answer.Question)
+	require.Equal(t, 1, rig.apart)
+	require.EqualValues(t, 1, rig.provider.dispatches.Load())
+
+	f := newWailsDeleteFixture(t)
+	done := f.start(wailsTestDeleteToken())
+	receiveConsentTest(t, f.prompt)
+	f.decision <- true
+	requireWailsDeleteAccepted(t, done)
+}
+
+// A question lives two minutes, and so does the delete's own token while it is open; a withdrawal is remembered as long.
+func TestALateYesToADeleteDeletesAndAWithdrawnOneDoesNot(t *testing.T) {
+	const reference = `{"address":{"provider":"native","authority":"bound","type":"objects","scope":[],"id":"opaque"},"incarnation":"uid"}`
+	for _, withdrawn := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			f := newWailsDeleteFixture(t)
+			token := wailsTestDeleteToken()
+			encoded := `{"route":{"connection":"conn-1"},"targets":[{"reference":` + reference + `}],"token":"` + token + `"}`
+			asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
+			require.NoError(t, err)
+			require.NotNil(t, asked.Question)
+			time.Sleep(60 * time.Second)
+			if withdrawn {
+				f.withdraw(t, token)
+			}
+			time.Sleep(30 * time.Second)
+			_, err = f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, asked.Question.ID)
+			if withdrawn {
+				require.Error(t, err)
+				require.Zero(t, f.dispatched.Load())
+				return
+			}
+			require.NoError(t, err)
+			require.EqualValues(t, 1, f.dispatched.Load())
+		})
+	}
+}
+
+// What a page filled in by itself is listed in the small dialog; what it cannot list whole is asked apart.
+func TestTheSmallDialogListsWhatTheTitleDoesNotSay(t *testing.T) {
+	confirmation := access.Confirmation{
+		Title: "Set image?", Label: "Set", TitleParts: []access.TitlePart{{Text: "web", Value: true, Name: "container"}},
+		Parameters: []access.Given{{Name: "container", Value: "web"}, {Name: "image", Value: "registry/web:2"}, {Name: "unused", Unset: true}},
+	}
+	rows, whole := showable(&confirmation)
+	require.True(t, whole)
+	require.Equal(t, []access.Given{{Name: "image", Value: "registry/web:2"}}, rows)
+	require.Equal(t, rows, windowQuestion(&confirmation, 1, nil).Given)
+
+	confirmation.Parameters = []access.Given{{Name: "script", Value: "one\ntwo"}}
+	_, whole = showable(&confirmation)
+	require.False(t, whole)
+}
+
+// A rail asks once, apart: no dialog first.
+func TestARailAsksOnce(t *testing.T) {
+	rig := newAskedRig(t, sdkaction.EffectDestructive, true)
+	rig.hub.SetUnbackedUI(func() bool { return true })
+	answer, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t))
+	require.NoError(t, err)
+	require.Nil(t, answer.Question)
+	require.Equal(t, 1, rig.apart)
 }
 
 // The small dialog says one line, what depends on it only where the host knows, and takes a typed word past twenty things.

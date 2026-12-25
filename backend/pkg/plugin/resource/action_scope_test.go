@@ -141,7 +141,7 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 			require.Empty(t, presented)
 
 			// A destructive action of a window runs on the person's yes to the window's own dialog, and asks nothing apart.
-			asked, err := run(owner, request)
+			asked, err := service.RunAsking(owner, plugin, "unary", encodeActionBaselineWails(t, request))
 			require.NoError(t, err)
 			require.NotNil(t, asked.Question)
 			require.Zero(t, dispatches)

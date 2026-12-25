@@ -335,7 +335,7 @@ describe('window action runner', () => {
     invalidate?.();
     await expect(run).resolves.toBeUndefined();
     expect(byName).toHaveBeenCalledExactlyOnceWith(
-      'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run', 'fixture', 'tracked', expect.any(String),
+      'github.com/omniviewdev/omniview/backend/pkg/actions.Service.RunAsking', 'fixture', 'tracked', expect.any(String),
     );
     expect(cancel).not.toHaveBeenCalled();
     expect(runner.getSnapshot()).toBeNull();

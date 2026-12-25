@@ -106,3 +106,9 @@ it('has its button off while the window is hidden', () => {
   fireEvent.click(verb);
   expect(answer).toHaveBeenCalledExactlyOnceWith(true);
 });
+
+it('lists the values the person did not enter, by their name', () => {
+  show({ question: { id: 'q-1', title: 'Set image?', label: 'Set', given: [{ name: 'image', value: 'registry/web:2', label: 'Image' }] } });
+  expect(words()).toContain('Image');
+  expect(words()).toContain('registry/web:2');
+});

@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -119,6 +120,8 @@ type Question struct {
 	TypedName string `json:"typedName,omitempty"`
 	// Dependents is one quiet line of what else it takes with it, where the host knows.
 	Dependents string `json:"dependents,omitempty"`
+	// Given is what the action is given that the title does not say: quiet rows, for values the person did not enter.
+	Given []access.Given `json:"given,omitempty"`
 }
 
 // Service binds the resource action pipeline to authenticated Wails callers.
@@ -309,11 +312,17 @@ func (s *Service) ListHost(ctx context.Context) (string, error) {
 
 // Run decodes the existing request envelope for the selected lane.
 func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {
-	return s.serve(ctx, pluginID, lane, encoded, nil)
+	return s.serve(ctx, pluginID, lane, encoded, false, nil)
 }
 
-// serve runs a call of a lane. approval is nil for a call with no yes; else the id of the question the person answered, empty for a form's button.
-func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, approval *string) (RunResult, error) {
+// RunAsking is [Service.Run] from a window that draws a [Question]: where the person's yes is needed it may be answered with one, and then nothing has run. A caller of Run is never answered with a question: it
+// is asked in a window of the host's, so a window that draws none is never left with a change that silently did not happen.
+func (s *Service) RunAsking(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {
+	return s.serve(ctx, pluginID, lane, encoded, true, nil)
+}
+
+// serve runs a call of a lane. asking says that the caller draws a question; approval is nil for a call with no yes, else the id of the question the person answered, empty for a form's button.
+func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, asking bool, approval *string) (RunResult, error) {
 	ctx, scope, err := s.admit(ctx)
 	if err != nil {
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
@@ -322,7 +331,7 @@ func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, app
 	ctx, done := FollowCaller(ctx)
 	defer done()
 	// The dialog and its yes are a window of the host's: a page served to a browser is asked in the host's own window, as before.
-	if !s.windows.HostWindow(scope.Principal()) {
+	if !asking || !s.windows.HostWindow(scope.Principal()) {
 		return s.dispatch(ctx, scope, pluginID, lane, encoded)
 	}
 	if approval != nil {
@@ -331,10 +340,11 @@ func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, app
 		} else if asked, ok := s.asked.take(scope.Principal(), *approval, pluginID, lane, encoded); ok {
 			ctx = context.WithValue(withApproval(ctx), approvedDigestKey{}, asked.digest)
 			ctx = context.WithValue(ctx, shownEvidenceKey{}, asked.shown)
+			ctx = context.WithValue(ctx, askedStampKey{}, asked.stamp)
 		}
 		// A spent, expired, unknown or changed question is no yes: the run is judged again and asked again.
 	}
-	slot := &questionSlot{question: nil, digest: "", shown: nil}
+	slot := &questionSlot{question: nil, digest: "", shown: nil, stamp: ""}
 	result, err := s.dispatch(context.WithValue(ctx, questionSlotKey{}, slot), scope, pluginID, lane, encoded)
 	if slot.question != nil {
 		slot.question.ID = s.asked.add(scope.Principal(), pluginID, lane, encoded, slot)
@@ -375,7 +385,7 @@ func (s *Service) dispatch(ctx context.Context, scope *invocation.Scope, pluginI
 // RunApproved is [Service.Run] with the person's yes: the button of a form, the verb of the window's dialog (question is that [Question.ID]; empty for a form), or, for a page's call, that the page is on screen in
 // the focused window. Only an authenticated window may call it, as Run.
 func (s *Service) RunApproved(ctx context.Context, pluginID, lane, encoded, question string) (RunResult, error) {
-	return s.serve(ctx, pluginID, lane, encoded, &question)
+	return s.serve(ctx, pluginID, lane, encoded, true, &question)
 }
 
 // withPluginFields adds the provider's field map to the refusal of a plugin's own action ([apperror.WithFields]). It is asked for
