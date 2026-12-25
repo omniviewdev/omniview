@@ -222,7 +222,7 @@ func signalsOver(t *testing.T) (hubsignals.ConfigApprover, *windowStub, *testClo
 	clock := newTestClock()
 	var mu sync.Mutex
 	var told []bool
-	approver := configApproverFor(approverOver(newQuestionStub()), actions.NewBroker(window), func(open bool) {
+	approver := configApproverFor(&grantApprover{}, actions.NewBroker(window), func(open bool) {
 		mu.Lock()
 		defer mu.Unlock()
 		told = append(told, open)
@@ -305,7 +305,7 @@ func TestAQuestionRefusedTwiceIsNotAskedAgainForAMinute(t *testing.T) {
 	assert.False(t, answer(t, window, approver, saveQuestion(), false))
 	assert.False(t, answer(t, window, approver, saveQuestion(), false), "the next try is asked")
 
-	clock.advance(grantCooldown - time.Nanosecond)
+	clock.advance(cooldown - time.Nanosecond)
 	same := saveQuestion()
 	same.DatasourceID = "6f1c2b9e-0000-4000-8000-000000000002" // Each try of a new datasource has an id of its own.
 	assert.False(t, decided(t, decide(t.Context(), approver, same)))
@@ -354,8 +354,7 @@ func TestARepeatAfterTwoNosIsToldApart(t *testing.T) {
 func TestTheSignalsApproverOfAnInstanceFollowsItsKind(t *testing.T) {
 	quiet := func(bool) {}
 	require.NoError(t, configApproverFor(autoApprover{}, nil, quiet).ApproveConfig(t.Context(), saveQuestion()), "a development instance answers yes")
-	person := newDialogApprover(func() error { return nil }, newQuestionStub().show)
-	require.ErrorIs(t, configApproverFor(person, actions.NewBroker(nil), quiet).ApproveConfig(t.Context(), saveQuestion()), hubsignals.ErrNotConfirmed, "a build with no consent window")
+	require.ErrorIs(t, configApproverFor(&grantApprover{}, actions.NewBroker(nil), quiet).ApproveConfig(t.Context(), saveQuestion()), hubsignals.ErrNotConfirmed, "a build with no consent window")
 	assert.Nil(t, configApproverFor(nil, nil, quiet), "a hub with no approver does nothing that asks")
 }
 
@@ -413,7 +412,7 @@ func TestAPluginsQuestionsAreHeldAfterAFewWithdrawals(t *testing.T) {
 	other := another(9)
 	other.Plugin = "beta"
 	assert.True(t, answer(t, window, approver, other, true), "another plugin is asked")
-	clock.advance(grantCooldown)
+	clock.advance(cooldown)
 	assert.True(t, answer(t, window, approver, another(9), true))
 }
 
@@ -422,7 +421,7 @@ func TestAQuestionThatWasNeverShownIsNotCountedAsANo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		window := &windowStub{asked: make(chan access.Confirmation, 8), answer: make(chan bool), down: make(chan struct{}, 8)}
 		broker := actions.NewBroker(window)
-		approver := configApproverFor(approverOver(newQuestionStub()), broker, func(bool) {})
+		approver := configApproverFor(&grantApprover{}, broker, func(bool) {})
 		ahead := make(chan struct{})
 		go func() {
 			defer close(ahead)

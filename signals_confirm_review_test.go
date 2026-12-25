@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
 )
 
@@ -52,7 +50,7 @@ func TestAThirdNoWithinAMinuteHoldsEveryQuestionOfThePlugin(t *testing.T) {
 		clock.advance(time.Second)
 	}
 
-	clock.advance(grantCooldown - time.Second - time.Nanosecond)
+	clock.advance(cooldown - time.Second - time.Nanosecond)
 	unasked(t, window, approver, another(9))
 	other := another(9)
 	other.Plugin = "beta"
@@ -65,7 +63,7 @@ func TestNosMoreThanAMinuteApartHoldNothing(t *testing.T) {
 	approver, window, clock, _ := signalsOver(t)
 	for n := range maxNos + 1 {
 		answer(t, window, approver, another(1), false)
-		clock.advance(grantCooldown)
+		clock.advance(cooldown)
 		assert.True(t, answer(t, window, approver, another(n+2), true))
 	}
 }
@@ -79,41 +77,6 @@ func TestAQuestionNobodyAnsweredIsRememberedAsANo(t *testing.T) {
 		<-window.down
 		unasked(t, window, approver, saveQuestion())
 	})
-}
-
-// turnIsFree requires that a credential question can be put and answered.
-func turnIsFree(t *testing.T, stub *questionStub, grants *dialogApprover) {
-	t.Helper()
-	grants.reach, grants.show = func() error { return nil }, stub.show
-	granted := ask(t.Context(), grants, grantRequestAnother())
-	stub.next(t).allow()
-	require.NoError(t, within(t, granted))
-}
-
-func TestAPanicBeforeTheDialogIsUpGivesTheTurnBack(t *testing.T) {
-	for name, sabotage := range map[string]func(*dialogApprover){
-		"raising the window": func(a *dialogApprover) { a.reach = func() error { panic("window") } },
-		"showing":            func(a *dialogApprover) { a.show = func(string, string, func(), func()) error { panic("dialog") } },
-	} {
-		t.Run(name, func(t *testing.T) {
-			stub := newQuestionStub()
-			grants := approverOver(stub)
-			sabotage(grants)
-			require.ErrorIs(t, within(t, ask(t.Context(), grants, grantRequestFixture())), plugin.ErrCredentialGrantNoWindow)
-			turnIsFree(t, stub, grants)
-		})
-	}
-}
-
-func TestACallerThatGaveUpWhileTheWindowWasRaisedIsAskedNothing(t *testing.T) {
-	stub := newQuestionStub()
-	grants := approverOver(stub)
-	ctx, cancel := context.WithCancel(t.Context())
-	grants.reach = func() error { cancel(); return nil }
-	require.ErrorIs(t, within(t, ask(ctx, grants, grantRequestFixture())), context.Canceled)
-	turnIsFree(t, stub, grants)
-	put, _ := stub.counts()
-	assert.Equal(t, 1, put, "only the question that followed was put")
 }
 
 // lines is the lines of a message, as they read.

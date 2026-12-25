@@ -318,9 +318,8 @@ func otherWords(code string) credentialText {
 	case "CREDENTIAL_GRANT_DENIED":
 		return credentialText{
 			kind: apperror.TypeResourceForbidden, status: http.StatusForbidden, code: code, title: "Not allowed",
-			detail: "You did not allow the plugin to use this credential, so nothing was changed. Omniview does not ask about it again for " +
-				"a minute.",
-			named: "",
+			detail: "You did not allow the plugin to use this credential, so nothing was changed.",
+			named:  "",
 		}
 	case "CREDENTIAL_GRANT_NO_WINDOW":
 		return credentialText{
@@ -338,9 +337,8 @@ func otherWords(code string) credentialText {
 	case "CREDENTIAL_GRANT_REFUSED_RECENTLY":
 		return credentialText{
 			kind: apperror.TypeResourceForbidden, status: http.StatusForbidden, code: code, title: "Not asked again yet",
-			detail: "You did not allow this plugin to use this credential a moment ago, so Omniview is not asking again yet and nothing " +
-				"was changed. Try again in a minute.",
-			named: "",
+			detail: "Omniview asked about this a moment ago and is not asking again yet, so nothing was changed. Try again in a minute.",
+			named:  "",
 		}
 	case "CREDENTIAL_GRANT_ISSUER_NOT_RUNNING":
 		return credentialText{

@@ -495,8 +495,8 @@ func TestABuiltinsGrantQuestionSpeaksOfDatasources(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, approver.asked, 1)
 	_, message := approver.asked[0].Prompt()
-	require.Contains(t, message, "one of its datasources")
-	require.NotContains(t, message, "connections")
+	require.Contains(t, message, "no data source of it uses this credential")
+	require.NotContains(t, message, "connection")
 }
 
 func TestNoSecretIsInAnErrorOrALog(t *testing.T) {

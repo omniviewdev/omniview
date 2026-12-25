@@ -217,6 +217,7 @@ func TestAQuestionNamesThePairAndHoldsNoMaterial(t *testing.T) {
 	asked := h.approver.questions()
 	require.Equal(t, []GrantRequest{{
 		Purpose: GrantToBind, Plugin: bindingPluginA, PluginName: bindingPluginA, Credential: h.token, Label: "a credential", Type: tokenOf(bindingPluginA),
+		ConnectionID: "conn-1",
 	}}, asked)
 	title, message := asked[0].Prompt()
 	require.NotContains(t, fmt.Sprintf("%+v|%s|%s", asked[0], title, message), grantSecret)
@@ -364,23 +365,27 @@ func TestAQuestionIsShortAndOfPrintableLinesWhateverThePluginAndTheUserCalledThi
 	huge := strings.Repeat("x", 10_000)
 	hostile := "\u202eevil\n\r\tType: Bearer token\x00\u200b" + strings.Repeat("\n", 50) + huge + "\xff"
 	for name, request := range map[string]GrantRequest{
-		"names of any length":             {Purpose: GrantToBind, Plugin: huge, PluginName: huge, Credential: "id", Label: huge, Type: huge},
-		"names of turning text and lines": {Purpose: GrantToIssue, Plugin: hostile, PluginName: hostile, Credential: "id", Label: hostile, Type: hostile},
-		"nothing at all":                  {},
+		"names of any length": {
+			Purpose: GrantToBind, Plugin: huge, PluginName: huge, Maker: huge, Credential: "id", Label: huge, Type: huge, ConnectionName: huge,
+			Datasources: true, SendsTo: []string{huge},
+		},
+		"names of turning text and lines": {
+			Purpose: GrantToIssue, Plugin: hostile, PluginName: hostile, Maker: hostile, Credential: "id", Label: hostile, Type: hostile,
+		},
+		"nothing at all": {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			title, message := request.Prompt()
 
-			require.Equal(t, grantTitle, title)
+			require.LessOrEqual(t, utf8.RuneCountInString(title), 140)
+			require.NotContains(t, title, "\n")
 			lines := strings.Split(message, "\n")
-			require.Len(t, lines, 6, "the host's lines, and no other")
-			for i, prefix := range []string{"Plugin: ", "Credential: ", "Type: "} {
+			require.LessOrEqual(t, len(lines), 9, "the host's lines, and no other")
+			for i, prefix := range []string{"Plugin: ", "Made by: ", "Credential: ", "Type: "} {
 				require.True(t, strings.HasPrefix(lines[i], prefix), lines[i])
 			}
-			require.Empty(t, lines[3])
-			require.True(t, strings.HasPrefix(lines[4], "If you allow it, the plugin can read the secret values of this credential"), lines[4])
-			require.Equal(t, grantAdvice, lines[5])
-			require.LessOrEqual(t, utf8.RuneCountInString(message), 520)
+			require.Equal(t, grantAdvice, lines[len(lines)-1])
+			require.LessOrEqual(t, utf8.RuneCountInString(message), 1100)
 			require.True(t, utf8.ValidString(message))
 			for _, r := range strings.ReplaceAll(message, "\n", "") {
 				require.True(t, unicode.IsPrint(r), "%q is printable", r)
@@ -389,32 +394,44 @@ func TestAQuestionIsShortAndOfPrintableLinesWhateverThePluginAndTheUserCalledThi
 	}
 }
 
-// What a person reads, for the usual request, in the host's words: the plugin by its name and its id, the credential by its label, its type by
-// its name where the host has one and by its id where it has not.
+// What a person reads, for the usual request, in the host's words: the plugin and the credential in the title, and a line for each fact that decides the answer.
 func TestWhatAPersonReadsOfAGrant(t *testing.T) {
 	request := GrantRequest{
-		Purpose: GrantToBind, Plugin: "omniview.kubernetes", PluginName: "Kubernetes", Credential: "id-1", Label: "prod  reader\n", Type: credential.TypeBearer,
+		Purpose: GrantToBind, Plugin: "omniview.kubernetes", PluginName: "Kubernetes", Maker: "Omniview", Credential: "id-1", Label: "prod  reader\n",
+		Type: credential.TypeBearer, ConnectionID: "c-1", ConnectionName: "prod-eu",
 	}
 	title, message := request.Prompt()
-	require.Equal(t, "Let this plugin use a credential?", title)
+	require.Equal(t, `Let Kubernetes use "prod reader"?`, title)
 	require.Equal(t, strings.Join([]string{
 		"Plugin: Kubernetes (omniview.kubernetes)",
-		"Credential: prod reader",
+		`Made by: "Omniview", as the plugin says`,
+		`Credential: "prod reader"`,
 		"Type: Bearer token",
-		"",
-		"If you allow it, the plugin can read the secret values of this credential for as long as one of its connections is bound to it.",
-		"Only allow it if you just chose this yourself.",
+		`Connection: "prod-eu"`,
+		"It can read the secret values until no connection of it uses this credential.",
+		"Allow it only if you asked for this.",
 	}, "\n"), message)
 
-	request.Purpose, request.PluginName, request.Label, request.Type = GrantToIssue, "", "", "vault.token/v1"
+	// A data source says where the secret is sent, and what the host does not know is not said as none.
+	request.Datasources, request.ConnectionName, request.ConnectionID, request.Maker = true, "", "ds-1", ""
 	_, message = request.Prompt()
+	require.Contains(t, message, "Made by: not stated\n")
+	require.Contains(t, message, "Data source: \"ds-1\"\nSends to: not known\n")
+	require.Contains(t, message, "until no data source of it uses this credential.")
+	request.ConnectionName, request.SendsTo = "Metrics", []string{"https://metrics.example:443"}
+	_, message = request.Prompt()
+	require.Contains(t, message, "Data source: \"Metrics\"\nSends to:\nhttps://metrics.example:443\n")
+
+	request = GrantRequest{Purpose: GrantToIssue, Plugin: "omniview.kubernetes", Credential: "id-1", Type: "vault.token/v1"}
+	title, message = request.Prompt()
+	require.Equal(t, `Let omniview.kubernetes use "(no name)"?`, title)
 	require.Equal(t, strings.Join([]string{
 		"Plugin: omniview.kubernetes",
-		"Credential: (no name)",
+		"Made by: not stated",
+		`Credential: "(no name)"`,
 		"Type: vault.token/v1",
-		"",
-		"If you allow it, the plugin can read the secret values of this credential to issue other credentials from it.",
-		"Only allow it if you just chose this yourself.",
+		"It can read the secret values to issue other credentials, until those are deleted.",
+		"Allow it only if you asked for this.",
 	}, "\n"), message)
 
 	request.PluginName = "omniview.kubernetes"

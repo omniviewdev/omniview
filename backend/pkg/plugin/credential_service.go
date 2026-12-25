@@ -36,7 +36,7 @@ import (
 //     what is, and ListCredentialUses says what uses a credential.
 //  4. SetCredentialBinding and ClearCredentialBinding bind a connection's slot to a credential, and say when the connection takes
 //     it; ListCredentialBindings says what is bound, and which bindings name a credential that is gone. A bind that lets a plugin
-//     read a credential that it has no grant of is put to a person first, in a dialog of the host's own (credential_grant.go).
+//     read a credential that it has no grant of is put to a person first, in the host's consent window (credential_grant.go).
 //  5. ResetCredentialStore erases every stored credential and binding of every plugin on this installation, the way out of a store
 //     that cannot be used for a reason that only a person ends. It must be asked for by name.
 //  6. ListCredentialIssuers, ListCredentialCandidates, CreateIssuedCredential and ResetIssuedCredential keep the credentials that a
@@ -354,7 +354,7 @@ func (s *CredentialService) ListCredentialBindings(ctx context.Context, pluginID
 // (the result is then "restarted"). The binding is saved whatever the restart comes to. A plugin that is not running with credential
 // support has its bindings changed by neither this nor ClearCredentialBinding (CREDENTIAL_PLUGIN_NOT_BOUND). A plugin that has no grant
 // of the credential yet, which is no binding of its own that names it and no recipe that it issues that reads it, is not bound to it until
-// a person allows it, in a dialog that the host shows and no page can answer: the call waits for the answer, and a no, a host with no
+// a person allows it, in a window that the host shows and no page can answer: the call waits for the answer, and a no, a host with no
 // window to ask in, a question that nobody answers in time, a question that is not put because another stands, and one that is not put
 // because the person said no to the pair a moment ago are refused (CREDENTIAL_GRANT_DENIED, CREDENTIAL_GRANT_NO_WINDOW,
 // CREDENTIAL_GRANT_UNANSWERED, CREDENTIAL_GRANT_BUSY, CREDENTIAL_GRANT_REFUSED_RECENTLY) with nothing changed. Nobody is asked for a
@@ -370,7 +370,7 @@ func (s *CredentialService) SetCredentialBinding(
 	if err := s.manager.CheckCredentialBinding(ctx, pluginID, slot, id); err != nil {
 		return CredentialBindingResult{}, s.failure(err)
 	}
-	if err := s.granted(ctx, pluginID, id, GrantToBind, nil); err != nil {
+	if err := s.granted(ctx, pluginID, connectionID, id, GrantToBind, nil); err != nil {
 		return CredentialBindingResult{}, s.failure(err)
 	}
 	outcome, err := s.manager.SetCredentialBinding(ctx, pluginID, connectionID, slot, id, mode)

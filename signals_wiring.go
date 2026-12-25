@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -253,4 +256,59 @@ type connectedForHost struct {
 // Permits implements signals.Policy.
 func (p connectedForHost) Permits(caller invocation.Principal, key access.Key) bool {
 	return p.policy.Permits(caller, key) && (caller.Kind() != invocation.KindHost || p.connected(key))
+}
+
+// grantAbout fills what the host knows of where a credential would be used: what a person calls the connection, and of a built-in's data source its name and
+// where it sends. What cannot be read is left empty, and the question says so.
+func grantAbout(
+	names func(context.Context, string, string) (string, string, error), datasources *signalsdesktop.Service,
+) func(context.Context, *plugin.GrantRequest) {
+	return func(ctx context.Context, request *plugin.GrantRequest) {
+		if request.ConnectionID == "" {
+			return
+		}
+		if !request.Datasources {
+			if _, name, err := names(ctx, request.Plugin, request.ConnectionID); err == nil {
+				request.ConnectionName = name
+			}
+			return
+		}
+		fixed, ok := fixedConnections()[request.Plugin]
+		if !ok {
+			return
+		}
+		ask, err := json.Marshal(map[string]string{"pluginId": request.Plugin, "connection": fixed.ID})
+		if err != nil {
+			return
+		}
+		form, err := datasources.Settings(ctx, string(ask))
+		if err != nil {
+			return
+		}
+		list, err := datasources.ListDatasources(ctx, string(ask))
+		if err != nil {
+			return
+		}
+		at := slices.IndexFunc(list.Datasources, func(d signalsdesktop.Datasource) bool { return d.ID == request.ConnectionID })
+		if at < 0 {
+			return
+		}
+		request.ConnectionName, request.SendsTo = list.Datasources[at].Name, originsOf(form.Fields, list.Datasources[at].Settings)
+	}
+}
+
+// originsOf is where the values of the form's addresses send, by their origins.
+func originsOf(fields []signalsdesktop.SettingField, values []signalsdesktop.Setting) []string {
+	var origins []string
+	for _, value := range values {
+		if !slices.ContainsFunc(fields, func(f signalsdesktop.SettingField) bool {
+			return f.Name == value.Name && f.Type == string(signals.SettingURL)
+		}) {
+			continue
+		}
+		if address, err := url.Parse(value.Value); err == nil && address.Host != "" {
+			origins = append(origins, address.Scheme+"://"+address.Host)
+		}
+	}
+	return origins
 }

@@ -14,6 +14,9 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+// goosWindows is the name that runtime.GOOS has on Windows.
+const goosWindows = "windows"
+
 var errUserThemeExportWindow = errors.New("theme export requires a native window")
 
 type userThemeCallerKey struct{}

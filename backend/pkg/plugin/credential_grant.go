@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
@@ -21,7 +22,7 @@ import (
 //
 // Why a person, and why from Go. The windows of the plugins run in the host's realm, so a plugin's own interface can call every method of
 // the credential service that the host's can (docs/ui-next/decisions.md, R10), and nothing that a call says can stand for a yes: the
-// service has no method and no argument that says a person agreed. The host puts the question itself, in a dialog that no page can draw or
+// service has no method and no argument that says a person agreed. The host puts the question itself, in a window that no page can draw or
 // press (GrantApprover), and the call waits for the answer before anything is written. A page can make the host ask, and cannot answer.
 //
 // Which pairs. Each (credential, plugin) pair that has no grant on record. A grant is recorded by the record that it lets be written: the
@@ -35,7 +36,7 @@ import (
 // up are each a refusal (ErrCredentialGrantDenied, ErrCredentialGrantNoWindow, ErrCredentialGrantUnanswered, and the caller's own
 // context), told by a code of its own; a refusal tells the windows nothing, because nothing changed.
 //
-// What keeps a page from asking without end. A page can make the host ask, so the approver that shows a dialog does not let it ask
+// What keeps a page from asking without end. A page can make the host ask, so the approver that asks a person does not let it ask
 // without end: one question stands at a time, and one that comes while another stands is refused, not queued (ErrCredentialGrantBusy); and
 // a pair that the person did not allow is not put again for a while (ErrCredentialGrantRefusedRecently). Both are refusals that put no
 // question and write nothing.
@@ -57,8 +58,8 @@ var (
 	// ErrCredentialGrantBusy: another question whether a plugin may read a credential stands and waits for a person, and a second is not put
 	// over it, nor kept to be put behind it. Nothing was written.
 	ErrCredentialGrantBusy = errors.New("plugin: another question whether a plugin may read a credential is waiting for an answer")
-	// ErrCredentialGrantRefusedRecently: the person did not allow this plugin to read this credential a moment ago, and the question is not
-	// put again yet. Nothing was written.
+	// ErrCredentialGrantRefusedRecently: the question was refused, unanswered or taken back too often a moment ago, and is not put again yet. Nothing
+	// was written.
 	ErrCredentialGrantRefusedRecently = errors.New("plugin: the person did not allow the plugin to read the credential a moment ago")
 )
 
@@ -92,6 +93,13 @@ type GrantRequest struct {
 	// Recipe is what a credential that a plugin issues does: of the credential that would be bound, or of the one being made that reads
 	// this credential. It is nil for a binding of a credential that was entered.
 	Recipe *GrantRecipe
+	// Maker is who the plugin's manifest says made it, which nothing of the host's vouches for: empty when it says nobody.
+	Maker string
+	// ConnectionID is the connection, or of a built-in the data source, that the binding is for, and empty for an input of a recipe. ConnectionName is what a
+	// person calls it, and SendsTo where a data source sends, by origin: whoever asks fills them where it can.
+	ConnectionID   string
+	ConnectionName string
+	SendsTo        []string
 }
 
 // GrantRecipe is what an issuer is asked to make: the label of a credential is its page's to choose, and says nothing of this.
@@ -130,7 +138,7 @@ type GrantApprover interface {
 	// ErrCredentialGrantBusy when another question stands and ErrCredentialGrantRefusedRecently when the person did not allow the pair a
 	// moment ago (neither of which puts a question), or the error of the context when the caller gave up; any other error is a refusal as
 	// well, told in words that say nothing of it. It returns when the question is decided or given up, and holds nothing that the caller
-	// needs afterwards. An approver that shows a dialog must not let a page make it ask without end: it puts at most one question at a
+	// needs afterwards. An approver that asks a person must not let a page make it ask without end: it puts at most one question at a
 	// time, which stands until a person has answered it.
 	ApproveGrant(ctx context.Context, request GrantRequest) error
 }
@@ -173,7 +181,7 @@ func (g recordedGrants) recorded(ctx context.Context, pluginID string, id creden
 // as one that is unreadable: there is nothing to tell a person of either.
 // made is the recipe that reads the credential, for a question about an input, and nil for a binding.
 func (s *CredentialService) granted(
-	ctx context.Context, pluginID string, id credentialhost.CredentialID, purpose GrantPurpose, made *GrantRecipe,
+	ctx context.Context, pluginID, connectionID string, id credentialhost.CredentialID, purpose GrantPurpose, made *GrantRecipe,
 ) error {
 	recorded, err := s.grants.recorded(ctx, pluginID, id)
 	if err != nil || recorded {
@@ -183,7 +191,7 @@ func (s *CredentialService) granted(
 	if err != nil {
 		return err
 	}
-	request.Recipe = made
+	request.Recipe, request.ConnectionID = made, connectionID
 	if purpose == GrantToBind && isIssuedID(id) {
 		if request.Recipe, err = s.boundRecipe(ctx, id); err != nil {
 			return err
@@ -210,7 +218,7 @@ func (s *CredentialService) grantedInputs(ctx context.Context, recipe NewIssuedC
 		if err != nil {
 			return err
 		}
-		err = s.granted(ctx, recipe.IssuerPlugin, credentialhost.CredentialID(id), GrantToIssue, made)
+		err = s.granted(ctx, recipe.IssuerPlugin, "", credentialhost.CredentialID(id), GrantToIssue, made)
 		if errors.Is(err, ErrCredentialNotFound) {
 			return invalidIssued(IssuedReasonInputCredential)
 		}
@@ -243,8 +251,19 @@ func (s *CredentialService) grantRequest(
 	builtin, _ := s.manager.(interface{ takesBuiltinCredentials(pluginID string) bool })
 	return GrantRequest{
 		Purpose: purpose, Plugin: pluginID, PluginName: meta.Name, Credential: id, Label: info.Label, Type: info.Type,
-		Datasources: builtin != nil && builtin.takesBuiltinCredentials(pluginID), Recipe: nil,
+		Datasources: builtin != nil && builtin.takesBuiltinCredentials(pluginID), Recipe: nil, Maker: makerOf(meta), ConnectionID: "", ConnectionName: "", SendsTo: nil,
 	}, nil
+}
+
+// makerOf is who the manifest says made the plugin: its author, else the first of its maintainers.
+func makerOf(meta config.PluginMeta) string {
+	if meta.Author != nil && meta.Author.Name != "" {
+		return meta.Author.Name
+	}
+	if len(meta.Maintainers) != 0 {
+		return meta.Maintainers[0].Name
+	}
+	return ""
 }
 
 // boundRecipe is what the recipe of an issued credential does. A recipe that cannot be read is nothing to ask about.
@@ -328,45 +347,68 @@ const (
 	maxGrantRead  = 4096
 	maxGrantLine  = 240
 
-	grantTitle  = "Let this plugin use a credential?"
-	grantAdvice = "Only allow it if you just chose this yourself."
+	grantAdvice = "Allow it only if you asked for this."
+	// maxGrantSends is the most places of a data source that a question names.
+	maxGrantSends = 3
 )
 
-// Prompt is the question in words, for a dialog, as its title and its message: a title that is fixed, and a message of the plugin, the
-// credential and its type, a line each, and a sentence that says what the plugin may do and a sentence of advice that are fixed too.
-// Every part that a plugin or a user chose is one line of printable text and at most a few dozen characters (grantText), so that the
-// message is short whatever it is made of, and none of it can pass for a line of the host's. It holds no material: there is none in the
-// request.
+// Prompt is the question in words, as its title and its message: the plugin and the credential in the title, and in the message a line for each fact that decides
+// the answer: the plugin and who made it, the credential and its type, where it would be used, what the plugin may then do and for how long, and a sentence of
+// advice. Every part that a plugin or a user chose is one line of printable text and at most a few dozen characters (grantText), so that the message is short
+// whatever it is made of, and none of it can pass for a line of the host's. It holds no material: there is none in the request.
 func (r GrantRequest) Prompt() (string, string) {
 	plugin := grantText(r.Plugin, maxGrantPluginID)
+	title := cmp.Or(grantText(r.PluginName, maxGrantPluginName), plugin)
 	if name := grantText(r.PluginName, maxGrantPluginName); name != "" && name != plugin {
 		plugin = name + " (" + plugin + ")"
 	}
-	label := grantText(r.Label, maxGrantLabel)
-	if label == "" {
-		label = "(no name)"
-	}
-	use := "If you allow it, the plugin can read the secret values of this credential."
-	switch r.Purpose {
-	case GrantToBind:
-		bound := "connections"
-		if r.Datasources {
-			bound = "datasources"
-		}
-		use = "If you allow it, the plugin can read the secret values of this credential for as long as one of its " + bound +
-			" is bound to it."
-	case GrantToIssue:
-		use = "If you allow it, the plugin can read the secret values of this credential to issue other credentials from it."
+	label := grantQuoted(cmp.Or(grantText(r.Label, maxGrantLabel), "(no name)"), maxGrantLabel)
+	maker := "not stated"
+	if said := grantText(r.Maker, maxGrantPluginName); said != "" {
+		maker = grantQuoted(said, maxGrantPluginName) + ", as the plugin says"
 	}
 	lines := []string{
 		"Plugin: " + plugin,
+		"Made by: " + maker,
 		"Credential: " + label,
 		"Type: " + grantText(grantTypeTitle(r.Type), maxGrantType),
 	}
+	lines = append(lines, r.where()...)
 	if r.Recipe != nil {
 		lines = append(lines, r.Recipe.lines()...)
 	}
-	return grantTitle, strings.Join(append(lines, "", use, grantAdvice), "\n")
+	use := "It can read the secret values."
+	switch {
+	case r.Purpose == GrantToBind && r.Datasources:
+		use = "It can read the secret values until no data source of it uses this credential."
+	case r.Purpose == GrantToBind:
+		use = "It can read the secret values until no connection of it uses this credential."
+	case r.Purpose == GrantToIssue:
+		use = "It can read the secret values to issue other credentials, until those are deleted."
+	}
+	return "Let " + title + " use " + label + "?", strings.Join(append(lines, use, grantAdvice), "\n")
+}
+
+// where is the connection that a binding is for, or the data source and where it sends. Nothing is said for an input of a recipe.
+func (r GrantRequest) where() []string {
+	if r.ConnectionID == "" {
+		return nil
+	}
+	name := grantQuoted(cmp.Or(grantText(r.ConnectionName, maxGrantLabel), grantText(r.ConnectionID, maxGrantPluginID)), maxGrantLabel)
+	if !r.Datasources {
+		return []string{"Connection: " + name}
+	}
+	if len(r.SendsTo) == 0 {
+		return []string{"Data source: " + name, "Sends to: not known"}
+	}
+	lines := []string{"Data source: " + name, "Sends to:"}
+	for i, address := range r.SendsTo {
+		if i == maxGrantSends {
+			return append(lines, "and "+strconv.Itoa(len(r.SendsTo)-i)+" more")
+		}
+		lines = append(lines, grantText(address, maxGrantValue))
+	}
+	return lines
 }
 
 // lines is what the question says of a recipe. The values are indented under the host's own lines, so that none of them passes for one.
