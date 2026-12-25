@@ -94,18 +94,29 @@ describe('Meter looks', () => {
     expect([...root.querySelectorAll('[data-ov-part="text"]')].map((node) => node.textContent)).toEqual(['api']);
   });
 
-  it('prints no word inside a bar that is not tall, and at most one mark on a micro one', () => {
+  it('prints no word inside a bar that is not tall, and at most two marks on a micro one', () => {
     render(
       <>
         <Meter label="Standard" max={10} parts={[{ value: 5, label: 'Request', text: 'api' }]} />
-        <Meter label="Micro" max={10} size="micro" parts={[{ value: 5, label: 'Request', text: 'api' }]} marks={[{ at: 2, label: 'First' }, { at: 4, label: 'Second' }]} valueText="5 / 10" />
+        <Meter label="Micro" max={10} size="micro" parts={[{ value: 5, label: 'Request', text: 'api' }]} marks={[{ at: 2, label: 'First' }, { at: 4, label: 'Second' }, { at: 6, label: 'Third' }]} valueText="5 / 10" />
       </>,
     );
     expect(meter('Standard').querySelector('[data-ov-part="text"]')).toBeNull();
     const micro = meter('Micro');
     expect(micro.querySelector('[data-ov-part="text"]')).toBeNull();
-    expect(marks(micro).map((mark) => mark.getAttribute('data-ov-tip'))).toEqual(['First']);
+    expect(marks(micro).map((mark) => mark.getAttribute('data-ov-tip'))).toEqual(['First', 'Second']);
     expect(micro.querySelector('[data-ov-part="value"]')?.textContent).toBe('5 / 10');
+  });
+
+  it('draws the end past the track that it was asked for, and has none otherwise', () => {
+    const { rerender } = render(<Meter label="Memory" max={10} parts={[]} />);
+    expect(meter().hasAttribute('data-ov-cap')).toBe(false);
+    expect(meter().querySelector('[data-ov-part="cap"]')).toBeNull();
+    rerender(<Meter label="Memory" max={10} parts={[]} cap="reserved" />);
+    expect(meter().querySelector('[data-ov-part="cap"]')).toBeNull();
+    rerender(<Meter label="Memory" max={10} parts={[]} cap="error" />);
+    expect(meter().querySelector('[data-ov-part="cap"]')).not.toBeNull();
+    expect(meter().getAttribute('data-ov-cap')).toBe('error');
   });
 
   it('gives the value a column of the width the caller chose, so that tracks on one scale end together', () => {
