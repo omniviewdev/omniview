@@ -13,7 +13,11 @@ const ELSEWHERE = 'input[type="checkbox"][class*="_box_"], button[class*="_crumb
 describe('the Tab stops of the parts in WebKit', () => {
   // jsdom has neither: the parts that measure themselves or paint a canvas are drawn all the same.
   beforeEach(() => {
-    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    vi.stubGlobal('ResizeObserver', class {
+      readonly observe = vi.fn();
+      readonly unobserve = vi.fn();
+      readonly disconnect = vi.fn();
+    });
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   });
   afterEach(() => {
@@ -30,15 +34,23 @@ describe('the Tab stops of the parts in WebKit', () => {
     const missing = new Set<string>();
     for (const [part, set] of Object.entries(examples)) {
       // The graph canvas is not changed here.
-      if (part.startsWith('Graph')) continue;
+      if (part.startsWith('Graph')) {
+        continue;
+      }
+
       for (const [name, Example] of Object.entries(set)) {
         const view = render(<Example />);
+
         for (const element of view.baseElement.querySelectorAll(NEEDS_TABINDEX)) {
-          if (!element.hasAttribute('tabindex') && !element.matches(`:disabled, ${ELSEWHERE}`)) missing.add(`${part}.${name}: ${element.outerHTML.slice(0, 110)}`);
+          if (!element.hasAttribute('tabindex') && !element.matches(`:disabled, ${ELSEWHERE}`)) {
+            missing.add(`${part}.${name}: ${element.outerHTML.slice(0, 110)}`);
+          }
         }
+
         view.unmount();
       }
     }
+
     expect([...missing]).toEqual([]);
   });
 });
