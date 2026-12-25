@@ -268,10 +268,10 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
           action={row !== undefined ? updateAction
             : recommended === undefined && currentRelease?.built_for_older === true ? undefined
               : recommended !== undefined ? { label: `Install ${recommended.version}`, reason: actionBlocked, run: () => {
-              choose(recommended, true);
-            } }
-              : choosable ? { label: 'Choose version', run: openVersions }
-                : { label: 'Install', reason: recommendation.isPending ? 'Checking releases…' : blocked ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : 'No package is published.') }}
+                choose(recommended, true);
+              } }
+                : choosable ? { label: 'Choose version', run: openVersions }
+                  : { label: 'Install', reason: recommendation.isPending ? 'Checking releases…' : blocked ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : 'No package is published.') }}
         />
       )}
       {health === undefined || state?.kind !== 'incompatible' || state.needsOmniview ? failed ?? lane : (
