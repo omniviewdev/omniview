@@ -187,7 +187,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
             <ChoiceCard
               key={each.key}
               title={productName(each)}
-              note={makerOf(page.products, each)}
+              note={makerOf(each)}
               description={each.type === undefined ? undefined : nameOf(each.type.description)}
               icon={page.iconOf(each)}
               gives={givesOf(each.type?.kinds ?? [])}
@@ -319,5 +319,5 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
     test: tested,
     use: undefined,
   };
-  return { draft, product, step, title, body, back, actions, go, leave: overview, cancel, address: address_, signs, tested, gives: givesOf(product?.type?.kinds ?? []), shared: shared.map((about) => nameOf(about.name)).join(', '), summaries };
+  return { draft, product, step, title, maker: product === undefined ? undefined : makerOf(product), body, back, actions, go, leave: overview, cancel, address: address_, signs, tested, gives: givesOf(product?.type?.kinds ?? []), shared: shared.map((about) => nameOf(about.name)).join(', '), summaries };
 }

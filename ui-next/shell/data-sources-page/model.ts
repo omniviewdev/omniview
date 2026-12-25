@@ -33,9 +33,11 @@ export const typeOf = (form: Form, datasource: Datasource): SourceType | undefin
 
 export const productName = (product: Pick<Product, 'keeper' | 'type'>): string => nameOf(product.type?.name ?? product.keeper.provider.name);
 
-/** Whose a product is, said only where another plugin offers one of the same name: a plugin's name under a product reads as the product's maker. */
-export const makerOf = (products: readonly Product[], product: Product): string | undefined =>
-  products.some((other) => other.keeper.target.plugin !== product.keeper.target.plugin && productName(other) === productName(product)) ? nameOf(product.keeper.provider.name) : undefined;
+/**
+ * Which plugin a product is from, for everything an installed one offers: its names and marks are claims, so it is said wherever one is shown. A built-in,
+ * whose connections the host fixes, is the host's own word and says nothing. The plugin's name is cleaned and kept apart from the words around it.
+ */
+export const makerOf = ({ keeper }: Pick<Product, 'keeper'>): string | undefined => (keeper.fixed ? undefined : `from \u2068${nameOf(keeper.provider.name)}\u2069`);
 
 export type ProductField = SettingField & { readonly example: string };
 

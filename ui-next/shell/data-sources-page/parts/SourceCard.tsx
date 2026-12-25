@@ -10,22 +10,25 @@ type Props = {
   readonly address: string;
   readonly icon: string;
   readonly standing: Standing;
+  /** Which plugin an installed plugin's source is from. */
+  readonly maker?: string | undefined;
   readonly gives: readonly Gives[];
   readonly users: string;
   readonly onOpen: () => void;
 };
 
 /** One saved source as a card, which opens it. */
-export function SourceCard({ name, address, icon, standing, gives, users, onOpen }: Props) {
+export function SourceCard({ name, address, icon, standing, maker, gives, users, onOpen }: Props) {
   const id = useId();
   const bad = standing.role === 'error' || standing.role === 'attention';
   return (
-    <button type="button" tabIndex={0} className={styles.root} aria-labelledby={`${id}-name`} aria-describedby={`${id}-address ${id}-state ${id}-users`} onClick={onOpen}>
+    <button type="button" tabIndex={0} className={styles.root} aria-labelledby={`${id}-name`} aria-describedby={`${id}-address ${id}-state ${id}-users${maker === undefined ? '' : ` ${id}-maker`}`} onClick={onOpen}>
       <span className={styles.head}>
         <SourceMark icon={icon} status={bad ? standing.role : undefined} />
         <span className={styles.names}>
           <strong id={`${id}-name`} className={styles.line} data-ov-clip="">{name}</strong>
           <span id={`${id}-address`} className={styles.muted} data-ov-clip="">{address}</span>
+          {maker === undefined ? null : <span id={`${id}-maker`} className={styles.muted} data-ov-clip="">{maker}</span>}
         </span>
       </span>
       <span id={`${id}-state`} className={styles.state}>

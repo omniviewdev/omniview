@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { Native, nativeOf } from '../cards/Overview';
 import { SourceView } from '../cards/SourceView';
 import { unsaved } from '../edits';
-import { addressOf, nameOf, productName, typeOf, usersOf, type Product, type Source } from '../model';
+import { addressOf, makerOf, nameOf, productName, typeOf, usersOf, type Product, type Source } from '../model';
 import type { Page } from '../page';
 import { takeFocus } from '../parts/focus';
 import { Notices } from '../parts/Notices';
@@ -90,7 +90,7 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
     return role === 'error' || role === 'attention';
   };
 
-  const row = (key: string, open: () => void, mark: ReactNode, name: string, note: string, current: boolean) => (
+  const row = (key: string, open: () => void, mark: ReactNode, name: string, note: string, current: boolean, maker?: string) => (
     <button
       key={key}
       type="button"
@@ -109,6 +109,7 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
       <span className={styles.words}>
         <strong data-ov-clip=""><bdi>{name}</bdi></strong>
         <small data-ov-clip="">{note}</small>
+        {maker === undefined ? null : <small data-ov-clip="">{maker}</small>}
       </span>
     </button>
   );
@@ -120,7 +121,7 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
     const note = unsaved(each, edits.get(each.key)) ? 'Changes not saved' : standing.role === 'healthy' && users.length > 0 ? usersOf(users) : standing.word;
     return row(each.key, () => {
       store.set(() => ({ view: { kind: 'source', key: each.key } }));
-    }, <SourceMark icon={page.iconOf(each)} status={bad ? standing.role : undefined} size={24} />, nameOf(each.datasource.name), note, source?.key === each.key);
+    }, <SourceMark icon={page.iconOf(each)} status={bad ? standing.role : undefined} size={24} />, nameOf(each.datasource.name), note, source?.key === each.key, makerOf(each));
   };
 
   const groups = [
@@ -144,7 +145,7 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
             <RovingGroup label="Sources" kind="column" role="toolbar" align="stretch">
               {draft === undefined ? null : row('new', () => {
                 onAdd();
-              }, drafted === undefined ? null : <SourceMark icon={page.iconOf(drafted)} size={24} />, drafted === undefined ? 'New source' : nameOf(draft.name), 'Not saved yet', adding)}
+              }, drafted === undefined ? null : <SourceMark icon={page.iconOf(drafted)} size={24} />, drafted === undefined ? 'New source' : nameOf(draft.name), 'Not saved yet', adding, drafted === undefined ? undefined : makerOf(drafted))}
               {groups.map((group) => [
                 <h3 key={group.title} className={styles.group}>{group.title}<span>{group.rows.length}</span></h3>,
                 ...group.rows.map(sourceRow),

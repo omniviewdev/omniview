@@ -37,6 +37,8 @@ export const PASSED: TestResult = {
 
 export type World = {
   form?: Form;
+  /** The form of one plugin, where it is another than `form`. */
+  formOf?: Record<string, Form>;
   saved?: Datasource[];
   providers?: Provider[];
   notRunning?: string[];
@@ -66,7 +68,7 @@ export function world(over: World = {}) {
         throw new Error(JSON.stringify({ type: 'about:blank', code: 'UNSUPPORTED', title: 'Unsupported', status: 501, detail: 'No datasources.' }));
       }
 
-      return over.form ?? TYPED;
+      return over.formOf?.[target.plugin] ?? over.form ?? TYPED;
     },
     list: async (target: Target) => {
       calls.push(`list ${keyOf(target)}`);

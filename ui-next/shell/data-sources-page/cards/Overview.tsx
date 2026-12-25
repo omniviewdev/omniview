@@ -125,7 +125,7 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
       renderCard={(product) => (
         <ChoiceCard
           title={productName(product)}
-          note={makerOf(products, product)}
+          note={makerOf(product)}
           description={product.type === undefined ? undefined : nameOf(product.type.description)}
           icon={page.iconOf(product)}
           gives={givesOf(product.type?.kinds ?? [])}
@@ -183,6 +183,7 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
                   address={nameOf(hostOf(addressOf(source.form, source.datasource)))}
                   icon={page.iconOf(source)}
                   standing={page.standing(source)}
+                  maker={makerOf(source)}
                   gives={givesOf(type?.kinds ?? claimed)}
                   users={unsaved(source, state.edits.get(source.key)) ? 'Changes not saved' : usersOf(page.usersOf(source))}
                   onOpen={() => {

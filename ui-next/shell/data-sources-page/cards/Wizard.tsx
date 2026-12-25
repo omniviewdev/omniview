@@ -42,6 +42,7 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
                 <SourceMark icon={page.iconOf(product)} />
                 <span>
                   <strong><bdi>{nameOf(draft.name)}</bdi></strong>
+                  {adding.maker === undefined ? null : <Text as="p" variant="caption" tone="muted">{adding.maker}</Text>}
                   {product.type === undefined ? null : <Text as="p" variant="caption" tone="muted">{nameOf(product.type.description)}</Text>}
                 </span>
               </div>

@@ -4,7 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bound, connection, createTwin, fakeConnections, filled, refusal, stored, type Twin } from '../credentials-page/testing';
 import { createDataSourcesPage, type DataSourcesPageDeps } from './DataSourcesPage';
 import { FIXED, NATIVE, PASSED, PLAIN, source, tabStrip, TYPED, world } from './testing';
-import type { Health } from './types';
+import type { Form, Health } from './types';
 
 beforeAll(() => {
   const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
@@ -599,10 +599,22 @@ describe('the Data sources page', () => {
     expect(commands()).toEqual([]);
   });
 
-  it('names whose a product is only where two plugins offer the same one', async () => {
-    const { client } = world({ providers: [FIXED, { pluginId: 'gamma', name: 'Gamma', connections: [{ connection: 'default', name: 'Built in' }] }] });
-    await open(client);
-    expect(screen.getAllByRole('button', { name: 'Metrics server' }).map((button) => describedBy(button)[0])).toEqual(['Alpha', 'Gamma']);
+  // Names and marks are claims: any plugin can call a product of its own by another's name, with its mark.
+  it('says which plugin an installed plugin\u2019s product is from, on every surface that names it, and nothing of a built-in', async () => {
+    const claim: Form = { fields: TYPED.fields, credentialSlots: [], types: [{ ...TYPED.types![0], name: 'Grafana Cloud', icon: 'SiGrafana', credentialSlots: [], triesSignIn: false }] };
+    const foreign = { pluginId: 'gamma', name: 'Gamma \u202eTools', connections: [] };
+    const { client } = world({ providers: [FIXED, foreign], form: claim, formOf: { alpha: TYPED }, saved: [] });
+    await open(client, { listed: [connection('gamma', 'g-1', 'Lab')] });
+    const from = 'from \u2068Gamma Tools\u2069';
+    expect(describedBy(screen.getByRole('button', { name: 'Grafana Cloud' }))[0]).toBe(from);
+    expect(describedBy(screen.getByRole('button', { name: 'Metrics server' }))[0]).toBe('A metrics server you run.');
+    await click('Grafana Cloud');
+    expect(screen.getByRole('complementary', { name: 'So far' }).textContent).toContain(from);
+    type(/^Address/, 'https://claimed.example');
+    await click('Test');
+    await click('Next');
+    await click('Save source');
+    expect(describedBy(card('Grafana Cloud'))).toContain(from);
   });
 
   it('gives the focus to the new source after its save, and to the next one after a delete', async () => {

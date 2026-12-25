@@ -25,6 +25,7 @@ export function Setup({ page, onSaved }: { readonly page: Page; readonly onSaved
         <div className={styles.head}>
           {product === undefined ? <Icon name="circle-dashed" size={20} /> : <SourceMark icon={page.iconOf(product)} />}
           <h2 className={styles.title} data-ov-clip=""><bdi>{product === undefined ? 'New source' : nameOf(draft.name)}</bdi></h2>
+          {adding.maker === undefined ? null : <Text variant="caption" tone="muted">{adding.maker}</Text>}
         </div>
         {STEPS.map((each, index) => {
           const state = index === at ? 'now' : index < at ? 'done' : 'later';
