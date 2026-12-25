@@ -6,7 +6,7 @@ import styles from './sectionCells.module.css';
 import { own, SECTION_LIMITS } from './sectionLimits';
 
 /** The card of a row is drawn only when a person opens one. */
-const RowNote = lazy(() => import('./RowNote').then((module) => ({ default: module.RowNote })));
+const RowNote = lazy(async () => ({ default: (await import('./RowNote')).RowNote }));
 
 // The rows of the sections that hold cells (key-value, list, table), turned into the kit's rows and columns. What a plugin sends is DATA from outside, so the host reads it as data and nothing else: a member is read from the object's own enumerable
 // properties (a getter is never run), a cell is copied into an object nobody else holds before it is checked (`admitCell`) and drawn from that copy, so that what is drawn is what was checked, and a text that is not plain and bounded is refused. A refusal is
