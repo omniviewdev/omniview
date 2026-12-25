@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import type { ActionConfirmProps } from './ConsentPage';
+import type { ActionConfirmProps, TitlePart } from './ConsentPage';
 import type { DependentCounts, LinkedEvidence, LinkedResource, NativeDetails } from './NativeArguments';
 
 export const CONSENT_TITLE = 'Allow action request?';
@@ -30,6 +30,13 @@ export function visibleText(value: string, preserveLineFeeds = false): string {
 
     return Array.from(found, character => `⟦U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟧`).join('');
   });
+}
+
+/** A title, of text that is escaped. `unseen` is a class that draws nothing: a screen reader then hears the marks around each value. Each value in it is an element of its own, in the code face: no sign in it ends it, and its direction moves no word around it. */
+export function Titled({ title, parts, unseen }: { readonly title: string; readonly parts: readonly TitlePart[] | undefined; readonly unseen?: string }) {
+  return <bdi>{parts === undefined ? title : parts.map(({ text, value }, index) => value === true ? <Fragment key={index}>
+    {unseen !== undefined && <span className={unseen}>“</span>}<code><bdi>{text}</bdi></code>{unseen !== undefined && <span className={unseen}>”</span>}
+  </Fragment> : text)}</bdi>;
 }
 
 export type Cut = { readonly text: string; readonly hidden: number };
@@ -224,10 +231,10 @@ function Linked({ evidence }: { readonly evidence: LinkedEvidence }) {
 }
 
 /** `isHosts` says that the message is the host's own, whose line feeds are its lines; in anyone else's a line feed is a character to be seen. */
-function Prose({ title, message, isHosts }: { readonly title: string; readonly message: string; readonly isHosts: boolean }) {
+function Prose({ request: { title, titleParts, message }, isHosts }: { readonly request: Pick<ActionConfirmProps['request'], 'title' | 'titleParts' | 'message'>; readonly isHosts: boolean }) {
   return (
     <>
-      {title && <p><bdi>{visibleText(title)}</bdi></p>}
+      {title && <p><Titled title={visibleText(title)} parts={titleParts?.map(part => ({ ...part, text: visibleText(part.text) }))} /></p>}
       {message && <p><bdi>{visibleText(message, isHosts)}</bdi></p>}
     </>
   );
@@ -475,13 +482,13 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
       {hasHostProse && hasProse && (
         <section aria-label="Host details">
           <h2>Host details</h2>
-          <Prose title={request.title} message={request.message} isHosts={isHostLines} />
+          <Prose request={request} isHosts={isHostLines} />
         </section>
       )}
       {((!hasHostProse && hasProse) || hasDisplayNames) && (
         <section aria-label={REQUEST_DETAILS}>
           <h2>{REQUEST_DETAILS}</h2>
-          {!hasHostProse && <Prose title={request.title} message={request.message} isHosts={isHostLines} />}
+          {!hasHostProse && <Prose request={request} isHosts={isHostLines} />}
           {hasDisplayNames && <dl>
             {request.pluginName && <>
               <dt>Provider name</dt>

@@ -61,9 +61,13 @@ type Hub struct {
 
 func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 	lifetime, stop := context.WithCancel(context.Background())
+	registry := NewRegistry()
+	if host != nil {
+		registry.log = host.Log
+	}
 	return &Hub{
 		host: host, runs: newRuns(emit), deletions: deleteFlights{mu: sync.Mutex{}, entries: nil},
-		registry: NewRegistry(), recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
+		registry: registry, recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
 		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, countSlots: countSlots{mu: sync.Mutex{}, total: 0, byOwner: nil}, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
 		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, held: nil}, pageRefusals: pageDeclines{mu: sync.Mutex{}, held: nil},
 		accessDeadline: actionAccessDeadline, bulkAccessDeadline: bulkAccessDeadline,

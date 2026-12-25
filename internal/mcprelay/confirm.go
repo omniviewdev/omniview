@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
@@ -93,7 +94,7 @@ func setConsentText(req *access.Confirmation, tool ToolInfo) {
 	if question != nil {
 		// The object is what the agent named: it stands in the question as one line, so that it ends none of the host's.
 		name := apperror.CleanDisplayText(req.Target.Object)
-		req.Title = strings.ReplaceAll(question.Title, "{name}", name)
+		actions.SetPlainTitle(req, question.Title, req.Title, name)
 		req.Message = strings.ReplaceAll(question.Message, "{name}", name)
 		req.Label = question.Label
 	} else if req.Effect == string(sdkaction.EffectDestructive) {
