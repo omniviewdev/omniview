@@ -39,6 +39,7 @@ const (
 	PluginStopped = "The plugin stopped."
 	HostStopped   = "Omniview stopped."
 	ContactLost   = "Contact lost."
+	TimedOut      = "No answer in time."
 )
 
 // LostPresentation says why the run of p was lost. What it said last is no news of it any more, and is kept as that.

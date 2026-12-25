@@ -546,6 +546,8 @@ func unobservedActionEvent(err error, requestID string) ActionEventDTO {
 	var reply *resourcev2.ResourceOperationError
 	if status.Code(err) == codes.Unavailable && !errors.As(err, &reply) {
 		event.Error.Detail = hostactivity.PluginStopped
+	} else if errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded {
+		event.Error.Detail = hostactivity.TimedOut
 	}
 	return event
 }

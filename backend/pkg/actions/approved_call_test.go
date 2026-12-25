@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -491,4 +493,38 @@ func TestAWritesFirstEventIsWaitedForAMinute(t *testing.T) {
 		require.Len(t, records, 1)
 		require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)
 	})
+}
+
+// A write whose answer did not come in time says so: "Contact lost." would leave the person to guess what was lost.
+func TestAWriteThatWasNotAnsweredInTimeSaysSo(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		reply error
+	}{
+		{name: "the host's deadline", reply: context.DeadlineExceeded},
+		{name: "the transport's", reply: status.Error(codes.DeadlineExceeded, "resource transport failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fixture := newRegistryFixture(t, 1, 1)
+				requireActionConsent(fixture, false, sdkaction.EffectWrite)
+				hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+				activities := usePipelineGuardRecorder(t, hub)
+				hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+				provider.replyErr = tc.reply
+
+				_, err := hub.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
+					PluginID: pipelineGuardPlugin, Request: pipelineGuardRequest(fixture), Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
+				})
+				require.NoError(t, err)
+				synctest.Wait()
+
+				records := activities.Snapshot().Records
+				require.Len(t, records, 1)
+				require.Equal(t, string(sdkaction.OutcomeUnknown), records[0].Task.State)
+				said := records[0].Presentation.Message + " " + records[0].Presentation.Details
+				require.Contains(t, said, "No answer in time.")
+			})
+		})
+	}
 }

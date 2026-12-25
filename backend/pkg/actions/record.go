@@ -508,7 +508,7 @@ func (r *nativeRecording) observe(snapshot ActionSnapshot) (bool, error) {
 
 // lostWords is why a run was lost, by the detail of the event that ended it.
 func lostWords(detail string) string {
-	if detail == hostactivity.PluginStopped || detail == hostactivity.HostStopped {
+	if detail == hostactivity.PluginStopped || detail == hostactivity.HostStopped || detail == hostactivity.TimedOut {
 		return detail
 	}
 	return hostactivity.ContactLost
