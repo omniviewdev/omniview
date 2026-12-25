@@ -109,7 +109,7 @@ export function Versions({ releases, installed, recommended, actionBlocked, choo
               <tr key={releaseId(release)}>
                 <th scope="row"><ReleaseTags release={release} installed={installed} recommended={recommended} /></th>
                 <td>{dateLabel(release.published_at ?? '') || 'Not reported'}</td>
-                <td>{unavailable ?? 'Compatible'}</td>
+                <td>{unavailable ?? (release.compatibility_reason || 'Compatible')}</td>
                 <td>{release.capabilities?.length ?? 'Not recorded'}</td>
                 <td>{packageSize(release.artifact_size) || 'Not reported'}</td>
                 <td><Button size="row" tone={verb === 'Downgrade' ? 'danger' : undefined} disabledReason={reason} description={`Version ${release.version}`} onClick={() => {

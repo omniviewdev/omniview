@@ -11,8 +11,8 @@ function typesWords(types: readonly string[]): string {
   return types.map((type) => (type.endsWith('/*') ? `all of ${type.slice(0, -2)}` : type)).join(', ');
 }
 
-/** What a plugin reads through another, or why an optional part of that gives nothing. `code` is the host's own. */
-export function readsSentence(owner: string, types: readonly string[], code: string | undefined): string {
+/** What a plugin borrows through another, or why an optional part of that gives nothing. `changes` says the requirement asks to update; `code` is the host's own. */
+export function readsSentence(owner: string, types: readonly string[], changes: boolean, code: string | undefined): string {
   if (code === 'DEPENDENCY_CYCLE') {
     return `${owner} reads this plugin too, so it isn't started for it.`;
   }
@@ -25,7 +25,7 @@ export function readsSentence(owner: string, types: readonly string[], code: str
     return `${owner} isn't installed or didn't start.`;
   }
 
-  return `Through ${owner}: ${typesWords(types)}`;
+  return `Through ${owner}: ${typesWords(types)}${changes ? ', for reading and changing' : ''}`;
 }
 
 /** What a plugin lends of its connections. The host never lends a sensitive type or a write-only value. */
