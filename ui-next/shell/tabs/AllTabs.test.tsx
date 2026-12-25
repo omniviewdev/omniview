@@ -40,7 +40,7 @@ const inList = (label: string) => within(popover()).getByLabelText(label, { sele
 
 async function openList() {
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'All tabs' }));
+  await user.click(await screen.findByRole('button', { name: 'All tabs' }));
   await screen.findByLabelText('Search tabs', { selector: 'input' });
   // The keyboard is in the search as soon as the list is there.
   await vi.waitFor(() => {
@@ -52,13 +52,13 @@ async function openList() {
 }
 
 describe('the list of all tabs', () => {
-  it('has a button only while some face is out of view', () => {
-    mount(true);
-    expect(button()).toBeNull();
+  it('has a button only while some face is out of view', async () => {
+    mount(false);
+    expect(await screen.findByRole('button', { name: 'All tabs' })).toBeInTheDocument();
     cleanup();
 
-    mount(false);
-    expect(button()).not.toBeNull();
+    mount(true);
+    expect(button()).toBeNull();
   });
 
   it('lists every tab with the one on screen marked, and finds by name, kind and connection', async () => {
@@ -117,6 +117,32 @@ describe('the list of all tabs', () => {
     expect(names()).toHaveLength(2);
     await user.keyboard('{Escape}');
     expect(button()).toBeNull();
+    // The keyboard goes to the tab on screen, not to the page.
+    expect(document.activeElement).toBe(screen.getByRole('tab', { selected: true }));
+  });
+
+  it('counts its own room back in, so it goes once the faces would fit without it', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-all-tabs') ? 28 : 0;
+    });
+    const tabs = mount(false);
+    await screen.findByRole('button', { name: 'All tabs' });
+    // 20 px over what is left beside the button, which is 12 px under the room without it.
+    widths = { scroll: 320, client: 300 };
+    act(() => {
+      tabs.close(tabs.getSnapshot().order[2]);
+    });
+    expect(button()).toBeNull();
+  });
+
+  it('gives Tab every row and cross, and isolates the direction of what a row says', async () => {
+    mount(false);
+    await openList();
+    for (const name of ['orders-api · Worker, north', 'Close orders-api · Worker']) {
+      expect(inList(name)).toHaveAttribute('tabindex', '0');
+    }
+
+    expect(within(popover()).getAllByText('north')[0].closest('[dir]')).toHaveAttribute('dir', 'auto');
   });
 
   it('has the keyboard in the search each time it opens', async () => {

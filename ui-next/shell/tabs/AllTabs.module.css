@@ -1,11 +1,92 @@
-/* The button of the list of all tabs: its place at the end of the strip. */
+/* The button of the list of all tabs, at the end of the strip, and the rows of the list. */
 @layer ov.shell {
   .seat {
     display: grid;
     flex: 0 0 28px;
     place-items: center;
-    /* Its width as well as its basis: the strip is as wide as what it holds, and an empty box's basis alone is not counted in that. */
     inline-size: 28px;
     block-size: 28px;
+  }
+
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .list {
+    max-block-size: min(60dvh, 28rem);
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .go,
+  .close {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-block-size: var(--ov-row-target);
+    margin: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+    cursor: default;
+  }
+
+  .go {
+    flex: 1 1 auto;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    padding-inline: var(--ov-spacing-8);
+    text-align: start;
+  }
+
+  .close {
+    flex: 0 0 auto;
+    justify-content: center;
+    inline-size: var(--ov-row-target);
+    padding: 0;
+    color: var(--ov-icon);
+  }
+
+  .go:hover,
+  .close:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .go[aria-current] {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .go:focus-visible,
+  .close:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* A long name wraps here. Where it is in gives way first, however long it is, and the name keeps a least width. */
+  .title {
+    min-inline-size: min(60%, 24ch);
+    overflow-wrap: anywhere;
+  }
+
+  .where {
+    flex: 0 1000 auto;
+    min-inline-size: 3ch;
+    margin-inline-start: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }

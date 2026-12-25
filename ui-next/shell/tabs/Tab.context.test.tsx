@@ -90,4 +90,12 @@ describe('the title of a tab about a resource', () => {
     expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual(['orders-worker-7d9f8b6c5', '-x2kqp']);
     expect(ofKind?.textContent).toBe(' · Worker');
   });
+
+  it('draws a twin\'s short name as one part, without its kind, before the qualifier', () => {
+    render(<StaticShell registration={{ plugin: { name: 'Acme' } }} tabs={staticTabs(['north', 'south'].map(scope => ({ title: 'web-0 · Worker', icon: 'box' as const, path: ['Acme', 'web-0'], scope })))} />);
+    const title = screen.getAllByRole('tab')[0].querySelector('[dir="auto"]');
+    expect(title).toHaveAttribute('data-whole');
+    expect(title).toHaveTextContent(/^web-0$/);
+    expect(screen.getAllByRole('tab')[0]).toHaveTextContent('north');
+  });
 });
