@@ -48,9 +48,6 @@ func parseStat(pid int, raw []byte) (procInfo, bool) {
 	return procInfo{pid: pid, ppid: ppid, pgid: pgid, session: session, start: start, tty: tty, state: state}, true
 }
 
-// sessionKeyIsStable: see lineage.stableSession.
-const sessionKeyIsStable = true
-
 // listingSupported says that the host can list the system's processes (see lineage.listing).
 const listingSupported = true
 
