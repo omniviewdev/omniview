@@ -16,7 +16,7 @@ afterEach(cleanup);
 function Edit() {
   const editor = useObjectEditor();
   const target = { name: 'pump', base: { record: { reference: { incarnation: '1' } } } } as unknown as EditTarget;
-  return <button type="button" tabIndex={0} onClick={() => editor.open(target)}>Edit</button>;
+  return <button type="button" tabIndex={0} onClick={() => { editor.open(target); }}>Edit</button>;
 }
 
 it('says that the editor did not open when its part does not load, and can be closed', async () => {
