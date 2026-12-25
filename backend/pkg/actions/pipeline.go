@@ -565,7 +565,7 @@ type activityLaunch struct {
 }
 
 // StartResourceAction runs an advertised mutation with its host-owned activity.
-// Unary actions return after admission and consent; streams also wait for readiness.
+// A window is answered after admission and consent; a stream started for another caller also waits for readiness.
 func (h *Hub) StartResourceAction(ctx context.Context, input sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error) {
 	if input.ParentID != "" {
 		return sdkactivity.Record{}, resourcev2.NewError("INVALID_REQUEST", "Action activity parents are assigned by the host.")
@@ -701,14 +701,62 @@ func (h *Hub) startTrackedStream(pluginID string, action preparedAction, present
 		return launch, err
 	}
 	action.Context = streamCtx
-	id, recording, err := h.openStream(streamCtx, pluginID, action, presentation, parentID, observer, publication, nil)
-	launch.recording = recording
-	if err != nil {
-		h.host.Finish(streamCtx, &err)
-	} else {
-		launch.cancel = func() error { return h.runs.requestCancellation(id) }
+	open := func(ctx context.Context, action preparedAction) (activityLaunch, error) {
+		var launch activityLaunch
+		id, recording, err := h.openStream(ctx, pluginID, action, presentation, parentID, observer, publication, nil)
+		launch.recording = recording
+		if err != nil {
+			h.host.Finish(ctx, &err)
+		} else {
+			launch.cancel = func() error { return h.runs.requestCancellation(id) }
+		}
+		return launch, err
 	}
+	if publication == streamTracked && parentID == "" && observer == nil && windowRun(streamCtx) {
+		return answerAtAdmission(streamCtx, action, open)
+	}
+	launch, err = open(streamCtx, action)
 	return launch, err
+}
+
+// windowRun says whether a call is a run that the person's own window asked for and waits for.
+func windowRun(ctx context.Context) bool {
+	request, ok := invocation.FromContext(ctx)
+	return ok && request.Principal().Kind() == invocation.KindWindow && pageLaneOf(ctx) == ""
+}
+
+// answerAtAdmission runs open and answers as soon as the run is admitted: asked and approved where it is asked, recorded, and about to be sent. A stream's
+// first event may be far off, and a window that waited for it would take a page left meanwhile for the end of an action that goes on. From the admission on
+// the record tells what becomes of the run, as for a write that is one call.
+func answerAtAdmission(call context.Context, action preparedAction, open func(context.Context, preparedAction) (activityLaunch, error)) (activityLaunch, error) {
+	ctx, release := FollowCaller(call)
+	admitted := make(chan Recording, 1)
+	action.Context = ctx
+	action.admitted = func(recording Recording) {
+		KeepRunning(ctx)
+		admitted <- recording
+	}
+	type opened struct {
+		launch activityLaunch
+		err    error
+	}
+	done := make(chan opened, 1)
+	go func() {
+		defer release()
+		launch, err := open(ctx, action)
+		done <- opened{launch, err}
+	}()
+	select {
+	case recording := <-admitted:
+		return activityLaunch{recording: recording}, nil
+	case result := <-done:
+		select {
+		case recording := <-admitted:
+			return activityLaunch{recording: recording}, nil
+		default:
+			return result.launch, result.err
+		}
+	}
 }
 
 func (h *Hub) runTrackedAction(pluginID string, action preparedAction, recording Recording, observer func(ActionSnapshot)) {

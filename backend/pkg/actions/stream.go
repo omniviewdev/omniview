@@ -139,6 +139,9 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	if err != nil {
 		return "", recording, err
 	}
+	if action.admitted != nil {
+		action.admitted(recording)
+	}
 
 	opening.recording = recording
 	producerBase, stopProducer := context.WithTimeout(reservationCtx, action.deadline())

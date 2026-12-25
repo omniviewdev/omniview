@@ -216,6 +216,8 @@ type preparedAction struct {
 	consent *pendingConsent
 	// warnings are what the last dry run said, as the plugin said them: all of them, which the shown list may not hold.
 	warnings []string
+	// admitted, where set, is told the record of a stream once its run is admitted.
+	admitted func(Recording)
 }
 
 func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.ActionRequest, streaming *bool) (_ preparedAction, _ func(), retErr error) {
@@ -270,7 +272,7 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 	}
 	plan.Context = restoreActionSpan(plan.Context, ctx, span)
 	source.Context = restoreActionSpan(source.Context, ctx, span)
-	return preparedAction{Plan: plan, source: source, consent: nil, warnings: nil}, cleanup, nil
+	return preparedAction{Plan: plan, source: source, consent: nil, warnings: nil, admitted: nil}, cleanup, nil
 }
 
 // Cache expiry is not a change in the approved evidence. Refresh only on the

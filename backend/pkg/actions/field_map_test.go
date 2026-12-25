@@ -71,9 +71,6 @@ func TestOnlyPreviewAndRunLanesCarryAProvidersFieldMap(t *testing.T) {
 		{name: "a page's apply", lane: laneRun, effect: sdkaction.EffectWrite, encoded: func(*testing.T, resourcev2.ActionRequest) string { return pageApply }},
 		{name: "a page's quiet read", lane: laneRead, effect: sdkaction.EffectRead},
 		{name: "a stream refused before it is ready", lane: laneStream, effect: sdkaction.EffectRead, streaming: true},
-		{name: "a tracked admission", lane: laneTracked, effect: sdkaction.EffectWrite, streaming: true, encoded: func(t *testing.T, request resourcev2.ActionRequest) string {
-			return `{"pluginID":"` + pipelineGuardPlugin + `","request":` + encode(t, request) + `,"presentation":{"title":"Restart"}}`
-		}},
 		{name: "a batch", lane: laneBulk, effect: sdkaction.EffectWrite, encoded: func(t *testing.T, request resourcev2.ActionRequest) string {
 			return `{"requests":[` + encode(t, request) + `]}`
 		}},

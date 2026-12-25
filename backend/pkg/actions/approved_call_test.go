@@ -243,3 +243,49 @@ func TestAnApprovedSaveThatIsNeverAnsweredEndsUnknown(t *testing.T) {
 		require.Equal(t, string(sdkaction.OutcomeUnknown), records[0].Task.State)
 	})
 }
+
+// A stream's first event may be far off: the window is answered at the yes, as for a write that is one call, and Operations tells the end. A window that
+// waited would say of a page left meanwhile that the action failed, while it goes on.
+func TestAWindowIsAnsweredAtTheYesOfAStream(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fixture := newRegistryFixture(t, 1, 1)
+		requireActionConsent(fixture, true, sdkaction.EffectDestructive)
+		controller := hubLanes{wailsLaneController: &wailsLaneController{}}
+		service, window, _ := newWailsLaneFixture(t, &controller)
+		provider := writingProvider{
+			pipelineGuardProvider: &pipelineGuardProvider{registryTestProvider: &fixture.p},
+			entered:               make(chan context.Context), release: make(chan struct{}),
+		}
+		source := fixture.source(t.Context())
+		source.Provider = provider
+		hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: source}, nil)
+		controller.hub = hub
+		activities := usePipelineGuardRecorder(t, hub)
+		hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+		encoded, err := json.Marshal(sdkactivity.StartResourceActionRequest{
+			PluginID: pipelineGuardPlugin, Request: pipelineGuardRequest(fixture), Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
+		})
+		require.NoError(t, err)
+		answered := make(chan error, 1)
+		go func() {
+			_, runErr := service.Run(window, pipelineGuardPlugin, laneTracked, string(encoded))
+			answered <- runErr
+		}()
+		write := <-provider.entered
+		synctest.Wait()
+
+		select {
+		case runErr := <-answered:
+			require.NoError(t, runErr)
+		default:
+			t.Error("the window still waits for the stream's first event")
+			defer func() { require.NoError(t, <-answered) }()
+		}
+		require.NoError(t, write.Err())
+		close(provider.release)
+		synctest.Wait()
+		records := activities.Snapshot().Records
+		require.Len(t, records, 1)
+		require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)
+	})
+}
