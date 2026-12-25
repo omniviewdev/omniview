@@ -59,8 +59,6 @@ type AvailablePlugin struct {
 	LatestReleaseAt string   `json:"latest_release_at,omitempty"`
 	UpdateAvail     bool     `json:"update_available"`
 
-	// CompatibilityReason says why this Omniview cannot run the latest release, and is empty where it can or the registry does not say.
-	CompatibilityReason string `json:"compatibility_reason,omitempty"`
 	// Capabilities are declarations of the latest compatible release. Nil means unrecorded.
 	Capabilities *[]string     `json:"capabilities"`
 	ThemeSummary *ThemeSummary `json:"theme_summary,omitempty"`
@@ -423,40 +421,34 @@ func toAvailablePlugin(p regclient.Plugin, nightly bool) AvailablePlugin {
 		publishedAt = p.LatestReleaseAt.UTC().Format(time.RFC3339Nano)
 	}
 	var declarations *[]string
-	incompatible := ""
-	if v := p.Version; v != nil && v.Version == p.LatestVersion {
-		if !nightly {
-			incompatible = releaseRefusal(*v)
-		}
-		if incompatible == "" && v.Capabilities != nil {
-			capabilities := v.Capabilities
-			declarations = &capabilities
-		}
+	if v := p.Version; v != nil && v.Version == p.LatestVersion && v.Capabilities != nil &&
+		(nightly || releaseRefusal(*v) == "") {
+		capabilities := v.Capabilities
+		declarations = &capabilities
 	}
 	return AvailablePlugin{
-		ID:                  p.ID,
-		Name:                p.Name,
-		Description:         p.Description,
-		IconURL:             p.IconURL,
-		Category:            p.Category,
-		Tags:                p.Tags,
-		License:             p.License,
-		Official:            p.Official,
-		Featured:            p.Featured,
-		DownloadCount:       p.DownloadCount,
-		AverageRating:       p.AverageRating,
-		ReviewCount:         p.ReviewCount,
-		Repository:          p.Repository,
-		URL:                 p.URL,
-		PublisherName:       p.PublisherName,
-		AuthorName:          p.Author.Name,
-		LatestVer:           p.LatestVersion,
-		LatestReleaseAt:     publishedAt,
-		Installed:           false,
-		InstalledVer:        "",
-		UpdateAvail:         false,
-		CompatibilityReason: incompatible,
-		Capabilities:        declarations,
+		ID:              p.ID,
+		Name:            p.Name,
+		Description:     p.Description,
+		IconURL:         p.IconURL,
+		Category:        p.Category,
+		Tags:            p.Tags,
+		License:         p.License,
+		Official:        p.Official,
+		Featured:        p.Featured,
+		DownloadCount:   p.DownloadCount,
+		AverageRating:   p.AverageRating,
+		ReviewCount:     p.ReviewCount,
+		Repository:      p.Repository,
+		URL:             p.URL,
+		PublisherName:   p.PublisherName,
+		AuthorName:      p.Author.Name,
+		LatestVer:       p.LatestVersion,
+		LatestReleaseAt: publishedAt,
+		Installed:       false,
+		InstalledVer:    "",
+		UpdateAvail:     false,
+		Capabilities:    declarations,
 	}
 }
 

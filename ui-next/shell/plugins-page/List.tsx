@@ -1,4 +1,4 @@
-import { Button, CollectionFooter, EmptyBody, ErrorBody, Field, IconButton, Line, LoadingBody, Rating, RovingGroup, SearchField, SegmentedControl, Select, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
+import { Button, CollectionFooter, EmptyBody, ErrorBody, Field, IconButton, Line, LoadingBody, Rating, RovingGroup, SearchField, SegmentedControl, Select, menuTrigger, useMenu, type MenuItem, tip } from '@omniviewdev/kit';
 import { memo, useDeferredValue, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { compactCount, facetsOf, filterCount, hasNewerPublication, listEntry, registryInstallation, otherRegistry, unverifiedInstallation, ratingOf, SORTS, visibleIds, type CatalogPlugin, type Facet, type Filters, type RegistryRef, type Sort, type Source } from './core/catalog';
 import type { PluginsModel, Tile as TileSpec } from './core/model';
@@ -56,13 +56,12 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
   const row = unverified === undefined ? installed : undefined;
   const update = hasNewerPublication(row, plugin);
   const word = row?.state.word;
-  const status = releaseBusy ? 'Changing release…' : unverified ?? (word === undefined || word === '' ? update ? 'Newer release published' : row === undefined ? '' : 'Installed' : word);
+  // A package that is not this listing's copy is only installed, for the row: how it came is in the tooltip, and on the page.
+  const status = releaseBusy ? 'Changing release…' : unverified !== undefined ? 'Installed' : word === undefined || word === '' ? update ? 'Newer release published' : row === undefined ? '' : 'Installed' : word;
   const localVersion = row?.plugin.version;
   const version = localVersion === undefined || localVersion === '' ? plugin.latest_version : localVersion;
   const name = plugin.name || plugin.id;
   const rating = ratingOf(plugin);
-  // A release this Omniview cannot run says which one it needs, in the room of the rating: nothing here can be installed.
-  const needs = row === undefined ? plugin.compatibility_reason : undefined;
   return (
     <button type="button" className={rowStyles.row} data-pl-part="row" data-pl-id={plugin.id} data-pl-selected={selected ? 'true' : 'false'} aria-current={selected ? 'true' : undefined} onClick={() => {
       choose(plugin.id);
@@ -75,16 +74,14 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
         </span>
         {' '}
         <Line gap={6} data-pl-part="row-line2">
-          {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <span data-pl-part={update ? 'row-update' : undefined}>{status}{status === unverified ? ' ' : ' · '}</span>}
-          <span className={rowStyles.clip} data-ov-clip="">{needs ?? [plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
+          {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <><span data-pl-part={update ? 'row-update' : undefined} {...(unverified === undefined || releaseBusy ? {} : tip(unverified))}>{status}</span>{' · '}</>}
+          <span className={rowStyles.clip} data-ov-clip="">{[plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
         </Line>
       </span>
-      {needs === undefined ? (
-        <span className={styles.score}>
-          {rating === undefined ? null : <><Rating value={rating} /><span aria-hidden="true">·</span></>}
-          <span role="img" aria-label={`${plugin.download_count.toLocaleString('en-US')} downloads`}>{compactCount(plugin.download_count)}</span>
-        </span>
-      ) : null}
+      <span className={styles.score}>
+        {rating === undefined ? null : <><Rating value={rating} /><span aria-hidden="true">·</span></>}
+        <span role="img" aria-label={`${plugin.download_count.toLocaleString('en-US')} downloads`}>{compactCount(plugin.download_count)}</span>
+      </span>
     </button>
   );
 });

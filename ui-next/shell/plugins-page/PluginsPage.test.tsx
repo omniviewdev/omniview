@@ -526,7 +526,9 @@ describe('registry', () => {
 
     await user.click(screen.getByRole('radio', { name: 'Registry 1' }));
     const row = rowOf('Berry');
-    expect(row).toHaveTextContent(sentence);
+    // One word in the row, which has no room for a sentence, and the sentence in its tooltip.
+    expect(row).not.toHaveTextContent(sentence);
+    expect(within(row).getByText('Installed')).toHaveAttribute('data-ov-tip', sentence);
     expect(row).toHaveTextContent('2.0.0');
     expect(row).not.toHaveTextContent('1.0.0');
     await waitFor(() => expect(detail().querySelector('[data-pl-part="lane"]')).toHaveTextContent(sentence));
@@ -1617,10 +1619,10 @@ describe('registry', () => {
     expect(pages).toEqual([0, 1, 2]);
   });
 
-  it('says once, on the row and on the page, which version a plugin with none for this Omniview needs', async () => {
+  it('says once, on the page, which version a plugin with none for this Omniview needs', async () => {
     const reason = 'Update Omniview to 9.0.0 or newer.';
     await mount([], { entries: [], registry: registryFixture({
-      catalog: async () => [catalogEntry('berry', { compatibility_reason: reason })],
+      catalog: async () => [catalogEntry('berry')],
       releases: async () => ({ versions: [publishedRelease('2.0.0', { compatible: false, compatibility_reason: reason })], effectiveChannel: 'stable', more: false }),
     }) });
     const user = userEvent.setup();
@@ -1630,13 +1632,12 @@ describe('registry', () => {
     const page = screen.getByRole('region', { name: 'Berry' });
     expect(within(page).getByRole('status')).toHaveTextContent(new RegExp(`^${reason}$`));
     expect(install).toHaveAccessibleDescription(reason);
-    expect(document.querySelector('[data-pl-id="berry"]')).toHaveTextContent(reason);
   });
 
   it('offers nothing to press for a plugin whose releases are all of an older format, however many there are', async () => {
     const reason = 'No version for Omniview 0.37 yet';
     await mount([], { entries: [], registry: registryFixture({
-      catalog: async () => [catalogEntry('berry', { compatibility_reason: reason })],
+      catalog: async () => [catalogEntry('berry')],
       releases: async () => ({ versions: [publishedRelease('2.0.0', { compatible: false, compatibility_reason: reason, built_for_older: true })], effectiveChannel: 'stable', more: true }),
     }) });
     const user = userEvent.setup();
