@@ -1,0 +1,31 @@
+@layer ov.shell {
+  /* Where an action runs: every chip is shown, on as many lines as they need. A chip longer than the line is cut in its middle. */
+  .place {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  .place > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* The count of a scope's values is a button for the focus and the tip that lists them, drawn as the chip it holds. */
+  .count {
+    display: inline-flex;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: default;
+  }
+
+  .count:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 1px;
+  }
+}
