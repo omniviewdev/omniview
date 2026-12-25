@@ -391,6 +391,50 @@ async function exerciseLane(browser, url, verify) {
   verify(`without an identity the caller's commands stand at the end (${Math.round(unnamed.before)} px, ${Math.round(unnamed.after)} px)`, unnamed.before > 100 && unnamed.after <= 9);
 }
 
+// What a caller that saves relies on: the stored text is where undo begins, its folded region stays folded as it grows, and a comparison opens at its change.
+async function exerciseStored(browser, url, verify) {
+  const open = async (query) => {
+    const page = await browser.newPage({ viewport: viewports['1280x800'], deviceScaleFactor: 1 });
+    page.on('pageerror', (error) => verify(error.message, false));
+    await page.goto(`${new URL(fixture, url).href}?${query}`);
+    await page.locator('.monaco-editor .view-line').first().waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await frames(page, 4);
+    return page;
+  };
+  const page = await open('stored');
+  const editor = page.locator(editorSelector);
+  const value = () => page.evaluate(() => window.editorStored.value);
+  const save = async (text) => {
+    await page.evaluate((next) => window.editorStored.save(next), text);
+    await frames(page, 3);
+  };
+  const folded = () => editor.locator('.inline-folded').count();
+  const seen = () => editor.innerText();
+  await editor.locator('.inline-folded').waitFor({ state: 'attached' });
+  // A newer stored text: two lines above the region, and another writer's entry at the end of it.
+  const next = (await value()).replace('  managedFields:\n', '  generation: 2\n  revision: 2\n  managedFields:\n').replace('\nspec:\n', '\n    - manager: other\n      operation: Apply\nspec:\n');
+  await save(next);
+  verify('the region is folded as soon as it has grown', await folded() === 1 && !(await seen()).includes('other'));
+  await frames(page, 40);
+  verify('the region stays folded once the language has read it again', await folded() === 1 && !(await seen()).includes('other'));
+  await editor.locator('.view-line').filter({ hasText: /image:/ }).first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('Z');
+  for (let press = 0; press < 6; press++) await page.keyboard.press('ControlOrMeta+z');
+  await frames(page, 3);
+  verify('undo goes no further back than the stored text', await value() === next);
+  for (let press = 0; press < 6; press++) await page.keyboard.press('ControlOrMeta+Shift+z');
+  await frames(page, 3);
+  verify('redo brings back what was typed', (await value()).includes('example.test/api:1Z'));
+  await page.context().close();
+
+  const compared = await open('diff');
+  await compared.locator('.monaco-diff-editor .editor.modified .view-line').filter({ hasText: /changed/ }).first().waitFor({ state: 'visible', timeout: 5000 })
+    .then(() => verify('a comparison opens at its first change', true), () => verify('a comparison opens at its first change', false));
+  await compared.context().close();
+}
+
 const rounded = (n) => Math.round(n * 10) / 10;
 const span = (points) => [Math.min(...points), Math.max(...points)].map(rounded);
 
@@ -609,6 +653,10 @@ try {
           if (!pass) failures.push(`${key}: ${message}`);
         });
         console.log(key, JSON.stringify(report[key]));
+        await exerciseStored(browser, url, (message, pass) => {
+          console.log(`${engine}/stored ${pass ? 'ok' : 'FAILED'}: ${message}`);
+          if (!pass) failures.push(`${engine}/stored: ${message}`);
+        });
         await exerciseLane(browser, url, (message, pass) => {
           console.log(`${engine}/lane ${pass ? 'ok' : 'FAILED'}: ${message}`);
           if (!pass) failures.push(`${engine}/lane: ${message}`);
