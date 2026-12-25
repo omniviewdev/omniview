@@ -1272,6 +1272,60 @@ describe('an edit on the schema page of one object', () => {
     expect(screen.getByText('Object replaced')).toBeVisible();
   });
 
+  /** The draft has `mine` as the label, the object `theirs`, and Review has said so. */
+  const inConflict = async (mine: string, theirs: Value) => {
+    const page = await openValve();
+    type(await editYaml(page.user, undefined), 'label: old', `label: ${JSON.stringify(mine)}`);
+    await page.later(valve(theirs, '42'));
+    await press(page.user, 'Review');
+    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    await waitFor(() => {
+      expect(within(both).getByRole('button', { name: 'Keep my value' })).not.toHaveAttribute('aria-disabled');
+    }, LONG);
+    return { ...page, both };
+  };
+  const labelled = (label: string) => map({ size: int('9007199254740993'), label: text(label), phase: text('Open'), uid: text('u-1') });
+
+  it('cuts two long sides just before they first differ, and opens them whole', async () => {
+    const lead = 'x'.repeat(400);
+    const { user, both } = await inConflict(`${lead}-mine`, labelled(`${lead}-theirs`));
+    expect(both.textContent).toContain(`\u2026${'x'.repeat(39)}-mine`);
+    expect(both.textContent).toContain(`\u2026${'x'.repeat(39)}-theirs`);
+    await user.click(within(both).getByRole('button', { name: 'Show whole' }));
+    expect(within(both).getByText(`${lead}-mine`)).toBeVisible();
+    expect(within(both).getByText(`${lead}-theirs`)).toBeVisible();
+  });
+
+  it('shows a character that would reorder a value as its escape, and a text that says Removed apart from a removed member', async () => {
+    const { both } = await inConflict('Removed', labelled('a\u202egpj.exe'));
+    expect(both.textContent).toContain('a\\u{202e}gpj.exe');
+    expect(within(both).getByText('Removed').closest('em')).toBeNull();
+  });
+
+  it('draws a whole number beyond what a double holds', async () => {
+    const page = await openValve();
+    type(await editYaml(page.user, undefined), 'size: 9007199254740993', 'size: 9007199254740995');
+    await page.later(valve(map({ size: int('9007199254740997'), label: text('old'), phase: text('Open'), uid: text('u-1') }), '42'));
+    await press(page.user, 'Review');
+    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    await waitFor(() => {
+      expect(both.textContent).toMatch(/Mine.*9007199254740995.*Theirs.*9007199254740997/);
+    }, LONG);
+  });
+
+  it('takes no answer to a value the person has not been shown, and says at Take theirs that the text is rewritten', async () => {
+    const { later, both } = await inConflict('mine', labelled('theirs'));
+    expect(within(both).getByRole('button', { name: 'Take theirs' })).toHaveAttribute('data-ov-tip', 'Rewrites the text');
+    // The host has not yet said which of the newer values may be secret.
+    wire.covered = async () => Promise.withResolvers<unknown>().promise;
+    await later(valve(labelled('newer'), '43'));
+    for (const name of ['Keep my value', 'Take theirs']) {
+      expect(within(both).getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true');
+    }
+
+    expect(both.textContent).not.toMatch(/theirs\b|newer/);
+  });
+
   it('refuses a draft made in a form that the object is no longer read in, before the host is asked', async () => {
     const { user, later, client } = await openValve();
     await typedLabel(user);
