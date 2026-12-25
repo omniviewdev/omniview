@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { NoticesStore } from '../../shell';
 import { useHostBarItem, type HostBarSpec } from '../../plugins/host/placements/hostItems';
-import { watchUpdateNotices } from './notices';
 import type { Updates } from './store';
 import { UpdatesDialog } from './UpdatesDialog';
 import type { PluginUpdate } from './types';
@@ -59,9 +58,13 @@ export function UpdatesHost({ updates, isMain, notices, onReview }: UpdatesHostP
     let stopNotices: (() => void) | undefined;
     let live = true;
     const stop = updates.attach({ main });
-    void main.then((own) => {
+    // Loaded after the first frame's code: nothing is said of an update before the host answered.
+    void main.then(async (own) => {
       if (own && live) {
-        stopNotices = watchUpdateNotices(updates, notices);
+        const { watchUpdateNotices } = await import('./notices');
+        if (live) {
+          stopNotices = watchUpdateNotices(updates, notices);
+        }
       }
     });
     return () => {

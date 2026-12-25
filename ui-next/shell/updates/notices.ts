@@ -2,7 +2,7 @@ import type { NoticesStore } from '../../shell';
 import type { NoticeInput, NoticesState } from '../core/notices/types';
 import type { Updates } from './store';
 import type { PluginUpdate } from './types';
-import { waitedFor } from './words';
+import { waitedFor } from './waited';
 
 // What the window's notices say of updates: one for each version and phase, and one for each set of plugin updates. A phase the person watches in the open dialog, and one a restored record already said, raises none.
 

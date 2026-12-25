@@ -4,7 +4,8 @@ import { RELEASE_REFUSALS } from '../plugins-page/releaseRefusals';
 import type { Updates, UpdatesSnapshot } from './store';
 import type { PluginUpdate, PluginUpdateRefusal } from './types';
 import styles from './UpdatesDialog.module.css';
-import { channelName, waitedFor } from './words';
+import { waitedFor } from './waited';
+import { channelName } from './words';
 
 // The plugins' part of the Software update dialog. It is a chunk of its own: most windows never open the dialog with a plugin to say something of.
 
