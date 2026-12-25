@@ -95,6 +95,9 @@ const fieldOf = (at: EventTarget | null): string | undefined => (at instanceof E
 
 const Live = createContext<Readonly<Record<string, SchemaFormLive>> | undefined>(undefined);
 
+/** Whether what a secret holds was not given to the form (`secretsWithheld`). */
+const Withheld = createContext(false);
+
 /** What the caller says at fields (`notes`). */
 const Notes = createContext<Readonly<Record<string, ReactNode>> | undefined>(undefined);
 
@@ -163,6 +166,8 @@ export type SchemaFormProps = {
    * What a field with no value is called where the word is not "Not set": an action's form says "Default", since what is not sent is left to what runs it. A required field then has no placeholder, as it cannot be left.
    */
   readonly unsetLabel?: string | undefined;
+  /** The draft was made without what the secrets hold, and one left empty keeps what is stored: an empty secret says "Unchanged", not "Not set", unless the draft holds null there. */
+  readonly secretsWithheld?: boolean | undefined;
   /** What is true of fields now, by JSON Pointer. It changes nothing of the draft: an empty field stays empty. */
   readonly live?: Readonly<Record<string, SchemaFormLive>> | undefined;
   /**
@@ -401,6 +406,7 @@ type SlotProps = {
 
 /** The field around a control: its label, its description and its lane. */
 function Slot({ node, label, message, secret, status, children }: SlotProps) {
+  const withheld = useContext(Withheld);
   const { help: description, info } = describedBy(node);
   const help = status === undefined || description === undefined ? status ?? description : `${status}. ${description}`;
   return (
@@ -412,7 +418,7 @@ function Slot({ node, label, message, secret, status, children }: SlotProps) {
       info={info}
       message={message}
       lane
-      mark={secret === true ? { icon: 'lock', label: 'Secret', detail: 'Its value is never shown.' } : undefined}
+      mark={secret === true ? { icon: 'lock', label: 'Secret', detail: withheld ? 'Its value is never shown. Leave it empty to keep it.' : 'Its value is never shown.' } : undefined}
     >
       {children}
     </Field>
@@ -520,6 +526,7 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
 
 function Leaf({ node, label, path, value, original, element, sentence, held, state, actions }: LeafProps) {
   const unsetLabel = useContext(UnsetLabel);
+  const withheld = useContext(Withheld);
   const live = useContext(Live)?.[pointerOf(path)];
   const status = live?.status;
   const message = messageOf(sentence);
@@ -545,11 +552,14 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
     case 'secret': {
       // Its value is given to no part of the document: the input holds only what is typed, and says whether the caller's draft held one.
       const saved = typeof original === 'string';
+      // A null is no value and is given to the form: it alone is known to be empty.
+      const kept = withheld && original !== null;
       return (
         <>
           <Slot node={node} label={label} message={message} status={status} secret>
             <SecretInput
               presence={saved && state !== 'cleared' ? 'set' : 'unset'}
+              unsetLabel={kept ? 'Unchanged' : undefined}
               changed={state === 'typed'}
               invalid={message !== undefined}
               onValueChange={(text) => {
@@ -1032,7 +1042,7 @@ function shiftSet(entries: ReadonlySet<string>, list: string, index: number): Re
   }));
 }
 
-type BodyProps = Omit<SchemaFormProps, 'fields' | 'value' | 'errors' | 'unsetLabel' | 'live' | 'notes'> & {
+type BodyProps = Omit<SchemaFormProps, 'fields' | 'value' | 'errors' | 'unsetLabel' | 'secretsWithheld' | 'live' | 'notes'> & {
   readonly model: FormModel;
   readonly draft: SchemaFormObject;
   readonly errors: ErrorList;
@@ -1486,7 +1496,7 @@ function withoutKey(held: ReadonlyMap<string, Pending>, key: string): ReadonlyMa
  * @category Inputs
  * @icon list-checks
  */
-export function SchemaForm({ label, fields, additional, value, onValueChange, errors, notes, onSubmit, submit, cancel, unsetLabel, live, fill, ...rest }: SchemaFormProps) {
+export function SchemaForm({ label, fields, additional, value, onValueChange, errors, notes, onSubmit, submit, cancel, unsetLabel, secretsWithheld = false, live, fill, ...rest }: SchemaFormProps) {
   const model = useMemo(() => admitModel(fields, undefined, additional), [fields, additional]);
   const draft = useMemo(() => admitDraft(value), [value]);
   const list = useMemo(() => ('refusal' in model ? NO_ERRORS : redactErrors(model.model, admitErrors(errors))), [model, errors]);
@@ -1510,7 +1520,9 @@ export function SchemaForm({ label, fields, additional, value, onValueChange, er
     <UnsetLabel.Provider value={unsetLabel}>
       <Live.Provider value={live}>
         <Notes.Provider value={notes}>
-          <Body {...dataAttributes(rest)} label={label} onValueChange={onValueChange} onSubmit={onSubmit} submit={submit} cancel={cancel} model={model.model} draft={draft.draft} errors={list} fill={fill} />
+          <Withheld.Provider value={secretsWithheld}>
+            <Body {...dataAttributes(rest)} label={label} onValueChange={onValueChange} onSubmit={onSubmit} submit={submit} cancel={cancel} model={model.model} draft={draft.draft} errors={list} fill={fill} />
+          </Withheld.Provider>
         </Notes.Provider>
       </Live.Provider>
     </UnsetLabel.Provider>

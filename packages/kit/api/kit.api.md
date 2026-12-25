@@ -4766,6 +4766,7 @@ export type SchemaFormProps = {
     readonly submit?: SchemaFormSubmit | undefined;
     readonly cancel?: FormCancel | undefined;
     readonly unsetLabel?: string | undefined;
+    readonly secretsWithheld?: boolean | undefined;
     readonly live?: Readonly<Record<string, SchemaFormLive>> | undefined;
     readonly fill?: Readonly<Record<string, string | boolean>> | undefined;
 } & DataAttributes;

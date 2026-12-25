@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 30,
+  "revision": 31,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:21bd80c3d9ba89f1fe47b840bddfdd54176ab769c2e0f18c199ee11165992cd4",
+  "digest": "sha256:9436c6085fa6d100f55a25b80763cfc2fdbac09ab8516173b0b2119d639148ad",
   "items": [
     {
       "key": "export:AccessChip",
@@ -13876,6 +13876,10 @@
     {
       "key": "member:SchemaFormProps.onValueChange",
       "since": 0
+    },
+    {
+      "key": "member:SchemaFormProps.secretsWithheld",
+      "since": 31
     },
     {
       "key": "member:SchemaFormProps.submit",

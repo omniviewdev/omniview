@@ -2358,6 +2358,13 @@ describe('write-only values on the host pages of one object', () => {
     expect(within(at).getByRole('button', { name: 'Keep my value' })).toHaveFocus();
   });
 
+  it('says at a write-only field that it is unchanged, and nothing of it above the form', async () => {
+    await editing();
+    const token = await screen.findByLabelText<HTMLInputElement>('token', { selector: 'input' }, LONG);
+    expect(token.placeholder).toBe('Unchanged');
+    expect(screen.queryByText(/Write-only values are not shown/)).toBeNull();
+  });
+
   it('draws neither side of a write-only value in a conflict, and taking theirs takes the typed one out', async () => {
     const { later } = await editing();
     const token = await screen.findByLabelText('token', { selector: 'input' }, LONG);

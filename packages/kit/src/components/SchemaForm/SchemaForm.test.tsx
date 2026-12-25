@@ -1020,6 +1020,13 @@ describe('SchemaForm with what is true now', () => {
 describe('what the caller says at a field', () => {
   const SPEC: readonly SchemaFormField[] = [{ name: 'spec', label: 'spec', types: ['object'], children: [{ name: 'farbe', label: 'farbe', types: ['string'] }, { name: 'form', label: 'form', types: ['string'] }] }];
 
+  it('says of an empty secret whose value it was not given that it is unchanged, and "Not set" only where the draft holds null', () => {
+    render(<Draft fields={[{ name: 'token', label: 'Token', types: ['string'], writeOnly: true }, { name: 'pass', label: 'Pass', types: ['string', 'null'], writeOnly: true }]} initial={{ pass: null }} secretsWithheld />);
+    expect(screen.getByLabelText<HTMLInputElement>('Token').placeholder).toBe('Unchanged');
+    expect(described(screen.getByLabelText('Token'))).toContain('Leave it empty to keep it.');
+    expect(screen.getByLabelText<HTMLInputElement>('Pass').placeholder).toBe('Not set');
+  });
+
   it('draws a note within the field of its pointer, and one whose field is not drawn above the form', () => {
     render(<Draft fields={SPEC} initial={{ spec: { farbe: 'blau' } }} notes={{ '/spec/farbe': <p>Theirs: gruen</p>, '/spec/gone': <p>Theirs: nothing</p> }} />);
     const farbe = screen.getByRole('textbox', { name: 'farbe' });

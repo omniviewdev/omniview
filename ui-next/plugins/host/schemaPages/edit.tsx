@@ -730,7 +730,6 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
             <div hidden={inReview}>
               <Stack gap={8} align="stretch">
                 {unformed ? <Notice>There is no form for this object, and it holds a write-only value, so it cannot be edited here.</Notice> : formNote === undefined ? null : <Text as="p" tone="muted">{formNote}</Text>}
-                {mask.held && !unformed ? <Text as="p" tone="muted">Write-only values are not shown. Leave a field empty to keep its value, or type a new one.</Text> : null}
                 {mode === 'yaml' ? (
                   captured === undefined ? <LoadingRegion label="Loading the object" /> : (
                     <>
@@ -750,6 +749,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
                     fields={form.fields}
                     value={formDraft}
                     errors={marks}
+                    secretsWithheld
                     notes={atFields && conflicts.length > 0 ? Object.fromEntries(conflicts.map((conflict) => [conflict.pointer, <Conflicted key={conflict.pointer} {...answer} conflict={conflict} />])) : undefined}
                     onValueChange={(next) => {
                       setFormDraft(next);
