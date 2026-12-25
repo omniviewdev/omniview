@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BrandMark, Button, EmptyState, IconButton, InspectorPanel, KeyValue, ListRows, MiddleEllipsis, MissingValue, Notice, SectionCard, compactAge, tip, useAge, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
 import type { BindMode } from './BindSheet';
 import { capWords } from './core/leases';
-import { stampOf } from './core/text';
+import { localOf, stampOf } from './core/text';
 import type { Face, Row, UsedBy as Use } from './core/types';
 import { BIND, DELETE, ENTRY, ISSUED, MISSING, PAGE } from './core/words';
 import { CredentialState, useCredentialHeader } from './CredentialState';
@@ -24,7 +24,7 @@ function Expiry({ at }: { readonly at: number }) {
   const age = useAge(at, compactAge);
   return (
     <>
-      <span data-cu-part="expiry">{age.startsWith('in ') ? age : `${age} ago`}</span> <span className={styles.muted}>{stampOf(at)}</span>
+      <span data-cu-part="expiry">{age.startsWith('in ') ? age : `${age} ago`}</span> <span className={styles.muted} {...tip(stampOf(at))}>{localOf(at)}</span>
     </>
   );
 }
@@ -68,11 +68,11 @@ function Facts({ row }: { readonly row: Row }) {
   }
 
   if (row.created !== undefined) {
-    facts.push({ label: 'Created', value: stampOf(row.created) });
+    facts.push({ label: 'Created', value: <span {...tip(stampOf(row.created))}>{localOf(row.created)}</span> });
   }
 
   if (row.updated !== undefined) {
-    facts.push({ label: 'Updated', value: stampOf(row.updated) });
+    facts.push({ label: 'Updated', value: <span {...tip(stampOf(row.updated))}>{localOf(row.updated)}</span> });
   }
 
   if (row.form === 'credential' && row.kind === 'stored') {

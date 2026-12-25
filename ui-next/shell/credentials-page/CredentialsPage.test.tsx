@@ -44,6 +44,12 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 } });
 
 const NOW = Date.UTC(2026, 11, 7, 10, 0, 0);
+/** An instant as this machine's clock says it: `2026-11-14 12:03`. */
+const clock = (instant: string): string => {
+  const at = new Date(instant);
+  const two = (part: number): string => String(part).padStart(2, '0');
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+};
 
 beforeAll(() => {
   installPopover();
@@ -304,7 +310,10 @@ describe('the detail', () => {
       expect(detail.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent).toBe(value);
     }
 
-    expect(detail.getByText('Created', { selector: 'dt' }).nextElementSibling?.textContent).toBe('2026-11-20 08:00 UTC');
+    const created = detail.getByText('Created', { selector: 'dt' }).nextElementSibling;
+    // The person's own clock, with the instant in UTC in the tooltip.
+    expect(created?.textContent).toBe(clock('2026-11-20T08:00:00Z'));
+    expect(created?.firstElementChild).toHaveAttribute('data-ov-tip', '2026-11-20 08:00 UTC');
     const used = within(detail.getByRole('list', { name: 'What uses this credential' }));
     expect(used.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['ProductionConnected \u00b7 Slot api', 'StagingDisconnected \u00b7 Slot api']);
     expect(detail.queryByText('Lease')).toBeNull();
@@ -316,7 +325,7 @@ describe('the detail', () => {
     const lease = within(detailOf()).getByRole('heading', { level: 3, name: 'Lease' }).closest<HTMLElement>('[data-cu-part="lease"]')!;
     const row = (label: string) => within(lease).getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
     expect(row('State')).toBe('Active');
-    expect(row('Expires')).toBe('in 42m 2026-12-07 10:42 UTC');
+    expect(row('Expires')).toBe(`in 42m ${clock('2026-12-07T10:42:00Z')}`);
     expect(row('Issuer')).toBe('Delta Vault · tokens');
     expect(row('Candidate')).toBe('renewable');
     expect(row('Longest lease')).toBe('1 hour (host default)');
@@ -732,7 +741,7 @@ describe('a lease that moves', () => {
     const { twin, clock: timers } = await drawn();
     press('Show details of deploy token');
     const expires = () => within(detailOf()).getByText('Expires', { selector: 'dt' }).nextElementSibling?.textContent;
-    expect(expires()).toBe('in 42m 2026-12-07 10:42 UTC');
+    expect(expires()).toBe(`in 42m ${clock('2026-12-07T10:42:00Z')}`);
     // A renewal installs a lease that ends later: the window is told that it moved, and nothing else.
     twin.set(withLease(twin.world(), 'atlas', 'cr-active', { state: 'active', expires: new Date(NOW + 90 * 60_000).toISOString() }));
     vi.setSystemTime(NOW + 5 * 60_000);
@@ -753,7 +762,7 @@ describe('a lease that moves', () => {
     const expires = () => within(detailOf()).getByText('Expires', { selector: 'dt' }).nextElementSibling?.textContent;
     // What the page reads when it is shown, but the list of plugins and what they declare (asked once): the status, then each plugin.
     const shown = twin.calls.filter((call) => !['plugins', 'declarations', 'issuers'].includes(call.name)).map((call) => call.name);
-    expect(expires()).toBe('in 42m 2026-12-07 10:42 UTC');
+    expect(expires()).toBe(`in 42m ${clock('2026-12-07T10:42:00Z')}`);
     // The window was hidden, and what the host said of the renewal was never heard: the service holds the lease that ends later, and nothing told the page.
     twin.set(withLease(twin.world(), 'atlas', 'cr-active', { state: 'active', expires: new Date(NOW + 90 * 60_000).toISOString() }));
     const before = twin.calls.length;

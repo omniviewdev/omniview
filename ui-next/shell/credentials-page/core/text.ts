@@ -31,7 +31,10 @@ export function instantOf(value: unknown): number | undefined {
   return Number.isFinite(time) && time > 0 ? time : undefined;
 }
 
-/** An instant in words that do not depend on the machine's zone: `2026-11-14 11:03 UTC`. */
+/** An instant by the person's own clock, as it is shown: `2026-11-14 12:03`. */
+export const localOf = (time: number): string => new Date(time).toLocaleString('sv-SE').slice(0, 16);
+
+/** An instant in UTC, for the tooltip of a time that is shown: `2026-11-14 11:03 UTC`. */
 export const stampOf = (time: number): string => `${new Date(time).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
 /** A canonical key for a plugin's credential: a tuple, so that ids which contain each other never run together. */
