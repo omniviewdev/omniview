@@ -204,6 +204,11 @@
     flex: 0 0 auto;
   }
 
+  /* Where a kind follows, the end of the name gives way to nothing but the room itself: the head and the kind give way first. */
+  .title:has(> .kind) > .tail {
+    flex-shrink: 0;
+  }
+
   /* The kind after a resource's name gives way before the name's head does. */
   .kind {
     flex: 0 100000 auto;
