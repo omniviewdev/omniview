@@ -12,6 +12,7 @@ import { heightOf, useMeasure, widthOf } from './useMeasure';
 import { useResize } from './useResize';
 import { useRowModel, type SortedRow } from './useRowModel';
 import { useRowArrows } from './useRowArrows';
+import { useRowTabStop } from './useRowTabStop';
 import { useVisibleColumns } from './useVisibleColumns';
 
 /** Rows mounted beyond the viewport on each side. Measured, not assumed (plan 3.3 item 3). */
@@ -99,7 +100,7 @@ const SCROLLED_AXES = [undefined, 'inline', 'block', 'inline block'] as const;
 
 /**
  * A table of rows: a named scroll region holding a native table, with a sticky header, sortable columns, an optional selection column and
- * rows that are mounted only while they are in view. The arrows move between the controls in the rows (`useRowArrows`). It is built on TanStack Table (the row model and the adaptive sort) and TanStack
+ * rows that are mounted only while they are in view. The controls in the rows are one Tab stop (`useRowTabStop`), and the arrows move between them (`useRowArrows`). It is built on TanStack Table (the row model and the adaptive sort) and TanStack
  * Virtual (the window). Rows have one fixed height from the density tokens, and nothing in a row measures or subscribes: a patch to one
  * record renders one row, a click on a checkbox two at most, hover none, and the table has one click handler however many rows it holds.
  * Column widths come from `TableFit`: declared widths, plus a sampled measurement for text columns, and the widths of the person's `layout`.
@@ -138,6 +139,7 @@ export function DataTable<TRow>({
   const regionRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLSpanElement>(null);
   useRowArrows(regionRef);
+  useRowTabStop(regionRef);
   // Which axes the region is scrolled on, as bits (1 sideways, 2 down): the pinned edge's line shows by it, and on glass, where a sticky cell is clear at rest, so does its cover.
   const [scrolled, setScrolled] = useState(0);
   const scrolledRef = useRef(0);
