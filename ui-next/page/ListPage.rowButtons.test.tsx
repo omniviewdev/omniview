@@ -1,5 +1,5 @@
 import { MenuHost, type MenuItem } from '@omniviewdev/kit';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
@@ -160,6 +160,17 @@ describe('ListPage: the Columns command adds and removes row buttons', () => {
     await userEvent.click(box('Run'));
     expect(stored()).toEqual(['x:stop']);
     expect(screen.queryByRole('button', { name: 'Run for alpha' })).toBeNull();
+  });
+
+  it('keeps the order the added ones are moved to', async () => {
+    const stored = drawStored();
+    await userEvent.click(screen.getByRole('button', { name: 'Columns' }));
+    await userEvent.click(box('Run'));
+    await userEvent.click(box('Stop'));
+
+    fireEvent.keyDown(box('Stop'), { key: 'ArrowUp', altKey: true });
+
+    expect(stored()).toEqual(['x:stop', 'x:run']);
   });
 
   it('lets a fifth be added by no one, and says the limit', async () => {
