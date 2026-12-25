@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 13,
+  "revision": 14,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:06c2e734c09f42557fcc9c3180593aa1ec8f350b5ff2af614ed284726ac9043f",
+  "digest": "sha256:8100b19752a0eb35fab15925464d2f6d101df0cd1edaa0fb5feea8c1e147d4d5",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -1389,12 +1389,20 @@
       "since": 0
     },
     {
+      "key": "member:DetailChartSection.loading",
+      "since": 14
+    },
+    {
       "key": "member:DetailChartSection.max",
       "since": 0
     },
     {
       "key": "member:DetailChartSection.min",
       "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.needsSource",
+      "since": 14
     },
     {
       "key": "member:DetailChartSection.placement",
@@ -2029,6 +2037,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection.loading",
+      "since": 14
+    },
+    {
       "key": "member:DetailSection.max",
       "since": 0
     },
@@ -2039,6 +2051,10 @@
     {
       "key": "member:DetailSection.min",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection.needsSource",
+      "since": 14
     },
     {
       "key": "member:DetailSection.parts",
@@ -2241,12 +2257,20 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=chart].loading",
+      "since": 14
+    },
+    {
       "key": "member:DetailSection[kind=chart].max",
       "since": 0
     },
     {
       "key": "member:DetailSection[kind=chart].min",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=chart].needsSource",
+      "since": 14
     },
     {
       "key": "member:DetailSection[kind=chart].placement",
