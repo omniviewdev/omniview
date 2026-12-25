@@ -111,14 +111,12 @@ const pluginOf = (record: ActivityRecordLike): string | undefined => (record.sou
 
 function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operation['retry'], parent: BatchParent | undefined, resolve: SourceResolver): Operation {
   const { task } = record;
-  let batch: Operation['batch'] = parent;
-  if (record.batchChild && record.parentId !== undefined) {
-    const address = record.source.resource?.reference.address;
-    const scope = address?.scope;
-    const resource = address === undefined || !scope?.length ? address?.id
-      : `${address.id} (${scope.map(({ dimension, value }) => `${dimension}: ${value}`).join(', ')})`;
-    batch = { kind: 'child', parentId: record.parentId, skipped: record.batchSkipped === true, ...(resource === undefined ? {} : { resource }) };
-  }
+  const batch: Operation['batch'] = record.batchChild && record.parentId !== undefined
+    ? { kind: 'child', parentId: record.parentId, skipped: record.batchSkipped === true } : parent;
+  const address = record.source.resource?.reference.address;
+  const scope = address?.scope;
+  const resource = address === undefined || !scope?.length ? address?.id
+    : `${address.id} (${scope.map(({ dimension, value }) => `${dimension}: ${value}`).join(', ')})`;
 
   const plugin = pluginOf(record);
   const connection = record.source.connectionID;
@@ -131,6 +129,7 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     id,
     ...(record.attempt === undefined ? {} : { attempt: { id: record.id, number: record.attempt } }),
     ...(batch === undefined ? {} : { batch }),
+    ...(resource === undefined ? {} : { resource }),
     ...(retry === undefined ? {} : { retry }),
     title: record.presentation.title,
     actorLabel,

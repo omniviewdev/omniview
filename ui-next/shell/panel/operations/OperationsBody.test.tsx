@@ -718,6 +718,16 @@ describe('action attempts and batch outcomes', () => {
     });
   });
 
+  it('says of what an operation on one object is, batch or not', () => {
+    mount([task('alone', { title: 'Scale', source: {
+      pluginID: 'alpha', connectionID: 'c-1', resource: {
+        route: { connection: 'c-1' },
+        reference: { address: { provider: 'alpha', authority: 'authority', type: 'inventory', id: 'web', scope: [{ dimension: 'zone', value: 'shop' }] } },
+      },
+    } })]);
+    expect(cell('web (zone: shop)', 'operation')).toHaveTextContent('Scale · web (zone: shop)');
+  });
+
   it('distinguishes skipped, canceled and missing targets in a partial batch', () => {
     const parent = { ...task('batch', { title: 'Sync selected', state: 'failed' }), batchSize: 6 };
     const child = (zone: string, state: TaskState) => ({

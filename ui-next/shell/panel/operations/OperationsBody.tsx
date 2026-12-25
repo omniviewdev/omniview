@@ -52,9 +52,9 @@ function Clipped({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function operationCell({ title, actorLabel, attempt, batch }: Operation): ReactNode {
+function operationCell({ title, actorLabel, attempt, batch, resource }: Operation): ReactNode {
   const retry = attempt !== undefined && attempt.number > 1;
-  if (actorLabel === undefined && batch === undefined && !retry) {
+  if (actorLabel === undefined && batch === undefined && !retry && resource === undefined) {
     return <Clipped>{title}</Clipped>;
   }
 
@@ -71,7 +71,7 @@ function operationCell({ title, actorLabel, attempt, batch }: Operation): ReactN
       )}
       {retry ? <><Chip size="small" tone="muted">{`Attempt ${String(attempt.number)}`}</Chip>{' '}</> : null}
       <span>{title}</span>
-      {batch?.kind !== 'child' || batch.resource === undefined ? null : <>{' · '}<span>{batch.resource}</span></>}
+      {resource === undefined ? null : <>{' · '}<span>{resource}</span></>}
     </Clipped>
   );
 }
