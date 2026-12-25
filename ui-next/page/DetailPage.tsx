@@ -41,6 +41,8 @@ import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabConten
 import type { RouteParams } from './detailIdentity';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
+import { CELL_LIMITS } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
+import { clipText } from './sectionClip';
 import { limitSections, own, SECTION_LIMITS, type Cut } from './sectionLimits';
 import { keepDetailTab, keptDetailTab } from './kept';
 import type { PageMemory } from './memory';
@@ -203,7 +205,7 @@ function SectionView({ section, cut, initialFit }: SectionProps) {
       );
     case 'list':
       return (
-        <SectionCard title={section.title} count={count} actions={actions} data-detail-section={section.id}>
+        <SectionCard title={section.title} count={count} meta={typeof section.meta === 'string' ? clipText(section.meta, CELL_LIMITS.word) : undefined} actions={actions} data-detail-section={section.id}>
           <ListRows label={section.title} rows={listRows(section.rows)} />
           <More cut={cut} />
         </SectionCard>

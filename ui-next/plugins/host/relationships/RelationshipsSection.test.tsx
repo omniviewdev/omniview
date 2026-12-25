@@ -375,6 +375,11 @@ describe('the one-step relationship graph', () => {
       expect(screen.queryByRole('list', { name: 'Owns' })).toBeNull();
     }
 
+    // A read that lost to a newer version withholds nothing.
+    act(() => {
+      binding.sayState(stateOf({ phase: 'unavailable', freshness: 'stale', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'population_changed', message: 'Resources changed while the graph was being read.' } }));
+    });
+    expect(graph()).toBeInTheDocument();
     act(() => {
       binding.say(answer(), stateOf({ phase: 'denied', error: { code: 'FORBIDDEN', class: 'denied', message: 'Access refused.' } })); 
     });
@@ -586,6 +591,18 @@ describe('a read that failed', () => {
     expect(alert).toHaveTextContent(code);
     expect(alert).toHaveTextContent(hint);
     expect(alert).not.toHaveTextContent(/indexing/i);
+  });
+
+  it('keeps the answer it has where a read lost to a newer version of what it read, and says no failure of it', async () => {
+    const double = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)));
+    const shown = section()?.textContent;
+
+    await act(async () => {
+      double.binding.sayState(mapped({ code: 'UNAVAILABLE', message: 'Resources changed while the graph was being read.' }, { phase: 'unavailable', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'population_changed', message: 'Resources changed while the graph was being read.' } }));
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(section()?.textContent).toBe(shown);
   });
 
   it('shows the host diagnosis and searchable reason instead of generic connection advice', async () => {

@@ -33,7 +33,7 @@
   }
 
   /* Sections and the details stand apart from the rows; rows that go on in the scroller do not. */
-  .header:not(:has(+ .scroll > .reach)) {
+  .header:not(:has(+ .scroll > .reach:first-child)) {
     padding-block-end: var(--ov-spacing-8);
   }
 
@@ -51,7 +51,10 @@
   .message {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: var(--ov-spacing-4);
+    margin-block-end: var(--ov-spacing-8);
+    padding-inline: var(--ov-spacing-8);
   }
 
   /* The only scroller of the page. It takes what the header and footer leave. */
@@ -62,7 +65,7 @@
   }
 
   /* What the action reaches is two rows, which stay in view however long the header is. */
-  .scroll:has(> .reach) {
+  .scroll:has(> .reach:first-child) {
     min-block-size: calc(2 * (var(--ov-lh-16) + 2 * var(--ov-spacing-4)));
   }
 
@@ -164,13 +167,47 @@
   }
 
   /* A long name gives way after two lines, and a label or a type after one. */
-  .title > *,
+  /* A mark for assistive technology that draws nothing. */
+  .said {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .title code {
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
+    font-weight: 400;
+    white-space: pre-wrap;
+  }
+
+  /* A title with values is never clipped: what it says of the last one is as much a part of the question as the first. */
+  .title:not([data-parts]) > *,
   .clip {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow-wrap: anywhere;
+  }
+
+  /* A longer name is its start on one line, cut where it is too long, and then its end, which wraps where its glyphs are wide and is never cut. */
+  .ends > * {
+    display: block;
+    white-space: pre;
+  }
+
+  .ends > :first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ends > :last-child {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
 
   .line {

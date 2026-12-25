@@ -114,7 +114,7 @@ import { ConnectionQuestion, createConnectionActions, createConnectionsStore, cr
 import { connectionSettingsOf } from './connectionSettings';
 import { connectionsHostsOf } from './connectionsHost';
 import { createPageContext, PageContextSourceContext, readInOf, type PageContextSource, type PageFacts } from './context';
-import { admitPageApply, type PageApplyWindow } from './pageApply';
+import { admitPageApply, takenBackSentence, type PageApplyWindow } from './pageApply';
 import { createRowRecords, SelectionCleared, useSelectionClearedAfterCommit, useSelectionPublisher } from './pageSelection';
 import { choiceOfList } from './context/connection';
 import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
@@ -2457,9 +2457,9 @@ function useSidebarMenuNavigation(
 }
 
 /** The runner is replaced with its store on a React effect replay. Only its dialog outlet needs the new handle. */
-function WindowActionDialogs({ actions, pluginName }: { readonly actions: ActionHost; readonly pluginName: (id: string) => string }) {
+function WindowActionDialogs({ actions, pluginName, names }: { readonly actions: ActionHost; readonly pluginName: (id: string) => string; readonly names: ConnectionNames }) {
   const runner = useSyncExternalStore(actions.subscribe, () => actions.runner);
-  return <ActionDialogs runner={runner} pluginName={pluginName} />;
+  return <ActionDialogs runner={runner} pluginName={pluginName} names={names} />;
 }
 
 function WindowProviders({ actions, pageContext, commands, navigation, children }: {
@@ -2512,7 +2512,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       closed: (replaced) => {
         host.notices.store.notify({
           title: 'Couldn’t apply changes', severity: 'error', initiator: 'user',
-          detail: replaced ? 'The object changed. Review again. Nothing was changed.' : 'The page or connection changed before you approved the change. Nothing was changed.',
+          detail: takenBackSentence(replaced),
         });
       },
       subscribe: (listener) => {
@@ -3253,7 +3253,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         {terminals.prompt}
         {host.verbs === undefined ? null : <ConnectionQuestion questions={host.verbs.questions} />}
         {host.connections?.signIns === undefined ? null : <SignInPrompt signIns={host.connections.signIns} connections={host.connections.store} />}
-        <WindowActionDialogs actions={host.actions} pluginName={(plugin) => contributorName(entries, authority, plugin)} />
+        <WindowActionDialogs actions={host.actions} names={host.names} pluginName={(plugin) => contributorName(entries, authority, plugin)} />
         <SlotOverlayGate slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} connection={(plugin, connection) => host.names.named(plugin, connection) ?? 'the connection'} onUnloaded={() => {
           host.notices.store.notify({ severity: 'error', title: 'Extension slots did not load', detail: 'Turn them on again to retry.', initiator: 'user' });
         }} />

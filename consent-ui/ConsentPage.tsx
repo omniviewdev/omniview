@@ -97,8 +97,10 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly target: Target;
   /** Only the host's own questions have one: the relay's and the settings' do not. */
   readonly subject?: Subject;
+  /** The title in its parts, where it has a value: `value` marks one, and `name` is the parameter it is of. `title` is the same as one text. */
+  readonly titleParts?: readonly TitlePart[];
   /** The type that an action on a type is about, where the target names no object: its name for a person, and the dimension of its scope that selects objects by their id. */
-  readonly typeTarget?: { readonly name: string; readonly idDimension?: string };
+  readonly typeTarget?: { readonly name: string; readonly id?: string; readonly idDimension?: string };
   readonly origin?: Origin;
   /** The name of the connection does not say which one it is: its id is drawn beside it. */
   readonly showConnectionID?: true;
@@ -122,6 +124,8 @@ type Confirmation = BaseConfirmation & (
   | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' | 'plugin-install' }
   | { readonly stage: NativeStage; readonly details: NativeDetails }
 );
+
+export type TitlePart = { readonly text: string; readonly value?: true; readonly name?: string };
 
 type Prompt = { readonly request: Confirmation; readonly challenge: string };
 /** Draws the page in the theme that the host names. It is given what the host sent, which may be nothing. */
@@ -176,7 +180,10 @@ function decodeSubject(value: unknown): Subject | undefined {
   return { name, kind, meta, scope, scopeUnknown };
 }
 
-const isTypeTarget = (value: unknown) => isJsonObject(value) && hasOnly(value, ['name', 'idDimension']) && isText(value.name) && isOptionalText(value.idDimension);
+const isTitlePart = (part: unknown) => isJsonObject(part) && hasOnly(part, ['text', 'value', 'name']) && isText(part.text) && part.text !== ''
+  && (part.value === undefined || part.value === true) && isOptionalText(part.name);
+
+const isTypeTarget = (value: unknown) => isJsonObject(value) && hasOnly(value, ['name', 'id', 'idDimension']) && isText(value.name) && isOptionalText(value.id) && isOptionalText(value.idDimension);
 
 function decodeOrigin(value: unknown): Origin | undefined {
   if (!isJsonObject(value) || !hasOnly(value, originFields)) {
@@ -321,6 +328,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
   if ((data.subject !== undefined && subject === undefined) || (data.origin !== undefined && origin === undefined)
     || (data.context !== undefined && context === undefined)
     || (marksID !== undefined && marksID !== true)
+    || (data.titleParts !== undefined && !(Array.isArray(data.titleParts) && data.titleParts.length > 0 && data.titleParts.every(isTitlePart)))
     || (data.typeTarget !== undefined && !isTypeTarget(data.typeTarget))
     // A page asks only through a window, and its plugin is named.
     || (data.pageOf !== undefined && (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window'))

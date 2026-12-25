@@ -217,7 +217,7 @@ function GroupName({ group, closed, onToggle }: {
     return <span className={styles.groupName} {...dataAttributes(tip(group.label))}>{name}</span>;
   }
 
-  return <button type="button" className={styles.groupName} data-ov-part="group-toggle" aria-expanded={!closed} aria-label={group.label} onClick={() => {
+  return <button type="button" tabIndex={0} className={styles.groupName} data-ov-part="group-toggle" aria-expanded={!closed} aria-label={group.label} onClick={() => {
     onToggle(group.id);
   }}><Icon name="chevron-right" />{name}</button>;
 }

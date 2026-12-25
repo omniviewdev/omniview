@@ -57,6 +57,7 @@ export function RailItem({ label, icon, visual, brand, image, status, badge, cur
     <button
       {...dataAttributes({ ...rest, ...tip(problem === undefined ? name : `${name}\n${problem}`, { delay: 0 }) })}
       type="button"
+      tabIndex={0}
       className={styles.root}
       aria-label={name}
       aria-current={current === true ? 'true' : undefined}

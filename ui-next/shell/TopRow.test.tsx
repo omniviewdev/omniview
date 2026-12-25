@@ -21,9 +21,9 @@ const WIDGETS = { title: 'Widgets', icon: 'box', path: ['Acme', 'north', 'Widget
 const SCOPE: ShellRegistration = { plugin: { name: 'Acme' }, scope: [{ label: 'Connection', icon: 'server', text: 'north' }] };
 const NO_SCOPE: ShellRegistration = { plugin: { name: 'Acme' } };
 
-type Extras = { readonly registration?: ShellRegistration; readonly palette?: boolean; readonly settings?: boolean; readonly windowCommands?: PaletteBindings['windowCommands'] };
+type Extras = { readonly registration?: ShellRegistration; readonly palette?: boolean; readonly settings?: boolean; readonly windowCommands?: PaletteBindings['windowCommands']; readonly onNewTab?: () => void };
 
-function mount({ registration = SCOPE, palette = true, settings = true, windowCommands }: Extras = {}) {
+function mount({ registration = SCOPE, palette = true, settings = true, windowCommands, onNewTab }: Extras = {}) {
   installDialog();
   const announcer = createAnnouncer();
   const bindings: PaletteBindings = { store: makePalette({ announce: announcer.announce }).palette, announcer, opening: () => ({}), windowCommands };
@@ -31,6 +31,7 @@ function mount({ registration = SCOPE, palette = true, settings = true, windowCo
     <Shell
       registration={registration}
       tabs={staticTabs([WIDGETS])}
+      onNewTab={onNewTab}
       renderPage={() => null}
       empty={null}
       palette={palette ? bindings : undefined}
@@ -44,6 +45,14 @@ function mount({ registration = SCOPE, palette = true, settings = true, windowCo
 const partsOf = (row: HTMLElement): readonly string[] => [...row.children].map((child) => child.getAttribute('data-shell-part') ?? child.getAttribute('role') ?? child.tagName.toLowerCase());
 
 describe('the top row', () => {
+  // WebKit's Tab passes by a button that names no tabindex (decision A14). The close control of a tab is out of the order on purpose: the strip is one stop.
+  it('makes each of its buttons a Tab stop: Back and Forward, New tab, the scope and the window actions', () => {
+    const row = mount({ onNewTab: () => undefined });
+    const stops = within(row).getAllByRole('button').filter((button) => button.closest('[role="tablist"]') === null);
+
+    expect(stops.filter((button) => button.getAttribute('tabindex') !== '0').map((button) => button.getAttribute('aria-label'))).toEqual([]);
+    expect(stops.length).toBeGreaterThan(3);
+  });
   it('draws Back and Forward, the tracks of the strip and the drag lane, the scope track holding the page\'s scope, and the window actions, in that order, with nothing between the scope and the actions', () => {
     const row = mount();
 

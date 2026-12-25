@@ -1,19 +1,27 @@
-import { Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, formatTime, type IconName } from '@omniviewdev/kit';
+import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { CONSENT_ALLOW, CONSENT_TITLE, ConsentDetails, cut, dependentsFact, dependentsRollup, linkedFact, linkedRollup, visibleText, type Cut, type Fact } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_TITLE, ConsentDetails, cut, dependentsFact, dependentsRollup, linkedFact, linkedRollup, Titled, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
 
-// The header and the footer are the parts of the page that do not scroll, and the command that approves is in the footer. What a plugin writes in the header of a question
-// that names its subject is cut where it would push that command out of the window, and the cut is said. The whole text is in Details.
+// A plugin's message, and a parameter's value and name, are cut where they are long, and the cut is said. The whole text is in Details.
 const MESSAGE_LIMIT = 300;
+const VALUE_LIMIT = 300;
 const NAME_LIMIT = 100;
+// What divides the host's own message: each line ahead of it stays in the open, and what follows it explains.
+const EXPLAINS = '\n\n';
 // How many types or scopes a fact names beside its number, and how many parts of a scope have a row. The details name them all.
 const NAMED_LIMIT = 2;
 const SCOPE_LIMIT = 3;
+// The columns that a title of about three lines holds, those that its values share, and the least that one gets.
+const TITLE_ROOM = 100;
+const TITLE_VALUES_ROOM = 72;
+const TITLE_VALUE_LEAST = 16;
 // A long id keeps both of its ends, where one differs from the next: two lines of the code face hold as much.
 const ID_ENDS = { head: 28, tail: 40 } as const;
+// A name over this many characters may not fit two lines. Its start then gives way on the first, and its end, these many characters, stands below it and is never cut.
+const NAME_ENDS = { whole: 40, tail: 20 } as const;
 // The labels that are the host's own. A plugin's label that reads as one of them says that it is a scope's.
 const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why']);
 // The command that approves does nothing for this long after the page is first drawn: an Enter or a click that was already on its way when the window appeared lands on a command that is not armed yet.
@@ -35,13 +43,25 @@ function Row({ icon, label, children }: { readonly icon: IconName; readonly labe
   );
 }
 
-/** A value from outside the host, escaped. It is whole in the page, which clips it at two lines so that no one name takes the room of the other facts; the details draw it whole. */
+/** A value from outside the host, escaped. It is whole in the page, which holds it to two lines so that no one name takes the room of the other facts, and cuts the middle of one that is longer; the details draw it whole. */
 function Named({ text }: { readonly text: string }) {
-  return <span className={styles.clip}><bdi>{visibleText(text)}</bdi></span>;
+  const shown = visibleText(text);
+  if (shown.length <= NAME_ENDS.whole) {
+    return <span className={styles.clip}><bdi>{shown}</bdi></span>;
+  }
+
+  // Characters, not code units: a pair is never split.
+  const characters = Array.from(shown);
+  return (
+    <span className={styles.ends}>
+      <bdi>{characters.slice(0, -NAME_ENDS.tail).join('')}</bdi>
+      <bdi>{characters.slice(-NAME_ENDS.tail).join('')}</bdi>
+    </span>
+  );
 }
 
-/** The id of a connection, which is the host's: an element of its own in the code face, that no name is drawn in. */
-function ConnectionId({ id }: { readonly id: string }) {
+/** The id of a connection or a type, which is the host's: an element of its own in the code face, that no name is drawn in. */
+function HostId({ id }: { readonly id: string }) {
   const { head, tail } = ID_ENDS;
   return <code className={styles.id}><bdi>{visibleText(id.length > head + tail + 1 ? `${id.slice(0, head)}…${id.slice(-tail)}` : id)}</bdi></code>;
 }
@@ -56,6 +76,45 @@ function Quote({ text, label }: { readonly text: string; readonly label: string 
   return <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label={label}><bdi>{visibleText(text)}</bdi></blockquote>;
 }
 
+// A glyph of East Asia or an emoji is as wide as two others.
+const columns = (glyph = '') => (glyph >= '\u1100' ? 2 : 1);
+const widthOf = (glyphs: readonly string[]) => glyphs.reduce((sum, glyph) => sum + columns(glyph), 0);
+
+/** Text of at most `room` columns, with its two ends: a path or a version differs at its end. */
+function inRoom(text: string, room: number): string {
+  const glyphs = Array.from(text);
+  if (widthOf(glyphs) <= room) {
+    return text;
+  }
+
+  // The whole is wider than the room, so each end stops before it meets the other.
+  let head = 0;
+  for (let width = columns(glyphs[0]); width <= room / 3; width += columns(glyphs[head])) {
+    head += 1;
+  }
+
+  let tail = glyphs.length;
+  for (let width = columns(glyphs[tail - 1]); width <= room - room / 3 - 1; width += columns(glyphs[tail - 1])) {
+    tail -= 1;
+  }
+
+  return `${glyphs.slice(0, head).join('')}…${glyphs.slice(tail).join('')}`;
+}
+
+/**
+ * A title of about three lines: its values share the room evenly. It is never clipped, so one that needs more has them. `whole` is each parameter that needs a line of its own:
+ * one that was cut, or every one where the words alone are too long.
+ */
+function titleInRoom(parts: Request['titleParts']) {
+  const values = parts?.filter(part => part.value) ?? [];
+  const room = Math.max(TITLE_VALUE_LEAST, Math.floor(TITLE_VALUES_ROOM / Math.max(1, values.length)));
+  const drawn = parts?.map(part => part.value ? { ...part, text: inRoom(visibleText(part.text), room) } : { ...part, text: visibleText(part.text) });
+  const isTight = widthOf(Array.from(drawn?.map(part => part.text).join('') ?? '')) > TITLE_ROOM;
+  const whole = new Map(values.filter(({ text, name }) => name !== undefined && (isTight || inRoom(visibleText(text), room) !== visibleText(text))).map(part => [part.name, part]));
+  return { parts: drawn, whole: [...whole.values()] };
+}
+
+type Request = ActionConfirmProps['request'];
 type Borrowed = NonNullable<ActionConfirmProps['request']['borrowed']>;
 type Parameters = NonNullable<Borrowed['given']>;
 
@@ -98,9 +157,11 @@ function Why({ context }: { readonly context: RunContext }) {
   const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt, unchecked, serverChanges = [], omittedServerChanges = 0, notes = [], warnings = [] } = context;
   const hasTitle = checkTitle !== undefined && checkTitle !== '';
   const hasID = checkID !== '';
+  // An apply has no reason to give: its changes then head the section themselves.
+  const hasReason = hasTitle || hasID || Boolean(message) || Boolean(verification) || evidence.length > 0;
   return (
-    <section className={styles.why} aria-label="Why">
-      <Text as="h2" variant="title">Why</Text>
+    <section className={styles.why} aria-label={hasReason ? 'Why' : 'Changes'}>
+      {hasReason && <Text as="h2" variant="title">Why</Text>}
       <div className={styles.changes}>
         <div className={styles.changesHead}>
           <Text as="h3" variant="title">{previewedAt === undefined ? 'Changes' : `Changes (${String(changes.length + omittedChanges)})`}</Text>
@@ -196,9 +257,10 @@ function Dependents({ counts }: { readonly counts: DependentCounts }) {
 }
 
 /** The label of a part of a scope: the contract's own, unless it reads as one of the host's or has a letter that could be drawn as one. */
-function scopeLabel(dimension: string): string {
+function scopeLabel(dimension: string, kind = 'Scope'): string {
   const label = visibleText(dimension);
-  return HOST_LABELS.has(label.trim().toLowerCase()) || !/^[ -~]*$/.test(label) ? `Scope: ${label}` : label.charAt(0).toUpperCase() + label.slice(1);
+  // Spaces are collapsed where the label is drawn, so they are collapsed where it is compared.
+  return HOST_LABELS.has(label.trim().replace(/\s+/g, ' ').toLowerCase()) || !/^[ -~]*$/.test(label) ? `${kind}: ${label}` : label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 function ScopeValues({ values }: Pick<ScopePart, 'values'>) {
@@ -270,7 +332,7 @@ function ParameterList({ label, parameters }: { readonly label: string; readonly
       <ul className={styles.given}>
         {parameters.map(({ name, value }) => {
           const named = cut(name, NAME_LIMIT);
-          const shown = cut(value, MESSAGE_LIMIT);
+          const shown = cut(value, VALUE_LIMIT);
           return (
             <li key={name}>
               <code className={styles.path}><bdi>{visibleText(named.text)}</bdi></code>: <bdi>{visibleText(shown.text)}</bdi>
@@ -304,14 +366,41 @@ function Given({ parameters }: { readonly parameters: Parameters }) {
   );
 }
 
+/** A plugin's message, whole up to MESSAGE_LIMIT characters: it names its dangers, and they are read before the answer. A longer one is cut there, and whole behind More. */
+function PluginMessage({ text, isOpen, onToggle }: { readonly text: string; readonly isOpen: boolean; readonly onToggle: () => void }) {
+  const head = cut(text, MESSAGE_LIMIT);
+  return (
+    <>
+      <Text as="p"><bdi>{visibleText(isOpen || head.hidden === 0 ? text : `${head.text}…`)}</bdi></Text>
+      {head.hidden > 0 && <Button variant="ghost" size="compact" aria-expanded={isOpen} onClick={onToggle}>{isOpen ? 'Less' : 'More'}</Button>}
+    </>
+  );
+}
+
+/** The host's own message: each consequence a line in the open, and what explains them behind a help glyph, whole in Details. */
+function Said({ text }: { readonly text: string }) {
+  const at = text.indexOf(EXPLAINS);
+  const lines = (at < 0 ? text : text.slice(0, at)).split('\n');
+  const why = at < 0 ? '' : visibleText(text.slice(at + EXPLAINS.length));
+  return lines.map((line, index) => (
+    <Text key={index} as="p">
+      <bdi>{visibleText(line)}</bdi>
+      {why !== '' && index === lines.length - 1 && <>{' '}<Badge icon="circle-help" label="About this request" detail={why} /></>}
+    </Text>
+  ));
+}
+
 // The page is the window: no card, no backdrop, no close control. The native window's own close denies.
 export function ActionConfirm({ request, onDecision, onContentHeight }: ActionConfirmProps) {
   const titleId = useId();
   const messageId = useId();
   const factsId = useId();
   const reachId = useId();
+  const wholeId = useId();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
+  // A long message of a plugin is whole or cut.
+  const [isMore, setMore] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -346,7 +435,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
     return () => {
       isCurrent = false;
     };
-  }, [open, onContentHeight]);
+  }, [open, isMore, onContentHeight]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -383,6 +472,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   // What the action reaches beyond its target is in the scroller: the header and the footer never push each other out of the window.
   const hasReach = dependentCounts !== undefined || dependentsTogether !== undefined || linkedEvidence !== undefined || linkedTogether !== undefined;
   const action = visibleText(request.target.Action);
+  const titled = titleInRoom(request.titleParts);
   const title = visibleText(request.title.trim()) || (action === '' ? CONSENT_TITLE : `Run ${action}?`);
   const confirmLabel = visibleText((request.label ?? '').trim()) || CONSENT_ALLOW;
   const isDestructive = request.effect === 'destructive';
@@ -392,7 +482,10 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const isBound = subject === undefined && (request.stage === 'group' || request.stage === 'exact');
   const typeName = request.typeTarget === undefined || request.typeTarget.name === '' ? request.target.ResourceType : request.typeTarget.name;
   const target = subject?.name ?? (isBound ? request.target.Object || typeName : '');
-  const targetKind = subject?.kind ?? (isBound && request.typeTarget !== undefined ? 'Type' : '');
+  // An agent's object is called by its type too: by its id, as the question binds no name for it.
+  const targetKind = subject?.kind ?? (!isBound ? '' : request.typeTarget !== undefined ? 'Type' : request.target.Object === '' ? '' : request.target.ResourceType);
+  // An id that stands under a name: of a type that shares its name, and of a plugin that a file brings, which may call itself anything.
+  const hostID = request.typeTarget?.id ?? (request.stage === 'plugin-install' ? request.target.Object : '');
   const connection = subject?.meta ?? (isBound ? request.connectionName || request.target.Connection : '');
   const connectionID = request.showConnectionID === true ? request.target.Connection : '';
   const scope = subject?.scopeUnknown === true ? undefined : subject?.scope !== undefined ? joined([subject.scope])
@@ -400,9 +493,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
       : batch !== undefined ? joined(batch.targets.map(({ reference }) => reference.address.scope)) : scopeOfTarget(request.target.Scope)
         // An action on a type names no object: that its scope takes any id is not a fact of a target.
         ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);
-  // The message of a question about a target is cut where it is long, and the cut is said: the facts below it stay in view. One about none, a setting's, is drawn in full.
-  const messaged: Cut = target === '' ? { text: request.message.trim(), hidden: 0 } : cut(request.message.trim(), MESSAGE_LIMIT);
-  const message = visibleText(messaged.text);
+  const message = request.message.trim();
   // What a person types before a destructive request can be approved: the name of its one subject, when it is short enough to be read and typed and is drawn as it is, with no marker for a hidden character, so that what is read is what is
   // typed. Otherwise it is a word of the host's own, never one that a plugin wrote: a batch has no one name, a name that is cut or marked cannot be typed, and a question with no subject (an agent's) has none to ask for.
   const isBatch = 'details' in request && request.details.kind === 'batch' && request.details.targets.length > 1;
@@ -411,15 +502,11 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const isTyped = phrase === undefined || typed.normalize('NFC').trim() === phrase.normalize('NFC');
 
   return (
-    <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId} aria-describedby={[message !== '' && messageId, factsId, hasReach && reachId].filter(Boolean).join(' ')}>
+    <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId} aria-describedby={[factsId, hasReach && reachId, message !== '' && messageId, titled.whole.length > 0 && wholeId].filter(Boolean).join(' ')}>
       <header ref={header} className={styles.header} role="group" aria-label="Question" data-ov-scroll-region="">
-        <div id={titleId} className={styles.title}>
-          <Text as="h1" variant="heading"><bdi>{title}</bdi></Text>
+        <div id={titleId} className={styles.title} data-parts={titled.parts === undefined ? undefined : ''}>
+          <Text as="h1" variant="heading"><Titled title={title} parts={titled.parts} unseen={styles.said} /></Text>
         </div>
-        {message !== '' && <div id={messageId} className={styles.message}>
-          <Text as="p"><bdi>{message}</bdi></Text>
-          <Cutoff hidden={messaged.hidden} />
-        </div>}
         <dl id={factsId} className={styles.rows}>
           {borrowed !== undefined ? <>
             <Row icon="blocks" label="Plugin"><Plugin name={borrowed.asks} id={borrowed.asksID} /></Row>
@@ -434,12 +521,13 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
             <Row icon="box" label="Target">
               <Text variant="title"><Named text={target} /></Text>
               {targetKind !== '' && <span className={styles.line}><Text variant="caption" tone="muted"><bdi>{visibleText(targetKind)}</bdi></Text></span>}
+              {hostID !== '' && <HostId id={hostID} />}
             </Row>
           )}
           {connection !== '' && (
             <Row {...(request.stage === 'plugin-install' ? { icon: 'package', label: 'File' } : { icon: 'server', label: 'Connection' })}>
               {connection !== connectionID && <Named text={connection} />}
-              {connectionID !== '' && <ConnectionId id={connectionID} />}
+              {connectionID !== '' && <HostId id={connectionID} />}
             </Row>
           )}
           <ScopeRows parts={scope} />
@@ -453,12 +541,25 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           {borrowed !== undefined && (borrowed.given ?? []).length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || borrowed?.given !== undefined || context !== undefined || hasReach ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || borrowed?.given !== undefined || context !== undefined || hasReach ? 0 : undefined}>
         {hasReach && <dl id={reachId} className={styles.reach}>
           {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
           {dependentsTogether !== undefined && <Row icon="workflow" label="Dependents"><Known fact={dependentsTogether} /></Row>}
           {linkedEvidence !== undefined && <Row icon="link" label="Linked"><Known fact={linkedFact(linkedEvidence)} /></Row>}
           {linkedTogether !== undefined && <Row icon="link" label="Linked"><Known fact={linkedTogether} /></Row>}
+        </dl>}
+        {/* It follows the facts, so that no message, whoever writes it, ever pushes one of them out of view. */}
+        {message !== '' && <div id={messageId} className={styles.message}>
+          {request.providerDeclared ? <PluginMessage text={message} isOpen={isMore} onToggle={() => {
+            setMore(!isMore);
+          }} />
+            // What changed since a deletion was asked names what a plugin named: no line of it is the host's to give away.
+            : request.stage === 'resource-delete' ? <Text as="p"><bdi>{visibleText(message)}</bdi></Text> : <Said text={message} />}
+        </div>}
+        {titled.whole.length > 0 && <dl id={wholeId} className={styles.reach}>
+          {titled.whole.map(({ text, name = '' }) => (
+            <Row key={name} icon="sliders-horizontal" label={<bdi className={styles.line}>{scopeLabel(name, 'Parameter')}</bdi>}><Quote text={text} label={name} /></Row>
+          ))}
         </dl>}
         {borrowed?.given !== undefined && borrowed.given.length > 0 && <Given parameters={borrowed.given} />}
         {context !== undefined && <Why context={context} />}
@@ -495,6 +596,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           autoFocus={phrase === undefined ? 'cancel' : undefined}
         />
       </footer>
+      <TooltipHost />
     </div>
   );
 }

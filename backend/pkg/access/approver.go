@@ -36,9 +36,19 @@ type Subject struct {
 	ScopeUnknown bool           `json:"scopeUnknown,omitempty"`
 }
 
+// TitlePart is a part of the title of a question: words, or a value, which is data and is drawn as an element of its own. Name is the
+// parameter of the action that the value is of, empty for the target.
+type TitlePart struct {
+	Text  string `json:"text"`
+	Value bool   `json:"value,omitempty"`
+	Name  string `json:"name,omitempty"`
+}
+
 // TypeTarget names the resource type of an action on a type, for display. IDDimension is the dimension of its scope that selects objects by their id, if one does.
 type TypeTarget struct {
-	Name        string `json:"name"`
+	Name string `json:"name"`
+	// ID is the type's id, set where another type of the connection is shown under the same name.
+	ID          string `json:"id,omitempty"`
 	IDDimension string `json:"idDimension,omitempty"`
 }
 
@@ -235,6 +245,9 @@ func (e LinkedEvidence) Consistent() bool {
 // Confirmation describes one host-admitted request awaiting an approver's answer. It is what the consent window shows a person, field for
 // field: its JSON is the prompt the window decodes, so a member is not renamed, retyped or dropped without the window. A question of kind
 // automation is the one that the window is never shown: it is put to the approver of the grant that asks, and the window refuses a kind it does not know.
+//
+// Message is a plugin's words where ProviderDeclared, and the host's otherwise. In the host's, each line ahead of the first empty line is a consequence that the window keeps in the open; what
+// follows that line explains, and the window puts it behind a help glyph.
 type Confirmation struct {
 	ID             string `json:"id"`
 	MCPName        string `json:"mcpName"`
@@ -242,6 +255,8 @@ type Confirmation struct {
 	PluginName     string `json:"pluginName"`
 	ConnectionID   string `json:"connectionID"`
 	ConnectionName string `json:"connectionName"`
+	// TitleParts is the title in its parts, where it has a value. Title is the same as one text, with long values cut.
+	TitleParts []TitlePart `json:"titleParts,omitempty"`
 	// TypeTarget is set where the target is a type and no object of it.
 	TypeTarget *TypeTarget `json:"typeTarget,omitempty"`
 	// ShowConnectionID says that the name of the connection does not say which one it is: the window draws its id beside it.
@@ -270,7 +285,7 @@ type Confirmation struct {
 	GrantID string   `json:"grantID,omitempty"`
 	Subject *Subject `json:"subject,omitempty"`
 	Origin  *Origin  `json:"origin,omitempty"`
-	// PageOf is the plugin whose page asked the question, when a page started the run (a page's apply). The host sets it from the lane the call came
+	// PageOf is the plugin whose page asked the question, when a page started the run (the run lane: an action or an apply). The host sets it from the lane the call came
 	// on, never from the request; empty for every other question.
 	PageOf string `json:"pageOf,omitempty"`
 	// Borrowed is set on a question about an action that runs on a connection of another plugin than the one whose action it is.

@@ -402,13 +402,39 @@ func (h *Hub) connectionLabel(plugin, connection string) (string, bool) {
 	return names.ConsentConnectionLabel(plugin, connection)
 }
 
-// NameTypeTarget says which type a question is about, where its target is a type and no object of it.
-func NameTypeTarget(confirmation *access.Confirmation, typ *resourcev2.ResourceType) {
+// shownTypeName is the name of a type as a question says it.
+func shownTypeName(typ *resourcev2.ResourceType) string {
+	name, _ := apperror.PublicText(typ.DisplayName, subjectLabelRunes)
+	return name
+}
+
+// SharedTypeNames are the ids of the types that a question shows under the name of another of them.
+func SharedTypeNames(types []resourcev2.ResourceType) map[string]bool {
+	first := make(map[string]string, len(types))
+	shared := make(map[string]bool)
+	for i := range types {
+		name := shownTypeName(&types[i])
+		if other, taken := first[name]; taken {
+			shared[other], shared[types[i].Type] = true, true
+		} else {
+			first[name] = types[i].Type
+		}
+	}
+	return shared
+}
+
+// NameTypeTarget says which type a question is about, where its target is a type and no object of it. shared says that another type has the name ([SharedTypeNames]):
+// the question then says the id beside it.
+func NameTypeTarget(confirmation *access.Confirmation, typ *resourcev2.ResourceType, shared bool) {
 	if confirmation.Target.Object != "" || confirmation.Target.ResourceType == "" {
 		return
 	}
-	name, _ := apperror.PublicText(typ.DisplayName, subjectLabelRunes)
-	about := &access.TypeTarget{Name: name, IDDimension: ""}
+	name := shownTypeName(typ)
+	about := &access.TypeTarget{Name: name, ID: "", IDDimension: ""}
+	// A type with no name to show is called by its id already.
+	if shared && name != "" {
+		about.ID = typ.Type
+	}
 	for _, dimension := range typ.QueryDimensions {
 		if dimension.SelectsID {
 			about.IDDimension = dimension.Name
@@ -479,15 +505,21 @@ func actionConfirmation(action *preparedAction, target invocation.Target, revisi
 		return access.Confirmation{}, resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
 	}
 	text := sdkaction.Confirmation{Title: descriptor.Label, Message: descriptor.Description, Label: "Continue"}
+	var title []access.TitlePart
 	if confirmation := descriptor.Confirmation; confirmation != nil {
 		text = *confirmation
-		text.Title = strings.ReplaceAll(text.Title, "{name}", target.Object)
-		text.Message = strings.ReplaceAll(text.Message, "{name}", target.Object)
+		if title, err = questionTitle(descriptor, target.Object, request.Input); err != nil {
+			return access.Confirmation{}, err
+		}
+		text.Message = strings.ReplaceAll(text.Message, namePlaceholder, target.Object)
 	}
 	generation, _ := action.source.Lifetime.Value(providerGenerationKey{}).(string)
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, descriptor.Effect, text, request.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, action.Type.DisplayName, 1)
-	NameTypeTarget(&confirmation, &action.Type)
+	NameTypeTarget(&confirmation, &action.Type, action.TypeNameShared)
+	if title != nil {
+		setTitle(&confirmation, title)
+	}
 	confirmation.ProviderDeclared = true
 	return confirmation, nil
 }
@@ -597,6 +629,7 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	if err != nil {
 		return err
 	}
+	confirmation.PageOf = pageOf(ctx, request.Target())
 	if lent := loanOf(ctx); lent != nil {
 		confirmation.Borrowed = new(lent.plugins)
 		if confirmation.Borrowed.Given, err = givenParameters(action.Request.Input); err != nil {

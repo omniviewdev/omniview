@@ -140,6 +140,8 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   await settle();
+  // What the window last read is one test's: its connection goes.
+  host.topics.get('connection/status')?.({ data: { pluginID: 'inventory', connectionID: 'tenant', status: 'DISCONNECTED' } as never });
   await hide(false);
   vi.useRealTimers();
   host.log.length = 0;
@@ -202,19 +204,170 @@ describe('useTableSignalDemand', () => {
     expect(cell(result.current, second)).toBe(0.75);
   });
 
-  it('forgets a row that has left, so it loads again when it returns', async () => {
-    const { result } = table();
+  /** `first` and `second` in view and answered, then `first` scrolled away and the watch of what is left answered. */
+  const leftBehind = async (options?: UseTableSignalDemandOptions) => {
+    const { result, rerender } = table(options);
     const release = await mount(result, first);
     await answer(0.5);
     await mount(result, second);
     await answer(0.5);
     release();
     await pass(250);
-    await answer(0.5);
+    await answer(0.75);
+    return { result, rerender };
+  };
+
+  it('shows a row that comes back its last value at once, before the demand holds it again and while the watch has no answer', async () => {
+    const { result } = await leftBehind();
+
+    expect(cell(result.current, first)).toBe(0.5);
     await mount(result, first);
+    expect(cell(result.current, first)).toBe(0.5);
+    await answer(0.9);
+    expect(cell(result.current, first)).toBe(0.9);
+  });
+
+  it('loads a row again whose last answer is older than two intervals', async () => {
+    const { result } = await leftBehind();
+    await pass(60_001);
 
     expect(cell(result.current, first)).toBe('loading');
-    expect(cell(result.current, second)).toBe(0.5);
+    await mount(result, first);
+    expect(cell(result.current, first)).toBe('loading');
+  });
+
+  it('never shows the value of a row that left to the resource made again in its place', async () => {
+    const { result, rerender } = await leftBehind();
+    const again = { name: 'a again' };
+    rerender({ ...base, recordsByBody: members([second, member('two')], [again, member('one', 'incarnation-2')]) });
+
+    expect(cell(result.current, again)).toBe('loading');
+    await mount(result, again);
+    expect(cell(result.current, again)).toBe('loading');
+  });
+
+  it.each(['denied', 'reconfigured'])('drops the values of rows that left when the watch of the others ends %s', async (cause) => {
+    const { result } = await leftBehind();
+    await emit(asked().session, { type: 'event', event: { kind: 'ended', cause } });
+
+    expect(result.current.metrics.size).toBe(0);
+  });
+
+  it('keeps a row through a moment without any cell, and not past two intervals', async () => {
+    const { result } = table();
+    const release = await mount(result, first);
+    await answer(0.5);
+    release();
+    await pass(250);
+    expect(cell(result.current, first)).toBe(0.5);
+    await pass(60_000);
+
+    expect(cell(result.current, first)).toBe('loading');
+  });
+
+  it('never shows a value older than two intervals however often its row leaves and returns without an answer', async () => {
+    const { result } = table();
+    let release = await mount(result, first);
+    await answer(0.5);
+    let other = await mount(result, second);
+    await answer(0.5);
+    // A source that no longer answers: minutes of scrolling away and back.
+    for (let turn = 0; turn < 18; turn += 1) {
+      release();
+      await pass(250);
+      other();
+      await pass(10_000);
+      release = await mount(result, first);
+      other = await mount(result, second);
+      expect(cell(result.current, first), `turn ${String(turn)}`).toBe(turn < 5 ? 0.5 : 'loading');
+    }
+  });
+
+  it('forgets what it kept of the rows that are away when an answer refuses the signal', async () => {
+    const { result } = await leftBehind();
+    const { session, subjects, signals } = asked();
+    await emit(session, {
+      type: 'answer',
+      frames: [{ k: 'numeric', v: [1, 0], r: 0, f: [], m: { status: 'denied', source: { pluginId: 'inventory' }, subjects: [] } }],
+      noData: subjects.flatMap((_, subject) => signals.map((_signal, signal) => ({ frame: 0, subject, signal }))),
+    });
+
+    expect(cell(result.current, first)).toBe('loading');
+  });
+
+  it('keeps the values of the 512 rows that left last', async () => {
+    const bodies = Array.from({ length: 600 }, (_, at) => ({ at }));
+    const { result } = table({ ...base, recordsByBody: members(...bodies.map((body, at): [object, HostRecord] => [body, member(`m${String(at)}`)])) });
+    for (let at = 0; at < 600; at += 200) {
+      const release = await mount(result, ...bodies.slice(at, at + 200));
+      await answer(0.5);
+      release();
+    }
+    await mount(result, bodies[0]!);
+
+    expect(result.current.metrics.size).toBeLessThanOrEqual(512);
+    expect(cell(result.current, bodies[599]!)).toBe(0.5);
+    expect(cell(result.current, bodies[1]!)).toBe('loading');
+  });
+
+  it('does not replace a watch before its first answer, and then asks for what is in view', async () => {
+    const { result } = table();
+    await mount(result, first);
+    await mount(result, second);
+
+    expect(host.log).toEqual(['watch']);
+    expect(cell(result.current, second)).toBe('loading');
+    await answer(0.5);
+    expect(host.log).toEqual(['watch', 'close', 'watch']);
+    expect(ids()).toEqual(['one', 'two']);
+    expect(cell(result.current, first)).toBe(0.5);
+  });
+
+  it('replaces an unanswered watch at once where it asks for a resource that was made again', async () => {
+    const { result, rerender } = table();
+    await mount(result, first);
+    const again = { name: 'a again' };
+    rerender({ ...base, recordsByBody: members([again, member('one', 'incarnation-2')]) });
+    await mount(result, again);
+
+    expect(watches()).toHaveLength(2);
+    expect(asked().subjects[0]?.reference.incarnation).toBe('incarnation-2');
+  });
+
+  it('reads a source that takes very long every two minutes at the most', async () => {
+    const { result } = table();
+    await mount(result, first);
+    await pass(100_000);
+    await answer(0.5);
+    await mount(result, second);
+
+    expect(asked().intervalMs).toBe(120_000);
+  });
+
+  it('renders its cells anew when the last answer grows too old and no other comes', async () => {
+    const { result } = table();
+    await mount(result, first);
+    await answer(0.5);
+    const before = result.current;
+    await pass(60_001);
+
+    expect(result.current).not.toBe(before);
+    expect(cell(result.current, first)).toBe('loading');
+  });
+
+  it('reads a slow source less often, and as often as before once it answers quickly again', async () => {
+    const { result, rerender } = table();
+    await mount(result, first);
+    await pass(10_000);
+    await answer(0.5);
+    await mount(result, second);
+
+    expect(asked().intervalMs).toBe(50_000);
+    await answer(0.5);
+    const third = { name: 'c' };
+    rerender({ ...base, recordsByBody: members([first, member('one')], [second, member('two')], [third, member('three')]) });
+    await mount(result, third);
+    expect(asked().intervalMs).toBe(30_000);
   });
 
   it('loads a newly shown signal while the others stay, and opens nothing for no column', async () => {
@@ -399,7 +552,7 @@ describe('useTableSignalDemand', () => {
     expect(cell(result.current, first)).toBe(0.5);
   });
 
-  it('never brings back the value of a cell that a demand did not hold: a hidden column, a row that left, another connection', async () => {
+  it('never brings back the value of a hidden column or of another connection', async () => {
     const { result, rerender } = table({ ...base, signalIDs: ['cpu', 'memory'] });
     await mount(result, first);
     await answer(0.5);
@@ -446,6 +599,7 @@ describe('useTableSignalDemand', () => {
     const view = render(<StrictMode><Probe /></StrictMode>);
     const releases: Array<() => void> = [];
     let most = 0;
+    let answered = 0;
     for (let tick = 0; tick < 160; tick += 1) {
       act(() => {
         releases.push(register(bodies[tick]!));
@@ -453,13 +607,91 @@ describe('useTableSignalDemand', () => {
       });
       most = Math.max(most, vi.getTimerCount());
       await act(async () => vi.advanceTimersByTimeAsync(50));
+      if (watches().length > answered) {
+        answered = watches().length;
+        await answer(0.5);
+      }
     }
 
-    expect(most).toBe(1);
+    // The demand's, and the one that ages the last answer.
+    expect(most).toBe(2);
     // Published within 250 ms of each first change, never only at the end of the scroll.
     expect(watches().length).toBeGreaterThan(20);
     view.unmount();
     await settle();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe('what this window last read', () => {
+    const last = (demand: TableSignalDemand, body: object) => {
+      const found = demand.lastOf(body, 'cpu');
+      return found === undefined ? undefined : [found.result.series[0]?.values[0], found.old];
+    };
+    /** `first` read by one table, which has since gone. */
+    const readOnce = async () => {
+      const { result, unmount } = table();
+      await mount(result, first);
+      await answer(0.5);
+      unmount();
+      await settle();
+    };
+    const say = async (topic: string, data: Record<string, unknown>) => {
+      await act(async () => {
+        host.topics.get(topic)?.({ data: data as never });
+      });
+    };
+
+    it('is there for another table at once, and as old after two intervals, for ten minutes', async () => {
+      await readOnce();
+      const { result } = table();
+
+      expect(last(result.current, first)).toEqual([0.5, false]);
+      await pass(60_001);
+      expect(last(result.current, first)).toEqual([0.5, true]);
+      await pass(540_000);
+      expect(last(result.current, first)).toBeUndefined();
+    });
+
+    it('is never of the resource that was there before under the same name', async () => {
+      await readOnce();
+      const again = { name: 'a again' };
+      const { result } = table({ ...base, recordsByBody: members([again, member('one', 'incarnation-2')]) });
+
+      expect(last(result.current, again)).toBeUndefined();
+    });
+
+    it.each([
+      ['its connection is no longer connected', 'connection/status', { pluginID: 'inventory', connectionID: 'tenant', status: 'DISCONNECTED' }],
+      ['its plugin stops', 'plugin/state_change', { pluginID: 'inventory', to: 'Stopped' }],
+    ])('is dropped when %s, though no watch is open', async (_name, topic, data) => {
+      await readOnce();
+      await say(topic, data);
+      const { result } = table();
+
+      expect(last(result.current, first)).toBeUndefined();
+    });
+
+    it('is dropped when a watch of the connection loses access', async () => {
+      const { result } = table();
+      await mount(result, first);
+      await answer(0.5);
+      await emit(asked().session, { type: 'event', event: { kind: 'ended', cause: 'denied' } });
+
+      expect(last(result.current, first)).toBeUndefined();
+    });
+
+    it('forgets a value that the source no longer has', async () => {
+      const { result } = table();
+      await mount(result, first);
+      await answer(0.5);
+      const { session, subjects, signals } = asked();
+      await emit(session, {
+        type: 'answer',
+        frames: [{ k: 'numeric', v: [1, 0], r: 0, f: [], m: { status: 'missing', source: { pluginId: 'inventory' }, subjects: [] } }],
+        noData: subjects.flatMap((_, subject) => signals.map((_signal, signal) => ({ frame: 0, subject, signal }))),
+      });
+
+      expect(last(result.current, first)).toBeUndefined();
+    });
   });
 });

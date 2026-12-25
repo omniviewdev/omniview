@@ -572,10 +572,10 @@ describe('the schema page of one object', () => {
     expect(pair('Status')).toHaveTextContent('Spinning');
     expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'running');
     const conditions = within(section('conditions'));
-    expect(conditions.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Type', 'Status', 'Reason', 'Message', 'Time']);
-    expect(conditions.getByText('Primed')).toBeInTheDocument();
+    expect(conditions.getByRole('list', { name: 'Conditions' })).toBeInTheDocument();
+    expect(conditions.getByRole('button', { name: /Ready/ })).toHaveTextContent('True \u00b7 Primed');
     // A value of the record is text: no link is made of what it holds.
-    expect(conditions.getByText('<a href="https://elsewhere.example">all good</a>')).toBeInTheDocument();
+    expect(conditions.getByRole('button', { name: /Ready/ })).toHaveAttribute('data-ov-tip', '<a href="https://elsewhere.example">all good</a>');
     expect(within(section('field:config')).getByText('9007199254740993n')).toBeInTheDocument();
     expect(document.querySelector('a[href*="elsewhere.example"]')).toBeNull();
 

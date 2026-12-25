@@ -428,6 +428,7 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
                 <button
                   {...dataAttributes(open ? {} : pane.closedTitle ?? {})}
                   type="button"
+                  tabIndex={0}
                   id={titleOf(pane.id)}
                   className={styles.title}
                   aria-expanded={open}
