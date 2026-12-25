@@ -6,7 +6,7 @@ const question = { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive
 const reference = { address: { provider: 'acme', authority: 'a', type: 'gadgets', scope: [], id: 'web' }, incarnation: '1' };
 const request = { route: { connection: 'north' }, action: 'delete', input: { kind: 'null' }, reference } as const;
 
-const facts = (plugin: string, tabId: string, visit = 1) => ({ route: { plugin }, active: { tabId, visit } }) as unknown as PageFacts;
+const facts = (plugin: string, tabId: string, visit = 1, connection = 'north') => ({ route: { plugin }, active: { tabId, visit }, connection: { verified: connection } }) as unknown as PageFacts;
 
 function setup() {
   let now = facts('acme', 'one');
@@ -27,6 +27,13 @@ describe('a page in front', () => {
     expect(front('other')).toBeUndefined();
     expect(front()).toBeDefined();
     blur();
+    expect(front()).toBeUndefined();
+  });
+
+  // The pages of one plugin share one runtime, so which of its tabs called cannot be told: a tab read in another connection than the one on screen is not the tab in front.
+  it('is not the plugin\'s tab of another connection, hidden behind the one on screen', () => {
+    const { front, go } = setup();
+    go(facts('acme', 'two', 1, 'south'));
     expect(front()).toBeUndefined();
   });
 

@@ -13,6 +13,7 @@ import type { Refused } from './refusal';
 import type { Filling } from './filled';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import { ACCESS_CHECKING, ACCESS_NOT_CHECKED, ACCESS_UNKNOWN, pluginSays, sameReference } from './availability';
+import { loadAsking } from './dialogPart';
 import type { ActionHost } from './host';
 import { declaredBeside, recordRevisionOf, type ActionStore } from './store';
 import { canPreview, isHostActionID, type ActionItemV1 } from './types';
@@ -121,8 +122,8 @@ export type ActionRunner = {
 };
 
 const stale = 'This action is no longer available for the current target.';
-const remade = 'The connection changed. Open the action again.';
-const changedPage = 'This page changed.';
+export const remade = 'The connection changed. Open the action again.';
+export const changedPage = 'This page changed.';
 const elsewhereNow = 'This connection now points at another cluster.';
 const lapses = {
   gone: 'This resource is no longer here. It was deleted, or it left this view.',
@@ -147,6 +148,9 @@ function withdrawnCall(why: Withdrawal, asked: boolean): string {
   return asked ? `${why.asked}, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.`
     : `${why.unasked} after the action was sent. Check Operations to see whether it ran.`;
 }
+
+/** Whether a form of the action has something to fill: only then is its button the person's yes, as the host holds it too. */
+const hasParameters = ({ paramsSchema }: ActionItemV1['descriptor']): boolean => Object.keys(paramsSchema?.properties ?? {}).length > 0;
 
 /** The host's own rule for asking before it runs (`DescriptorRequiresConfirmation`). */
 function asksFirst({ confirmation, effect, connectionOwner }: ActionItemV1['descriptor']): boolean {
@@ -678,7 +682,7 @@ type Intent = {
   readonly approval: (ask: Asked) => Approval;
 };
 /** How the host's question of a run is put to the person. */
-type Asked = {
+export type Asked = {
   /** What it is on: every target of a batch. */
   readonly about: About;
   /** The person pressed the button of the host's form: that was the yes. */
@@ -874,45 +878,26 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
       });
     };
 
-    const approval = ({ about: of, reviewed, stands, why, follows }: Asked): Approval => ({
-      reviewed,
-      ask: async question => new Promise<boolean>(resolve => {
-        const reason = () => why?.() ?? (ready ? (stands() ? undefined : changedPage) : remade);
+    const approval = (asked: Asked): Approval => ({
+      reviewed: asked.reviewed,
+      ask: async question => {
+        const { putQuestion } = await loadAsking();
         const sentAs = written;
         // Nothing runs while the person is asked.
         written = undefined;
-        const unfollow = follows && watchHostActionReadiness(follows.pluginID, follows.route, () => {
-          ready = false;
-          recheck?.();
-        });
-        const answer = (yes: boolean) => {
-          if (yes && reason() !== undefined) {
+        const yes = await putQuestion({
+          id, signal, show, shown: () => dialog, ready: () => ready,
+          hold: next => {
+            recheck = next;
+          },
+          lose: () => {
+            ready = false;
             recheck?.();
-            return;
-          }
-
-          recheck = undefined;
-          unfollow?.();
-          signal.removeEventListener('abort', refuse);
-          written = yes && sentAs !== undefined ? { asked: false } : undefined;
-          show(null);
-          resolve(yes);
-        };
-
-        const refuse = () => {
-          answer(false);
-        };
-
-        recheck = () => {
-          const blocked = reason();
-          if (dialog?.kind === 'question' && dialog.blocked !== blocked) {
-            show({ ...dialog, blocked });
-          }
-        };
-
-        signal.addEventListener('abort', refuse, { once: true });
-        show({ id, about: of, kind: 'question', question, blocked: reason(), answer, dismiss: refuse });
-      }),
+          },
+        }, asked, question);
+        written = yes && sentAs !== undefined ? { asked: false } : undefined;
+        return yes;
+      },
     });
 
     // Delete observes its own cancellable receipt; do not race away acknowledged outcomes.
@@ -1209,7 +1194,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
 
       // The host's question, where it asks one: a form's button was the yes already.
       const approval = intent.approval({
-        about: { items: [item], subject: options?.subject }, reviewed: asks, stands: current,
+        about: { items: [item], subject: options?.subject }, reviewed: asks && hasParameters(descriptor), stands: current,
         why: () => {
           look();
           return move?.moved() === true ? elsewhereNow : lapse?.message;
@@ -1335,7 +1320,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
       setPending(new Set([bulkPendingKey(pluginID, route.connection, first.ref.action), ...selected.map(actionPendingKey)]));
       // A new version of a target is the host's to judge: the question stands while the person and what they selected do.
       const approval = intent.approval({
-        about: { items: selected, subject: undefined }, reviewed: supplied === undefined && needsParameters(descriptor),
+        about: { items: selected, subject: undefined }, reviewed: supplied === undefined && hasParameters(descriptor),
         stands: () => options?.current?.() ?? true,
       });
       const record = await admitMutation(pluginID, route, signal, { lane: 'bulk', request: request(input) }, () => {

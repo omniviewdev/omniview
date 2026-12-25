@@ -1407,6 +1407,18 @@ describe('what the host asks is asked in the window', () => {
     await run;
     expect(ran).toHaveBeenCalledOnce();
 
+    // A sheet with nothing to fill shows what would happen, and its button is no yes: the question follows.
+    const preview = runner.runAction(item({ id: 'drain', effect: 'write', preview: 'dryRun', paramsSchema: { type: 'object', additionalProperties: false } }), { preview: true });
+    const sheet = runner.getSnapshot();
+    if (sheet?.kind !== 'parameters') {
+      throw new Error('Missing preview sheet');
+    }
+
+    sheet.submit({ kind: 'map', value: {} });
+    (await shown(runner)).dismiss();
+    await expect(preview).rejects.toThrow('The request was not approved.');
+    expect(ran).toHaveBeenCalledOnce();
+
     const filled = runner.runAction(scale, { input });
     (await shown(runner)).dismiss();
     await expect(filled).rejects.toThrow('The request was not approved.');
@@ -1516,6 +1528,39 @@ describe('what the host asks is asked in the window', () => {
     expect(dialog.about.items.map(({ ref }) => ref.target.reference)).toEqual([reference, other]);
     open(runner).dismiss();
     await expect(run).rejects.toThrow('The request was not approved.');
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+});
+
+describe('a question that expired while the person thought', () => {
+  it('is put again with the host\'s new one, and its answer is the one that runs', async () => {
+    const { runner } = setup();
+    const questions = [{ id: 'q-1', title: 'Restart item?', label: 'Restart' }, { id: 'q-2', title: 'Restart item?', label: 'Restart' }];
+    const ran = vi.fn();
+    native.startResourceAction.mockImplementation(async (_request, observe: (value: unknown) => void, approval: HostRuntime.Approval) => {
+      for (const question of questions) {
+        expect(await approval.ask(question)).toBe(true);
+      }
+
+      ran();
+      observe({ id: 'tracked' });
+      return { id: 'tracked' };
+    });
+    const run = runner.runAction(item({ id: 'restart', effect: 'write', confirmation: { title: 'Restart?', label: 'Restart' } }));
+    for (const question of questions) {
+      await vi.waitFor(() => {
+        expect(runner.getSnapshot()).toMatchObject({ kind: 'question', question });
+      });
+      expect(ran).not.toHaveBeenCalled();
+      const dialog = runner.getSnapshot();
+      if (dialog?.kind === 'question') {
+        dialog.answer(true);
+      }
+    }
+
+    await run;
+    expect(ran).toHaveBeenCalledOnce();
     expect(runner.getSnapshot()).toBeNull();
     runner.dispose();
   });
