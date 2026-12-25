@@ -54,7 +54,7 @@ import type {
   ResolveReferenceRequest,
   ResolveTargetRequest,
 } from './host';
-import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
+import type { Connection, ConnectionStatus } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import { encodeRequestJSON, ResourceActionTargetError } from './requestJSON';
 import { observeResourceCall } from './observeCall';
 import type { ConnectionMetadataEnvelope } from '../../connection/metadata';
@@ -144,6 +144,12 @@ export const ResetConnectionProfile = (pluginID: string, id: string) =>
 /** Stops a connection that operations run on, once the host has asked about them. False: none run, and nothing was asked or done. */
 export const StopConnectionInUse = (pluginID: string, id: string) =>
   invoke<boolean>('StopConnectionInUse', pluginID, id);
+/** A person's Connect: it ends the hold of their Disconnect, and starts the connection. */
+export const ConnectConnection = (pluginID: string, id: string) =>
+  invoke<ConnectionStatus>('ConnectConnection', pluginID, id);
+/** A person's Disconnect: the connection is stopped, and started for no one until `ConnectConnection`. `inUseOnly` as `StopConnectionInUse`: false, and nothing done, when nothing runs on it. */
+export const DisconnectConnection = (pluginID: string, id: string, inUseOnly: boolean) =>
+  invoke<boolean>('DisconnectConnection', pluginID, id, inUseOnly);
 export const RemoveConnection = (pluginID: string, id: string) =>
   invoke<void>('RemoveConnection', pluginID, id);
 /** Removes a connection that operations run on, as `StopConnectionInUse` stops one. */

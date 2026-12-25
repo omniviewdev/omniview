@@ -290,6 +290,8 @@ type controller struct {
 	// without profilesMu; see beginConnectionCall.
 	calls connectionCalls
 
+	// held are the connections a person disconnected (connection_held.go).
+	held                sync.Map
 	autoConnectMu       sync.Mutex
 	autoConnectAttempts map[string]string
 
@@ -859,6 +861,9 @@ func (c *controller) startConnection(
 		restart.declined = true
 		return _result, nil
 	}
+	if c.connectionHeld(pluginID, connectionID) {
+		return _result, resource.NewError("CONNECTION_ERROR", "The connection is disconnected.")
+	}
 	if release := c.beginMetricConnectionChange(pluginID, connectionID); release != nil {
 		defer release()
 	}
@@ -1279,6 +1284,7 @@ plugins:
 				cs.SourceName = source
 			}
 
+			cs.Held = c.connectionHeld(pluginID, conn.ID)
 			states = append(states, cs)
 		}
 

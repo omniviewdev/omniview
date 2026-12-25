@@ -25,6 +25,9 @@ type ConnectionState struct {
 	// for it, unless the provider reports it CONNECTED.
 	Readiness types.ConnectionStatusCode `json:"readiness"`
 
+	// Held: a person disconnected it, and the host starts it for no one until a window asks with ConnectConnection (connection_held.go).
+	Held bool `json:"held,omitempty"`
+
 	// Why the connection is not ready. For a connection whose last start failed it is the error of
 	// that start, in the public form every provider error is given to a user (the class's own words,
 	// and the provider's sentence only after it was cleaned); for a start that ended without an error

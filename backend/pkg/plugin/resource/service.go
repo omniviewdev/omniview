@@ -40,6 +40,10 @@ type Service interface {
 
 	StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error)
 	StopConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error)
+	// HoldConnection keeps every start of the connection from being made until ReleaseConnection (connection_held.go). It answers the
+	// function that takes this hold back.
+	HoldConnection(pluginID, connectionID string) func()
+	ReleaseConnection(pluginID, connectionID string)
 	CheckConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error)
 	LoadConnections(ctx context.Context, pluginID string) ([]types.Connection, error)
 	ListConnections(ctx context.Context, pluginID string) ([]types.Connection, error)

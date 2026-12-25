@@ -72,6 +72,23 @@ export function ConcealedValues(pluginID: string, encoded: string): $Cancellable
     });
 }
 
+/**
+ * ConnectConnection is a person's Connect: it ends the hold of their Disconnect, and starts the connection.
+ */
+export function ConnectConnection(pluginID: string, connectionID: string): $CancellablePromise<types$0.ConnectionStatus> {
+    return $Call.ByID(442437189, pluginID, connectionID).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * DisconnectConnection is a person's Disconnect: a stop, and the hold. With inUseOnly it is as StopConnectionInUse: it disconnects only a
+ * connection that operations run on, once the host has asked about them. False: nothing ran, nothing was asked and nothing was done.
+ */
+export function DisconnectConnection(pluginID: string, connectionID: string, inUseOnly: boolean): $CancellablePromise<boolean> {
+    return $Call.ByID(295529963, pluginID, connectionID, inUseOnly);
+}
+
 export function Enumerate(pluginID: string, request: $models.HostEnumerateRequest): $CancellablePromise<$models.WindowSourcePage> {
     return $Call.ByID(2187097109, pluginID, request).then(($result: any) => {
         return $$createType5($result);
