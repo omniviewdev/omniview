@@ -6122,7 +6122,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'ops-unknown',
         async () => {
-          assert.deepEqual((await operationRows())[0], operation('Draining the queue', 'Outcome unknown', 'attention', 'Contact lost', ''), `${engine}: a task that was running when its plugin stopped says Outcome unknown, with no progress (the row)`);
+          assert.deepEqual((await operationRows())[0], operation('Draining the queue', 'Outcome unknown', 'attention', 'The plugin stopped.', ''), `${engine}: a task that was running when its plugin stopped says Outcome unknown, with no progress (the row)`);
           assert.deepEqual(await operationParts(), ['Needs a look1', 'Ended today4'], `${engine}: a task that was running when its plugin stopped says Outcome unknown, with no progress (the heading)`);
         },
       ],
