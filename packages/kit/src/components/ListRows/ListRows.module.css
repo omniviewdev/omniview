@@ -32,7 +32,7 @@
     --_text: 3;
     --_meta: 4;
 
-    grid-template-columns: 4px auto minmax(64px, 1fr) 4px;
+    grid-template-columns: 4px fit-content(55%) minmax(64px, 1fr) 4px;
   }
 
   .root[data-ov-meta='true'] {
@@ -40,7 +40,7 @@
   }
 
   .root[data-ov-icon='true'][data-ov-meta='true'] {
-    grid-template-columns: 4px auto minmax(64px, 1fr) fit-content(33%) 4px;
+    grid-template-columns: 4px fit-content(55%) minmax(64px, 1fr) fit-content(33%) 4px;
   }
 
   /* The aside track: one more column, after the meta, as wide as its controls, so every row's controls start at the same x. Its line is private
@@ -54,7 +54,7 @@
   .root[data-ov-aside='true'][data-ov-icon='true'] {
     --_aside: 4;
 
-    grid-template-columns: 4px auto minmax(64px, 1fr) auto 4px;
+    grid-template-columns: 4px fit-content(55%) minmax(64px, 1fr) auto 4px;
   }
 
   .root[data-ov-aside='true'][data-ov-meta='true'] {
@@ -66,7 +66,7 @@
   .root[data-ov-aside='true'][data-ov-icon='true'][data-ov-meta='true'] {
     --_aside: 5;
 
-    grid-template-columns: 4px auto minmax(64px, 1fr) fit-content(33%) auto 4px;
+    grid-template-columns: 4px fit-content(55%) minmax(64px, 1fr) fit-content(33%) auto 4px;
   }
 
   .row {
@@ -87,6 +87,8 @@
     display: flex;
     grid-column: var(--_icon);
     align-items: center;
+    min-width: 0;
+    overflow: hidden;
     color: var(--ov-icon);
   }
 
