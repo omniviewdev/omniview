@@ -9,6 +9,7 @@ import type { SchemaAnswer } from '../resource/v2/schema';
 import type { CountsAnswer } from './binding';
 import { visualStore } from '../visuals/host';
 import * as ViewData from './client';
+import { noteAdmittedAuthority } from '../resource/v2/admittedAuthority';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './failure';
 import { freshAnswers } from './freshness';
 import { hiddenPausePassed } from './limits';
@@ -938,6 +939,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
 
   function bindTarget(view: ViewDataOpened) {
     opened = view;
+    if (connection) noteAdmittedAuthority(pluginID, connection, view.target.provider, resourceType, view.target.authority);
     common = { route: view.target.route, targetId: view.targetId };
     // A view that follows its source issues roots, the proof that a record is of the target the host opened the view for: the reader's own when it holds one, and the host's for a reader of a binding.
     roots = view.mode === 'snapshotAndUpdates' && connection
