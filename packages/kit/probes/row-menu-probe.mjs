@@ -12,7 +12,7 @@
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: a control is shown to depend on its assertion by running it with its own pattern
 //
 // It drives the 20,000-row example (`Menu/VirtualRows`) and the two small tables. Per engine and viewport it opens the menu from a trigger at the top, in
-// the middle and at the bottom of the table region, with the mouse and with the keyboard (Enter, Space, ArrowDown, ArrowUp), once with the region
+// the middle and at the bottom of the table region, with the mouse and with the keyboard (Enter, Space; in the rows of a table the arrows move between the controls), once with the region
 // mid-window and once with the region at the bottom edge of the window (the flip), and reads:
 //
 //   roots        every semantic menu root in the document, including hidden ones: 0 closed, 1 open
@@ -412,7 +412,7 @@ async function keys(page, where) {
   for (const trigger of all.triggers.slice(0, 5)) {
     const locator = triggerLocator(page, example, trigger.index);
     await locator.focus();
-    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
     const state = await read(page);
     labels.push({ trigger: trigger.label, items: state.popup?.items ?? [] });
     await page.keyboard.press('Escape');
@@ -424,7 +424,7 @@ async function keys(page, where) {
   const pausedTrigger = all.triggers.find((trigger) => trigger.label === paused.trigger);
   const locator = triggerLocator(page, example, pausedTrigger.index);
   await locator.focus();
-  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
   const walk = [await focus()];
   for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown']) {
     await page.keyboard.press(key);
@@ -463,7 +463,7 @@ async function keys(page, where) {
   }
   // A selection: the item runs after the menu has closed, and focus is on the trigger.
   await locator.focus();
-  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await settle(page);
@@ -920,7 +920,7 @@ try {
       await settle(page);
       const mid = await positionsOf(page, example);
       for (const name of ['top', 'middle', 'bottom']) {
-        for (const mode of ['mouse', 'enter', 'space', 'down', 'up']) {
+        for (const mode of ['mouse', 'enter', 'space']) {
           out.cycles.push({ window: 'mid', ...(await cycle(page, where, example, mid[name], mode, { name })) });
         }
       }
@@ -931,7 +931,7 @@ try {
       await settle(page);
       const low = await positionsOf(page, example);
       for (const name of ['top', 'middle', 'bottom']) {
-        for (const mode of ['mouse', 'down', 'up']) {
+        for (const mode of ['mouse', 'enter']) {
           const nearEdge = await page.evaluate((top) => window.innerHeight - top, low[name].bottom);
           out.cycles.push({ window: 'low', ...(await cycle(page, where, example, low[name], mode, { name: `${name} (${Math.round(nearEdge)} px above the window's bottom edge)`, side: undefined })) });
         }
