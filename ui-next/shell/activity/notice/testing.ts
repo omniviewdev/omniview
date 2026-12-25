@@ -72,7 +72,7 @@ export function follow({ take = vi.fn(all), sight = new Set<string>() }: { reado
       const now = runs.getSnapshot();
       return now === undefined ? undefined : lineOf(now);
     },
-    bar: () => segmentsOf(tally(operations.getSnapshot(), { count: 0, running: [], recent: [] } as never), runs.told()).map(({ text }) => text),
+    bar: () => segmentsOf(tally(operations.getSnapshot(), { count: 0, running: [], recent: [] }), runs.told()).map(({ text }) => text),
   };
 }
 

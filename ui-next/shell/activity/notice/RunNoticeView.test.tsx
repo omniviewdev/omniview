@@ -48,7 +48,9 @@ function mount() {
   }
 
   render(<Window />);
-  const later = async (ms: number) => act(async () => wait(ms));
+  const later = async (ms: number) => act(async () => {
+    await wait(ms);
+  });
   return { ...f, later, covered, run: async (id: string, state: 'failed' | 'succeeded') => {
     act(() => {
       f.begin(id);
@@ -77,12 +79,20 @@ describe('how long a success stays', () => {
   });
 
   it.each([
-    ['the pointer', () => fireEvent.pointerEnter(notice()!), () => fireEvent.pointerLeave(notice()!)],
-    ['the focus', () => act(() => {
-      screen.getByRole('button', { name: /^one/u }).focus();
-    }), () => act(() => {
-      (document.activeElement as HTMLElement).blur();
-    })],
+    ['the pointer', () => {
+      fireEvent.pointerEnter(notice()!);
+    }, () => {
+      fireEvent.pointerLeave(notice()!);
+    }],
+    ['the focus', () => {
+      act(() => {
+        screen.getByRole('button', { name: /^one/u }).focus();
+      });
+    }, () => {
+      act(() => {
+        (document.activeElement as HTMLElement).blur();
+      });
+    }],
   ] as const)('stays while it has %s, and then its whole time again', async (_what, enter, leave) => {
     const f = mount();
     await f.run('one', 'succeeded');
