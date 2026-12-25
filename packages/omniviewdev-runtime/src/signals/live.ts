@@ -16,21 +16,24 @@ const SLOWER_MS = 60_000;
 
 interface Scope {
   readonly cadence: LiveCadence;
+  readonly asked: number;
   /** A reader of live values has come; what it returns says that it has gone. */
   readonly onReading: (() => () => void) | undefined;
 }
 
-const Live = createContext<Scope>({ cadence: 'normal', onReading: undefined });
+const Live = createContext<Scope>({ cadence: 'normal', asked: 0, onReading: undefined });
 
 export interface LiveSignalsScopeProps {
   readonly cadence: LiveCadence;
+  /** How often a person has asked for the values: each time it grows while the choice is `off`, what is read below is read once. */
+  readonly asked?: number | undefined;
   /** Told of each reader of live values below, whatever the choice: a page that has one shows the choice. Keep it the same function. */
   readonly onReading?: (() => () => void) | undefined;
   readonly children?: Drawn;
 }
 
-export function LiveSignalsScope({ cadence, onReading, children }: LiveSignalsScopeProps): Drawn {
-  const scope = useMemo(() => ({ cadence, onReading }), [cadence, onReading]);
+export function LiveSignalsScope({ cadence, asked = 0, onReading, children }: LiveSignalsScopeProps): Drawn {
+  const scope = useMemo(() => ({ cadence, asked, onReading }), [cadence, asked, onReading]);
   return createElement(Live, { value: scope }, children);
 }
 
@@ -39,9 +42,9 @@ export function paced(intervalMs: number, cadence: LiveCadence): number {
   return cadence === 'slower' ? Math.max(SLOWER_MS, intervalMs) : intervalMs;
 }
 
-/** The choice, for a reader that says whether it reads values again and again. */
-export function useLiveSignals(repeats: boolean): LiveCadence {
-  const { cadence, onReading } = useContext(Live);
+/** The choice and how often the values were asked for, for a reader that says whether it reads values again and again. */
+export function useLiveSignals(repeats: boolean): Pick<Scope, 'cadence' | 'asked'> {
+  const { cadence, asked, onReading } = useContext(Live);
   useEffect(() => (repeats ? onReading?.() : undefined), [repeats, onReading]);
-  return cadence;
+  return { cadence, asked };
 }

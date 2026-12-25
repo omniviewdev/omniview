@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 42,
+  "revision": 43,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:e8661e7a4dd2b8e6f8c19beb06ee6225e7250bafda0f9147bff54544c23bd6fa",
+  "digest": "sha256:986cd5c41a6e61fb773f2576bb07d3b1524c2e28ee3de640531244c3834587de",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -8638,6 +8638,10 @@
       "since": 42
     },
     {
+      "key": "member:SignalQuery.off",
+      "since": 43
+    },
+    {
       "key": "member:SignalQuery.phase",
       "since": 25
     },
@@ -8936,6 +8940,10 @@
     {
       "key": "member:TableSignalDemand.metrics",
       "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.off",
+      "since": 43
     },
     {
       "key": "member:TableSignalDemand.refresh",

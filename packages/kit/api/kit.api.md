@@ -3976,6 +3976,7 @@ export type PageLiveChoice = {
         readonly face: string;
     }>;
     readonly onChange: (id: string) => void;
+    readonly onRefresh?: (() => void) | undefined;
 };
 
 // @public

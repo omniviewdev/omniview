@@ -78,7 +78,7 @@ var General = settings.Category{
 			Options: []settings.SettingOption{
 				{Value: LiveMetricsNormal, Label: "Normal", Description: ""},
 				{Value: LiveMetricsSlower, Label: "Slower", Description: ""},
-				{Value: LiveMetricsOff, Label: "Off", Description: ""},
+				{Value: LiveMetricsOff, Label: labelOff, Description: ""},
 			},
 			Validator: validateLiveMetrics,
 		},

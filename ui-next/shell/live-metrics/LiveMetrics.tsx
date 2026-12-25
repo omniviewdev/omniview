@@ -91,11 +91,14 @@ export function PageLiveMetrics({ setting = windowSetting, children }: { readonl
     };
   }, []);
   const reads = readers > 0;
+  const [asked, setAsked] = useState(0);
   const choice = useMemo((): PageLiveChoice | undefined => (reads ? { label: 'Live metrics', value: cadence, options: OPTIONS, onChange: (id) => {
     setting.set(id as LiveCadence);
+  }, onRefresh: () => {
+    setAsked((count) => count + 1);
   } } : undefined), [reads, cadence, setting]);
   return (
-    <LiveSignalsScope cadence={cadence} onReading={onReading}>
+    <LiveSignalsScope cadence={cadence} asked={asked} onReading={onReading}>
       <PageLiveProvider choice={choice}>{children}</PageLiveProvider>
     </LiveSignalsScope>
   );

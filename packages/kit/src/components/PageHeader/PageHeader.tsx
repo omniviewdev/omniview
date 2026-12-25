@@ -167,6 +167,8 @@ export type PageLiveChoice = {
   /** `face` is the word on the control while the option holds; `label` names it in the menu. */
   readonly options: ReadonlyArray<{ readonly id: string; readonly label: string; readonly face: string }>;
   readonly onChange: (id: string) => void;
+  /** The header's Refresh was pressed: a person asks for the values, whatever holds. */
+  readonly onRefresh?: (() => void) | undefined;
 };
 
 const PageLive = createContext<PageLiveChoice | undefined>(undefined);
@@ -350,7 +352,8 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
   // The mark is not counted in the mode (see `stale`); a lane that holds it alone is still a lane.
   const hasLane = labelled.length + icons > 0 || stale !== undefined || live !== undefined;
   const liveFace = live?.options.find((option) => option.id === live.value)?.face;
-  const mode = labelled.length === 0 && icons === 1 && live === undefined ? 'icon-only' : laneMode({
+  // The choice is a short word: with Refresh alone it stays on the title's row.
+  const mode = labelled.length === 0 && icons === 1 ? 'icon-only' : laneMode({
     labels: [...labelled.map((command) => command.label), ...(liveFace === undefined ? [] : [liveFace])],
     chevrons: labelled.filter(hasTargets).length,
     icons,
@@ -468,7 +471,10 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
                 label={utility.label}
                 busy={utility.busy}
                 disabledReason={utility.disabledReason}
-                onClick={utility.onSelect}
+                onClick={live === undefined ? utility.onSelect : () => {
+                  live.onRefresh?.();
+                  utility.onSelect();
+                }}
                 data-ov-tip={utility.label}
               />
             )}

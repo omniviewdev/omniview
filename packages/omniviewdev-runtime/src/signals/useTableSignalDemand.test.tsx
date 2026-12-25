@@ -46,7 +46,7 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop
     const { subjects, signals } = JSON.parse(request) as Asked;
     const answer = Promise.resolve({
       noData: [],
-      frames: signals.map((signal) => JSON.stringify({
+      frames: signals.map((signal) => ({
         k: 'numeric', v: [1, 0], r: subjects.length,
         f: [
           { n: 'subject', t: 'subject', v: subjects.map((_, n) => n) },

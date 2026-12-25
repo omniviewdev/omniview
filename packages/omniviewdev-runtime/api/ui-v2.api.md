@@ -3508,6 +3508,7 @@ export interface SignalQuery {
     readonly error: AppError | undefined;
     // Warning: (ae-forgotten-export) The symbol "LastSignal" needs to be exported by the entry point v2.d.ts
     readonly lastOf: (subject: SignalSubjectRequest, signal: string) => LastSignal | undefined;
+    readonly off: boolean;
     readonly phase: 'idle' | 'loading' | 'ready' | 'error';
     readonly refresh: () => void;
     readonly resultOf: (subject: SignalSubjectRequest, signal: string) => SignalResult | undefined;
@@ -3687,6 +3688,7 @@ export interface TableSignalDemand {
     readonly isLoadingFor: (body: object, signalID: string) => boolean;
     readonly lastOf: (body: object, signalID: string) => LastSignal | undefined;
     readonly metrics: ReadonlyMap<string, ReadonlyMap<string, SignalResult>>;
+    readonly off: boolean;
     // (undocumented)
     readonly refresh: () => Promise<void>;
     readonly register: (body: object) => () => void;

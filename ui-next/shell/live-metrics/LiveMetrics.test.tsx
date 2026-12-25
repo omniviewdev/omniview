@@ -1,10 +1,22 @@
 // @vitest-environment jsdom
 import { MenuHost, PageHeader } from '@omniviewdev/kit';
-import { useTableSignalDemand } from '@omniviewdev/runtime/ui/v2';
+import { useSignalQuery, useTableSignalDemand } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HostCategory, HostSnapshot, SettingsChange, SettingsClient } from '../settings/model/types';
 import { createLiveSetting, PageLiveMetrics, WindowLiveMetrics, type LiveSetting } from './LiveMetrics';
+
+const reads = vi.hoisted(() => ({ count: 0 }));
+vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service', () => ({
+  Query: () => {
+    reads.count += 1;
+    return Object.assign(Promise.resolve({ frames: [], noData: [] }), { cancel: () => undefined });
+  },
+  Watch: async () => ({ key: '' }),
+  Ack: async () => undefined,
+  Close: async () => undefined,
+  ListSessions: async () => [],
+}));
 
 const flush = async (): Promise<void> => {
   await act(async () => {
@@ -39,6 +51,16 @@ function host(initial: string) {
 /** A page's list that reads the CPU of its rows, none of which is in view. */
 function Reads() {
   useTableSignalDemand({ ownerPluginID: 'inventory', ownerConnectionID: 'tenant', resourceKey: 'machines', signalIDs: ['cpu'], recordsByBody: new WeakMap() });
+  return null;
+}
+
+/** An object's page that reads the CPU of its object. */
+function Machine() {
+  useSignalQuery({
+    subjects: [{ pluginId: 'inventory', route: { connection: 'tenant' }, reference: { address: { provider: 'inventory', authority: 'a', type: 'machines', id: 'one', scope: [] }, incarnation: 'i' } }],
+    signals: ['cpu'],
+    intervalMs: 15_000,
+  });
   return null;
 }
 
@@ -83,6 +105,28 @@ describe('live metrics', () => {
 
     expect(commits).toEqual([{ 'general.live_metrics': 'off' }]);
     expect(screen.getByRole('button', { name: 'Off' })).toBeTruthy();
+  });
+
+  it('read once, while off, at each press of the page\'s Refresh', async () => {
+    const { setting } = host('off');
+    const refreshed = vi.fn();
+    render(
+      <MenuHost>
+        <WindowLiveMetrics setting={setting}>
+          <PageLiveMetrics setting={setting}>
+            <PageHeader title="Machine" commands={{ utility: { id: 'refresh', label: 'Refresh machine', onSelect: refreshed } }} />
+            <Machine />
+          </PageLiveMetrics>
+        </WindowLiveMetrics>
+      </MenuHost>,
+    );
+    await flush();
+    expect(reads.count).toBe(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh machine' }));
+    await flush();
+    expect(reads.count).toBe(1);
+    expect(refreshed).toHaveBeenCalledTimes(1);
   });
 
   it('listens to the host only while the window is drawn', async () => {
