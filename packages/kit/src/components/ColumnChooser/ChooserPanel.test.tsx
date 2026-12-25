@@ -62,3 +62,39 @@ describe('the chooser panel', () => {
     expect(onLayoutChange).toHaveBeenCalledExactlyOnceWith({ order: ['alpha', 'beta', 'gamma'], hidden: ['beta'], widths: { alpha: 120 } });
   });
 });
+
+// A list of what a person added (`chosen`): the added rows first, in their order whatever their group, with a limit.
+describe('the chooser panel, of added things', () => {
+  const things = [
+    { id: 'logs', header: 'Logs', group: 'Own', defaultHidden: true as const },
+    { id: 'shell', header: 'Shell', group: 'Own', defaultHidden: true as const },
+    { id: 'page', header: 'Page', group: 'Other', defaultHidden: true as const },
+  ];
+  const chosen = { heading: 'Added', limit: 2, full: '2 at most' };
+  const boxes = () => screen.getAllByRole('checkbox').map((box) => box.closest('li')?.getAttribute('data-ov-column'));
+
+  it('lists the added ones first, in the order the person has them across groups, and the rest under their groups', () => {
+    draw({ columns: things, chosen, layout: { order: ['page', 'logs', 'shell'], hidden: ['shell'] } });
+
+    expect(boxes()).toEqual(['page', 'logs', 'shell']);
+    expect(screen.getByRole('group', { name: 'Added, 2 of 2' }).textContent).toContain('Page');
+  });
+
+  it('adds at the end of the added ones', async () => {
+    const onLayoutChange = draw({ columns: things, chosen, layout: { order: ['logs', 'shell', 'page'], hidden: ['logs', 'shell'] } });
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Logs' }));
+
+    expect(onLayoutChange).toHaveBeenCalledExactlyOnceWith({ order: ['shell', 'page', 'logs'], hidden: ['shell'] });
+  });
+
+  it('lets no more be added at the limit, and says the limit', async () => {
+    const onLayoutChange = draw({ columns: things, chosen, layout: { order: ['page', 'logs', 'shell'], hidden: ['shell'] } });
+    const box = screen.getByRole('checkbox', { name: 'Shell' });
+
+    await userEvent.click(box);
+
+    expect(document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent).toBe('2 at most');
+    expect(onLayoutChange).not.toHaveBeenCalled();
+  });
+});
