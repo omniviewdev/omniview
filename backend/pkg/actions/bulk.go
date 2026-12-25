@@ -85,6 +85,9 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 	if err != nil {
 		return sdkactivity.Record{}, err
 	}
+	if hasDialog(admitted) && !approvedFor(admitted, first.ExpectedDescriptor) {
+		return sdkactivity.Record{}, putToWindow(admitted, &confirmation, len(requests))
+	}
 	parent, children, approval, err := h.confirmBatch(admitted, pin.key.stamp.Generation, confirmation, requests, nil)
 	if err != nil {
 		if parent == nil {

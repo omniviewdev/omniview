@@ -67,5 +67,5 @@ func (h *Hub) pageRunsUnasked(ctx context.Context, plugin string) bool {
 		return false
 	}
 	quiet := h.bursts.count(pageKey{window: mark.window, plugin: plugin}, h.registry.now())
-	return quiet && approved(ctx)
+	return quiet && (approved(ctx) || mark.front)
 }

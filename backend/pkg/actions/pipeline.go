@@ -44,13 +44,13 @@ type Hub struct {
 	stopConsent      context.CancelFunc
 	consentMu        sync.Mutex
 	// bursts is when each page made its last changes, which decides whether the next one is asked.
-	bursts pageBursts
-	pendingConsent   sync.WaitGroup
-	activeBatches    sync.WaitGroup
-	pageDeclines     pageDeclines
-	pageRefusals     pageDeclines
-	pageApplies      pageApplyFlights
-	pageStreams      pageStreams
+	bursts         pageBursts
+	pendingConsent sync.WaitGroup
+	activeBatches  sync.WaitGroup
+	pageDeclines   pageDeclines
+	pageRefusals   pageDeclines
+	pageApplies    pageApplyFlights
+	pageStreams    pageStreams
 	// accessDeadline bounds the host's wait for one provider access answer, and bulkAccessDeadline the wait of a whole
 	// batch's pass. The host stops waiting at the deadline whether or not the provider honours its context.
 	accessDeadline     time.Duration
