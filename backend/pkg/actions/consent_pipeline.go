@@ -645,6 +645,18 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	}
 	var recording Recording
 	if action.writes() {
+		// A run on a borrowed connection keeps its label: the window knows such a run, which pins no action, by its title.
+		if ask && loanOf(ctx) == nil {
+			caller, _ := invocation.FromContext(ctx)
+			if title := questionRecordTitle(action.Request.ExpectedDescriptor, caller.Target().Object, action.Request.Input); title != "" {
+				named := actionRecordPresentation(&action.Request)
+				if presentation != nil {
+					named = *presentation
+				}
+				named.Title = title
+				presentation = &named
+			}
+		}
 		recordCtx := ctx
 		if action.consent != nil {
 			recordCtx = action.consent.recordingContext(ctx, sdkaction.OutcomeCancelled)
