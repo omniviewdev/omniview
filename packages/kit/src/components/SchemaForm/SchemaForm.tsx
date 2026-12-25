@@ -1,4 +1,4 @@
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
 import { Field, type FieldMessage } from '../Field';
@@ -95,6 +95,13 @@ const fieldOf = (at: EventTarget | null): string | undefined => (at instanceof E
 
 const Live = createContext<Readonly<Record<string, SchemaFormLive>> | undefined>(undefined);
 
+/** What the caller says at fields (`notes`), and the one of the field being drawn. */
+const Notes = createContext<Readonly<Record<string, ReactNode>> | undefined>(undefined);
+const Note = createContext<ReactNode>(undefined);
+
+/** A pointer as a person is shown it: its names one after the other. */
+const namedPath = (pointer: string): string => clipText(pointer.split('/').slice(1).map((name) => name.replaceAll('~1', '/').replaceAll('~0', '~')).join(' \u203a '), 120);
+
 export type SchemaFormSubmit = {
   /** The label of the command that reports the draft: a verb in sentence case ("Save", "Run"). */
   readonly label: string;
@@ -142,6 +149,11 @@ export type SchemaFormProps = {
    * secret is drawn as "This value was not accepted.", never as written, since it may quote the secret.
    */
   readonly errors?: Readonly<Record<string, string>> | undefined;
+  /**
+   * What the caller says at fields, by JSON Pointer: drawn under the field's control (what stands against its value, with the commands that answer it). One whose field is not drawn stands above the form, under its path.
+   * Pass the same object until it changes.
+   */
+  readonly notes?: Readonly<Record<string, ReactNode>> | undefined;
   /**
    * The draft is complete and the person asked to send it: Enter in a field, or the submit command, through one gate. Called only when the command is available
    * (no `disabledReason`, not `busy`) and nothing the form can check stands in the way among the fields that are drawn.
@@ -394,6 +406,7 @@ type SlotProps = {
 /** The field around a control: its label, its description and its lane. */
 function Slot({ node, label, message, secret, status, children }: SlotProps) {
   const { help: description, info } = describedBy(node);
+  const note = useContext(Note);
   const help = status === undefined || description === undefined ? status ?? description : `${status}. ${description}`;
   return (
     <Field
@@ -407,6 +420,7 @@ function Slot({ node, label, message, secret, status, children }: SlotProps) {
       mark={secret === true ? { icon: 'lock', label: 'Secret', detail: 'Its value is never shown.' } : undefined}
     >
       {children}
+      {note}
     </Field>
   );
 }
@@ -519,6 +533,8 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
   const unset = !node.required && !element && value !== undefined ? (
     <div className={styles.fieldActions} data-ov-part="field-actions">
       <IconButton
+        size="row"
+        variant="ghost"
         icon="close"
         label={`Unset ${label}`}
         onClick={() => {
@@ -556,6 +572,8 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
             <div className={styles.fieldActions} data-ov-part="field-actions">
               {state === 'cleared' ? (
                 <IconButton
+                  size="row"
+                  variant="ghost"
                   icon="undo"
                   label={`Keep saved ${label}`}
                   onClick={() => {
@@ -564,6 +582,8 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
                 />
               ) : (
                 <IconButton
+                  size="row"
+                  variant="ghost"
                   icon="eraser"
                   label={`Clear saved ${label}`}
                   onClick={() => {
@@ -681,7 +701,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
 
 type UnsupportedProps = { readonly label: string; readonly reason: string; readonly required: boolean; readonly message: string | undefined };
 
-function Unsupported({ label, reason, required, message }: UnsupportedProps) {
+function Unsupported({ label, reason, required, message, note }: UnsupportedProps & { readonly note: ReactNode }) {
   return (
     <div className={styles.unsupported} role="group" aria-label={label} data-ov-part="unsupported">
       <span className={styles.name}>
@@ -694,11 +714,13 @@ function Unsupported({ label, reason, required, message }: UnsupportedProps) {
           {`Error: ${message}`}
         </span>
       )}
+      {note}
     </div>
   );
 }
 
 type FrameProps = {
+  readonly note: ReactNode;
   readonly node: FieldNode;
   readonly label: string;
   readonly children: ReactNode;
@@ -707,21 +729,27 @@ type FrameProps = {
   readonly onUnset?: (() => void) | undefined;
 };
 
-function Frame({ node, label, children, message, onUnset }: FrameProps) {
+function Frame({ node, label, children, message, onUnset, note }: FrameProps) {
   const { help, info } = describedBy(node);
   const text = help ?? info;
+  const title = useId();
   return (
-    <fieldset className={styles.group} data-ov-part="group">
+    <fieldset className={styles.group} data-ov-part="group" aria-labelledby={title}>
       <legend className={styles.legend}>
-        {label}
-        {node.required ? <span aria-hidden="true"> *</span> : null}
-        {node.deprecated ? <span className={styles.aside}> deprecated</span> : null}
+        <span className={styles.heading}>
+          <span id={title}>
+            {label}
+            {node.required ? <span aria-hidden="true"> *</span> : null}
+            {node.deprecated ? <span className={styles.aside}> deprecated</span> : null}
+          </span>
+          {onUnset === undefined ? null : (
+            <span className={styles.fieldActions} data-ov-part="field-actions">
+              <IconButton size="row" variant="ghost" icon="close" label={`Unset ${label}`} onClick={onUnset} />
+            </span>
+          )}
+        </span>
       </legend>
-      {onUnset === undefined ? null : (
-        <div className={styles.fieldActions} data-ov-part="field-actions">
-          <IconButton icon="close" label={`Unset ${label}`} onClick={onUnset} />
-        </div>
-      )}
+      {note}
       {text === undefined ? null : <p className={styles.help}>{text}</p>}
       {message === undefined ? null : (
         <p className={styles.message} role="alert">
@@ -792,6 +820,8 @@ function MemberRows({ row: shared, path, label, named, extra, value, original }:
               )}
             </div>
             <IconButton
+              size="row"
+              variant="ghost"
               icon="trash"
               label={`Remove ${name}`}
               onClick={() => {
@@ -818,25 +848,27 @@ function MemberRows({ row: shared, path, label, named, extra, value, original }:
 
 const Row = memo(function Row(props: RowProps) {
   const { node, value, original, hidden, problems, errors } = props;
+  const notes = useContext(Notes);
   const path = useMemo(() => [...props.parent, props.segment], [props.parent, props.segment]);
   const pointer = pointerOf(path);
   const sentence = problems.get(pointer) ?? errors.get(pointer);
   const element = typeof props.segment === 'number' || props.member === true;
+  const note = notes?.[pointer];
   // An optional object or list that is there can be taken away; a required one is always sent.
   const unset = !node.required && !element && value !== undefined ? () => {
     props.actions.unset(path);
   } : undefined;
   if (node.control === 'unsupported') {
-    return <Unsupported label={props.label} reason={node.reason ?? 'It is not one the form can edit.'} required={node.required} message={sentence} />;
+    return <Unsupported label={props.label} reason={node.reason ?? 'It is not one the form can edit.'} required={node.required} message={sentence} note={note} />;
   }
 
   if (!fitsNode(node, value)) {
-    return <Unsupported label={props.label} reason="Its current value is not what the schema says it is." required={node.required} message={sentence} />;
+    return <Unsupported label={props.label} reason="Its current value is not what the schema says it is." required={node.required} message={sentence} note={note} />;
   }
 
   if (node.control === 'group') {
     return (
-      <Frame node={node} label={props.label} message={sentence} onUnset={unset}>
+      <Frame node={node} label={props.label} message={sentence} onUnset={unset} note={note}>
         {node.kids
           .filter((kid) => !hidden.has(kid.id))
           .map((kid) => (
@@ -868,23 +900,25 @@ const Row = memo(function Row(props: RowProps) {
   }
 
   if (node.control === 'list' && node.item !== undefined) {
-    return <ListRow row={props} path={path} item={node.item} message={sentence} onUnset={unset} />;
+    return <ListRow row={props} path={path} item={node.item} message={sentence} onUnset={unset} note={note} />;
   }
 
   return (
     <div className={styles.at} data-ov-at={pointer}>
-      <Leaf
-        node={node}
-        label={props.label}
-        path={path}
-        value={value}
-        original={original}
-        element={element}
-        sentence={sentence}
-        held={props.pending.get(pointer)}
-        state={props.secrets.get(pointer)}
-        actions={props.actions}
-      />
+      <Note.Provider value={note}>
+        <Leaf
+          node={node}
+          label={props.label}
+          path={path}
+          value={value}
+          original={original}
+          element={element}
+          sentence={sentence}
+          held={props.pending.get(pointer)}
+          state={props.secrets.get(pointer)}
+          actions={props.actions}
+        />
+      </Note.Provider>
     </div>
   );
 });
@@ -895,16 +929,17 @@ type ListProps = {
   readonly item: FieldNode;
   readonly message: string | undefined;
   readonly onUnset: (() => void) | undefined;
+  readonly note: ReactNode;
 };
 
-function ListRow({ row: shared, path, item, message, onUnset }: ListProps) {
+function ListRow({ row: shared, path, item, message, onUnset, note }: ListProps) {
   const { node, label, value, original } = shared;
   const elements = Array.isArray(value) ? (value as readonly SchemaFormValue[]) : EMPTY_LIST;
   const originals = Array.isArray(original) ? (original as readonly SchemaFormValue[]) : EMPTY_LIST;
   const ids = idsOf(shared.rows, pointerOf(path), elements.length);
   const { actions } = shared;
   return (
-    <Frame node={node} label={label} message={message} onUnset={onUnset}>
+    <Frame node={node} label={label} message={message} onUnset={onUnset} note={note}>
       {elements.map((element, index) => {
         const name = item.label === '' ? `${label} ${String(index + 1)}` : `${item.label} ${String(index + 1)}`;
         return (
@@ -931,6 +966,8 @@ function ListRow({ row: shared, path, item, message, onUnset }: ListProps) {
               />
             </div>
             <IconButton
+              size="row"
+              variant="ghost"
               icon="trash"
               label={`Remove ${name}`}
               onClick={() => {
@@ -1010,13 +1047,14 @@ function shiftSet(entries: ReadonlySet<string>, list: string, index: number): Re
   }));
 }
 
-type BodyProps = Omit<SchemaFormProps, 'fields' | 'value' | 'errors' | 'unsetLabel' | 'live'> & {
+type BodyProps = Omit<SchemaFormProps, 'fields' | 'value' | 'errors' | 'unsetLabel' | 'live' | 'notes'> & {
   readonly model: FormModel;
   readonly draft: SchemaFormObject;
   readonly errors: ErrorList;
 };
 
 function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, submit, cancel, ...rest }: BodyProps) {
+  const notes = useContext(Notes);
   const [stored, setLocal] = useState<Local>(() => fresh(draft, errors, 0));
   const [tried, setTried] = useState(false);
   const [attempts, setAttempts] = useState(0);
@@ -1044,9 +1082,10 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
   const over = count > SCHEMA_FORM_BUDGETS.controls;
   // Before a submit was tried, and with no number text held, the required marks say all there is to say: the problems are not made again for each change.
   const watched = tried || pending.size > 0 ? draft : EMPTY_OBJECT;
+  const noted = notes !== undefined && Object.keys(notes).length > 0;
   const placed = useMemo(
-    () => (over || (local.errors.size === 0 && local.members.size === 0) ? undefined : placedOf(model, draft, hidden)),
-    [over, local.errors, local.members, model, draft, hidden],
+    () => (over || (local.errors.size === 0 && local.members.size === 0 && !noted) ? undefined : placedOf(model, draft, hidden)),
+    [over, local.errors, local.members, noted, model, draft, hidden],
   );
   const problems = useMemo(() => {
     if (over) {
@@ -1063,6 +1102,7 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
   const names = useMemo(() => (local.members.size === 0 ? NO_PROBLEMS : namesOf(local.members, placed, tried)), [local.members, placed, tried]);
   const unplaced = useMemo(() => (placed === undefined ? [] : [...local.errors].filter(([pointer]) => !placed.has(pointer))), [local.errors, placed]);
 
+  const loosed = placed === undefined ? [] : Object.entries(notes ?? {}).filter(([pointer]) => !placed.has(pointer));
   const latest = useRef({ draft, local, onValueChange, onSubmit, submit, model, hidden });
   useLayoutEffect(() => {
     latest.current = { draft, local, onValueChange, onSubmit, submit, model, hidden };
@@ -1381,6 +1421,12 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
           {sentence}
         </Notice>
       ))}
+      {loosed.map(([pointer, note]) => (
+        <div key={pointer} role="group" aria-label={namedPath(pointer)}>
+          <span className={styles.name}>{namedPath(pointer)}</span>
+          {note}
+        </div>
+      ))}
       {errors.omitted === 0 ? null : (
         <Notice tone="warning" live="status">{`${String(errors.omitted)} ${errors.omitted === 1 ? 'error' : 'errors'} could not be shown.`}</Notice>
       )}
@@ -1462,7 +1508,7 @@ function withoutKey(held: ReadonlyMap<string, Pending>, key: string): ReadonlyMa
  * @category Inputs
  * @icon list-checks
  */
-export function SchemaForm({ label, fields, additional, value, onValueChange, errors, onSubmit, submit, cancel, unsetLabel, live, fill, ...rest }: SchemaFormProps) {
+export function SchemaForm({ label, fields, additional, value, onValueChange, errors, notes, onSubmit, submit, cancel, unsetLabel, live, fill, ...rest }: SchemaFormProps) {
   const model = useMemo(() => admitModel(fields, undefined, additional), [fields, additional]);
   const draft = useMemo(() => admitDraft(value), [value]);
   const list = useMemo(() => ('refusal' in model ? NO_ERRORS : redactErrors(model.model, admitErrors(errors))), [model, errors]);
@@ -1485,7 +1531,9 @@ export function SchemaForm({ label, fields, additional, value, onValueChange, er
   return (
     <UnsetLabel.Provider value={unsetLabel}>
       <Live.Provider value={live}>
-        <Body {...dataAttributes(rest)} label={label} onValueChange={onValueChange} onSubmit={onSubmit} submit={submit} cancel={cancel} model={model.model} draft={draft.draft} errors={list} fill={fill} />
+        <Notes.Provider value={notes}>
+          <Body {...dataAttributes(rest)} label={label} onValueChange={onValueChange} onSubmit={onSubmit} submit={submit} cancel={cancel} model={model.model} draft={draft.draft} errors={list} fill={fill} />
+        </Notes.Provider>
       </Live.Provider>
     </UnsetLabel.Provider>
   );
