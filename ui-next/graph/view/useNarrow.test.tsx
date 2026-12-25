@@ -21,6 +21,8 @@ beforeEach(() => {
       return undefined;
     }
 
+    unobserve() { /* what is watched here is never taken back */ }
+
     disconnect() {
       return undefined;
     }
