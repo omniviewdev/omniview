@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -275,6 +276,8 @@ type Endings struct {
 	AlsoEnds func(pluginID, connectionID string) string
 	// PluginName is what the host's records call a plugin. Without a name that can be shown a question says the id. Set as AlsoEnds is.
 	PluginName func(pluginID string) string
+	// Unsaved names what the windows hold that an end of the host would lose: the titles of their tabs with unsaved changes. Set as AlsoEnds is.
+	Unsaved func() []string
 
 	mu   sync.Mutex
 	open *openEnd
@@ -283,7 +286,7 @@ type Endings struct {
 
 // NewEndings asks through the host's window. A build that has none gives nil: the operations are then stopped and not asked about.
 func NewEndings(hub *Hub, ask EndWindow) *Endings {
-	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, mu: sync.Mutex{}, open: nil, line: nil}
+	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, mu: sync.Mutex{}, open: nil, line: nil}
 }
 
 // Running lists the operations that an end of the scope would cut off, oldest first.
@@ -302,7 +305,74 @@ func operationsOf(runs []endedRun) []RunningOperation {
 
 // EndIdle admits no run any more, if nothing runs that an end of the host would cut off.
 func (e *Endings) EndIdle() bool {
-	return e.runs.holdIdle(EndScope{PluginID: "", ConnectionID: ""}) != nil
+	return len(e.unsaved(EndScope{PluginID: "", ConnectionID: ""})) == 0 && e.runs.holdIdle(EndScope{PluginID: "", ConnectionID: ""}) != nil
+}
+
+// ConfirmDiscard asks before a window is closed with unsaved changes in it, and says whether it may close. The question takes the one window of
+// the questions about an end: a quit takes its place, and asks about these changes with the rest. No answer keeps the window.
+func (e *Endings) ConfirmDiscard(ctx context.Context, window string, unsaved []string) bool {
+	// The end of one window: no run is in this scope.
+	ending := Ending{Scope: EndScope{PluginID: "", ConnectionID: "window:" + window}, Verb: "Close", Do: "close", Certain: false}
+	var place *waitingEnd
+	defer func() { e.leaveLine(place) }()
+	for {
+		now, waits, err := e.next(ending, place)
+		place = waits
+		switch {
+		case err != nil:
+			return false
+		case now.joined != nil:
+			join(ctx, now.joined) // It was asked again. The one that asked first closes the window.
+			return false
+		case now.over != nil:
+			if place.wait(ctx, now.over) != nil {
+				return false
+			}
+		default:
+			asked, cancel := context.WithTimeout(ctx, endQuestionLimit)
+			answer := e.present(asked, now.open, nil, func() bool { return false }, func(c *access.Confirmation, _ []RunningOperation) {
+				c.Title = "Discard the changes in " + namesOf(unsaved) + "?"
+				c.Label = "Discard"
+				c.Unsaved = true
+			})
+			cancel()
+			e.rise(now.open, endDeclined()) // Those who joined close nothing.
+			return answer == endApproved
+		}
+	}
+}
+
+// unsaved is what an end of the scope would lose: only the end of the host takes the windows with it.
+func (e *Endings) unsaved(scope EndScope) []string {
+	var everything EndScope
+	if e.Unsaved == nil || scope != everything {
+		return nil
+	}
+	return e.Unsaved()
+}
+
+// namedTabs is how many tabs a question names before it counts them.
+const namedTabs = 2
+
+// namesOf words the tabs of a question: by their names, or more than namedTabs by their number.
+func namesOf(titles []string) string {
+	names := make([]string, len(titles))
+	for i, title := range titles {
+		if names[i] = consentText(title, pluginNameRunes); names[i] == "" {
+			return countOfTabs(len(titles))
+		}
+	}
+	if len(names) > namedTabs {
+		return countOfTabs(len(names))
+	}
+	return strings.Join(names, " and ")
+}
+
+func countOfTabs(n int) string {
+	if n == 1 {
+		return "1 tab"
+	}
+	return strconv.Itoa(n) + " tabs"
 }
 
 // Prepare makes the end of a scope possible. It asks the person once about the operations that run there. While they think, runs go on and
@@ -483,7 +553,7 @@ func (e *Endings) prepare(ctx context.Context, ending Ending, again <-chan struc
 		if settled {
 			return func() {}, true, nil
 		}
-		if !decided {
+		if !decided && len(e.unsaved(ending.Scope)) == 0 {
 			if hold := e.runs.holdIdle(ending.Scope); hold != nil {
 				return e.runs.unhold(hold), asked, nil
 			}
@@ -598,13 +668,25 @@ func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan stru
 		also = e.AlsoEnds(ending.Scope.PluginID, ending.Scope.ConnectionID)
 	}
 	var idle *endHold
+	// Read once: what the person is asked about is what was there when they asked to end.
+	unsaved := e.unsaved(ending.Scope)
 	answer := e.present(ctx, open, again, func() bool {
+		if len(unsaved) != 0 {
+			return false
+		}
 		idle = e.runs.holdIdle(ending.Scope)
 		return idle != nil
 	}, func(c *access.Confirmation, running []RunningOperation) {
-		c.Title = fmt.Sprintf("%s and stop %s?", verb, countOf(running, "running operation"))
-		c.Label = "Stop and " + ending.Do
-		c.AlsoEnds = also
+		c.AlsoEnds, c.Unsaved = also, len(unsaved) != 0
+		stops := "stop " + countOf(running, "running operation")
+		switch discards := "discard the changes in " + namesOf(unsaved); {
+		case len(unsaved) == 0:
+			c.Title, c.Label = verb+" and "+stops+"?", "Stop and "+ending.Do
+		case len(running) == 0:
+			c.Title, c.Label = verb+" and "+discards+"?", "Discard and "+ending.Do
+		default:
+			c.Title, c.Label = verb+", "+stops+" and "+discards+"?", "Stop, discard and "+ending.Do
+		}
 	})
 	return answer, idle
 }
@@ -632,7 +714,8 @@ func (e *Endings) present(
 			}
 			next := e.endConfirmation(ending, operationsOf(runs), word)
 			var send chan<- access.EndChange
-			if len(runs) != 0 && (raise || next.Title != last.Title || !slices.Equal(next.Operations, last.Operations)) {
+			// A question about unsaved changes is one with no operation too.
+			if (len(runs) != 0 || next.Unsaved) && (raise || next.Title != last.Title || !slices.Equal(next.Operations, last.Operations)) {
 				send = changes
 			}
 			select {

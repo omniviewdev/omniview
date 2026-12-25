@@ -91,6 +91,8 @@ type windowEventSink interface {
 	windowBoundsChanged(name string, bounds Bounds)
 	shutdownStarted() bool
 	windowClosed(name string)
+	// holdClose says that a close of the window is held, for the person is asked about it. It is called on the UI thread.
+	holdClose(name string) bool
 	// windowLoaded says that a page of the window has loaded, again or for the first time.
 	windowLoaded(name string)
 }
@@ -183,6 +185,8 @@ type Service struct {
 	registry     *windowRegistry
 	drags        map[string]*dragSession
 	shuttingDown bool
+	// askDiscard asks before a window with unsaved changes closes (GuardUnsaved). Nil: it closes without a question.
+	askDiscard func(window string, unsaved []string) bool
 	// pendingRestores are saved windows still waiting for their native
 	// window. restoreGate is the window whose first GetState (its frontend
 	// finished loading) creates the next one.

@@ -155,6 +155,12 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 	if spec.Kind == KindSettings {
 		window.RegisterHook(events.Common.WindowClosing, hideOnClose(native, spec.Name, sink))
 	} else {
+		// A hook runs before the listeners that close the window, and a close it cancels does not reach them.
+		window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+			if sink.holdClose(spec.Name) {
+				event.Cancel()
+			}
+		})
 		window.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
 			sink.windowClosed(spec.Name)
 		})

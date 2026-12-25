@@ -303,6 +303,8 @@ type Confirmation struct {
 	Stopping   bool             `json:"stopping,omitempty"`
 	// AlsoEnds words what else ends with them, as "2 terminals, 1 port forward".
 	AlsoEnds string `json:"alsoEnds,omitempty"`
+	// Unsaved says that a yes loses unsaved changes, which the title says: the safe answer is then to keep editing. Such a question may have no operation.
+	Unsaved bool `json:"unsaved,omitempty"`
 }
 
 // EndedOperation is one running operation of a question about an end. The title is a plugin's text, the state the host's word.

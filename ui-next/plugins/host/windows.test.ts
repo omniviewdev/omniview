@@ -105,6 +105,7 @@ function world(name = 'main', panel = createPanelStore(), events = bus(), listed
     focus: vi.fn<WindowService['focus']>(async () => undefined),
     place: vi.fn<WindowService['place']>(async () => undefined),
     viewport: vi.fn<WindowService['viewport']>(async () => undefined),
+    unsaved: vi.fn<WindowService['unsaved']>(async () => undefined),
     list: vi.fn<WindowService['list']>(async () => listed),
     ...events,
     beginDrag: drag.beginDrag,
@@ -182,6 +183,23 @@ describe('how: window in a native window', () => {
 
     expect(h.ids()).toContain(id);
     expect(warn).toHaveBeenCalled();
+  });
+
+  it('tells the host which tabs hold unsaved changes, by their titles, and when none does', async () => {
+    const { h, service } = world('window-2');
+    const settings = h.open(hostPage('settings'), { how: 'new' });
+    await settled();
+    // A page that loads says that it holds nothing, whatever the one before it in this window held.
+    expect(service.unsaved.mock.calls).toEqual([['window-2', []]]);
+
+    h.store.setUnsaved(settings, true);
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [h.store.getSnapshot().tabs[settings].face.title]);
+    expect(service.unsaved).toHaveBeenCalledTimes(2);
+
+    h.store.setUnsaved(settings, false);
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', []);
   });
 
   it('does not open another window for a singleton with an unsaved draft', () => {

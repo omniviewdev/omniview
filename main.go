@@ -1885,6 +1885,10 @@ func main() {
 			go visibility.run(app.Context())
 		},
 	})
+	// A window with unsaved changes asks before it closes, and so does the end of the host, in the one question it has.
+	endings.Unsaved = window.GuardUnsaved(windowService, func(name string, unsaved []string) bool {
+		return endings.ConfirmDiscard(app.Context(), name, unsaved)
+	})
 	// A page that loads says nothing of what the one before it showed.
 	window.Observe(windowService, pageView.Changed, pageEvents.PageLoaded)
 	audit.verifyAuditPolicy(windowService)
