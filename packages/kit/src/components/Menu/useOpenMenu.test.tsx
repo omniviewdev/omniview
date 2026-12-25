@@ -1,7 +1,8 @@
 // A menu opened from code at an element that is no trigger of its own (`useOpenMenu`).
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost, useOpenMenu } from '.';
 
 afterEach(cleanup);
@@ -32,4 +33,47 @@ describe('useOpenMenu', () => {
     await userEvent.keyboard('{Escape}');
     expect([screen.queryByRole('menu'), document.activeElement]).toEqual([null, press]);
   });
+
+  it('takes down nothing when the page of the element goes in the same moment', () => {
+    // As an engine does: an element that is in no document cannot be shown.
+    const real = HTMLElement.prototype.showPopover;
+    HTMLElement.prototype.showPopover = function show(this: HTMLElement) {
+      if (!this.isConnected) {
+        throw new DOMException('Not connected.', 'InvalidStateError');
+      }
+    };
+
+    let leave: () => void = vi.fn();
+    function Page() {
+      const open = useOpenMenu();
+      const [here, setHere] = useState(true);
+      leave = () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Press' }));
+        setHere(false);
+      };
+
+      return here ? <div data-ov-menu-scope="">
+        <button type="button" onClick={(event) => {
+          open(event.currentTarget, 'why');
+        }}>Press</button>
+      </div> : null;
+    }
+
+    try {
+      render(
+        <MenuHost menus={{ why: () => [{ kind: 'action', id: 'shell', label: 'Shell', onSelect: () => undefined }] }}>
+          <Page />
+        </MenuHost>,
+      );
+
+      expect(() => {
+        act(() => {
+          leave();
+        });
+      }).not.toThrow();
+    } finally {
+      HTMLElement.prototype.showPopover = real;
+    }
+  });
 });
+

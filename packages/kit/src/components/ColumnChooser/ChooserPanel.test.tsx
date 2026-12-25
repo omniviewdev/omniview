@@ -102,6 +102,16 @@ describe('the chooser panel, of added things', () => {
     expect(onLayoutChange).not.toHaveBeenCalled();
   });
 
+  it('does not count against the limit what is not there to be drawn, and lets it be taken off', async () => {
+    const onLayoutChange = draw({ columns: things, chosen: { ...chosen, missing: () => 'Not available' }, layout: { order: ['gone', 'logs'] } });
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Shell' }));
+    expect(screen.getByRole('group', { name: 'Added, 1 of 2' })).toBeTruthy();
+    expect(onLayoutChange).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Not available' }));
+    expect(onLayoutChange).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the focus on a row that moves to the added ones, and back, so that Escape is still heard', async () => {
     function Kept() {
       const [layout, setLayout] = useState<DataTableLayout>({ order: ['page'] });

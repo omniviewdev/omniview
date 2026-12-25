@@ -118,7 +118,8 @@ export function ChooserPanel({ label, columns, layout, onLayoutChange, available
     say(last === undefined ? next : moved(after, next, id, { after: last }) ?? next);
   };
 
-  const taken = choices.rows.filter((row) => row.shown).length;
+  // What is chosen and not there takes no place: nothing is drawn for it.
+  const taken = choices.rows.filter((row) => row.shown && row.kind !== 'missing').length;
   const full = chosen !== undefined && taken >= chosen.limit ? chosen.full : undefined;
 
   // `last` is the last row the section draws that can move: a drop past the end of what the section holds goes after it.

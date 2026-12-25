@@ -4,7 +4,7 @@ import { useLayoutEffect, type RefObject } from 'react';
 // body, as the roving group does on the elements it holds.
 
 const CONTROL = 'a[href],button,input,select,textarea,[tabindex]';
-const controlsOf = (row: Element | null): HTMLElement[] => (row === null ? [] : [...row.querySelectorAll<HTMLElement>(CONTROL)]);
+export const controlsOf = (row: Element | null): HTMLElement[] => (row === null ? [] : [...row.querySelectorAll<HTMLElement>(CONTROL)]);
 
 export function useRowArrows(regionRef: RefObject<HTMLElement | null>): void {
   useLayoutEffect(() => {

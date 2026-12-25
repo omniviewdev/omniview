@@ -171,7 +171,7 @@ export function ValuePickerPopup({
   // Into the top layer first, before the hooks below read the size of the list and of a row: a popup that is not shown has no box to measure.
   useLayoutEffect(() => {
     const element = popup.current;
-    if (element !== null && element.hasAttribute('popover') && !element.matches(':popover-open')) {
+    if (element !== null && element.isConnected && element.hasAttribute('popover') && !element.matches(':popover-open')) {
       element.showPopover();
     }
   }, []);
