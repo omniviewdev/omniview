@@ -4742,8 +4742,7 @@ export type SchemaFormLive = {
     readonly minimum?: number | undefined;
     readonly maximum?: number | undefined;
     readonly start?: string | undefined;
-    readonly below?: string | undefined;
-    readonly above?: string | undefined;
+    readonly outside?: string | undefined;
 };
 
 // @public

@@ -64,9 +64,8 @@ export type SchemaFormLive = {
   readonly maximum?: number | undefined;
   /** The number that stands now, as text: what a step of an empty number starts from, before a default. */
   readonly start?: string | undefined;
-  /** What is said in place of `status` while a whole number stands under `minimum`, or over `maximum`. */
-  readonly below?: string | undefined;
-  readonly above?: string | undefined;
+  /** What is said in place of `status` while a whole number stands under `minimum` or over `maximum`. */
+  readonly outside?: string | undefined;
 };
 
 /** The status of a field with the value it has: its own line for a number outside the bounds that hold now. */
@@ -76,10 +75,8 @@ function statusAt(live: SchemaFormLive | undefined, value: SchemaFormValue | und
   }
 
   const number = typeof value === 'number' ? value : typeof value === 'string' && /^-?\d+$/.test(value) ? Number(value) : undefined;
-  const word = number === undefined ? undefined
-    : live.minimum !== undefined && number < live.minimum ? live.below
-      : live.maximum !== undefined && number > live.maximum ? live.above : undefined;
-  return word ?? live.status;
+  const outside = number !== undefined && ((live.minimum !== undefined && number < live.minimum) || (live.maximum !== undefined && number > live.maximum));
+  return outside ? live.outside ?? live.status : live.status;
 }
 
 /** Keys that move through a form or hold another, and edit nothing. */

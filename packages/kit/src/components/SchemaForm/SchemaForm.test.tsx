@@ -952,14 +952,14 @@ describe('SchemaForm with what is true now', () => {
     expect([spin('Replicas').value, spin('Replicas').selectionStart, spin('Replicas').selectionEnd]).toEqual(['3', 0, 1]);
   });
 
-  it('says what follows while a number stands outside the bounds that hold now', () => {
+  it('has its own line while a number stands outside the bounds that hold now', () => {
     render(<Draft fields={FIELDS} initial={{ replicas: '20' }} unsetLabel="Default"
-      live={{ '/replicas': { status: '2 to 8 · Set by web-hpa', minimum: 2, maximum: 8, above: '2 to 8 · web-hpa sets it back to 8', below: '2 to 8 · web-hpa sets it back to 2' } }} />);
-    expect(screen.getByText(/2 to 8 · web-hpa sets it back to 8/)).toBeDefined();
+      live={{ '/replicas': { status: '2 to 8 · Set by web-hpa', minimum: 2, maximum: 8, outside: 'Outside 2 to 8, set by web-hpa' } }} />);
+    expect(screen.getByText(/Outside 2 to 8, set by web-hpa/)).toBeDefined();
     fireEvent.change(spin('Replicas'), { target: { value: '1' } });
-    expect(screen.getByText(/2 to 8 · web-hpa sets it back to 2/)).toBeDefined();
+    expect(screen.getByText(/Outside 2 to 8, set by web-hpa/)).toBeDefined();
     fireEvent.change(spin('Replicas'), { target: { value: '5' } });
-    expect(screen.queryByText(/sets it back/)).toBeNull();
+    expect(screen.queryByText(/Outside/)).toBeNull();
   });
 
   it('keeps a value the caller already had', () => {

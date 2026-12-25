@@ -151,24 +151,24 @@ function statusOf({ current, minimum, maximum, unit, setBy }: FieldState, old: b
   return parts.length === 0 ? undefined : parts.join(' · ');
 }
 
-/** The line of a field whose number stands outside a bound: what sets it back, where that is known, in the place of who sets it. */
-function outsideOf(field: FieldState, old: boolean, bound: string | undefined, side: string): string | undefined {
-  if (bound === undefined) {
+/** The line of a field whose number stands outside the bounds: that it does, and who keeps them. What will follow is not known here, and not said. */
+function outsideOf({ current, minimum, maximum, unit, setBy }: FieldState, old: boolean): string | undefined {
+  if (minimum === undefined && maximum === undefined) {
     return undefined;
   }
 
-  const { setBy } = field;
-  const follows = setBy === undefined ? `${side} ${bound}` : `${setBy} sets it back to ${bound}`;
-  const stands = statusOf({ ...field, setBy: undefined }, old);
-  return stands === undefined ? follows : `${stands} · ${follows}`;
+  // Where one bound is known, a number is outside it on one side only.
+  const range = minimum === undefined ? `Above ${String(maximum)}` : maximum === undefined ? `Below ${minimum}` : `Outside ${minimum} to ${maximum}`;
+  const outside = setBy === undefined ? range : `${range}, set by ${setBy}`;
+  const stands = statusOf({ current, unit }, old);
+  return stands === undefined ? outside : `${stands} · ${outside}`;
 }
 
 /** What the form says of each field, by JSON Pointer. `old`: the object changed before the answer arrived, so nothing of it is called current. */
 export function liveOf(state: FormState, old: boolean): Readonly<Record<string, SchemaFormLive>> {
   return Object.fromEntries(Object.entries(state).map(([name, field]) => [pointerOf([name]), {
     status: statusOf(field, old),
-    below: outsideOf(field, old, field.minimum, 'Under'),
-    above: outsideOf(field, old, field.maximum, 'Over'),
+    outside: outsideOf(field, old),
     minimum: safe(field.minimum),
     maximum: safe(field.maximum),
     start: !old && typeof field.current === 'string' && safe(field.current) !== undefined ? field.current : undefined,

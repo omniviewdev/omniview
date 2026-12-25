@@ -576,7 +576,7 @@ it('gets a state from an object that changes faster than the read answers, one r
   expect(read).toHaveBeenCalledTimes(3);
 });
 
-it('keeps the last answer when a later read fails, says what follows from a number outside the bounds, and calls nothing current once nothing can be sent', async () => {
+it('keeps the last answer when a later read fails, says when a number is outside the bounds, and calls nothing current once nothing can be sent', async () => {
   const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValueOnce(standing('3')).mockRejectedValue(new Error('gone'));
   const action = counts();
   const form = (version: string, blocked?: string) => <ActionParameters item={action} state={{ version, read }} blocked={blocked} onSubmit={() => undefined} onCancel={() => undefined} />;
@@ -589,10 +589,11 @@ it('keeps the last answer when a later read fails, says what follows from a numb
   });
   expect(typed('Replicas')).toHaveProperty('value', '3');
   expect(screen.getByText(/3 replicas when read · 2 to 8 · Set by web-hpa/)).toBeDefined();
-  text('Replicas', '20');
-  expect(screen.getByText(/2 to 8 · web-hpa sets it back to 8/)).toBeDefined();
-  text('Replicas', '1');
-  expect(screen.getByText(/2 to 8 · web-hpa sets it back to 2/)).toBeDefined();
+  // What the host knows, and nothing of what will follow: at 0 an autoscaler may well stand still.
+  for (const outside of ['20', '1', '0']) {
+    text('Replicas', outside);
+    expect(screen.getByText(/3 replicas when read · Outside 2 to 8, set by web-hpa/)).toBeDefined();
+  }
   view.rerender(form('2', 'This resource was deleted.'));
   expect(screen.queryByText(/replicas/)).toBeNull();
 });
