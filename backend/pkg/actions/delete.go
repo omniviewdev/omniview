@@ -762,7 +762,20 @@ func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, re
 	confirmation := humanConfirmation(target, plan.Generation, plan.Digest, string(encoded), plan.Revision, sdkaction.EffectDestructive, text, incarnation)
 	confirmation.Stage = "resource-delete"
 	confirmation.Subject = resourceSubject(target, plan.DisplayName, len(requests))
+	if changed == "" {
+		titleDelete(&confirmation, len(requests))
+	}
 	return confirmation, records, nil
+}
+
+// titleDelete says in the title what is deleted: the action and the object first.
+func titleDelete(confirmation *access.Confirmation, count int) {
+	// The object is named as the window names it, in the title's own style and with no quotes.
+	title, name := "Delete "+confirmation.Subject.Kind+" "+namePlaceholder+"?", confirmation.Subject.Name
+	if count > 1 {
+		title, name = "Delete "+name+"?", ""
+	}
+	SetPlainTitle(confirmation, title, deleteResourceTitle, name)
 }
 
 // deleteTarget is the resource that a deletion is about.

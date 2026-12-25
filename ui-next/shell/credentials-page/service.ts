@@ -102,7 +102,7 @@ export const credentialsClient: CredentialsClient = {
     await CredentialService.RenameCredential(id, label);
   },
   // The change of a binding a person confirmed in the sheet. The host binds the slot of the plugin's connection (or clears it) and says what became of the connection; a refusal rejects with the host's error. The mode is one of the two the host knows: when a connection that runs takes it.
-  bind: async (plugin, connection, slot, credential, apply) => CredentialService.SetCredentialBinding(plugin, connection, slot, credential, applied(apply)),
+  bind: async (plugin, connection, slot, credential, apply, signal) => abortable(CredentialService.SetCredentialBinding(plugin, connection, slot, credential, applied(apply)), signal ?? new AbortController().signal),
   unbind: async (plugin, connection, slot, apply) => CredentialService.ClearCredentialBinding(plugin, connection, slot, applied(apply)),
   // The issuers the plugins that run declare, what one offers, the recipe a person made of a candidate (the host keeps it; nothing is issued by it) and the order to ask an issuer again for one it stopped asking for.
   // By its name and not through the generated binding, whose classes of the answer would be in the first load: the page reads the answer itself (`core/suggestions.ts`).

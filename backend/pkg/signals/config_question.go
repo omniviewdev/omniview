@@ -179,6 +179,8 @@ var (
 	ErrNotConfirmed = errors.New("signals: a person did not confirm the operation")
 	// ErrAskedTooSoon is an operation that was not put to a person, because the same one, or too many of its plugin, were refused or not answered a moment ago.
 	ErrAskedTooSoon = fmt.Errorf("%w: it was not asked again so soon", ErrNotConfirmed)
+	// ErrSignInUnread is an operation that was not put to a person, because the host could not say which sign-in it would send.
+	ErrSignInUnread = errors.New("signals: the sign-in of the data source could not be read")
 	// ErrQuestionTooLong is an operation that nobody was asked about, because the question could not be shown whole.
 	ErrQuestionTooLong = errors.New("signals: the question of the operation is too long to show")
 )
