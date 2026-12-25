@@ -15,6 +15,7 @@ const followVisibility = (changed: () => void) => {
     document.removeEventListener('visibilitychange', changed);
   };
 };
+
 const isHidden = () => document.visibilityState === 'hidden';
 
 type Question = Extract<ActionDialog, { readonly kind: 'question' }>;

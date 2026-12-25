@@ -14,7 +14,11 @@ function setup() {
   const askPage = vi.fn<PageFrontWindow['askPage']>(async () => true);
   const shown: PageFrontWindow = { facts: () => now, focused: () => focused, subscribe: () => () => undefined, askPage };
   const front = (plugin = 'acme') => pageFrontOf(shown, plugin, request, new AbortController().signal);
-  return { front, askPage, go: (next: PageFacts) => { now = next; }, blur: () => { focused = false; } };
+  return { front, askPage, go: (next: PageFacts) => {
+    now = next; 
+  }, blur: () => {
+    focused = false; 
+  } };
 }
 
 describe('a page in front', () => {

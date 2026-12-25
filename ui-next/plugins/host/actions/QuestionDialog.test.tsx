@@ -9,8 +9,13 @@ import type { ActionItemV1 } from './types';
 const prototype = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
 
 beforeAll(() => {
-  prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.setAttribute('open', ''); };
-  prototype.close ??= function close(this: HTMLDialogElement) { this.removeAttribute('open'); };
+  prototype.showModal ??= function showModal(this: HTMLDialogElement) {
+    this.setAttribute('open', ''); 
+  };
+
+  prototype.close ??= function close(this: HTMLDialogElement) {
+    this.removeAttribute('open'); 
+  };
 });
 
 afterEach(() => {
@@ -88,8 +93,11 @@ it('has its button off while the window is hidden', () => {
   const { answer, verb } = show();
   const turn = (state: DocumentVisibilityState) => {
     visibility.mockReturnValue(state);
-    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange')); 
+    });
   };
+
   turn('hidden');
   expect(screen.getByRole('alert').textContent).toBe('This window is hidden.');
   fireEvent.click(verb);

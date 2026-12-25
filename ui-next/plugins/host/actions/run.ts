@@ -1207,6 +1207,18 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
         sentToHost = true;
       };
 
+      // The host's question, where it asks one: a form's button was the yes already.
+      const approval = intent.approval({
+        about: { items: [item], subject: options?.subject }, reviewed: asks, stands: current,
+        why: () => {
+          look();
+          return move?.moved() === true ? elsewhereNow : lapse?.message;
+        },
+      });
+      looked = () => {
+        active?.changed();
+      };
+
       // Once, and again for each run that sends the form back with the fields it refused.
       for (;;) {
         let draft: Refused['draft'] = {};
@@ -1228,18 +1240,6 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
         // Close the form; the triggering control shows the wait while the host confirms and dispatches.
         show(null);
         setPending(new Set([actionPendingKey(item)]));
-
-        looked = () => {
-          active?.changed();
-        };
-
-        const approval = intent.approval({
-          about: { items: [item], subject: options?.subject }, reviewed: asks, stands: current,
-          why: () => {
-            look();
-            return move?.moved() === true ? elsewhereNow : lapse?.message;
-          },
-        });
 
         if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
           const { route } = envelope.request.request;

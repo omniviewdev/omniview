@@ -146,10 +146,10 @@ describe('ConfirmDialog', () => {
 });
 
 describe('ConfirmDialog: a question of a title and a verb', () => {
-  function ask(props: Partial<Parameters<typeof ConfirmDialog>[0]> = {}) {
+  function ask(props: { readonly typedName?: string; readonly disabledReason?: string } = {}) {
     const onConfirm = vi.fn();
     const onCancel = vi.fn();
-    render(<ConfirmDialog title="Restart web?" confirmLabel="Restart" onConfirm={onConfirm} onCancel={onCancel} {...props as object} />);
+    render(<ConfirmDialog title="Restart web?" confirmLabel="Restart" onConfirm={onConfirm} onCancel={onCancel} {...props} />);
     return { onConfirm, onCancel, button: screen.getByRole('button', { name: 'Restart' }) };
   }
 

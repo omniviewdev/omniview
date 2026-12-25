@@ -1331,7 +1331,7 @@ describe('what the host asks is asked in the window', () => {
   const question = { id: 'q-1', title: 'Restart item?', label: 'Restart' };
   const restart = item({ id: 'restart', label: 'Restart', effect: 'write', confirmation: { title: 'Restart?', label: 'Restart' } });
   const record = { id: 'tracked' };
-  const declined = () => ({ code: 'DECLINED', title: 'Declined', message: 'The request was not approved.' });
+  const declined = () => Object.assign(new Error('The request was not approved.'), { code: 'DECLINED', title: 'Declined', status: 499 });
   /** The runtime's part, tested there: a lane that answers the question puts it to the approval it was given, and runs on a yes. */
   const asked = async <T>(approval: HostRuntime.Approval | undefined, result: T): Promise<T> => {
     if (approval === undefined || (approval.reviewed !== true && !await approval.ask(question))) {
@@ -1340,6 +1340,7 @@ describe('what the host asks is asked in the window', () => {
 
     return result;
   };
+
   const host = () => {
     const ran = vi.fn();
     native.startResourceAction.mockImplementation(async (_request, observe: (value: unknown) => void, approval: HostRuntime.Approval) => {
@@ -1350,6 +1351,7 @@ describe('what the host asks is asked in the window', () => {
     });
     return ran;
   };
+
   const open = (runner: ReturnType<typeof setup>['runner']) => {
     const dialog = runner.getSnapshot();
     if (dialog?.kind !== 'question') {
@@ -1358,6 +1360,7 @@ describe('what the host asks is asked in the window', () => {
 
     return dialog;
   };
+
   const shown = async (runner: ReturnType<typeof setup>['runner']) => {
     await vi.waitFor(() => {
       expect(runner.getSnapshot()).toMatchObject({ kind: 'question' });
