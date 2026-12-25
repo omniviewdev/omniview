@@ -134,7 +134,7 @@ export function ConfirmDialog({ title, icon, subject, tier, message, typedName, 
             label={`Type ${phrase} to confirm`}
             layout="stacked"
             lane
-            message={isMismatch ? { kind: 'hint', text: `${confirmLabel} stays off until the name matches.` } : undefined}
+            message={isMismatch ? { kind: 'hint', text: `${confirmLabel} stays off until the ${typedName === undefined ? 'name' : 'text'} matches.` } : undefined}
           >
             <TextInput
               mono
