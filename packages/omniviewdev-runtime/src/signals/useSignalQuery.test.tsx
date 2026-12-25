@@ -127,8 +127,10 @@ const twoSeries = (labels: readonly string[], cut: string) => labels.map((label)
   return frame;
 });
 
-/** The sessions' subscriptions: what the window keeps of what it read listens besides. */
-const sessionTopics = () => [...host.topics.keys()].filter((topic) => topic.startsWith('signals/'));
+/** What the window's store of last values listens to while it holds any. */
+const STORE_TOPICS = ['connection/status', 'plugin/state_change', 'plugin/crash', 'alpha/connection/sync'];
+/** Every subscription but the store's. */
+const openTopics = () => [...host.topics.keys()].filter((topic) => !STORE_TOPICS.includes(topic));
 
 describe('what a result keeps and says', () => {
   it('is cut when any of its series is', async () => {
@@ -472,11 +474,11 @@ describe('what a query of signals asks', () => {
 
     first.unmount();
     await settle();
-    expect(sessionTopics()).toHaveLength(1);
+    expect(openTopics()).toHaveLength(1);
     second.unmount();
     await settle();
 
-    expect(sessionTopics()).toEqual([]);
+    expect(openTopics()).toEqual([]);
     expect(host.log).toEqual(['close']);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -567,7 +569,7 @@ describe('when a watch of signals ends', () => {
     await answer([golden('numeric')]);
 
     await visibility(true);
-    expect(sessionTopics()).toEqual([]);
+    expect(openTopics()).toEqual([]);
     expect(view.result.current.resultOf(one, 'cpu_usage')).toBeDefined();
     await visibility(false);
 
@@ -583,7 +585,7 @@ describe('when a watch of signals ends', () => {
     await act(async () => load.abort());
     await settle();
 
-    expect(sessionTopics()).toEqual([]);
+    expect(openTopics()).toEqual([]);
     expect(host.log).toEqual(['close']);
   });
 });
@@ -598,5 +600,27 @@ describe('the catalog of a subject', () => {
 
     expect(host.catalogs).toEqual([{ subject: one }]);
     expect(first.result.current).toMatchObject({ phase: 'ready', signals: [{ id: 'load' }], failures: [{ class: 'failed' }] });
+  });
+});
+
+describe('what was last read, when a single read is refused', () => {
+  const refusal = { frames: [{ k: 'numeric', v: [1, 0], r: 0, f: [], m: { status: 'denied', source: { pluginId: 'alpha' }, subjects: [] } }], noData: [{ frame: 0, subject: 0, signal: 0 }] };
+
+  it.each([
+    ['answers that the signal is refused', () => Promise.resolve(refusal)],
+    ['fails', () => Promise.reject(new Error('refused'))],
+  ])('is forgotten when the read %s, though no list is open', async (_name, call) => {
+    const view = watched();
+    await settle();
+    await answer([golden('numeric')]);
+    expect(view.result.current.lastOf(one, 'cpu_usage')).toBeDefined();
+    view.unmount();
+    await settle();
+
+    host.queryCalls.push(call());
+    const single = renderHook(() => useSignalQuery({ subjects: [one], signals: ['cpu_usage'] }));
+    await settle();
+
+    expect(single.result.current.lastOf(one, 'cpu_usage')).toBeUndefined();
   });
 });
