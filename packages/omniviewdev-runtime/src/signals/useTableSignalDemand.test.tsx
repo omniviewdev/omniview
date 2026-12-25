@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { StrictMode } from 'react';
+import { StrictMode, type ReactNode } from 'react';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostRecord } from '../resource/v2/host';
 import { resetSweep } from './ids';
+import { LiveSignalsScope, type LiveCadence } from './live';
 import { useTableSignalDemand, type TableSignalDemand, type UseTableSignalDemandOptions } from './useTableSignalDemand';
 
 interface Asked {
@@ -692,6 +693,60 @@ describe('useTableSignalDemand', () => {
       });
 
       expect(last(result.current, first)).toBeUndefined();
+    });
+  });
+
+  describe('under the window\'s choice of live metrics', () => {
+    /** A table of a page whose scope holds `choice`, and how many readers of live signals the page has. */
+    const scoped = (choice: { current: LiveCadence }) => {
+      const reading = { count: 0 };
+      const onReading = () => {
+        reading.count += 1;
+        return () => {
+          reading.count -= 1;
+        };
+      };
+      const view = renderHook((given: UseTableSignalDemandOptions) => useTableSignalDemand(given), {
+        initialProps: base,
+        wrapper: ({ children }: { children?: ReactNode }) => <LiveSignalsScope cadence={choice.current} onReading={onReading}>{children}</LiveSignalsScope>,
+      });
+      return { ...view, reading };
+    };
+
+    it('tells the page that it reads live values, whatever the choice', async () => {
+      for (const current of ['normal', 'off'] as const) {
+        const { reading, unmount } = scoped({ current });
+        expect(reading.count, current).toBeGreaterThan(0);
+        unmount();
+        expect(reading.count, current).toBe(0);
+      }
+    });
+
+    it('reads every minute at the most often when slower', async () => {
+      const { result } = scoped({ current: 'slower' });
+      await mount(result, first);
+
+      expect(asked().intervalMs).toBe(60_000);
+    });
+
+    it('watches nothing when off, shows what was last read as old, and watches again when it is on', async () => {
+      const choice: { current: LiveCadence } = { current: 'normal' };
+      const { result, rerender } = scoped(choice);
+      await mount(result, first);
+      await answer(0.5);
+
+      choice.current = 'off';
+      rerender(base);
+      await settle();
+
+      expect(host.log).toEqual(['watch', 'close']);
+      expect(cell(result.current, first)).toBe('none');
+      expect(result.current.lastOf(first, 'cpu')).toMatchObject({ old: true });
+
+      choice.current = 'normal';
+      rerender(base);
+      await settle();
+      expect(host.log).toEqual(['watch', 'close', 'watch']);
     });
   });
 });
