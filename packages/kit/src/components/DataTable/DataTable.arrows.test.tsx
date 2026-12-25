@@ -94,7 +94,7 @@ describe('the controls of the rows', () => {
   });
 
   it('reach the Hide, the value and the Copy of a shown value', async () => {
-    const value: ReadonlyArray<DataTableColumn<Item>> = [{ id: 'value', header: 'Value', fit: 'flex', text: () => 'hidden', cell: (row) => <SensitiveValue label={row.name} resetKey={row.key} reveal={() => Promise.resolve('s3cret')} /> }];
+    const value: ReadonlyArray<DataTableColumn<Item>> = [{ id: 'value', header: 'Value', fit: 'flex', text: () => 'hidden', cell: (row) => <SensitiveValue label={row.name} resetKey={row.key} reveal={async () => 's3cret'} /> }];
     render(<DataTable label="Secrets" rows={rows} getRowKey={getRowKey} columns={value} />);
     await userEvent.click(screen.getByRole('button', { name: 'Reveal alpha' }));
     (await screen.findByRole('button', { name: 'Hide alpha' })).focus();
