@@ -13,10 +13,18 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 )
+
+// writeExecutable writes a file that is executed next, while no process of this test binary can start. A process that a
+// parallel test starts would inherit the open file for a moment, and the kernel refuses to execute a file that is open
+// for writing (ETXTBSY), also when a script executes it and only the script's status is seen.
+func writeExecutable(write func() error) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return write()
+}
 
 func TestPNPMToolchainRejectsUnselectedPinsBeforeCreatingFiles(t *testing.T) {
 	t.Parallel()
@@ -221,17 +229,15 @@ func TestPrivateNodeAliasesExecuteActualRenamedRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer source.Close()
-	target, err := os.OpenFile(renamed, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
-	if err != nil {
+	if err = writeExecutable(func() error {
+		target, err := os.OpenFile(renamed, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(target, source)
+		return errors.Join(err, target.Close())
+	}); err != nil {
 		t.Fatal(err)
-	}
-	_, copyErr := io.Copy(target, source)
-	closeErr := target.Close()
-	if copyErr != nil {
-		t.Fatal(copyErr)
-	}
-	if closeErr != nil {
-		t.Fatal(closeErr)
 	}
 	if err = os.Chmod(renamed, 0700); err != nil {
 		t.Fatal(err)
@@ -242,7 +248,7 @@ func TestPrivateNodeAliasesExecuteActualRenamedRuntime(t *testing.T) {
 	}
 	for _, file := range files {
 		path := filepath.Join(root, file.Name)
-		if err = os.WriteFile(path, file.Data, file.Mode); err != nil {
+		if err = writeExecutable(func() error { return os.WriteFile(path, file.Data, file.Mode) }); err != nil {
 			t.Fatal(err)
 		}
 		if err = os.Chmod(path, file.Mode); err != nil {
@@ -258,22 +264,10 @@ func TestPrivateNodeAliasesExecuteActualRenamedRuntime(t *testing.T) {
 			env := append(os.Environ(), "GOWORK=off", "GOFLAGS=", "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"), "OMNIVIEW_PNPM_NODE_PATH="+selection.override)
 			assertRuntime := func(command func() *exec.Cmd) {
 				t.Helper()
-				var raw []byte
-				var err error
-				// A fork in a parallel test can briefly inherit the descriptor a file was just
-				// written through, and the kernel then refuses to execute that file (ETXTBSY).
-				// The descriptor closes when that child execs, so the same command succeeds
-				// moments later.
-				for attempt := 1; ; attempt++ {
-					cmd := command()
-					cmd.Dir = root
-					cmd.Env = env
-					raw, err = cmd.CombinedOutput()
-					if !errors.Is(err, syscall.ETXTBSY) || attempt == 5 {
-						break
-					}
-					time.Sleep(time.Duration(attempt) * 50 * time.Millisecond)
-				}
+				cmd := command()
+				cmd.Dir = root
+				cmd.Env = env
+				raw, err := cmd.CombinedOutput()
 				if err != nil {
 					t.Fatalf("actual node alias failed: %v\n%s", err, raw)
 				}
@@ -301,7 +295,7 @@ func TestPrivateNodeAliasesExecuteActualRenamedRuntime(t *testing.T) {
 					return exec.Command("/bin/sh", "-c", `node inner.cjs "argument with spaces"`)
 				})
 				shebang := filepath.Join(root, "env-node")
-				if err = os.WriteFile(shebang, []byte("#!/usr/bin/env node\n"+child), 0700); err != nil {
+				if err = writeExecutable(func() error { return os.WriteFile(shebang, []byte("#!/usr/bin/env node\n"+child), 0700) }); err != nil {
 					t.Fatal(err)
 				}
 				assertRuntime(func() *exec.Cmd { return exec.Command(shebang, "argument with spaces") })
