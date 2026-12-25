@@ -43,8 +43,13 @@ func (k *registryTokens) item(account string) keychainItem {
 func (k *registryTokens) Get(ctx context.Context, account string) (string, error) {
 	item := k.item(account)
 	result, err := k.call(ctx, func() outcome {
+		// Looked at once the call is let in: a prompt may have been dismissed while it waited.
+		interactive := PromptsAllowed(ctx)
+		if since, person := ctx.Value(personKey{}).(uint64); person && since != k.gate.dismissed.Load() {
+			interactive = false
+		}
 		buffer := make([]byte, MaxRegistryTokenSize)
-		length, status := k.api.read(ctx, item, buffer, PromptsAllowed(ctx))
+		length, status := k.api.read(ctx, item, buffer, interactive)
 		return outcome{status: status, data: buffer, length: length}
 	})
 	if err != nil {
@@ -87,4 +92,42 @@ func (k *registryTokens) Delete(ctx context.Context, account string) error {
 		return nil
 	}
 	return err
+}
+
+// Person is an action that a person has just started, as far as the reads of registry tokens go: the keyring of a Secret Service
+// may ask them for it while it lasts. The zero Person is no one, which is what every read that the host starts by itself has.
+type Person struct {
+	// since is the count of dismissed prompts when the action began: a prompt that is dismissed after it is not raised again by
+	// what is left of it.
+	since  uint64
+	acting bool
+}
+
+// ByAPerson is the action that begins now.
+func ByAPerson() Person { return Person{since: processGate.dismissed.Load(), acting: true} }
+
+type personKey struct{}
+
+// Context is ctx, of the action. It is ctx itself for no one.
+func (p Person) Context(ctx context.Context) context.Context {
+	if !p.acting {
+		return ctx
+	}
+	return context.WithValue(ctx, personKey{}, p.since)
+}
+
+// personsPrompter is a RegistryTokenStore that asks a person when their own action reads a token. The Secret Service's is: a
+// keyring is commonly locked, or has not allowed the application yet. The keychain of macOS and Credential Manager are not asked
+// for a read.
+type personsPrompter interface{ PromptsForAPerson() }
+
+// RegistryReadContext is the context under which the token of a registry is read from store: one under which nobody is asked,
+// unless the store asks a person for their own action and ctx is of one.
+func RegistryReadContext(ctx context.Context, store RegistryTokenStore) context.Context {
+	if _, asks := store.(personsPrompter); asks {
+		if _, person := ctx.Value(personKey{}).(uint64); person {
+			return ctx
+		}
+	}
+	return WithoutPrompts(ctx)
 }

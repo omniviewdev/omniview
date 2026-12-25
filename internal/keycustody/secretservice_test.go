@@ -62,6 +62,18 @@ func (f *fakeSecrets) defaultKeyring(context.Context) (string, int32) {
 	return f.alias, secretOK
 }
 
+// createKeyring makes the default keyring once the person agrees.
+func (f *fakeSecrets) createKeyring(context.Context) int32 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prompts++
+	if !f.answers {
+		return secretDismissed
+	}
+	f.alias = loginKeyring
+	return secretOK
+}
+
 func (f *fakeSecrets) lockedKeyrings(context.Context) ([]string, int32) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -409,4 +421,105 @@ func TestAnItemThatTheKeyringApplicationHasNotAllowedIsNotSaidToBeALockedKeyring
 	require.ErrorIs(t, err, ErrLocked)
 	assert.NotEqual(t, errKeyringLocked.sentence, Advice(err))
 	assert.Contains(t, Advice(err), "has not allowed")
+}
+
+// lockedTokens is a registry token store over a Secret Service whose keyring is locked and holds a token.
+func lockedTokens(t *testing.T) (secretRegistryTokens, *fakeSecrets) {
+	t.Helper()
+	fake := newFakeSecrets()
+	store := secretRegistryTokens{newRegistryTokens(secretKeystore, fake.service())}
+	require.NoError(t, store.Set(context.Background(), "account", "a-token"))
+	fake.locked[loginKeyring] = true
+	return store, fake
+}
+
+// read is a read of the token as the registry client makes it.
+func read(ctx context.Context, store RegistryTokenStore) (string, error) {
+	return store.Get(RegistryReadContext(ctx, store), "account")
+}
+
+func TestAReadThatNoPersonStartedNeverRaisesTheKeyringsPrompt(t *testing.T) {
+	store, fake := lockedTokens(t)
+	fake.answers = true
+
+	_, err := read(context.Background(), store)
+
+	require.ErrorIs(t, err, ErrLocked)
+	assert.Zero(t, fake.prompts)
+}
+
+func TestAPersonsReadRaisesOnePrompt(t *testing.T) {
+	store, fake := lockedTokens(t)
+	fake.answers = true
+	ctx := ByAPerson().Context(context.Background())
+
+	token, err := read(ctx, store)
+	require.NoError(t, err)
+	again, err := read(ctx, store)
+
+	require.NoError(t, err)
+	assert.Equal(t, "a-token", token)
+	assert.Equal(t, "a-token", again)
+	assert.Equal(t, 1, fake.prompts)
+}
+
+// One action reads the token once for each request that it sends, and more than one can be under way: a person who dismisses
+// the prompt is not asked again by any of them, and is by the next thing they do.
+func TestADismissedPromptIsNotRaisedAgainUntilThePersonActsAgain(t *testing.T) {
+	store, fake := lockedTokens(t)
+	first := ByAPerson().Context(context.Background())
+	beside := ByAPerson().Context(context.Background())
+
+	_, err := read(first, store)
+	require.ErrorIs(t, err, ErrLocked)
+	_, err = read(first, store)
+	require.ErrorIs(t, err, ErrLocked)
+	_, err = read(beside, store)
+	require.ErrorIs(t, err, ErrLocked)
+	require.Equal(t, 1, fake.prompts, "asked once")
+
+	_, err = read(ByAPerson().Context(context.Background()), store)
+
+	require.ErrorIs(t, err, ErrLocked)
+	assert.Equal(t, 2, fake.prompts, "the person acted again")
+}
+
+// replacingKeychain is the keychain in memory as a registry token store takes it.
+type replacingKeychain struct{ *fakeKeychain }
+
+func (replacingKeychain) replace(context.Context, keychainItem, []byte, bool) int32 {
+	return errSecSuccess
+}
+
+// The keychain of macOS and Credential Manager are read as they were: without a prompt, whoever started the read.
+func TestTheKeychainAndCredentialManagerAreNeverAskedForARead(t *testing.T) {
+	ctx := ByAPerson().Context(context.Background())
+	for name, store := range map[string]RegistryTokenStore{
+		"macOS":   newRegistryTokens(macKeystore, replacingKeychain{newFakeKeychain()}),
+		"Windows": newRegistryTokens(windowsKeystore, credentialManager{api: newFakeCredentials()}),
+	} {
+		assert.False(t, PromptsAllowed(RegistryReadContext(ctx, store)), name)
+	}
+}
+
+// A new user has no default keyring: a person's save makes it, with the service's own prompt, and nothing else does.
+func TestAPersonsSaveMakesTheDefaultKeyringThatIsNotThere(t *testing.T) {
+	custody, fake := newTestSecretCustody(t)
+	fake.alias = ""
+	scope := NewKeyID()
+
+	_, err := custody.Create(WithoutPrompts(context.Background()), scope)
+	require.ErrorIs(t, err, ErrUnavailable)
+	assert.Empty(t, fake.alias, "nothing is made for a call that may not ask")
+	_, err = custody.Create(context.Background(), scope)
+	require.ErrorIs(t, err, ErrUnavailable)
+	assert.Equal(t, errNoDefaultKeyring.sentence, Advice(err), "the person dismissed the prompt that makes it")
+	require.ErrorIs(t, err, ErrNotSeen, "so that a later first write goes on under another id")
+
+	fake.answers = true
+	key, err := custody.Create(context.Background(), scope)
+
+	require.NoError(t, err)
+	key.Destroy()
+	assert.Equal(t, loginKeyring, fake.alias)
 }

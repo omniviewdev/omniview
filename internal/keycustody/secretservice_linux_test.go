@@ -210,6 +210,8 @@ type scriptedService struct {
 	// callers is the connections that have searched, and dismissed is told of each prompt that a caller takes back.
 	callers   map[dbus.Sender]struct{}
 	dismissed chan struct{}
+	// alias is the alias that a new collection was asked for under.
+	alias string
 }
 
 const scriptedItem, scriptedPrompt = dbus.ObjectPath("/item"), dbus.ObjectPath("/prompt")
@@ -232,7 +234,10 @@ func serveScripted(t *testing.T, service *scriptedService) {
 		_ = conn.Close()
 	})
 	methods := map[dbus.ObjectPath]map[string]map[string]any{
-		secretBusPath:  {secretServiceName: {"SearchItems": service.search, "Unlock": service.unlock, "OpenSession": service.open}},
+		secretBusPath: {secretServiceName: {
+			"SearchItems": service.search, "Unlock": service.unlock, "OpenSession": service.open,
+			"CreateCollection": service.createCollection,
+		}},
 		scriptedItem:   {secretItemName: {"GetSecret": service.get}},
 		scriptedPrompt: {secretPromptName: {"Prompt": service.prompt, "Dismiss": service.dismiss}},
 	}
@@ -244,6 +249,19 @@ func serveScripted(t *testing.T, service *scriptedService) {
 	reply, err := conn.RequestName(secretBusName, dbus.NameFlagDoNotQueue)
 	require.NoError(t, err)
 	require.Equal(t, dbus.RequestNameReplyPrimaryOwner, reply)
+}
+
+func (s *scriptedService) createCollection(_ map[string]dbus.Variant, alias string) (dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.alias = alias
+	return noObject, scriptedPrompt, nil
+}
+
+func (s *scriptedService) asked() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.alias
 }
 
 func (s *scriptedService) dismiss() *dbus.Error {
@@ -500,4 +518,32 @@ func TestAKeyringApplicationThatIsStartedAgainIsAskedAnew(t *testing.T) {
 	key.Destroy()
 	assert.Equal(t, 1, second.seen())
 	assert.Equal(t, 1, first.seen())
+}
+
+// The default keyring of a new user is made by the service, with its own prompt, under the alias that names the default one.
+func TestTheDefaultKeyringIsAskedForWithTheServicesPrompt(t *testing.T) {
+	requireSecretServiceTest(t)
+	service := &scriptedService{}
+	startScripted(t, service)
+	session, status := dialSessionBus(t.Context(), replyLimit, connectSessionBus)
+	require.Equal(t, secretOK, status)
+	defer session.close()
+
+	status = session.createKeyring(t.Context())
+
+	require.Equal(t, secretOK, status)
+	assert.Equal(t, "default", service.asked())
+}
+
+// gnome-keyring of a new user has no default keyring. A person's save asks it to make one; here there is no display to ask on.
+func TestANewUsersSaveAsksGNOMEKeyringForADefaultKeyring(t *testing.T) {
+	requireSecretServiceTest(t)
+	startBus(t, "--session")
+	custody := secretCustody(t)
+
+	_, err := custody.Create(t.Context(), NewKeyID())
+
+	require.ErrorIs(t, err, ErrUnavailable)
+	require.ErrorIs(t, err, ErrNotSeen)
+	assert.Equal(t, errNoDefaultKeyring.sentence, Advice(err))
 }

@@ -52,14 +52,12 @@ func ForProduction(marker ProductionMarker) Custody {
 	return custody
 }
 
-type linuxRegistryTokens struct{ *registryTokens }
-
 // NewRegistryTokenStore uses the user's Secret Service over the session bus.
 func NewRegistryTokenStore() RegistryTokenStore {
-	return linuxRegistryTokens{newRegistryTokens(secretKeystore, newSecretService(processBus, replyLimit))}
+	return secretRegistryTokens{newRegistryTokens(secretKeystore, newSecretService(processBus, replyLimit))}
 }
 
-func (linuxRegistryTokens) Available() bool { return os.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" }
+func (secretRegistryTokens) Available() bool { return os.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" }
 
 // limiter bounds the wait for one reply under the caller's context.
 type limiter func(context.Context) (context.Context, context.CancelFunc)
@@ -252,6 +250,18 @@ func (s *busSession) defaultKeyring(ctx context.Context) (string, int32) {
 		return "", status
 	}
 	return string(keyring), secretOK
+}
+
+// createKeyring asks the service for a collection that the alias "default" names, which it makes once the person has answered
+// its prompt. The path of the new collection is read from the alias afterwards.
+func (s *busSession) createKeyring(ctx context.Context) int32 {
+	properties := map[string]dbus.Variant{secretCollectionName + ".Label": dbus.MakeVariant("Default keyring")}
+	var keyring, prompt dbus.ObjectPath
+	status := s.call(ctx, secretBusPath, secretServiceName+".CreateCollection", []any{properties, "default"}, &keyring, &prompt)
+	if status != secretOK {
+		return status
+	}
+	return s.prompt(ctx, prompt, true)
 }
 
 func (s *busSession) lockedKeyrings(ctx context.Context) ([]string, int32) {

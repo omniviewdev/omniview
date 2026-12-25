@@ -29,7 +29,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 )
 
 // Kind names a custody. A store file records the kind of the custody that keyed
@@ -92,10 +91,11 @@ var (
 	// whose prompt a person declined: the custody may answer when a person has unlocked it
 	// or allowed the access, so that trying again later is right.
 	ErrLocked = errors.New("keycustody: the key custody is locked or access is denied")
-	// ErrNotSeen is an ErrLocked: no key was found for the scope, and a place that
-	// could hold it is locked, which the unlock of the usual one does not open. A first
-	// write, which no file needs the key of, goes on under another KeyID.
-	ErrNotSeen = fmt.Errorf("%w: a place that could hold the key of the scope is locked", ErrLocked)
+	// ErrNotSeen reports, beside what else it is, that no key was found for the scope
+	// and that a place that could hold it cannot be looked in, or be made sure of, by the
+	// means that a call has. A first write, which no file needs the key of, goes on under
+	// another KeyID.
+	ErrNotSeen = errors.New("keycustody: a place that could hold the key of the scope cannot be looked in")
 	// ErrDamaged reports a stored key that cannot be trusted: it has the wrong size, is
 	// all zeros, or sits in a file that is not private to the user.
 	ErrDamaged = errors.New("keycustody: the stored key is damaged")

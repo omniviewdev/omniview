@@ -110,15 +110,16 @@ func (s *RegistryService) changed() {
 	s.set.pm.emitter.Emit(EventRegistriesChanged, nil)
 }
 
-func (s *RegistryService) client(ctx context.Context, source string) (*registry.Client, error) {
+// client is the client of the source for a read that the window asks for, and the context of that read: it is a person's.
+func (s *RegistryService) client(ctx context.Context, source string) (*registry.Client, context.Context, error) {
 	if err := s.permitted(ctx); err != nil {
-		return nil, err
+		return nil, ctx, err
 	}
 	if source == "" {
-		return nil, registry.ErrRegistryChanged
+		return nil, ctx, registry.ErrRegistryChanged
 	}
 	client, _, err := s.set.pm.registryClientForSource(ctx, source)
-	return client, err
+	return client, keycustody.ByAPerson().Context(ctx), err
 }
 
 // Registry and HTTP client errors can include response bodies or signed URLs.
@@ -151,7 +152,7 @@ func registryReadError(err error) error {
 }
 
 func (s *RegistryService) ListRegistryPlugins(ctx context.Context, source string) ([]registry.AvailablePlugin, error) {
-	client, err := s.client(ctx, source)
+	client, ctx, err := s.client(ctx, source)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +167,7 @@ func (s *RegistryService) ListRegistryPlugins(ctx context.Context, source string
 }
 
 func (s *RegistryService) GetRegistryReleaseHistory(ctx context.Context, source, pluginID, channel string, page int) (RegistryReleaseHistory, error) {
-	client, err := s.client(ctx, source)
+	client, ctx, err := s.client(ctx, source)
 	if err != nil {
 		return RegistryReleaseHistory{}, err
 	}
@@ -175,7 +176,7 @@ func (s *RegistryService) GetRegistryReleaseHistory(ctx context.Context, source,
 }
 
 func (s *RegistryService) ListRegistryChannels(ctx context.Context, source, pluginID string) ([]string, error) {
-	client, err := s.client(ctx, source)
+	client, ctx, err := s.client(ctx, source)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +194,7 @@ func (s *RegistryService) ListRegistryChannels(ctx context.Context, source, plug
 }
 
 func (s *RegistryService) GetRegistryReadme(ctx context.Context, source, pluginID string) (string, error) {
-	client, err := s.client(ctx, source)
+	client, ctx, err := s.client(ctx, source)
 	if err != nil {
 		return "", err
 	}
@@ -202,7 +203,7 @@ func (s *RegistryService) GetRegistryReadme(ctx context.Context, source, pluginI
 }
 
 func (s *RegistryService) GetRegistryReviews(ctx context.Context, source, pluginID string, page int) ([]registry.Review, error) {
-	client, err := s.client(ctx, source)
+	client, ctx, err := s.client(ctx, source)
 	if err != nil {
 		return nil, err
 	}

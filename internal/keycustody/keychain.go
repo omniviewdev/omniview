@@ -173,16 +173,18 @@ type replaceableKeychain interface {
 	replace(ctx context.Context, item keychainItem, secret []byte, interactive bool) int32
 }
 
-// keystore is what tells one platform's keystore from another: the kind that a store file records, what its statuses mean, and
-// the status of a call that it did not answer, or 0 for a keystore that is not one to leave a call unanswered.
+// keystore is what tells one platform's keystore from another: the kind that a store file records, what its statuses mean, the
+// status of a call that it did not answer, and that of a prompt that a person dismissed. A status that a keystore has none of is
+// 0, which is success.
 type keystore struct {
-	kind     Kind
-	classify func(operation keychainOperation, status int32) error
-	noAnswer int32
+	kind      Kind
+	classify  func(operation keychainOperation, status int32) error
+	noAnswer  int32
+	dismissed int32
 }
 
 // macKeystore is the login keychain.
-var macKeystore = keystore{kind: KindMacOSKeychain, classify: classify, noAnswer: 0} //nolint:gochecknoglobals // Immutable.
+var macKeystore = keystore{kind: KindMacOSKeychain, classify: classify, noAnswer: 0, dismissed: 0} //nolint:gochecknoglobals // Immutable.
 
 // gate lets one call at a time into the keychain. Whether a call may ask a person is a setting of the whole process in the
 // operating system, so that two calls must not overlap, and a call that waits for a person must not be joined by a second
@@ -192,9 +194,13 @@ type gate struct {
 	// unanswered counts the calls that the keystore did not answer. A call that waited for its turn while one did is answered
 	// the same at once: a keystore that is frozen costs one wait, and not one for each call behind it.
 	unanswered *atomic.Uint64
+	// dismissed counts the prompts that a person dismissed (see Person).
+	dismissed *atomic.Uint64
 }
 
-func newGate() gate { return gate{turn: make(chan struct{}, 1), unanswered: new(atomic.Uint64)} }
+func newGate() gate {
+	return gate{turn: make(chan struct{}, 1), unanswered: new(atomic.Uint64), dismissed: new(atomic.Uint64)}
+}
 
 // processGate is the gate that every custody of the process goes through: on macOS whether the keychain may wait for a person is
 // a setting of the whole process in the operating system, and on a Secret Service a second call would raise a second prompt, so
@@ -313,6 +319,9 @@ func (k *keychain) call(ctx context.Context, fn func() outcome) (outcome, error)
 		// A caller whose own context ended says nothing of the keystore.
 		if k.noAnswer != 0 && result.status == k.noAnswer && ctx.Err() == nil {
 			k.gate.unanswered.Add(1)
+		}
+		if k.dismissed != 0 && result.status == k.dismissed {
+			k.gate.dismissed.Add(1)
 		}
 		select {
 		case finished <- result:

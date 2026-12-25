@@ -125,7 +125,7 @@ func (s *registrySet) entry(cfg registryConfig) configuredRegistry {
 	if cfg.HasToken {
 		account := cfg.account()
 		read = func(ctx context.Context) (string, error) {
-			token, err := s.tokens.Get(keycustody.WithoutPrompts(ctx), account)
+			token, err := s.tokens.Get(keycustody.RegistryReadContext(ctx, s.tokens), account)
 			if err != nil {
 				return "", registryKeychainError(err)
 			}

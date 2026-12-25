@@ -2,6 +2,7 @@ package keycustody
 
 import (
 	"context"
+	"fmt"
 	"slices"
 )
 
@@ -30,11 +31,12 @@ var (
 		"Service to protect credentials. Start Omniview from a desktop session, then try again."}
 	errNoSecretService = &cause{is: ErrUnavailable, sentence: "No Secret Service is running, so credentials cannot be read or " +
 		"saved. Install and start GNOME Keyring, KWallet or KeePassXC, then try again."}
-	errNoDefaultKeyring = &cause{is: ErrUnavailable, sentence: "The Secret Service has no default keyring, so credentials cannot " +
-		"be read or saved. Create a default keyring in your keyring application, then try again."}
+	errNoDefaultKeyring = &cause{is: fmt.Errorf("%w: %w", ErrUnavailable, ErrNotSeen), sentence: "The Secret Service has no " +
+		"default keyring, so credentials cannot be read or saved. Save again and create one when asked, or create a default keyring " +
+		"in your keyring application."}
 	errKeyringLocked = &cause{is: ErrLocked, sentence: "The keyring is locked, so credentials cannot be read or saved. Unlock it, " +
 		"then try again."}
-	errKeyringOtherLocked = &cause{is: ErrNotSeen, sentence: "A keyring other than the default one is locked, so Omniview cannot " +
+	errKeyringOtherLocked = &cause{is: fmt.Errorf("%w: %w", ErrLocked, ErrNotSeen), sentence: "A keyring other than the default one is locked, so Omniview cannot " +
 		"tell what is saved in it. Unlock your other keyrings, then try again."}
 	errNotAllowed = &cause{is: ErrLocked, sentence: "The keyring application has not allowed Omniview to read this yet. Save it " +
 		"again and allow access when asked, or turn off access confirmation in the keyring application."}
@@ -49,7 +51,7 @@ var (
 		"cannot be read or saved. Check your keyring application, then try again."}
 )
 
-var secretKeystore = keystore{kind: KindLinuxSecretService, classify: classifySecret, noAnswer: secretNoAnswer} //nolint:gochecknoglobals // Immutable.
+var secretKeystore = keystore{kind: KindLinuxSecretService, classify: classifySecret, noAnswer: secretNoAnswer, dismissed: secretDismissed} //nolint:gochecknoglobals // Immutable.
 
 // classifySecret is classify for the statuses of a Secret Service.
 func classifySecret(operation keychainOperation, status int32) error {
@@ -87,6 +89,8 @@ func classifySecret(operation keychainOperation, status int32) error {
 type secretSession interface {
 	// defaultKeyring is the collection that the alias "default" names, or "" when there is none.
 	defaultKeyring(ctx context.Context) (string, int32)
+	// createKeyring makes the default keyring, which the service asks the person about with a prompt of its own.
+	createKeyring(ctx context.Context) int32
 	// lockedKeyrings is the collections that are locked.
 	lockedKeyrings(ctx context.Context) ([]string, int32)
 	// search is the items that have the attributes: those that can be read now, and those in a locked keyring.
@@ -100,6 +104,12 @@ type secretSession interface {
 	delete(ctx context.Context, item string, interactive bool) int32
 	close()
 }
+
+// secretRegistryTokens is the registry token store over a Secret Service.
+type secretRegistryTokens struct{ *registryTokens }
+
+// PromptsForAPerson says that a person's own action may raise the keyring's prompt for a read (RegistryReadContext).
+func (secretRegistryTokens) PromptsForAPerson() {}
 
 // secretService is the keychainAPI over a Secret Service: each call has a connection of its own.
 type secretService struct {
@@ -199,6 +209,15 @@ func put(ctx context.Context, session secretSession, item keychainItem, secret [
 		}
 	}
 	keyring, status := session.defaultKeyring(ctx)
+	if status == secretOK && keyring == "" && interactive {
+		// A new user has none: this is the person's own save, which is what may ask for one.
+		switch status = session.createKeyring(ctx); status {
+		case secretOK:
+			keyring, status = session.defaultKeyring(ctx)
+		case secretDismissed:
+			status = secretNoKeyring
+		}
+	}
 	if status != secretOK {
 		return status
 	}
