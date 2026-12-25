@@ -428,15 +428,16 @@ describe('the KeyValue stylesheet', () => {
   it('steps down with the width of the part itself, never the window: three to two below 900 px, two and three to one below 640 px', () => {
     const containers = cssRules(css).filter((entry) => entry.context.some((context) => context.startsWith('@container')));
     expect(cssRules(css).filter((entry) => entry.context.some((context) => context.startsWith('@media')))).toEqual([]);
-    expect(containers.map((entry) => [entry.context.at(-1), entry.selector, entry.declarations['grid-template-columns']])).toEqual([
+    expect(containers.filter((entry) => entry.declarations['grid-template-columns'] !== undefined).map((entry) => [entry.context.at(-1), entry.selector, entry.declarations['grid-template-columns']])).toEqual([
       ['@container (width < 900px)', '.root[data-ov-columns=\'3\'] .list', 'repeat(2, minmax(0, 1fr))'],
       ['@container (width < 640px)', '.root[data-ov-columns=\'2\'] .list, .root[data-ov-columns=\'3\'] .list', 'minmax(0, 1fr)'],
     ]);
     expect(within_('.root[data-ov-columns=\'3\'] .list', 'width < 900px')['grid-template-columns']).toBe('repeat(2, minmax(0, 1fr))');
   });
 
-  it('has no tab stop, no pointer rule and no colour of its own beyond the label and the text', () => {
-    expect(css).not.toMatch(/cursor|outline|:hover|:focus/);
+  it('has no pointer rule and no colour of its own beyond the label and the text, and a ring for a cut value alone', () => {
+    expect(css).not.toMatch(/cursor|:hover/);
+    expect(css.match(/[^}{]*:focus[^{]*/g)?.map((selector) => selector.trim())).toEqual(['.value[data-ov-line]:focus-visible']);
     expect(css).not.toMatch(/!important|#[0-9a-fA-F]{3,8}\b/);
   });
 });
@@ -450,5 +451,56 @@ describe('a value in one of several columns', () => {
     expect(values(container)).toEqual([[true, true], [false, false]]);
     rerender(<KeyValue rows={rows} />);
     expect(values(container)).toEqual([[false, false], [false, false]]);
+  });
+});
+
+describe('a value that is cut', () => {
+  const wide = (element: Element, full: number, shown: number) => {
+    Object.defineProperty(element, 'scrollWidth', { configurable: true, value: full });
+    Object.defineProperty(element, 'clientWidth', { configurable: true, value: shown });
+  };
+
+  const name = 'cart-api-6f9d8c7b5-very-long-replica-set-name';
+  const list = (value: string) => <KeyValue columns={2} rows={[{ label: 'Owner', value }]} />;
+
+  it('is cut in its middle, takes a tab stop with the whole in its tip while it is cut, and gives both up once it fits', () => {
+    const { container, rerender } = render(list(name));
+    const value = container.querySelector<HTMLElement>('[data-ov-part="value"]')!;
+    const text = value.querySelector('[data-ov-shape="split"]')!;
+    expect(value.hasAttribute('tabindex')).toBe(false);
+    wide(text, 300, 100);
+    rerender(list(name));
+    expect(value.tabIndex).toBe(0);
+    expect(value.dataset.ovTip).toBe(name);
+    wide(text, 100, 100);
+    rerender(list(name));
+    expect(value.hasAttribute('tabindex')).toBe(false);
+    expect(value.hasAttribute('data-ov-tip')).toBe(false);
+  });
+
+  it('gives the tip to the link it holds, with no second tab stop', () => {
+    const rows = [{ label: 'Node', value: <a href="#node">node-1</a> }];
+    const { container, rerender } = render(<KeyValue columns={2} rows={rows} />);
+    const value = container.querySelector<HTMLElement>('[data-ov-part="value"]')!;
+    wide(value, 300, 100);
+    rerender(<KeyValue columns={2} rows={rows} />);
+    expect(value.querySelector('a')!.dataset.ovTip).toBe('node-1');
+    expect(value.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('writes nothing of a stored secret into an attribute', () => {
+    const rows = [{ label: 'Token', value: <span data-ov-sensitive="">planted</span> }];
+    const { container, rerender } = render(<KeyValue columns={2} rows={rows} />);
+    const value = container.querySelector<HTMLElement>('[data-ov-part="value"]')!;
+    wide(value, 300, 100);
+    rerender(<KeyValue columns={2} rows={rows} />);
+    expect(value.outerHTML).not.toContain('data-ov-tip');
+  });
+});
+
+describe('the one line of a value', () => {
+  it('is only where there are two columns: in one, it wraps', () => {
+    const lines = cssRules(css).filter((entry) => entry.declarations['white-space'] === 'nowrap' && entry.selector.includes('data-ov-line'));
+    expect(lines.map((entry) => entry.context.at(-1))).toEqual(['@container (width >= 640px)']);
   });
 });

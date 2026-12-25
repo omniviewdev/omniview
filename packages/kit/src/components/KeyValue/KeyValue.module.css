@@ -92,15 +92,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* A value beside another column: one line, cut with an ellipsis, whole in the tooltip. The gutter of the focus ring of a link in it is kept inside the clip and taken back, so nothing moves. */
-  .value[data-ov-line] {
-    margin: calc(-1 * var(--ov-spacing-4));
-    padding: var(--ov-spacing-4);
-    overflow: clip;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
   /* An identifier or a selector: the code face, 12/16, without ligatures. */
   .code {
     font-family: var(--ov-font-code);
@@ -115,7 +106,52 @@
     }
   }
 
+  /* A value beside another column: one line, cut with an ellipsis (a text in its middle), whole in the tip. The gutter of the focus ring of a link in it is kept inside the clip and taken back, so nothing moves. Only while there are two
+     columns: in one, a value wraps and nothing moves under it that a longer value would not move anyway. */
+  @container (width >= 640px) {
+    .value[data-ov-line] {
+      margin: calc(-1 * var(--ov-spacing-4));
+      padding: var(--ov-spacing-4);
+      overflow: clip;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .value[data-ov-line] > :is(a, .code),
+    .value[data-ov-line] > .code > a {
+      display: block;
+      min-inline-size: 0;
+    }
+
+    .value[data-ov-line]:focus-visible {
+      outline: 2px solid var(--ov-focus-ring);
+      outline-offset: -2px;
+    }
+  }
+
   @container (width < 640px) {
+    /* A name drawn in two halves is one text again, which wraps: the halves and their hidden copy give way to the name itself. */
+    .value[data-ov-line] :is([data-ov-shape='split'], [data-ov-shape='plain']) {
+      display: inline;
+      overflow: visible;
+      white-space: normal;
+    }
+
+    .value[data-ov-line] [data-ov-shape='split']::after,
+    .value[data-ov-line] [data-ov-shape='split'] > [aria-hidden] {
+      display: none;
+    }
+
+    .value[data-ov-line] [data-ov-shape='split'] > :not([aria-hidden]) {
+      position: static;
+      inline-size: auto;
+      block-size: auto;
+      overflow: visible;
+      clip-path: none;
+      white-space: normal;
+      pointer-events: auto;
+    }
+
     .root[data-ov-columns='2'] .list,
     .root[data-ov-columns='3'] .list {
       grid-template-columns: minmax(0, 1fr);
