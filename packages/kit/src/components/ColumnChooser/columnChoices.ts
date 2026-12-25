@@ -257,12 +257,14 @@ export function canReset(columns: readonly ColumnChooserColumn[], layout: DataTa
  */
 export function reset(columns: readonly ColumnChooserColumn[], layout: DataTableLayout | undefined): DataTableLayout {
   const widths = layout?.widths;
+  // The row buttons are not columns: a reset of the columns leaves them.
+  const kept = layout?.rowButtons === undefined ? {} : { rowButtons: layout.rowButtons };
   if (widths === undefined || Object.keys(widths).length === 0) {
-    return {};
+    return kept;
   }
 
   const declared = readChoices(columns, undefined);
-  return { order: declared.order, hidden: declared.hidden, widths };
+  return { ...kept, order: declared.order, hidden: declared.hidden, widths };
 }
 
 /** Whether the layout holds a width: there is one to reset. */
