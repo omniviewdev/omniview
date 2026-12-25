@@ -75,11 +75,19 @@
     display: flex;
     align-items: center;
     inline-size: calc(var(--_size, 0) * 1%);
+    /* An amount above nothing is seen, however small. */
+    min-inline-size: 1px;
     container-type: inline-size;
     background-color: var(--_fill);
     color: var(--_ink);
     /* A new amount moves to its length; the duration is 0 ms under reduced motion. A meter that is drawn for the first time does not move. */
     transition: inline-size var(--ov-duration-short) var(--ov-easing-standard), inset-inline-start var(--ov-duration-short) var(--ov-easing-standard);
+  }
+
+  /* In the high-contrast themes the track's colour is the strongest there is, and a filled empty track reads as a full bar: it is an outline there. */
+  :global(:is([data-ov-theme='high-contrast-dark'], [data-ov-theme='high-contrast-light'])) .root:not([data-ov-end='none']) > .track > .rail {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 1px var(--ov-progress-track);
   }
 
   /* No scale: the empty track is dashed, so that it is not read as an amount of zero or as one still to come. */
@@ -314,6 +322,16 @@
   }
 
   .root[data-ov-value='above'] > .track {
+    flex: none;
+  }
+
+  /* The text is what is cut where the cell is too narrow: the clock of an old value stands after it, whole. */
+  .figure {
+    min-inline-size: 0;
+    overflow: hidden;
+  }
+
+  .root[data-ov-value='above'] > .value > svg {
     flex: none;
   }
 
