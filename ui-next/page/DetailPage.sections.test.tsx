@@ -1217,6 +1217,20 @@ describe('a section whose data is not what its kind says', () => {
     expect(within(section('broken')).getByRole('alert')).toHaveTextContent('This section failed to display.');
   });
 
+  it.each(['main', 'aside'] as const)('draws two sections of one id in the %s column, and takes both away with the data that gave them', (placement) => {
+    const facts = (id: string, title: string): DetailSection => ({ id, kind: 'kv', title, placement, rows: [{ label: 'Bay', cell: { kind: 'text', text: title } }] });
+    const twins = [facts('twin', 'First'), facts('twin', 'Second')];
+    const drawn = () => [...document.querySelectorAll('[data-detail-section="twin"]')].map((card) => within(card as HTMLElement).getByRole('heading').textContent);
+    const { rerender } = render(page([facts('one', 'One'), ...twins]));
+    expect(drawn()).toEqual(['First', 'Second']);
+
+    rerender(page([facts('one', 'One'), facts('two', 'Two'), ...twins]));
+    expect(drawn()).toEqual(['First', 'Second']);
+    rerender(page([facts('one', 'One')]));
+    expect(drawn()).toEqual([]);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
   it('leaves out what is no section at all, as it leaves out a kind it does not know, and draws the others', () => {
     render(page([details, null, undefined, 7, { id: 'map', kind: 'map', title: 'Map' }, recent] as unknown as readonly DetailSection[]));
 

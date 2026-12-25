@@ -984,6 +984,159 @@ describe('an edit on the schema page of one object', () => {
     await waitFor(() => expect(document.activeElement).toHaveTextContent('The host\'s sentence.'));
   });
 
+  const limited = (ref: string) => ({ $ref: `#/definitions/${ref}` });
+  const LIMITS = {
+    definitions: {
+      n1: { type: 'object', properties: { size: limited('n2'), label: limited('n3'), ports: limited('n4'), tags: limited('n6'), depth: limited('n7') } },
+      n2: { type: 'integer', maximum: 10 }, n3: { type: 'string', maxLength: 12 },
+      n4: { type: 'array', items: limited('n5') }, n5: { type: 'object', properties: { number: { type: 'integer', maximum: 65535 } } },
+      n6: { type: 'array', maxItems: 2, items: { type: 'string' } }, n7: { type: 'integer', minimum: 1 },
+    },
+  };
+  const LIMITED = map({ size: int('5'), label: text('old'), ports: list([map({ number: int('80') }), map({ number: int('81') })]), tags: list([text('a'), text('b')]), depth: int('2') });
+  const openForm = async () => {
+    const opened = await openValve(LIMITED);
+    await press(opened.user, 'Edit');
+    await answerSchema(LIMITS);
+    await screen.findByRole('form', { name: 'Object' }, LONG);
+    return opened;
+  };
+
+  const fieldNamed = (name: string) => screen.getByRole(name === 'label' ? 'textbox' : 'spinbutton', { name });
+  const numbers = () => screen.getAllByRole('spinbutton', { name: 'number' });
+  const retype = async (user: ReturnType<typeof userEvent.setup>, field: HTMLElement, value: string) => {
+    await user.clear(field);
+    await user.type(field, value);
+  };
+
+  const refusedBy = () => failure('INVALID_REQUEST');
+
+  it('goes to the first field a refusal is about, and says each limit at its field, until the field is within it', async () => {
+    wire.preview = refusedBy();
+    const { user } = await openForm();
+    await retype(user, fieldNamed('size'), '11');
+    await retype(user, fieldNamed('label'), 'thirteen char');
+    await retype(user, numbers()[1], '70000');
+    await user.click(screen.getByRole('button', { name: 'Add tags' }));
+    await user.type(screen.getByRole('textbox', { name: 'Item 3' }), 'c');
+    await retype(user, fieldNamed('depth'), '0');
+    await press(user, 'Review');
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(fieldNamed('size'));
+    }, LONG);
+    expect(fieldNamed('size')).toHaveAccessibleDescription(expect.stringContaining('At most 10.'));
+    expect(fieldNamed('label')).toHaveAccessibleDescription(expect.stringContaining('At most 12 characters.'));
+    expect(numbers()[1]).toHaveAccessibleDescription(expect.stringContaining('At most 65535.'));
+    expect(numbers()[0]).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByRole('group', { name: 'tags' })).toHaveTextContent('At most 2 rows.');
+    expect(fieldNamed('depth')).toHaveAccessibleDescription(expect.stringContaining('At least 1.'));
+
+    await retype(user, fieldNamed('size'), '9');
+    expect(fieldNamed('size')).not.toHaveAttribute('aria-invalid');
+    expect(fieldNamed('label')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('goes to a list that is too long, at a row of it', async () => {
+    wire.preview = refusedBy();
+    const { user } = await openForm();
+    await user.click(screen.getByRole('button', { name: 'Add tags' }));
+    await user.type(screen.getByRole('textbox', { name: 'Item 3' }), 'c');
+    await press(user, 'Review');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Item 1' }));
+    }, LONG);
+  });
+
+  it('keeps to the notice where no limit of the schema is broken', async () => {
+    wire.preview = refusedBy();
+    const { user } = await openForm();
+    await retype(user, fieldNamed('label'), 'new');
+    await press(user, 'Review');
+    await waitFor(() => {
+      expect(document.activeElement).toHaveTextContent('The host\'s sentence.');
+    }, LONG);
+    expect(screen.getByRole('form', { name: 'Object' }).querySelector('[aria-invalid="true"]')).toBeNull();
+  });
+
+  it('marks the field of a late refusal and leaves the person in the field they went to', async () => {
+    const answered = Promise.withResolvers<unknown>();
+    wire.preview = async () => answered.promise;
+    const { user } = await openForm();
+    await retype(user, fieldNamed('size'), '11');
+    await press(user, 'Review');
+    await user.click(fieldNamed('depth'));
+    await act(async () => {
+      answered.reject(Object.assign(new Error('refused'), { type: 'urn:omniview:test', title: 'No', status: 422, code: 'INVALID_REQUEST', detail: 'The host\'s sentence.' }));
+      await answered.promise.catch(() => undefined);
+    });
+    await says(/The host's sentence\./);
+    expect(fieldNamed('size')).toHaveAttribute('aria-invalid', 'true');
+    expect(document.activeElement).toBe(fieldNamed('depth'));
+  });
+
+  describe('while the file of the limits is not there', () => {
+    const FILE = './schemaPages/refused';
+    afterEach(() => {
+      vi.doUnmock(FILE);
+    });
+    const slow = () => {
+      const file = Promise.withResolvers<undefined>();
+      vi.doMock(FILE, async (original) => {
+        await file.promise;
+        return original();
+      });
+      return async () => {
+        await act(async () => {
+          file.resolve(undefined);
+          await vi.dynamicImportSettled();
+        });
+      };
+    };
+
+    const refusedReview = async () => {
+      wire.preview = refusedBy();
+      const opened = await openForm();
+      await retype(opened.user, fieldNamed('size'), '11');
+      await press(opened.user, 'Review');
+      await says(/The host's sentence\./);
+      await waitFor(() => {
+        expect(document.activeElement).toHaveTextContent('The host\'s sentence.');
+      }, LONG);
+      return opened;
+    };
+
+    it('says the refusal at once, and takes the person to the field when the file comes', async () => {
+      const arrive = slow();
+      await refusedReview();
+      expect(fieldNamed('size')).not.toHaveAttribute('aria-invalid');
+      await arrive();
+      expect(fieldNamed('size')).toHaveAttribute('aria-invalid', 'true');
+      expect(document.activeElement).toBe(fieldNamed('size'));
+    });
+
+    it('marks the field when the file comes and leaves the person who went on', async () => {
+      const arrive = slow();
+      const { user } = await refusedReview();
+      await user.click(fieldNamed('depth'));
+      await arrive();
+      expect(fieldNamed('size')).toHaveAttribute('aria-invalid', 'true');
+      expect(document.activeElement).toBe(fieldNamed('depth'));
+    });
+
+    it('says the refusal and can be asked again where the file cannot be loaded', async () => {
+      vi.doMock(FILE, () => {
+        throw new Error('no file');
+      });
+      const { user } = await refusedReview();
+      await press(user, 'Review');
+      await waitFor(() => {
+        expect(sent('Preview')).toHaveLength(2);
+      }, LONG);
+      expect(fieldNamed('size')).not.toHaveAttribute('aria-invalid');
+    });
+  });
+
   it.each([
     ['declined', failure('DECLINED', { notDispatched: true }), 'Not approved. Nothing was changed. Your draft is kept.'],
     ['refused before it was sent', failure('UNSUPPORTED', { notDispatched: true }), 'Nothing was changed. The host\'s sentence.'],

@@ -14,7 +14,7 @@ import { DETAILS_ICON, detailsLabel, leftOutLabel, NO_MATCH, NO_PAGE, NO_TARGET,
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
 // the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. Above it, the search (the host's query language, sent as it is typed and judged by the
-// host) with the severities and categories of what matches; below it, what the host could not evaluate, which never counts on the tab. While nothing is listed, it shows the panel's empty state, but never for a list it
+// host) with the severities and categories of what matches and was evaluated; below it, what the host could not evaluate, which never counts on the tab or a chip. While nothing is listed, it shows the panel's empty state, but never for a list it
 // could not read. It reads the store through `useSyncExternalStore`, so it renders when the store said something changed
 // and for nothing else, and the store keeps every row's object while it says the same, so a row renders only when its own problem did (the kit's table renders a row when its object changes).
 //
@@ -334,7 +334,7 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
       return null;
     }
 
-    // What could not be evaluated is listed below and counted by the chips above: neither sentence of emptiness stands beside it.
+    // What could not be evaluated is listed below: neither sentence of emptiness stands beside it.
     if (unsureTotal > 0) {
       return null;
     }
