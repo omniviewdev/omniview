@@ -83,7 +83,8 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 	// it and no connection, whose id would name one of that plugin's own, and the title names the owner and its connection.
 	// Such a row pins no descriptor, which would be one of a connection, and so is not offered again.
 	var via string
-	if lent := loanOf(ctx); lent != nil {
+	lent := loanOf(ctx)
+	if lent != nil {
 		via = titleVia(spec.Presentation.Title, lent.record)
 		spec.Presentation.Title, spec.Source.ConnectionID = via, ""
 	}
@@ -127,6 +128,9 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 	}
 	if err != nil {
 		return nil, err
+	}
+	if lent != nil {
+		r.service.LendOwnedTask(owner, started.ID, lent.record.owner, lent.record.connectionID)
 	}
 	recording := r.recording(ctx, owner, started)
 	recording.diagnostic, recording.title = diagnostic, via

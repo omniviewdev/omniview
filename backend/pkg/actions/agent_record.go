@@ -74,7 +74,8 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	}
 	source := sdkactivity.Source{PluginID: req.PluginID, ConnectionID: req.ConnectionID, Resource: nil}
 	title := agentOperationTitle(req.MCPName)
-	if lent, _ := ctx.Value(recordedOwnerKey{}).(recordedOwner); lent.owner != "" {
+	lent, _ := ctx.Value(recordedOwnerKey{}).(recordedOwner)
+	if lent.owner != "" {
 		// The connection of a borrowing run is the owner's, and a source has a plugin and a connection id and no owner: the id would
 		// name a connection of the plugin that borrowed it, which may not exist or may be another. The row names the owner and the
 		// person's name for the owner's connection in its title, and the audit of the call has the owner and the connection id.
@@ -84,6 +85,9 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	started, err := r.service.BeginAgentTask(owner, source, title, req.SessionID, origin)
 	if err != nil {
 		return ctx, nil, err
+	}
+	if lent.owner != "" {
+		r.service.LendOwnedTask(owner, started.ID, lent.owner, lent.connectionID)
 	}
 	var label string
 	if r.history != nil {
@@ -120,13 +124,13 @@ func agentOperationTitle(mcpName string) string {
 
 type recordedOwnerKey struct{}
 
-type recordedOwner struct{ owner, connection string }
+type recordedOwner struct{ owner, connectionID, connection string }
 
 // WithRecordedOwner says that the operation that Begin records ran on a connection of owner, the plugin that lends it, which the person
-// calls connection. The relay sets both from what the host holds: the owner from its own catalog, the name from the host's list of the
-// owner's connections. Neither is part of the question put to the person.
-func WithRecordedOwner(ctx context.Context, owner, connection string) context.Context {
-	return context.WithValue(ctx, recordedOwnerKey{}, recordedOwner{owner: owner, connection: connection})
+// calls connection. The relay sets them from what the host holds: the owner from its own catalog, the name from the host's list of the
+// owner's connections. None is part of the question put to the person.
+func WithRecordedOwner(ctx context.Context, owner, connectionID, connection string) context.Context {
+	return context.WithValue(ctx, recordedOwnerKey{}, recordedOwner{owner: owner, connectionID: connectionID, connection: connection})
 }
 
 // maxRecordedName is the most of a person's connection name that a title says.

@@ -419,7 +419,10 @@ func (c taskCancellation) allowed(batch bool, principal invocation.Principal, cu
 
 // RetireProducer fences late reports and records lost observations as unknown.
 func (s *Service) RetireProducer(pluginID, generation string) error {
-	return s.retire("plugin:" + pluginID + ":" + generation)
+	owner := "plugin:" + pluginID + ":" + generation
+	err := s.retire(owner)
+	s.endProducerLogs(owner)
+	return err
 }
 
 func (s *Service) retire(owner string) error {

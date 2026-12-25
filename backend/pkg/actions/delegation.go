@@ -103,7 +103,7 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 	}
 	called := h.connectionName(descriptor.ConnectionOwner, connection)
 	return context.WithValue(loan.Context, loanKey{}, &lentRun{
-		check: loan.Check, record: recordedOwner{owner: descriptor.ConnectionOwner, connection: called},
+		check: loan.Check, record: recordedOwner{owner: descriptor.ConnectionOwner, connectionID: connection, connection: called},
 		kind: consentText(loan.ChosenKind, subjectLabelRunes),
 		plugins: access.Borrowed{
 			Asks: consentText(loan.PluginName, subjectLabelRunes), AsksID: consumer,

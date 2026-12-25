@@ -89,7 +89,7 @@ func TestARunIsAnsweredToItsPageAndIsInNoRecord(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, seen.Revision, got.Revision)
 	require.Equal(t, "Invalid date", got.Run.Items[0].Reason, "the host cleans the text itself")
-	require.Equal(t, []string{logSecret}, got.Run.Log)
+	require.Equal(t, []string{"token=[REDACTED]"}, got.Run.Log)
 
 	reportRun(t, s, id, nil)
 	kept, _ := s.Run(id)
@@ -236,7 +236,7 @@ func TestOnlyAWindowReadsARun(t *testing.T) {
 	require.Error(t, err)
 	got, err := frontend.ReadRun(frontendCaller(1), id)
 	require.NoError(t, err)
-	require.Equal(t, []string{logSecret}, got.Run.Log)
+	require.Equal(t, []string{"token=[REDACTED]"}, got.Run.Log)
 	none, err := frontend.ReadRun(frontendCaller(1), "none")
 	require.NoError(t, err)
 	require.Nil(t, none.Run)
@@ -352,6 +352,7 @@ func leakyRun() *resourcev2.ActivityRun {
 	return &resourcev2.ActivityRun{
 		Phases: []resourcev2.ActivityPhase{{ID: "pull", Title: leakyURL, State: resourcev2.ActivityRunning}},
 		Groups: []resourcev2.ActivityGroup{{ID: "https://user:hunter2@a", Phase: "pull", Title: leakyURL, State: resourcev2.ActivityRunning, Message: leakyURL}},
+		Log:    []string{leakyURL, "ok"},
 		Items:  []resourcev2.ActivityItem{{ID: "https://user:hunter2@b", Group: "https://user:hunter2@a", State: resourcev2.ActivityFailed, Reason: "token=hunter2", Message: leakyURL}},
 	}
 }

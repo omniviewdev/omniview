@@ -63,6 +63,9 @@ function mergeSameRevisionView(current: ActivityRecord, view: ActivityRecord): A
     next = { ...next, retryEligible: view.retryEligible };
   }
 
+  // The host takes the log out of a run without a durable write: the run has a new revision, and the record has not.
+  if (view.run !== undefined && view.run.revision > (current.run?.revision ?? -1)) next = { ...next, run: view.run };
+
   // Retirement can withdraw a plugin's proposal at the same durable revision.
   // Never accept new proposals from an equal-revision frame: it could be a
   // snapshot or event from immediately before the producer was retired.

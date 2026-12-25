@@ -42,6 +42,17 @@ function streamingAttempt(attempt: 1 | 2) {
 }
 
 describe('revisioned activity read model', () => {
+  it('takes a newer run of the same record revision, and never an older one', () => {
+    const store = new ActivityStore();
+    const at = (revision: number): ActivityRecord => ({ ...record('import', 2), run: { revision } });
+    const run = () => store.getSnapshot().records[0]?.run?.revision;
+    store.applySnapshot({ revision: 2, records: [at(5)] });
+    store.applyChange({ revision: 2, records: [at(6)] });
+    expect(run()).toBe(6);
+    store.applySnapshot({ revision: 2, records: [at(5)] });
+    expect(run()).toBe(6);
+  });
+
   it.each(['event before hydration', 'event after hydration'] as const)(
     'permanently withdraws same-revision alert fixes (%s)',
     (order) => {
