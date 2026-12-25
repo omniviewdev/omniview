@@ -225,9 +225,9 @@ describe('useTableSignalDemand', () => {
     expect(cell(result.current, first)).toBe(0.9);
   });
 
-  it('loads a row again that has been away for longer than the interval', async () => {
+  it('loads a row again whose last answer is older than two intervals', async () => {
     const { result } = await leftBehind();
-    await pass(30_001);
+    await pass(60_001);
 
     expect(cell(result.current, first)).toBe('loading');
     await mount(result, first);
@@ -251,14 +251,46 @@ describe('useTableSignalDemand', () => {
     expect(result.current.metrics.size).toBe(0);
   });
 
-  it('keeps nothing once no cell is left, since no watch would hear that access ended', async () => {
+  it('keeps a row through a moment without any cell, and not past two intervals', async () => {
     const { result } = table();
     const release = await mount(result, first);
     await answer(0.5);
     release();
     await pass(250);
+    expect(cell(result.current, first)).toBe(0.5);
+    await pass(60_000);
 
-    expect(result.current.metrics.size).toBe(0);
+    expect(cell(result.current, first)).toBe('loading');
+  });
+
+  it('never shows a value older than two intervals however often its row leaves and returns without an answer', async () => {
+    const { result } = table();
+    let release = await mount(result, first);
+    await answer(0.5);
+    let other = await mount(result, second);
+    await answer(0.5);
+    // A source that no longer answers: minutes of scrolling away and back.
+    for (let turn = 0; turn < 18; turn += 1) {
+      release();
+      await pass(250);
+      other();
+      await pass(10_000);
+      release = await mount(result, first);
+      other = await mount(result, second);
+      expect(cell(result.current, first), `turn ${String(turn)}`).toBe(turn < 5 ? 0.5 : 'loading');
+    }
+  });
+
+  it('forgets what it kept of the rows that are away when an answer refuses the signal', async () => {
+    const { result } = await leftBehind();
+    const { session, subjects, signals } = asked();
+    await emit(session, {
+      type: 'answer',
+      frames: [{ k: 'numeric', v: [1, 0], r: 0, f: [], m: { status: 'denied', source: { pluginId: 'inventory' }, subjects: [] } }],
+      noData: subjects.flatMap((_, subject) => signals.map((_signal, signal) => ({ frame: 0, subject, signal }))),
+    });
+
+    expect(cell(result.current, first)).toBe('loading');
   });
 
   it('keeps the values of the 512 rows that left last', async () => {
@@ -274,6 +306,45 @@ describe('useTableSignalDemand', () => {
     expect(result.current.metrics.size).toBeLessThanOrEqual(512);
     expect(cell(result.current, bodies[599]!)).toBe(0.5);
     expect(cell(result.current, bodies[1]!)).toBe('loading');
+  });
+
+  it('does not replace a watch before its first answer, and then asks for what is in view', async () => {
+    const { result } = table();
+    await mount(result, first);
+    await mount(result, second);
+
+    expect(host.log).toEqual(['watch']);
+    expect(cell(result.current, second)).toBe('loading');
+    await answer(0.5);
+    expect(host.log).toEqual(['watch', 'close', 'watch']);
+    expect(ids()).toEqual(['one', 'two']);
+    expect(cell(result.current, first)).toBe(0.5);
+  });
+
+  it('replaces an unanswered watch at once where it asks for a resource that was made again', async () => {
+    const { result, rerender } = table();
+    await mount(result, first);
+    const again = { name: 'a again' };
+    rerender({ ...base, recordsByBody: members([again, member('one', 'incarnation-2')]) });
+    await mount(result, again);
+
+    expect(watches()).toHaveLength(2);
+    expect(asked().subjects[0]?.reference.incarnation).toBe('incarnation-2');
+  });
+
+  it('reads a slow source less often, and as often as before once it answers quickly again', async () => {
+    const { result, rerender } = table();
+    await mount(result, first);
+    await pass(10_000);
+    await answer(0.5);
+    await mount(result, second);
+
+    expect(asked().intervalMs).toBe(50_000);
+    await answer(0.5);
+    const third = { name: 'c' };
+    rerender({ ...base, recordsByBody: members([first, member('one')], [second, member('two')], [third, member('three')]) });
+    await mount(result, third);
+    expect(asked().intervalMs).toBe(30_000);
   });
 
   it('loads a newly shown signal while the others stay, and opens nothing for no column', async () => {
@@ -505,6 +576,7 @@ describe('useTableSignalDemand', () => {
     const view = render(<StrictMode><Probe /></StrictMode>);
     const releases: Array<() => void> = [];
     let most = 0;
+    let answered = 0;
     for (let tick = 0; tick < 160; tick += 1) {
       act(() => {
         releases.push(register(bodies[tick]!));
@@ -512,6 +584,10 @@ describe('useTableSignalDemand', () => {
       });
       most = Math.max(most, vi.getTimerCount());
       await act(async () => vi.advanceTimersByTimeAsync(50));
+      if (watches().length > answered) {
+        answered = watches().length;
+        await answer(0.5);
+      }
     }
 
     expect(most).toBe(1);
