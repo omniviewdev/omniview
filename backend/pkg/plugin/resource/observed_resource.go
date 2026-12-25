@@ -571,6 +571,10 @@ func (w schemaWalk) step(ctx context.Context, segment resourcecatalog.PathSegmen
 	}
 	var next []resourcecatalog.NodeID
 	err := w.scan(func(node *resourcecatalog.Node) error {
+		// An embedded resource may be a Secret, and the payload of one is told by its place at the root of a record: nothing below it is named.
+		if node.Embedded {
+			return resourcev2.NewError("FORBIDDEN", "Embedded resources cannot be projected.")
+		}
 		if segment.Kind == resourcecatalog.SegmentItem {
 			if node.Positional() {
 				return resourcev2.NewError("FORBIDDEN", "Schema does not describe the items of this list alike.")

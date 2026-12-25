@@ -18,12 +18,14 @@ import {
   type AnsweredRequest, type CellInputs,
 } from './demand';
 import { maxSignals, maxSubjects, type SignalSubjectRequest } from './request';
-import { useHeardSignalQuery, type QuerySnapshot, type SignalRange, type SignalResult } from './useSignalQuery';
+import type { LastSignal } from './lastSeen';
+import { lastSignal, useHeardSignalQuery, type QuerySnapshot, type SignalRange, type SignalResult } from './useSignalQuery';
 
 /** How often a table's signals are read again where the caller says nothing: a drawer says 15 seconds. */
 const TABLE_INTERVAL_MS = 30_000;
-/** How many times as long as its first answer took a slow source is left between reads. */
+/** How many times as long as its first answer took a slow source is left between reads, and the longest that this makes it. */
 const BACK_OFF = 5;
+const LONGEST_BACK_OFF_MS = 120_000;
 /** The most rows whose values are kept: the ones in view and those that left last. */
 const MAX_KEPT_ROWS = 512;
 
@@ -63,6 +65,8 @@ export interface TableSignalDemand {
   readonly isFetching: boolean;
   readonly error: unknown;
   readonly refresh: () => Promise<void>;
+  /** What this window last read of a row's value, from this table or any other read: for while `metrics` holds none. One that is `old` is to be shown as old. */
+  readonly lastOf: (body: object, signalID: string) => LastSignal | undefined;
 }
 
 type Values = ReadonlyMap<string, ReadonlyMap<string, SignalResult>>;
@@ -210,7 +214,7 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
   if (!sameTargets(watched.of, resolved)) {
     const unanswered = enabled && phase === 'loading' && query.error === undefined;
     if (!unanswered || resolved.targets.length === 0 || [...resolved.requested].some(([token, identity]) => (requested.get(token) ?? identity) !== identity)) {
-      setAdmitted({ of: resolved, under, intervalMs: tookMs === undefined ? watched.intervalMs : Math.max(baseMs, BACK_OFF * tookMs) });
+      setAdmitted({ of: resolved, under, intervalMs: tookMs === undefined ? watched.intervalMs : Math.max(baseMs, Math.min(LONGEST_BACK_OFF_MS, BACK_OFF * tookMs)) });
     }
   }
   // The rows that were sent: the rest are past what one watch reads, and are answered by nobody.
@@ -261,11 +265,20 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
   const inputs = useMemo<CellInputs<SignalResult>>(() => ({ recordsByBody, requested, metrics, selected, allowed, loading: !!loading, answered: holding, error }),
     [recordsByBody, requested, metrics, selected, allowed, loading, holding, error]);
   // Replace accessors only when an answer they expose can change.
+  // A source that stops answering says nothing: the cells are drawn anew once its last answer is too old to show.
+  const [aged, setAged] = useState(0);
+  useEffect(() => {
+    if (answeredAt === undefined) {
+      return undefined;
+    }
+    const due = window.setTimeout(() => { setAged(answeredAt); }, Math.max(0, answeredAt + maxAgeMs + 1 - Date.now()));
+    return () => { window.clearTimeout(due); };
+  }, [answeredAt, maxAgeMs]);
   // No value is shown that was answered too long ago, nor, of a row that is not asked for, one of a resource made again in its place.
   const unusable = useCallback((record: HostRecord) => {
     const at = holds.answeredAt.get(record.key);
-    return at !== undefined && (Date.now() - at > maxAgeMs || (!requested.has(record.key) && holds.identities.get(record.key) !== identityOf(record)));
-  }, [requested, holds, maxAgeMs]);
+    return at !== undefined && (at <= aged || Date.now() - at > maxAgeMs || (!requested.has(record.key) && holds.identities.get(record.key) !== identityOf(record)));
+  }, [requested, holds, maxAgeMs, aged]);
   const tokenFor = useCallback((body: object) => {
     const record = recordOf(body);
     return record && !unusable(record) ? tokenOf(record, requested, metrics) : undefined;
@@ -279,8 +292,12 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
     return unusable(record) ? allowed && !error && selected.has(signalID) : isAwaiting(inputs, record, sampleOf(inputs, record, signalID) !== undefined, signalID);
   }, [inputs, recordOf, unusable, allowed, error, selected]);
   const isLoading = !error && (!!loading || (allowed && targets.length > 0 && holds.values.size === 0 && !answersAny(holding, requested, selected)));
+  const lastOf = useCallback((body: object, signalID: string) => {
+    const record = recordOf(body);
+    return record && lastSignal({ pluginId: ownerPluginID, route: record.route, reference: record.record.reference as ResourceReference }, ownerPluginID, signalID);
+  }, [recordOf, ownerPluginID]);
   const { refresh: again } = query;
   const refresh = useCallback(async () => { again(); }, [again]);
-  return useMemo(() => ({ metrics, register: demand.register, tokenFor, error, isLoading, isLoadingFor, isFetching, refresh }),
-    [metrics, demand, tokenFor, error, isLoading, isLoadingFor, isFetching, refresh]);
+  return useMemo(() => ({ metrics, register: demand.register, tokenFor, error, isLoading, isLoadingFor, isFetching, refresh, lastOf }),
+    [metrics, demand, tokenFor, error, isLoading, isLoadingFor, isFetching, refresh, lastOf]);
 }
