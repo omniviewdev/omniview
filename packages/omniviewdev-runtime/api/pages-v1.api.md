@@ -279,6 +279,7 @@ export type DetailListRow = {
     readonly meta?: Cell | undefined;
     readonly to?: LinkTarget | undefined;
     readonly tip?: string | undefined;
+    readonly note?: string | undefined;
     readonly removed?: boolean | undefined;
 };
 
