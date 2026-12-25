@@ -16,7 +16,7 @@ const NAMED_LIMIT = 2;
 const SCOPE_LIMIT = 3;
 // A long id keeps both of its ends, where one differs from the next: two lines of the code face hold as much.
 const ID_ENDS = { head: 28, tail: 40 } as const;
-// A name over this many characters may not fit two lines. Its end then has the second line to itself, which these many characters of any face fit, and its start gives way on the first.
+// A name over this many characters may not fit two lines. Its start then gives way on the first, and its end, these many characters, stands below it and is never cut.
 const NAME_ENDS = { whole: 40, tail: 20 } as const;
 // The labels that are the host's own. A plugin's label that reads as one of them says that it is a scope's.
 const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why']);

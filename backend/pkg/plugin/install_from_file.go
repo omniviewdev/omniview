@@ -310,7 +310,7 @@ func replacementSentences(installed installedIdentity, meta *config.PluginMeta, 
 		why = append(why, age)
 	}
 	if installed.devPath != "" {
-		why = append(why, "It also removes the link to its development folder.")
+		open = append(open, "Removes the link to its development folder.")
 	}
 	switch {
 	case !installed.enabled:

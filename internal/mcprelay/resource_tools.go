@@ -232,6 +232,7 @@ func buildResourceCatalog(
 		}
 		dimensions := map[string]bool{}
 		routeTypes := map[string]RouteType{}
+		sharedNames := actions.SharedTypeNames(catalog.Types)
 		for _, descriptor := range catalog.Types {
 			if selection.exactType != "" && descriptor.Type != selection.exactType {
 				continue
@@ -265,14 +266,13 @@ func buildResourceCatalog(
 				}
 			}
 			seen := map[resourcev2.Operation]bool{}
-			shared := actions.SharesTypeName(catalog.Types, &descriptor)
 			for _, capability := range descriptor.Capabilities {
 				if seen[capability.Operation] {
 					continue
 				}
 				seen[capability.Operation] = true
 				binding := ResourceBinding{PluginID: route.PluginID, Route: route.Route, Type: descriptor.Type, Descriptor: descriptor, Observation: observation, Target: target}
-				binding.Facts, binding.SharedName = readers.Facts, shared
+				binding.Facts, binding.SharedName = readers.Facts, sharedNames[descriptor.Type]
 				binding.Target.Scope = capability.Scope
 				switch capability.Operation {
 				case resourcev2.OperationGet:

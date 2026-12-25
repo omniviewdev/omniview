@@ -373,10 +373,11 @@ func (r *Registry) resolve(ctx context.Context, source Source, provider resource
 	}
 	id := input.Action
 	plan := Plan{
-		Context:            catalogContext(ctx, input.Route, catalog.value.Resource.Revision),
-		Request:            input,
-		Type:               ownResourceType(descriptor),
-		TypeNameShared:     SharesTypeName(catalog.value.Resource.Types, &descriptor),
+		Context: catalogContext(ctx, input.Route, catalog.value.Resource.Revision),
+		Request: input,
+		Type:    ownResourceType(descriptor),
+		// Only a question about a type says its name, so only a type's action looks at the names of the others.
+		TypeNameShared:     input.TypeTarget != nil && SharedTypeNames(catalog.value.Resource.Types)[descriptor.Type],
 		PreparedActions:    entry.features.prepared,
 		ActionCancellation: entry.features.cancellation,
 		ActionPreview:      entry.features.preview,

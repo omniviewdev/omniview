@@ -176,12 +176,20 @@
     overflow-wrap: anywhere;
   }
 
-  /* A longer name is two lines of one each: the start, cut where it is too long, and the end. */
+  /* A longer name is its start on one line, cut where it is too long, and then its end, which wraps where its glyphs are wide and is never cut. */
   .ends > * {
     display: block;
+    white-space: pre;
+  }
+
+  .ends > :first-child {
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: pre;
+  }
+
+  .ends > :last-child {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
 
   .line {

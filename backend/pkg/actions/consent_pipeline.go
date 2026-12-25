@@ -402,20 +402,34 @@ func (h *Hub) connectionLabel(plugin, connection string) (string, bool) {
 	return names.ConsentConnectionLabel(plugin, connection)
 }
 
-// SharesTypeName says whether another of the types is shown under the name of typ.
-func SharesTypeName(types []resourcev2.ResourceType, typ *resourcev2.ResourceType) bool {
-	return slices.ContainsFunc(types, func(other resourcev2.ResourceType) bool {
-		return other.DisplayName == typ.DisplayName && other.Type != typ.Type
-	})
+// shownTypeName is the name of a type as a question says it.
+func shownTypeName(typ *resourcev2.ResourceType) string {
+	name, _ := apperror.PublicText(typ.DisplayName, subjectLabelRunes)
+	return name
 }
 
-// NameTypeTarget says which type a question is about, where its target is a type and no object of it. shared says that another type has the name ([SharesTypeName]):
+// SharedTypeNames are the ids of the types that a question shows under the name of another of them.
+func SharedTypeNames(types []resourcev2.ResourceType) map[string]bool {
+	first := make(map[string]string, len(types))
+	shared := make(map[string]bool)
+	for i := range types {
+		name := shownTypeName(&types[i])
+		if other, taken := first[name]; taken {
+			shared[other], shared[types[i].Type] = true, true
+		} else {
+			first[name] = types[i].Type
+		}
+	}
+	return shared
+}
+
+// NameTypeTarget says which type a question is about, where its target is a type and no object of it. shared says that another type has the name ([SharedTypeNames]):
 // the question then says the id beside it.
 func NameTypeTarget(confirmation *access.Confirmation, typ *resourcev2.ResourceType, shared bool) {
 	if confirmation.Target.Object != "" || confirmation.Target.ResourceType == "" {
 		return
 	}
-	name, _ := apperror.PublicText(typ.DisplayName, subjectLabelRunes)
+	name := shownTypeName(typ)
 	about := &access.TypeTarget{Name: name, ID: "", IDDimension: ""}
 	// A type with no name to show is called by its id already.
 	if shared && name != "" {

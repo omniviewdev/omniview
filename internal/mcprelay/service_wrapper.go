@@ -521,7 +521,10 @@ func (s *ServiceWrapper) ResetAgentTools(ctx context.Context) error {
 		if change.Own {
 			message += "\nA preset of your own becomes None with its read tools on."
 		}
-		message += explains + "Agents can change nothing afterwards. Blocks, tools you turned off and confirmations stay. Graph reads are turned off."
+		if before.GraphReads {
+			message += "\nGraph reads are turned off."
+		}
+		message += explains + "Agents can change nothing afterwards. Blocks, tools you turned off and confirmations stay."
 		return settingsConfirmation("reset-tools", "Reset agent tools to read-only", message,
 			"Reset tools", globalPolicyScope(), map[string]string{
 				"connections that change": strconv.Itoa(change.Connections), "tool choices removed": strconv.Itoa(change.Choices),

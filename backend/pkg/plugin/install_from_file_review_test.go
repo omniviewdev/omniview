@@ -278,5 +278,6 @@ func TestInstallFromFileSaysThatTheLinkToAFolderGoes(t *testing.T) {
 	question, err := installQuestion(selection, identityOf(&plugintypes.PluginRecord{DevPath: "/work/flux"}))
 
 	require.NoError(t, err)
-	assert.Contains(t, question.Message, "It also removes the link to its development folder.")
+	open, _, _ := strings.Cut(question.Message, "\n\n")
+	assert.Contains(t, open, "Removes the link to its development folder.", "what is lost is said in the open")
 }

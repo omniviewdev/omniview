@@ -511,7 +511,9 @@ func TestAuthorizedAgentReusesNativeOperationIdentityWithoutPrompt(t *testing.T)
 func TestTheQuestionSaysTheIDOfATypeWhoseNameAnotherTypeShares(t *testing.T) {
 	for name, test := range map[string]struct{ other, id string }{
 		"shared": {other: "Widget", id: "type-0001"},
-		"alone":  {other: "Gadget", id: ""},
+		// The names differ, and the question draws them alike.
+		"shared as shown": {other: "\tWidget ", id: "type-0001"},
+		"alone":           {other: "Gadget", id: ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fixture := newRegistryFixture(t, 2, 1)

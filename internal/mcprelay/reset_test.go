@@ -291,6 +291,12 @@ func TestTheResetQuestionSaysWhatBecomesOfThePreset(t *testing.T) {
 			},
 			says: "Your preset was None, so the read tools open.", after: actions.PresetReadOnly,
 		},
+		"graph reads on": {
+			choose: func(t *testing.T, h *harness) {
+				require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
+			},
+			says: "Graph reads are turned off.", after: actions.PresetReadOnly,
+		},
 		"one of yours": {
 			choose: func(t *testing.T, h *harness) {
 				require.NoError(t, h.service.SaveUserPreset(h.settingsCtx, "Mine"))
