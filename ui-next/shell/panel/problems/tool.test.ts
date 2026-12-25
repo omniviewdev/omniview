@@ -1,7 +1,7 @@
 import type * as Kit from '@omniviewdev/kit';
 import { isIconName } from '@omniviewdev/kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OPEN_ICON, PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, PROBLEMS_ICON, PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from './tool';
+import { OPEN_ICON, PROBLEMS_EMPTY_ICON, PROBLEMS_ICON, PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from './tool';
 
 // The words, the glyphs and the place of the host's Problems tool (ch16 S114, S121; the mock's `def('problems', { title: 'Problems', icon: 'LuTriangleAlert', order: 30 })` and its empty state).
 
@@ -33,7 +33,4 @@ describe('the Problems tool', () => {
     });
   });
 
-  it('says in the mock\'s words that nothing is wrong', () => {
-    expect(PROBLEMS_EMPTY).toEqual({ title: 'No problems', hint: 'Plugins and connections are healthy.' });
-  });
 });

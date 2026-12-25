@@ -118,7 +118,7 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
       const rows = page < before.length ? before[page] : problem === undefined ? [] : [problem];
       const answer: SearchAnswer = {
         rows: rows as Row[], cursor: page < before.length ? String(page + 1) : '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, badge: 0, warnings: 0, leftOut: 0,
-        revision: 1,
+        revision: 1, reads: [], checking: false,
       };
       return answer;
     },

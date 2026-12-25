@@ -5727,8 +5727,8 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     assert.deepEqual((await toolsSay()).map((tool) => tool.badge), ['none', 'none', 'none', 'none', 'none', 'none'], `${engine}: and no tab draws a badge`);
     assert.deepEqual(await records(), [], `${engine}: the host holds no activity record before a plugin reports anything`);
     await select('problems');
-    await waitUntil('the Problems tool to say that nothing is wrong', async () => (await emptyWords())[0] === 'No problems', 10_000);
-    assert.deepEqual(await emptyWords(), ['No problems', 'Plugins and connections are healthy.'], `${engine}: with two healthy plugins the Problems tool says that nothing is wrong, in the mock's words`);
+    await waitUntil('the Problems tool to say that nothing is wrong', async () => (await emptyWords())[0] === 'No problems found', 10_000);
+    assert.deepEqual(await emptyWords(), ['No problems found'], `${engine}: with two healthy plugins the Problems tool says that none was found`);
     await select('operations');
     await waitUntil('the Operations tool to say that nothing runs', async () => (await emptyWords())[0] === 'No operations', 10_000);
     assert.deepEqual(await emptyWords(), ['No operations', 'Operations you start and background work from plugins appear here.'], `${engine}: and the Operations tool has no operation, in the mock's words`);
