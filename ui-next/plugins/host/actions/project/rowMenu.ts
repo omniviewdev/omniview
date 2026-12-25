@@ -81,7 +81,7 @@ export function joinRowMenu(existing: readonly MenuItem[], { regular, destructiv
       continue;
     }
 
-    if (('destructive' in item && item.destructive) || item.id.startsWith(`${PREFIX}:danger-group:`)) {
+    if (('destructive' in item && item.destructive === true) || item.id.startsWith(`${PREFIX}:danger-group:`)) {
       existingDanger.push(item);
     } else {
       menu.push(item);
