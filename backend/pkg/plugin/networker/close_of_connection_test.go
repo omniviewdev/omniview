@@ -63,3 +63,27 @@ func TestAForwardOvertakenByAMoveIsNotKept(t *testing.T) {
 	require.Equal(t, []string{"late"}, provider.closed)
 	require.Zero(t, c.CountSessions("p", "c"))
 }
+
+type movingLookup struct {
+	listed
+	during func()
+}
+
+func (l movingLookup) GetConnection(ctx context.Context, plugin, connection string) (sdktypes.Connection, error) {
+	l.during()
+	return l.listed.GetConnection(ctx, plugin, connection)
+}
+
+// The move may be found while the host still looks the connection up: what is made after that is of the old record.
+func TestAForwardWhoseConnectionMovedDuringItsLookupIsNotKept(t *testing.T) {
+	provider := &overtaken{closingProvider: closingProvider{Provider: nil, closed: nil}, during: func() {}}
+	lookup := movingLookup{listed: listed{}, during: nil}
+	c := &controller{logger: logging.NewNop(), clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
+	lookup.during = func() { c.CloseSessionsOf("p", "c") }
+	c.resourceClient = lookup
+
+	_, err := c.StartResourcePortForwardingSession(context.Background(), "p", "c", networker.PortForwardSessionOptions{})
+
+	require.ErrorContains(t, err, "points at another cluster")
+	require.Zero(t, c.CountSessions("p", "c"))
+}

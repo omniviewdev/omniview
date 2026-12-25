@@ -728,6 +728,8 @@ func (c *controller) CreateSession(
 		// it; this route started one that no window owned and nothing would ever end.
 		return nil, resourcev2.NewError("INVALID_REQUEST", "A local terminal starts with CreateTerminal.")
 	}
+	// Read before anything is looked up: what is admitted or found from here on may be of the connection as it was before a move.
+	closes := c.closesOf(plugin, connectionID)
 	ctx, err = c.admitSessionReference(ctx, plugin, connectionID, opts.Reference, opts.Route)
 	if err != nil {
 		return nil, err
@@ -754,7 +756,6 @@ func (c *controller) CreateSession(
 	}
 	// Providers retain this context for the session, beyond binding completion.
 	pctx.Context = context.WithoutCancel(pctx.Context)
-	closes := c.closesOf(plugin, connectionID)
 	session, err = client.CreateSession(pctx, opts)
 	if err != nil {
 		return nil, err

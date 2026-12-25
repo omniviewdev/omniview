@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdkexec "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 )
@@ -57,6 +59,30 @@ func TestCreateSessionOvertakenByAMoveKeepsNothing(t *testing.T) {
 
 	require.ErrorContains(t, err, "points at another cluster")
 	require.Equal(t, 1, p.callCount("close"))
+	_, found := f.recordOf("late")
+	require.False(t, found)
+}
+
+type movingLookup struct {
+	resource.ConnectionReader
+	during func()
+}
+
+func (l movingLookup) GetConnection(ctx context.Context, plugin, connection string) (sdktypes.Connection, error) {
+	l.during()
+	return l.ConnectionReader.GetConnection(ctx, plugin, connection)
+}
+
+// The move may be found while the host still looks the connection up: what is made after that is of the old record.
+func TestCreateSessionWhoseConnectionMovedDuringItsLookupKeepsNothing(t *testing.T) {
+	f := newEndedSessionFixture(t)
+	p := newAKeepingPlugin()
+	f.install("overtaken", p)
+	f.ctrl.resourceClient = movingLookup{ConnectionReader: f.ctrl.resourceClient, during: func() { f.ctrl.CloseSessionsOf("overtaken", endedFixtureConnection) }}
+
+	_, err := f.ctrl.CreateSession(context.Background(), "overtaken", endedFixtureConnection, sdkexec.SessionOptions{ID: "late"})
+
+	require.ErrorContains(t, err, "points at another cluster")
 	_, found := f.recordOf("late")
 	require.False(t, found)
 }

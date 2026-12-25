@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionsApi, StateRecord } from './api';
+import { boot, cloudPage, doneId, pageTabOf } from '../../../shell/core/tabs/testing';
 import { unusedVerbs } from '../homeTesting';
+import type { PluginEntry } from '../pluginStore';
 import { createConnectionsStore } from './store';
 import { createConnectionVerbs } from './verbs';
 import { faceOf } from './words';
@@ -133,5 +135,36 @@ describe('a window\'s word of a connection that moved', () => {
     void verbs.connect('acme', 'north');
 
     expect(verbs.questions.getSnapshot()?.message).toContain(`${SENTENCE} Its address is still https://a.`);
+  });
+});
+
+describe('the tabs of a connection that moved', () => {
+  it('draw their pages anew once for the move, also one that is behind another, whose page would keep what was typed in it', async () => {
+    let record: StateRecord = connected;
+    const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ cloud: [record] }), start: async () => ({ status: 'CONNECTED' }), onStatus: () => () => undefined, onSync: () => () => undefined };
+    const store = createConnectionsStore(api);
+    const h = boot({ home: false });
+    const behind = h.open(cloudPage('instances', { connection: 'north' }));
+    const front = doneId(h.store.open(cloudPage('volumes', { connection: 'north' }), { how: 'new' }));
+    const other = doneId(h.store.open(cloudPage('volumes', { connection: 'south' }), { how: 'new' }));
+    h.store.activate(front);
+    const list = { kind: 'list', definition: { title: 'Instances' } };
+    const entries = [{ id: 'cloud', phase: 'ready', contribution: { home: 'instances', pages: { instances: list, volumes: list } } }] as unknown as readonly PluginEntry[];
+    store.onMoves((moves) => {
+      moves.watch(store, h.store, { getSnapshot: () => entries, subscribe: () => () => undefined });
+    });
+    await store.refresh();
+    const generations = () => [behind, front, other].map((id) => pageTabOf(h, id).location.generation);
+    expect(generations()).toEqual([0, 0, 0]);
+
+    record = moved;
+    await store.changed();
+    expect(generations()).toEqual([1, 1, 0]);
+
+    h.store.activate(behind);
+    record = { ...moved, moved: false };
+    await store.changed();
+    store.moves()!.dismiss('cloud', 'north');
+    expect(generations()).toEqual([1, 1, 0]);
   });
 });

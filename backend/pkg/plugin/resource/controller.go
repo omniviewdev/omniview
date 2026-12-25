@@ -534,10 +534,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	}
 	// A plugin that starts has its names read before its connections are listed.
 	c.names.start(pluginID)
-	// The store is read again: an uninstall takes it away.
-	c.targets.mu.Lock()
-	delete(c.targets.accepted, pluginID)
-	c.targets.mu.Unlock()
+	c.rereadTargets(pluginID)
 	c.lifecycleMu.Lock()
 	c.Runs().StopPlugin(pluginID)
 

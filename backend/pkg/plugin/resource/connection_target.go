@@ -82,6 +82,16 @@ func connectionMoved() error {
 	return resourcev2.NewError("CONFLICT", "This connection now points at another cluster.")
 }
 
+// rereadTargets has the accepted targets of a plugin read from its store again: an uninstall takes the store away. What could not be written
+// stays: the file holds less than the host does.
+func (c *controller) rereadTargets(pluginID string) {
+	c.targets.mu.Lock()
+	defer c.targets.mu.Unlock()
+	if !c.targets.unsaved[pluginID] {
+		delete(c.targets.accepted, pluginID)
+	}
+}
+
 // targetsOf is the targets that connections say, each as its digest: a target is treated as an address is, and the host
 // only compares it.
 func targetsOf(connections []types.Connection) map[string]string {
@@ -193,7 +203,8 @@ func (c *controller) mayStart(pluginID, connectionID string) error {
 // connectionMove is a move to a target, under the id that its notice says. The target is empty once nothing waits for it.
 type connectionMove struct{ target, id string }
 
-// unknownTarget stands for where a connection was, after the file that said it could not be read: it is no digest of a target.
+// unknownTarget stands for where a connection was, after the file that said it could not be read or another system was found behind its
+// address: it is no digest of a target.
 const unknownTarget = "?"
 
 // AcceptConnectionTarget is a person's answer to the notice of a moved connection: it accepts the move that the notice named, and no later one.
@@ -281,6 +292,8 @@ func (c *controller) noteReplaced(pluginID, connectionID string, checked error) 
 		c.targets.replaced = map[[2]string]bool{}
 	}
 	c.targets.replaced[key] = true
+	// Written as not known, so that quitting is no answer: the next run compares what is listed with this.
+	c.acceptTargetLocked(pluginID, connectionID, unknownTarget)
 	c.targets.mu.Unlock()
 	if !known {
 		c.endMovedConnections(pluginID)

@@ -522,6 +522,8 @@ func (c *controller) StartResourcePortForwardingSession(
 		attribute.Int("local_port", int(opts.LocalPort)),
 		attribute.Int("remote_port", int(opts.RemotePort)),
 	)
+	// Read before anything is looked up: what is admitted or found from here on may be of the connection as it was before a move.
+	closes := c.closesOf(pluginID, connectionID)
 	var reference *resourcev2.ResourceReference
 	var route *resourcev2.AccessRoute
 	switch connection := opts.Connection.(type) {
@@ -587,7 +589,6 @@ func (c *controller) StartResourcePortForwardingSession(
 
 	// Providers retain this context for the session, beyond binding completion.
 	pctx.Context = context.WithoutCancel(pctx.Context)
-	closes := c.closesOf(pluginID, connectionID)
 	session, err := provider.StartPortForwardSession(pctx, opts)
 	if err != nil {
 		telemetryutil.RecordError(span, err)

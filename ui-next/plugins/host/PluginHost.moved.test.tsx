@@ -24,17 +24,23 @@ function Thing({ context: { route } }: { readonly context: CustomPageContextV1 }
   }}>Delete {route.params.name}</button>;
 }
 
-function Board() {
+function Board({ context }: { readonly context: CustomPageContextV1 }) {
   const [draft, setDraft] = useState('');
-  return <label>Draft<input value={draft} onChange={(event) => {
-    setDraft(event.target.value);
-  }} /></label>;
+  return <>
+    <label>Draft<input value={draft} onChange={(event) => {
+      setDraft(event.target.value);
+    }} /></label>
+    <button type="button" onClick={() => {
+      context.openPage?.({ page: 'notes' }, { newTab: true });
+    }}>Notes beside</button>
+  </>;
 }
 
 const pages = acme().pages;
 const contribution = acme({ pages: {
   ...pages,
   board: { kind: 'custom', scope: 'connection', title: 'Board', icon: 'box', Body: Board },
+  notes: { kind: 'custom', scope: 'connection', title: 'Notes', icon: 'box', Body: () => <p>Notes</p> },
   thing: { kind: 'custom', scope: 'connection', title: 'Thing', icon: 'box', definition: { kind: 'Thing', tile: { icon: 'box', tone: 'blue' }, identity: { name: 'name' }, list: { label: 'Board', page: 'board' } }, Body: Thing },
 } });
 const entry: PluginEntry = { id: 'acme', name: 'Acme', phase: 'ready', generation: 'first', contribution };
@@ -176,5 +182,21 @@ describe('a page of a connection that now points at another cluster', () => {
     // The sentence of an error that says nothing of itself; the host's own refusals say theirs.
     await only.findByText(/Port forwards on it are stopped\. The operation could not be completed\./);
     expect(only.getByRole('button', { name: 'Reconnect' })).toBeTruthy();
+  });
+
+  it('drops what was typed in a tab that was behind another while the notice was answered', async () => {
+    const h = host();
+    const only = openWindow(h.api, 'board');
+    const user = userEvent.setup();
+    await user.type(await only.findByRole('textbox', { name: 'Draft' }), 'replicas: 3');
+    await user.click(only.getByRole('button', { name: 'Notes beside' }));
+    await only.findByText('Notes', { selector: 'p' });
+
+    h.move();
+    await user.click(await only.findByRole('button', { name: 'Reconnect' }));
+    await only.findByText('Notes', { selector: 'p' });
+    await user.click(only.getByRole('tab', { name: /^Board/ }));
+
+    expect((await only.findByRole<HTMLInputElement>('textbox', { name: 'Draft' })).value).toBe('');
   });
 });

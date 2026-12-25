@@ -331,7 +331,7 @@ func TestAConnectionReplacedBehindItsAddressWaitsForAPerson(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	r := newReaching(t, ctrl, "one")
 	r.says(t, "one", "one")
-	until(func() bool { return r.starts.Load() == 1 })
+	until(func() bool { return ctrl.connectionStarted("plugin", "route") })
 	var replaced atomic.Bool
 	replaced.Store(true)
 	r.provider.CheckConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
@@ -454,4 +454,45 @@ func TestATargetThatCouldNotBeSavedIsSavedByTheNextListing(t *testing.T) {
 	again := newReaching(t, restarted, "two")
 	again.says(t, "two", "two")
 	require.ErrorContains(t, again.start(), movedSentence)
+}
+
+// Quitting is no answer: the next run does not start a connection whose other system was found behind an unchanged address.
+func TestAReplacedConnectionStillWaitsAfterARestart(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	r := newReaching(t, ctrl, "one")
+	r.says(t, "one", "one")
+	until(func() bool { return ctrl.connectionStarted("plugin", "route") })
+	r.provider.CheckConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
+		return types.ConnectionStatus{}, resourcev2.NewError("RESET_REQUIRED", "backing identity changed")
+	}
+	_, err := ctrl.CheckConnection(testInvocationContext(), "plugin", "route")
+	require.Error(t, err)
+	until(func() bool { return r.stops.Load() == 1 })
+
+	restarted, _ := newTestControllerWithEmitter(t)
+	restarted.pluginStoreFn = ctrl.pluginStoreFn
+	again := newReaching(t, restarted, "one")
+	again.says(t, "one", "one")
+	require.ErrorContains(t, again.start(), movedSentence)
+}
+
+// A plugin that restarts has its record read again, but not one that could not be written: the file holds less than the host does.
+func TestARestartOfThePluginKeepsARecordThatWasNotWritten(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	r := newReaching(t, ctrl, "one")
+	ctrl.plugins["plugin"].suppressAutoConnect = true
+	r.says(t, "one", "one")
+	require.False(t, r.moved(t))
+	root, err := ctrl.pluginStoreFn("plugin")
+	require.NoError(t, err)
+	require.NoError(t, root.MkdirAll(connectionTargetsStoreName+"/in-the-way", 0o700))
+	require.NoError(t, r.start())
+
+	ctrl.rereadTargets("plugin")
+
+	require.NoError(t, root.RemoveAll(connectionTargetsStoreName))
+	r.says(t, "one", "one")
+	written, err := root.ReadFile(connectionTargetsStoreName)
+	require.NoError(t, err)
+	require.Contains(t, string(written), "route")
 }

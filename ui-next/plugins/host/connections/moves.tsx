@@ -269,7 +269,8 @@ export function createMoves(
     watch: (store, tabs, plugins) => {
       // The moves this window still has to tell, by connection.
       const owed = new Map<string, { readonly plugin: string; readonly key: string; readonly move: string }>();
-      const leave = (plugin: string, key: string, final: boolean): void => {
+      // `anew` as a move is first heard of: what a page of the connection kept in itself goes with it, once.
+      const leave = (plugin: string, key: string, final: boolean, anew: boolean): void => {
         const entries = plugins.getSnapshot();
         const known = store.getSnapshot();
         const to = (route: TabRoute): TabRoute | undefined => {
@@ -279,7 +280,7 @@ export function createMoves(
 
         const id = idOf(plugin, key);
         const kept = moves.get(id);
-        if (tabs.apply((state, ctx) => reroute(state, ctx, to)).length > 0 && kept?.notice !== undefined && kept.notice.discarded !== true) {
+        if (tabs.apply((state, ctx) => reroute(state, ctx, to, anew)).length > 0 && kept?.notice !== undefined && kept.notice.discarded !== true) {
           kept.notice = { ...kept.notice, discarded: true };
           tell(id, kept.notice);
         }
@@ -287,7 +288,7 @@ export function createMoves(
 
       const again = (): void => {
         for (const { plugin, key } of owed.values()) {
-          leave(plugin, key, false);
+          leave(plugin, key, false, false);
         }
       };
 
@@ -301,7 +302,7 @@ export function createMoves(
               owed.set(id, { plugin, key, move: notice.id });
             }
 
-            leave(plugin, key, notice === undefined);
+            leave(plugin, key, notice === undefined, notice !== undefined);
           }
         }
       });
