@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 39,
+      "revision": 40,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:df3a9b83224e2d2e1d78fa2653812390dd70e15a0d4d1aed0350dd903857dcfe",
+      "digest": "sha256:b4299938021e7913a64afffb0fd80b2f1d4c27a945a67b105b8321b32c058aa2",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -1657,12 +1657,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 9,
+      "revision": 10,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:67dbe2960772523adf48d8ccd9b5db177d27488cb51729dc19cff909c5406326",
+      "digest": "sha256:61392f66daa1f48e3be0289789e53621eb77a47afa58377d929747279cef964c",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -1743,6 +1743,10 @@
         {
           "key": "export:DetailBarSection",
           "since": 0
+        },
+        {
+          "key": "export:DetailBucketsSection",
+          "since": 10
         },
         {
           "key": "export:DetailChartSection",
@@ -2446,13 +2450,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 14,
+      "revision": 16,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:e08b763e9c8a58511804fafeecd84c5de9abe62430373a93714f423af5b84de6",
+      "digest": "sha256:a342a0e5beaca35f2224668217b4f2adfa6c447482d02a5471aff6b17797ac73",
       "items": [
         {
           "key": "export:AccessChip",
@@ -3885,6 +3889,18 @@
         {
           "key": "export:LOG_ORIGINS",
           "since": 0
+        },
+        {
+          "key": "export:LayoutOption",
+          "since": 15
+        },
+        {
+          "key": "export:LayoutSwitch",
+          "since": 15
+        },
+        {
+          "key": "export:LayoutSwitchProps",
+          "since": 15
         },
         {
           "key": "export:Legend",

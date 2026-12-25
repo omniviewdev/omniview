@@ -109,16 +109,25 @@ function cancelOf(task: Task, active: boolean, requested: boolean): Operation['c
 /** The plugin a record names, or `undefined` for the host's own work: an empty id is no plugin. */
 const pluginOf = (record: ActivityRecordLike): string | undefined => (record.source.pluginID === '' ? undefined : record.source.pluginID);
 
+/** The object of a row by its id and where it is. A title that already holds the id as a word of its own names the object, so only where it is remains to be said. */
+function resourceOf(address: NonNullable<ActivityRecordLike['source']['resource']>['reference']['address'] | undefined, title: string): string | undefined {
+  if (address === undefined) {
+    return undefined;
+  }
+
+  const where = address.scope?.map(({ dimension, value }) => `${dimension}: ${value}`).join(', ') ?? '';
+  if (title.split(' ').includes(address.id)) {
+    return where === '' ? undefined : where;
+  }
+
+  return where === '' ? address.id : `${address.id} (${where})`;
+}
+
 function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operation['retry'], parent: BatchParent | undefined, resolve: SourceResolver): Operation {
   const { task } = record;
-  let batch: Operation['batch'] = parent;
-  if (record.batchChild && record.parentId !== undefined) {
-    const address = record.source.resource?.reference.address;
-    const scope = address?.scope;
-    const resource = address === undefined || !scope?.length ? address?.id
-      : `${address.id} (${scope.map(({ dimension, value }) => `${dimension}: ${value}`).join(', ')})`;
-    batch = { kind: 'child', parentId: record.parentId, skipped: record.batchSkipped === true, ...(resource === undefined ? {} : { resource }) };
-  }
+  const batch: Operation['batch'] = record.batchChild && record.parentId !== undefined
+    ? { kind: 'child', parentId: record.parentId, skipped: record.batchSkipped === true } : parent;
+  const resource = resourceOf(record.source.resource?.reference.address, record.presentation.title);
 
   const plugin = pluginOf(record);
   const connection = record.source.connectionID;
@@ -131,6 +140,7 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     id,
     ...(record.attempt === undefined ? {} : { attempt: { id: record.id, number: record.attempt } }),
     ...(batch === undefined ? {} : { batch }),
+    ...(resource === undefined ? {} : { resource }),
     ...(retry === undefined ? {} : { retry }),
     title: record.presentation.title,
     actorLabel,

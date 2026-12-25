@@ -7,6 +7,8 @@ import type { KindTileTone } from '../KindTile';
 import { followedMenu, latestMenuItems } from '../Menu/following';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
 import { withheldMenuItems } from '../Menu/withheld';
+import { PluginIcon } from '../PluginIcon';
+import { isBrandMarkId } from '../BrandMark/marks';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { StaleIndicator } from '../StaleIndicator';
 import { Status, type StatusRefinement, type StatusRole } from '../Status';
@@ -97,6 +99,10 @@ export type PageHeaderProps = {
     readonly tone?: KindTileTone | undefined;
     readonly visual?: string | undefined;
     readonly type?: string | undefined;
+    /** The id of the brand the page's object is the product of (`BRAND_MARK_IDS`): its mark is drawn in the tile's place. An id the kit has no mark for is no brand. */
+    readonly brand?: string | undefined;
+    /** A mark the kit does not hold, as a path on the window's own origin: drawn in the tile's place, before `brand`. An image that cannot be loaded leaves the glyph. */
+    readonly image?: string | undefined;
   } | undefined;
   /** The lifecycle state, first in the identity line. */
   readonly state?: PageHeaderState | undefined;
@@ -362,7 +368,10 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
         </nav>
       )}
       <div className={styles.row} data-ov-row="" data-ov-tile={tile === undefined ? undefined : tall ? 'tall' : ''} data-ov-slot-row={inRow ? '' : undefined}>
-        {tile === undefined ? null : (
+        {tile === undefined ? null : tile.image !== undefined || isBrandMarkId(tile.brand) ? (
+          // The mark as a plugin's is drawn: the image, else the brand's mark. It is centred in the tile's width. A brand with no mark is the plain tile.
+          <PluginIcon data-ov-header-tile="" src={tile.image} brand={tile.brand} fallback={tile.icon} tone={tile.tone} size={tall ? 24 : 16} />
+        ) : (
           <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} size={tall ? 32 : 20} decorative={!named}
             label={[title, subtitle, ...shownFacts.map(({ text }) => text)].join(' ')} />
         )}

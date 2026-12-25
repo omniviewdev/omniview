@@ -16,6 +16,7 @@ const (
 	TypePluginThemeConsentMismatch    = "omniview:plugin/theme-consent-mismatch"
 	TypePluginOwnerUpdateNeeded       = "omniview:plugin/owner-update-needed"
 	TypePluginNeedsNewerOmniview      = "omniview:plugin/needs-newer-omniview"
+	TypePluginIncompatible            = "omniview:plugin/incompatible"
 
 	// Settings errors.
 	TypeSettingsMissingConfig = "omniview:settings/missing-config"

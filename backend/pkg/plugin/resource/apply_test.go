@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"strconv"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/require"
 
@@ -82,6 +85,13 @@ func newApplyFixture(t *testing.T) *applyFixture {
 		"token":    {Kind: "string", String: applySecret},
 	}}
 	return f
+}
+
+// restore is the object stored again: another record at another revision, which shares nothing with the one read before.
+func (f *applyFixture) restore(revision string, change func(map[string]resourcev2.Value)) {
+	body := maps.Clone(f.stored.Body.Map)
+	change(body)
+	f.stored.SourceRevision, f.stored.Body = &revision, obj(body)
 }
 
 func (f *applyFixture) request(t *testing.T, revision string, body map[string]resourcev2.Value) actions.ApplyRequest {
@@ -285,21 +295,157 @@ func TestApplyReadsPrivacyFromTheCatalogScope(t *testing.T) {
 	}
 }
 
-// The update is fenced on the revision the person saw. An object that changes while the question is open is not read again and not written over: the
-// write carries the old revision and the provider's conflict is the answer, in the host's own words.
-func TestApplyIsFencedOnTheRevisionThePersonSaw(t *testing.T) {
+// A change to what the question showed closes it: nothing is sent, and the person is told to review again.
+func TestApplyWritesNothingWhereWhatThePersonSawNoLongerHolds(t *testing.T) {
+	for name, move := range map[string]func(map[string]resourcev2.Value){
+		"the field changed":            func(body map[string]resourcev2.Value) { body["replicas"] = resourcev2.Value{Kind: "int64", Int: "7"} },
+		"the field holds the edit now": func(body map[string]resourcev2.Value) { body["replicas"] = resourcev2.Value{Kind: "int64", Int: "3"} },
+		"the field is gone":            func(body map[string]resourcev2.Value) { delete(body, "replicas") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			f.onAsk = func() {
+				f.restore("r2", move)
+			}
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+			problem := requireAppError(t, err)
+			require.Equal(t, "CONFLICT", problem.Code)
+			require.Equal(t, "The object changed. Review again.", problem.Detail)
+			require.True(t, problem.NotDispatched)
+			require.Empty(t, f.mutations)
+			require.Len(t, f.asked, 1)
+			requireNoSecret(t, f, problem.Error(), problem)
+		})
+	}
+}
+
+// A change that leaves what the question showed as it was, as a cluster's status update does, does not lose the person's yes: the listed changes are put
+// onto the object as it is now and written at its revision, so that the change made meanwhile stays.
+func TestApplyWritesOntoTheNewestVersionWhereWhatThePersonSawStillHolds(t *testing.T) {
 	f := newApplyFixture(t)
 	f.onAsk = func() {
-		f.stored.SourceRevision = new("r2")
-		f.stored.Body.Map["replicas"] = resourcev2.Value{Kind: "int64", Int: "7"}
+		f.restore("r2", func(body map[string]resourcev2.Value) { body["ready"] = num("2") })
 	}
 	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
-	problem := requireAppError(t, err)
-	require.Equal(t, "CONFLICT", problem.Code)
-	require.Equal(t, 1, f.gets)
+	require.NoError(t, err)
+	require.Len(t, f.asked, 1)
 	require.Len(t, f.mutations, 1)
-	require.Equal(t, new("r1"), f.mutations[0].ExpectedRevision)
-	requireNoSecret(t, f, problem.Error(), problem)
+	require.Equal(t, new("r2"), f.mutations[0].ExpectedRevision)
+	require.Equal(t, resourcev2.Value{Kind: "int64", Int: "3"}, f.mutations[0].Input.Map["replicas"])
+	require.Equal(t, resourcev2.Value{Kind: "int64", Int: "2"}, f.mutations[0].Input.Map["ready"])
+	requireNoSecret(t, f)
+}
+
+// A cluster can write between the second read and the write itself. The plugin then writes nothing and answers a conflict: the whole comparison is made again
+// on the newest version, a few times over.
+func TestApplySettlesAgainWhenTheObjectMovesUnderTheWrite(t *testing.T) {
+	for name, test := range map[string]struct {
+		moves, writes int
+		last          map[string]resourcev2.Value
+		detail        string
+	}{
+		"once":                           {moves: 1, writes: 2, last: nil, detail: ""},
+		"three times":                    {moves: 3, writes: 4, last: nil, detail: ""},
+		"more often than it is retried":  {moves: 4, writes: 4, last: nil, detail: "The resource changed since it was read."},
+		"then where the question looked": {moves: 1, writes: 1, last: map[string]resourcev2.Value{"replicas": num("7")}, detail: "The object changed. Review again."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			write := f.provider.MutateFunc
+			moves, revision := test.moves, 1
+			f.provider.MutateFunc = func(ctx context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+				if moves > 0 {
+					moves--
+					revision++
+					f.restore(fmt.Sprintf("r%d", revision), func(body map[string]resourcev2.Value) {
+						body["ready"] = num(strconv.Itoa(revision))
+						maps.Copy(body, test.last)
+					})
+				}
+				return write(ctx, request)
+			}
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+			require.Len(t, f.asked, 1)
+			require.Len(t, f.mutations, test.writes)
+			if test.detail != "" {
+				problem := requireAppError(t, err)
+				require.Equal(t, "CONFLICT", problem.Code)
+				require.Equal(t, test.detail, problem.Detail)
+				// Where the comparison stopped it, the last write the plugin answered wrote nothing and no other was sent.
+				require.Equal(t, test.last != nil, problem.NotDispatched)
+				requireNoSecret(t, f, problem.Error(), problem)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, new(fmt.Sprintf("r%d", revision)), f.mutations[test.writes-1].ExpectedRevision)
+			require.Equal(t, num(strconv.Itoa(revision)), f.mutations[test.writes-1].Input.Map["ready"])
+		})
+	}
+}
+
+// A conflict of an object that stands at the revision that was sent is not one of the version, and is answered as it is.
+func TestApplyDoesNotSendAgainAConflictOfAnObjectThatDidNotMove(t *testing.T) {
+	f := newApplyFixture(t)
+	f.provider.MutateFunc = func(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+		f.mutations = append(f.mutations, request)
+		return resourcev2.Record{}, resourcev2.NewError("CONFLICT", "another owner")
+	}
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	require.Equal(t, "CONFLICT", requireAppError(t, err).Code)
+	require.Len(t, f.mutations, 1)
+}
+
+// A connection that died while the person was asked does not hold the yes: the second read has the bound of a dry run.
+func TestApplyDoesNotWaitForEverForTheSecondRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newApplyFixture(t)
+		read := f.provider.GetFunc
+		f.provider.GetFunc = func(ctx context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+			if f.gets > 0 {
+				<-ctx.Done()
+				return resourcev2.Record{}, ctx.Err()
+			}
+			return read(ctx, request)
+		}
+		_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+		require.True(t, requireAppError(t, err).NotDispatched)
+		require.Empty(t, f.mutations)
+	})
+}
+
+// The plugin's server is asked again about the newest version, and the yes holds only where it would store what the question showed.
+func TestApplyAsksTheServerAgainForTheNewestVersion(t *testing.T) {
+	for name, defaulted := range map[string]bool{"it stores the same": false, "it stores something else now": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			provider := f.withModes(t, applyModes{patch: true, dryRun: true})
+			moved := false
+			provider.stores = func(resourcev2.MutationRequest) (resourcev2.Value, error) {
+				body := obj(maps.Clone(f.stored.Body.Map))
+				body.Map["replicas"] = num("3")
+				if moved && defaulted {
+					body.Map["paused"] = resourcev2.Value{Kind: "bool", Bool: true}
+				}
+				return body, nil
+			}
+			f.onAsk = func() {
+				moved = true
+				f.restore("r2", func(body map[string]resourcev2.Value) { body["ready"] = num("2") })
+			}
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+			require.Len(t, provider.dryRuns, 2)
+			require.Equal(t, new("r2"), provider.dryRuns[1].ExpectedRevision)
+			if defaulted {
+				require.Equal(t, "The object changed. Review again.", requireAppError(t, err).Detail)
+				require.Empty(t, provider.patches)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, provider.patches, 1)
+			require.Equal(t, new("r2"), provider.patches[0].ExpectedRevision)
+			require.Equal(t, []resourcev2.FieldChange{{Path: resourcev2.FieldPath{"replicas"}, Value: new(num("3")), Expected: new(num("1"))}}, provider.patches[0].Patch)
+		})
+	}
 }
 
 // A stale revision is refused before the person is asked, and nothing is written.

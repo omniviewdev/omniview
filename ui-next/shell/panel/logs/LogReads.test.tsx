@@ -125,6 +125,8 @@ const previous = (name = 'Previous instance'): HTMLElement => within(screen.getB
 const status = () => screen.getByRole('group', { name: 'Session status' });
 /** What the note of the status strip says: the region is always in the strip, empty at rest. */
 const said = () => within(status()).getByRole('status').textContent;
+/** What the strip says of the sources that are not read, after its numbers. */
+const unread = () => status().querySelector('[data-ov-part="log-unread"]')?.textContent ?? '';
 const cells = () => [...document.querySelectorAll('[role="row"][data-n] [role="gridcell"]:last-child')].map((cell) => cell.textContent);
 const described = (control: HTMLElement) => document.getElementById(control.getAttribute('aria-describedby') ?? '')?.textContent ?? null;
 
@@ -882,7 +884,8 @@ describe('every source ended with no previous reading', () => {
     expect(chips.map((chip) => chip.getAttribute('data-ov-state'))).toEqual(['ended', 'ended']);
     expect(chips.map((chip) => chip.getAttribute('data-ov-tip'))).toEqual(['a\nEnded: No previous instance', 'b\nEnded: No previous instance']);
     // The strip says it too, in the kit's words: the host sends no note of the reading over them.
-    expect(said()).toBe('Every source has ended');
+    expect(unread()).toBe('Every source has ended');
+    expect(said()).toBe('');
     expect(screen.getByText('Every source has ended: No previous instance')).toBeTruthy();
     expect(screen.queryByText(/failed/)).toBeNull();
   });
@@ -891,7 +894,7 @@ describe('every source ended with no previous reading', () => {
     mount([running(), running({ sources: [ended('a'), { ...ended('b'), message: 'The source finished' }] })]);
     fireEvent.click(previous());
     frames();
-    expect(said()).toBe('Every source has ended');
+    expect(unread()).toBe('Every source has ended');
     expect(screen.getAllByText('Every source has ended')).toHaveLength(2);
     cleanup();
     mount([running(), running({ sources: [ended('a'), { id: 'b', label: 'b', state: 'streaming', selected: true, replay: 'live' }] })]);

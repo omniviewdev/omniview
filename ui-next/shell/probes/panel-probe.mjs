@@ -39,6 +39,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENGINES, launch, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, NATIVE_VIEWPORTS, SAMPLER, buildFixtures, open, serveFixtures, sleep } from './harness.mjs';
+import { railChrome } from './lib.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const reference = JSON.parse(readFileSync(path.join(here, 'mock-panel.json'), 'utf8'));
@@ -164,7 +165,9 @@ function compareReading(mock, shell, where, { tolerance = 1, scenario }) {
   // The tool tabs: the same five, each at the mock's place and width.
   const mockTools = mock.toolTabs;
   const shellTools = shell.toolTabs;
-  near('tool strip', mockTools.list, shellTools.list);
+  // The two strips keep 4 px above and below their faces inside their clip, so a focus ring is whole (#1569): 36 px about the mock's 28 px.
+  const gutter = (rectangle) => rectangle && [rectangle[0], rectangle[1] - 4, rectangle[2], rectangle[3] + 8];
+  near('tool strip', gutter(mockTools.list), shellTools.list);
   if (mockTools.tabs.length !== shellTools.tabs.length) problems.push(`tool tabs: mock ${mockTools.tabs.length} shell ${shellTools.tabs.length}`);
   mockTools.tabs.forEach((rectangle, index) => near(`tool tab ${index + 1}`, rectangle, shellTools.tabs[index]));
   near('separator', mockTools.separator, shellTools.separator);
@@ -175,8 +178,9 @@ function compareReading(mock, shell, where, { tolerance = 1, scenario }) {
   // The session strip.
   const mockSessions = mock.sessions;
   const shellSessions = shell.sessions;
-  near('session box', mockSessions.box, shellSessions.box, [0, 1, 3]);
-  if (mockSessions.list !== null) near('session list', mockSessions.list, shellSessions.list, [0, 1, 3]);
+  // An empty box holds no strip, and so no gutter.
+  near('session box', scenario === 'empty' ? mockSessions.box : gutter(mockSessions.box), shellSessions.box, [0, 1, 3]);
+  if (mockSessions.list !== null) near('session list', gutter(mockSessions.list), shellSessions.list, [0, 1, 3]);
   // In the `states` scenario the mock has a fourth session, `expired` (a session of the last run: a restored session is `ended` here), and the strip after it differs; what is compared there is
   // each of the first three tabs.
   const complete = scenario !== 'states';
@@ -493,8 +497,9 @@ async function drag(page, dy, steps = 12) {
 }
 
 async function shift(browser, engine, viewportName, viewport, origin) {
+  // The mock is the native window, with its safe area for the window controls: a browser has none (#895).
   const where = `${engine} ${viewportName}`;
-  const { page, context, errors } = await open(browser, fixtureUrl(origin), viewport);
+  const { page, context, errors } = await open(browser, fixtureUrl(origin), viewport, { native: true });
   await normalizeFont(page, { rootVar: '--ov-font-ui' });
   await sleep(250);
   const before = await page.evaluate(REGIONS);
@@ -506,11 +511,20 @@ async function shift(browser, engine, viewportName, viewport, origin) {
   const after = await page.evaluate(REGIONS);
   // Against the mock: where each region is before and after (the mock's own measurement of the same).
   const mock = reference.shift[engine][viewportName];
+  // The rail's track is wider than the mock's (#1013), and the tab faces and their strip are 32 px about the mock's 28 px centre line (#1816).
+  const chrome = await railChrome(page);
+  const shipped = (region, rectangle) => {
+    if (rectangle === null) return null;
+    const [x, y, w, h] = rectangle;
+    if (region === 'tabstrip' || region === 'scroller') return [x, y - 2, w, h + 4];
+    if (region === 'sidebar') return [x + chrome, y, w, h];
+    return ['island', 'mainscroll'].includes(region) ? [x + chrome, y, w - chrome, h] : rectangle;
+  };
   let worst = 0;
   for (const [region, entry] of Object.entries(mock)) {
     for (const [label, a, b] of [['before', entry.before, before[region]], ['after', entry.after, after[region]]]) {
       // The page fills the baseline island; scope shares the top row's vertical bounds, not the baseline's page width. movedBy checks that its entire box stays put.
-      const target = region === 'mainscroll' ? mock.island[label] : region === 'lane' ? mock.topbar[label] : a;
+      const target = shipped(region === 'mainscroll' ? 'island' : region, region === 'mainscroll' ? mock.island[label] : region === 'lane' ? mock.topbar[label] : a);
       // The mock's tab strip also holds its new-tab button; compare the strip's place and height here.
       const keys = region === 'lane' ? [1, 3] : region === 'tabstrip' ? [0, 1, 3] : [0, 1, 2, 3];
       const d = target === null || b === null ? 999 : Math.max(...keys.map((k) => delta(target, b)[k]));
@@ -639,10 +653,12 @@ const PAINT_KNOWN = [
 async function paint(browser, engine, viewportName, viewport, origin) {
   const where = `${engine} ${viewportName}`;
   const mine = {};
+  let muted;
   // The sessions page: every part but the toggle of a hidden panel.
   {
     const { page, context } = await scenario(browser, viewport, origin, 'sessions');
     Object.assign(mine, await readParts(page, Object.keys(PARTS)));
+    muted = await page.evaluate(() => { const el = document.createElement('i'); el.style.color = 'var(--ov-fg-muted)'; document.body.append(el); const color = getComputedStyle(el).color; el.remove(); return color; });
     await context.close();
   }
   // The toggle of a hidden panel.
@@ -654,6 +670,11 @@ async function paint(browser, engine, viewportName, viewport, origin) {
 
   report.paint[where] = mine;
   const mock = reference.states[engine][viewportName];
+  const selected = mock.sessionSelected.rest;
+  const shippedPaint = {
+    sessionSelected: { [selected.backgroundColor]: 'rgba(0, 0, 0, 0)', [selected.edge]: 'rgba(0, 0, 0, 0)' },
+    sessionOther: { [mock.sessionOther.rest.color]: muted },
+  };
   for (const [name, byState] of Object.entries(mine)) {
     if (byState === null) {
       fail(`paint ${where}`, `${name}: the shell does not draw it`);
@@ -661,8 +682,10 @@ async function paint(browser, engine, viewportName, viewport, origin) {
     }
 
     for (const [state, entry] of Object.entries(byState)) {
-      const wanted = mock[name]?.[state];
-      if (wanted === undefined || wanted === null) continue;
+      const measured = mock[name]?.[state];
+      if (measured === undefined || measured === null) continue;
+      // The session on screen is underlined and has no fill or edge, and the others are muted (#1816), where the mock fills and edges the one and writes all in the text colour.
+      const wanted = shippedPaint[name] === undefined ? measured : JSON.parse(JSON.stringify(measured), (key, value) => shippedPaint[name][value] ?? value);
       const label = `paint ${where} ${name} ${state}`;
       if (state === 'hover' && !entry.matches.hover) fail(label, 'not really hovered');
       if (state === 'focus' && !(entry.matches.focus && entry.matches.focusVisible)) fail(label, 'not really focus-visible');
@@ -1216,6 +1239,9 @@ async function dragCost(browser, engine, viewportName, viewport, originDev) {
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
   await page.mouse.move(x, y);
+  await sleep(300);
+  // The rail and the sidebar's tree fit what they draw to their height (#1009), which the drag changes: held at one height for the drag, so a commit counted here is one the panel's resize made of itself.
+  await page.addStyleTag({ content: '[data-shell-part="rail"], [data-shell-region="sidebar"] { height: 300px !important; align-self: start; }' });
   await sleep(300);
   const c0 = await commits();
   const m0 = await metrics();

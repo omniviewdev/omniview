@@ -850,6 +850,8 @@ export function createFindSections({ check, note, report, runAxe }) {
     try {
       await start(page);
       await ran(page, 'known');
+      // The window's first page behind the panel is a chunk of its own (#1874), which React draws some 300 ms after it was asked for: it is in before the count starts.
+      await page.getByText('No plugins yet').waitFor();
       await perturb(ctx, page, 'idle');
       // A count of frames at rest (not a time): what the page commits and what it holds of the bar, before the bar was ever opened.
       const rest = async () => {

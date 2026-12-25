@@ -187,12 +187,13 @@ async function dragPart(env) {
     const got = await page.evaluate(() => {
       const value = (element) => getComputedStyle(element).getPropertyValue('--wails-draggable').trim();
       const caption = document.querySelector('[data-settings-part="caption"]');
-      const dragging = [...document.querySelectorAll('*')].filter((element) => value(element) === 'drag').map((element) => `${element.tagName.toLowerCase()}${element.getAttribute('data-settings-part') === null ? '' : `[${element.getAttribute('data-settings-part')}]`}`);
+      // The caption's own children inherit its drag (the title and, since #1907, its glyph).
+      const dragging = [...document.querySelectorAll('*')].filter((element) => value(element) === 'drag' && !caption.contains(element)).map((element) => `${element.tagName.toLowerCase()}${element.getAttribute('data-settings-part') === null ? '' : `[${element.getAttribute('data-settings-part')}]`}`);
       return { caption: value(caption), close: value(caption.querySelector('button')), title: value(caption.querySelector('h1')), dragging };
     });
     check(got.caption === 'drag', where, 'window.drag', `the caption's --wails-draggable is ${JSON.stringify(got.caption)}, wanted drag`);
     check(got.close === 'no-drag', where, 'window.drag', `Close's --wails-draggable is ${JSON.stringify(got.close)}, wanted no-drag: a press on it would move the window`);
-    check(got.dragging.every((name) => name.startsWith('header') || name.startsWith('h1')), where, 'window.drag', `elements other than the caption move the window: ${got.dragging.join(', ')}`);
+    check(got.dragging.length === 0, where, 'window.drag', `elements other than the caption move the window: ${got.dragging.join(', ')}`);
   } finally {
     await context.close();
   }

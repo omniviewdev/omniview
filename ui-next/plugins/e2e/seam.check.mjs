@@ -6347,7 +6347,8 @@ async function checkSession(browser, getHost, restart, engine) {
     await again.getByText('No tabs are open.').waitFor({ timeout: 30_000 });
     assert.equal(await strip(again).getByRole('tab').count(), 0, `${engine}: a session that cannot be used opens an empty window`);
     const aside = await until('the text kept aside', kept, (entries) => entries.length === count);
-    assert.ok(notes.some((note) => note.includes('kept aside')), `${engine}: the console says so (${notes.join(' | ')})`);
+    // The page says it when the host's answer to the keeping has reached it, which is after the host holds the text.
+    await waitUntil('the console to say that the text was kept aside', () => notes.some((note) => note.includes('kept aside')), 10_000);
     // The slot holds the record as a JSON string: the record is JSON text inside it.
     const record = JSON.parse(JSON.parse(aside.at(-1)[1]));
     assert.equal(record.text, text, `${engine}: the text is kept exactly as it was`);
@@ -17688,8 +17689,18 @@ try {
     failedRequests.length = 0;
     // Every page of the engine's run, whoever opens it, has its failed requests recorded (`watchRequests`).
     const openPage = browser.newPage.bind(browser);
+    // The script that opens a served page's events socket is answered by the check, outside the browser's six connections to the host: the host holds a page's first calls until that socket is up, and behind them the script waits
+    // until the window has given up its saved session and starts empty. The app's own windows have no such socket; a page served to a browser can still lose this race.
+    const socketScriptFirst = async (context) => context.route('**/wails/custom.js', async (route) => route.fulfill({ response: await route.fetch() }));
+    const openContext = browser.newContext.bind(browser);
+    browser.newContext = async (...options) => {
+      const context = await openContext(...options);
+      await socketScriptFirst(context);
+      return context;
+    };
     browser.newPage = async (...options) => {
       const page = await openPage(...options);
+      await socketScriptFirst(page.context());
       watchRequests(page);
       return page;
     };

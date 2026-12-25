@@ -2,11 +2,11 @@ import { useEffect, useEffectEvent, useSyncExternalStore } from 'react';
 import type { ShellInspector } from './registration';
 
 /**
- * The least window, in px, that draws the right region: the page keeps 360 px (the mock's least page width, `--frame-page-min`) beside the 40 px rail, the 244 px sidebar and its 5 px gutter, the region's 5 px gutter and its 360 px,
- * and the window's two 5 px gutters (360 + 40 + 244 + 5 + 5 + 360 + 10). The region does not give way and is not an overlay (the mock turns it into one in a narrower frame): in a narrower window it is not drawn. The native window's
+ * The least window, in px, that draws the right region: the page keeps 360 px (the mock's least page width, `--frame-page-min`) beside the 40 px rail and its 5 px gutter, the 244 px sidebar and its 5 px gutter, the region's 5 px gutter and its 360 px,
+ * and the window's two 5 px gutters (360 + 40 + 5 + 244 + 5 + 5 + 360 + 10). The region does not give way and is not an overlay (the mock turns it into one in a narrower frame): in a narrower window it is not drawn. The native window's
  * least size, 1280 x 800, is above it; only a browser can be narrower.
  */
-export const INSPECTOR_MIN_WINDOW = 1024;
+export const INSPECTOR_MIN_WINDOW = 1029;
 
 /** Whether the window is wide enough to draw the right region now: the rule `useInspectorRoom` applies, which a page can ask before it shows anything. */
 export const inspectorRoom = (): boolean => window.innerWidth >= INSPECTOR_MIN_WINDOW;

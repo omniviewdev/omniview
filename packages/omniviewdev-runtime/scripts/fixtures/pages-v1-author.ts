@@ -51,6 +51,7 @@ const trend = {
   thresholds: [{ value: 80, label: 'Alarm 80/s', tone: 'error' }],
   series: [{ id: 'out', label: 'Out', tone: 'blue', area: true, points: measured.points }],
 } satisfies PagesV1.DetailChartSection;
+const restarts = { id: 'restarts', kind: 'buckets', title: 'Restarts', bucketMs: 900_000, series: [{ id: 'oom', label: 'Out of memory', tone: 'red', points: [{ timeMs: observed, value: null }] }], thresholds: [{ value: 3, label: 'Budget 3' }] } satisfies PagesV1.DetailBucketsSection;
 const health = { id: 'health', kind: 'donut', title: 'Health', placement: 'aside', center: '3/4', centerNote: 'ready', parts: [{ label: 'Ready', value: 3, tone: 'success' }], legend: 'row' } satisfies PagesV1.DetailDonutSection;
 
 const detailDefinition = {
@@ -69,7 +70,7 @@ const detail = {
     scope: [scope],
     source: {
       state: { kind: 'ready' },
-      view: { tabs: { overview: { kind: 'custom', content: route.params?.name }, figures: { kind: 'overview', sections: [stats, { ...spread, label: 'Parts by site', max: 4 }, trend, health] } } },
+      view: { tabs: { overview: { kind: 'custom', content: route.params?.name }, figures: { kind: 'overview', sections: [stats, { ...spread, label: 'Parts by site', max: 4 }, trend, restarts, health] } } },
       refreshing: false,
       refresh: () => Promise.resolve(),
     },
