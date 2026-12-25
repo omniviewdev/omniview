@@ -2450,13 +2450,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 18,
+      "revision": 19,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:694e85e652c938cbffd43cb7bf6a71d6bef398fcb0acfb95f611ba7d4215582e",
+      "digest": "sha256:2b1a610a6017ca957aa0a7e8bcfeba852d9e81886453938cae2b11be153f52ba",
       "items": [
         {
           "key": "export:AccessChip",
@@ -6133,6 +6133,10 @@
         {
           "key": "export:useMenu",
           "since": 0
+        },
+        {
+          "key": "export:useOpenMenu",
+          "since": 19
         },
         {
           "key": "export:usePendingVisible",
