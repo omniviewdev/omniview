@@ -5,6 +5,10 @@ import type { DataState, GraphShowResultV1, ResourceReference } from '@omniviewd
 import { act, cleanup, render, screen, within, type RenderResult } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ColumnLayoutsContext, createColumnLayouts, type ColumnLayouts } from '../../../page/columnLayout';
+import { createHostDocument } from '../../../shell/settings/hostDocument';
+import { LAYOUT_DOCUMENT } from '../../../shell/settings/layoutReset';
+import { memoryLayoutHost } from '../layout/testing';
 import { incarnate, info, neighbourhood, node, recording } from '../../../graph/testing';
 import { NOT_LIVE } from '../../../shell/core/history/NotLive';
 import type { KindNames } from './model';
@@ -39,19 +43,21 @@ function hostOf() {
   return { links, onOpen, hrefs };
 }
 
-type Options = { readonly state?: DataState; readonly catalog?: 'answers' | 'fails'; readonly kinds?: Readonly<Record<string, KindNames>>; readonly request?: RelationshipsRequest; readonly openInGraph?: () => GraphShowResultV1 };
+type Options = { readonly state?: DataState; readonly catalog?: 'answers' | 'fails'; readonly kinds?: Readonly<Record<string, KindNames>>; readonly request?: RelationshipsRequest; readonly openInGraph?: () => GraphShowResultV1; readonly layouts?: ColumnLayouts };
 
 /** Draws the section over a binding that says `answer` in `state`, once what it asks at once has answered. */
-async function open(answer: GraphNeighbourhood | undefined, { state, catalog, kinds, request = REQUEST, openInGraph }: Options = {}) {
+async function open(answer: GraphNeighbourhood | undefined, { state, catalog, kinds, request = REQUEST, openInGraph, layouts }: Options = {}) {
   const binding = createBindingDouble(answer, state);
   hub.use = binding.use as (binding: unknown) => unknown;
   const double = createPortDouble({ catalog, kinds });
   const host = hostOf();
   const refreshes = createRefreshes();
   const element = (given: RelationshipsRequest) => (
-    <LinkProvider handler={host.links}>
-      <RelationshipsSection port={double.port} request={given} refreshes={refreshes} openInGraph={openInGraph} />
-    </LinkProvider>
+    <ColumnLayoutsContext.Provider value={layouts}>
+      <LinkProvider handler={host.links}>
+        <RelationshipsSection port={double.port} request={given} refreshes={refreshes} openInGraph={openInGraph} />
+      </LinkProvider>
+    </ColumnLayoutsContext.Provider>
   );
   let view!: RenderResult;
   await act(async () => {
@@ -212,6 +218,19 @@ describe('the one-step relationship graph', () => {
   const graph = () => screen.getByRole('group', { name: /^Relationship graph/ });
   const showGraph = () => screen.getByRole('radio', { name: 'Graph' });
   const showList = () => screen.getByRole('radio', { name: 'List' });
+
+  it('keeps Graph for the next section that is drawn', async () => {
+    const layouts = createColumnLayouts({ backend: createHostDocument(memoryLayoutHost().client(), LAYOUT_DOCUMENT), lifecycle: { onHide: () => () => undefined } });
+    layouts.activate();
+    const answer = neighbourhood([alpha, ...gadgets(2)], uses(2));
+    const first = await open(answer, { layouts });
+    await first.user.click(showGraph());
+    first.view.unmount();
+    await open(answer, { layouts });
+    expect(showGraph()).toBeChecked();
+    expect(graph()).toBeInTheDocument();
+    layouts.dispose();
+  });
 
   it('keeps the grouped list first, draws both directions of just its rows and returns to all rows from the keyboard', async () => {
     const owner = node('widgets', 'owner', -1);
