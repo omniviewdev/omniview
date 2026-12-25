@@ -534,3 +534,26 @@ describe('a row with a panel', () => {
     expect(document.activeElement).toBe(row);
   });
 });
+
+describe('rows with panels', () => {
+  const rows = ['Ready', 'Synced', 'Healthy'].map((id) => ({ id, title: id, panel: { label: id, content: <button type="button">Copy</button> } }));
+
+  it('are one Tab stop with the arrows inside, so that many rows are not many stops', () => {
+    render(<ListRows label="Conditions" rows={rows} />);
+    const [first, second, third] = screen.getAllByRole('button');
+    // The stop is said by a tabindex, which WebKit needs to Tab to a button at all.
+    expect([first, second, third].map((row) => row?.getAttribute('tabindex'))).toEqual(['0', '-1', '-1']);
+
+    first?.focus();
+    fireEvent.keyDown(first!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(second!, { key: 'End' });
+    expect(document.activeElement).toBe(third);
+    expect([first, second, third].map((row) => row?.getAttribute('tabindex'))).toEqual(['-1', '-1', '0']);
+
+    // What an open panel holds is not one of the rows.
+    fireEvent.click(third!);
+    const copy = screen.getByRole('button', { name: 'Copy' });
+    expect(copy.getAttribute('tabindex')).toBeNull();
+  });
+});

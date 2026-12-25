@@ -2,6 +2,7 @@ import { useId, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Link, type LinkTarget } from '../Link';
 import { PopoverPanel } from '../Popover/Popover';
+import { RovingGroup } from '../RovingGroup';
 import { tip } from '../TooltipHost';
 import styles from './ListRows.module.css';
 
@@ -79,7 +80,7 @@ const drawn = (node: ReactNode) => node !== undefined && node !== null && node !
  * columns: a glyph, a meta, an aside or none is the same width in every row, so each cell starts at the same x in each row, and a row is 24 px
  * at the least (22 px compact) and as tall as its lines. A row is text unless it is given `onActivate` (a button) or `to` (a link): then its
  * cells are one control and one Tab stop, and the `aside` controls that follow it are siblings, each its own Tab stop. A link in a title of a
- * text row is the caller's. The list is a native `ul` named by `label`. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * text row is the caller's. The list is a native `ul` named by `label`. A list whose rows open panels is one Tab stop (a `RovingGroup`): Up and Down move between its rows. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Tables & lists
  * @icon list
  */
@@ -88,7 +89,7 @@ export function ListRows({ label, rows, ...rest }: ListRowsProps) {
     return null;
   }
 
-  return (
+  const list = (
     <ul
       {...dataAttributes(rest)}
       className={styles.root}
@@ -104,6 +105,9 @@ export function ListRows({ label, rows, ...rest }: ListRowsProps) {
       ))}
     </ul>
   );
+
+  // Rows with panels are one Tab stop with the arrows inside: a long list of them is not a long walk.
+  return rows.some((row) => row.panel !== undefined) ? <RovingGroup label={label} kind="column">{list}</RovingGroup> : list;
 }
 
 function Item({ row }: { readonly row: ListRow }) {
