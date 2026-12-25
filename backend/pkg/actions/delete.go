@@ -336,6 +336,9 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 	if err != nil {
 		return result, err
 	}
+	if hasDialog(ctx) && !approved(ctx) {
+		return result, putToWindow(ctx, &confirmation, len(requests))
+	}
 	parent, children, approval, err := h.confirmBatch(ctx, plan.Lifetime, confirmation, records, nil)
 	if err == nil {
 		// From here on a withdrawal from the window takes nothing back.

@@ -128,6 +128,7 @@ type Service struct {
 	commandResolver CommandResolver
 	hostCatalog     *HostCatalog
 	pageRuns        pageRunQuota
+	asked           askedQuestions
 }
 
 func NewService(controller wailsController, windows invocation.AuthenticatedWindows, commandResolver CommandResolver, hostCatalog *HostCatalog) *Service {
@@ -308,6 +309,11 @@ func (s *Service) ListHost(ctx context.Context) (string, error) {
 
 // Run decodes the existing request envelope for the selected lane.
 func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {
+	return s.serve(ctx, pluginID, lane, encoded, nil)
+}
+
+// serve runs a call of a lane. approval is nil for a call with no yes; else the id of the question the person answered, empty for a form's button.
+func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, approval *string) (RunResult, error) {
 	ctx, scope, err := s.admit(ctx)
 	if err != nil {
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
@@ -315,6 +321,24 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 	}
 	ctx, done := FollowCaller(ctx)
 	defer done()
+	if approval != nil {
+		if *approval == "" {
+			ctx = withApproval(ctx)
+		} else if digest, ok := s.asked.take(scope.Principal(), *approval, pluginID, lane, encoded); ok {
+			ctx = context.WithValue(withApproval(ctx), approvedDigestKey{}, digest)
+		}
+		// A spent, unknown or changed question is no yes: the run is judged again and asked again.
+	}
+	slot := &questionSlot{question: nil, digest: ""}
+	result, err := s.dispatch(context.WithValue(ctx, questionSlotKey{}, slot), scope, pluginID, lane, encoded)
+	if slot.question != nil {
+		slot.question.ID = s.asked.add(scope.Principal(), pluginID, lane, encoded, slot.digest)
+		return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: slot.question}, nil
+	}
+	return result, err
+}
+
+func (s *Service) dispatch(ctx context.Context, scope *invocation.Scope, pluginID, lane, encoded string) (RunResult, error) {
 	switch lane {
 	case laneUnary, laneStream, laneChosen:
 		return s.runAction(ctx, scope.Principal(), pluginID, lane, encoded)
@@ -348,7 +372,7 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 // RunApproved is [Service.Run] with the person's yes: the button of a form, the verb of the window's dialog (question is that [Question.ID]; empty for a form), or, for a page's call, that the page is on screen in
 // the focused window. Only an authenticated window may call it, as Run.
 func (s *Service) RunApproved(ctx context.Context, pluginID, lane, encoded, question string) (RunResult, error) {
-	return s.Run(withApproval(ctx), pluginID, lane, encoded)
+	return s.serve(ctx, pluginID, lane, encoded, &question)
 }
 
 // withPluginFields adds the provider's field map to the refusal of a plugin's own action ([apperror.WithFields]). It is asked for

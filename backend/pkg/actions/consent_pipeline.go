@@ -63,26 +63,6 @@ func askedInvocation(ctx context.Context) bool {
 	return ok && askedKind(request.Principal().Kind())
 }
 
-// asksBeforeRun says whether the hub puts a question before it runs an admitted action. A window is asked when the descriptor
-// requires it, or for any retry, fix or rollback. An automation is always asked: the approver of its grant is what stands
-// in for the person, and an automation that was never asked would be one that nobody could refuse. Only native provenance, not
-// a request field, can skip the question: an external invocation already passed the relay's exact authorization gate.
-func asksBeforeRun(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
-	request, ok := invocation.FromContext(ctx)
-	if !ok {
-		return false
-	}
-	switch request.Principal().Kind() {
-	case invocation.KindWindow:
-		// A borrowed connection is asked for every time: no descriptor turns that off, and no yes is kept.
-		return borrows(descriptor) || originOf(ctx) != nil || retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
-	case invocation.KindAutomation:
-		return true
-	case invocation.KindHost, invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAgent:
-	}
-	return false
-}
-
 // automationRefusal is what an automation is told when its run is refused for what the action is, whoever its approver is.
 const automationRefusal = "An automation may run only a finite action that changes its target and is not destructive."
 
@@ -627,7 +607,15 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	if err = h.checkProviderAccess(ctx, plugin, action); err != nil {
 		return nil, err
 	}
-	ask := asksBeforeRun(ctx, action.Request.ExpectedDescriptor)
+	who := h.whoIsAsked(ctx, plugin, action.Request.ExpectedDescriptor)
+	if who == askWindow {
+		return nil, h.askInWindow(ctx, plugin, action)
+	}
+	ask := who == askApart
+	// The person's yes came with the call: the window takes nothing back after it, as after a yes given to a question.
+	if !ask && approvedCall(ctx) {
+		keepWrite(ctx, *action)
+	}
 	origin := originOf(ctx)
 	if ask || origin != nil {
 		action.consent, err = h.beginConsent(ctx, lifetime)
@@ -750,6 +738,30 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	return h.refreshApprovedAction(ctx, plugin, action, stamp)
 }
 
+// askInWindow puts an action's question to the window: what a confirmation apart would say, with nothing run and nothing recorded.
+func (h *Hub) askInWindow(ctx context.Context, plugin string, action *preparedAction) error {
+	stamp, err := sourceStamp(ctx, action.source)
+	if err != nil {
+		return err
+	}
+	request, _ := invocation.FromContext(ctx)
+	confirmation, err := actionConfirmation(action, request.Target(), stamp.Changes)
+	if err != nil {
+		return err
+	}
+	if action.Request.ExpectedDescriptor.Confirmation == nil && request.Target().Object != "" {
+		confirmation.Title += " " + request.Target().Object + "?"
+		confirmation.Label = action.Request.ExpectedDescriptor.Label
+	}
+	if asksDependents(ctx, action.Request.ExpectedDescriptor) {
+		counting, stop := countingContext(ctx)
+		defer stop()
+		evidence := h.Evidence(counting, plugin, action.Request.Route, action.Request.Reference)
+		confirmation.DependentCounts = &evidence.Counts
+	}
+	return putToWindow(ctx, &confirmation, 1)
+}
+
 type batchRecorder interface {
 	beginBatch(context.Context, string, string, []resourcev2.ActionRequest, func() error) (Recording, []Recording, error)
 }
@@ -847,7 +859,11 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		return nil, nil, nil, err
 	}
 	approval.parent, approval.ctx = parent, askingAbout(wait, parent)
-	if err = h.askApprover(approval.ctx, confirmation); err != nil {
+	// The person's yes to the window's dialog was for this batch: nothing is asked apart. An approval with no yes is the approver's.
+	if !approved(ctx) {
+		err = h.askApprover(approval.ctx, confirmation)
+	}
+	if err != nil {
 		finishBatchRefusal(wait, parent, children, err)
 		approval.end()
 		return parent, children, nil, err
