@@ -259,3 +259,29 @@ func TestHostChannelSyncLeavesLocalThemeUnsigned(t *testing.T) {
 	pm.syncHostChannelPlugins(t.Context())
 	require.Equal(t, plugintypes.ArchiveLocal, listedPlugin(t, pm, themeOwner).ArchiveProvenance.Kind)
 }
+
+// "Official" is Omniview's word: the registry of this build says it of its plugins, and a registry that a person added cannot say it of its own.
+func TestOnlyTheBuiltInRegistryCallsItsPluginsOfficial(t *testing.T) {
+	serve := func() string {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []map[string]any{{"id": "kubernetes", "official": true}}})
+		}))
+		t.Cleanup(server.Close)
+		return server.URL
+	}
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(serve())
+	pm.registries = newRegistrySet(pm, &registryTestVault{items: make(map[string]string)})
+	service := &RegistryService{set: pm.registries, authorize: func(context.Context) bool { return true }}
+	require.NoError(t, service.SaveRegistry(t.Context(), "", "Team plugins", serve(), ""))
+	registries, err := service.ListRegistries(t.Context())
+	require.NoError(t, err)
+	require.Len(t, registries.Registries, 2)
+
+	for _, source := range registries.Registries {
+		plugins, listErr := service.ListRegistryPlugins(t.Context(), source.Source)
+		require.NoError(t, listErr)
+		require.Len(t, plugins, 1)
+		require.Equal(t, source.Builtin, plugins[0].Official, source.Name)
+	}
+}

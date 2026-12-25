@@ -508,6 +508,12 @@ describe('what a plugin reads of another and shares', () => {
     expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: core/v1/Widget, all of acme.example');
   });
 
+  it('says that a borrowed type can be changed where the requirement asks to update', async () => {
+    await open([borrower({ metadata: { requires: { connections: [{ plugin: 'gadgets', resource_types: ['core/v1/Node'], operations: ['get', 'update'] }] } } }), owner]);
+
+    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: core/v1/Node, for reading and changing');
+  });
+
   it('says that an export of every type holds back the sensitive ones', async () => {
     await open([owner]);
 

@@ -438,7 +438,16 @@ const heading = async () => screen.findByRole('heading', { level: 1, name: 'Acme
 const row = (container: HTMLElement) => within(container).getByRole('button', { name: /Acme/ });
 const rail = () => within(screen.getByRole('group', { name: 'Plugins' }));
 
-afterEach(cleanup);
+// The native window's least width: jsdom's own 1,024 draws no right region.
+const ownWidth = window.innerWidth;
+const width = (value: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value });
+beforeEach(() => {
+  width(1280);
+});
+afterEach(() => {
+  cleanup();
+  width(ownWidth);
+});
 
 describe('a plugin that declares a landing', () => {
   it('is what Home\'s row, the rail and + open, with no choosing of a connection and without waiting for the list of connections', async () => {
@@ -1000,7 +1009,7 @@ describe('a custom page that shows a quick view', () => {
 
   it('draws nothing in a window too narrow for the region and calls onClose, as the person\'s close would', async () => {
     const wide = window.innerWidth;
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1023 });
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1028 });
     try {
       const { user } = mount(entry(true), { link: link(undefined) });
       await user.click(await screen.findByRole('button', { name: 'Inspect alpha' }));
@@ -1024,7 +1033,7 @@ describe('a custom page that shows a quick view', () => {
     };
 
     try {
-      expect([await asking(1024), await asking(1023)]).toEqual(['room: true', 'room: false']);
+      expect([await asking(1029), await asking(1028)]).toEqual(['room: true', 'room: false']);
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: wide });
     }
@@ -1033,7 +1042,7 @@ describe('a custom page that shows a quick view', () => {
   it('contains an onClose that throws in a window too narrow for the region: the effect that asks the page to close it does not take the shell down', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const wide = window.innerWidth;
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1023 });
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1028 });
     try {
       const { user } = mount(entry(true), { link: link(undefined) });
       await user.click(await screen.findByRole('button', { name: 'Inspect throwing' }));

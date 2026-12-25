@@ -4,6 +4,7 @@
 
 ```ts
 
+import type { BarChartSeries } from '@omniviewdev/kit';
 import type { Cell } from '@omniviewdev/kit';
 import type { ChipTone } from '@omniviewdev/kit';
 import type { ComponentType } from 'react';
@@ -208,6 +209,20 @@ export type DetailBarSection = DetailSectionBase & {
 };
 
 // @public
+export type DetailBucketsSection = DetailSectionBase & {
+    readonly kind: 'buckets';
+    readonly placement?: DetailPlacement | undefined;
+    readonly label?: string | undefined;
+    readonly bucketMs: number;
+    readonly series: readonly BarChartSeries[];
+    readonly range?: { readonly startMs: number; readonly endMs: number } | undefined;
+    readonly format?: ((value: number) => string) | undefined;
+    readonly max?: number | undefined;
+    readonly thresholds?: readonly LineChartThreshold[] | undefined;
+    readonly height?: LineChartHeight | undefined;
+};
+
+// @public
 export type DetailChartSection = DetailSectionBase & {
     readonly kind: 'chart';
     readonly placement?: DetailPlacement | undefined;
@@ -311,7 +326,7 @@ export type DetailPageViewV1 = {
 export type DetailPlacement = 'main' | 'aside';
 
 // @public
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailDonutSection;
+export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
 
 // @public
 export type DetailSectionBase = {

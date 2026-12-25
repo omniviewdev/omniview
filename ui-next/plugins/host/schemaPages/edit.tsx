@@ -116,6 +116,11 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const [kept, setKept] = useState<Kept>(() => new Map());
   const [asking, setAsking] = useState(false);
   const body = useRef<HTMLDivElement>(null);
+  const refusal = useRef<HTMLDivElement>(null);
+  // What refuses a press is said at the head of a long form whose commands are at its foot: the person is taken to it, by sight and by focus.
+  useEffect(() => {
+    refusal.current?.focus();
+  }, [problem]);
 
   // The call in flight ends with the draft: Cancel, another page, or a tab put away.
   const flight = useRef<AbortController>(undefined);
@@ -445,7 +450,11 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
         <div ref={body}>
           <Stack gap={12} align="stretch">
             {lost === undefined ? null : <Notice tone="error" live="alert">{lost}</Notice>}
-            {problem === undefined ? null : <Notice tone="error" live="alert">{problem.message}</Notice>}
+            {problem === undefined ? null : (
+              <div ref={refusal} tabIndex={-1}>
+                <Notice tone="error" live="alert">{problem.message}</Notice>
+              </div>
+            )}
             {already ? <Notice live="status">The object already has your changes. There is nothing to save.</Notice> : null}
             {since === undefined || since.pointers.length === 0 ? null : (
               <Text as="p" selectable>{`Changed since you read it: ${since.pointers.map(shownPath).join(', ')}${since.more === 0 ? '' : ` and ${String(since.more)} more`}`}</Text>

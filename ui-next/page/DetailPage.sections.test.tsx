@@ -11,6 +11,7 @@ import type { TabsStore } from '../shell';
 import { StagedPageContext } from '../shell/tabs/settle';
 import { DetailPage } from './DetailPage';
 import { forgetRefusals } from './sectionCells';
+import { SECTION_LIMITS } from './sectionLimits';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view, and it has no canvas to measure text on.
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
@@ -1041,6 +1042,56 @@ describe('the charts of an Overview (kit wave B)', () => {
     });
   });
 
+  describe('a buckets section', () => {
+    const HOUR = 3_600_000;
+    const restarts = {
+      id: 'restarts',
+      kind: 'buckets',
+      title: 'Restarts',
+      bucketMs: HOUR,
+      series: [
+        { id: 'oom', label: 'Out of memory', tone: 'red', points: [{ timeMs: start, value: 2 }, { timeMs: start + HOUR, value: null }] },
+        { id: 'other', label: 'Other', tone: 'amber', points: [{ timeMs: start, value: 1 }, { timeMs: start + HOUR, value: 0 }] },
+      ],
+    } satisfies DetailSection;
+    const slider = (id: string) => within(section(id)).getByRole('slider');
+
+    it('draws the kit\'s bar chart in a card over the whole row, with the switch to its table', () => {
+      render(page([details, restarts]));
+      const card = section('restarts');
+      expect(within(card).getByRole('img', { name: 'Restarts: Out of memory latest 2, lowest 2, highest 2; Other latest 0, lowest 0, highest 1' })).toBeInTheDocument();
+      expect(card.querySelectorAll('[data-ov-part="bar"]')).toHaveLength(2);
+      expect(card.querySelectorAll('[data-ov-part="gap"]')).toHaveLength(1);
+      fireEvent.click(within(card).getByRole('radio', { name: 'Table' }));
+      expect(within(card).getByRole('columnheader', { name: 'Out of memory' })).toBeInTheDocument();
+    });
+
+    it('shares the inspected time: the bucket that holds the moment of a line', () => {
+      render(page([trend, restarts]));
+      fireEvent.keyDown(slider('trend'), { key: 'Home' });
+      expect(slider('restarts').getAttribute('aria-valuetext')).toMatch(/ · Out of memory 2 · Other 1$/);
+      fireEvent.keyDown(slider('restarts'), { key: 'ArrowRight' });
+      expect(slider('trend').getAttribute('aria-valuetext')).toMatch(/ · Out no data$/);
+    });
+
+    it('goes in the aside when it asks for it, and says what the limits left out', () => {
+      const part = (id: number) => ({ id: String(id), label: `Part ${String(id)}`, tone: 'blue', points: [{ timeMs: start, value: 1 }] }) as const;
+      const many = Array.from({ length: SECTION_LIMITS.series + 2 }, (_, id) => part(id));
+      render(page([
+        details,
+        { ...restarts, placement: 'aside', series: many },
+        { ...trend, series: many },
+        { ...trend, id: 'long', series: [{ ...trend.series[0], points: Array.from({ length: SECTION_LIMITS.points + 1 }, (_, i) => ({ timeMs: start + i * 60_000, value: 1 })) }] },
+      ]));
+      const card = section('restarts');
+      expect(card.closest('[data-detail-part="aside"]')).not.toBeNull();
+      expect(card).toHaveTextContent('Not drawn: it stacks 26 series, and a chart holds 24.');
+      expect(card.querySelector('[data-ov-part="bar"]')).toBeNull();
+      expect(section('trend')).toHaveTextContent('2 more series not shown');
+      expect(section('long')).toHaveTextContent('Earlier readings not shown');
+    });
+  });
+
   it('draws a donut section as the kit\'s donut with its key beside it, in the aside it asks for', () => {
     render(page([details, health]));
 
@@ -1143,6 +1194,8 @@ describe('a section whose data is not what its kind says', () => {
     ['a stats section whose values are not a list', { id: 'broken', kind: 'stats', title: 'Broken', items: { length: 1 } } as unknown as DetailSection],
     ['a bar section with no parts', { id: 'broken', kind: 'bar', title: 'Broken', parts: undefined } as unknown as DetailSection],
     ['a chart section whose series are not a list', { id: 'broken', kind: 'chart', title: 'Broken', series: { length: 1 } } as unknown as DetailSection],
+    ['a buckets section whose series are not a list', { id: 'broken', kind: 'buckets', title: 'Broken', bucketMs: 60_000, series: { length: 1 } } as unknown as DetailSection],
+    ['a buckets section with no length of a bucket', { id: 'broken', kind: 'buckets', title: 'Broken', series: [{ id: 'a', label: 'a', tone: 'blue', points: [] }] } as unknown as DetailSection],
     ['a donut section with no parts', { id: 'broken', kind: 'donut', title: 'Broken', parts: undefined } as unknown as DetailSection],
   ];
 
