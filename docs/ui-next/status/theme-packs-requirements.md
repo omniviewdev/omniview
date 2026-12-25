@@ -141,8 +141,21 @@ Chromium and WebKit passed the targeted focus, ANSI, chart and gallery checks at
 
 ## Next dependency
 
-Host implementation and exemption review: [Omniview PR #1078](https://github.com/omniviewdev/omniview/pull/1078). This PR does not publish the companion repositories.
+The host implementation and exemption review [merged in #1078](https://github.com/omniviewdev/omniview/pull/1078). That merge did not release the desktop app or publish the companion repositories.
 
 T1–T7 local evidence and capture limits are listed above. Native T6 captures are under `.local/t6-proof/screenshots/`. Native T7 captures are under `.local/t7-proof/screenshots/`: `09-private-verified-install.png`, `12-local-unsigned-install.png`, `14-final-verified-gallery.png`, and `16-final-changed-image-blocked.png`. The same native session recovered after valid bytes were restored. Browser controls and publication receipts are under `.local/t7-proof/`.
 
-Shipping remains separate: release the matching marketplace worker/API, registry CLI and ui-next host. [plugin-sdk v0.39.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.39.0) is already published. Deploy the worker with its Chromium sandbox profile. Hosted CI, a production registry rollout, and live Linux/Windows credential-store access were not verified by this milestone.
+### Marketplace rollout
+
+| Deliverable | Evidence and promotion gate |
+| --- | --- |
+| Theme decoder and author CLI | [SDK v0.39.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.39.0) published. |
+| Marketplace API and worker | [Marketplace #24](https://github.com/omniviewdev/marketplace/pull/24) is a rollout candidate, **not deployed**. Its ARM64 worker rendered offline as UID/GID 10001 without capabilities or privilege escalation. The default profile refused the render. The public health and plugin endpoints responded before rollout; neither proves theme support. |
+| Registry CLI | [v0.0.4](https://github.com/omniviewdev/registry-cli/tree/v0.0.4) published from [registry-cli #1](https://github.com/omniviewdev/registry-cli/pull/1). Installed from the public Go proxy and verified `submit-theme --help`. The [candidate proof](https://github.com/omniviewdev/registry-cli/pull/1#issuecomment-7661036346) packaged six identical archives and submitted both supported packagers’ outputs to a loopback API. This is not evidence of production approval. |
+| Desktop and private registries | A desktop release and live Linux/Windows credential-store verification remain separate. |
+
+The released registry CLI packaged the host’s Fjord fixture into six identical archives (SHA-256 `a787de11a1335fd2fc073a052ce23dc51b132dc18c4a7ec65ac073dd9e6b1952`). Each contains only `plugin.yaml` and `themes/fjord.theme.json`.
+
+**Hosted CI:** API and worker tests and lint, generated API contracts, UI tests, and test-report publication passed. The only failed check was the [Linux Worker Sandbox job](https://github.com/omniviewdev/marketplace/actions/runs/49036395111/job/150832373589), which never started. GitHub reported an account billing or spending-limit issue. Restore hosted runner access and rerun the gate; the local Docker result does not replace it.
+
+**Production gates:** A cluster operator must approve and install `omniview/chromium.json` under the kubelet seccomp root on eligible nodes, then label those nodes `omniview.dev/chromium-sandbox=true`. The cluster render must succeed before replacing the worker. Dokploy needs its own sandbox canary before promotion. After deployment, submit through an authorized publisher, approve through normal review, then fetch and verify the signed gallery and image against the published archive. No production submission or approval has been made.
