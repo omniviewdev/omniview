@@ -166,7 +166,7 @@ describe('the Columns command of the Problems tool', () => {
     mount(conditions(1), { document: stored(HIDING) });
     fireEvent.click(trigger());
 
-    expect(within(dialog()).getAllByRole('checkbox').map((one) => [one.closest('label')?.textContent, (one as HTMLInputElement).checked])).toEqual([['Source', false], ['Target', true]]);
+    expect(within(dialog()).getAllByRole('checkbox').map((one) => [one.closest('label')?.textContent, (one as HTMLInputElement).checked])).toEqual([['Source', false], ['Connection', true], ['Target', true]]);
     expect(within(dialog()).getByText('Required')).toBeInTheDocument();
     expect(within(dialog()).queryByText('Actions')).toBeNull();
   });
@@ -270,7 +270,7 @@ describe('what a choice costs the Problems tool', () => {
     expect(backend.host().value).toEqual({
       version: 1,
       lists: {
-        [SCOPE]: { columns: [{ id: 'condition' }, { id: 'source' }, { id: 'target', hidden: true }] },
+        [SCOPE]: { columns: [{ id: 'condition' }, { id: 'source' }, { id: 'connection' }, { id: 'target', hidden: true }] },
         [OTHER]: { columns: [{ id: 'operation' }, { id: 'progress', hidden: true }] },
       },
     });

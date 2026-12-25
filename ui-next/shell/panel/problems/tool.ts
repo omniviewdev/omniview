@@ -23,3 +23,6 @@ export const PROBLEMS_TOOL: ToolInput = { id: PROBLEMS_TOOL_ID, label: 'Problems
 
 /** What the tool says when the list holds nothing. It claims no health: what no check reports, or not yet, is not known. */
 export const PROBLEMS_EMPTY = 'No problems found';
+
+/** What it says in its place while the checks have not first answered for a connection: not known is not none. */
+export const PROBLEMS_CHECKING = 'Checking';

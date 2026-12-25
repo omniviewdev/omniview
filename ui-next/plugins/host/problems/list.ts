@@ -60,7 +60,15 @@ export function createProblemsList(host: HostProblems): Problems {
   /** Makes the snapshot again from the last answer, and tells the listeners when it says another thing. */
   function show(): void {
     const next: typeof made = new Map();
-    const several = host.severalConnections();
+    // A row says its connection when there is another to mistake it for: among the rows, those that could not be evaluated too, and what the checks read, so that the names stay when one of two fails.
+    const known = new Set((answer?.reads ?? []).map((one) => `${one.plugin}\n${one.connection}`));
+    for (const { subject: { plugin = '', connection = '' } } of answer?.rows ?? []) {
+      if (connection !== '') {
+        known.add(`${plugin}\n${connection}`);
+      }
+    }
+
+    const several = known.size > 1;
     const rows: Condition[] = [];
     const unsure: Condition[] = [];
     for (const row of answer?.rows ?? []) {
@@ -93,6 +101,7 @@ export function createProblemsList(host: HostProblems): Problems {
       refusal,
       failed,
       loaded: snapshot.loaded || answer !== undefined,
+      checking: answer?.checking ?? false,
       badge: JSON.stringify(badge) === JSON.stringify(snapshot.badge) ? snapshot.badge : badge,
     };
     if ((Object.keys(after) as Array<keyof ProblemsSnapshot>).every((member) => after[member] === snapshot[member])) {

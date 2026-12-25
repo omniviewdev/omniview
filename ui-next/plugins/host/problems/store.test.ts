@@ -531,6 +531,7 @@ describe('which connection a problem is in', () => {
     await of.asked[0].reply(answer(rows, over));
     return store;
   };
+
   const named = (store: ReturnType<typeof problems>) => store.getSnapshot().rows.map((one) => [one.target, one.connection]);
 
   it('is named on every row while the checks read more than one connection, by the name a person knows it by and never by its id', async () => {

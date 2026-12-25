@@ -8,7 +8,7 @@ import { ToolColumn } from '../ToolColumn';
 import { ConditionCell } from './ConditionCell';
 import { sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
-import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
+import { PROBLEMS_CHECKING, PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
 import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot } from './types';
 import { DETAILS_ICON, detailsLabel, leftOutLabel, membersLabel, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
@@ -283,9 +283,10 @@ type ProblemsBodyProps = {
 
 export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
-  const { rows, unsure, total, unsureTotal, leftOut, query, answered, failed, loaded } = snapshot;
+  const { rows, unsure, total, unsureTotal, leftOut, query, answered, failed, loaded, checking } = snapshot;
   const named = rows.some((row) => row.connection !== undefined);
-  const columns = useHostColumns(HOST_SCOPES.problems, named ? NAMED_COLUMNS : COLUMNS, 'tools');
+  // The chooser knows the column of connections whether or not a row names one now.
+  const columns = useHostColumns(HOST_SCOPES.problems, NAMED_COLUMNS, 'tools');
   const fixMenu = useMenu((key): MenuSource | undefined => {
     const readFixes = () => problems.getSnapshot().rows.find((row) => row.key === key)?.fixes;
     const fixes = readFixes();
@@ -387,8 +388,12 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
       return <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={NO_MATCH} />;
     }
 
-    return failed
-      ? <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={READ_FAILED} />
+    if (failed) {
+      return <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={READ_FAILED} />;
+    }
+
+    return checking
+      ? <PanelEmpty icon="loader" title={PROBLEMS_CHECKING} />
       : <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY} />;
   };
 

@@ -22,7 +22,7 @@ export type Condition = {
   readonly source: { readonly id: string; readonly name: string };
   /** What it is about: a connection's name, or the plugin's own name. `undefined` when it is about nothing in particular (the Target column says so). */
   readonly target: string | undefined;
-  /** The name of the connection the row is of, while more than one is connected. */
+  /** The name of the connection the row is of, while there is another to mistake it for. */
   readonly connection?: string | undefined;
   /** Where the row goes (`../subject`), or `undefined` when the problem has no page of its own. */
   readonly subject: Subject | undefined;
@@ -72,6 +72,8 @@ export type ProblemsSnapshot = {
   readonly failed: boolean;
   /** A read has answered. */
   readonly loaded: boolean;
+  /** The checks have not said all they first find of a connection: a list with no row does not say there is nothing. */
+  readonly checking: boolean;
   /** What the tool's tab carries (S114): the errors as a count; with no error, the warnings as a dot; else nothing. */
   readonly badge: ToolBadge | undefined;
 };
