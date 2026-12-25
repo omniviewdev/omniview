@@ -169,6 +169,15 @@ func newModeTestService(t *testing.T, mode *atomic.Value) (*UpdateService, *feed
 	return s, requests
 }
 
+// shutDownWithTest ends the service with the test and waits for its running check: ServiceShutdown only cancels, and a download writes into the test's directory until it returns.
+func shutDownWithTest(t *testing.T, s *UpdateService) {
+	t.Helper()
+	t.Cleanup(func() {
+		_ = s.ServiceShutdown()
+		s.flow.Lock() // A check or a download holds it for as long as it writes.
+	})
+}
+
 func TestScheduledCheckFollowsUpdateMode(t *testing.T) {
 	tests := []struct {
 		mode             string
@@ -260,7 +269,7 @@ func TestModeChangeStartsCheck(t *testing.T) {
 	if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = s.ServiceShutdown() })
+	shutDownWithTest(t, s)
 	time.Sleep(200 * time.Millisecond)
 	if got := requests.manifest.Load(); got != 0 {
 		t.Fatalf("manual mode made %d manifest requests", got)
@@ -608,7 +617,7 @@ func TestModeChangeWaitsForRunningOperation(t *testing.T) {
 	if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = s.ServiceShutdown() })
+	shutDownWithTest(t, s)
 	mode.Store(coresettings.UpdateModeAutomatic)
 	s.settingsChanged()
 	time.Sleep(300 * time.Millisecond)
