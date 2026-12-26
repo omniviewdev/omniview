@@ -332,44 +332,75 @@ describe('the one-step relationship graph', () => {
   });
 
   describe('the state of the resources', () => {
-    const stated = (id: string, status?: string, statusRole?: string) => ({ ...node('gadgets', id, 1), ...(status === undefined ? {} : { attributes: { status, ...(statusRole === undefined ? {} : { statusRole }) } }) });
-    const around = (...held: Array<ReturnType<typeof stated>>) => neighbourhood([alpha, ...held], held.map((_, index) => link(index + 1, 0, 'uses')));
-    const cards = () => [...graph().querySelectorAll<HTMLElement>('[data-ov-form][data-ov-id]')];
+    const stated = (id: string, statusRole?: string) => ({ ...node('gadgets', id, 1), ...(statusRole === undefined ? {} : { attributes: { status: 'an older word', statusRole } }) });
+    const around = (held: ReadonlyArray<ReturnType<typeof stated>>, edge: Parameters<typeof link>[3] = {}) => neighbourhood([alpha, ...held], held.map((_, index) => link(index + 1, 0, 'uses', edge)));
     const named = (name: RegExp) => within(graph()).getByRole('img', { name });
+    const askedStates = ({ binding }: Awaited<ReturnType<typeof open>>) => binding.asked.filter(({ attributes }) => attributes !== undefined);
+    /** The graph of a connection that the host records. */
+    const recorded = async (answer: ReturnType<typeof around>) => {
+      const double = await open(answer);
+      act(() => {
+        double.binding.sayInfo(info({ recording: recording() }));
+      });
+      await double.user.click(showGraph());
+      return double;
+    };
 
-    it('is said by a card that the read has it of, and by no other', async () => {
-      const { user } = await open(around(stated('bad', 'CrashLoopBackOff', 'error'), stated('odd', 'Pondering', 'no such role'), stated('mute')));
-      await user.click(showGraph());
-      expect(named(/^bad\b/)).toHaveAccessibleName(/CrashLoopBackOff/);
-      expect(named(/^odd\b/)).toHaveAccessibleName(/Pondering/);
+    it('is said in the words of its meaning by a card that the read has it of, and by no other', async () => {
+      await recorded(around([stated('bad', 'error'), stated('odd', 'no such role'), stated('mute')]));
+      expect(named(/^bad\b/)).toHaveAccessibleName(/, Error/);
+      expect(named(/^odd\b/)).toHaveAccessibleName('odd, Gadget, Exists');
       expect(named(/^mute\b/)).toHaveAccessibleName('mute, Gadget, Exists');
+      expect(graph()).not.toHaveTextContent('an older word');
+    });
+
+    it('is read apart from the relationships, for the graph alone and where the host records the kind alone', async () => {
+      const list = await open(around([stated('bad', 'error')]));
+      act(() => {
+        list.binding.sayInfo(info({ recording: recording() }));
+      });
+      expect(askedStates(list)).toEqual([]);
+      await list.user.click(showGraph());
+      expect(askedStates(list)).toMatchObject([{ attributes: ['statusRole'] }]);
+      expect(list.binding.asked).toHaveLength(2);
+      list.view.unmount();
+
+      // Not recorded, and recorded but answered by a walk of the connection: naming a fact would make the host list whole kinds.
+      for (const [recordingNow, edge] of [[undefined, {}], [recording({ connected: false }), {}], [recording(), { origin: 'live' as const }]] as const) {
+        const double = await open(around([stated('bad', 'error')], edge));
+        act(() => {
+          double.binding.sayInfo(info({ recording: recordingNow }));
+        });
+        await double.user.click(showGraph());
+        expect(named(/^bad\b/)).toHaveAccessibleName('bad, Gadget, Exists');
+        expect(askedStates(double)).toEqual([]);
+        double.view.unmount();
+      }
     });
 
     it('is the worst of its members on a stack, with how many, and changes without moving a card or opening the stack', async () => {
-      const five = (word: string, role: string) => around(...['a', 'b', 'c', 'd'].map((id) => stated(id, 'Running', 'healthy')), stated('e', word, role));
-      const { user, binding } = await open(five('Running', 'healthy'));
-      await user.click(showGraph());
-      const places = () => cards().map(({ dataset, style }) => [dataset.ovId, style.cssText]);
+      const five = (role: string) => around([...['a', 'b', 'c', 'd'].map((id) => stated(id, 'healthy')), stated('e', role)]);
+      const { binding } = await recorded(five('healthy'));
+      const places = () => [...graph().querySelectorAll<HTMLElement>('[data-ov-form][data-ov-id]')].map(({ dataset, style }) => [dataset.ovId, style.cssText]);
       const before = places();
       expect(before).toHaveLength(2);
       expect(graph()).not.toHaveTextContent(/1 of 5/);
 
       act(() => {
-        binding.say(five('CrashLoopBackOff', 'error'));
+        binding.say(five('error'));
       });
       expect(graph()).toHaveTextContent(/1 of 5/);
       expect(places()).toEqual(before);
     });
 
     it('is not said of a resource that is gone, nor of any once nothing keeps the answer current', async () => {
-      const gone = { ...stated('gone', 'Running', 'healthy'), state: 'removed' as const };
-      const { user, binding } = await open(around(stated('bad', 'CrashLoopBackOff', 'error'), gone));
-      await user.click(showGraph());
-      expect(named(/^gone\b/)).not.toHaveAccessibleName(/Running/);
+      const { binding } = await recorded(around([stated('bad', 'error'), { ...stated('gone', 'healthy'), state: 'removed' as const }]));
+      expect(named(/^bad\b/)).toHaveAccessibleName(/, Error/);
+      expect(named(/^gone\b/)).not.toHaveAccessibleName(/Healthy/);
       act(() => {
         binding.sayState(stateOf({ freshness: 'stale' }));
       });
-      expect(named(/^bad\b/)).not.toHaveAccessibleName(/CrashLoopBackOff/);
+      expect(named(/^bad\b/)).toHaveAccessibleName('bad, Gadget, Exists');
     });
   });
 

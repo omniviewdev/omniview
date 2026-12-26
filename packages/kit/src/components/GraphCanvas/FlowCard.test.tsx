@@ -201,6 +201,20 @@ describe('what a card says at a glance', () => {
     expect(screen.getByRole('img', { name: /3 of 12 not healthy/ })).toBeTruthy();
   });
 
+  it('says the kind and the place beside a status word only where they fit whole, and a reason also where it is cut', () => {
+    const line = (label: string, more: Partial<GraphSceneNode> = {}) => {
+      const { container, unmount } = render(<FlowCard node={{ ...card, reason: undefined, status: { role: 'attention', label }, ...more }} zoom="full" onImageError={vi.fn()} />);
+      const text = container.querySelector('[data-ov-line="true"]')?.textContent;
+      unmount();
+      return text;
+    };
+
+    expect(line('Paused')).toBe('Worker · East');
+    expect(line('Restarting')).toBe('Worker');
+    expect(line('Needs attention')).toBeUndefined();
+    expect(line('Needs attention', { reason: 'Store unreachable' })).toBe('Store unreachable · Worker · East');
+  });
+
   it('leaves the second line without a tip of its own when the card has a hover card', () => {
     const node: GraphSceneNode = { ...card, reason: 'Store unreachable', status: { role: 'error', label: 'Failed' } };
     const { container, rerender } = render(<FlowCard node={node} zoom="full" onImageError={vi.fn()} />);
