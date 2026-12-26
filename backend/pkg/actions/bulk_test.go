@@ -619,7 +619,7 @@ func TestBulkCancelsUnaryButAwaitsNativeReply(t *testing.T) {
 			return resourcev2.Value{}, ctx.Err()
 		case <-reply:
 		}
-		return resourcev2.Value{}, resourcev2.NewError("CANCELLED", "The provider stopped the action.")
+		return resourcev2.Value{}, resourcev2.WriteRefused(resourcev2.NewError("CANCELLED", "The provider stopped the action."))
 	}
 	f.provider.stop = func(ctx context.Context, id string) (bool, error) {
 		session, _ := resourcev2.SessionFromContext(ctx)
@@ -891,7 +891,7 @@ func TestABatchSaysWhatGoesOnBesideWhatWasNotSent(t *testing.T) {
 	stalls := stallsFirst(recovered)
 	f.provider.stream = func(ctx context.Context, request resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
 		if request.Reference.Address.ID == "deployment-1" {
-			return resourcev2.NewError("TIMEOUT", "No answer. Nothing was sent.")
+			return resourcev2.WriteRefused(resourcev2.NewError("TIMEOUT", "No answer. Nothing was sent."))
 		}
 		return stalls(ctx, request, out)
 	}
@@ -1006,7 +1006,7 @@ func TestBulkStreamSkipsRemainingChildrenAfterInterruption(t *testing.T) {
 		outcome  sdkaction.Outcome
 	}{
 		{"unknown terminal", actionStreamEvent{Type: sdkaction.EventUnknown, Data: nil, Error: nil, Activity: nil}, nil, sdkaction.OutcomeUnknown},
-		{"cancellation error", actionStreamEvent{Type: sdkaction.EventError, Data: nil, Error: &resourcev2.ResourceOperationError{Code: "CANCELLED"}, Activity: nil}, nil, sdkaction.OutcomeFailed},
+		{"cancellation error", actionStreamEvent{Type: sdkaction.EventError, Data: nil, Error: &resourcev2.ResourceOperationError{Code: "CANCELLED"}, Activity: nil}, nil, sdkaction.OutcomeUnknown},
 		{"missing terminal", actionStreamEvent{}, nil, sdkaction.OutcomeUnknown},
 		{"transport interrupted", actionStreamEvent{}, status.Error(codes.Unavailable, "Stream interrupted."), sdkaction.OutcomeUnknown},
 		{"transport cancelled", actionStreamEvent{}, status.Error(codes.Canceled, "Stream cancelled."), sdkaction.OutcomeUnknown},

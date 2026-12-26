@@ -981,7 +981,18 @@ func TestADelegationRefusalReachesAnAgentAsTheClosedSentence(t *testing.T) {
 		"CONNECTION_NOT_STARTED": "CONNECTION_NOT_STARTED: The owner connection is not started.",
 		"DELEGATION_NOT_ACTIVE":  "DELEGATION_NOT_ACTIVE: The delegated tool call is not active.",
 	} {
-		result, err := toolResponse(t.Context(), nil, resourcev2.NewError(code, "private words of the owner plugin"))
+		// With the plugin's proof a write keeps the same sentence, which says what to do, and reads that nothing was written; a read does not.
+		proven := resourcev2.WriteRefused(resourcev2.NewError(code, "private words of the owner plugin"))
+		written, err := toolResponse(t.Context(), ToolInfo{}, nil, proven)
+		require.NoError(t, err)
+		said, _ := toolText(t, written, nil)
+		require.Equal(t, sentence+" Nothing was written.", said)
+		read, err := toolResponse(t.Context(), ToolInfo{ReadOnly: true}, nil, proven)
+		require.NoError(t, err)
+		said, _ = toolText(t, read, nil)
+		require.Equal(t, sentence, said)
+
+		result, err := toolResponse(t.Context(), ToolInfo{}, nil, resourcev2.NewError(code, "private words of the owner plugin"))
 		require.NoError(t, err)
 		text, failed := toolText(t, result, nil)
 		require.True(t, failed)

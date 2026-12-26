@@ -29,9 +29,21 @@ const (
 	applyFieldBytes = 300
 	// applyConflictRunes is the public sentence's bound.
 	applyConflictRunes    = 512
-	applyConflictSentence = "The resource changed since it was read."
-	applyRefusalSentence  = "The plugin refused the edited object."
+	applyConflictSentence = apperror.ChangeConflicts
+	applyRefusalSentence  = apperror.ChangeNotValid
 	applyPolicyReason     = "forbidden by a policy"
+)
+
+// untoldWords rewords the refusal sentence for a write that may have been made: the same places and reasons, with no word that it was refused ([UntoldChange]).
+//
+//nolint:gochecknoglobals // Read-only replacer.
+var untoldWords = strings.NewReplacer(
+	applyRefusalSentence, "The plugin answered that the edit is not valid.",
+	"A policy forbids this change.", "It named a policy that forbids it.",
+	"Refused fields that are not named", "Other fields it named",
+	"Refused fields", "Fields it named",
+	"(refused)", "(not valid)",
+	"(a field inside it: refused)", "(a field inside it: not valid)",
 )
 
 // applyRefusalReason is what a refused field is said to be. A plugin's field map says one of these reasons word for word; any other value of it reads

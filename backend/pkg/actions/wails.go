@@ -595,7 +595,7 @@ func (s *Service) runTracked(ctx context.Context, caller invocation.Principal, p
 	if chosen != nil && record.ID == "" {
 		return RunResult{}, classifyRunError(err, true)
 	}
-	return recordRun(record, err)
+	return admittedRun(record, err)
 }
 
 func (s *Service) runBulk(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
@@ -607,7 +607,7 @@ func (s *Service) runBulk(ctx context.Context, caller invocation.Principal, plug
 	}); err != nil {
 		return RunResult{}, err
 	}
-	return recordRun(s.controller.RunBulk(s.withCatalogReset(ctx, caller, token), pluginID, input))
+	return admittedRun(s.controller.RunBulk(s.withCatalogReset(ctx, caller, token), pluginID, input))
 }
 
 func (s *Service) runRetry(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
@@ -620,7 +620,7 @@ func (s *Service) runRetry(ctx context.Context, caller invocation.Principal, plu
 	}); err != nil {
 		return RunResult{}, err
 	}
-	return recordRun(s.controller.RetryAction(s.withCatalogReset(ctx, caller, token), pluginID, input))
+	return admittedRun(s.controller.RetryAction(s.withCatalogReset(ctx, caller, token), pluginID, input))
 }
 
 func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunResult, error) {
@@ -729,6 +729,12 @@ func boolRunResult(flag bool) RunResult {
 		Kind: "bool", Bool: flag, String: "", Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil,
 	}
 	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: ""}
+}
+
+// admittedRun is the answer to a write that is answered at its admission, before anything is sent: a failure it returns is of a run that sent nothing,
+// and says so. The window takes one without that word for an answer lost on its way, after which the write may have been made.
+func admittedRun(record sdkactivity.Record, err error) (RunResult, error) {
+	return recordRun(record, classifyRunError(err, true))
 }
 
 func recordRun(record sdkactivity.Record, err error) (RunResult, error) {

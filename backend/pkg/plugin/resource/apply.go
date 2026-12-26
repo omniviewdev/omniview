@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -129,7 +130,17 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 				writer = patchWriter{patcher: modes.patcher}
 			}
 			record, dispatchErr := c.dispatchMutation(resourcev2.WithCatalogRevision(ctx, stamp.Revision), source, writer, sent, verified)
-			return record, applyProviderError(dispatchErr, applyWritten{sent: sent, stored: stored.Body, privacy: privacy})
+			// The write was sent: what does not say how it ended is not told with the sentence of a class alone, which would say that it was refused.
+			written := applyWritten{sent: sent, stored: stored.Body, privacy: privacy}
+			switch {
+			case dispatchErr == nil || !actions.WriteUnsettled(dispatchErr):
+			case actions.PluginAnswered(dispatchErr):
+				// Why it failed is still said, beside that nobody knows.
+				return record, actions.MayBeMade(applyProviderError(dispatchErr, written))
+			default:
+				dispatchErr = actions.MarkOutcomeUnknown(dispatchErr)
+			}
+			return record, applyProviderError(dispatchErr, written)
 		},
 		Release: release,
 	}
@@ -333,6 +344,16 @@ type applyWritten struct {
 // host's sentence only, and that sentence, for a conflict of a patch or a write refused as not valid, names fields of the host's own edit, by the
 // host's own paths. A cancellation stays what it is.
 func applyProviderError(err error, written applyWritten) error {
+	said := applyProviderSentence(err, written)
+	// The words change and the proof that nothing was written stays.
+	if resourcev2.IsWriteRefused(err) {
+		return resourcev2.WriteRefused(said)
+	}
+	return said
+}
+
+// applyProviderSentence is [applyProviderError] without the proof.
+func applyProviderSentence(err error, written applyWritten) error {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
@@ -349,18 +370,12 @@ func applyProviderError(err error, written applyWritten) error {
 	switch code {
 	case applyConflictCode:
 		return resourcev2.NewError(code, actions.ApplyConflictSentence(written.sent.Patch, fields, written.privacy))
-	case errorCodeNotFound:
-		return resourcev2.NewError(code, "The resource no longer exists.")
-	case scopeCodeResetRequired:
-		return resourcev2.NewError(code, "The resource was replaced since it was read.")
-	case scopeCodeInvalidRequest:
+	case scopeCodeInvalidRequest, "INVALID_INPUT":
 		return resourcev2.NewError(code, actions.ApplyRefusalSentence(written.stored, written.sent, fields, written.privacy))
-	case forbiddenCode, unauthorizedCode:
-		return resourcev2.NewError(code, "The plugin did not allow this change.")
 	case "":
 		return resourcev2.NewError("PROVIDER_ERROR", "The plugin could not apply the change.")
 	default:
-		return resourcev2.NewError(code, "The plugin could not apply the change.")
+		return resourcev2.NewError(code, apperror.ChangeSentence(code))
 	}
 }
 
