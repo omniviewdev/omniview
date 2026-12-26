@@ -4,7 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bound, connection, createTwin, fakeConnections, filled, refusal, stored, type Twin } from '../credentials-page/testing';
 import { createDataSourcesPage, type DataSourcesPageDeps } from './DataSourcesPage';
 import { FIXED, NATIVE, PASSED, PLAIN, source, tabStrip, TYPED, world } from './testing';
-import type { Form, Health } from './types';
+import type { Datasource, Form, Health, TestResult } from './types';
 
 beforeAll(() => {
   const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
@@ -155,8 +155,9 @@ describe('the Data sources page', () => {
     ]);
     expect(screen.getByText('2.9 cores')).toBeTruthy();
     await click('Next');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'East' }));
-    expect(screen.getByText('Metrics server will be told the names of the resources in East, to find their data.')).toBeTruthy();
+    // The only connection there is comes ticked, and the step says what its plugin is told: the press is the yes.
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'East' }).checked).toBe(true);
+    expect(screen.getByText('Alpha is told the names, kinds and scopes of what is in East, and runs the queries of its charts, until you stop sharing.')).toBeTruthy();
     await click('Save source');
     expect(client.setUp.mock.calls[0]?.slice(2, 4)).toEqual([{ credential: 'cr-a' }, [{ about: { plugin: 'beta', connection: 'b-1' }, values: [] }]]);
     expect(describedBy(card('Metrics server'))).toEqual(['metrics.example', 'Test passed', 'East']);
@@ -566,6 +567,8 @@ describe('the Data sources page', () => {
     const { view } = await open(client);
     await addAt('Metrics server', address);
     const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: /^Address/ });
+    fireEvent.blur(field());
+    await flush();
     expect(describedBy(field()).join(' ')).toContain(problem);
     expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).toBe('true');
     expect(view.container.textContent).not.toContain('hunter');
@@ -665,5 +668,54 @@ describe('the Data sources page', () => {
     expect(stopped?.aborted).toBe(true);
     await addAt();
     expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).not.toBe('true');
+  });
+});
+
+describe('the form of a new source', () => {
+  const plainRefused = (datasource: Datasource): TestResult | null => datasource.settings.some((each) => each.name === 'allow_insecure_http' && each.value === 'true') ? null : { ok: false, issues: [{ field: 'url', code: 'invalid' }, { field: 'allow_insecure_http', code: 'invalid' }] };
+  // What a button that is off says of itself is no red: it stands hidden beside the button.
+  const red = () => screen.queryByText(/does not accept|Turn this on|Start with|not an address/, { ignore: '[hidden]' });
+  const address = () => screen.getByRole('textbox', { name: /^Address/ });
+  const offer = () => screen.queryByRole('button', { name: 'Allow plain HTTP' });
+
+  it('offers the plain HTTP switch at an address of this computer, with nothing red', async () => {
+    const { client } = world({ refusal: plainRefused });
+    await open(client);
+    await addAt('Metrics server', 'http://127.0.0.1:9090');
+    await flush();
+    fireEvent.blur(address());
+    await flush();
+    expect(red()).toBeNull();
+
+    await click('Allow plain HTTP');
+
+    expect(screen.getByRole('radio', { name: 'On' }).getAttribute('aria-checked')).toBe('true');
+    expect(offer()).toBeNull();
+    expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('says nothing red of an address before its field is left', async () => {
+    const { client } = world({ refusal: plainRefused });
+    await open(client);
+    await addAt('Metrics server', 'http://metrics.example');
+    await flush();
+    expect(red()).toBeNull();
+    expect(offer()).toBeNull();
+
+    fireEvent.blur(address());
+    await flush();
+
+    expect(red()?.textContent).toContain('Turn this on for this address, or change the address.');
+    expect(offer()).toBeNull();
+  });
+
+  it('ticks none of two connections', async () => {
+    const { client } = world();
+    await open(client, { listed: [EAST, connection('beta', 'b-2', 'West')] });
+    await addAt();
+    await click('Test');
+    await click('Next');
+
+    expect(screen.getAllByRole<HTMLInputElement>('checkbox').map((box) => box.checked)).toEqual([false, false]);
   });
 });

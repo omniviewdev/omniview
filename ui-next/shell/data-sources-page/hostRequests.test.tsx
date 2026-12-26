@@ -94,7 +94,6 @@ it('is what the service is tested with', async () => {
   await enter(/Sign in with/, 'saved:cr-a', 'combobox');
   await press('button', 'Test');
   await press('button', 'Next');
-  await press('checkbox', 'East');
   await press('button', 'Save source');
 
   expect(host.asked).toEqual(sent);

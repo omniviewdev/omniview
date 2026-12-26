@@ -847,8 +847,8 @@ func (h *Hub) askToSetUp(work *making, call SetUpCall) error {
 	said := target.front && work.signIn == nil && source.CredentialSlot == ""
 	var sent allowanceKey
 	if target.front && work.signIn != nil {
-		origin, err := sendsTo(form, source)
-		if err != nil {
+		var origin string
+		if origin, err = sendsTo(form, source); err != nil {
 			return err
 		}
 		if sent, err = sentFor(target, source, work.signIn, revision, origin); err != nil {

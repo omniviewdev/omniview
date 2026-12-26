@@ -188,18 +188,18 @@ func form() signals.Form {
 	insecure := of(settingInsecure, false, "", "")
 	return signals.Form{
 		Fields: []signals.SettingField{
-			field(settingURL, "URL", "The address of the server.", signals.SettingURL, true),
-			field(settingUID, "Data source inside Grafana", "The UID of the Prometheus data source that is asked through the Grafana.", signals.SettingText, false),
-			field(settingUsername, "Username", "The username that the token or password is sent with.", signals.SettingText, false),
-			field(settingInsecure, "Allow plain HTTP", "Send requests and the token without TLS.", signals.SettingBoolean, false),
+			field(settingURL, "URL", "", signals.SettingURL, true),
+			field(settingUID, "Data source inside Grafana", "", signals.SettingText, false),
+			field(settingUsername, "Username", "", signals.SettingText, false),
+			field(settingInsecure, "Allow plain HTTP", "", signals.SettingBoolean, false),
 		},
 		CredentialSlots: []signals.CredentialSlot{{Name: Slot, Origins: nil}},
 		Types: []signals.SourceType{
 			product(kindPrometheus, "Prometheus", "A metrics server you run. Also Thanos, Mimir and VictoriaMetrics.", "SiPrometheus", false,
-				of(settingURL, true, "The address of the server.", "https://prometheus.example.com"),
-				of(settingUsername, false, "Only for a server with basic authentication.", ""), insecure),
+				of(settingURL, true, "", "https://prometheus.example.com"),
+				of(settingUsername, false, "", ""), insecure),
 			product(kindGrafana, "Grafana", "Reads the metrics your Grafana already has.", "SiGrafana", false,
-				of(settingURL, true, "The address of the Grafana.", "https://grafana.example.com"),
+				of(settingURL, true, "", "https://grafana.example.com"),
 				of(settingUID, true, "", ""), insecure),
 			product(typeCloud, "Grafana Cloud", "The hosted metrics of a Grafana Cloud account.", "SiGrafana", true,
 				of(settingURL, true, "The query address of your stack's Prometheus, without /api/v1.", "https://prometheus-prod-01-eu-west-0.grafana.net/api/prom"),

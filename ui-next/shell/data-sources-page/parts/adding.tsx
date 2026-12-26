@@ -1,9 +1,9 @@
 import { Button, Checkbox, Field, Notice, RovingGroup, Stack, Text, TextInput } from '@omniviewdev/kit';
-import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, keyOf, makerOf, nameOf, productName, slotOf, sourceKey, startsAnAddress, wantsSignIn, type Product, wholeOf } from '../model';
+import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, isLocal, keyOf, makerOf, nameOf, productName, slotOf, sourceKey, startsAnAddress, wantsSignIn, type Product, wholeOf } from '../model';
 import type { Page } from '../page';
 import { forgetSecrets, NEW_DRAFT, signInOf, type Draft, type Step, type Tried } from '../state';
 import type { Datasource } from '../types';
-import { refusedFields, sentenceOf } from '../words';
+import { refusedFields, sentenceOf, sharedWords } from '../words';
 import { ChoiceCard } from './ChoiceCard';
 import { useRefusal } from './refusal';
 import { SignInFields, signInsOf } from './SignIn';
@@ -29,7 +29,10 @@ export function draftOf(page: Page, product: Product): Draft {
     name = `${base} ${String(at)}`;
   }
 
-  return { ...NEW_DRAFT, product: product.key, step: 'address', name, signIn: product.type?.signInRequired === true ? '' : 'none' };
+  // The only connection there is comes ticked: the last step says what its plugin is told, and the save is the yes.
+  const [only, second] = readersOf(page.snapshot, page.connections, product.keeper.target);
+  const share = new Set(only === undefined || second !== undefined ? [] : [keyOf({ plugin: only.plugin, connection: only.key })]);
+  return { ...NEW_DRAFT, product: product.key, step: 'address', name, signIn: product.type?.signInRequired === true ? '' : 'none', share };
 }
 
 function datasourceOf(product: Product, draft: Draft): Datasource {
@@ -95,7 +98,12 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
     store.write(() => ({ precheck: next }));
   });
   const refusal = product === undefined ? undefined : refusedFields(product.form, draft.tried?.result ?? precheck);
-  const plain = product === undefined ? undefined : refusedFields(product.form, precheck).values().next().value;
+  const unmet = product === undefined ? undefined : refusedFields(product.form, precheck);
+  const plain = unmet?.values().next().value;
+  // A plain address of this computer or a private network is let through by its switch, offered at the address: nothing is wrong to be said of it in red.
+  const offer = isLocal(address) ? fields.find((field) => field.type === 'boolean' && unmet?.has(field.name) === true) : undefined;
+  // Nothing is said red of an address that is still being typed.
+  const said = offer === undefined && (draft.left === true || draft.tried !== undefined);
   const signInNeeded = product?.type?.signInRequired === true && product.type.triesSignIn && (draft.signIn === '' || draft.signIn === 'none')
     ? 'Choose a sign-in.'
     : typed?.fields.some((field) => field.required && (draft.material.get(field.name) ?? '') === '') === true ? 'Fill the sign-in.' : undefined;
@@ -208,7 +216,15 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
               chosen={each.key === draft.product}
               onSelect={() => {
                 // Who will read it was chosen before the type where a chart asked for the source: that stays.
-                store.write((now) => (now.product === each.key ? {} : { ...draftOf(page, each), step: 'type', share: now.share }));
+                store.write((now) => {
+                  if (now.product === each.key) {
+                    return {};
+                  }
+
+                  // What was ticked before stays; else what the product starts with.
+                  const made = draftOf(page, each);
+                  return { ...made, step: 'type', share: now.share.size === 0 ? made.share : now.share };
+                });
               }}
             />
           ))}
@@ -222,18 +238,23 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
             {fields.filter((field) => field.type === 'url').map((field) => {
               const value = draft.values.get(field.name) ?? '';
               return (
-                <TypeField key={field.name} field={field} value={value} error={(startsAnAddress(value) ? undefined : addressProblem(value)) ?? refusal?.get(field.name)} onChange={(next) => {
+                <TypeField key={field.name} field={field} value={value} error={said ? (startsAnAddress(value) ? undefined : addressProblem(value)) ?? refusal?.get(field.name) : undefined} onBlur={() => {
+                  store.write(() => ({ left: true }));
+                }} onChange={(next) => {
                   store.write((now) => ({ values: new Map(now.values).set(field.name, next), tried: undefined }));
                 }} />
               );
             })}
+            {offer === undefined ? null : <div><Button size="compact" onClick={() => {
+              store.write((now) => ({ values: new Map(now.values).set(offer.name, 'true'), tried: undefined }));
+            }}>{nameOf(offer.display)}</Button></div>}
             <Field label="Name" required>
               <TextInput label="Name" value={draft.name} onValueChange={(value) => {
                 store.write(() => ({ name: value, tried: undefined }));
               }} />
             </Field>
             {fields.filter((field) => field.type !== 'url').map((field) => (
-              <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} error={refusal?.get(field.name)} onChange={(value) => {
+              <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} error={said ? refusal?.get(field.name) : undefined} onChange={(value) => {
                 store.write((now) => ({ values: new Map(now.values).set(field.name, value), tried: undefined }));
               }} />
             ))}
@@ -287,7 +308,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
               }} />
             );
           })}
-          {shared.length === 0 ? null : <Text as="p" variant="caption" tone="muted">{`${nameOf(draft.name)} will be told the names of the resources in ${shared.map((about) => nameOf(about.name)).join(', ')}, to find their data.`}</Text>}
+          {shared.length === 0 ? null : <Text as="p" variant="caption" tone="muted">{sharedWords(nameOf(product.keeper.provider.name), shared.map((about) => nameOf(about.name)).join(', '), ', until you stop sharing')}</Text>}
         </Stack>
       ) : null}
       {draft.refused === undefined ? null : <Notice tone="error" live="alert">{draft.refused}</Notice>}

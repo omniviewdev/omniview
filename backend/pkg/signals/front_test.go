@@ -5,14 +5,14 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/credential"
-	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
 const elsewhereURL = "https://elsewhere.example/api"

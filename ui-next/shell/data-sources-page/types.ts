@@ -122,7 +122,8 @@ export type DatasourcesClient = {
   /** What a built-in would refuse of a source as typed, and null for nothing: no person is asked and nothing is sent. */
   readonly refusal: (target: Target, datasource: Datasource) => Promise<TestResult | null>;
   readonly bindings: (about: Target) => Promise<readonly Binding[]>;
-  readonly addBinding: (about: Target, provider: Target, datasource: string, values?: readonly BindingValue[]) => Promise<void>;
+  /** `front` says that the person's press on the Data sources page is the share, which the page says beside it. */
+  readonly addBinding: (about: Target, provider: Target, datasource: string, values?: readonly BindingValue[], front?: boolean) => Promise<void>;
   readonly removeBinding: (about: Target, provider: Target, datasource: string) => Promise<void>;
   /** `source` null removes the choice. */
   readonly setPreference: (about: Target, signal: string, source: Target | null, datasource: string) => Promise<void>;

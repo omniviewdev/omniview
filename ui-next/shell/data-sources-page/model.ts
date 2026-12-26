@@ -85,6 +85,13 @@ const USER_IN_ADDRESS = /^https?:\/\/[^/?#]*@/i;
 /** Whether a value is still the start of an address that is being typed, of which nothing is said yet. */
 export const startsAnAddress = (value: string): boolean => STARTS.some((start) => start.startsWith(value.toLowerCase()));
 
+const LOCAL_HOST = /^(localhost|.*\.localhost|.*\.local|.*\.internal|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|\[::1\]|\[f[cd][0-9a-f]{2}:.*\])$/i;
+
+/** Whether an address is of this computer or of a private network, by the text of its host. */
+export function isLocal(address: string): boolean {
+  return URL.canParse(address) && LOCAL_HOST.test(new URL(address).hostname);
+}
+
 export const holdsUser = (value: string): boolean => USER_IN_ADDRESS.test(value);
 
 /** What keeps a value from being an address, in words for its field: the SDK takes an `http` or `https` URL with no user, no query and no fragment. `undefined` for one that is taken, and for none. */
