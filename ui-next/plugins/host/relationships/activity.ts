@@ -13,11 +13,12 @@ export function useRelationshipActivity(object: string, result: RelationshipsSta
   const stage = !bound ? 'Resolving resource authority' : state.phase === 'ready' ? 'Reading kind names' : 'Reading graph neighbourhood';
   const pending = result.kind === 'loading' || (result.kind === 'failed' && result.busy);
   const failure = result.kind === 'failed' ? [result.problem.code, result.problem.reason].filter(Boolean).join(' · ') : undefined;
-  const missing = result.kind === 'missing';
+  // Nothing is being read for the section: the object is gone from its address, or the host will read it when it has a listing.
+  const stopped = result.kind === 'missing' || result.kind === 'waiting';
   const outside = result.kind === 'outside';
   const readKey = bound && /\/[0-9a-f]{64}$/.test(state.source.key) ? state.source.key.slice(-12) : undefined;
   useEffect(() => {
-    if (paused || missing) {
+    if (paused || stopped) {
       read.current?.finish('cancelled');
       read.current = undefined;
     } else if (outside) {
@@ -37,7 +38,7 @@ export function useRelationshipActivity(object: string, result: RelationshipsSta
       read.current.finish('done', `${data.nodes.length} nodes · ${data.edges.length} edges · ${coverage}`);
       read.current = undefined;
     }
-  }, [object, paused, missing, outside, pending, stage, failure, bound, data, state.coverage, readKey]);
+  }, [object, paused, stopped, outside, pending, stage, failure, bound, data, state.coverage, readKey]);
 
   useEffect(() => () => {
     read.current?.finish('cancelled');
