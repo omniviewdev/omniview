@@ -1762,7 +1762,7 @@ func main() {
 		application.NewService(signals.service),
 		application.NewService(checkService),
 		application.NewService(problemService),
-		application.NewService(problemshistory.New(problemList, authenticatedWindows)),
+		application.NewService(problemshistory.New(problemList, authenticatedWindows, checkHost)),
 		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
 		application.NewService(inventoryBinding),
 		application.NewService(resourceVisuals),

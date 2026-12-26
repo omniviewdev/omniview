@@ -306,8 +306,8 @@ func (s *Service) admit(ctx context.Context, encoded string, limit int, out requ
 	return scope, out.check()
 }
 
-// access says what is served at the moment it is asked, asking the host once of each connection.
-func (s *Service) access() query.Access {
+// AccessOf says what is served at the moment it is asked, asking the host once of each connection.
+func AccessOf(host Host) query.Access {
 	type of struct{ plugin, connection string }
 	connected, serves := map[of]bool{}, map[of]bool{}
 	ask := func(held map[of]bool, one of, holds func(string, string) bool) bool {
@@ -319,7 +319,7 @@ func (s *Service) access() query.Access {
 		return answer
 	}
 	source := func(src problems.Source) bool {
-		return src.Name != checksSource || src.Plugin == "" || ask(connected, of{src.Plugin, src.Connection}, s.config.Host.Connected)
+		return src.Name != checksSource || src.Plugin == "" || ask(connected, of{src.Plugin, src.Connection}, host.Connected)
 	}
 	return query.Access{
 		Source: source,
@@ -331,7 +331,7 @@ func (s *Service) access() query.Access {
 			}
 			// A finding of a connection that checks no longer read is not served, however late the list is told.
 			return r.Source.Name != checksSource || !strings.HasPrefix(r.Key, findingKey) ||
-				ask(serves, of{r.Source.Plugin, r.Source.Connection}, s.config.Host.Serves)
+				ask(serves, of{r.Source.Plugin, r.Source.Connection}, host.Serves)
 		},
 	}
 }
@@ -485,7 +485,7 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 	asked.Fold, asked.Group = in.Fold && in.Group == "", in.Group
 	// Before the list is read: a list read first could lack rows that the checks have published by the time they say so.
 	reads, checking := s.checks()
-	found, err := query.Search(s.config.Registry.Snapshot(), s.access(), asked, in.Cursor, in.Limit)
+	found, err := query.Search(s.config.Registry.Snapshot(), AccessOf(s.config.Host), asked, in.Cursor, in.Limit)
 	if err != nil {
 		return nil, errInvalid()
 	}
@@ -502,7 +502,7 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 		Revision: found.Revision,
 		Reads:    reads,
 		Checking: checking,
-		Resolved: s.config.Registry.HasResolved(s.started),
+		Resolved: s.config.Registry.HasResolved(s.started, AccessOf(s.config.Host).Record),
 		Facets: Facets{
 			Severity: counts(found.Facets.Severity), Category: counts(found.Facets.Category),
 			Connection: counts(found.Facets.Connection), Class: counts(found.Facets.Class), Scope: counts(found.Facets.Scope),
@@ -530,7 +530,7 @@ func (s *Service) Get(ctx context.Context, encoded string) (*Row, error) {
 	if _, err := s.admit(ctx, encoded, maxRequestBytes, &in); err != nil {
 		return nil, err
 	}
-	access := s.access()
+	access := AccessOf(s.config.Host)
 	if r := find(s.config.Registry, in.ID); r != nil && access.Record(r) {
 		row := rowOf(r)
 		return &row, nil
@@ -575,7 +575,7 @@ func (s *Service) ForSubject(ctx context.Context, encoded string) (*SubjectAnswe
 	if _, err := s.admit(ctx, encoded, maxRequestBytes, &in); err != nil {
 		return nil, err
 	}
-	access := s.access()
+	access := AccessOf(s.config.Host)
 	rows := []Row{}
 	for _, r := range s.config.Registry.ForSubject(in.Plugin, in.Connection, in.AddressKey) {
 		if access.Record(r) {

@@ -2,6 +2,7 @@ package history_test
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/problems/history"
 )
 
@@ -26,7 +28,7 @@ func TestResolvedIsReadInPagesTheLatestFirstWithItsGaps(t *testing.T) {
 		started := time.Now()
 		r := &rig{registry: problems.New(nil), windows: &windows{}}
 		defer r.registry.Close()
-		r.service = history.New(r.registry, r.windows)
+		r.service = history.New(r.registry, r.windows, &host{})
 		source := problems.Source{Name: "alerts", Plugin: "demo", Connection: "c1"}
 		r.registry.Watching("demo", "c1", problems.Watched, time.Now())
 		for _, key := range []string{"a", "b", "c"} {
@@ -65,6 +67,15 @@ func TestResolvedIsReadInPagesTheLatestFirstWithItsGaps(t *testing.T) {
 	})
 }
 
+// host says which connections are off, and of which the checks are turned off.
+type host struct{ off, unchecked map[string]bool }
+
+func (h *host) Connected(_, connection string) bool { return !h.off[connection] }
+
+func (h *host) Serves(_, connection string) bool {
+	return !h.off[connection] && !h.unchecked[connection]
+}
+
 type windows struct{ refuse error }
 
 func (w *windows) AdmitCaller(context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
@@ -78,4 +89,80 @@ type rig struct {
 	registry *problems.Registry
 	windows  *windows
 	service  *history.Service
+}
+
+func TestWhatResolvedIsServedAsTheOpenListServesIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &host{off: map[string]bool{}, unchecked: map[string]bool{}}
+		r := &rig{registry: problems.New(nil), windows: &windows{}}
+		defer r.registry.Close()
+		r.service = history.New(r.registry, r.windows, h)
+		started := time.Now()
+		for _, connection := range []string{"c1", "c2"} {
+			source := problems.Source{Name: "checks", Plugin: "demo", Connection: connection}
+			r.registry.Publish(source, []problems.Record{{Key: "f:1", Title: "of " + connection}, {Key: "f:2", Title: "of " + connection}}, nil)
+			r.registry.Publish(source, nil, nil)
+		}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		served := func() (titles []string, total int) {
+			cursor := ""
+			for {
+				page := r.resolved(t, `{"limit":1,"cursor":"`+cursor+`"}`)
+				for _, one := range page.Rows {
+					titles = append(titles, one.Row.Title)
+				}
+				if cursor, total = page.Cursor, page.Total; cursor == "" {
+					return titles, total
+				}
+			}
+		}
+		has := func() bool { return r.registry.HasResolved(started, desktop.AccessOf(h).Record) }
+
+		titles, total := served()
+		assert.Len(t, titles, 4)
+		assert.Equal(t, 4, total)
+
+		h.off["c1"] = true
+		titles, total = served()
+		assert.Equal(t, []string{"of c2", "of c2"}, titles, "one off and one on, page by page")
+		assert.Equal(t, 2, total)
+
+		h.off["c2"] = true
+		titles, total = served()
+		assert.Empty(t, titles)
+		assert.Zero(t, total)
+		assert.False(t, has())
+
+		h.off = map[string]bool{}
+		_, total = served()
+		assert.Equal(t, 4, total, "back with the connection")
+		assert.True(t, has())
+
+		h.unchecked["c1"], h.unchecked["c2"] = true, true
+		_, total = served()
+		assert.Zero(t, total, "checks turned off")
+		assert.False(t, has())
+	})
+}
+
+func TestTheGapsOfAPageAreBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &rig{registry: problems.New(nil), windows: &windows{}}
+		defer r.registry.Close()
+		r.service = history.New(r.registry, r.windows, &host{})
+		for i := range 600 {
+			connection := strconv.Itoa(i)
+			r.registry.Watching("demo", connection, problems.Watched, time.Now())
+			r.registry.Watching("demo", connection, problems.NotConnected, time.Now())
+			time.Sleep(time.Second)
+		}
+		synctest.Wait()
+		total := 0
+		for _, one := range r.resolved(t, `{}`).Gaps {
+			total += len(one.Gaps)
+			assert.NotEqual(t, "0", one.Connection, "the oldest go")
+		}
+		assert.Equal(t, 500, total)
+	})
 }

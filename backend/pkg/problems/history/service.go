@@ -19,13 +19,14 @@ import (
 type Service struct {
 	registry *problems.Registry
 	windows  desktop.Windows
+	host     desktop.Host
 	// started is when the service was made, with the application: nothing that resolved is older.
 	started time.Time
 }
 
 // New returns the service over the list.
-func New(registry *problems.Registry, windows desktop.Windows) *Service {
-	return &Service{registry: registry, windows: windows, started: time.Now()}
+func New(registry *problems.Registry, windows desktop.Windows, host desktop.Host) *Service {
+	return &Service{registry: registry, windows: windows, host: host, started: time.Now()}
 }
 
 func (s *Service) admit(ctx context.Context, encoded string, in *resolvedRequest) error {
@@ -38,8 +39,11 @@ func (s *Service) admit(ctx context.Context, encoded string, in *resolvedRequest
 // maxCursorBytes is the longest cursor: a time and the id of a row.
 const maxCursorBytes = 8 << 10
 
-// maxPage is the most rows of one page, as of a search.
-const maxPage = 500
+// maxPage is the most rows of one page, as of a search, and maxPageGaps the most gaps of one, over all connections.
+const (
+	maxPage     = 500
+	maxPageGaps = 500
+)
 
 type resolvedRequest struct {
 	// Since asks for what came to be listed at this time or later, and is no earlier than the application's start.
@@ -144,9 +148,13 @@ func (s *Service) Resolved(ctx context.Context, encoded string) (*ResolvedAnswer
 		place
 		entry *problems.Resolved
 	}
-	ordered := make([]placed, len(entries))
-	for i, entry := range entries {
-		ordered[i] = placed{place{entry.At.UnixNano(), desktop.RowOf(entry.Record).ID}, entry}
+	// What the open list would not serve now is not served here: the rows come back when it does.
+	access := desktop.AccessOf(s.host)
+	ordered := make([]placed, 0, len(entries))
+	for _, entry := range entries {
+		if access.Record(entry.Record) {
+			ordered = append(ordered, placed{place{entry.At.UnixNano(), desktop.RowOf(entry.Record).ID}, entry})
+		}
 	}
 	slices.SortFunc(ordered, func(a, b placed) int { return a.compare(b.place) })
 	answer := &ResolvedAnswer{
@@ -187,5 +195,31 @@ func (s *Service) gaps(since time.Time) []ConnectionGaps {
 	slices.SortFunc(out, func(a, b ConnectionGaps) int {
 		return cmp.Or(cmp.Compare(a.Plugin, b.Plugin), cmp.Compare(a.Connection, b.Connection))
 	})
+	return latest(out)
+}
+
+// latest keeps the maxPageGaps gaps that began last, over all connections.
+func latest(all []ConnectionGaps) []ConnectionGaps {
+	var from []time.Time
+	for _, one := range all {
+		for _, g := range one.Gaps {
+			from = append(from, g.From)
+		}
+	}
+	if len(from) <= maxPageGaps {
+		return all
+	}
+	slices.SortFunc(from, time.Time.Compare)
+	oldest, out := from[len(from)-maxPageGaps], []ConnectionGaps{}
+	kept := 0
+	for _, one := range all {
+		one.Gaps = slices.DeleteFunc(one.Gaps, func(g Gap) bool { return g.From.Before(oldest) })
+		// Gaps that began at one time may be more than there is room for.
+		one.Gaps = one.Gaps[:min(len(one.Gaps), maxPageGaps-kept)]
+		if len(one.Gaps) != 0 {
+			kept += len(one.Gaps)
+			out = append(out, one)
+		}
+	}
 	return out
 }

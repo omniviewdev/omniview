@@ -64,8 +64,10 @@ function gapLine(host: HostProblems, { plugin, connection, gaps }: ResolvedAnswe
   const spans = all.map((gap) => span(gap.from, gap.to, now));
   const last = all[all.length - 1];
   let summary = `Not seen ${spans[spans.length - 1] ?? ''}`;
-  // One that lasts is what a person needs; of several that are over, how often and how long.
-  if (all.length > 1 && last !== undefined && last.to !== undefined && last.to !== '') {
+  // One that lasts is what a person needs: since when nothing was read. Of several that are over, how often and how long.
+  if (last !== undefined && (last.to === undefined || last.to === '')) {
+    summary = `Not read since ${clock(new Date(last.from), now)}`;
+  } else if (all.length > 1) {
     const total = all.reduce((sum, gap) => sum + (Date.parse(gap.to ?? '') - Date.parse(gap.from)), 0);
     summary = `Not seen ${String(all.length)} times \u00b7 ${length(total)}`;
   }
@@ -159,7 +161,16 @@ export function createResolved(host: HostProblems): Resolved {
         return;
       }
 
-      const found = await (host.api.resolved ?? fromHost)(JSON.stringify({ limit: PAGE }));
+      const ask = host.api.resolved ?? fromHost;
+      const found = await ask(JSON.stringify({ limit: PAGE }));
+      let cursor = found?.cursor ?? '';
+      // The list holds a few thousand at most: every page of it is read, and the gaps are those of the first.
+      while (found !== null && cursor !== '' && current()) {
+        const next = await ask(JSON.stringify({ limit: PAGE, cursor }));
+        found.rows = [...(found.rows ?? []), ...(next?.rows ?? [])];
+        cursor = next?.cursor ?? '';
+      }
+
       if (found === null || !current()) {
         return;
       }

@@ -13,7 +13,7 @@ import type { PluginSource } from '../contributions';
 import { HomeContent } from '../homePage';
 import ProblemsTool from './ProblemsTool';
 import { createHostProblems } from './store';
-import { resolvedOf } from './resolved';
+import { createResolved, resolvedOf } from './resolved';
 import { fakeProblemsService } from './testing';
 
 // What resolved, as a person sees it: the group under the open problems, and the card of Home. The host's service is a fake that says what resolved.
@@ -170,6 +170,21 @@ describe('what resolved, in the Problems tool', () => {
 
 const PLUGINS: PluginSource = { subscribe: () => () => undefined, getSnapshot: () => NONE };
 const NONE: ReturnType<PluginSource['getSnapshot']> = [];
+
+describe('what resolved, page by page', () => {
+  it('reads every page, and says of a connection that is off since when it is not read', async () => {
+    const { service, host } = world();
+    const answer = (ids: readonly string[], cursor: string) => ({ rows: ids.map((id) => resolved(id)), cursor, total: 3, since: at(1, 4), revision: 1, gaps: [{ plugin: 'alpha', connection: 'c-1', gaps: [{ from: at(14, 2), why: 'not connected' }] }] });
+    const api = { ...service.api, resolved: async (encoded: string) => ((JSON.parse(encoded) as { cursor?: string }).cursor === 'more' ? answer(['c'], '') : answer(['a', 'b'], 'more')) };
+    const list = createResolved({ ...host, api });
+    const stop = list.subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(list.getSnapshot().rows.map((one) => one.label)).toEqual(['Label a', 'Label b', 'Label c']);
+    });
+    expect(list.getSnapshot().gaps[0]?.summary).toBe('Not read since 14:02');
+    stop();
+  });
+});
 
 describe('what resolved, on Home', () => {
   const draw = () => {

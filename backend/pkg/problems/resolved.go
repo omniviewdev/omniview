@@ -172,16 +172,15 @@ func (r *Registry) trimResolved(now time.Time) {
 	}
 }
 
-// HasResolved says that [Registry.Resolved] or [Registry.Gaps] of since has something to answer.
-func (r *Registry) HasResolved(since time.Time) bool {
-	r.settleDue()
+// HasResolved says that there is something of since to answer: a resolved record that serves answers, or a gap. serves
+// is asked with no lock held.
+func (r *Registry) HasResolved(since time.Time, serves func(*Record) bool) bool {
+	entries, _ := r.Resolved(since)
+	if slices.ContainsFunc(entries, func(entry *Resolved) bool { return serves(entry.Record) }) {
+		return true
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for id, entry := range r.resolved {
-		if !r.reopened[id] && !entry.ListedAt.Before(since) {
-			return true
-		}
-	}
 	for of, w := range r.watches {
 		for _, g := range w.gaps {
 			if of.ID != "" && g.Why != NotStarted && (g.To.IsZero() || !g.To.Before(since)) {
