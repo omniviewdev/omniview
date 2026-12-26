@@ -9,7 +9,7 @@ import type { RelationshipGraphData } from './read';
 import styles from './RelationshipsSection.module.css';
 import { GRAPH, ROW_MARKS } from './words';
 
-/** The frames and folds of ownership, with every relationship in the ranks. Around one object most relationships are not of ownership: left out of the ranks, they join cards of one column, and their lines have to go round the others. */
+/** The frames and folds of ownership, with every relationship in the ranks. Around one object most relationships are not of ownership. Left out of the ranks, they would join cards of one column, and their lines would have to go round the others. */
 const AROUND: GraphLens = { ...graphLenses.ownership, spine: ['hierarchy', 'flow', 'reference', 'placement'] };
 
 // Membership comes from the rows, not a traversal. In particular, the hub may include an owner for indentation that has no relationship to the centre, or a stub outside this caller's reach.
@@ -37,13 +37,14 @@ function drawingOf({ answer, centre, groups, names }: RelationshipGraphData) {
     }
   }
 
+  // Only the relationships of the centre, as the rows have them. One between two neighbours would put them in different columns, and the line of the farther one to the centre would go round the outside.
   // Source and target already reflect inverse declarations. Preserve the read's sense, strength and age for the shared projection.
   const edges: SceneEdge[] = [];
   const seen = new Set<string>();
   for (const edge of answer.edges) {
     const source = ids[edge.source];
     const target = ids[edge.target];
-    if (source === undefined || target === undefined || source === target) {
+    if (source === undefined || target === undefined || source === target || (source !== centreId && target !== centreId)) {
       continue;
     }
 

@@ -288,6 +288,23 @@ describe('the one-step relationship graph', () => {
     }
   });
 
+  it('draws the relationships of the object, and none between two of its neighbours, so that no line goes round the outside', async () => {
+    // A class that eight volumes and eight claims use, each claim using a volume.
+    const pairs = Array.from({ length: 8 }, (_, index) => index);
+    const answer = neighbourhood([alpha, ...gadgets(16)], [
+      ...pairs.flatMap((index) => [link(index + 1, 0, 'uses'), link(index + 9, 0, 'uses')]),
+      ...pairs.map((index) => link(index + 9, index + 1, 'uses')),
+    ]);
+    const { user } = await open(answer);
+    await user.click(showGraph());
+    expect(graph()).toHaveAccessibleName(/17 resources and 16 relationships/);
+    const lines = [...graph().querySelectorAll('[data-ov-part="line"]')].map((line) => line.getAttribute('d')!);
+    expect(lines).toHaveLength(16);
+    const ys = lines.flatMap((line) => [...line.matchAll(/,(-?[\d.]+)/g)].map(([, y]) => Number(y)));
+    // The first card begins at 0, and a line keeps 8 from a card.
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(-8);
+  });
+
   it('selects and opens only the exact live row, retaining its actions and marks across observations', async () => {
     const child = incarnate(node('gadgets', 'g', 1, 'live', [['bay', 'east']]), 'child');
     const linked = { ...child, resource: { ...child.resource, pluginID: 'other', route: { connection: 'south' } } };
