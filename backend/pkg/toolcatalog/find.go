@@ -5,7 +5,7 @@ type Found struct {
 	// Entry is shared and immutable, as every entry of a generation is. Its own Connections are not filtered by any
 	// policy: a caller uses those of Found.
 	Entry *Entry
-	// Connections are the connected ones that Access.Runs allows. They are a copy.
+	// Connections are the connected ones that Access.Runs allows and Access.Named names. They are a copy.
 	Connections []string
 }
 

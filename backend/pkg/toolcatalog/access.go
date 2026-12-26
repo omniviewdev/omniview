@@ -4,7 +4,7 @@ import "slices"
 
 // Access is the caller's rule of what it may see and use: which entries, on which connections of each, and which
 // connections it may be told of. It is the one rule of Search and Find, so that what is listed, what is found by id and
-// what is said to be missing cannot disagree. All three are required.
+// what is said to be missing cannot disagree. All four are required.
 //
 // At the most connections that an entry lists, connection_count_at_least and actions_unlisted may say "more" than is so for
 // the one entry: what has no room is kept by type, not by entry.
@@ -15,6 +15,9 @@ type Access struct {
 	Entry func(*Entry) bool
 	// Runs says whether the caller may use entry on connection, which is one that the entry is of.
 	Runs func(entry *Entry, connection string) bool
+	// Named says whether an answer may name a connection that an entry runs on: its id is in no row, filter or Found
+	// otherwise. The entry is still listed, and its row says that there are connections it does not count.
+	Named func(plugin, owner, connection string) bool
 	// Connection says whether the caller may be told of a connection of plugin, or, where owner is set, of one that owner
 	// lends it. It decides what is said to be missing, and nothing of an entry. What is of a plugin and of no connection
 	// is seen where an entry of the plugin is. It must answer false for every connection of a plugin that is switched off.
@@ -22,24 +25,31 @@ type Access struct {
 }
 
 // whole says whether every rule is there.
-func (a Access) whole() bool { return a.Entry != nil && a.Runs != nil && a.Connection != nil }
+func (a Access) whole() bool {
+	return a.Entry != nil && a.Runs != nil && a.Named != nil && a.Connection != nil
+}
 
-// seen says whether the caller sees entry, and appends to into the connected connections it may use it on. An entry is seen
+// seen says whether the caller sees entry, and appends to into the connected connections it may use it on and be told of.
+// An entry is seen
 // where it runs on one of its connections, connected or not; a host tool and a plugin's own action have none by their
 // nature.
 func (a Access) seen(entry *Entry, into []string) ([]string, bool) {
 	if !a.Entry(entry) {
 		return into, false
 	}
+	runs := false
 	for _, connection := range entry.Connections {
 		if a.Runs(entry, connection) {
-			into = append(into, connection)
+			runs = true
+			if a.Named(entry.Plugin, entry.Owner, connection) {
+				into = append(into, connection)
+			}
 		}
 	}
 	switch entry.Lane {
 	case LaneHost, LanePluginAction:
 	case LaneOp, LaneAction, LaneConnectionAction:
-		if len(into) == 0 && !slices.ContainsFunc(entry.offline, func(connection string) bool { return a.Runs(entry, connection) }) {
+		if !runs && !slices.ContainsFunc(entry.offline, func(connection string) bool { return a.Runs(entry, connection) }) {
 			return into, false
 		}
 	default:
@@ -90,7 +100,7 @@ func (s *Snapshot) proof(a Access, plugins map[string]bool) Proof {
 }
 
 // lacks says, of an entry, whether actions of its type are missing on a connection that the caller may use it and them on,
-// and whether the entry runs on connections the caller may use it on that it does not list.
+// and whether the entry runs on connections the caller may use it on that it does not list or may not name.
 func (s *Snapshot) lacks(a Access, entry *Entry) (bool, bool) {
 	var actions, connections bool
 	gap := Gap{Plugin: entry.Plugin, Owner: entry.Owner, Connection: "", Type: ""}
@@ -119,8 +129,11 @@ func (s *Snapshot) lacks(a Access, entry *Entry) (bool, bool) {
 			break
 		}
 	}
+	connections = slices.ContainsFunc(entry.Connections, func(connection string) bool {
+		return a.Runs(entry, connection) && !a.Named(entry.Plugin, entry.Owner, connection)
+	})
 	// The connections that an entry has no room for are not among its own: they are looked for among the gaps.
-	if entry.MoreConnections > 0 {
+	if !connections && entry.MoreConnections > 0 {
 		for missing, what := range s.Gaps {
 			if what&MissingConnections != 0 && missing.Plugin == gap.Plugin && missing.Owner == gap.Owner && missing.Type == gap.Type &&
 				a.sees(nil, missing.Plugin, missing.Owner, missing.Connection) && a.Runs(entry, missing.Connection) {

@@ -20,7 +20,7 @@ func snapshotOf(entries ...*Entry) Snapshot {
 
 // open is the access of a caller that sees everything.
 func open() Access {
-	return Access{Entry: func(*Entry) bool { return true }, Runs: func(*Entry, string) bool { return true }, Connection: func(string, string, string) bool { return true }}
+	return Access{Entry: func(*Entry) bool { return true }, Runs: func(*Entry, string) bool { return true }, Named: func(string, string, string) bool { return true }, Connection: func(string, string, string) bool { return true }}
 }
 
 // search is a search that must succeed, with a view that hides nothing.
@@ -160,8 +160,8 @@ func TestRefusedQueries(t *testing.T) {
 			assert.Zero(t, result)
 		})
 	}
-	for _, access := range []Access{{}, {Entry: open().Entry, Runs: open().Runs}, {Connection: open().Connection, Runs: open().Runs},
-		{Entry: open().Entry, Connection: open().Connection}} {
+	for _, access := range []Access{{}, {Entry: open().Entry, Runs: open().Runs, Named: open().Named}, {Connection: open().Connection, Runs: open().Runs, Named: open().Named},
+		{Entry: open().Entry, Connection: open().Connection, Named: open().Named}, {Entry: open().Entry, Runs: open().Runs, Connection: open().Connection}} {
 		_, err := Search(snapshot, access, Query{Text: "widget"})
 		require.ErrorIs(t, err, ErrNoView)
 	}
@@ -307,6 +307,7 @@ func TestSearchShowsOnlyWhatTheViewAllows(t *testing.T) {
 	access := Access{
 		Entry:      func(e *Entry) bool { return e != hidden },
 		Runs:       func(_ *Entry, connection string) bool { return connection != "blocked" },
+		Named:      open().Named,
 		Connection: func(_, _, connection string) bool { return connection != "blocked" },
 	}
 	result, err := Search(snapshot, access, Query{Text: "widget", Hint: Hint{Connection: "blocked"}})
@@ -441,6 +442,7 @@ func TestCompletenessIsOfTheConnectionsTheCallerSees(t *testing.T) {
 	access := Access{
 		Entry:      func(e *Entry) bool { return e.Plugin == "fixture-plugin" },
 		Runs:       func(e *Entry, connection string) bool { return e.Plugin == "fixture-plugin" && connection != "c2" },
+		Named:      open().Named,
 		Connection: func(plugin, _, connection string) bool { return plugin == "fixture-plugin" && connection != "c2" },
 	}
 	hidden, other, mine, ours := ConnectionRef{"fixture-plugin", "c2"}, ConnectionRef{"other", "c1"},
