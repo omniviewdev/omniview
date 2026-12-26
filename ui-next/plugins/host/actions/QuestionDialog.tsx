@@ -1,4 +1,4 @@
-import { ConfirmDialog, Stack, Text } from '@omniviewdev/kit';
+import { ConfirmDialog, Notice, Stack, Text } from '@omniviewdev/kit';
 import { useEffect, useSyncExternalStore } from 'react';
 import { drawnText } from '../../../consent/words';
 import type { ConnectionNames } from '../connectionName';
@@ -39,7 +39,7 @@ function useReading({ about: { items }, reading }: Question) {
 /** The host's question before a run: one small dialog. Nothing has run, and only its verb runs it. */
 export function QuestionDialog({ dialog, names }: { readonly dialog: Question; readonly names: ConnectionNames | undefined }) {
   const { question, about: { items }, notice, mount } = dialog;
-  const { message, dependents, label, destructive, given } = question;
+  const { message, dependents, label, destructive, given, warning } = question;
   const reading = useReading(dialog);
   const title = reading?.title ?? question.title;
   const typedName = reading === undefined ? question.typedName : reading.typedName;
@@ -68,6 +68,7 @@ export function QuestionDialog({ dialog, names }: { readonly dialog: Question; r
       details={
         <Stack gap={8} align="stretch">
           {quiet === undefined && !early ? null : <div data-ov-dependents=""><Text tone="muted">{quiet === undefined ? '\u00a0' : drawnText(quiet)}</Text></div>}
+          {warning === undefined || warning === '' ? null : <Notice tone="warning" live="alert">{drawnText(warning)}</Notice>}
           {notice === undefined ? null : <div role="status"><Text>{notice}</Text></div>}
           {items.length < 2 ? null : (
             <ul className={styles.targets}>

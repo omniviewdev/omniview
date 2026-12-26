@@ -1620,7 +1620,7 @@ describe('the delete dialog of the app, open before the host has read what goes 
       lost = invalidated;
       return () => undefined;
     });
-    const read = Promise.withResolvers<typeof question & { dependents?: string; typedName?: string }>();
+    const read = Promise.withResolvers<typeof question & { dependents?: string; typedName?: string; warning?: string }>();
     const yes = vi.fn();
     const { runner } = setup(true);
     const run = runner.runDelete(deletion, {
@@ -1665,8 +1665,19 @@ describe('the delete dialog of the app, open before the host has read what goes 
     runner.dispose();
   });
 
+  // What depends on an object is said to a person who waits for it, and asks nothing of one who did not: a workload always has some.
+  it('runs an early yes whatever depends on the object', async () => {
+    const { runner, run, read, yes, shown } = started();
+    (await shown()).answer(true);
+    read.resolve({ ...question, dependents: '3 items depend on it.' });
+    await run;
+    expect(yes).toHaveBeenCalledExactlyOnceWith(true);
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
   it.each([
-    ['what depends on it', { dependents: '3 items depend on it.' }],
+    ['a warning the host marks', { warning: 'A finalizer keeps it.' }],
     ['a name to type that was not asked', { typedName: 'item' }],
   ])('asks again where the question shows %s', async (_name, more) => {
     const { runner, run, read, yes, open, shown } = started();
@@ -1708,6 +1719,31 @@ describe('the delete dialog of the app, open before the host has read what goes 
     await run;
     expect(yes).toHaveBeenCalledExactlyOnceWith(true);
     hidden.mockRestore();
+    runner.dispose();
+  });
+
+  it('waits for the host no longer than a question lives, then says that nothing was sent and never sends it', async () => {
+    const { runner, run, read, yes, open, shown } = started();
+    await shown();
+    vi.useFakeTimers();
+    try {
+      open().answer(true);
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(open()).toMatchObject({ pressed: true, blocked: undefined });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(open()).toMatchObject({ pressed: false, blocked: 'No answer. Nothing was sent.' });
+      read.resolve(question);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(open()).toMatchObject({ question, blocked: 'No answer. Nothing was sent.' });
+      open().answer(true);
+      expect(yes).not.toHaveBeenCalled();
+      open().dismiss();
+      await run;
+      expect(yes).toHaveBeenCalledExactlyOnceWith(false);
+    } finally {
+      vi.useRealTimers();
+    }
+
     runner.dispose();
   });
 

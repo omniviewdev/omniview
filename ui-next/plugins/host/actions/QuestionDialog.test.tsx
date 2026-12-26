@@ -149,3 +149,8 @@ it('says that something was not known at the press, and puts the focus back on C
   expect(screen.getByRole('status').textContent).toBe('This was not known when you pressed Delete.');
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
 });
+
+it('draws a warning of the host\'s as one', () => {
+  show({ question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, warning: 'A finalizer keeps it.' } });
+  expect(screen.getByRole('alert').textContent).toBe('A finalizer keeps it.');
+});

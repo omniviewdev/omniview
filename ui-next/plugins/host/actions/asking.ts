@@ -9,6 +9,9 @@ import type { ActionItemV1 } from './types';
 /** What is said of a question whose connection went away, or was made again, under it. */
 const lost = 'The connection was lost. Nothing was sent.';
 
+/** How long the host holds a question: a yes given before it waits no longer for it. */
+const QUESTION_LIFE_MS = 120_000;
+
 /** What a run hands its question: the runner's own state, for as long as the question is open. */
 export type QuestionSeat = {
   readonly id: number;
@@ -48,9 +51,12 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
   /** The yes given before the host asked, with what was typed for it; `no` once the person left instead. */
   let early: { readonly typed: string | undefined } | 'no' | undefined;
   let asked = false;
+  /** Ends the wait of an early yes for a host that does not answer, as one does that still shows a connection to a cluster that stopped. */
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let unanswered = false;
   /** Whether the person left before the question came. */
   const closed = () => early === 'no';
-  const reason = () => why?.() ?? (seat.ready() ? (stands() ? undefined : changedPage) : lost);
+  const reason = () => why?.() ?? (unanswered ? 'No answer. Nothing was sent.' : seat.ready() ? (stands() ? undefined : changedPage) : lost);
   const draw = (next: Drawn) => {
     drawn = next;
     show({ ...next, id, about, kind: 'question', blocked: reason(), answer, dismiss });
@@ -76,6 +82,7 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
     }
 
     drawn = undefined;
+    clearTimeout(deadline);
     seat.hold(undefined);
     unfollow?.();
     signal.removeEventListener('abort', dismiss);
@@ -122,6 +129,10 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
       heard = (yes, typed) => {
         if (yes && drawn !== undefined) {
           early = { typed };
+          deadline = setTimeout(() => {
+            unanswered = true;
+            recheck();
+          }, QUESTION_LIFE_MS);
           draw({ ...drawn, pressed: true });
         } else {
           early = 'no';
@@ -134,6 +145,7 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
     ask: async question => {
       const first = !asked;
       asked = true;
+      clearTimeout(deadline);
       if (signal.aborted || early === 'no') {
         return false;
       }
@@ -142,9 +154,9 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
         return put({ question });
       }
 
-      // The yes given early holds for a question that shows nothing the person has not seen.
+      // The yes given early stands for what was shown. What depends on it is a courtesy to who waits for it; another word to type, or a warning the host marks, asks again.
       const given = early;
-      if (given !== undefined && !question.dependents && (!question.typedName || question.typedName === given.typed)) {
+      if (given !== undefined && !question.warning && (!question.typedName || question.typedName === given.typed)) {
         // As any unsent write, it waits for a window out of sight to show. What happens meanwhile takes the yes back.
         await shown(signal).catch(() => undefined);
         if (signal.aborted || closed()) {
