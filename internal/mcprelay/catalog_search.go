@@ -140,10 +140,15 @@ type searchArguments struct {
 // decodeArguments reads the arguments of a tool of the catalog into out: nothing is decoded past the bound, no member is
 // passed over, and each is read by its own name alone.
 func decodeArguments(raw json.RawMessage, out any) bool {
+	return decodeWithin(raw, out, maxCatalogArgumentBytes)
+}
+
+// decodeWithin is [decodeArguments] for arguments of at most most bytes.
+func decodeWithin(raw json.RawMessage, out any, most int) bool {
 	if len(raw) == 0 {
 		return true
 	}
-	if len(raw) > maxCatalogArgumentBytes || resourcev2.ValidateJSON(raw) != nil || !namedExactly(raw, reflect.TypeOf(out)) {
+	if len(raw) > most || resourcev2.ValidateJSON(raw) != nil || !namedExactly(raw, reflect.TypeOf(out)) {
 		return false
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -286,7 +291,7 @@ func (r *Relay) catalogRead(
 ) (*mcp.CallToolResult, error) {
 	agent, err := r.authority.Session(ctx, session)
 	if err != nil {
-		return r.refusalResult("authenticated session is unavailable"), nil //nolint:nilerr // The refusal is the answer.
+		return r.refusalResult(sessionUnavailable), nil //nolint:nilerr // The refusal is the answer.
 	}
 	read, call, err := r.authority.BindRead(agent, operation, name, "", r.access)
 	if err != nil {

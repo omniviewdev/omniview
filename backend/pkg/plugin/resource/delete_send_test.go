@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -28,12 +27,12 @@ func (*slowLinks) CountDependents(context.Context, string, resourcev2.AccessRout
 	return access.NotCounted()
 }
 
-func (g *slowLinks) LinkedResources(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) (*access.LinkedEvidence, actions.Users) {
+func (g *slowLinks) LinkedResources(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) *access.LinkedEvidence {
 	if g.yet.Load() {
 		g.after.Add(1)
 		time.Sleep(time.Second)
 	}
-	return nil, actions.Users{}
+	return nil
 }
 
 // deleteRig is a controller over one plugin that reads and deletes what it is asked to, noting what it sent.

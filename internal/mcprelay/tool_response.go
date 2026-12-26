@@ -128,7 +128,7 @@ func toolResponse(ctx context.Context, tool ToolInfo, result *mcp.CallToolResult
 		case actions.PluginAnswered(err) && safeToolFailure(code) == toolFailed:
 			return errorResult(changeSentence(tool, code)), nil
 		}
-		return errorResult(safeToolFailure(code)), nil
+		return errorResult(calledFrom(ctx).said(safeToolFailure(code))), nil
 	}
 }
 
