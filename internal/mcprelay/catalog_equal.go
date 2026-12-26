@@ -43,6 +43,7 @@ func sameTool(a, b ToolInfo) bool {
 		a.OpenWorld == b.OpenWorld &&
 		a.BuiltIn == b.BuiltIn &&
 		a.Status == b.Status &&
+		a.refusal == b.refusal &&
 		a.Group == b.Group &&
 		a.Host == b.Host &&
 		a.offering == b.offering &&

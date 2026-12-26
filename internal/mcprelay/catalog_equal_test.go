@@ -104,6 +104,7 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"OutputSchema":         func(t *ToolInfo) { t.OutputSchema = map[string]any{"type": "string"} },
 		"BuiltIn":              func(t *ToolInfo) { t.BuiltIn = !t.BuiltIn },
 		"Status":               func(t *ToolInfo) { t.Status = StatusConflict },
+		"refusal":              func(t *ToolInfo) { t.refusal += "x" },
 		"Group":                func(t *ToolInfo) { t.Group += "x" },
 		"Host":                 func(t *ToolInfo) { t.Host = !t.Host },
 		"offering":             func(t *ToolInfo) { t.offering++ },

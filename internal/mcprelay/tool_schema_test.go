@@ -20,6 +20,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -307,4 +308,23 @@ func TestAPluginsToolWithAPropertyNoClientTakesIsNotListed(t *testing.T) {
 	for _, tool := range listed.Tools {
 		require.NotEqual(t, "alpha_bad", tool.Name)
 	}
+}
+
+// The author of a plugin reads in the log which tool the host refused and why: the rule of the id, or what is wrong with the schema.
+func TestARefusedToolOfAPluginSaysWhy(t *testing.T) {
+	agent := &sdkaction.Presentation{Agent: new(true)}
+	catalog := agentActionTools("github-actions", "GitHub Actions", []sdkaction.Descriptor{
+		{ID: "account-summary", Label: "Summary", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), Presentation: agent},
+		{ID: "bad\nid", Label: "Lines", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), Presentation: agent},
+		{ID: "good", Label: "Good", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), Presentation: agent},
+		{ID: "taken", Label: "Taken", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, Presentation: agent,
+			ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"connection_id": {Type: sdkaction.SchemaString}})},
+	})
+	require.Equal(t, map[string]string{
+		`"github-actions_account-summary"`: "the id of a tool must match " + ident.ToolIDPattern,
+		`"github-actions_bad\nid"`:         "the id of a tool must match " + ident.ToolIDPattern,
+		`"github-actions_taken"`:           "tool parameters leave no room for the connection id",
+	}, refuseUnlistable(catalog))
+	hosted, _ := hostCatalog([]toolcatalog.Family{{ID: "omniview", Name: "Omniview", Tools: []toolcatalog.HostTool{hostToolOf("wrong", sdkaction.EffectRead)}}})
+	require.Equal(t, []string{"the id of a host tool must be omniview/<area>.<verb>.v<major>"}, slices.Collect(maps.Values(refuseUnlistable(hosted))))
 }

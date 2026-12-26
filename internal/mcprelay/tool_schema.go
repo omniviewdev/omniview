@@ -10,22 +10,29 @@ import (
 var listedPropertyName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
 
 // refuseUnlistable gives every tool of the catalog whose input schema a client would leave out without a word the status that says so, and answers why, by the tool's
-// name. The input schema of a tool is one object: the APIs of the models take no union, condition or reference at its top. What depends on another argument is said in the
+// name, with the tools that [toolInfo] refused. The input schema of a tool is one object: the APIs of the models take no union, condition or reference at its top. What depends on another argument is said in the
 // descriptions, and checked by the host. It is asked of the whole catalog, of the host's own tools, the grouped ones and the plugins', so no other code has to know it.
 func refuseUnlistable(catalog []ToolInfo) map[string]string {
 	var refused map[string]string
 	for i := range catalog {
 		tool := &catalog[i]
-		if tool.Status != StatusOK {
+		name, why := tool.MCPName, ""
+		switch {
+		case tool.refusal != "":
+			name, why = echoedName(name), tool.refusal // The name may be anything that a plugin wrote.
+		case tool.Status == StatusOK:
+			why = unlistableSchema(tool.InputSchema)
+		}
+		if why == "" {
 			continue
 		}
-		if why := unlistableSchema(tool.InputSchema); why != "" {
+		if tool.Status == StatusOK {
 			tool.Status = StatusInvalidSchema
-			if refused == nil {
-				refused = map[string]string{}
-			}
-			refused[tool.MCPName] = why
 		}
+		if refused == nil {
+			refused = map[string]string{}
+		}
+		refused[name] = why
 	}
 	return refused
 }
