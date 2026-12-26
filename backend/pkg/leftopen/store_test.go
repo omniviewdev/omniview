@@ -3,6 +3,7 @@ package leftopen_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/leftopen"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -62,6 +64,14 @@ func (h *host) Reach(string, string) leftopen.Reach { return h.reach }
 
 func (h *host) Name(string, string) string { return "prod-eu" }
 
+func (h *host) Held(_, _ string, _ leftopen.Watch) []leftopen.Sighting {
+	held := slices.Clone(h.sightings)
+	for i := range held {
+		held[i].Representation = "native"
+	}
+	return held
+}
+
 func (h *host) Look(_, _ string, watches []leftopen.Watch) []leftopen.Sighting {
 	var out []leftopen.Sighting
 	for _, watch := range watches {
@@ -93,6 +103,8 @@ func newHost(t *testing.T) *host {
 				ID: "resume", Label: "Resume", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Availability: suspended(),
 			},
 			"cordon": {ID: "cordon", Label: "Cordon", ReversedBy: "resume"},
+			// drain declares no conditions of its own.
+			"drain": {ID: "drain", Label: "Drain", ReversedBy: "resume"},
 		},
 		db: &database{values: map[string]map[string]any{}}, time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), incarnation: "first",
 	}
@@ -154,9 +166,9 @@ func (h *host) states() []string {
 func TestARunOpensAnEntryOnlyWhenItSucceededOrItsEndIsUnknown(t *testing.T) {
 	for outcome, want := range map[sdkaction.Outcome][]string{
 		sdkaction.OutcomeSucceeded: {"suspend not_read"}, sdkaction.OutcomeUnknown: {"suspend not_known"},
-		// The provider was reached: a part of it may be done.
-		sdkaction.OutcomeFailed: {"suspend not_known"}, sdkaction.OutcomeCancelled: {"suspend not_known"},
-		sdkaction.OutcomeDenied: {},
+		// A stopped run may have done a part. A failed one that is not a partial result was refused.
+		sdkaction.OutcomeCancelled: {"suspend not_known"},
+		sdkaction.OutcomeFailed:    {}, sdkaction.OutcomeDenied: {},
 	} {
 		h := newHost(t)
 		h.run("suspend", "nightly", outcome)
@@ -417,7 +429,7 @@ func TestARunThatFailedAfterShowingTheStateIsKept(t *testing.T) {
 
 func TestAFailedRunThatChangedNothingIsJudgedByTheNextRead(t *testing.T) {
 	h := newHost(t)
-	h.run("suspend", "nightly", sdkaction.OutcomeFailed)
+	h.run("suspend", "nightly", sdkaction.OutcomeCancelled)
 	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "new", "")}
 	assert.Empty(t, h.states())
 }
@@ -488,8 +500,11 @@ func TestNullEntriesInTheStoreAreSkipped(t *testing.T) {
 func TestAWriteThatFailedIsTriedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHost(t)
-		h.db.refuse = 1
 		h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+		synctest.Wait()
+		// One write, and it fails.
+		h.db.refuse = 1
+		require.True(t, h.store.Dismiss(h.store.List().Entries[0].ID))
 		synctest.Wait()
 		require.False(t, h.store.List().Saved)
 		time.Sleep(time.Minute)
@@ -504,6 +519,84 @@ func TestTheOppositeClosesWhenTheClockWasSetBack(t *testing.T) {
 	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
 	h.time = h.time.Add(-time.Hour)
 	h.run("resume", "nightly", sdkaction.OutcomeSucceeded)
+	assert.Empty(t, h.states())
+}
+
+// A refusal is settled as failed and did nothing. A partial result did a part.
+func TestOnlyAPartlyDoneFailedRunLeavesARow(t *testing.T) {
+	for code, want := range map[string]int{"PARTIAL_RESULT": 1, "FORBIDDEN": 0, "CONFLICT": 0} {
+		h := newHost(t)
+		service, err := hostactivity.NewService(appstate.NewTestService(t).RootDir(), nil)
+		require.NoError(t, err)
+		ctx, run, err := actions.NewAgentRecorder(service, h.store).Begin(t.Context(), access.Confirmation{
+			MCPName: "k8s_drain", PluginID: "k8s", ConnectionID: "prod", SessionID: "123e4567-e89b-42d3-a456-426614174000",
+			Effect: string(sdkaction.EffectWrite),
+		})
+		require.NoError(t, err)
+		run.BindEvidence(ctx, "k8s", resourcev2.ActionRequest{
+			Route: resourcev2.AccessRoute{Connection: "prod"}, Reference: h.reference("node"), Action: "suspend",
+			ExpectedDescriptor: &sdkaction.Descriptor{ID: "suspend", Label: "Suspend", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite},
+		})
+		actions.MarkDeleteDispatched(ctx, nil)
+		run.Observe(actions.ActionSnapshot{Terminal: true, Event: actions.ActionEventDTO{Type: sdkaction.EventError, Error: &apperror.AppError{Code: code}}})
+		assert.Len(t, h.states(), want, code)
+	}
+}
+
+// An agent's run is bound before its question is asked: what is from before the run is what is held when it is sent.
+func TestTheRevisionsFromBeforeTheRunAreReadWhenItIsSent(t *testing.T) {
+	h := newHost(t)
+	h.sightings = []leftopen.Sighting{h.flagged(off(), false, "old", "10")}
+	observer, _ := h.bind("suspend", "nightly")
+	h.sightings = []leftopen.Sighting{h.flagged(off(), false, "old", "11")}
+	dispatch(t, observer)
+	observer.Finish(sdkaction.OutcomeSucceeded)
+	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "cache", "11")}
+	assert.Equal(t, []string{"suspend not_read"}, h.states())
+}
+
+func TestARevisionSeenWithoutTheStateWhileTheRunGoesOnIsFromBeforeIt(t *testing.T) {
+	h := newHost(t)
+	observer, _ := h.bind("suspend", "nightly")
+	dispatch(t, observer)
+	h.shows(h.flagged(off(), false, "live", "11"))
+	observer.Finish(sdkaction.OutcomeSucceeded)
+	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "cache", "11")}
+	assert.Equal(t, []string{"suspend not_read"}, h.states())
+	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "cache", "13")}
+	assert.Empty(t, h.states())
+}
+
+// A node that somebody else cordoned is not listed as this person's by a drain, with a button that ends their cordon.
+func TestAStateThatWasThereBeforeTheRunIsNotOurs(t *testing.T) {
+	h := newHost(t)
+	h.sightings = []leftopen.Sighting{h.flagged(on(), false, "live", "1")}
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	assert.Empty(t, h.states())
+	h.incarnation = "second"
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	assert.Len(t, h.states(), 1, "what was held is of another object")
+}
+
+func TestARowOfOurOwnStaysAsItIsWhenTheRunRepeats(t *testing.T) {
+	h := newHost(t)
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	first := h.store.List().Entries[0]
+	h.sightings = []leftopen.Sighting{h.flagged(on(), false, "live", "1")}
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	rows := h.store.List().Entries
+	require.Len(t, rows, 1)
+	assert.Equal(t, first.RunID, rows[0].RunID)
+	assert.Equal(t, first.At, rows[0].At)
+}
+
+func TestAnActionWithoutConditionsClosesOnANewRevisionReadAfterIt(t *testing.T) {
+	h := newHost(t)
+	h.sightings = []leftopen.Sighting{h.flagged(off(), false, "old", "1")}
+	h.run("drain", "nightly", sdkaction.OutcomeSucceeded)
+	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "cache", "1")}
+	assert.Len(t, h.states(), 1)
+	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "cache", "2")}
 	assert.Empty(t, h.states())
 }
 

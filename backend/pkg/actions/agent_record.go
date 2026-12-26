@@ -266,6 +266,7 @@ func (r *AgentRun) BindEvidence(ctx context.Context, plugin string, input resour
 
 func (r *AgentRun) Observe(snapshot ActionSnapshot) {
 	if snapshot.Terminal {
+		r.notePartial(&snapshot.Event)
 		if failure := snapshot.Event.Error; failure != nil {
 			switch {
 			// An end that nobody observed has no class: its row says that the outcome is unknown, and not that the host failed.

@@ -558,6 +558,7 @@ func nativeActionFailureEvent(err error, requestID string, writes bool) ActionEv
 	// Only a call's one reply and a stream that never opened come here: nothing of the run was reported before either.
 	event := failedActionEvent(err, requestID)
 	event.refused = refusedRun(MarkRefused(err))
+	event.wroteNothing = resourcev2.IsWriteRefused(err)
 	return event
 }
 

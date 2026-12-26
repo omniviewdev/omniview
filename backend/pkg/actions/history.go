@@ -92,6 +92,26 @@ type RunObserver interface {
 // runDispatchObserver is told once that its run reached the provider, before the outcome. It does no I/O.
 type runDispatchObserver interface{ Dispatched() }
 
+// runPartialObserver is told, before the outcome, that a run that failed had done a part (PARTIAL_RESULT). A failure
+// without it was refused.
+type runPartialObserver interface{ Partial() }
+
+// partialResult is the code of a run that did a part of what it was asked.
+const partialResult = "PARTIAL_RESULT"
+
+func (r *ownedRecording) notePartial(event *ActionEventDTO) {
+	// A run that did nothing of what it was asked ends so too, and says it with its proof.
+	if event.Error == nil || event.Error.Code != partialResult || event.refused || event.wroteNothing {
+		return
+	}
+	r.mu.Lock()
+	observer := r.observer
+	r.mu.Unlock()
+	if told, ok := observer.(runPartialObserver); ok {
+		told.Partial()
+	}
+}
+
 type runFinishReserver interface {
 	ReserveFinish(sdkaction.Outcome)
 }
@@ -295,6 +315,14 @@ func (j *joinedRunObserver) Dispatched() {
 	for _, observer := range j.observers {
 		if told, ok := observer.RunObserver.(runDispatchObserver); ok {
 			told.Dispatched()
+		}
+	}
+}
+
+func (j *joinedRunObserver) Partial() {
+	for _, observer := range j.observers {
+		if told, ok := observer.RunObserver.(runPartialObserver); ok {
+			told.Partial()
 		}
 	}
 }

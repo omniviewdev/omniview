@@ -112,6 +112,20 @@ func TestAReadWithTheRevisionFromBeforeTheRunIsNotNewer(t *testing.T) {
 	require.Empty(t, rig.states())
 }
 
+// The list of a connection can be slow: a run does not wait for it.
+func TestSendingARunDoesNotWaitForABusySession(t *testing.T) {
+	rig := newLeftOpenRig(t)
+	observer := rig.store.BindActionRun(context.Background(), actions.RunStart{
+		RunID: "run", PluginID: "p1", Dispatched: func() bool { return true },
+		Request: resourcev2.ActionRequest{Route: rig.session.target.Route, Reference: rig.record.Reference, Action: "suspend"},
+	})
+	rig.session.mu.Lock()
+	defer rig.session.mu.Unlock()
+	told, ok := observer.(interface{ Dispatched() })
+	require.True(t, ok)
+	told.Dispatched()
+}
+
 func TestARemovedOrReplacedObjectCloses(t *testing.T) {
 	for _, change := range []string{"removed", "replaced", "not listed"} {
 		t.Run(change, func(t *testing.T) {

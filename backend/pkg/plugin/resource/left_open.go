@@ -38,21 +38,45 @@ func (l leftOpenConnections) Name(pluginID, connection string) string {
 	return l.c.connectionNameOf(pluginID, connection)
 }
 
-func (l leftOpenConnections) Look(pluginID, connection string, watches []leftopen.Watch) []leftopen.Sighting {
+// currentRowsLocked says that what the session holds stands as current.
+func (s *sourceSession) currentRowsLocked() bool {
+	return s.hasSnapshot && !s.closed && s.ctx.Err() == nil && !s.readCurrentStale &&
+		(s.status.State == sourceStateFollowing || s.status.State == sourceStateFinished)
+}
+
+// sessionsOf are the sessions of a connection.
+func (l leftOpenConnections) sessionsOf(pluginID, connection string) []*sourceSession {
 	sc := l.c.sources
 	sc.mu.Lock()
+	defer sc.mu.Unlock()
 	var sessions []*sourceSession
 	for _, session := range sc.sessions {
 		if session.pluginID == pluginID && session.target.Route.Connection == connection {
 			sessions = append(sessions, session)
 		}
 	}
-	sc.mu.Unlock()
+	return sessions
+}
+
+func (l leftOpenConnections) Held(pluginID, connection string, watch leftopen.Watch) []leftopen.Sighting {
+	var held []leftopen.Sighting
+	for _, session := range l.sessionsOf(pluginID, connection) {
+		if !session.mu.TryLock() {
+			continue
+		}
+		if seen, ok := session.sightLocked(watch, nil); ok && session.currentRowsLocked() {
+			held = append(held, seen)
+		}
+		session.mu.Unlock()
+	}
+	return held
+}
+
+func (l leftOpenConnections) Look(pluginID, connection string, watches []leftopen.Watch) []leftopen.Sighting {
 	var sightings []leftopen.Sighting
-	for _, session := range sessions {
+	for _, session := range l.sessionsOf(pluginID, connection) {
 		session.mu.Lock()
-		if session.hasSnapshot && !session.closed && session.ctx.Err() == nil && !session.readCurrentStale &&
-			(session.status.State == sourceStateFollowing || session.status.State == sourceStateFinished) {
+		if session.currentRowsLocked() {
 			for _, watch := range watches {
 				if seen, ok := session.sightLocked(watch, nil); ok {
 					sightings = append(sightings, seen)
@@ -87,6 +111,7 @@ func (s *sourceSession) sightLocked(watch leftopen.Watch, only map[string]*sourc
 		return none, false
 	}
 	seen := s.sighting(watch)
+	seen.Representation = binding.Representation.ID
 	member, held := s.members[key]
 	if held && member.header != nil {
 		seen.Reference, seen.Coverage = member.header.reference, member.header.coverage

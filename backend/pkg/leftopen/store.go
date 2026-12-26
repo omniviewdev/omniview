@@ -7,7 +7,9 @@
 //
 // Until a held record has shown the state, only a record newer than the run (read after it, with another revision than the
 // one held before it) that offers the opening action again closes the entry: a state still on its way looks like one that is
-// over, and a read begun after a run can still hold what was there before it.
+// over, and a read begun after a run can still hold what was there before it. An action that declares no conditions of its
+// own, as a drain does, closes on a newer record with a new revision. A run whose state was held before it was sent opens
+// nothing: that state is somebody else's doing.
 package leftopen
 
 import (
@@ -34,6 +36,8 @@ const (
 	maxEntries = 500
 	// verdictGrain is how old the time of the last proof may get before it is written again.
 	verdictGrain = time.Minute
+	// maxBefore bounds the revisions from before a run that are kept: the newest are the ones that a cache still holds.
+	maxBefore = 16
 	// writeRetry is how long after a write that failed the next one is made.
 	writeRetry = 30 * time.Second
 )
@@ -64,6 +68,9 @@ type Connections interface {
 	Reach(plugin, connection string) Reach
 	// Look answers what the sessions of a connection hold of the watched objects, one sighting of each object for each session.
 	Look(plugin, connection string, watches []Watch) []Sighting
+	// Held is what the sessions hold of a watched object. It is asked while a run is sent, so it waits for no session: a
+	// busy one is left out, as if it held nothing.
+	Held(plugin, connection string, watch Watch) []Sighting
 }
 
 // Watcher is told by the sessions of the objects that entries are about. Neither method calls back.
@@ -90,9 +97,10 @@ type Sighting struct {
 	ID string
 	// Source names the read of the session, and Newer says that it began after the run ended.
 	Source string
-	// Revision is the source's own of the record, empty where it gives none.
-	Revision string
-	Newer    bool
+	// Revision is the source's own of the record, empty where it gives none, and Representation the one that was read.
+	Revision       string
+	Representation string
+	Newer          bool
 	// Gone says that the object of Reference was removed or replaced. Absent says that a whole listing does not have the address.
 	Gone, Absent bool
 	Reference    resourcev2.ResourceReference
@@ -163,9 +171,12 @@ type Config struct {
 type Store struct {
 	config Config
 
-	mu       sync.Mutex
-	entries  map[string]*entry // by key
-	pending  map[string]*entry // by run
+	mu      sync.Mutex
+	entries map[string]*entry // by key
+	pending map[string]*entry // by run
+	// lifted are, by object, the revisions held when an opposite was sent: what still shows the state at one of them is
+	// from before that run.
+	lifted   map[string][]string
 	dropped  uint64
 	revision uint64
 	order    uint64
@@ -189,7 +200,7 @@ func Open(config Config) *Store {
 		config.Now = time.Now
 	}
 	s := &Store{
-		config: config, mu: sync.Mutex{}, entries: map[string]*entry{}, pending: map[string]*entry{},
+		config: config, mu: sync.Mutex{}, entries: map[string]*entry{}, pending: map[string]*entry{}, lifted: map[string][]string{},
 		dropped: 0, revision: 0, order: 0, damaged: false, unsaved: false, closed: false,
 		watched: atomic.Pointer[map[[2]string][]Watch]{}, writing: sync.Mutex{}, readOnly: false,
 		wake: make(chan struct{}, 1), tell: make(chan struct{}, 1), done: make(chan struct{}),
@@ -334,16 +345,19 @@ func (s *Store) Watches(plugin, connection string) []Watch {
 	return (*s.watched.Load())[[2]string{plugin, connection}]
 }
 
-func keyOf(e *entry) string {
-	address := e.Reference.Address
+// objectKey names an object of a connection. The same name in another system is another object.
+func objectKey(plugin, connection, target string, address resourcev2.ResourceAddress) string {
 	// The host names a connection's authority anew at every connect.
 	address.Authority = "-"
 	key, err := resourcev2.AddressKey(address)
 	if err != nil {
-		key = e.ID
+		key = address.ID
 	}
-	// The same name in another system is another object.
-	return e.Plugin + "\x00" + e.Connection + "\x00" + e.Target + "\x00" + key + "\x00" + e.Action
+	return plugin + "\x00" + connection + "\x00" + target + "\x00" + key
+}
+
+func keyOf(e *entry) string {
+	return objectKey(e.Plugin, e.Connection, e.Target, e.Reference.Address) + "\x00" + e.Action
 }
 
 func sameObject(a, b resourcev2.ResourceReference) bool {
@@ -398,6 +412,8 @@ type run struct {
 	order  uint64
 	target string
 	began  atomic.Bool
+	// partial says that a run that failed had done a part.
+	partial atomic.Bool
 }
 
 // BindActionRun observes a run of an instance action that names its opposite, or that is the opposite of an entry.
@@ -406,27 +422,15 @@ func (s *Store) BindActionRun(_ context.Context, start actions.RunStart) actions
 	if request.Scope() != sdkaction.ScopeInstance {
 		return nil
 	}
-	o := &run{store: s, start: start, opening: s.opening(&start), order: 0, target: "", began: atomic.Bool{}}
+	o := &run{store: s, start: start, opening: s.opening(&start), order: 0, target: "", began: atomic.Bool{}, partial: atomic.Bool{}}
 	if o.opening == nil && !slices.ContainsFunc(s.Watches(start.PluginID, request.Route.Connection), func(w Watch) bool {
 		return w.Address.ID == request.Reference.Address.ID
 	}) {
 		return nil
 	}
 	o.target = s.config.Connections.Reach(cmp.Or(start.ConnectionOwner, start.PluginID), request.Route.Connection).Target
-	s.mu.Lock()
-	s.order++
-	o.order = s.order
-	s.mu.Unlock()
 	if e := o.opening; e != nil {
-		e.Order, e.Target = o.order, o.target
-		// What a session holds now is from before the run, whenever it is read again.
-		var running time.Time
-		watch := Watch{ID: e.ID, Address: e.Reference.Address, Representation: "", Since: running}
-		for _, seen := range s.config.Connections.Look(e.Plugin, e.Connection, []Watch{watch}) {
-			if seen.Revision != "" && !slices.Contains(e.Before, seen.Revision) {
-				e.Before = append(e.Before, seen.Revision)
-			}
-		}
+		e.Target = o.target
 	}
 	// No input is kept.
 	var kept resourcev2.ActionRequest
@@ -477,19 +481,92 @@ func (e *entry) connectionPlugin() string {
 func (*run) Affected(*sdkaction.AffectedFrame) {}
 
 // Dispatched keeps the run from the moment it reaches the provider, so that what a session shows before the run ends counts,
-// and so that a host that stops now knows of it. It does no I/O: the writer does.
+// and so that a host that stops now knows of it. It does no I/O, which the writer does, and waits for no session.
 func (r *run) Dispatched() {
-	if r.opening == nil || !r.began.CompareAndSwap(false, true) {
+	if !r.began.CompareAndSwap(false, true) {
 		return
 	}
 	s := r.store
+	// What a session holds now is from before the run, whenever it is read again. A run can have waited on its question since
+	// it was bound.
+	request := &r.start.Request
+	var running time.Time
+	held := s.config.Connections.Held(r.start.PluginID, request.Route.Connection,
+		Watch{ID: r.start.RunID, Address: request.Reference.Address, Representation: "", Since: running})
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// The order of the runs is the order in which they were sent.
+	s.order++
+	r.order = s.order
+	object := objectKey(r.start.PluginID, request.Route.Connection, r.target, request.Reference.Address)
+	if s.isOppositeLocked(request, r.start.PluginID, r.target) {
+		if len(s.lifted) >= maxEntries {
+			clear(s.lifted)
+		}
+		var revisions []string
+		for i := range held {
+			revisions = append(revisions, held[i].Revision)
+		}
+		s.lifted[object] = revisions
+	}
+	if r.opening == nil || s.wasThereLocked(r.opening, object, held) {
+		return
+	}
 	pending := *r.opening
-	pending.At, pending.openIn = s.config.Now(), map[string]bool{}
+	pending.Order, pending.At, pending.openIn = r.order, s.config.Now(), map[string]bool{}
+	for i := range held {
+		pending.seenBefore(held[i].Revision)
+	}
 	s.pending[pending.RunID] = &pending
 	s.dirtyLocked()
 }
+
+// isOppositeLocked says that the run is the opposite of an entry.
+func (s *Store) isOppositeLocked(request *resourcev2.ActionRequest, plugin, target string) bool {
+	for _, held := range [...]map[string]*entry{s.entries, s.pending} {
+		for _, e := range held {
+			if e.Plugin == plugin && e.Connection == request.Route.Connection && e.Target == target &&
+				e.Reverse == request.Action && sameObject(e.Reference, request.Reference) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// wasThereLocked says that a record held before the run showed the state already: the opposite was offered then.
+func (s *Store) wasThereLocked(e *entry, object string, held []Sighting) bool {
+	if e.Rule == nil {
+		return false
+	}
+	before, lifted := s.lifted[object]
+	for i := range held {
+		seen := &held[i]
+		stale := lifted && (seen.Revision == "" || slices.Contains(before, seen.Revision))
+		if stale || seen.Body == nil || seen.Representation != e.Rule.Representation ||
+			!sameIncarnation(e.Reference.Incarnation, seen.Reference.Incarnation) {
+			continue
+		}
+		if body, err := seen.Body(); err == nil && Judge(e.Rule.When, body, seen.Coverage, "") == Offered {
+			return true
+		}
+	}
+	return false
+}
+
+// seenBefore keeps a revision that is from before the run.
+func (e *entry) seenBefore(revision string) {
+	if revision == "" || slices.Contains(e.Before, revision) {
+		return
+	}
+	if len(e.Before) == maxBefore {
+		e.Before = e.Before[1:]
+	}
+	e.Before = append(slices.Clip(e.Before), revision)
+}
+
+// Partial is told before Finish of a run that failed having done a part.
+func (r *run) Partial() { r.partial.Store(true) }
 
 // Finish opens the entry of a run that reached the provider and may have done something, and closes those whose opposite
 // succeeded.
@@ -515,23 +592,7 @@ func (r *run) Finish(outcome sdkaction.Outcome) {
 	var opened *entry
 	if pending := s.pending[r.start.RunID]; pending != nil {
 		delete(s.pending, r.start.RunID)
-		keep := false
-		switch outcome {
-		case sdkaction.OutcomeSucceeded, sdkaction.OutcomeUnknown:
-			pending.Unknown, keep = outcome == sdkaction.OutcomeUnknown, true
-		case sdkaction.OutcomeFailed, sdkaction.OutcomeCancelled:
-			// A part of it may be done, as of a drain that cordoned and then timed out. Where no session showed the state, a row
-			// that is there stays as it is, and a new one is not known until a read says.
-			before := s.entries[keyOf(pending)]
-			if pending.Verdict.IsZero() {
-				pending.Unknown = true
-				keep = before == nil || !sameIncarnation(before.Reference.Incarnation, pending.Reference.Incarnation)
-			} else {
-				keep = true
-			}
-		case sdkaction.OutcomeDenied:
-		}
-		if keep {
+		if s.keptLocked(pending, outcome, r.partial.Load()) {
 			pending.Since = s.config.Now()
 			s.commitLocked(pending)
 			opened = pending
@@ -550,6 +611,30 @@ func (r *run) Finish(outcome sdkaction.Outcome) {
 		s.look(opened.Plugin, opened.Connection)
 	}
 	s.changed()
+}
+
+// keptLocked says whether the run that ended leaves its entry, and marks one whose state is not known.
+func (s *Store) keptLocked(pending *entry, outcome sdkaction.Outcome, partial bool) bool {
+	switch outcome {
+	case sdkaction.OutcomeSucceeded, sdkaction.OutcomeUnknown:
+		pending.Unknown = outcome == sdkaction.OutcomeUnknown
+		return true
+	case sdkaction.OutcomeFailed, sdkaction.OutcomeCancelled:
+		// A part of it may be done, as of a drain that cordoned and then timed out. A session that showed the state proves it.
+		if !pending.Verdict.IsZero() {
+			return true
+		}
+		// The host settles nothing as failed but a partial result and a refusal.
+		if outcome == sdkaction.OutcomeFailed && !partial {
+			return false
+		}
+		// A row that is there stays as it is, and a new one is not known until a read says.
+		pending.Unknown = true
+		before := s.entries[keyOf(pending)]
+		return before == nil || !sameIncarnation(before.Reference.Incarnation, pending.Reference.Incarnation)
+	case sdkaction.OutcomeDenied:
+	}
+	return false
 }
 
 // look judges what the host holds of a connection now.
@@ -658,6 +743,11 @@ func (s *Store) judgeLocked(e *entry, seen *Sighting, now time.Time, open map[st
 	if shown {
 		open[e.ID] = seen.Reference
 	}
+	// While the run goes on, a record without the state is from before it, or from on its way.
+	if !shown && !closed && s.pending[e.RunID] == e && seen.Revision != "" {
+		e.seenBefore(seen.Revision)
+		return false, true
+	}
 	switch {
 	case old:
 	case shown:
@@ -705,8 +795,12 @@ func judge(e *entry, seen *Sighting) (bool, bool) {
 		if !e.Verdict.IsZero() {
 			return false, later
 		}
-		// Not shown yet: it may be on its way. It is over when the action that opened it is offered again.
-		return false, seen.Newer && e.Opening != nil && e.Opening.Representation == e.Rule.Representation &&
+		// Not shown yet: it may be on its way. It is over when the action that opened it is offered again. One without
+		// conditions cannot say so: a revision that is new tells that the record is not one from before.
+		if e.Opening == nil {
+			return false, seen.Newer && len(e.Before) != 0 && seen.Revision != ""
+		}
+		return false, seen.Newer && e.Opening.Representation == e.Rule.Representation &&
 			Judge(e.Opening.When, body, seen.Coverage, "") == Offered
 	case Unknown:
 	}

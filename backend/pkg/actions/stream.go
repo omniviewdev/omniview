@@ -826,6 +826,7 @@ func (h *Hub) observeActionStreamEvent(ctx context.Context, handle *actionHandle
 		}
 		safe = lost
 	}
+	safe.wroteNothing = resourcev2.IsWriteRefused(event.Error)
 	outcome, terminal := safe.Type.Outcome()
 	h.runs.update(handle, safe, terminal)
 	if !terminal {
