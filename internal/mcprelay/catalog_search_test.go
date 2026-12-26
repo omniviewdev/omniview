@@ -258,6 +258,7 @@ func pageOf(t *testing.T, snapshot toolcatalog.Snapshot, query toolcatalog.Query
 	open := toolcatalog.Access{
 		Entry:      func(*toolcatalog.Entry) bool { return true },
 		Runs:       func(*toolcatalog.Entry, string) bool { return true },
+		Named:      func(string, string, string) bool { return true },
 		Connection: func(string, string, string) bool { return true },
 	}
 	frame := newReplyFrame(context.Background(), "omniview", kindTools, "")
