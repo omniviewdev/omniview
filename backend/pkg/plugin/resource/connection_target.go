@@ -551,15 +551,16 @@ func (c *controller) endMovedConnection(pluginID, connectionID string) {
 	ending.running++
 	ends := c.targets.ends
 	c.targets.mu.Unlock()
-	go func() {
-		defer func() {
-			c.targets.mu.Lock()
-			if ending.running--; ending.running == 0 {
-				delete(c.targets.ending, key)
-				close(ending.over)
-			}
-			c.targets.mu.Unlock()
-		}()
+	over := func() {
+		c.targets.mu.Lock()
+		if ending.running--; ending.running == 0 {
+			delete(c.targets.ending, key)
+			close(ending.over)
+		}
+		c.targets.mu.Unlock()
+	}
+	started := c.background.start(func(quit context.Context) {
+		defer over()
 		if ends != nil {
 			// What does not end here is logged by what ends it, and tried again at the answer.
 			_ = ends(pluginID, connectionID)
@@ -567,11 +568,14 @@ func (c *controller) endMovedConnection(pluginID, connectionID string) {
 		if !c.connectionStarted(pluginID, connectionID) {
 			return
 		}
-		if _, err := c.StopConnection(invocation.HostContext(context.Background()), pluginID, connectionID); err != nil {
+		if _, err := c.StopConnection(invocation.HostContext(quit), pluginID, connectionID); err != nil {
 			c.logger.Warnw(context.Background(), "a connection that reaches another system could not be stopped",
 				"pluginID", pluginID, "connection_id", connectionID, "errorClass", telemetryutil.ErrorClass(err))
 		}
-	}()
+	})
+	if !started {
+		over() // The quit ends the clients with their plugins.
+	}
 }
 
 func (c *controller) writeConnectionTexts(pluginID, name string, texts map[string]string) error {
