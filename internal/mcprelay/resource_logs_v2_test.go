@@ -267,6 +267,7 @@ func TestALogsToolOfAPluginThatServesV2IsReadThroughV2OverHTTPAndOneThatServesV1
 			require.Len(t, tools, 1)
 			tool := tools[0]
 			h := newHarness(t)
+			h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 			h.relay.connections = &laneHTTPConnections{
 				fakeConnections: &fakeConnections{
 					Service:     service,

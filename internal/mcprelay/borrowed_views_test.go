@@ -100,6 +100,7 @@ func borrowedActionSession(t *testing.T, started bool) *mcp.ClientSession {
 	h.hub.declared["flux"] = []sdkaction.Descriptor{reconcile}
 	h.hub.mu.Unlock()
 	h.relay.discoveryTimeout = 10 * time.Millisecond
+	h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 	h.relay.connections = &stalledNativeDiscovery{hubFake: h.hub}
 	h.relay.borrowedConnections = func(ctx context.Context, _, _ string, startedOnly bool) ([]sdktypes.Connection, error) {
 		if err := ctx.Err(); err != nil {

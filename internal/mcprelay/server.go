@@ -551,6 +551,10 @@ func (r *Relay) stopListenerOwned() {
 	r.unlisten = nil
 	status := r.statusLocked()
 	r.authority.Retire()
+	// A relay that does not listen again holds nothing while the last requests drain.
+	if !r.cfg.Enabled || r.stopped {
+		r.reconcileHoldLocked()
+	}
 	r.mu.Unlock()
 	if cancel != nil {
 		cancel()

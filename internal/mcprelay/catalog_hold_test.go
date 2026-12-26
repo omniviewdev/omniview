@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net"
+	"net/http"
 	"runtime/pprof"
 	"sync"
 	"sync/atomic"
@@ -147,6 +148,26 @@ func TestTheRelayHoldsTheResourceFillWhileItListens(t *testing.T) {
 	reads, entries = h.settled()
 	require.EqualValues(t, 1, reads, "off reads no type")
 	require.Zero(t, entries)
+}
+
+// A relay that is turned off holds nothing while the requests of its listener drain; one that restarts keeps what it holds.
+func TestTurningTheRelayOffReleasesBeforeTheDrain(t *testing.T) {
+	h := newHoldRig(t, nil)
+	held := -1
+	drain := h.relay.drain
+	h.relay.drain = func(ctx context.Context, server *http.Server, closeSessions func()) error {
+		held = resourceEntryCount(h.relay.Catalog())
+		return drain(ctx, server, closeSessions)
+	}
+	h.turn(t, true)
+	_, entries := h.settled()
+	require.NotZero(t, entries)
+
+	require.NoError(t, h.settings.RotateToken(h.ctx))
+	require.Equal(t, entries, held, "a restart keeps them")
+
+	h.turn(t, false)
+	require.Zero(t, held)
 }
 
 // A listener that could not be had holds nothing, and the retry that has it holds.

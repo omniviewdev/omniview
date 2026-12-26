@@ -1321,6 +1321,7 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 	source.actions = true
 	service := newLaneService(t, controller)
 	metrics := &fakeMetricReader{}
+	h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 	h.relay.connections = &laneHTTPConnections{
 		fakeConnections: &fakeConnections{
 			Service:     service,
