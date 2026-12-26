@@ -588,10 +588,14 @@ func (c *controller) healthObserveCheck(pluginID, connectionID string, asked *he
 //
 //nolint:gocognit // one switch over the verdicts, with the in-flight rule; splitting it would scatter the lock.
 func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEntry, finding healthFinding) {
-	inventoryChanged := false
+	inventoryChanged, used := false, false
 	defer func() {
 		if inventoryChanged {
 			c.notifyInventory()
+		}
+		// Once the monitor's locks are let go.
+		if used {
+			c.askRefused(key.plugin, key.connection, false)
 		}
 	}()
 	read := c.sources.followedByWindow(key.plugin, key.connection)
@@ -635,6 +639,7 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 			c.healthArmAfter(key, entry, healthRetryFirst)
 		}
 	case healthOK:
+		used = read
 		// A loss, or failures a window's check saw that never became one, ends here: every window is told, because one may be
 		// showing the failure its own check found, or that of a call it made. Failures that only the host saw are told to nobody:
 		// a window that is told CONNECTED opens everything that it reads again.
