@@ -691,9 +691,10 @@ func main() {
 	// The proxy and the extra certificate authorities apply to every client that starts from the default transport, so they go in
 	// before any of them is made. A certificate file that cannot be used is skipped, and the system roots stay in force.
 	var networkController *netconfig.Controller
-	if transport, ok := http.DefaultTransport.(*http.Transport); ok {
+	networkTransport, _ := http.DefaultTransport.(*http.Transport)
+	if networkTransport != nil {
 		var certificateErrors []error
-		networkController, certificateErrors = netconfig.Install(transport, netconfig.FromValues(coreSettings.CategoryValues(coresettings.Network.ID)))
+		networkController, certificateErrors = netconfig.Install(networkTransport, netconfig.FromValues(coreSettings.CategoryValues(coresettings.Network.ID)))
 		for _, certificateErr := range certificateErrors {
 			fmt.Fprintf(os.Stderr, "network: %v\n", certificateErr)
 		}
@@ -705,8 +706,9 @@ func main() {
 			enabled, _ := settingsProvider.GetBool(coresettings.ResourceVisualsRemoteArtwork)
 			return enabled
 		},
-		Client: nil, // the hardened artwork client
-		Now:    nil, // time.Now
+		Network: networkTransport,
+		Client:  nil, // the hardened artwork client
+		Now:     nil, // time.Now
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: cannot open chart icon cache: %v\n", err)

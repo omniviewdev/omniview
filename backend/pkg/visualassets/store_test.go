@@ -102,18 +102,19 @@ func TestPutRefusesBombsOversizeAndOtherFormats(t *testing.T) {
 	require.Less(t, len(bomb), MaxInputBytes)
 	_, err = d.Put(t.Context(), "bomb.png", bomb)
 	require.ErrorIs(t, err, ErrTooLarge)
-	_, err = d.Put(t.Context(), "tall.png", pngOf(t, image.NewGray(image.Rect(0, 0, 1, maxPNGSide+1))))
+	_, err = d.Put(t.Context(), "tall.png", pngOf(t, image.NewGray(image.Rect(0, 0, 1, maxBitmapSide+1))))
 	require.ErrorIs(t, err, ErrTooLarge)
 
-	_, err = d.Put(t.Context(), "big.png", append(solidPNG(t, 2, 2), make([]byte, MaxInputBytes)...))
+	_, err = d.Put(t.Context(), "big.png", append(solidPNG(t, 2, 2), make([]byte, maxBitmapBytes)...))
 	require.ErrorIs(t, err, ErrTooLarge)
 
 	_, err = d.Put(t.Context(), "clear.png", pngOf(t, image.NewNRGBA(image.Rect(0, 0, 2, 2))))
 	require.ErrorIs(t, err, ErrInvalidImage)
 
 	for name, data := range map[string][]byte{
-		"photo.gif":  []byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;"),
-		"photo.jpg":  {0xFF, 0xD8, 0xFF, 0xE0},
+		"photo.bmp":  []byte("BM\x00\x00"),
+		"page":       []byte("no picture"),
+		"masked.gif": solidPNG(t, 2, 2),
 		"masked.svg": solidPNG(t, 2, 2), // the extension must agree with the content
 		"masked.png": []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>`),
 	} {

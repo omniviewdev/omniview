@@ -57,8 +57,8 @@ var ResourceVisuals = settings.Category{
 		"remoteArtwork": {
 			ID:    "remoteArtwork",
 			Label: "Download chart icons",
-			Description: "Show the icon a Helm chart declares when it is published on raw.githubusercontent.com. " +
-				"Omniview then contacts GitHub, which sees your network address and the icons requested.",
+			Description: "Show the icon that a Helm chart declares. Omniview then asks the web server that the chart names, " +
+				"which sees your network address and the icons requested.",
 			Type:    settings.Toggle,
 			Default: false,
 		},
