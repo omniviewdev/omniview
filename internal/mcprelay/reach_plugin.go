@@ -107,4 +107,16 @@ func (c *Config) pluginWideView(scope Scope, name func(pluginID string) string) 
 	return view
 }
 
-var errNoPluginTools = errors.New("the plugin has no tools that run without a connection")
+// keepsOff says whether the choice for the tools of a plugin that run on no connection keeps the tool of this name off, whatever is
+// saved for it alone.
+func (c *Config) keepsOff(name string, catalog []ToolInfo) bool {
+	return slices.ContainsFunc(catalog, func(t ToolInfo) bool {
+		reach, chosen := c.PluginReach[t.PluginID]
+		return chosen && t.Status == StatusOK && t.MCPName == name && t.pluginWide() && reach != ReachChange && (reach != ReachRead || t.canChange())
+	})
+}
+
+var (
+	errNoPluginTools = errors.New("the plugin has no tools that run without a connection")
+	errKeptOff       = errors.New("the tool stays off: choose Change for the tools of the plugin without a connection")
+)

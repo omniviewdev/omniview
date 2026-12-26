@@ -762,6 +762,9 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		// A global override is keyed by the tool's name alone: it records which plugin owns that name now, so that no other plugin can inherit it.
 		if scope.global() {
+			if override.Enabled != nil && *override.Enabled && before.keepsOff(mcpName, s.Relay.catalog) {
+				return settingsWithoutConfirmation(errKeptOff)
+			}
 			override.Owner = s.Relay.ownerOfLocked(mcpName)
 		}
 		if err := next.SetToolOverride(scope, mcpName, override); err != nil {

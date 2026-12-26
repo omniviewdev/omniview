@@ -487,3 +487,19 @@ func TestTheRuleOfARemovedConnectionSaysWhatItsToolsMay(t *testing.T) {
 	require.True(t, view.Gone)
 	require.Equal(t, 1, view.ChangingTools)
 }
+
+// Under a choice for all of them, one tool that runs on no connection cannot be turned on by itself: nobody is asked for what does nothing.
+func TestASingleToolIsNotTurnedOnUnderAChoiceThatKeepsItOff(t *testing.T) {
+	r, _, person := newReach(t)
+	wide := Scope{PluginID: "widgets"}
+	for _, reach := range []Reach{ReachRead, ReachNever} {
+		r.reach(t, wide, reach)
+		asked := len(person.questions())
+		require.ErrorIs(t, r.service.SetToolOverride(r.settingsCtx, Scope{}, "widgets_tidy", ToolOverride{Enabled: new(true)}), errKeptOff)
+		require.Len(t, person.questions(), asked)
+	}
+	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, Scope{}, "widgets_tidy", ToolOverride{Enabled: new(false)}))
+	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, Scope{}, "widgets_remove", ToolOverride{Enabled: new(true)}), "it runs on connections")
+	r.reach(t, wide, ReachDefault)
+	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, Scope{}, "widgets_tidy", ToolOverride{Enabled: new(true)}))
+}
