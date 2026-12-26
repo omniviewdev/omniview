@@ -60,6 +60,8 @@ type hit struct {
 	matched     int
 	score       int
 	recent      int
+	// borrowed is that of [matches].
+	borrowed bool
 }
 
 func effectRank(effect sdkaction.Effect) int {
@@ -88,12 +90,24 @@ func laneRank(lane Lane) int {
 func compareHits(a, b hit) int {
 	return cmp.Or(
 		cmp.Compare(b.matched, a.matched),
+		compareBorrowed(a.borrowed, b.borrowed),
 		cmp.Compare(b.score, a.score),
 		cmp.Compare(effectRank(a.entry.Effect), effectRank(b.entry.Effect)),
 		cmp.Compare(a.recent, b.recent),
 		cmp.Compare(laneRank(a.entry.Lane), laneRank(b.entry.Lane)),
 		cmp.Compare(a.entry.ID, b.entry.ID),
 	)
+}
+
+// compareBorrowed orders a hit that matches by its own words before one that destroys and borrows one.
+func compareBorrowed(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
 }
 
 // scored is the hit of an entry that matches as found says, lifted by the hint. Its connections are not yet its own.
@@ -110,7 +124,7 @@ func (q ranking) scored(entry *Entry, connections []string, found matches) hit {
 		recent = len(q.recent)
 	}
 	return hit{
-		entry: entry, connections: nil, count: len(connections), matched: bits.OnesCount16(found.words), score: found.score * lift / percent, recent: recent,
+		entry: entry, connections: nil, count: len(connections), matched: bits.OnesCount16(found.words), score: found.score * lift / percent, recent: recent, borrowed: found.borrowed,
 	}
 }
 
