@@ -709,12 +709,23 @@ func main() {
 		}
 	}
 	settingsProvider := coreSettings.Provider()
+	artworkHold, err := coresettings.HoldArtwork(filepath.Join(stateDir.Root(), "visuals", "download-held"), settingsStore != nil, settingsStore, coreSettings.RejectedSettingIDs())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: cannot keep chart icons from being downloaded after a restart: %v\n", err)
+	}
+	if artworkHold.Held() {
+		// The switch says what is so, and the person can turn it on. Nothing is saved.
+		if _, err = settingsProvider.CommitSettings(context.Background(), map[string]any{coresettings.ResourceVisualsRemoteArtwork: false}, nil); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: chart icons are not downloaded, but the setting does not show it: %v\n", err)
+		}
+	}
 	visualArtwork, err := visualassets.NewRemote(visualassets.RemoteOptions{
 		Store: visualAssets, Dir: filepath.Join(stateDir.Root(), "visuals", "remote"),
 		Enabled: func() bool {
 			enabled, _ := settingsProvider.GetBool(coresettings.ResourceVisualsRemoteArtwork)
-			return enabled
+			return enabled && !artworkHold.Held()
 		},
+		Shown:   artworkHold.Held, // off is off, but for a hold
 		Network: networkTransport,
 		Client:  nil, // the hardened artwork client
 		Now:     nil, // time.Now
@@ -1484,6 +1495,7 @@ func main() {
 		PluginManager:        pluginManager,
 		PluginRegistryClient: pluginRegistryClient,
 		ResourceVisuals:      visualEngine,
+		ArtworkHold:          artworkHold,
 		GraphHistory:         graphIngest,
 		Checks:               checkHost,
 		InstalledPlugins:     graphIngest.PluginsInstalled,

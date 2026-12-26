@@ -73,6 +73,8 @@ type Store struct {
 	log  logging.Logger
 	path string
 	cfg  config
+	// replaced: the file could not be read when it was opened, and this one took its place.
+	replaced bool
 }
 
 // Open opens (or creates) a bbolt database at path.
@@ -89,6 +91,9 @@ func Open(path string, opts ...Option) (*Store, error) {
 	if err := recoverScrub(path, cfg); err != nil {
 		return nil, fmt.Errorf("resolve an interrupted scrub: %w", err)
 	}
+	// bbolt takes an empty file for a new one. No file is a new install; an empty one is what is left of an old one.
+	info, statErr := os.Stat(path)
+	emptied := statErr == nil && info.Size() == 0
 	db, current, err := openDatabase(path, cfg)
 	if err != nil {
 		return nil, err
@@ -98,10 +103,14 @@ func Open(path string, opts ...Option) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("initialize buckets: %w", err)
 	}
-	s := &Store{db: &guardedDB{mu: sync.RWMutex{}, inner: db}, log: nil, path: path, cfg: cfg}
+	s := &Store{db: &guardedDB{mu: sync.RWMutex{}, inner: db}, log: nil, path: path, cfg: cfg, replaced: emptied || current != ""}
 	s.finishOpen(entries, current, scrubIsOwed)
 	return s, nil
 }
+
+// Replaced reports whether the file that was there could not be read, or was empty, when this store was opened. What a person chose is then
+// not known, which is not the same as nothing chosen yet.
+func (s *Store) Replaced() bool { return s != nil && s.replaced }
 
 // maxLinkHops bounds how many symbolic links resolveDatabasePath follows.
 const maxLinkHops = 16
