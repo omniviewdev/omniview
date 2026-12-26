@@ -37,14 +37,14 @@ const (
 	// window's bounds there, when it is shown and after each resize.
 	nativeSystemArgument = "--test-consent-native-system"
 	// nativeLateArgument is followed by how long the page's request for its question is held back.
-	nativeLateArgument   = "--test-consent-native-late="
-	nativeProofLate      = "native-late"
-	nativeFitArgument    = "--test-consent-native-fit="
-	nativeBoundsLog      = "bounds.txt"
-	nativeProofTimeout   = 15 * time.Second
-	nativeProofClose     = "native-close"
-	nativeProofWarm      = "native-warm"
-	nativeProofFit       = "native-fit"
+	nativeLateArgument = "--test-consent-native-late="
+	nativeProofLate    = "native-late"
+	nativeFitArgument  = "--test-consent-native-fit="
+	nativeBoundsLog    = "bounds.txt"
+	nativeProofTimeout = 15 * time.Second
+	nativeProofClose   = "native-close"
+	nativeProofWarm    = "native-warm"
+	nativeProofFit     = "native-fit"
 )
 
 //go:embed testdata
