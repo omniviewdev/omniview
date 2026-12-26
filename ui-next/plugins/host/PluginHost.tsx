@@ -183,7 +183,7 @@ import { connectedOf, portNamesOf } from './portNames';
 import { countPresses, lastPress } from './presses';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
 import { useGuardedHeader } from './pageFailures';
-import { linkedPageOf, useDetailCommands, useHostDeleteEntry } from './detailResource';
+import { linkedPageOf, useDetailCommands, useReturnOnceDeleted, useHostDeleteEntry } from './detailResource';
 import { usePageMemory, type TabPageMemory } from './pageMemory';
 import { ownData } from './detailScope';
 import { askedRecord } from './inspectRecord';
@@ -1662,7 +1662,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   useDraftFlag(tabs, tabId, location, unsaved);
   const { state, view } = source;
   useReportSettled(detailSettled(source));
-  const { guardedCommands, menuRevision, onMenuNotice, source: shown, gone, operationFallback } = useDetailCommands({ actions, entry, tabId, location, connection: readIn, selection, chosen, deletes, bind }, evidence);
+  const { guardedCommands, menuRevision, onMenuNotice, source: shown, gone, requested, operationFallback } = useDetailCommands({ actions, entry, tabId, location, connection: readIn, selection, chosen, deletes, bind }, evidence);
   const { definition } = page;
   // What the person arranged for this kind of page (the order and hiding of its tabs and sections) is filed under the type the page shows, else under the page: the same scope as the list of the type.
   const windowLayouts = useContext(ColumnLayoutsContext);
@@ -1697,6 +1697,9 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       },
     }
     : undefined;
+  const listPage = list !== undefined && (listKind === 'list' || listKind === 'filter-list') ? list.page : undefined;
+  const listRoute = useMemo((): Route | undefined => (listPage === undefined ? undefined : { plugin: entry.id, contribution: listPage, params: readIn === undefined ? {} : { connection: readIn } }), [entry.id, listPage, readIn]);
+  useReturnOnceDeleted(requested, gone, { tabs, tabId, route, list: listRoute });
   const pluginName = entry.contribution.plugin.name;
   // Published frames carry labels. The footer reads the tab's description instead, which retains the list crumb's actual route.
   const name = useConnectionName(scope, names, entry.id, connection);

@@ -310,7 +310,7 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
   const view = render(host(link));
   return {
     user: userEvent.setup(), rows, detail, refresh, refreshing,
-    unmount: view.unmount, reload: () => tabs?.reload(),
+    unmount: view.unmount, reload: () => tabs?.reload(), tabs: () => tabs!,
     deleteFromList: (target: ResourceDeleteTargetV1) => askFromList?.([target]),
     deleteFromKept: (target: ResourceDeleteTargetV1) => askKept?.([target]),
     kept: () => askKept !== undefined,
@@ -1173,14 +1173,15 @@ describe('host resource deletion', () => {
     });
   });
 
-  it('keeps the detail open after acceptance and offers return only after the source reports absence', async () => {
-    const { user, detail } = scenario(route('widget', { name: 'alpha' }));
+  it('keeps the detail open after acceptance, and goes back to the list once the source reports absence', async () => {
+    const { user, detail, open } = scenario(route('widgets'));
+    expect(await screen.findByRole('heading', { name: 'Widgets' })).toBeVisible();
+    open(route('widget', { name: 'alpha' }));
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
     const main = within(screen.getByRole('main'));
     expect(main.getByText('Deletion requested')).toBeVisible();
     expect(main.getByText('Observed first-alpha')).toBeVisible();
     expect(main.getByText('Needs repair')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Return to Widgets' })).not.toBeInTheDocument();
 
     act(() => {
       detail.set({ ...ALPHA, terminating: true }); 
@@ -1192,8 +1193,28 @@ describe('host resource deletion', () => {
     act(() => {
       detail.set(undefined); 
     });
-    expect(screen.getByText('Resource no longer exists')).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'alpha' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Widgets' })).toBeVisible();
+    expect(screen.queryByText('Resource no longer exists')).not.toBeInTheDocument();
+    // What was asked is still said where the person now is.
+    expect(screen.getAllByText('Deletion requested').length).toBeGreaterThan(0);
+  });
+
+  it('moves nobody who left the page before the object was gone', async () => {
+    const { user, detail, tabs } = scenario(route('widget', { name: 'alpha' }), undefined, { captureTabs: true });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const first = tabs().getSnapshot().active!;
+    act(() => {
+      tabs().open({ route: { plugin: 'acme', contribution: 'gadgets', params: { connection: 'north' } } }, { how: 'new' });
+    });
+    expect(await screen.findByRole('heading', { name: 'Gadgets' })).toBeVisible();
+    act(() => {
+      detail.set(undefined); 
+    });
+    expect(screen.getByRole('heading', { name: 'Gadgets' })).toBeVisible();
+    act(() => {
+      tabs().activate(first);
+    });
+    expect(await screen.findByText('Resource no longer exists')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Return to Widgets' }));
     expect(screen.getByRole('heading', { name: 'Widgets' })).toBeVisible();
   });

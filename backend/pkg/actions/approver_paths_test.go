@@ -365,7 +365,7 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 					Object: "", Action: first.Action, Scope: nil,
 				},
 				CatalogRevision: f.catalog.catalog.Stamp.Changes, Stage: "action-batch",
-				Subject: &access.Subject{Name: "2 resources", Kind: f.catalog.catalog.Resource.Types[0].DisplayName, Meta: first.Route.Connection},
+				Subject: &access.Subject{Name: "2 " + plural(f.catalog.catalog.Resource.Types[0].DisplayName), Kind: f.catalog.catalog.Resource.Types[0].DisplayName, Meta: first.Route.Connection},
 				Title:   "Restart (2 selected)?", Message: "This restarts (2 selected).", Label: "Restart", Effect: string(sdkaction.EffectWrite),
 				ProviderDeclared: true, DescriptorDigest: digest, Generation: "test-generation", Parameters: []access.Given{{Name: "replicas", Value: "18446744073709551615"}},
 			}

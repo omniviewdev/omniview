@@ -130,6 +130,11 @@ it('says what is deleted before the host has answered, from what the window hold
   expect(answer).toHaveBeenCalledExactlyOnceWith(true, undefined);
 });
 
+it('counts what is deleted by its kind', () => {
+  show(reading, [item('web'), item('api')], catalog(false));
+  expect(screen.getByRole('dialog', { name: 'Delete 2 Gadgets?' })).toBeDefined();
+});
+
 it('asks for the name at once of a type whose delete takes its contents', () => {
   const { answer, verb } = show(reading, [item('web')], catalog(true));
   fireEvent.change(screen.getByRole('textbox', { name: 'Type web to delete' }), { target: { value: 'web' } });

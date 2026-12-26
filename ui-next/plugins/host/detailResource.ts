@@ -1,7 +1,8 @@
 import type { PageHeaderCommands, PageHeaderProps, PageOperation } from '@omniviewdev/kit';
 import type { ContributionV1, DetailPageViewV1, DetailSource, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import type { PageTab, TabId } from '../../shell';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { PageTab, Route, TabId, TabsStore } from '../../shell';
+import type { TabRoute } from '../../shell/core/tabs';
 import { useActionHeader } from './actions/header';
 import type { WindowActionHost } from './actions/host';
 import { useDetailActionPage } from './actions/pages';
@@ -49,6 +50,8 @@ export type DetailCommands = {
   readonly onMenuNotice: (title: string) => void;
   readonly source: DetailSource;
   readonly gone: boolean;
+  /** Whether a delete of the object was asked for in this window. */
+  readonly requested: boolean;
   readonly operationFallback: PageOperation | undefined;
 };
 
@@ -88,6 +91,7 @@ export function useDetailCommands({ actions, entry, tabId, location, connection,
     onMenuNotice,
     source: gone ? { ...source, state: { ...state, title: 'Resource no longer exists' } } : source,
     gone,
+    requested,
     operationFallback: requested && !gone && view !== undefined ? DELETE_PENDING : running && view !== undefined ? DELETE_RUNNING : undefined,
   };
 }
@@ -99,4 +103,46 @@ export function linkedPageOf(plugin: string, connection: string | undefined, ref
     // The object as the header's menu names it, to the items that open what is linked to it.
     menu: { plugin, connection, reference: () => reference, tab },
   };
+}
+
+/** Where a page of an object goes once that object is deleted: the list of its type, in the tab and at the route the page stands at. */
+export type DeletedPage = {
+  readonly tabs: TabsStore;
+  readonly tabId: TabId;
+  readonly route: TabRoute;
+  /** `undefined` where the type has no list to go to. */
+  readonly list: Route | undefined;
+};
+
+/**
+ * The page on which a delete was asked for leaves for its list once the object is gone: there is nothing left to see on it. Where the person came from that list they go back to it as they left it; else the list takes
+ * the page's place. A person who left the page meanwhile is not moved, and a page that is opened for an object already deleted stays as it is.
+ */
+export function useReturnOnceDeleted(requested: boolean, gone: boolean, { tabs, tabId, route, list }: DeletedPage) {
+  const [openedRequested] = useState(requested);
+  const left = useRef(false);
+  // The cleanup runs where the page is hidden or taken down with the delete still on its way.
+  useLayoutEffect(() => {
+    if (!requested || openedRequested) {
+      return;
+    }
+
+    return () => {
+      left.current = true;
+    };
+  }, [requested, openedRequested]);
+  useEffect(() => {
+    const now = tabs.getSnapshot();
+    const tab = now.tabs[tabId];
+    if (!gone || openedRequested || left.current || list === undefined || now.active !== tabId || tab?.location.route !== route) {
+      return;
+    }
+
+    const before = tab.history.entries[tab.history.index - 1];
+    if (before !== undefined && before.kind !== 'extension-view' && before.plugin === list.plugin && before.contribution === list.contribution) {
+      tabs.back(tabId);
+    } else {
+      tabs.navigate(tabId, { route: list }, { history: 'replace', source: 'page' });
+    }
+  }, [gone, openedRequested, tabs, tabId, route, list]);
 }

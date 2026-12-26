@@ -518,13 +518,16 @@ func isOfPlugin(target invocation.Target) bool {
 
 func resourceSubject(target invocation.Target, displayName string, count int) *access.Subject {
 	kind, ok := apperror.PublicText(displayName, subjectLabelRunes)
-	if !ok {
+	many := "resources"
+	if ok {
+		many = plural(kind)
+	} else {
 		kind = target.ResourceType
 	}
 	name := target.Object
 	switch {
 	case count > 1:
-		name = fmt.Sprintf("%d resources", count)
+		name = fmt.Sprintf("%d %s", count, many)
 	case name != "":
 	case target.ResourceType != "":
 		name = target.ResourceType

@@ -13,7 +13,7 @@ import type { ConnectionNames } from '../connectionName';
 import type { HostConnections } from '../connections';
 import { routeKey, textParamsOf, type PluginSource } from '../contributions';
 import { PAGE_POINTS, useOwnerOutlets, useResourceOffers } from '../DetailOutlets';
-import { linkedPageOf, useDetailCommands, useHostDeleteEntry } from '../detailResource';
+import { linkedPageOf, useDetailCommands, useHostDeleteEntry, useReturnOnceDeleted } from '../detailResource';
 import type { PageFrames } from '../frameLifetime';
 import { useGraphShow, type Graphs } from '../graphHost';
 import { detailAbout, listAbout } from '../pageAbout';
@@ -231,7 +231,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
 
   const reference = current?.record.reference;
   const evidence: DetailPageViewV1 = { source, resourceReference: reference, record: recordOf };
-  const { guardedCommands, menuRevision, onMenuNotice, source: displayed, operationFallback } = useDetailCommands({ actions, entry, tabId, location, connection, selection, chosen, deletes, bind }, evidence);
+  const { guardedCommands, menuRevision, onMenuNotice, source: displayed, gone: deleted, requested, operationFallback } = useDetailCommands({ actions, entry, tabId, location, connection, selection, chosen, deletes, bind }, evidence);
   // What the person arranged of the tabs is filed under the type, as for a plugin's page of it and its list.
   const windowLayouts = useContext(ColumnLayoutsContext);
   const layout = useMemo<DetailLayoutBinding | undefined>(
@@ -252,15 +252,19 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const subject = record?.record.reference.address ?? (withheld === undefined ? undefined : address);
 
   const pluginName = contribution.plugin.name;
-  const face = useMemo(() => {
+  const listRoute = useMemo(() => {
     const listed = listOf(contribution.pages, target.provider, type);
+    return listed === undefined ? undefined : { plugin, contribution: listed.page, params: { ...listed.params, connection } };
+  }, [contribution, target, type, plugin, connection]);
+  useReturnOnceDeleted(requested, deleted, { tabs, tabId, route, list: listRoute });
+  const face = useMemo(() => {
     return {
       tab: { title: `${name} · ${title}`, icon: 'box' as const, visual },
       path: [pluginName, ...(connectionName === undefined ? [] : [connectionName]), title, name],
       scope: [{ label: 'Connection', role: 'connection' as const, icon: 'server' as const, text: connectionName ?? 'Choose connection' }],
-      ...(listed === undefined ? {} : { list: { plugin, contribution: listed.page, params: { ...listed.params, connection } } }),
+      ...(listRoute === undefined ? {} : { list: listRoute }),
     };
-  }, [name, title, visual, pluginName, connectionName, contribution, target, type, plugin, connection]);
+  }, [name, title, visual, pluginName, connectionName, listRoute]);
   const generation = useRouteGeneration(frames, route);
   useLayoutEffect(() => {
     const about = detailAbout(recordOf) ?? listAbout(target);
