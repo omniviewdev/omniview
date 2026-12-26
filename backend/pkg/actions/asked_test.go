@@ -820,3 +820,34 @@ func TestACountThatDidNotComeIsSaidNotToBeKnown(t *testing.T) {
 	require.Equal(t, "Dependents not known.", asked.Question.Dependents)
 	require.Empty(t, asked.Question.Warning, "it is no warning")
 }
+
+// A read's yes hands something out, and no form and no sheet stands for it: a call that says "yes" with no question behind it is asked, on every lane.
+func TestAReadThatNeedsAYesIsAskedThoughTheCallSaysYes(t *testing.T) {
+	for _, lane := range []string{laneUnary, laneRead, laneRun, laneFront} {
+		t.Run(lane, func(t *testing.T) {
+			rig := newAskedRig(t, sdkaction.EffectRead, true)
+
+			_, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, lane, rig.encoded(t), "")
+
+			require.NoError(t, err)
+			require.Equal(t, 1, rig.apart)
+		})
+	}
+}
+
+// An action of the access group hands out a credential or widens who holds one, as the token request does: a write with no form, which a page's "yes" with no
+// question behind it ran unasked.
+func TestAnAccessActionThatNeedsAYesIsAskedThoughTheCallSaysYes(t *testing.T) {
+	for _, lane := range []string{laneUnary, laneRun, laneFront} {
+		t.Run(lane, func(t *testing.T) {
+			rig := newAskedRig(t, sdkaction.EffectWrite, true)
+			rig.fixture.list[0].Group, rig.fixture.list[0].ParamsSchema = "access", nil
+			rig.request.Input = resourcev2.Value{Kind: "null"}
+
+			_, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, lane, rig.encoded(t), "")
+
+			require.NoError(t, err)
+			require.Equal(t, 1, rig.apart)
+		})
+	}
+}
