@@ -23,7 +23,7 @@ func TestAYesHoldsOverAFillReadOfACatalogThatIsTooLargeToCompare(t *testing.T) {
 	reads := func() int {
 		object.catalogMu.Lock()
 		defer object.catalogMu.Unlock()
-		return object.catalogCalls
+		return int(object.catalogCalls.Load())
 	}
 
 	done := write("delete", map[string]any{})

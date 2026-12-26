@@ -131,8 +131,8 @@ func TestAClientFindsDescribesAndCallsAnEntry(t *testing.T) {
 		if !slices.Contains(catalogToolNames(), tool.Name) {
 			continue
 		}
-		encoded, err := json.Marshal(tool)
-		require.NoError(t, err)
+		encoded, encodeErr := json.Marshal(tool)
+		require.NoError(t, encodeErr)
 		t.Log(tool.Name, len(encoded))
 		listedBytes += len(encoded)
 		first, _, found := strings.Cut(tool.Description, ". ")

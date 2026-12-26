@@ -108,7 +108,7 @@ func accepts(t *testing.T, schema any, arguments map[string]any) {
 func catalogReadsOf(provider *lazyCatalogProvider) int {
 	provider.catalogMu.Lock()
 	defer provider.catalogMu.Unlock()
-	return provider.catalogCalls
+	return int(provider.catalogCalls.Load())
 }
 
 func TestADescriptionOfAResourceEntryIsWhatItsCallTakes(t *testing.T) {
