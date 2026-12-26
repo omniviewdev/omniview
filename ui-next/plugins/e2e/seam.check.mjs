@@ -3858,6 +3858,8 @@ async function checkPluginsPage(browser, engine, binary, work) {
       },
     );
     assert.deepEqual(calls.slice(onCalls), [['SetPluginEnabled', DUP, true], ['ReloadPlugin', DUP]], `${engine}: Enable is two calls of the host: turn it on, then start it`);
+    // The rail is drawn apart from the row, and may follow it.
+    await waitUntil('the rail to list what the rows say', async () => JSON.stringify((await railOf(page)).map((entry) => entry.name)) === JSON.stringify(railFor(await rowsOf(page))), 15_000).catch(() => undefined);
     assert.deepEqual((await railOf(page)).map((entry) => entry.name), railFor(await rowsOf(page)), `${engine}: after Enable the rail lists the plugin again, as its row says`);
     assert.deepEqual((await railOf(second)).map((entry) => entry.name), ['Seam Fixture', 'Seam Fixture Copy'], `${engine}: and so does the second window's`);
 
@@ -8719,7 +8721,12 @@ async function terminalCloseBusy({ page, base, engine, wire, streams, note }, id
     });
   await takeKeyboard(page);
   await typeLine(page, 'sleep 60');
-  const busy = await busyWith(base, id, 'sleep', engine);
+  let busy = await busyWith(base, id, 'sleep', engine);
+  // Between the shell's fork and its handing over of the terminal the host knows the program only as a child, with no process group.
+  await waitUntil('the terminal to be held by the process group of sleep', async () => {
+    busy = await busyOf(base, id);
+    return busy.pgid > 1;
+  }, 15_000).catch(() => undefined);
   assert.ok(Number.isInteger(busy.pgid) && busy.pgid > 1, `${engine}: the host names the process group that holds the terminal (IsBusy says ${JSON.stringify(busy)})`);
   const stays = async (what) => {
     for (let turn = 0; turn < 5; turn += 1) await afterFrames(page);
