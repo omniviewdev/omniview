@@ -5,6 +5,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -112,6 +113,15 @@ func (g *GraphDependents) LinkedResources(ctx context.Context, plugin string, ro
 	return linkedOf(plugin, &answer), usersOf(&answer)
 }
 
+// scopeSaid is the values of a scope, as a person reads them.
+func scopeSaid(scope []resourcev2.ScopeEntry) string {
+	values := make([]string, len(scope))
+	for i, entry := range scope {
+		values[i] = entry.Value
+	}
+	return strings.Join(values, "/")
+}
+
 // usersOf is who the answer says uses the resource it starts with: the far ends of the links of the relationship "uses" that point at it, however each was made, one of a declared reference as one that keys made.
 func usersOf(answer *graphquery.Neighbourhood) actions.Users {
 	users := actions.Users{Read: nil, More: linksReadInPart(answer)}
@@ -132,7 +142,7 @@ func usersOf(answer *graphquery.Neighbourhood) actions.Users {
 			read[far] = true
 			users.Read = append(users.Read, actions.User{
 				Plugin: node.Resource.PluginID, Type: node.Resource.Reference.Address.Type, Connection: node.Resource.Route.Connection,
-				Scope: access.ScopeKey(node.Resource.Reference.Address.Scope), Name: node.Resource.Reference.Address.ID,
+				Scope: access.ScopeKey(node.Resource.Reference.Address.Scope), Name: node.Resource.Reference.Address.ID, In: scopeSaid(node.Resource.Reference.Address.Scope),
 			})
 		}
 	}

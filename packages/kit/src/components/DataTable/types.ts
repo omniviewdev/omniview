@@ -106,7 +106,7 @@ export type DataTableSelection<TRow> = {
   readonly onRange?: ((rows: readonly TRow[], selected: boolean) => void) | undefined;
   /**
    * What chooses and groups the rows (a search, a filter, a scope), as one comparable text: another one forgets where a range started, as another sort does. Shift then takes the one row, which
-   * becomes the start. So does a start that is no longer checked, is not shown, or stands between neither of the two rows it stood between.
+   * becomes the start. So does a start that is no longer checked or is not shown, and a range that would now hold a row that was not between its two ends when the start was taken.
    */
   readonly view?: string | undefined;
   /** The accessible name of a row's checkbox: "Select" and the row's name. */

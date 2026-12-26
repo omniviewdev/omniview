@@ -171,7 +171,22 @@ describe('where a range starts', () => {
     expect(press('e')).toEqual(['c', 'd', 'e', 'a']);
   });
 
-  it('is kept while one of its neighbours is still beside it', () => {
+  // Rows of one kind move together: the row beside the start says nothing of where the pair now stands.
+  it('is forgotten when it has moved together with the row beside it', () => {
+    const view = render(<Harness unsorted rows={items('a', 'b', 'c', 'd', 'e', 'f')} />);
+    fireEvent.click(box('a'));
+    view.rerender(<Harness unsorted rows={items('c', 'd', 'e', 'a', 'b', 'f')} />);
+    expect(press('c')).toEqual(['c', 'a']);
+  });
+
+  it('takes one row where a row has come between it and the row pressed since it was taken', () => {
+    const view = render(<Harness unsorted rows={items('a', 'b', 'c')} />);
+    fireEvent.click(box('a'));
+    view.rerender(<Harness unsorted rows={items('a', 'b', 'new', 'c')} />);
+    expect(press('c')).toEqual(['a', 'c']);
+  });
+
+  it('is kept where every row from it to the row pressed stood between the two before', () => {
     const view = render(<Harness unsorted rows={items('a', 'b', 'c', 'd')} />);
     fireEvent.click(box('b'));
     view.rerender(<Harness unsorted rows={items('new', 'b', 'c', 'd')} />);

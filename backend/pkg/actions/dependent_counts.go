@@ -81,7 +81,11 @@ type DependentCounter interface {
 }
 
 // User is a resource that uses another: the far end of a link of the relationship "uses" that points at it, however the link was made.
-type User struct{ Plugin, Type, Connection, Scope, Name string }
+type User struct {
+	Plugin, Type, Connection, Scope, Name string
+	// In is the scope as a person reads it, said where two users would read alike.
+	In string
+}
 
 // Users is who was read to use one resource. More says that there may be others: not every link was read, or one of them is out of the person's reach.
 type Users struct {
@@ -299,6 +303,9 @@ func plainUsers(users Users) Users {
 		if user.Name == "" || !plainLinked(user.Name) {
 			users.More = true
 			continue
+		}
+		if !plainLinked(user.In) {
+			user.In = ""
 		}
 		read = append(read, user)
 	}

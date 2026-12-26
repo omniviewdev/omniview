@@ -421,6 +421,20 @@ func (h *Hub) askInDialog(ctx context.Context, slot *questionSlot, plan NativeDe
 	return asked
 }
 
+// toldApart adds to every name that another user has too where its user is.
+func toldApart(users []User, names []string) []string {
+	said := make(map[string]int, len(names))
+	for _, name := range names {
+		said[name]++
+	}
+	for i, name := range names {
+		if said[name] > 1 && users[i].In != "" {
+			names[i] = name + " (" + users[i].In + ")"
+		}
+	}
+	return names
+}
+
 // userSaid is a user by its kind, where typeName has one, and its name.
 func userSaid(user User, typeName func(string) string) string {
 	if typeName != nil {
@@ -439,6 +453,7 @@ const usedByListed = 10
 // as none nor as unknown.
 func usedBy(evidence []*DeleteEvidence, typeName func(string) string) (string, []string) {
 	counted := make(map[User]bool)
+	var users []User
 	var names []string
 	more := false
 	for _, target := range evidence {
@@ -450,6 +465,7 @@ func usedBy(evidence []*DeleteEvidence, typeName func(string) string) (string, [
 		for _, user := range target.Users.Read {
 			if !counted[user] {
 				counted[user] = true
+				users = append(users, user)
 				names = append(names, userSaid(user, typeName))
 			}
 		}
@@ -461,6 +477,7 @@ func usedBy(evidence []*DeleteEvidence, typeName func(string) string) (string, [
 	if more {
 		total = "at least " + total
 	}
+	names = toldApart(users, names)
 	slices.Sort(names)
 	if omitted := len(names) - usedByListed; omitted > 0 {
 		names = append(names[:usedByListed], fmt.Sprintf("and %d more", omitted))

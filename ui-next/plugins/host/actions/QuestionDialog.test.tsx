@@ -187,8 +187,8 @@ it('says quietly how many use what is deleted, on the line of what goes with it,
 
 // A tip of names that wrap is twice as tall, and finds no room but over the buttons.
 it('keeps each name in the tip to one line, cut in the middle, and says it whole to the reader', () => {
-  const name = 'Pod a-very-long-workload-name-of-a-team-3-7c9f4d6b8-2kq8d';
+  const name = 'Gadget a-very-long-workload-name-of-a-team-3-7c9f4d6b8-2kq8d';
   show({ question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, usedBy: 'Used by 1', usedByNames: [name] } });
   const used = screen.getByRole('button', { name: `Used by 1: ${name}` });
-  expect(used.getAttribute('data-ov-tip')).toBe('Pod a-very-long-work…7c9f4d6b8-2kq8d');
+  expect(used.getAttribute('data-ov-tip')).toBe('Gadget a-very-long-w…7c9f4d6b8-2kq8d');
 });

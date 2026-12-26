@@ -73,6 +73,16 @@ func TestADeleteNamesTenOfThoseThatUseItByKind(t *testing.T) {
 	assert.Equal(t, []string{"Set web", "front"}, question.UsedByNames)
 }
 
+// Where two would read alike, each says where it is.
+func TestTwoUsersThatReadAlikeSayWhereTheyAre(t *testing.T) {
+	first, second, third := pod("postgres-0"), pod("postgres-0"), pod("web")
+	first.Scope, first.In = "a", "shop"
+	second.Scope, second.In = "b", "test"
+	third.Scope, third.In = "a", "shop"
+	question := askedAbout(t, usedEvidence(false, first, second, third))
+	assert.Equal(t, []string{"Pod postgres-0 (shop)", "Pod postgres-0 (test)", "Pod web"}, question.UsedByNames)
+}
+
 // Two of one name in two scopes are two.
 func TestUsersOfOneNameInTwoScopesAreTwo(t *testing.T) {
 	first, second := pod("postgres-0"), pod("postgres-0")

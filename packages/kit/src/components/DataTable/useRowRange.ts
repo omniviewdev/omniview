@@ -5,10 +5,10 @@ import type { DataTableSelection, DataTableSort } from './types';
 import type { SortedRow } from './useRowModel';
 import { focusAcross } from './useRowArrows';
 
-/** Where a range starts: its row, and the two beside it when the start was taken, by row key. */
-type Start = { readonly id: string; readonly above: string | undefined; readonly below: string | undefined };
+/** Where a range starts: its row, and the rows as they were shown when the start was taken, with its place among them. */
+type Start<TRow> = { readonly id: string; readonly at: number; readonly rows: ReadonlyArray<SortedRow<TRow>> };
 /** A range: its start, and the row where it last ended. */
-type Span = { readonly from: Start; readonly to: string };
+type Span<TRow> = { readonly from: Start<TRow>; readonly to: string };
 
 export function useRowRange<TRow>(
   regionRef: RefObject<HTMLDivElement | null>,
@@ -17,7 +17,7 @@ export function useRowRange<TRow>(
   usable: boolean,
   sort: DataTableSort | undefined,
 ) {
-  const span = useRef<Span | undefined>(undefined);
+  const span = useRef<Span<TRow> | undefined>(undefined);
   // Another sort or another choice of rows forgets the start, and so does a box that is no longer checked: what comes back later is not what the person started from.
   const shown = JSON.stringify([sort?.column, sort?.direction, selection?.view]);
   useLayoutEffect(() => {
@@ -30,19 +30,33 @@ export function useRowRange<TRow>(
     }
   }, [selected]);
 
-  const startAt = (at: number): Start => ({ id: rows[at]!.id, above: rows[at - 1]?.id, below: rows[at + 1]?.id });
+  const startAt = (at: number): Start<TRow> => ({ id: rows[at]!.id, at, rows });
   /** The rows from one place to another, both included. A row still on its way is no row. */
   const between = (one: number, other: number) => rows.slice(Math.min(one, other), Math.max(one, other) + 1)
     .flatMap((row) => (row.original === undefined ? [] : [row.original]));
-  /** Where the start stands now; -1 where it is not checked, not shown, or has moved from between both of its neighbours. */
-  const startOf = () => {
+  /**
+   * Where the start of a range to the row at `end` stands now; -1 where it is not checked or not shown, or where a row is now between the two that was not between them when the start was
+   * taken: the person did not take it with them, though the start may have moved with its neighbours.
+   */
+  const startOf = (end: number) => {
     const from = span.current?.from;
     if (from === undefined || selection?.selected.has(from.id) !== true) {
       return -1;
     }
 
+    if (from.rows === rows) {
+      return from.at;
+    }
+
     const at = rows.findIndex((row) => row.id === from.id);
-    return at >= 0 && (rows[at - 1]?.id === from.above || rows[at + 1]?.id === from.below) ? at : -1;
+    const was = from.rows.findIndex((row) => row.id === rows[end]!.id);
+    if (at < 0 || was < 0) {
+      return -1;
+    }
+
+    const stood = new Set(from.rows.slice(Math.min(from.at, was), Math.max(from.at, was) + 1).map((row) => row.id));
+    const now = rows.slice(Math.min(at, end), Math.max(at, end) + 1);
+    return now.every((row) => row.original === undefined || stood.has(row.id)) ? at : -1;
   };
 
   /** A box was used, with Shift or without. */
@@ -52,7 +66,7 @@ export function useRowRange<TRow>(
       return;
     }
 
-    const from = shift && selection.onRange !== undefined ? startOf() : -1;
+    const from = shift && selection.onRange !== undefined ? startOf(at) : -1;
     span.current = { from: startAt(at), to: row.id };
     if (from < 0) {
       selection.onToggle(row.original);
@@ -100,7 +114,7 @@ export function useRowRange<TRow>(
 
     event.preventDefault();
     // The range goes on from where it began only while the focus is where it last ended.
-    const began = span.current?.to === rows[at]!.id ? startOf() : -1;
+    const began = span.current?.to === rows[at]!.id ? startOf(next) : -1;
     const from = began < 0 ? at : began;
     span.current = { from: began < 0 ? startAt(at) : span.current!.from, to: rows[next]!.id };
     if (Math.abs(next - from) < Math.abs(at - from)) {
