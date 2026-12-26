@@ -48,6 +48,17 @@ Omniview is a groundbreaking Integrated Development Environment (IDE) tailored s
 - **Kubernetes and Cloud-Native Support**: First-class support for Kubernetes and cloud-native technologies, ensuring that you're equipped for the future of infrastructure.
 - **Real-Time Visualization**: Dive deep into your infrastructure with dynamic, real-time visualizations that bring clarity to complex environments.
 
+### MCP catalog tools
+
+Every agent session lists five tools that reach the plugins' operations and actions
+without listing each of them: `omniview_tools_search` finds them,
+`omniview_tools_describe` gives their input schemas, `omniview_tools_call_read` runs one
+that only reads and `omniview_tools_call` runs any, and `omniview_connections` lists the
+connections and what the agent may do on each. They have no switch of their own: each
+entry is judged by the AI Tools policy of the tool that runs it, so an agent finds and
+runs only what it could run directly, is asked about the same things, and leaves the
+same records. They are listed beside the resource tools below.
+
 ### MCP resource tools
 
 In the current shell, Settings → AI Tools controls the loopback MCP relay. The next shell
