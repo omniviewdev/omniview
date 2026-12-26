@@ -140,6 +140,28 @@ describe('a value that commits on Enter or blur: text, number, path, URL', () =>
 });
 
 describe('a value the host could not apply', () => {
+  it('shows a switch as it is applied when the host refused to turn it, and why', async () => {
+    const { store } = makeForm(SETTINGS, { ...apply, submit: () => {
+      throw new Error(JSON.stringify({ type: 'omniview:resource/forbidden', title: 'Notifications are off', status: 403, detail: 'Notifications are off in System Settings.' }));
+    } });
+    await committed(store.setValue('folding', false));
+
+    const row = field(store.getSnapshot(), 'folding');
+    expect(row).toMatchObject({ value: true, dirty: false, message: { kind: 'error', text: 'Notifications are off in System Settings.' } });
+    expect(row.message?.retry).toBeUndefined();
+  });
+
+  it('leaves a switch as it was, and says nothing, when the person cancelled the question', async () => {
+    const { store } = makeForm(SETTINGS, { ...apply, submit: () => {
+      throw new Error(JSON.stringify({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.' }));
+    } });
+    await committed(store.setValue('folding', false));
+
+    const row = field(store.getSnapshot(), 'folding');
+    expect(row).toMatchObject({ value: true, dirty: false });
+    expect(row.message?.kind).not.toBe('error');
+  });
+
   it('stays in the field, is not applied, and says so with Retry; retry hands it over again', async () => {
     let tries = 0;
     const { store, submits } = makeForm(SETTINGS, { ...apply, submit: () => {

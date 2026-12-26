@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"maps"
 
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/window"
 	"github.com/omniviewdev/omniview/internal/osnotice"
@@ -20,8 +20,8 @@ const openedEvent = "activity/opened"
 const systemNoticesSetting = "notifications." + coresettings.SettingSystemNotifications
 
 var (
-	errNoticesOff = errors.New("notifications for Omniview are off in macOS")
-	errNoNotices  = errors.New("this build has no notifications")
+	errNoticesOff = apperror.Forbidden("Notifications are off", "Notifications are off for Omniview in System Settings.")
+	errNoNotices  = apperror.Forbidden("No notifications", "This build has no notifications.")
 )
 
 // osNoticesHost is what the notifications of the system need of the application.

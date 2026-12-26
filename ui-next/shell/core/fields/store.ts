@@ -1103,9 +1103,19 @@ export function createFormStore(options: FormOptions): FormStore {
       }
 
       const mapped = mapHostError(error, { has: (other) => recs.has(other), scrub, fallback: GENERIC });
+      // A switch has no draft to keep: after a no it stands as it is applied.
+      if (rec.spec.kind === 'boolean' && (mapped.cancelled || mapped.refused) && sameValue(rec.value, value)) {
+        rec.value = rec.applied;
+        propagate([id], []);
+      }
+
       if (mapped.cancelled) {
         rec.phase = 'idle';
         status = 'stale';
+      } else if (mapped.refused && rec.spec.kind === 'boolean') {
+        rec.phase = 'idle';
+        rec.hostIssue = hostIssueOf(mapped.form.text);
+        status = 'invalid';
       } else {
         rec.phase = 'failed';
         rec.failure = mapped.form.title === 'Could not save' && mapped.form.text === GENERIC ? { text: 'Couldn’t save this change. It isn’t applied.' } : reasonOfText(mapped.form.text);
