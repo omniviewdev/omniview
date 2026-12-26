@@ -152,8 +152,10 @@ it('draws nothing for the wait, so that the window does not grow and shrink by i
     for (const unseen of page.querySelectorAll('[hidden]')) {
       unseen.remove();
     }
+
     return page.textContent;
   };
+
   const held = drawn();
   expect(shown.prompt.getByRole('button', { name: 'Cancel' })).toHaveAccessibleDescription('Wait a moment to enable Cancel');
   await shown.pass(GUARD_MS);

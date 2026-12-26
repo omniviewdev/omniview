@@ -2,7 +2,7 @@ import { isIconName, type MenuItem } from '@omniviewdev/kit';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import type { OfferedRowButton } from '../../../../page/rowButtons';
 import { needsParameters } from '../parameters';
-import { canPreview, isListedAction, type ActionItemV1 } from '../types';
+import { canPreview, isListedAction, isOfferedToPeople, type ActionItemV1 } from '../types';
 
 type RowMenuSections = {
   readonly regular: readonly MenuItem[];
@@ -20,7 +20,7 @@ const DANGER: MenuItem = { kind: 'separator', id: `${PREFIX}:danger` };
 export function projectRowMenu(
   items: readonly ActionItemV1[], select: (item: ActionItemV1) => void, preview?: (item: ActionItemV1) => void,
 ): RowMenuSections | undefined {
-  const instances = items.filter(({ descriptor }) => descriptor.scope === 'instance');
+  const instances = items.filter(({ descriptor }) => descriptor.scope === 'instance' && isOfferedToPeople(descriptor));
   if (instances.length === 0) {
     return undefined;
   }

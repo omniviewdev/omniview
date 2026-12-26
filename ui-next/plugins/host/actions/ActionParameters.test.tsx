@@ -868,3 +868,21 @@ it('arms the next read after the one under way has settled, and ends none by its
     vi.useRealTimers();
   }
 });
+
+it('is busy while its answer is awaited: nothing is sent by a second press or by Enter, and the refusal stands under the fields', () => {
+  const onSubmit = vi.fn();
+  const action = item({ type: 'object', properties: { note: { type: 'string' } } });
+  const form = (sending: boolean, failure?: string) => <ActionParameters item={action} typed={{ note: 'five' }} sending={sending} failure={failure} onSubmit={onSubmit} onCancel={vi.fn()} />;
+  const view = render(form(true));
+  const primary = screen.getByRole('button', { name: 'Test input' });
+  expect([primary.getAttribute('aria-busy'), primary.getAttribute('aria-disabled')]).toEqual(['true', 'true']);
+  fireEvent.click(primary);
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+  expect(onSubmit).not.toHaveBeenCalled();
+  view.rerender(form(false, 'Refused by a rule.'));
+  const notice = screen.getByRole('alert');
+  expect(notice.textContent).toContain('Refused by a rule.');
+  expect(screen.getByRole('textbox').compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // With the buttons, outside what scrolls: a form that fills the window would otherwise hold the line below what is in view.
+  expect([notice.closest('[data-ov-part="footer"]') === null, notice.closest('[data-ov-part="body"]')]).toEqual([false, null]);
+});

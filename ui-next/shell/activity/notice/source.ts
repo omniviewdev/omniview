@@ -66,6 +66,8 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
   let told = NOBODY;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let isAttached = false;
+  /** When this window began to follow the runs. */
+  let since = Infinity;
   /** Clear and its Undo reach the activity service one after the other. */
   let writes = Promise.resolve();
   let rows: readonly Operation[] = [];
@@ -356,7 +358,9 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
         stalled.delete(id);
       }
 
-      if (active.get(id) === true && !row.active && !isSilent(row)) {
+      // A failure that was over before it was seen going on is news too, when its run began while the window followed: it can be refused at once.
+      const ended = active.get(id) === true || (!active.has(id) && row.startedAt >= since && (classOf(row) === 'failed' || classOf(row) === 'unknown'));
+      if (ended && !row.active && !isSilent(row)) {
         pending.set(id, { of: 'end', due: now + NOTICE_TIMES.gather, tries: 0, out: false });
       }
     }
@@ -427,6 +431,7 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
       }
 
       isAttached = true;
+      since = Date.now();
       const stops = [
         notices.drawRuns(source),
         operations.subscribe(read),

@@ -138,6 +138,8 @@ type Service struct {
 	stopWaits map[*stopWait]struct{}
 	// asking holds the tasks whose question is open, each with the id of its question.
 	asking map[string]string
+	// refusals names the runs that the provider refused before anything of them was reported. In memory only: the window that started one is told while it waits.
+	refusals map[string]bool
 	// turns holds the place of each of those questions in the line.
 	turns       map[string]uint64
 	emit        func(string, Change)
@@ -224,6 +226,7 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 		runs:          map[string]heldRun{},
 		runRevision:   uint64(time.Now().UnixMicro()), // Above that of every earlier host.
 		asking:        map[string]string{},
+		refusals:      map[string]bool{},
 		told:          map[[sha256.Size]byte]toldMessage{},
 		repeats:       map[string]repeated{},
 		pages:         map[string]string{},
@@ -961,6 +964,15 @@ func (s *Service) ReportOwnedTask(owner string, req sdk.ReportTaskRequest) (sdk.
 
 func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.Record, error) {
 	return s.finishOwnedTask(owner, req, false)
+}
+
+// MarkRunRefused says of an active run of owner that the provider refused it, before its end is recorded: the records from then on say so.
+func (s *Service) MarkRunRefused(owner, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v, err := s.ownedLocked(owner, id); err == nil && active(v.Record) {
+		s.refusals[id] = true
+	}
 }
 
 // FinishSkippedActionChild observes a batch target that never dispatched. Its

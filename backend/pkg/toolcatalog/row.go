@@ -101,10 +101,7 @@ func (r *Row) fit(out *bytes.Buffer) int {
 // page is the rows of the first hits: at most limit of them, and no more than the budget of a page of that limit holds, so
 // that a page can have fewer rows than asked. It is the one rule of what fits.
 func page(hits []hit, limit int, lacks func(*Entry) (bool, bool)) []Row {
-	budget := smallPageBytes
-	if limit > defaultRows {
-		budget = largePageBytes
-	}
+	budget := pageBytes(limit)
 	rows := make([]Row, 0, min(len(hits), limit))
 	var out bytes.Buffer
 	// The brackets of the list, and a comma before every row but the first.
@@ -123,4 +120,29 @@ func page(hits []hit, limit int, lacks func(*Entry) (bool, bool)) []Row {
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// pageBytes is the budget of a page of at most limit rows.
+func pageBytes(limit int) int {
+	if limit > defaultRows {
+		return largePageBytes
+	}
+	return smallPageBytes
+}
+
+// rowsThatFit is how many of rows, which are cut to their budget, a page of at most limit holds: as page counts them.
+func rowsThatFit(rows []Row, limit int) int {
+	var out bytes.Buffer
+	budget, used, kept := pageBytes(limit), len("[]"), 0
+	for i := range rows[:min(len(rows), limit)] {
+		size := rowSize(&out, &rows[i])
+		if i > 0 {
+			size += len(",")
+		}
+		if i > 0 && used+size > budget {
+			break
+		}
+		used, kept = used+size, kept+1
+	}
+	return kept
 }

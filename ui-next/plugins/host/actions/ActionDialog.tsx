@@ -75,6 +75,8 @@ export function ActionDialog({ dialog, pluginName, names }: ActionDialogProps) {
       again={dialog.again}
       typed={dialog.draft}
       refused={dialog.refused}
+      sending={dialog.sending}
+      failure={dialog.failure}
       state={dialog.state}
       keep={dialog.keep}
       onEdit={dialog.edit}

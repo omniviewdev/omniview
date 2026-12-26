@@ -496,6 +496,9 @@ func (r *nativeRecording) observe(snapshot ActionSnapshot) (bool, error) {
 	if update == nil && snapshot.Event.Error == nil && !snapshot.ResultUnavailable {
 		return r.finish(r.outcome, nil)
 	}
+	if snapshot.Event.refused {
+		r.service.MarkRunRefused(r.owner, r.id)
+	}
 	presentation := mergeActivityPresentation(r.presentation, r.titled(update), r.contextual)
 	presentation.Run = snapshot.Event.Run
 	if snapshot.Event.Error != nil {

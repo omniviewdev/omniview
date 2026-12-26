@@ -3,6 +3,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { focusSearch, requestFocus, tryFocus } from '../../shared/entry';
 import { restoreFocus } from '../../shared/restoreFocus';
 import type { IconName } from '../Icon';
+import { tokenVar } from '../../theme/tokenVar';
 import { opener, tabStops, wrapTarget } from './focus';
 import { SheetFrame, type SheetSize } from './SheetFrame';
 import styles from './Sheet.module.css';
@@ -33,6 +34,8 @@ export type SheetProps = {
   readonly actions?: ReactNode;
   /** The actions of the dialog, a `FormActions`: under the body and outside it, so that they stay where they are while the body scrolls. */
   readonly footer?: ReactNode;
+  /** From the moment it is true the frame's top edge stays where it stands, and what the sheet gains it gains downwards. */
+  readonly holdTop?: boolean | undefined;
   /** The id of the element of the body that says what the dialog is for. It becomes `aria-describedby`: a screen reader reads it after the title when the dialog opens. */
   readonly describedBy?: string | undefined;
 } & DataAttributes;
@@ -57,7 +60,7 @@ export type SheetProps = {
  * first control in order that a person sets: a field, a switch, a checkbox or the chosen one of a set. Explicit `autoFocus` still wins; otherwise Close is the fallback. Props are closed: no `className`, no `style`; `data-*` passes through to the dialog.
  * @category Overlays
  */
-export function Sheet({ title, onClose, closeDisabledReason, children, size = 'standard', icon, meta, actions, footer, describedBy, ...rest }: SheetProps) {
+export function Sheet({ title, onClose, closeDisabledReason, children, size = 'standard', icon, meta, actions, footer, describedBy, holdTop = false, ...rest }: SheetProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const step = rest['data-ov-form'];
@@ -99,6 +102,39 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
       });
     };
   }, []);
+
+  // The sheet is centred, so that what it gains moves its head. A caller that is about to show more where a person's hand is, holds the top edge first: measured in the commit that says so, before it has grown.
+  useLayoutEffect(() => {
+    const frame = dialog.current?.querySelector<HTMLElement>('[data-ov-part="frame"]');
+    // The settings window fills the page: it has no edge to hold.
+    // A frame that hangs from its edge stays so, whatever is asked next, and follows the window like one that was just held.
+    if (!frame || size === 'settings' || (!holdTop && frame.dataset.ovHeld === undefined)) {
+      return undefined;
+    }
+
+    const hold = () => {
+      if (frame.dataset.ovHeld === undefined) {
+        const top = `${String(frame.getBoundingClientRect().top)}px`;
+        frame.style.marginBlockStart = top;
+        frame.style.maxBlockSize = `calc(100dvh - ${top} - ${tokenVar('--ov-spacing-12')})`;
+        frame.dataset.ovHeld = '';
+      }
+    };
+
+    // An edge measured in a window of another size can leave no room for the footer: the sheet is centred anew, and held from there.
+    const again = () => {
+      delete frame.dataset.ovHeld;
+      frame.style.marginBlockStart = '';
+      frame.style.maxBlockSize = '';
+      hold();
+    };
+
+    hold();
+    window.addEventListener('resize', again);
+    return () => {
+      window.removeEventListener('resize', again);
+    };
+  }, [holdTop, size]);
 
   // A step that replaces the focused field may enter the next one. Never redirect focus from a surviving control.
   useLayoutEffect(() => {

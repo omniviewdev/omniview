@@ -150,7 +150,7 @@ describe.each(['right', 'down'] as const)('equivalent flow inputs, direction %s'
     for (const variant of permutations(input)) {
       const { shaped, layout, scene } = draw(variant, direction);
       const line = lineOf(scene, representative.id);
-      expect(line).toMatchObject({ from: holderOf(shaped, representative.from), to: representative.to, label: `Routes ×${originals.length}` });
+      expect(line).toMatchObject({ from: holderOf(shaped, representative.from), to: representative.to, label: `×${originals.length}` });
       expect(line.arrow).toBeUndefined();
       expect(line.path.count).toBe(originals.length);
       expectPorts(line, layout);

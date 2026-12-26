@@ -255,6 +255,37 @@ describe('flow shaping', () => {
       expect(shaped.nodes).toHaveLength(6);
     });
 
+    it('puts one with a second connection to it on the same stack, and one line for them all', () => {
+      const run = users.map(({ id }) => edge(`run>${id}`, 'object', id, { role: 'placement' }));
+      const shaped = shapeGraph({ nodes: [node('object'), ...users], edges: [...run.map((one) => ({ ...one, label: 'runs' })), owns('object', 'a'), owns('object', 'b')] });
+      expect(shaped.members.get(onlyForm(shaped, 'stack').id)).toEqual(['a', 'b', 'c', 'd']);
+      // Two of the six say "owns": neither word is true of them all.
+      expect(shaped.edges.map(({ label }) => label)).toEqual(['×6']);
+
+      const alike = shapeGraph({ nodes: [node('object'), ...users], edges: run.map((one) => ({ ...one, label: 'runs' })) });
+      expect(alike.edges.map(({ label }) => label)).toEqual(['runs ×4']);
+    });
+
+    it('keeps apart the ones before it and after it, and the ones whose connection looks different', () => {
+      const after = ['e', 'f', 'g', 'h'].map((id) => user(id, { fold: { stackOnNeighbour: true, dock: false } }));
+      const weak = ['i', 'j', 'k', 'l'].map((id) => user(id));
+      const shaped = shapeGraph({
+        nodes: [node('object'), ...users, ...after, ...weak],
+        edges: [...users.map(({ id }) => uses(id)), ...after.map(({ id }) => uses('object', id)), ...weak.map(({ id }) => edge(id, id, 'object', { strength: 'weak' }))],
+      });
+      expect([...shaped.members.values()].map((members) => members.join('')).sort()).toEqual(['abcd', 'efgh', 'ijkl']);
+    });
+
+    it('keeps a card with a leaf of its own docked on the stack, and connections of one thing seen twice on another', () => {
+      const leaf = node('leaf');
+      const docked = shapeGraph({ nodes: [node('object'), ...users, leaf], edges: [...users.map(({ id }) => owns('object', id)), uses('a', 'leaf')] });
+      expect(docked.nodes).toHaveLength(2);
+
+      const twins = ['i', 'j', 'k', 'l'].map((id) => user(id));
+      const shaped = shapeGraph({ nodes: [node('object'), ...users, ...twins], edges: [...users.map(({ id }) => uses(id)), ...twins.map(({ id }) => edge(id, id, 'object', { equivalent: true }))] });
+      expect([...shaped.members.values()].map((members) => members.join('')).sort()).toEqual(['abcd', 'ijkl']);
+    });
+
     it('still docks what the neighbour refers to', () => {
       const shaped = shapeGraph({ nodes: [node('object'), ...users], edges: users.map(({ id }) => uses('object', id)) });
       expect(shaped.reductions.docked).toBe(4);
@@ -482,7 +513,7 @@ describe('flow shaping', () => {
       ],
     });
     expect(shaped.nodes).toEqual([left, right]);
-    expect(shaped.edges).toEqual([weak, { ...first, label: 'first ×4' }]);
+    expect(shaped.edges).toEqual([weak, { ...first, label: '×4' }]);
     expect([...shaped.bundles]).toEqual([['!', ['!']], [first.id, ['a', 'b', '\u{10000}', '\ue000']]]);
   });
 
