@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"runtime"
 	"runtime/metrics"
+	"slices"
 	"time"
 )
 
@@ -19,8 +20,10 @@ import (
 const (
 	drawingArgument = "--omniview-draw-svg"
 	drawingTime     = 3 * time.Second
-	drawingMemory   = 256 << 20
-	drawingWatch    = 2 * time.Millisecond
+	// What a bitmap costs is bounded by its pixels, so a busy computer may take longer over it.
+	drawingTimeOfBitmap = 15 * time.Second
+	drawingMemory       = 256 << 20
+	drawingWatch        = 2 * time.Millisecond
 	// Two at once at most, whoever asks.
 	drawingPlaces = 2
 	// A picture of Side by Side pixels is far smaller.
@@ -46,11 +49,11 @@ func DrawChild(args []string, in io.Reader, out io.Writer) (bool, int) {
 	}
 	const processors = 2 // one draws, one watches
 	runtime.GOMAXPROCS(processors)
-	go watchDrawing(time.Now().Add(drawingTime))
 	data, err := io.ReadAll(io.LimitReader(in, maxBitmapBytes))
 	if err != nil {
 		return true, exitRefused
 	}
+	go watchDrawing(time.Now().Add(drawingTimeOf(data)))
 	drawn, err := drawHere(data)
 	if err != nil {
 		return true, exitRefused
@@ -59,6 +62,13 @@ func DrawChild(args []string, in io.Reader, out io.Writer) (bool, int) {
 		return true, exitRefused
 	}
 	return true, exitDrawn
+}
+
+func drawingTimeOf(data []byte) time.Duration {
+	if slices.ContainsFunc(bitmaps[:], func(kind bitmap) bool { return kind.begins(data) }) {
+		return drawingTimeOfBitmap
+	}
+	return drawingTime
 }
 
 func drawHere(data []byte) ([]byte, error) {
@@ -94,7 +104,7 @@ func drawApart(ctx context.Context, data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, stop := context.WithTimeout(ctx, drawingTime)
+	ctx, stop := context.WithTimeout(ctx, drawingTimeOf(data))
 	defer stop()
 	child := exec.CommandContext(ctx, program, drawingArgument)
 	child.Env = drawingEnvironment

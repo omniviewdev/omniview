@@ -643,6 +643,10 @@ func (e *Engine) ApplySettings(document string, remoteArtwork bool) {
 		return
 	}
 	e.remoteArtwork = remoteArtwork
+	if !remoteArtwork && e.opts.Artwork != nil {
+		// It learns here that it is off, also when nothing is shown that has a logo, and tries all again once it is on.
+		e.opts.Artwork.Resolve(context.Background(), "")
+	}
 	clear(e.art)
 	for release := range e.releases {
 		e.invalidateRelease(release)

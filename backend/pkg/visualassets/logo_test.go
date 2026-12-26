@@ -228,6 +228,8 @@ func TestALargeBitmapIsDecodedApart(t *testing.T) {
 	config, err := png.DecodeConfig(bytes.NewReader(drawn))
 	require.NoError(t, err)
 	require.Equal(t, Side, config.Width)
+	require.Equal(t, drawingTimeOfBitmap, drawingTimeOf(large))
+	require.Equal(t, drawingTime, drawingTimeOf(svgOf("")))
 	_, err = Untrusted(t.Context(), "", pngOf(t, image.NewGray(image.Rect(0, 0, maxApartSide+1, 1))))
 	require.ErrorIs(t, err, ErrTooLarge)
 }
