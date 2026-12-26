@@ -32,6 +32,7 @@ export const SHARED_V1: Readonly<Record<SharedSpecifierV1, Loader>> = {
   'react/compiler-runtime': async () => import('react/compiler-runtime'),
   'react/jsx-dev-runtime': jsxDevRuntime,
   '@omniviewdev/kit': async () => import('@omniviewdev/kit'),
+  '@omniviewdev/kit/cells': async () => import('@omniviewdev/kit/cells'),
   // The curated entry, never the runtime's barrel: a dynamic import of the barrel would put the previous UI library into this build (specifiers.ts).
   [UI_RUNTIME_V2]: async () => import('@omniviewdev/runtime/ui/v2'),
 };
