@@ -2,7 +2,7 @@ import type { ActivityFeed, ActivityRecordLike } from '../../../shell/panel/acti
 import { reasonOf } from '../../../shell/panel/operations/model';
 
 /** The window's records of runs, as far as a form that waits for its answer reads them. */
-export type Runs = Pick<ActivityFeed, 'getSnapshot' | 'subscribe' | 'getError'>;
+export type Runs = Pick<ActivityFeed, 'getSnapshot' | 'subscribe' | 'getError'> & Partial<Pick<ActivityFeed, 'showQuestion'>>;
 
 /** How long a form waits for a run that streams, neither refused nor counting its work, before it closes. A single write answers or fails by itself, and its form waits for that: a person can close it. */
 export const HOLD_MS = 4_000;
