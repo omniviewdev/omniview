@@ -2,6 +2,7 @@ package mcprelay
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 
@@ -29,6 +30,7 @@ type agentAttemptKey struct{}
 // agentAttempt stays with the bound call across group and exact admission.
 // Starting a connection or reading its catalog does not dispatch the change.
 type agentAttempt struct {
+	call        *agentCall
 	connection  *sdktypes.Connection
 	run         *actions.AgentRun
 	hostOutcome sdkaction.Outcome
@@ -49,7 +51,9 @@ func (a *agentAttempt) connectionID() string {
 func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktypes.Connection, args []byte) (*mcp.CallToolResult, error) {
 	call, _ := ctx.Value(authorityContextKey{}).(*authorityCall) // Bind succeeded before the handler entered.
 	defer call.cancel()
-	attempt := &agentAttempt{connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, written: args}
+	asks := r.requests.enter(request{session: call.session, tool: tool.MCPName, connection: call.connection, arguments: sha256.Sum256(args)})
+	defer r.requests.leave(asks)
+	attempt := &agentAttempt{call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, written: args}
 	if tool.Group != "" {
 		ctx = context.WithValue(ctx, agentAttemptKey{}, attempt)
 	}
@@ -79,6 +83,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	}
 	if err == nil {
 		result, err = r.dispatchTool(ctx, tool, attempt, args)
+		err = r.explained(ctx, attempt, err)
 	}
 
 	if attempt.unresolved {
@@ -158,18 +163,41 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 		}
 	}
 	if !confirm {
-		return ctx, nil
+		return ctx, r.explained(ctx, attempt, r.beginWrite(attempt, tool, exact))
 	}
 	// Without a name for the connection the question says its id.
 	req.ShowConnectionID = req.ConnectionID != ""
 	if attempt.connection != nil {
 		req.ConnectionName, req.ShowConnectionID = r.askedName(ctx, tool, *attempt.connection)
 	}
-	err := r.askConsent(ctx, req, approve)
-	if why := whyConsentEnded(err); attempt.run != nil && why != "" {
+	if err := r.askConsent(ctx, attempt.call, req, approve); err != nil {
+		return ctx, r.explained(ctx, attempt, err)
+	}
+	return ctx, r.explained(ctx, attempt, r.beginWrite(attempt, tool, exact))
+}
+
+// beginWrite has the call run what it asked for. A group of tools is still to find that, and a read changes nothing when it is done twice.
+func (r *Relay) beginWrite(attempt *agentAttempt, tool ToolInfo, exact *resourceInvocation) error {
+	if tool.ReadOnly || exact == nil && tool.Group != "" {
+		return nil
+	}
+	return r.requests.begin(attempt.call)
+}
+
+// explained has the activity of an attempt say why it did not begin.
+func (r *Relay) explained(ctx context.Context, attempt *agentAttempt, err error) error {
+	if attempt.run == nil || err == nil {
+		return err
+	}
+	why := whyConsentEnded(err)
+	ended := !attempt.dispatched && (errors.Is(err, errAuthority) || errors.Is(err, errResultRetired) || errors.Is(err, context.Canceled))
+	if outcome, known := attempt.run.Outcome(); why == "" && ended && (!known || outcome == sdkaction.OutcomeCancelled) && r.authority.left(ctx) {
+		why = agentLeft
+	}
+	if why != "" {
 		attempt.run.Explain(why)
 	}
-	return ctx, err
+	return err
 }
 
 func (r *Relay) beginAgentAttempt(ctx context.Context, attempt *agentAttempt, req access.Confirmation) (context.Context, error) {

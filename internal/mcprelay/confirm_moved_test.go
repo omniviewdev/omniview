@@ -16,7 +16,9 @@ func TestAQuestionAboutAConnectionThatMovedCloses(t *testing.T) {
 	presenter := newControlledConsent()
 	relay := &Relay{authority: a, broker: actions.NewBroker(presenter)}
 	resolved := make(chan error, 1)
-	go func() { resolved <- relay.askConsent(bound, a.confirmation(bound, true), a.Approve) }()
+	go func() {
+		resolved <- relay.askConsent(bound, relay.requests.enter(request{}), a.confirmation(bound, true), a.Approve)
+	}()
 	shown := presenter.next(t)
 
 	relay.ConnectionMoved(tool.PluginID, "south", "South now points at another cluster.")

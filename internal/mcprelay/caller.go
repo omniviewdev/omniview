@@ -16,16 +16,8 @@ const connectionHeader = "X-Omniview-Connection"
 // progressInterval is how often an agent is told that its call goes on. Some clients end a call that says nothing for a minute.
 const progressInterval = 20 * time.Second
 
+// callerKey holds the context of the agent that waits for the answer of a call.
 type callerKey struct{}
-
-// caller is the agent that waits for the answer of one call. It has gone when it cancelled the call, or closed the connection that the answer would go to. The SDK ends
-// a call for the first, and says nothing of the second.
-type caller struct{ request, connection context.Context }
-
-// gone is safe on a nil caller, which is a call that no agent made over HTTP.
-func (c *caller) gone() bool {
-	return c != nil && (c.request.Err() != nil || c.connection.Err() != nil)
-}
 
 // connected keeps the connection of a request until what it answers is called.
 func (gs *generations) connected(req *http.Request) func() {
@@ -35,20 +27,22 @@ func (gs *generations) connected(req *http.Request) func() {
 	return func() { gs.connections.Delete(id) }
 }
 
-// callerOf is the agent that waits for the call.
-func (gs *generations) callerOf(request context.Context, extra *mcp.RequestExtra) *caller {
+// whileItListens is ctx for one call, and ends when its agent no longer waits for the answer: it cancelled the call or ended its session, which end ctx, or it closed
+// the connection that the answer would go to, of which the SDK says nothing.
+func (gs *generations) whileItListens(ctx context.Context, extra *mcp.RequestExtra) (context.Context, func()) {
+	ctx, leave := context.WithCancel(ctx)
 	if extra == nil || extra.Header.Get(connectionHeader) == "" {
-		return nil
+		return ctx, leave
 	}
-	held, open := gs.connections.Load(extra.Header.Get(connectionHeader))
-	connection, ok := held.(context.Context)
-	if !open || !ok {
+	held, _ := gs.connections.Load(extra.Header.Get(connectionHeader))
+	connection, open := held.(context.Context)
+	if !open {
 		// It closed before its call got here.
-		closed, end := context.WithCancel(request)
-		end()
-		connection = closed
+		leave()
+		return ctx, leave
 	}
-	return &caller{request: request, connection: connection}
+	stop := context.AfterFunc(connection, leave)
+	return ctx, func() { stop(); leave() }
 }
 
 // tellProgress tells the agent that its call goes on, until what it answers is called. An agent that sent no token cannot be told.

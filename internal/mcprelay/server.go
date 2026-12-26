@@ -134,19 +134,17 @@ type Relay struct {
 	// copied is the last credential that was put on the clipboard.
 	copied string
 	// unsaved says that a change in force could not be saved, so the stored document is behind.
-	unsaved     bool
-	log         logging.Logger
-	store       ConfigStore
-	connections resource.Service
-	version     string
-	gens        *generations // the servers that sessions are served by, newest last (generations.go)
-	listing     toolListing  // the tools that the live generations list: one change is made to each, which a test may look at
-	notifier    Notifier
-	authority   *Authority
-	broker      *actions.Broker
-	// asking are the questions that wait for a person, by what ends each, with what it is about (confirm.go).
-	askingMu             sync.Mutex
-	asking               map[*context.CancelCauseFunc]askedAbout
+	unsaved              bool
+	log                  logging.Logger
+	store                ConfigStore
+	connections          resource.Service
+	version              string
+	gens                 *generations // the servers that sessions are served by, newest last (generations.go)
+	listing              toolListing  // the tools that the live generations list: one change is made to each, which a test may look at
+	notifier             Notifier
+	authority            *Authority
+	broker               *actions.Broker
+	requests             requests
 	recorder             *actions.AgentRecorder
 	logs                 ResourceLogsReader
 	logsV2               ResourceLogsV2Reader
@@ -1235,7 +1233,12 @@ func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 			}
 			ctx = context.WithValue(ctx, hubPinKey{}, pin)
 		}
-		ctx = context.WithValue(ctx, callerKey{}, r.gens.callerOf(requestCtx, req.Extra))
+		listens, leave := r.gens.whileItListens(ctx, req.Extra)
+		defer leave()
+		// A write that is sent goes on without its agent, as one of a window does without its window.
+		ctx, end := actions.FollowCaller(listens)
+		defer end()
+		ctx = context.WithValue(ctx, callerKey{}, listens)
 		ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)
 		if err != nil {
 			return toolResponse(requestCtx, nil, errAuthority)

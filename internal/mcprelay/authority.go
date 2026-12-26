@@ -61,8 +61,8 @@ type authorityCall struct {
 	// pinned are the lifetimes of what the person was asked about besides the tool's own generation: the plugin instance that runs the
 	// action and the owner's connection it borrows. The call ends when any of them does.
 	pinned []context.Context
-	// caller is the agent that waits for the answer; nil when nobody can say whether it does.
-	caller *caller
+	// caller ends when the agent no longer waits for the answer; nil for a call that no handler of a tool made.
+	caller context.Context
 	// read is set for a bound read of a provider's content (bound_read.go), which has no tool.
 	read *readBinding
 	// native holds only the distinct routes the native boundary admitted.
@@ -194,7 +194,8 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 	if c.ctx.Err() != nil || c.epoch != a.epoch || !a.cfg.Enabled || a.calls[c.principal.Owner()] != c {
 		return false
 	}
-	if retiredLifetime(c.sessionLifetime) || retiredLifetime(c.generationLifetime) {
+	// The end of its session ends a call as the agent's own does (caller): what was sent goes on.
+	if c.caller == nil && retiredLifetime(c.sessionLifetime) || retiredLifetime(c.generationLifetime) {
 		return false
 	}
 	for _, lifetime := range c.pinned {
@@ -231,7 +232,7 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 // startsLocked says whether what the call asks for may begin: it is still allowed, and its agent still waits for the answer. A yes to a question of an agent that has gone
 // starts nothing. What began goes on without its agent.
 func (a *Authority) startsLocked(ctx context.Context, c *authorityCall) bool {
-	return ctx.Err() == nil && !c.caller.gone() && a.allowedLocked(c)
+	return ctx.Err() == nil && !retiredLifetime(c.caller) && a.allowedLocked(c)
 }
 
 // left says whether the call ended because its agent did, and not because the person's rules or the relay changed.
@@ -242,7 +243,7 @@ func (a *Authority) left(ctx context.Context) bool {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return c.epoch == a.epoch && a.cfg.Enabled && (c.caller.gone() || c.caller != nil && retiredLifetime(c.sessionLifetime))
+	return c.epoch == a.epoch && a.cfg.Enabled && retiredLifetime(c.caller)
 }
 
 func retiredLifetime(lifetime context.Context) bool {
@@ -332,7 +333,7 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 		credential: parent.credential, session: session.id, id: uuid.NewString(), epoch: a.epoch,
 		policy: a.policy, catalog: a.catalog, tool: tool, connection: connection,
 		arguments: append([]byte(nil), args...), operation: operation, target: target, incarnation: incarnation, bound: true}
-	c.caller, _ = ctx.Value(callerKey{}).(*caller)
+	c.caller, _ = ctx.Value(callerKey{}).(context.Context)
 	c.confirm = actions.HasRunOrigin(ctx) || a.cfg.Confirm(tool.PluginID, connection, tool)
 	// Authority replaces its document on update; the captured maps remain
 	// immutable and share the exact revision used to bind consent.

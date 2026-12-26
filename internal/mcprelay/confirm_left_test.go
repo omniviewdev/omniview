@@ -5,14 +5,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -68,11 +71,16 @@ func (c *rawClient) notify(t *testing.T, body string) {
 // remove asks the relay to delete the resource of the name, and answers what closes the connection and the body of the reply, empty when there was none.
 func (c *rawClient) remove(t *testing.T, id int, name string) (func(), <-chan string) {
 	t.Helper()
+	return c.call(t, id, changeToolName, fmt.Sprintf(`{"connection_id":"prod","name":%q}`, name))
+}
+
+func (c *rawClient) call(t *testing.T, id int, tool, arguments string) (func(), <-chan string) {
+	t.Helper()
 	ctx, cut := context.WithCancel(context.Background())
 	t.Cleanup(cut)
 	replied := make(chan string, 1)
 	go func() {
-		response, err := c.post(ctx, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"kubernetes_delete_resource","arguments":{"connection_id":"prod","name":%q}}}`, id, name))
+		response, err := c.post(ctx, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, id, tool, arguments))
 		if err != nil {
 			replied <- ""
 			return
@@ -99,8 +107,9 @@ func (h *harness) endedRecords(t *testing.T, count int) []activity.Record {
 	return ended
 }
 
-func TestAQuestionEndsWithTheAgentThatAsked(t *testing.T) {
-	for name, leave := range map[string]func(t *testing.T, c *rawClient, cut func()){
+// agentLeaves are the ways of an agent to end its call, 7.
+func agentLeaves() map[string]func(t *testing.T, c *rawClient, cut func()) {
+	return map[string]func(t *testing.T, c *rawClient, cut func()){
 		"it closes the connection": func(_ *testing.T, _ *rawClient, cut func()) { cut() },
 		"it cancels the call": func(t *testing.T, c *rawClient, _ func()) {
 			c.notify(t, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}`)
@@ -114,7 +123,11 @@ func TestAQuestionEndsWithTheAgentThatAsked(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, response.Body.Close())
 		},
-	} {
+	}
+}
+
+func TestAQuestionEndsWithTheAgentThatAsked(t *testing.T) {
+	for name, leave := range agentLeaves() {
 		t.Run(name, func(t *testing.T) {
 			h := newChangeHarness(t)
 			c := h.rawConnect(t)
@@ -136,22 +149,73 @@ func TestAQuestionEndsWithTheAgentThatAsked(t *testing.T) {
 }
 
 // What the person said yes to while the agent listened is done to its end: half of a change is worse than one that nobody hears of.
-func TestARunThatBeganOutlivesTheConnectionOfItsAgent(t *testing.T) {
-	h := newChangeHarness(t)
-	began, finish := make(chan struct{}), make(chan struct{})
-	h.hub.reply = func(request resourcev2.ActionRequest) resourcev2.Value {
-		close(began)
-		<-finish
-		return fixtureReply(request)
+func TestAWriteThatBeganOutlivesItsAgent(t *testing.T) {
+	for name, leave := range agentLeaves() {
+		t.Run(name, func(t *testing.T) {
+			h := newChangeHarness(t)
+			began, finish := make(chan context.Context, 2), make(chan struct{})
+			h.hub.callHook = sendsUntil(began, finish)
+			c := h.rawConnect(t)
+			cut, _ := c.remove(t, 7, "api")
+			h.presenter.next(t).decide <- true
+			sent := receiveRelay(t, began)
+			go leave(t, c, cut) // the end of a session is answered when its calls are over
+			time.Sleep(100 * time.Millisecond)
+			require.NoError(t, sent.Err(), "the write goes on")
+			close(finish)
+			require.Equal(t, string(sdkaction.OutcomeSucceeded), h.endedRecords(t, 1)[0].Task.State)
+		})
 	}
-	cut, replied := h.rawConnect(t).remove(t, 7, "api")
+}
+
+// sendsUntil is a write as the hub sends it: from the send on it no longer follows its caller. It says when it began, and ends with finish or its context.
+func sendsUntil(began chan<- context.Context, finish <-chan struct{}) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if err := actions.KeepRunning(ctx); err != nil {
+			return err
+		}
+		began <- ctx
+		select {
+		case <-finish:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// The person's rules end what began, as they always did.
+func TestAWriteThatBeganEndsWithThePolicyItBeganUnder(t *testing.T) {
+	h := newChangeHarness(t)
+	began, finish := make(chan context.Context, 2), make(chan struct{})
+	defer close(finish)
+	h.hub.callHook = sendsUntil(began, finish)
+	h.rawConnect(t).remove(t, 7, "api")
+	h.presenter.next(t).decide <- true
+	sent := receiveRelay(t, began)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(false)}))
+	receiveRelay(t, sent.Done())
+}
+
+func TestTheSameRequestIsNotRunTwiceAtOnce(t *testing.T) {
+	h := newChangeHarness(t)
+	began, finish := make(chan context.Context, 2), make(chan struct{})
+	h.hub.callHook = sendsUntil(began, finish)
+	c := h.rawConnect(t)
+	cut, _ := c.remove(t, 7, "api")
 	h.presenter.next(t).decide <- true
 	receiveRelay(t, began)
-	cut()
-	receiveRelay(t, replied)
-	time.Sleep(50 * time.Millisecond) // the relay learns of the closed connection
+	cut() // its agent gave up, and asks again
+	_, again := c.remove(t, 8, "api")
+	require.Contains(t, receiveRelay(t, again), "already running")
+	require.Empty(t, h.presenter.shown, "nobody is asked")
+
 	close(finish)
-	require.Equal(t, string(sdkaction.OutcomeSucceeded), h.endedRecords(t, 1)[0].Task.State)
+	h.endedRecords(t, 2)
+	_, later := c.remove(t, 9, "api")
+	h.presenter.next(t).decide <- true
+	require.Contains(t, receiveRelay(t, later), "done delete_resource", "when the first is over it is a request like any other")
+	require.Equal(t, 2, h.hub.callCount())
 }
 
 func TestAnEqualRequestTakesThePlaceOfTheOneThatWaits(t *testing.T) {
@@ -236,7 +300,7 @@ func TestNothingBeginsForAnAgentThatHasGone(t *testing.T) {
 	a, _, tool, ctx := authorityFixture(t)
 	connection, cut := context.WithCancel(context.Background())
 	bind := func() context.Context {
-		bound, err := a.Bind(context.WithValue(ctx, callerKey{}, &caller{request: ctx, connection: connection}), tool, "north", []byte(`{}`))
+		bound, err := a.Bind(context.WithValue(ctx, callerKey{}, connection), tool, "north", []byte(`{}`))
 		require.NoError(t, err)
 		return bound
 	}
@@ -261,10 +325,14 @@ func TestAClientCannotNameTheConnectionOfItsCall(t *testing.T) {
 	require.NoError(t, err)
 	req.Header.Set(connectionHeader, "another")
 	closed := gs.connected(req)
-	extra := &mcp.RequestExtra{Header: req.Header}
-	require.False(t, gs.callerOf(context.Background(), extra).gone())
+	listens := func() error {
+		ctx, leave := gs.whileItListens(context.Background(), &mcp.RequestExtra{Header: req.Header})
+		defer leave()
+		return ctx.Err()
+	}
+	require.NoError(t, listens())
 	closed()
-	require.True(t, gs.callerOf(context.Background(), extra).gone(), "a call that comes after its connection has nobody who waits")
+	require.Error(t, listens(), "a call that comes after its connection has nobody who waits")
 }
 
 func TestTheSameChangeOnAnotherConnectionIsAnotherRequest(t *testing.T) {
@@ -282,4 +350,168 @@ func TestTheSameChangeOnAnotherConnectionIsAnotherRequest(t *testing.T) {
 	require.Eventually(t, func() bool { return len(h.activity.Snapshot().Records) == 2 }, 5*time.Second, 5*time.Millisecond)
 	time.Sleep(50 * time.Millisecond)
 	require.NoError(t, first.ctx.Err())
+}
+
+// newGroupHarness is a relay on the host's own controller, with a change that a group of tools finds: it asks to go on, and then about the change.
+func newGroupHarness(t *testing.T, hook func(context.Context, resourcev2.ActionRequest) error) *harness {
+	t.Helper()
+	h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{groupChangeDescriptor()}}, nil)
+	provider.actionHook = hook
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true)}))
+	return h
+}
+
+// clean asks for the change of the group, on the label.
+func (c *rawClient) clean(t *testing.T, id int, label string) (func(), <-chan string) {
+	t.Helper()
+	return c.call(t, id, groupActionName, fmt.Sprintf(`{"connection_id":"route-a","operation":"action","resource_type":"opaque/items","action":"clean",`+
+		`"arguments":{"input":{"kind":"map","value":{"label":{"kind":"string","value":%q}}}}}`, label))
+}
+
+func TestAWriteThatTheHostSentOutlivesItsAgent(t *testing.T) {
+	for name, leave := range agentLeaves() {
+		t.Run(name, func(t *testing.T) {
+			began, finish := make(chan context.Context, 1), make(chan struct{})
+			h := newGroupHarness(t, func(ctx context.Context, _ resourcev2.ActionRequest) error {
+				began <- ctx
+				select {
+				case <-finish:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			})
+			c := h.rawConnect(t)
+			cut, _ := c.clean(t, 7, "one")
+			h.presenter.next(t).decide <- true
+			h.presenter.next(t).decide <- true
+			sent := receiveRelay(t, began)
+			go leave(t, c, cut)
+			time.Sleep(100 * time.Millisecond)
+			require.NoError(t, sent.Err())
+			close(finish)
+			require.Equal(t, string(sdkaction.OutcomeSucceeded), h.endedRecords(t, 1)[0].Task.State)
+		})
+	}
+}
+
+func TestAnEqualRequestEndsTheSecondQuestionOfTheFirst(t *testing.T) {
+	var runs atomic.Int32
+	h := newGroupHarness(t, func(context.Context, resourcev2.ActionRequest) error { runs.Add(1); return nil })
+	c := h.rawConnect(t)
+	_, first := c.clean(t, 7, "one")
+	h.presenter.next(t).decide <- true
+	exact := h.presenter.next(t)
+	require.Equal(t, "exact", exact.request.Stage)
+	_, second := c.clean(t, 8, "one")
+	receiveRelay(t, exact.ctx.Done())
+	exact.decide <- true
+	require.Contains(t, receiveRelay(t, first), "asked again")
+	h.presenter.next(t).decide <- true
+	h.presenter.next(t).decide <- true
+	receiveRelay(t, second)
+	require.EqualValues(t, 1, runs.Load())
+}
+
+// Asking, going on, yes, no, cancelling, closing and asking again in any order: never more runs than yeses, and never two at once of one request.
+//
+//nolint:gocognit // One round is read from its first step to its count.
+func TestNoOrderOfAnAgentsStepsRunsAChangeTwiceForOneYes(t *testing.T) {
+	seed := rand.Uint64()
+	t.Logf("seed %d", seed)
+	random := rand.New(rand.NewPCG(seed, 0))
+	var running, runs, atOnce atomic.Int32
+	h := newGroupHarness(t, func(context.Context, resourcev2.ActionRequest) error {
+		if running.Add(1) > 1 {
+			atOnce.Add(1)
+		}
+		defer running.Add(-1)
+		runs.Add(1)
+		time.Sleep(2 * time.Millisecond)
+		return nil
+	})
+	c := h.rawConnect(t)
+	id := 100
+	for round := range 40 {
+		label := fmt.Sprintf("round-%d", round)
+		before, yeses := runs.Load(), int32(0)
+		type sent struct {
+			id    int
+			cut   func()
+			reply <-chan string
+		}
+		var calls []sent
+		ask := func() {
+			id++
+			cut, reply := c.clean(t, id, label)
+			calls = append(calls, sent{id: id, cut: cut, reply: reply})
+		}
+		answer := func(yes bool) {
+			select {
+			case question := <-h.presenter.shown:
+				if yes && question.request.Stage == "exact" {
+					yeses++
+				}
+				question.decide <- yes
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+		ask()
+		for range 10 {
+			switch one := calls[random.IntN(len(calls))]; random.IntN(8) {
+			case 0, 1:
+				ask()
+			case 2:
+				one.cut()
+			case 3:
+				c.notify(t, fmt.Sprintf(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":%d}}`, one.id))
+			case 4:
+				answer(false)
+			default:
+				answer(true)
+			}
+		}
+		for _, one := range calls {
+			for over := time.Now().Add(5 * time.Second); ; answer(true) {
+				require.True(t, time.Now().Before(over), "a call does not end, seed %d", seed)
+				select {
+				case <-one.reply:
+				default:
+					continue
+				}
+				break
+			}
+		}
+		require.Eventually(t, func() bool {
+			h.relay.requests.mu.Lock()
+			defer h.relay.requests.mu.Unlock()
+			return len(h.relay.requests.calls) == 0
+		}, 5*time.Second, time.Millisecond, "a call is kept, seed %d", seed)
+		require.Zero(t, atOnce.Load(), "two at once, seed %d", seed)
+		require.LessOrEqual(t, runs.Load()-before, yeses, "seed %d", seed)
+	}
+	require.NotZero(t, runs.Load())
+}
+
+func TestAYesThatMeetsTheEndOfItsAgentSaysWhyNothingRan(t *testing.T) {
+	h := newChangeHarness(t)
+	cut, _ := h.rawConnect(t).remove(t, 7, "api")
+	h.relay.authority.SetAudit(func(event AuditEvent) {
+		if event.Outcome == "consent-approved" {
+			cut()
+			time.Sleep(50 * time.Millisecond) // the relay learns of it before the call begins
+		}
+	})
+	h.presenter.next(t).decide <- true
+	require.Equal(t, "Agent left before the answer", h.endedRecords(t, 1)[0].Presentation.Details)
+	require.Zero(t, h.hub.callCount())
+}
+
+func TestARelayThatStopsDoesNotSayThatTheAgentLeft(t *testing.T) {
+	h := newChangeHarness(t)
+	h.rawConnect(t).remove(t, 7, "api")
+	question := h.presenter.next(t)
+	h.relay.stopListener()
+	receiveRelay(t, question.ctx.Done())
+	require.Empty(t, h.endedRecords(t, 1)[0].Presentation.Details)
 }

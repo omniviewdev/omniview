@@ -2,7 +2,6 @@ package mcprelay
 
 import (
 	"context"
-	"crypto/sha256"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -135,11 +134,11 @@ func (a *Authority) Policy(ctx context.Context) (Config, error) {
 	return c.config.clone(), nil
 }
 
-// asksAbout is what a question of the admitted call is about: its connection, of the plugin that owns it, and the request itself.
-func (a *Authority) asksAbout(ctx context.Context) askedAbout {
+// reaches is the connection that the admitted call is about, and the plugin that owns it.
+func (a *Authority) reaches(ctx context.Context) (string, string) {
 	c, _ := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if c == nil {
-		return askedAbout{plugin: "", connection: "", request: askedRequest{session: "", tool: "", connection: "", resolved: false, arguments: [sha256.Size]byte{}}, caller: nil}
+		return "", ""
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -147,11 +146,8 @@ func (a *Authority) asksAbout(ctx context.Context) askedAbout {
 	if c.resolved != nil {
 		tool = *c.resolved
 	}
-	owner := tool.PluginID
 	if tool.ConnectionOwner != "" {
-		owner = tool.ConnectionOwner
+		return tool.ConnectionOwner, c.connection
 	}
-	// The arguments were encoded by the host, so two that say the same are the same bytes. They do not name the connection.
-	request := askedRequest{session: c.session, tool: c.tool.MCPName, connection: c.connection, resolved: c.resolved != nil, arguments: sha256.Sum256(c.arguments)}
-	return askedAbout{plugin: owner, connection: c.connection, request: request, caller: c.caller}
+	return tool.PluginID, c.connection
 }
