@@ -109,10 +109,40 @@ describe('live metrics', () => {
 
     view.rerender(page(setting, true));
     await drawn();
-    expect(screen.getByRole('button', { name: 'Live' }).getAttribute('data-ov-tip')).toBe('Live metrics: Normal');
     view.rerender(page(setting, false));
     await drawn();
     expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
+  });
+
+  it('say how often the page asks, by the fastest reader on it, and how often it would ask if slower', async () => {
+    const { setting } = host('normal');
+    const view = render(page(setting, true));
+    await flush();
+    await drawn();
+    const face = () => screen.getByRole('button', { name: 'Live' });
+    const options = async () => {
+      await act(async () => {
+        fireEvent.click(face());
+      });
+      return screen.getAllByRole('menuitemradio', { hidden: true }).map((item) => item.textContent);
+    };
+
+    // A table that says no interval asks at the host's own.
+    expect(face().getAttribute('data-ov-tip')).toBe('Live metrics: Every 30 s');
+    view.rerender(
+      <MenuHost>
+        <WindowLiveMetrics setting={setting}>
+          <PageLiveMetrics setting={setting}>
+            <PageHeader title="Machines" />
+            <Reads />
+            <Machine />
+          </PageLiveMetrics>
+        </WindowLiveMetrics>
+      </MenuHost>,
+    );
+    await drawn();
+    expect(face().getAttribute('data-ov-tip')).toBe('Live metrics: Every 15 s');
+    expect(await options()).toEqual(['Every 15 s', 'Every minute', 'Off']);
   });
 
   it('say what the host holds, and commit what the person chooses', async () => {
