@@ -737,7 +737,15 @@ type FrameProps = {
   readonly onUnset?: (() => void) | undefined;
 };
 
+/** The Remove of the list element that is being drawn, for a group to draw on the line of its name: any other element has it beside it. */
+const Removal = createContext<ReactNode>(undefined);
+
+/** Whether a row is drawn as a group with its name on a line of its own. */
+const framed = (node: FieldNode, value: SchemaFormValue | undefined): boolean =>
+  (node.control === 'group' || (node.control === 'list' && node.item !== undefined)) && fitsNode(node, value);
+
 function Frame({ node, label, children, message, onUnset }: FrameProps) {
+  const remove = useContext(Removal);
   const text = node.description;
   const noteId = useId();
   return (
@@ -748,6 +756,7 @@ function Frame({ node, label, children, message, onUnset }: FrameProps) {
         {node.deprecated ? <span className={styles.aside}> deprecated</span> : null}
         {text === undefined ? null : <Badge icon="info" label={`About ${label}`} detail={text} />}
         {onUnset === undefined ? null : <IconButton size="row" variant="ghost" icon="close" label={`Unset ${label}`} onClick={onUnset} />}
+        {remove === undefined ? null : <span className={styles.removes}>{remove}</span>}
       </legend>
       {text === undefined ? null : <span id={noteId} hidden>{text}</span>}
       {message === undefined ? null : (
@@ -755,7 +764,7 @@ function Frame({ node, label, children, message, onUnset }: FrameProps) {
           {`Error: ${message}`}
         </p>
       )}
-      {children}
+      <Removal value={undefined}>{children}</Removal>
     </fieldset>
   );
 }
@@ -948,37 +957,43 @@ function ListRow({ row: shared, path, item, message, onUnset }: ListProps) {
     <Frame node={node} label={label} message={message} onUnset={onUnset}>
       {elements.map((element, index) => {
         const name = item.label === '' ? `${label} ${String(index + 1)}` : `${item.label} ${String(index + 1)}`;
+        const heading = framed(item, element);
+        const remove = (
+          <IconButton
+            size="row" variant="ghost"
+            icon="trash"
+            label={`Remove ${name}`}
+            onClick={() => {
+              actions.remove(path, index, elements.length);
+            }}
+          />
+        );
         return (
           // An element keeps its identity when one before it is removed, so that its controls (a secret's typed text among them) go with it.
           <div key={ids[index]} className={styles.element} data-ov-part="element">
             <div className={styles.elementBody}>
-              <Row
-                node={item}
-                label={name}
-                parent={path}
-                segment={index}
-                value={element}
-                original={originals[index]}
-                problems={shared.problems}
-                errors={shared.errors}
-                pending={shared.pending}
-                secrets={shared.secrets}
-                rows={shared.rows}
-                members={shared.members}
-                names={shared.names}
-                hidden={shared.hidden}
-                room={shared.room}
-                actions={actions}
-              />
+              <Removal value={heading ? remove : undefined}>
+                <Row
+                  node={item}
+                  label={name}
+                  parent={path}
+                  segment={index}
+                  value={element}
+                  original={originals[index]}
+                  problems={shared.problems}
+                  errors={shared.errors}
+                  pending={shared.pending}
+                  secrets={shared.secrets}
+                  rows={shared.rows}
+                  members={shared.members}
+                  names={shared.names}
+                  hidden={shared.hidden}
+                  room={shared.room}
+                  actions={actions}
+                />
+              </Removal>
             </div>
-            <IconButton
-              size="row" variant="ghost"
-              icon="trash"
-              label={`Remove ${name}`}
-              onClick={() => {
-                actions.remove(path, index, elements.length);
-              }}
-            />
+            {heading ? null : remove}
           </div>
         );
       })}
@@ -1424,51 +1439,54 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
         }
       }}
     >
-      {unplaced.map(([pointer, sentence]) => (
-        <Notice key={pointer} tone="error" live="alert" title={pointer === '' ? '(the form)' : clipText(pointer, 120)}>
-          {sentence}
-        </Notice>
-      ))}
-      {placed === undefined ? null : Object.entries(notes ?? {}).map(([pointer, said]) => (placed.has(pointer) ? null : <div key={pointer}>{said}</div>))}
-      {errors.omitted === 0 ? null : (
-        <Notice tone="warning" live="status">{`${String(errors.omitted)} ${errors.omitted === 1 ? 'error' : 'errors'} could not be shown.`}</Notice>
-      )}
-      {model.nodes
-        .filter((node) => !hidden.has(node.id))
-        .map((node) => (
-          <Row
-            key={node.id}
-            node={node}
-            label={node.label}
-            parent={ROOT}
-            segment={node.name ?? ''}
-            value={readAt(draft, [node.name ?? ''])}
-            original={readAt(local.aligned, [node.name ?? ''])}
-            problems={problems}
-            errors={local.errors}
-            pending={pending}
-            secrets={local.secrets}
-            rows={local.rows}
-            members={local.members}
-            names={names}
-            hidden={hidden}
-            room={SCHEMA_FORM_BUDGETS.controls - count}
-            actions={actions}
-          />
+      {/* The fields, in the box they ask how narrow the form is. */}
+      <div className={styles.body}>
+        {unplaced.map(([pointer, sentence]) => (
+          <Notice key={pointer} tone="error" live="alert" title={pointer === '' ? '(the form)' : clipText(pointer, 120)}>
+            {sentence}
+          </Notice>
         ))}
-      {model.extra === undefined ? null : (
-        <MemberRows
-          row={{
-            problems, errors: local.errors, pending, secrets: local.secrets, rows: local.rows, members: local.members, names, hidden, room: SCHEMA_FORM_BUDGETS.controls - count, actions,
-          }}
-          path={ROOT}
-          label={label}
-          named={model.named}
-          extra={model.extra}
-          value={draft}
-          original={local.aligned}
-        />
-      )}
+        {placed === undefined ? null : Object.entries(notes ?? {}).map(([pointer, said]) => (placed.has(pointer) ? null : <div key={pointer}>{said}</div>))}
+        {errors.omitted === 0 ? null : (
+          <Notice tone="warning" live="status">{`${String(errors.omitted)} ${errors.omitted === 1 ? 'error' : 'errors'} could not be shown.`}</Notice>
+        )}
+        {model.nodes
+          .filter((node) => !hidden.has(node.id))
+          .map((node) => (
+            <Row
+              key={node.id}
+              node={node}
+              label={node.label}
+              parent={ROOT}
+              segment={node.name ?? ''}
+              value={readAt(draft, [node.name ?? ''])}
+              original={readAt(local.aligned, [node.name ?? ''])}
+              problems={problems}
+              errors={local.errors}
+              pending={pending}
+              secrets={local.secrets}
+              rows={local.rows}
+              members={local.members}
+              names={names}
+              hidden={hidden}
+              room={SCHEMA_FORM_BUDGETS.controls - count}
+              actions={actions}
+            />
+          ))}
+        {model.extra === undefined ? null : (
+          <MemberRows
+            row={{
+              problems, errors: local.errors, pending, secrets: local.secrets, rows: local.rows, members: local.members, names, hidden, room: SCHEMA_FORM_BUDGETS.controls - count, actions,
+            }}
+            path={ROOT}
+            label={label}
+            named={model.named}
+            extra={model.extra}
+            value={draft}
+            original={local.aligned}
+          />
+        )}
+      </div>
       {submit === undefined && cancel === undefined ? null : (
         <FormActions
           cancel={cancel}
@@ -1479,6 +1497,7 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
           }
         />
       )}
+      <span className={styles.floor} aria-hidden="true" />
     </form>
   );
 }

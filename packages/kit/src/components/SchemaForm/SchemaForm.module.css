@@ -1,5 +1,5 @@
 /* A form drawn from a schema: the fields one under another, 4 px apart under the lane each keeps (the field holds no margin of its own: the form owns the space between its fields, design 04 section 3). An object is a group with a
-   legend, a list is a group of elements each with its remove command and an add command after them. */
+   legend, a list is a group of elements each with its remove command and an add command after them. It is as wide as its place, never as its contents, and lays itself out by the room it has, not by the window's. */
 @layer ov.components {
   .form {
     display: flex;
@@ -16,6 +16,30 @@
     font-weight: 400;
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
+  }
+
+  .body {
+    container: ov-form / inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  /* The fields are containers, which give a box that is as wide as what it holds no width. This asks such a box for 280 px, two halves side by side, and is content with 140 where there are no more. It takes no line. */
+  .floor {
+    display: flex;
+    flex-wrap: wrap;
+    block-size: 0;
+    margin-block-start: calc(-1 * var(--ov-spacing-4));
+  }
+
+  /* A width, not a flex basis: Chromium measures what a box holds by the widths of its items. */
+  .floor::before,
+  .floor::after {
+    flex: none;
+    inline-size: 140px;
+    content: '';
   }
 
   .group {
@@ -37,7 +61,8 @@
     line-height: var(--ov-lh-24);
   }
 
-  .legend > button {
+  .legend > button,
+  .removes {
     margin-inline-start: var(--ov-spacing-4);
     vertical-align: middle;
   }
@@ -82,6 +107,7 @@
   /* A field and the command for its value (Unset an optional one, Clear a saved secret or Keep saved once it is cleared) on one line. The command's place is held by every field, so that one that comes or goes moves
      nothing; the field is said in a key or the focus (`data-ov-at`). */
   .at {
+    container: ov-field / inline-size;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 24px;
     column-gap: var(--ov-spacing-4);
@@ -129,6 +155,7 @@
 
   /* What the caller says at a field stands in the track of its control, as the field's own message does. */
   .note {
+    container: ov-note / inline-size;
     display: grid;
     grid-template-columns: minmax(96px, 140px) minmax(0, 1fr);
     column-gap: var(--ov-spacing-6);
@@ -183,6 +210,7 @@
   }
 
   .elementBody {
+    container: ov-element / inline-size;
     flex: 1 1 auto;
     min-width: 0;
   }
@@ -194,5 +222,45 @@
   .add {
     display: flex;
     justify-content: flex-start;
+  }
+
+  /* Where a field has no room for a control of 120 px beside its label, the label stands above the control: 140 px of label, 6 px and the control are 266 px, and a field that holds its command's place beside it is 28 px more.
+     Each field asks of its own room, so that one nested in groups stacks where its own is short. */
+  @container ov-field (width < 294px) {
+    .form .at > [data-ov-layout='aligned'] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .form .at > [data-ov-layout='aligned'] > * {
+      grid-column: 1;
+    }
+  }
+
+  @container ov-element (width < 266px) {
+    .form .elementBody > [data-ov-layout='aligned'],
+    .form .elementBody > .at:not(:has(> .fieldActions)) > [data-ov-layout='aligned'] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .form .elementBody > [data-ov-layout='aligned'] > *,
+    .form .elementBody > .at:not(:has(> .fieldActions)) > [data-ov-layout='aligned'] > * {
+      grid-column: 1;
+    }
+  }
+
+  @container ov-note (width < 294px) {
+    .form .note > * {
+      grid-column: 1 / -1;
+    }
+  }
+
+  /* In a narrow form a level of nesting takes a rule at its start and no more. */
+  @container ov-form (width < 400px) {
+    .form .group {
+      padding-inline: var(--ov-spacing-8) 0;
+      border-block: 0;
+      border-inline-end: 0;
+      border-radius: 0;
+    }
   }
 }
