@@ -16,6 +16,7 @@ export const SHARED_SPECIFIERS_V1 = [
   'react/compiler-runtime',
   'react/jsx-dev-runtime',
   '@omniviewdev/kit',
+  '@omniviewdev/kit/cells',
   '@omniviewdev/runtime/ui/v2',
 ] as const;
 

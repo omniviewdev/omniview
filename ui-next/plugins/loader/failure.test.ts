@@ -48,6 +48,10 @@ describe('classify', () => {
     expect([status.kind, script.kind, network.kind]).toEqual(['missing', 'missing', 'missing']);
   });
 
+  it('a chunk of the app that WebKit could not import is not the plugin failing', () => {
+    expect(classify(new TypeError('Importing a module script failed.')).kind).toBe('missing');
+  });
+
   it('a bundle that threw when it ran is broken, and only the first line of its text reaches the log', () => {
     const failure = classify(new Error('boom\n    at entry.js:1:1\n    at somewhere'));
 

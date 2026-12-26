@@ -2,6 +2,7 @@ import { memo, type ReactNode } from 'react';
 import bars from '../../shared/placeholder.module.css';
 import { Icon } from '../Icon';
 import { menuTrigger } from '../Menu';
+import { CellColumn } from './columnWidth';
 import styles from './DataTable.module.css';
 import type { DataTableColumn, DataTableRowButton } from './types';
 
@@ -121,7 +122,8 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
       )}
       {columns.map((column, position) => {
         const slot = position + shift;
-        const drawn = position === identity && level !== undefined ? <Nested level={level} expandable={expanded !== undefined}>{column.cell(row)}</Nested> : column.cell(row);
+        const own = column.head ? <CellColumn.Provider value={[column.id, rowKey]}>{column.cell(row)}</CellColumn.Provider> : column.cell(row);
+        const drawn = position === identity && level !== undefined ? <Nested level={level} expandable={expanded !== undefined}>{own}</Nested> : own;
         return (
           <td
             key={column.id}

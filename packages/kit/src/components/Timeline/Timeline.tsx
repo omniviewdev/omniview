@@ -164,7 +164,8 @@ type Ends = { readonly caps: ReadonlyArray<Cap | undefined>; readonly edges: rea
  * What stands at the end of each window (`bracket`) of a row: the window's cap, the larger of the marks at its end, and for each mark whether it is at the end of a window. A place is compared on the axis, after the cut
  * to the domain, so that a window and a mark that the domain cuts to its end are at one place; a window's end is its later side whichever is given first.
  */
-function endsOf({ marks, spans }: TimelineRow, scale: Scale): Ends | undefined {
+/** Also a `LaneCell`'s: a window and the mark that caps it look the same in a cell. */
+export function endsOf({ marks, spans }: Pick<TimelineRow, 'marks' | 'spans'>, scale: Scale): Ends | undefined {
   if (!marks?.length || !spans?.some((span) => span.shape === 'bracket')) {
     return undefined;
   }

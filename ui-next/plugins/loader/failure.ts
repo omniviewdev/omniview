@@ -243,7 +243,7 @@ export class DevServerError extends Error {
 
 /** SystemJS's words for a name it cannot resolve, which it then quotes whole, however long and whatever it holds, before `' from <the file that asked>` (system.js `throwUnresolved`). */
 const UNRESOLVED = 'Unable to resolve bare specifier \'';
-const NOT_READ = /\b(?:Error loading|Fetch error|Failed to fetch|NetworkError|did not instantiate)\b|, loading https?:/i;
+const NOT_READ = /\b(?:Error loading|Fetch error|Failed to fetch|NetworkError|did not instantiate|Importing a module script failed)\b|, loading https?:/i;
 
 const firstLine = (text: string): string => (text.split('\n')[0] ?? '').slice(0, 240);
 

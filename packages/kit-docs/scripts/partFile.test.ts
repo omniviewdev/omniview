@@ -8,6 +8,7 @@ const example = (group: string, name: string, extra: Partial<ExampleSource> = {}
 
 const input = (examples: ExampleSource[], extra: Partial<PartFileInput> = {}): PartFileInput => ({
   part: 'DataTable',
+  from: '@omniviewdev/kit',
   examples,
   layout: 'fill',
   bundle: ({ group, name }) => `revisions/abc/examples/${group}/${name}.json`,

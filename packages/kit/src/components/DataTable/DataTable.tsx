@@ -2,6 +2,7 @@ import { useCallback, useId, useMemo, useRef, useState, type FocusEvent, type Mo
 import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
+import { ColumnWidths } from './columnWidth';
 import { toggled } from '../../tree/tree';
 import styles from './DataTable.module.css';
 import { headerReorder } from './headerReorder';
@@ -90,6 +91,7 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       // The row's commands make room for the menu button that stands with them.
       width: menu === 'shared' && trailing && column.width !== undefined ? column.width + MENU_ROOM + buttonsRoom(buttons) : column.width,
       user: widthGiven(widths, column, trailing),
+      draws: !!column.head,
       lead: index === identity ? (column.lead ?? 0) + NEST_ROOM : column.lead,
       trail: column.trail,
       trailing,
@@ -213,6 +215,9 @@ export function DataTable<TRow>({
   // The pins are one object for the table, with the same identity until the pinned set changes.
   const pinKey = plan.pinned.map((pinned) => (pinned ? '1' : '0')).join('');
   const pins = useMemo<Pins>(() => ({ pinned: pinKey.split('').map((bit) => bit === '1'), edge: pinKey.lastIndexOf('1'), end: plan.end }), [pinKey, plan.end]);
+
+  // Only a table with a column that draws its own header tells its widths: what stands in such a column reads them.
+  const drawsWidths = useMemo(() => (visible.some((column) => !!column.head) ? new Map(fitted.map((column, slot) => [column.id, plan.widths[slot] ?? 0])) : undefined), [visible, fitted, plan.widths]);
 
   const offset = (slot: number) => `${plan.offsets[slot] ?? 0}px`;
   // What the pinned columns cover at each edge, while the table scrolls. The browser scrolls a focused control into the region, and only a scroll padding keeps it from stopping under them.
@@ -444,7 +449,7 @@ export function DataTable<TRow>({
           ))}
         </colgroup>
         {header}
-        {body}
+        {drawsWidths === undefined ? body : <ColumnWidths.Provider value={drawsWidths}>{body}</ColumnWidths.Provider>}
       </table>
     </div>
   );

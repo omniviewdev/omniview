@@ -1,0 +1,172 @@
+/* stylelint-disable no-unknown-custom-properties -- --_fill is the span's: the Timeline stylesheet sets it by tone */
+@layer ov.components {
+  /* A lane as wide as it is asked for and a row's text high. Time runs left to right in every script direction, as the column's axis does. */
+  .root {
+    --_direction: to right;
+    --_width: 0;
+
+    position: relative;
+    display: inline-block;
+    inline-size: var(--_width);
+    block-size: var(--ov-lh-16);
+    direction: ltr;
+    vertical-align: top;
+  }
+
+  /* The line a lone span stands on. */
+  .root[data-ov-track]::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: calc(50% - 1px);
+    block-size: 1px;
+    background-color: var(--ov-border-subtle);
+  }
+
+  .pair {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    vertical-align: top;
+  }
+
+  /* A lone span without a width takes what its figure leaves. */
+  .pair[data-ov-fill] {
+    display: flex;
+    min-inline-size: 0;
+  }
+
+  .pair[data-ov-fill] > .root {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .value {
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  /* A span with words in it is taller and tinted, so that the words stand on a ground the theme's text is made for. A wait keeps its stripes. */
+  .root [data-ov-part='span'][data-ov-text] {
+    inset-block-start: calc(50% - 8px);
+    block-size: var(--ov-lh-16);
+    overflow: hidden;
+  }
+
+  .root [data-ov-part='span'][data-ov-text]:not([data-ov-shape='hatch']) {
+    border-inline-start: 2px solid var(--_fill);
+    background-color: transparent;
+  }
+
+  .root [data-ov-part='span'][data-ov-text]:not([data-ov-shape='hatch'])::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-color: var(--_fill);
+    opacity: 0.24;
+  }
+
+  .words {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    block-size: 100%;
+    overflow: hidden;
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  /* The first item of the wrapping line, of no width: words that do not fit beside it go to a second line, which the box cuts. */
+  .words::before {
+    content: '';
+    block-size: 100%;
+  }
+
+  .words > span {
+    padding-inline: var(--ov-spacing-4);
+  }
+
+  [data-ov-shape='hatch'] > .words > span {
+    background-color: var(--ov-bg-inline);
+  }
+
+  .runs {
+    position: absolute;
+    inset-block-start: calc(50% - 4px);
+    inset-inline-start: 0;
+    forced-color-adjust: none;
+  }
+
+  .run {
+    fill: var(--ov-accent);
+  }
+
+  .run[data-ov-tone='success'] {
+    fill: var(--ov-success-fg);
+  }
+
+  .run[data-ov-tone='warning'] {
+    fill: var(--ov-warning-fg);
+  }
+
+  .run[data-ov-tone='error'] {
+    fill: var(--ov-error-fg);
+  }
+
+  .run[data-ov-tone='info'] {
+    fill: var(--ov-link);
+  }
+
+  .run[data-ov-tone='muted'] {
+    fill: var(--ov-fg-secondary);
+  }
+
+  .run[data-ov-tone='neutral'] {
+    fill: var(--ov-fg-muted);
+  }
+
+  .run[data-ov-tone='blue'] {
+    fill: var(--ov-data-blue);
+  }
+
+  .run[data-ov-tone='green'] {
+    fill: var(--ov-data-green);
+  }
+
+  .run[data-ov-tone='amber'] {
+    fill: var(--ov-data-amber);
+  }
+
+  .run[data-ov-tone='red'] {
+    fill: var(--ov-data-red);
+  }
+
+  .run[data-ov-tone='purple'] {
+    fill: var(--ov-data-purple);
+  }
+
+  .run[data-ov-tone='cyan'] {
+    fill: var(--ov-data-cyan);
+  }
+
+  .run[data-ov-tone='gray'] {
+    fill: var(--ov-data-gray);
+  }
+
+  .waits {
+    fill: var(--ov-fg-muted);
+  }
+
+  @media (forced-colors: active) {
+    .root[data-ov-track]::before {
+      forced-color-adjust: none;
+      --_system: GrayText;
+      background-color: var(--_system);
+    }
+  }
+}

@@ -876,6 +876,7 @@ export type DataTableColumn<TRow> = {
     readonly id: string;
     readonly header: string;
     readonly hideHeader?: boolean | undefined;
+    readonly head?: ReactNode;
     readonly fit: DataTableFit;
     readonly required?: boolean | undefined;
     readonly defaultHidden?: true | undefined;

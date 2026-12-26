@@ -48,10 +48,12 @@ function source(from: Repository, file: string): string {
 
 const runtimeReport = (name: string): string => `packages/omniviewdev-runtime/api/${name}.api.md`;
 const kitReport = 'packages/kit/api/kit.api.md';
+const kitCellsReport = 'packages/kit/api/kit-cells.api.md';
 
 /** The host's own entries that a report may import from. */
 const entries: Readonly<Record<string, string>> = {
   '@omniviewdev/kit': kitReport,
+  '@omniviewdev/kit/cells': kitCellsReport,
   '@omniviewdev/runtime/ui/v2': runtimeReport('ui-v2'),
   '@omniviewdev/runtime/ui/extensions/v2': runtimeReport('ui-extensions-v2'),
 };
@@ -96,6 +98,9 @@ const sharedModules: readonly SharedModule[] = [
   // Imported by a development server's modules: Vite's React transform emits the development JSX runtime in `serve`.
   { specifier: 'react/jsx-dev-runtime', surface: 'host/react-jsx-dev-runtime@19', views: 'development', features: false },
   { specifier: '@omniviewdev/kit', surface: 'host/kit@0', views: true, features: false },
+  // The table's cells on a shared axis, loaded when a bundle imports them. For pages only: a role module that imported it would need a new
+  // extensions document (below).
+  { specifier: '@omniviewdev/kit/cells', surface: 'host/kit-cells@0', views: false, features: false },
   // The runtime's data layer for a plugin: the hooks that read connections and resources, and the helpers to read what they return.
   { specifier: '@omniviewdev/runtime/ui/v2', surface: 'host/ui-runtime@2', views: true, features: true },
 ];
@@ -143,6 +148,10 @@ export const surfaces: readonly Surface[] = [
   {
     id: 'host/kit@0', ...servedAs('host/kit@0', 'ts'), direction: 'provided',
     items: report(kitReport),
+  },
+  {
+    id: 'host/kit-cells@0', ...servedAs('host/kit-cells@0', 'ts'), direction: 'provided',
+    items: report(kitCellsReport),
   },
   reactSurface('react', 'react'),
   reactSurface('react-jsx-runtime', 'react-jsx-runtime'),

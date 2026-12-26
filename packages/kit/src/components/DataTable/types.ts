@@ -62,6 +62,12 @@ export type DataTableColumn<TRow> = {
    * table scrolls sideways it stays at the end edge, so the buttons of a row stay in reach when the page is narrowed (by a quick view beside it).
    */
   readonly hideHeader?: boolean | undefined;
+  /**
+   * What the header draws in place of its word: a time axis (`AxisHead`). The word stays the column's name, and the column cannot be sorted.
+   * A `LaneCell` in such a column takes the column's drawn width. With `fit: 'flex'` and a `width` the column takes that much and its share of the room.
+   * Keep the element the same while nothing about it changes, as the list of columns is.
+   */
+  readonly head?: ReactNode;
   readonly fit: DataTableFit;
   /** The person cannot hide this column. The identity column (the first with `fit: 'id'`) and the trailing commands column are required without saying so. */
   readonly required?: boolean | undefined;
