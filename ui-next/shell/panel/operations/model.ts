@@ -60,7 +60,7 @@ function latestTasks(records: readonly ActivityRecordLike[]): ReadonlyMap<string
 }
 
 function countBatches(tasks: ReadonlyMap<string, TaskRecord>): ReadonlyMap<string, BatchParent> | undefined {
-  let counts: Map<string, { kind: 'parent'; total: number; observed: number; stalled?: number; states: Record<keyof BatchParent['states'], number> }> | undefined;
+  let counts: Map<string, { kind: 'parent'; total: number; observed: number; stalled?: number; unfollowed?: number; states: Record<keyof BatchParent['states'], number> }> | undefined;
   for (const record of tasks.values()) {
     if (record.batchSize !== undefined) {
       (counts ??= new Map()).set(record.id, { kind: 'parent', total: record.batchSize, observed: 0, states: { ...ZERO_STATES } });
@@ -82,6 +82,10 @@ function countBatches(tasks: ReadonlyMap<string, TaskRecord>): ReadonlyMap<strin
       batch.states[record.batchSkipped ? 'skipped' : record.task.state] += 1;
       if (ACTIVE[record.task.state] && record.run?.stalled) {
         batch.stalled = (batch.stalled ?? 0) + 1;
+      }
+
+      if (record.unfollowed) {
+        batch.unfollowed = (batch.unfollowed ?? 0) + 1;
       }
     }
   }

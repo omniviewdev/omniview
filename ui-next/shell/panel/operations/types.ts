@@ -23,6 +23,8 @@ export type BatchParent = {
   readonly states: Readonly<Record<OperationState | 'skipped', number>>;
   /** How many of its members are stalled, where any is. The batch does not wait for them. */
   readonly stalled?: number;
+  /** How many of its members are only watched no longer, where any is: `cancelled` counts them too, and their work goes on. */
+  readonly unfollowed?: number;
 };
 
 export type Operation = {
