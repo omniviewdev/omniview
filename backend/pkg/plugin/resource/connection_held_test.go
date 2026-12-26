@@ -236,6 +236,31 @@ func TestTwoSignInsAreOne(t *testing.T) {
 	require.EqualValues(t, 1, stops.Load())
 }
 
+// The question can stand behind another window. One that presses there brings it to the front, and asks nothing of its own.
+func TestASecondPressRaisesTheOpenQuestion(t *testing.T) {
+	wrapper, _, stops, _ := refusedLogin(t, 2)
+	asked, raised := &atomic.Int32{}, make(chan string, 2)
+	wrapper.RaiseQuestion = func(_, connection string) { raised <- connection }
+	wrapper.PrepareRestart = func(context.Context, string, string, string, string) (func(), error) {
+		asked.Add(1)
+		require.Equal(t, "p1-native", <-raised)
+		return func() {}, nil
+	}
+	said := make(chan types.ConnectionStatus, 2)
+	for range 2 {
+		go func() {
+			status, _ := wrapper.StartConnection(context.Background(), "p1", "p1-native")
+			said <- status
+		}()
+	}
+	for range 2 {
+		require.Equal(t, types.ConnectionStatusConnected, (<-said).Status)
+	}
+	require.EqualValues(t, 1, asked.Load())
+	require.EqualValues(t, 1, stops.Load())
+	require.Empty(t, raised, "the first press raised its own question")
+}
+
 // A window that closes takes its question with it. Once the person said yes, the connection does not stay stopped.
 func TestAClosingWindowEndsTheQuestionAndNotTheStart(t *testing.T) {
 	wrapper, _, stops, _ := refusedLogin(t, 1)

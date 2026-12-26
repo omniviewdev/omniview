@@ -32,6 +32,8 @@ type ServiceWrapper struct {
 	AlsoEnds func(pluginID, connectionID string) string
 	// PrepareRestart is PrepareEnd for a stop that a start follows: it asks about all that ends, also where no operation runs. Nil asks nothing.
 	PrepareRestart func(ctx context.Context, pluginID, connectionID, verb, do string) (func(), error)
+	// RaiseQuestion brings the open question of PrepareRestart to the front. Nil does nothing.
+	RaiseQuestion func(pluginID, connectionID string)
 
 	signIns signIns
 }

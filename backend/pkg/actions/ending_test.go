@@ -419,6 +419,10 @@ func TestARestartAsksAboutAllThatItEnds(t *testing.T) {
 
 	done = restarted(t, endings, "prod")
 	asks("2 terminals, 1 port forward")
+	endings.Raise(pipelineGuardPlugin, "another")
+	endings.Raise(pipelineGuardPlugin, "prod")
+	require.True(t, receiveConsentTest(t, window.changes).Raise)
+	require.Empty(t, window.changes, "the question of another connection was raised")
 	ends.terminals.Store(1) // Fewer of one kind does not make up for more of another.
 	ends.forwards.Store(2)
 	window.reply(t, true)

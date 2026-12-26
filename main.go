@@ -1757,6 +1757,7 @@ func main() {
 			MutationWindows: authenticatedWindows,
 			PrepareEnd:      endings.PrepareConnection,
 			PrepareRestart:  endings.PrepareRestart,
+			RaiseQuestion:   endings.Raise,
 			AlsoEnds:        func(id, connection string) string { return endings.AlsoEnds(id, connection).String() },
 		}),
 		application.NewService(viewData),

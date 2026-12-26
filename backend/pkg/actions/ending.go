@@ -477,6 +477,19 @@ func (e *Endings) PrepareRestart(ctx context.Context, pluginID, connectionID, ve
 	}
 }
 
+// Raise brings the open question about the end of a connection to the front. Without one it does nothing.
+func (e *Endings) Raise(pluginID, connectionID string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.open == nil || e.open.ending.Scope != (EndScope{PluginID: pluginID, ConnectionID: connectionID}) {
+		return
+	}
+	select {
+	case e.open.raise <- struct{}{}:
+	default:
+	}
+}
+
 // confirmAlsoEnds asks about what else ends, with nothing running. Without a yes it is an error.
 func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoEnds) error {
 	if e.ask == nil {
@@ -1050,8 +1063,8 @@ func (e *Endings) present(
 			}
 			next := e.endConfirmation(ending, operationsOf(runs), word)
 			var send chan<- access.EndChange
-			// A question about unsaved changes is one with no operation too.
-			if (len(runs) != 0 || next.Unsaved) && (raise || next.Title != last.Title || !slices.Equal(next.Operations, last.Operations)) {
+			// A question about unsaved changes, or about what else ends, is one with no operation too.
+			if (len(runs) != 0 || next.Unsaved || next.AlsoEnds != "") && (raise || next.Title != last.Title || !slices.Equal(next.Operations, last.Operations)) {
 				send = changes
 			}
 			select {

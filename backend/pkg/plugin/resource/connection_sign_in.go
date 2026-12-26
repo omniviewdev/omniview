@@ -47,6 +47,7 @@ func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connec
 		s.signIns.mu.Unlock()
 		return s.Ctrl.StartConnection(s.realmContext(ctx), pluginID, connectionID)
 	}
+	joins := run != nil
 	if run == nil {
 		asking, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		run = &signIn{done: make(chan struct{}), cancel: cancel, waiting: 0, kept: false, status: status, err: nil}
@@ -58,6 +59,9 @@ func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connec
 	}
 	run.waiting++
 	s.signIns.mu.Unlock()
+	if joins && s.RaiseQuestion != nil {
+		s.RaiseQuestion(pluginID, connectionID) // It can stand behind the window that asks now.
+	}
 	select {
 	case <-run.done:
 		return run.status, run.err
