@@ -17,8 +17,8 @@ const SLOWER_MS = 60_000;
 interface Scope {
   readonly cadence: LiveCadence;
   readonly asked: number;
-  /** A reader of live values has come; what it returns says that it has gone. */
-  readonly onReading: (() => () => void) | undefined;
+  /** A reader of live values has come, which asks this often; what it returns says that it has gone. */
+  readonly onReading: ((intervalMs: number) => () => void) | undefined;
 }
 
 const Live = createContext<Scope>({ cadence: 'normal', asked: 0, onReading: undefined });
@@ -27,8 +27,8 @@ export interface LiveSignalsScopeProps {
   readonly cadence: LiveCadence;
   /** How often a person has asked for the values: each time it grows while the choice is `off`, what is read below is read once. */
   readonly asked?: number | undefined;
-  /** Told of each reader of live values below, whatever the choice: a page that has one shows the choice. Keep it the same function. */
-  readonly onReading?: (() => () => void) | undefined;
+  /** Told of each reader of live values below and how often it asks, whatever the choice: a page that has one shows the choice. Keep it the same function. */
+  readonly onReading?: ((intervalMs: number) => () => void) | undefined;
   readonly children?: Drawn;
 }
 
@@ -42,9 +42,9 @@ export function paced(intervalMs: number, cadence: LiveCadence): number {
   return cadence === 'slower' ? Math.max(SLOWER_MS, intervalMs) : intervalMs;
 }
 
-/** The choice and how often the values were asked for, for a reader that says whether it reads values again and again. */
-export function useLiveSignals(repeats: boolean): Pick<Scope, 'cadence' | 'asked'> {
+/** The choice and how often the values were asked for, for a reader that says how often it reads values again and again, or nothing when it does not. */
+export function useLiveSignals(intervalMs: number | undefined): Pick<Scope, 'cadence' | 'asked'> {
   const { cadence, asked, onReading } = useContext(Live);
-  useEffect(() => (repeats ? onReading?.() : undefined), [repeats, onReading]);
+  useEffect(() => (intervalMs === undefined ? undefined : onReading?.(intervalMs)), [intervalMs, onReading]);
   return { cadence, asked };
 }
