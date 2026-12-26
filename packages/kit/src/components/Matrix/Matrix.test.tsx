@@ -289,6 +289,31 @@ describe('Matrix headers', () => {
     expect(screen.getByRole('rowheader', { name: 'Ungrouped' }).closest('tr')).toBe(screen.getByRole('rowheader', { name: 'last' }).closest('tr'));
   });
 
+  it('puts a header of its columns over each run of columns with one group, and counts both lines of heads', () => {
+    const red = { id: 'red', label: 'Red' };
+    const blue = { id: 'blue', label: 'Blue' };
+    render(matrix({ viewport: { maxRows: 4 }, columns: [
+      { id: 'one', label: 'one', group: red }, { id: 'two', label: 'two', group: red }, { id: 'three', label: 'three', group: blue }, { id: 'last', label: 'last' },
+    ] }));
+    const groups = ['Red', 'Blue', 'Ungrouped'].map((name) => screen.getByRole('columnheader', { name }));
+    expect(groups.map((header) => [header.getAttribute('scope'), header.getAttribute('colspan')])).toEqual([['colgroup', '2'], ['colgroup', '1'], ['colgroup', '1']]);
+    const table = screen.getByRole('table');
+    expect([...table.querySelectorAll('colgroup')].map((group) => group.span)).toEqual([1, 2, 1, 1]);
+    expect(table.getAttribute('aria-rowcount')).toBe('4');
+    expect(screen.getByRole('rowheader', { name: 'api' }).closest('tr')?.getAttribute('aria-rowindex')).toBe('3');
+    // The line of the groups and the line of the names, and the corner over both.
+    expect(table.querySelectorAll('thead tr')).toHaveLength(2);
+    expect(table.querySelector('[data-ov-part="corner"]')?.getAttribute('rowspan')).toBe('2');
+    // A line stands before every group but the first, in the heads and in the cells.
+    expect([...table.querySelectorAll('tbody [data-ov-part="cell"][data-ov-group-start]')]).toHaveLength(4);
+  });
+
+  it('keeps one line of heads and no group of columns where no column has one', () => {
+    render(matrix({}));
+    expect(document.querySelectorAll('thead tr')).toHaveLength(1);
+    expect(document.querySelector('colgroup, [data-ov-group-start]')).toBeNull();
+  });
+
   it('folds by stable group id without resolving hidden cells, retains its button and reveals the current rows on expansion', () => {
     const group = { id: 'red', label: 'Red' };
     const rows = ROWS.map((r) => ({ ...r, group }));

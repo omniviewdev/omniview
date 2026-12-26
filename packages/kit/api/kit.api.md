@@ -3345,6 +3345,7 @@ export const Matrix: {
     readonly supportsViewport: true;
     readonly supportsActivity: true;
     readonly supportsFillViewport: true;
+    readonly supportsColumnGroups: true;
     readonly notApplicable: 'not-applicable';
 };
 
@@ -3391,6 +3392,7 @@ export type MatrixProps = {
     readonly columns: readonly MatrixHeader[];
     readonly layout?: 'content' | 'expanded' | undefined;
     readonly columnSizing?: 'content' | 'stretch' | undefined;
+    readonly markAlign?: 'center' | 'start' | undefined;
     readonly groupDisclosure?: {
         readonly collapsed: ReadonlySet<string>;
         readonly onToggle: (groupId: string) => void;
