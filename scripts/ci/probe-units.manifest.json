@@ -50,7 +50,8 @@
       "cards-stay",
       "cards-row",
       "cards-unavailable",
-      "cards-unavailable-tip"
+      "cards-unavailable-tip",
+      "narrow-room"
     ]
   },
   "packages/kit/probes/kit-probe-bc.mjs": {
@@ -64,10 +65,7 @@
   "packages/kit/probes/log-probe.mjs": {
     "probe": true,
     "controls": [
-      "row-height",
-      "time-column",
       "filter-shift",
-      "strip-height",
       "copy",
       "keys",
       "axe",

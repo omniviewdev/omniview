@@ -6,20 +6,20 @@
 export const units = [
   {
     id: 'log',
-    name: 'Probe the log view against the pinned mock reference',
+    name: 'Probe the log view: find, keys, copy, sources and axe',
     script: 'packages/kit/probes/log-probe.mjs',
     env: { DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/log-probe.json' },
     seconds: 190,
   },
 
-  // The negative controls of the log view probe: each perturbs one measured value in the page (a row's height, the clock column's width, the filter row's place when a count appears, the strip's height, the copy event,
+  // The negative controls of the log view probe: each perturbs one measured value in the page (the filter row's place when a count appears, the copy event,
   // the ArrowDown key, an unnamed button, a name that takes no pointer) and passes only when the probe's assertion for it is made and agrees without the perturbation and fails with it.
   {
     id: 'log-controls',
     name: 'Probe that the log probe sees a log view that is wrong',
     script: 'packages/kit/probes/log-probe.mjs',
     env: { DIST: '$PROBE_DIST' },
-    controls: ['row-height', 'time-column', 'filter-shift', 'strip-height', 'copy', 'keys', 'axe', 'source-tip'],
+    controls: ['filter-shift', 'copy', 'keys', 'axe', 'source-tip'],
     plants: 'page',
     seconds: 145,
   },

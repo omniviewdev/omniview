@@ -630,7 +630,6 @@ async function virtualSection({ browser, engine, vpName, viewport, production })
 /** The height of the search row of Problems: the kit's search field and 4 px of the pane's spacing around it. */
 const SEARCH_ROW = 36;
 /** The height of the filters of Operations. */
-const FILTER_ROW = 36;
 
 const READ_BODY = () => {
   const round2 = (value) => Math.round(value * 100) / 100;
@@ -658,6 +657,8 @@ const READ_BODY = () => {
     panel: rect(document.querySelector('[data-shell-part="panel"]')),
     deck: rect(deck),
     search: rect(deck.querySelector('[data-shell-part="problemsSearch"]')),
+    // Operations' filters: one line where there is room, else two (#2045).
+    filters: rect(deck.querySelector('[role="group"][aria-label="Filters"]')),
     region: rect(table?.parentElement),
     view: rect(table?.closest('[data-ov-view]')),
     head: rect(table?.querySelector('thead tr')),
@@ -721,7 +722,7 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
         // The lanes tile the body: the header at its top, the first row under the header, the footer at its bottom and under the table.
         const [, deckTop, , deckHeight] = read.deck;
         // Problems has its search row above the table (PT1 has none; C4): it is the pane's first lane, and the header is under it.
-        const above = kind === 'problems' ? SEARCH_ROW : FILTER_ROW;
+        const above = kind === 'problems' ? SEARCH_ROW : (read.filters?.[3] ?? 0);
         if (kind === 'problems') {
           near('geometry.fill', where, `${kind} search row top against the body's`, deckTop, read.search?.[1]);
           near('geometry.fill', where, `${kind} search row height`, SEARCH_ROW, read.search?.[3]);
@@ -781,7 +782,7 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
           await plant(page, 'read');
           const read = await page.evaluate(READ_BODY);
           const [, deckTop, , deckHeight] = read.deck;
-          near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: header top against the body's and what is above the table`, deckTop + (kind === 'problems' ? SEARCH_ROW : FILTER_ROW), read.head?.[1]);
+          near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: header top against the body's and what is above the table`, deckTop + (kind === 'problems' ? SEARCH_ROW : (read.filters?.[3] ?? 0)), read.head?.[1]);
           near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: first row top against the header's bottom`, (read.head?.[1] ?? 0) + (read.head?.[3] ?? 0), read.rows[0]?.[1]);
           if (kind === 'operations') {
             near('geometry.fill', where, `operations, one row, panel ${String(size)}: view bottom against the body's`, deckTop + deckHeight, (read.view?.[1] ?? 0) + (read.view?.[3] ?? 0), 1);

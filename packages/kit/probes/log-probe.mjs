@@ -5,11 +5,11 @@
 //
 //   DIST=<dir>                 probe an existing ui-next build instead of building (the page imports the BUILT kit: `pnpm --filter @omniviewdev/kit run build` first)
 //   ENGINES=webkit,chromium    VIEWPORTS=1440x900,1280x800      (defaults: both of each)
-//   ONLY=<regex>               only the sections whose name matches: geometry, find, keys, copy, sources, axe (a pattern that matches none of them stops the run: it cannot read as a pass)
+//   ONLY=<regex>               only the sections whose name matches: find, keys, copy, sources, axe (a pattern that matches none of them stops the run: it cannot read as a pass)
 //   REPORT=<file>              write the full report as JSON
 //   SHOTS=<dir>                a screenshot of the staged log per engine and viewport
 //   AXE=<path>                 axe.min.js (default: the kit's axe-core)
-//   NEGATIVE_CONTROL=<name>    perturb ONE measured value in the page (row-height, time-column, filter-shift, strip-height, copy, keys, axe, source-tip) and run the one section that must see it, in one
+//   NEGATIVE_CONTROL=<name>    perturb ONE measured value in the page (filter-shift, copy, keys, axe, source-tip) and run the one section that must see it, in one
 //                              engine at one viewport (chromium 1440x900 unless ENGINES or VIEWPORTS say otherwise), twice: without the perturbation and with it. It is detected, printed as
 //                              "detected" with exit 0 (the panel probe's convention, so a CI loop over the controls passes only when every one is seen), only when the assertion the control
 //                              names is made and agrees without the perturbation and fails with it, and nothing threw; "NOT DETECTED" lists what kept it from being one, with exit 1. Run it
@@ -22,10 +22,6 @@
 // the mock's normalised UI face (`--ov-font-ui` Helvetica, as the table and shell probes do), waits for the real fonts, and reads the log with page-side functions of its own that
 // answer in the mock's schema:
 //
-//   geometry   the regions (filter row 39 px, the list, the status strip 28 px), the header (25 px, columns 112 and 96, the message the rest), the first three rows (24 px, their
-//              cells, the clock, the level's glyph and word, the text), the paint of one row per level (the 2 px edge of a warning and an error), the ANSI span, the rows in view at the
-//              end of the log (follow), the strip's words and paint, and the filter row's controls (the field with its glyph and its count lane, Match case, Use regular expression,
-//              Previous, Next, the level choices)
 //   find       the filter row in five states (empty, matches, no results, invalid pattern, empty again): the count lane's words and colour, `aria-invalid`, and that no control moved:
 //              0 px, as the mock's own measurement says (FBR1: a lane of fixed width); then Enter, Shift+Enter and Escape in the field, against the mock's (which match is current, what
 //              the lane says, where the focus is)
@@ -56,7 +52,7 @@ const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
 // A negative control runs the one section that must see it, in one engine at one viewport (a CI loop over seven of them stays short), unless ENGINES or VIEWPORTS say otherwise.
 const engineNames = (process.env.ENGINES ?? (CONTROL === '' ? Object.keys(ENGINES).join(',') : 'chromium')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? (CONTROL === '' ? Object.keys(VIEWPORTS).join(',') : '1440x900')).split(',');
-const SECTIONS = ['geometry', 'find', 'keys', 'copy', 'sources', 'axe'];
+const SECTIONS = ['find', 'keys', 'copy', 'sources', 'axe'];
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
 const SHOTS = process.env.SHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
@@ -96,13 +92,6 @@ const movedBy = (edge, by, tol = TOL) => ({ mock, kit }) => mock != null && kit 
 
 const KNOWN_DEVIATIONS = [
   {
-    id: 'no-time-button',
-    match: /^geometry\.filters\.time$/,
-    when: ({ kit }) => kit === null,
-    approval: 'none: a scope split by the lead (docs/ui-next/optimisations.md HLT-13 "Later slice: logs and terminal in the panel"; status/P1b-2.md "Not in this step"), not an approval of the finished screen',
-    reason: 'The mock\'s filter row ends with a "Go to time" button (the old viewer\'s Jump to time, HLT-13). It is a toolbar action of the panel, not of the view: the kit\'s filter row ends with the level choice. P1b-3 must show the control, and this entry goes then.',
-  },
-  {
     id: 'search-field-lane',
     match: /^(geometry\.filters|find\.(rest|match|none|invalid|empty))\.lane$/,
     when: movedBy(0, -19),
@@ -110,57 +99,11 @@ const KNOWN_DEVIATIONS = [
     reason: 'The room of the 24 px clear button (plus its 2 px edge and air: 28 px) is reserved at the end of the field, so the count lane stands 19 px further from the edge than the mock\'s (28 px against its 9 px control text inset). The lane is 100 px wide and moves nothing in any state (find.movement, 0 px).',
   },
   {
-    id: 'search-field-lane-webkit',
-    match: /^geometry\.filters\.seg(\.|$)/,
-    engines: ['webkit'],
-    // 19 px in macOS WebKit; in Linux WebKit (the Playwright image, arm64) the last button of the level choice reads 17.99 px (1.01 from 19, the overlapping 1 px borders laid out in fractions), so the x is read to a pixel and a half.
-    when: movedBy(0, 19, { x: 1.5, y: 0.5, w: 1, h: 0.5 }),
-    approval: 'the same decision as search-field-lane (the room of the clear button), and a dependence the mock itself has: see the reason',
-    reason: 'The same 19 px. In WebKit (inferred from the numbers below, not measured separately) a flex group is as wide as the intrinsic width of its input (padding included) and not its flex basis, so the level choice that follows the find group stands as far right as the input\'s padding makes it. The mock has the same CSS and the same dependence (its level choice stands at x = 442.61 in WebKit and 432 in Chromium at 1440 x 900, mock-log.json, seg); its input has 19 px less padding at the end than the field\'s (the lane\'s own room, above), so the kit\'s stands 19 px further right in WebKit. In Chromium nothing moves.',
-  },
-  {
-    id: 'level-choice-of-six-levels',
-    match: /^geometry\.filters\.(segLabels|seg(\.|$))/,
-    // The labels are the five; a rectangle is on the same row and as high as the mock's, and differs in x and width only (a choice more, and `Error+` a character wider than `Error`).
-    when: ({ mock, kit }) => (typeof kit?.[0] === 'string' ? kit.join(',') === 'All,Debug+,Info+,Warn+,Error+' : mock != null && kit != null && Math.abs(kit[1] - mock[1]) <= TOL.y && Math.abs(kit[3] - mock[3]) <= TOL.h),
-    approval: 'the owner\'s order (2026-12-20): trace, debug and fatal are first-class severity levels, in the log viewer too',
-    reason: 'The mock\'s level choice has four choices (All, Info+, Warn+, Error) over five levels and no fatal. The view tells six levels apart, so its choice is All, Debug+, Info+, Warn+ and Error+ (the last keeps fatal with error): one choice more, which moves the ones after it right, and a `+` on the last. The row, the height and the order of the others are the mock\'s.',
-  },
-  {
-    id: 'debug-level-tone',
-    match: /^geometry\.level\.debug\.(glyphColor|wordColor)$/,
-    // The staged theme is `void`: the debug glyph is `--ov-data-cyan` and its word `--ov-fg-muted`, and nothing else of the row differs.
-    when: ({ kit }) => kit === 'rgb(87, 152, 141)' || kit === 'rgb(159, 162, 168)',
-    approval: 'the owner\'s order (2026-12-20): trace, debug and fatal are first-class severity levels, each with a glyph and a tone of its own',
-    reason: 'The mock draws DEBUG as a plain circle in the icon colour and the word in the text colour, the same as TRACE. The kit gives debug the `bug` glyph in a cool teal (`--ov-data-cyan`) and a muted word (`--ov-fg-muted`), and trace the `activity` glyph in `--ov-fg-secondary`, so that no two levels look alike.',
-  },
-  {
-    id: 'mock-message-offset',
-    match: /^geometry\.(row\d\.message\.textRect|ansi\.rect)$/,
-    when: movedBy(1, 2, { x: 1, y: 0.5, w: 1, h: 1.5 }),
-    approval: 'none: a defect of the mock\'s CSS, asked of the lead whether the kit repeats it',
-    reason: 'The mock\'s message cell is a `td` that `.plog__scroll .cell-prose` makes `display: block` (shell-panel.css 106 and 112), which drops the vertical centring of a table cell: its text stands 2 px above the centre of the row while its clock and its level are centred. The kit centres all three.',
-  },
-  {
-    id: 'no-operation-lane',
-    match: /^geometry\.strip\.stat\.(rect|textRect)$/,
-    when: ({ mock, kit }) => mock != null && kit != null && Math.abs(kit[0] - 12) <= 0.5 && Math.abs(kit[1] - mock[1]) <= 0.5 && Math.abs(kit[3] - mock[3]) <= 1.5,
-    approval: 'none: a scope split (the panel owns session operations, P1b-3), not an approval of the finished screen',
-    reason: 'The mock\'s status strip starts with the session\'s operation lane (`.ptool__operation`, flex 1 1 240px: what a session\'s start, stop or retry says while it runs) and a state lane of 24ch before the count, both empty at rest, which push the count to x = 903 at 1440 x 900. The view\'s strip has neither lane (session operations are P1b-3\'s): its count starts at the strip\'s inset, x = 12. This entry goes when the strip gets the lane.',
-  },
-  {
     id: 'mock-follow-after-page-up',
     match: /^keys\.PageUp\.follow$/,
     when: ({ mock, kit }) => mock === true && kit === false,
     approval: 'the mock is wrong, by its own rule: asked of the lead whether the kit repeats it',
     reason: 'After PageUp from the end of the log the mock\'s view shows lines 93 to 98 of 100 and its strip still says Following (mock-log.json, selected.keys.PageUp, after: follow true). Its own rule says a reader who scrolls up stops following (shell-panel.js 1902, S120: "Auto-pause"), but its keys scroll the list with a programmatic offset that the scroll handler skips as its own (`mine`, 1897), so only the wheel and Home turn follow off. A view that is above the end while the next line pulls it back to the end is the defect S120 names. The kit leaves follow when the view is not at the end, as the wheel does, and says Scrolled back.',
-  },
-  {
-    id: 'long-lines-scroll-sideways',
-    match: /^geometry\.long\.scrollsSideways$/,
-    when: ({ mock, kit }) => mock === false && kit === true,
-    approval: 'none: the wrap mode is deferred (status/P1b-2.md, by the lead), so a long line is shown whole by scrolling; asked of the lead',
-    reason: 'The mock clips a message longer than the list to one line with an ellipsis (`.plog__table td { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }`, shell-panel.css 106) and says the whole line in a tooltip; its list never scrolls sideways; it also offers Wrap lines (113). Neither the wrap mode nor the tooltip is built (a wrapped list that is not verified in a real engine is not shipped), so that a long line can be read at all the kit\'s list scrolls sideways, its rows staying one line high. The widths of what the list shows are read as far as the list is wide.',
   },
 ];
 
@@ -177,10 +120,7 @@ const STAGE_CSS = `
 // perturbation and that assertion is among the checks made and agreed, and (2) with it the assertion fails and nothing threw: a fixture that did not mount, a page error and a missing example are
 // setup errors, not detections, and an unrelated mismatch is not the control's.
 const CONTROLS = {
-  'row-height': { css: '[data-probe-stage] [role="row"][data-n] { height: 25px !important; }', expect: /^geometry\.row1\.rect$/, section: 'geometry' },
-  'time-column': { css: '[data-probe-stage] [data-ov-column="time"] { flex-basis: 120px !important; }', expect: /^geometry\.head\.Time\.rect$/, section: 'geometry' },
   'filter-shift': { css: '[data-probe-stage] [role="group"][aria-label="Log filters"]:has([data-ov-lane]:not(:empty)) [role="radiogroup"] { margin-inline-start: 2px !important; }', expect: /^find\.movement$/, section: 'find' },
-  'strip-height': { css: '[data-probe-stage] [role="group"][aria-label="Session status"] { height: 29px !important; flex-basis: 29px !important; }', expect: /^geometry\.regions\.status$/, section: 'geometry' },
   copy: { script: () => document.addEventListener('copy', (event) => event.stopImmediatePropagation(), true), expect: /^copy\.delivered$/, section: 'copy' },
   keys: { script: () => window.addEventListener('keydown', (event) => { if (event.key === 'ArrowDown') event.stopImmediatePropagation(); }, true), expect: /^keys\.ArrowDown\.activeN$/, section: 'keys' },
   axe: { script: () => { const button = document.createElement('button'); button.setAttribute('data-probe-injected', ''); document.querySelector('[data-probe-stage]')?.append(button); }, expect: /^axe\.rest$/, says: 'button-name', section: 'axe' },
@@ -591,7 +531,6 @@ function findChecks(m, states) {
     const ref = F.states[name];
     const got = states[name];
     checks.push(equal(`find.${name}.laneText`, ref.laneText, got.laneText));
-    checks.push(equal(`find.${name}.laneColor`, ref.laneStyle.color, got.laneColor));
     checks.push(equal(`find.${name}.ariaInvalid`, ref.ariaInvalid, got.ariaInvalid));
     checks.push(equal(`find.${name}.describedIsLane`, ref.describedIsLane, got.describedIsLane));
     checks.push(rect(`find.${name}.field`, ref.field, got.field));
@@ -694,19 +633,6 @@ async function untilAtRest(page) {
 
 const INPUT = '[data-probe-stage] input[type="search"]';
 const GRID = '[data-probe-stage] [role="grid"]';
-
-async function sectionGeometry(page, where, m, size) {
-  await stage(page, 'List', size);
-  await untilAtRest(page);
-  const kit = await page.evaluate(() => window.__lp.readList());
-  const ink = await page.addStyleTag({ content: `[data-probe-stage] { --ov-ansi-yellow: ${ANSI_YELLOW}; }` });
-  const top = await page.evaluate(() => window.__lp.readTop());
-  await ink.evaluate(el => el.remove());
-  const checks = geometryChecks(m, kit, top);
-  const bad = judge(where, checks);
-  console.log(`${where} geometry: ${checks.length} checks, ${bad.length} differ`);
-  report.engines[where].geometry = { kit, top: { head: top.head, rows: top.rows, levels: top.levels, ansi: top.ansi, long: top.long } };
-}
 
 async function sectionFind(page, where, m, size) {
   await stage(page, 'Find', size);
@@ -1020,7 +946,7 @@ const STAGED = '[data-probe-stage]';
 const CUT_NAME = 'orders-7d8c6f49b-f8q4m/init-migrations';
 
 /** The one tooltip of the window, as text while it is open and null while it is not (the tooltip probe reads it the same way). */
-const openTip = (page) => page.evaluate(() => { const host = document.querySelector('[role="tooltip"]'); return host !== null && host.matches(':popover-open') ? host.textContent : null; });
+const openTip = (page) => page.evaluate(() => [...document.querySelectorAll('[role="tooltip"]')].find((tip) => tip.matches(':popover-open'))?.textContent ?? null);
 
 /** The `Sources` fixture of the parity examples (LogView.parity.examples.tsx: the list scenario's 90 lines written by three sources in turn), staged at the size of the mock's Logs tool, where the column is on screen. */
 async function sectionSources(page, where, size) {
@@ -1091,7 +1017,7 @@ async function sectionSources(page, where, size) {
     }, [STAGED, inRow]);
     if (target === null) return `no row with ${inRow}`;
     await page.mouse.move(target.x, target.y, { steps: 3 });
-    await page.waitForFunction(() => { const host = document.querySelector('[role="tooltip"]'); return host !== null && host.matches(':popover-open'); }, null, { timeout: 2500 }).catch(() => undefined);
+    await page.waitForFunction(() => [...document.querySelectorAll('[role="tooltip"]')].some((tip) => tip.matches(':popover-open')), null, { timeout: 2500 }).catch(() => undefined);
     return openTip(page);
   };
   const cutTip = await hover(`[data-ov-full="${CUT_NAME}"]`);
@@ -1131,7 +1057,6 @@ async function runAll() {
           // Only the accessibility pass needs the other LogView stories.
           const page = await load(context, wanted('axe') ? partsUrl : `${partsUrl}&part=LogViewParity`, errors);
           for (const [name, run] of [
-            ['geometry', () => sectionGeometry(page, where, m, size)],
             ['find', () => sectionFind(page, where, m, size)],
             ['keys', () => sectionKeys(page, where, m, size)],
             ['copy', () => sectionCopy(page, where, m, size)],

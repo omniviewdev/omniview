@@ -76,6 +76,8 @@ const HELPERS = () => {
       .filter((child) => (child.hasAttribute('data-session-id') && !child.hidden) || child.getAttribute('data-shell-part') === 'paneSash')
       .map((child) => ({ kind: child.getAttribute('data-shell-part') === 'paneSash' ? 'sash' : 'body', x: child.getBoundingClientRect().x }));
   panes.hit = (x, y) => document.elementFromPoint(x, y)?.getAttribute('data-shell-part') ?? null;
+  // The pane chords this probe presses are Linux's and Windows' (a Mac has others): the page says Linux wherever the probe runs.
+  Object.defineProperty(navigator, 'platform', { get: () => 'Linux x86_64' });
   // The WebGL contexts the page asked for (the GPU addon's dispose() does not release its context in 0.19.0 and WebKit allows 16 live ones in a page).
   const gl = (window.__gl = { made: 0 });
   const getContext = HTMLCanvasElement.prototype.getContext;
