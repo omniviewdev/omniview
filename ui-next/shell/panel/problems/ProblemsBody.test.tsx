@@ -489,7 +489,7 @@ describe('searching the list', () => {
     expect(footer(document.body)).toBe('1 problem');
     // Some of a folded row were put away, and the row is open for the others.
     act(() => {
-      problems.answer({ query: 'pull', answered: 'pull', rows: [{ ...ERROR, group: { id: 'g', count: 5, owner: 'web', things: 'pods', open: false } }], total: 5, putAway: 3, open: 2 });
+      problems.answer({ query: 'north', answered: 'north', rows: [{ ...ERROR, group: { id: 'g', count: 5, owner: 'web', things: 'items', open: false } }], total: 5, putAway: 3, open: 2 });
     });
     expect(footer(document.body)).toBe('5 problems');
   });
