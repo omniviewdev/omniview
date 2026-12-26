@@ -1,5 +1,5 @@
 import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestMenuItems, resolveColumns, useMenu, withheldMenuItems, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject, lazy, Suspense } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject, lazy, Suspense } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
@@ -121,8 +121,12 @@ function summaryLead(summary: ListSummaryV1 | undefined, definition: Pick<ListPa
 function focusList(from: Element) {
   const view = from.closest('[data-ov-view]');
   if (view && !focusEntry(view)) {
-    view.querySelector<HTMLElement>('[role="region"]')?.focus({ preventScroll: true });
+    focusRows(view);
   }
+}
+
+function focusRows(view: Element | null) {
+  view?.querySelector<HTMLElement>('[role="region"]')?.focus({ preventScroll: true });
 }
 
 type SelectionAuthority = {
@@ -205,13 +209,16 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
   const text = normalizeSearch(search.query);
   const view = useMemo(() => deriveListView(definition, source, { text, filter: chosen }), [definition, source, text, chosen]);
 
-  const clear = (event: MouseEvent<HTMLButtonElement>) => {
+  const showAll = () => {
     search.clear();
     if (chosen !== null) {
       setChosen(null);
       memory?.write(keepFilter(memory.read(), null));
     }
+  };
 
+  const clear = (event: MouseEvent<HTMLButtonElement>) => {
+    showAll();
     focusList(event.currentTarget);
   };
 
@@ -230,6 +237,7 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
       settled={source.complete && source.state.kind === 'ready'}
       appliedText={text}
       appliedFilter={chosen}
+      onShowAll={showAll}
       quickFilters={view.quickFilters === undefined ? undefined : {
         ...view.quickFilters,
         selected: chosen,
@@ -513,6 +521,12 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       scope={scope}
       appliedText={plan?.text ?? ''}
       appliedFilter={appliedFilter}
+      onShowAll={commit === undefined ? undefined : () => {
+        // The toolbar holds the draft of its search: it starts again from what is applied.
+        if (commit(EMPTY_LIST_FILTER) === undefined) {
+          setToolbarSeat(seat => ({ ...seat, n: seat.n + 1 }));
+        }
+      }}
       verifyFilter={scope === undefined || actionRows === undefined || (!selectable && shell.withMenus === undefined) ? undefined
         : () => verifyAuthority(memory === undefined ? remembered : memory.read(), scope)}
       refreshAvailability={access === 'denied' ? 'denied' : refusal !== undefined ? 'blocked'
@@ -535,6 +549,10 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly rows: readonly TRow[];
   readonly actionRows?: readonly TRow[] | undefined;
   readonly scope?: string | undefined;
+  /** Access to the rows is refused: what was selected of them ends. */
+  readonly revoked?: boolean;
+  /** Drops the search and the filters. */
+  readonly onShowAll?: (() => void) | undefined;
   readonly selection?: ListSelectionOptions<TRow> | undefined;
   readonly appliedText?: string;
   readonly appliedFilter?: string | null;
@@ -556,7 +574,7 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly toolbar?: ReactNode;
   /**
    * The rows on screen may be out of date: the header says so with the kit's indicator once that has lasted `STALE_GRACE_MS`, and the rows stay. From the first moment nothing may be done to them, and nothing the page drew for them leaves: the selection column,
-   * the header's commands and the page's own row menu stay where they are, unavailable for the label, which says what to do. The selection is cleared, as it is for any rows that are not vouched for.
+   * the header's commands and the page's own row menu stay where they are, unavailable for the label, which says what to do. The selection stays, counted, until the rows are current again.
    */
   readonly stale?: PageHeaderProps['stale'];
   readonly footer?: Footer | undefined;
@@ -674,6 +692,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
       scope={scope}
       ready={visibleRows !== undefined && !firstPage}
       settled={settled}
+      revoked={refreshAvailability === 'denied'}
       verifyFilter={verifyFilter}
       commands={{
         ...(actionRows === undefined ? (kept ? definition.commands : undefined) : menus === undefined ? definition.commands : menus.commands),
@@ -703,7 +722,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
 }
 
 function ListCollection<TRow>({
-  definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
+  definition, rows, actionRows, scope, revoked, onShowAll, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
   state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
@@ -713,9 +732,10 @@ function ListCollection<TRow>({
   // Rows that stay on screen because they may be out of date have no authority: nothing may be done to them, and nothing drawn for them leaves, so that the page does not move when authority goes and comes back. What the person could do stays
   // where it was, unavailable for the mark's label, which says what to do; what the host and the extensions would add is made from rows that may be acted on, and these may not.
   const heldReason = actionRows === undefined ? stale?.label : undefined;
-  const drawn = options !== undefined && options.actions.length !== 0 && (hasOptions || heldReason !== undefined);
+  const owner = revoked === true ? null : options?.owner;
   const hostScope = options?.scope;
   const getRowIdentity = options?.getRowIdentity;
+  const getSelectionKey = options?.getSelectionKey;
   const capture = options?.capture;
   const rowItems = options?.rowItems;
   const rowItemsRevision = options?.rowItemsRevision;
@@ -726,11 +746,14 @@ function ListCollection<TRow>({
     scope, hostScope, text: appliedText, filter: appliedFilter,
   } : undefined, [hasOptions, scope, hostScope, appliedText, appliedFilter]);
   const selectionRows = useMemo(() => hasOptions ? { rows, rowsKey: Symbol() } : undefined, [hasOptions, rows]);
+  const view = useMemo(() => JSON.stringify([hostScope, appliedText, appliedFilter]), [hostScope, appliedText, appliedFilter]);
   const live = useMemo(() => selectionRows === undefined || selectionScope === undefined ? undefined : {
-    ...selectionRows, scope: selectionScope, text: selectionScope.text, filter: selectionScope.filter,
-    enabled, ready, settled: ready && settled, getRowKey, getRowIdentity, capture,
-  }, [selectionRows, selectionScope, enabled, ready, settled, getRowKey, getRowIdentity, capture]);
-  const selected = useListSelection(live, verifyFilter);
+    ...selectionRows, scope: selectionScope, text: selectionScope.text, filter: selectionScope.filter, owner: options?.owner, view,
+    enabled, ready, settled: ready && settled, getRowKey, getRowIdentity, getSelectionKey, capture,
+  }, [selectionRows, selectionScope, options?.owner, view, enabled, ready, settled, getRowKey, getRowIdentity, getSelectionKey, capture]);
+  const selected = useListSelection(live, verifyFilter, owner);
+  // What is selected keeps its bar while the rows are read again.
+  const drawn = options !== undefined && options.actions.length !== 0 && (hasOptions || heldReason !== undefined || selected.count > 0);
   const { count: selectedCount, checkedRows } = selected;
   // The host is told after the commit that the selection or its rows changed in: what it holds is the selection the person sees, and whether its rows may be acted on (`ready`, as the menus' rows are). The rows are read lazily, from where the selection knows them.
   useLayoutEffect(() => {
@@ -754,9 +777,9 @@ function ListCollection<TRow>({
     return batch === undefined ? undefined : guardBatch(batch, authority, selectionScope);
   };
 
+  const hiddenReason = selected.hidden === 0 ? undefined : `${String(selected.hidden)} of ${String(selected.count)} not shown`;
   const selectionReason = heldReason ?? (!ready ? 'Wait for the list to finish loading.'
-    : selected.unavailable ? 'Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.'
-      : undefined);
+    : hiddenReason ?? (selected.unavailable ? 'Some selected rows have changed. Clear selection and select them again.' : undefined));
   // A long reason goes in the footer lane (ellipsised), not in a command face, so making a selection does not take height from the table.
   const selectionStatus = selected.count === 0 ? undefined : selectionReason ?? options?.actions.find(action =>
     action.disabledReason === undefined && action.limit !== undefined && selected.count > action.limit.max,
@@ -905,7 +928,7 @@ function ListCollection<TRow>({
       return undefined;
     }
 
-    const added = rowAction?.(row, guardBatch(selected.rowBatch(row, key), authority, selectionScope));
+    const added = rowAction?.(row, guardBatch(selected.rowBatch(row), authority, selectionScope));
     const own = ownItems(definition, row);
     const copy = copying(row, key, trigger);
     const items = copy.length === 0 && (added === undefined || added.length === 0) ? own : [...own, ...copy, ...added ?? NO_ITEMS];
@@ -976,7 +999,16 @@ function ListCollection<TRow>({
 
   const headerMenuRevision = menuRevision === undefined ? menuScope : JSON.stringify([menuScope, menuRevision]);
   const header = <PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={headerMenuRevision} onMenuRefused={() => onRowMenuNotice?.(`${definition.title} changed, so nothing was done.`)} operation={operation} stale={stale} />;
-  return <OfferedButtonsContext.Provider value={offered}>
+  // Escape ends the selection where nothing nearer took the key: a menu, a dialog and a search with text to clear do.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const { key, target } = event;
+    if (key === 'Escape' && !event.defaultPrevented && selected.count !== 0 && target instanceof Node && event.currentTarget.contains(target)) {
+      event.preventDefault();
+      selected.clear();
+    }
+  };
+
+  return <div className={styles.keys} onKeyDown={onKeyDown}><OfferedButtonsContext.Provider value={offered}>
     <DataView<TRow>
       label={definition.title}
       header={
@@ -1017,7 +1049,15 @@ function ListCollection<TRow>({
       }}
       footer={{
         ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,
-        status: footer?.status ?? (selectionStatus === undefined ? undefined : { text: selectionStatus }),
+        status: footer?.status ?? (selectionStatus === undefined ? undefined : {
+          text: selectionStatus,
+          // One press drops the search and the filters that keep selected rows out of sight.
+          action: selectionStatus !== hiddenReason || (appliedText === '' && appliedFilter === null) || onShowAll === undefined ? undefined : { label: 'Show', onSelect: (event: MouseEvent<HTMLElement>) => {
+            // The command leaves with the sentence. The rows that it brings back take the focus, so that the next key is theirs: an Escape in the search would be the search's.
+            focusRows(event.currentTarget.closest('[data-ov-view]'));
+            onShowAll();
+          } },
+        }),
       }}
       hideFooter={footer === undefined}
       state={state}
@@ -1028,7 +1068,7 @@ function ListCollection<TRow>({
           rowName={(row: TRow) => rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one} />
       </Suspense>
     )}
-  </OfferedButtonsContext.Provider>;
+  </OfferedButtonsContext.Provider></div>;
 }
 
 

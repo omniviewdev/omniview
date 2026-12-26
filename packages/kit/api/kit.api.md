@@ -696,6 +696,7 @@ export type CollectionFooterProps = {
     readonly status?: {
         readonly text: string;
         readonly busy?: boolean | undefined;
+        readonly action?: CollectionFooterStatusAction | undefined;
     } | undefined;
 } & DataAttributes;
 
@@ -705,6 +706,12 @@ export type CollectionFooterSelection = {
     readonly onClear: (event: MouseEvent_2<HTMLButtonElement>) => void;
     readonly actions?: readonly CollectionFooterAction[] | undefined;
     readonly onFocusLost?: ((footer: HTMLElement) => void) | undefined;
+};
+
+// @public
+export type CollectionFooterStatusAction = {
+    readonly label: string;
+    readonly onSelect: (event: MouseEvent_2<HTMLButtonElement>) => void;
 };
 
 // @public
@@ -3381,6 +3388,7 @@ export const Matrix: {
     readonly supportsViewport: true;
     readonly supportsActivity: true;
     readonly supportsFillViewport: true;
+    readonly supportsColumnGroups: true;
     readonly notApplicable: 'not-applicable';
 };
 
@@ -3427,6 +3435,7 @@ export type MatrixProps = {
     readonly columns: readonly MatrixHeader[];
     readonly layout?: 'content' | 'expanded' | undefined;
     readonly columnSizing?: 'content' | 'stretch' | undefined;
+    readonly markAlign?: 'center' | 'start' | undefined;
     readonly groupDisclosure?: {
         readonly collapsed: ReadonlySet<string>;
         readonly onToggle: (groupId: string) => void;
@@ -6091,6 +6100,7 @@ export type TimelineCadence = {
 
 // @public (undocumented)
 export type TimelineMark = {
+    readonly id?: string | undefined;
     readonly at: number;
     readonly label: string;
     readonly icon?: IconName | undefined;
@@ -6112,7 +6122,8 @@ export type TimelineProps = {
         readonly to: number;
     } | undefined;
     readonly selectedId?: string | undefined;
-    readonly onSelect?: ((id: string) => void) | undefined;
+    readonly selectedItem?: string | undefined;
+    readonly onSelect?: ((id: string, item?: string) => void) | undefined;
     readonly labelWidth?: 96 | 130 | 160 | 200 | undefined;
     readonly metaWidth?: 160 | 256 | undefined;
 } & DataAttributes;
@@ -6135,6 +6146,7 @@ export type TimelineRow = {
 
 // @public (undocumented)
 export type TimelineSpan = {
+    readonly id?: string | undefined;
     readonly from: number;
     readonly to: number;
     readonly label: string;

@@ -877,6 +877,40 @@ describe('host resource deletion', () => {
     expect(await screen.findByText(/^alpha: Widgets .*(?:are|held)…$/)).toBeVisible();
   });
 
+  it('keeps a selection made while a delete runs, through the list being read again at its end', async () => {
+    const native = pendingDelete();
+    const filtering = resourceState<ListFilterSource<Widget>['filtering']>(READABLE_FILTERING);
+    const { user } = scenario(route('widgets'), [ALPHA, BETA, GAMMA], { filters: { useFiltering: filtering.useValue } });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    await user.click(selected('alpha'));
+    await user.click(selected('beta'));
+    const reference = rowTarget('alpha', 'first-alpha').reference;
+    await act(async () => {
+      native.finish({ record, outcomes: [{ target: { reference }, status: 'accepted', reference }] });
+    });
+    act(() => {
+      filtering.set({ contextKey: 'pending', access: 'unavailable', received: 'none', enumeration: 'unknown' });
+    });
+    act(() => {
+      filtering.set(READABLE_FILTERING);
+    });
+    expect(await screen.findByRole('checkbox', { name: 'Select beta' })).toBeChecked();
+    expect(screen.getByText('1 selected')).toBeVisible();
+  });
+
+  it('keeps a row selected that another reading lists under another row key', async () => {
+    const { user, rows } = scenario(route('widgets'), [ALPHA, BETA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    act(() => {
+      rows.set([{ ...ALPHA, key: 'a-again' }, BETA]);
+    });
+    expect(selected('alpha')).toBeChecked();
+    expect(screen.getByText('1 selected')).toBeVisible();
+    await user.click(bulk());
+    expect(openedDelete().targets.map(target => target.reference.incarnation)).toEqual(['first-alpha']);
+  });
+
   it('keeps the question while the window is hidden', async () => {
     const native = pendingDelete();
     const { user } = scenario(route('widget', { name: 'alpha' }));
@@ -963,16 +997,15 @@ describe('host resource deletion', () => {
     expect(submit).toHaveBeenCalledOnce();
   });
 
-  it('fences a reused row key', async () => {
+  it('does not take a new object at a reused row key for the one that was selected', async () => {
     const { user, rows } = scenario(route('widgets'), [ALPHA, BETA]);
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(selected('beta'));
     act(() => {
       rows.set([{ ...ALPHA, incarnation: 'replacement' }, BETA]); 
     });
-    expect(bulk()).toHaveAccessibleDescription('Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.');
-    await user.click(bulk());
-    expect(submit).not.toHaveBeenCalled();
+    expect(selected('alpha')).not.toBeChecked();
+    expect(screen.getByText('1 selected')).toBeVisible();
 
     await user.click(selected('alpha'));
     await user.click(bulk());

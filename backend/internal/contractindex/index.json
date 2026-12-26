@@ -2478,13 +2478,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 42,
+      "revision": 44,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:ee6a0b2fecbeffdcbff2e4b39d65eb558db354fb29d9fda1b35cce0d8de133fa",
+      "digest": "sha256:835e3cc62e009361aaccb251e182d081adc8f9897a198edde3b187d03134921a",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2837,6 +2837,10 @@
         {
           "key": "export:CollectionFooterSelection",
           "since": 0
+        },
+        {
+          "key": "export:CollectionFooterStatusAction",
+          "since": 44
         },
         {
           "key": "export:CollectionNumber",

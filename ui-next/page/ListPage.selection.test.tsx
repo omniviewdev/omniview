@@ -143,45 +143,39 @@ describe('ListPage: selected rows', () => {
     expect(inspectRows.mock.results[1]?.value).toEqual([...rows.filter(row => row.open), GAMMA]);
   });
 
-  it('clears on applied search and quick-filter changes, not on draft typing', () => {
+  it('keeps what an applied search or quick filter hides, counted and with its commands off, and checked again when it shows', () => {
     vi.useFakeTimers();
     const onSelect = vi.fn();
     render(page({ actions: [inspectAction(onSelect)] }));
     fireEvent.click(checkbox('beta'));
-    fireEvent.change(search(), { target: { value: '  BETA  ' } });
-    expect(checkbox('beta')).toBeChecked();
-    expect(all()).toBePartiallyChecked();
+    fireEvent.change(search(), { target: { value: 'alpha' } });
     act(() => {
       vi.advanceTimersByTime(SEARCH_DELAY_MS);
     });
-    expect(checkbox('beta')).not.toBeChecked();
-    expect(all()).not.toBeChecked();
-    expect(screen.queryByRole('button', { name: 'Inspect selected' })).not.toBeInTheDocument();
-    fireEvent.click(all());
-    expect(checkbox('beta')).toBeChecked();
-
-    // An equivalent applied search preserves the selection. A different filter does not.
-    fireEvent.change(search(), { target: { value: 'beta' } });
+    expect(screen.getByText('1 selected')).toBeVisible();
+    expect(checkbox('alpha')).not.toBeChecked();
+    expect(inspect()).toHaveAccessibleDescription('1 of 1 not shown');
+    fireEvent.change(search(), { target: { value: '' } });
     act(() => {
       vi.advanceTimersByTime(SEARCH_DELAY_MS);
     });
     expect(checkbox('beta')).toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: 'Open 0' }));
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(checkbox('beta')).not.toBeChecked();
-    expect(screen.queryByRole('button', { name: 'Clear selection' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open 2' }));
+    expect(inspect()).toHaveAccessibleDescription('1 of 1 not shown');
+    fireEvent.click(screen.getByRole('button', { name: 'Open 2' }));
+    expect(checkbox('beta')).toBeChecked();
+    expect(inspect()).not.toHaveAccessibleDescription('1 of 1 not shown');
     expect(onSelect).not.toHaveBeenCalled();
   });
 
   it('retires selection and retries on a host scope change even when all row identities are reused', () => {
     const onSelect = vi.fn<(batch: ListSelectionBatch<Item>) => void>();
     const selection = { actions: [inspectAction(onSelect)], getRowIdentity };
-    const { rerender } = render(page({ ...selection, scope: 'north' }));
+    const { rerender } = render(page({ ...selection, scope: 'north', owner: 'north' }));
     fireEvent.click(checkbox('alpha'));
     fireEvent.click(inspect());
     const batch = onSelect.mock.calls[0][0];
-    rerender(page({ ...selection, scope: 'south' }));
+    rerender(page({ ...selection, scope: 'south', owner: 'south' }));
     expect(checkbox('alpha')).not.toBeChecked();
     expect(screen.queryByRole('button', { name: 'Inspect selected' })).not.toBeInTheDocument();
     expect(batch.current()).toBeUndefined();
@@ -206,7 +200,7 @@ describe('ListPage: selected rows', () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(checkbox('alpha')).not.toBeChecked();
     expect(checkbox('beta')).toBeChecked();
-    expect(inspect()).toHaveAccessibleDescription(unavailable);
+    expect(screen.getByText('1 selected')).toBeVisible();
   });
 
   it('keeps stable identities through sort and patches, but refuses a replacement and never clears a newly chosen incarnation', () => {
@@ -236,9 +230,7 @@ describe('ListPage: selected rows', () => {
     expect(checkbox('alpha')).not.toBeChecked();
     expect(checkbox('beta')).toBeChecked();
     expect(all()).toBePartiallyChecked();
-    expect(inspect()).toHaveAccessibleDescription(unavailable);
-    fireEvent.click(inspect());
-    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('1 selected')).toBeVisible();
     expect(batch.current()).toBeUndefined();
 
     fireEvent.click(checkbox('alpha'));
@@ -271,33 +263,25 @@ describe('ListPage: selected rows', () => {
     expect(all()).toBeChecked();
   });
 
-  it('blocks a batch after a selected row disappears even when the rest remain all checked', () => {
+  it('takes a row that is gone out of the selection, and acts on the rest', () => {
     const onSelect = vi.fn();
     const selection = { actions: [inspectAction(onSelect)], getRowIdentity };
     const { rerender } = render(page(selection));
     fireEvent.click(all());
     rerender(page(selection, { rows: [BETA, GAMMA] }));
     expect(all()).toBeChecked();
-    // The count is the batch's, which still holds the row that went away: the reason beside it says so.
-    expect(screen.getByText('3 selected')).toBeVisible();
-    expect(inspect()).toHaveAccessibleDescription(unavailable);
-    fireEvent.click(inspect());
-    expect(onSelect).not.toHaveBeenCalled();
-
-    fireEvent.click(all());
-    expect(all()).not.toBeChecked();
-    fireEvent.click(all());
+    expect(screen.getByText('2 selected')).toBeVisible();
     fireEvent.click(inspect());
     expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rows: [BETA, GAMMA] }));
   });
 
   it('sends the focus to the search when the selection ends under a focused command, and leaves a focus that went elsewhere alone', () => {
     const selection = { actions: [inspectAction(vi.fn())], getRowIdentity };
-    const { rerender } = render(page({ ...selection, scope: 'north' }));
+    const { rerender } = render(page({ ...selection, owner: 'north' }));
     fireEvent.click(checkbox('alpha'));
     inspect().focus();
     expect(inspect()).toHaveFocus();
-    rerender(page({ ...selection, scope: 'south' }));
+    rerender(page({ ...selection, owner: 'south' }));
     expect(screen.queryByRole('button', { name: 'Inspect selected' })).not.toBeInTheDocument();
     expect(search()).toHaveFocus();
 
