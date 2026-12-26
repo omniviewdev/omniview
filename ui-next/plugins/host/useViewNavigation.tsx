@@ -250,7 +250,7 @@ export function useViewNavigation(tabs: TabsStore, notices: NoticesStore, naviga
   const action = confirm?.action;
   let message = 'Leaving this page discards its changes.';
   if (confirm?.saving === true) {
-    message = 'A save is on its way and may still be written.';
+    message = 'A change is on its way and may still be written. Unsaved edits are lost.';
   } else if (action === 'close') {
     message = 'Closing discards the changes in the selected tabs.';
   } else if (action === 'reload') {

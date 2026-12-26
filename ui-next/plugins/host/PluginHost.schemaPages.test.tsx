@@ -2405,6 +2405,35 @@ describe('write-only values on the host pages of one object', () => {
     expect(screen.getByLabelText('Token', { selector: 'input' })).toHaveFocus();
   });
 
+  it('keeps the height of the sheet while a conflict is answered, so that nothing moves, and scrolls to it', async () => {
+    const scrolled: Element[] = [];
+    // The test page lays nothing out: every box is given one height.
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 284 });
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      scrolled.push(this);
+    };
+
+    try {
+      const { later } = await editing();
+      const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
+      await user.clear(label);
+      await user.type(label, 'new');
+      const frame = label.closest('[data-ov-part="body"]')?.parentElement;
+      expect(frame?.style.height).toBe('');
+      const changed = safe(map({ label: text('theirs'), token: text('hush-token'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+      await later({ ...changed, record: { ...changed.record, sourceRevision: '42' } });
+      await press(user, 'Save');
+      const at = await screen.findByRole('group', { name: 'Label changed underneath' }, LONG);
+      expect(frame?.style.height).toBe('284px');
+      expect(scrolled).toContain(at);
+      await press(user, 'Keep my value');
+      expect(frame?.style.height).toBe('');
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'offsetHeight');
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+
   it('says at a write-only field that it is unchanged, and nothing of it above the form', async () => {
     await editing();
     const token = await screen.findByLabelText<HTMLInputElement>('Token', { selector: 'input' }, LONG);

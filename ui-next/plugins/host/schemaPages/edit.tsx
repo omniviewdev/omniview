@@ -1,6 +1,6 @@
 import { Button, CodeEditor, ConfirmDialog, EditorWorkspace, FormActions, KeyValue, type KeyValueRow, LoadingRegion, Notice, SchemaForm, SegmentedControl, Sheet, Stack, Status, Text, type EditorSchema, type SchemaFormObject, type StatusRole } from '@omniviewdev/kit';
 import { exactBody, jsonToValue, valueToJSON, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { sameObject } from '../actions/availability';
 import { applyResource, type ApplyOutcome, type ApplyRequest } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { withBase } from '../pageApply';
@@ -221,6 +221,9 @@ function Conflicts({ conflicts, ...each }: ConflictsProps) {
 /** What takes the focus by a key. */
 const CONTROLS = 'input, textarea, select, button, [tabindex="0"]';
 
+/** The box of the sheet around what is drawn in its body: the header, the body that scrolls and the footer. */
+const frameOf = (inside: HTMLElement | null): HTMLElement | null | undefined => inside?.closest<HTMLElement>('[data-ov-part="body"]')?.parentElement;
+
 /** What the person made of a draft, to be put back. */
 type Drafted = { readonly typed: string | undefined; readonly formDraft: unknown; readonly kept: Kept; readonly reviewed: readonly Edit[] | undefined };
 
@@ -333,6 +336,27 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const already = !saving && lost === undefined && rebased?.conflicts.length === 0 && rebased.document === (latest && exactBody(latest.record));
   /** A form is drawn: each conflict stands at its field. Over the text they are a list. */
   const atFields = mode === 'form' && form !== undefined;
+
+  // A conflict is answered in the sheet as it stands: it keeps the height it had before, so that its top and its commands stay where they are, and the first conflict is scrolled into view.
+  const inConflict = conflicts.length > 0;
+  const settledHeight = useRef(0);
+  useLayoutEffect(() => {
+    if (!inConflict) {
+      settledHeight.current = frameOf(body.current)?.offsetHeight ?? 0;
+    }
+  });
+  useLayoutEffect(() => {
+    const frame = frameOf(body.current);
+    if (!inConflict || !frame || settledHeight.current === 0) {
+      return undefined;
+    }
+
+    frame.style.height = `${String(settledHeight.current)}px`;
+    body.current?.querySelector('[data-conflict]')?.scrollIntoView?.({ block: 'nearest' });
+    return () => {
+      frame.style.height = '';
+    };
+  }, [inConflict]);
 
   const changed = (): void => {
     setUndo(undefined);
