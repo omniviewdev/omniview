@@ -13,7 +13,10 @@ const LISTS = new WeakMap<HostProblems, Problems>();
 
 export default function ProblemsTool({ problems, open }: { readonly problems: HostProblems; readonly open: OpenSubject }) {
   // What resolved is loaded when there is something of it to say.
-  const some = useSyncExternalStore(problems.subscribe, () => problems.getSnapshot().resolved);
+  const some = useSyncExternalStore(problems.subscribe, () => {
+    const { resolved: entries, unread } = problems.getSnapshot();
+    return entries === true || unread === true;
+  });
   const [resolved, setResolved] = useState<Resolved>();
   useEffect(() => {
     if (some) {

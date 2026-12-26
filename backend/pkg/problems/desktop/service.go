@@ -461,6 +461,8 @@ type SearchAnswer struct {
 	Checking bool   `json:"checking"`
 	// Resolved says that something resolved, or that a connection was not read for a time: there is something to ask for.
 	Resolved bool `json:"resolved,omitempty"`
+	// Unread says that a connection was not read for a time: Problems says that beside what resolved, Home does not.
+	Unread bool `json:"unread,omitempty"`
 }
 
 func counts(of []query.Count) []Count {
@@ -503,6 +505,7 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 		Reads:    reads,
 		Checking: checking,
 		Resolved: s.config.Registry.HasResolved(s.started, AccessOf(s.config.Host).Record),
+		Unread:   s.config.Registry.HasGaps(s.started),
 		Facets: Facets{
 			Severity: counts(found.Facets.Severity), Category: counts(found.Facets.Category),
 			Connection: counts(found.Facets.Connection), Class: counts(found.Facets.Class), Scope: counts(found.Facets.Scope),

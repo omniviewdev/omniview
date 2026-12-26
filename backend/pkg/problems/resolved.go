@@ -172,13 +172,15 @@ func (r *Registry) trimResolved(now time.Time) {
 	}
 }
 
-// HasResolved says that there is something of since to answer: a resolved record that serves answers, or a gap. serves
-// is asked with no lock held.
+// HasResolved says that a record that serves answers has resolved since since. serves is asked with no lock held.
 func (r *Registry) HasResolved(since time.Time, serves func(*Record) bool) bool {
 	entries, _ := r.Resolved(since)
-	if slices.ContainsFunc(entries, func(entry *Resolved) bool { return serves(entry.Record) }) {
-		return true
-	}
+	return slices.ContainsFunc(entries, func(entry *Resolved) bool { return serves(entry.Record) })
+}
+
+// HasGaps says that [Registry.Gaps] of since has a connection that was read and then was not.
+func (r *Registry) HasGaps(since time.Time) bool {
+	r.settleDue()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for of, w := range r.watches {

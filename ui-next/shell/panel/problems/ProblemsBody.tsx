@@ -419,7 +419,7 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
     }
 
     // Over what resolved it is one line: the group keeps its room.
-    const say = (icon: IconName, title: string): ReactNode => (under.length === 0 ? <PanelEmpty icon={icon} title={title} /> : <p className={styles.leftOut}>{title}</p>);
+    const say = (icon: IconName, title: string): ReactNode => (under.length === 0 ? <PanelEmpty icon={icon} title={title} /> : <p className={styles.noneOpen}>{title}</p>);
 
     // Not known comes first: what could not be evaluated is listed below it.
     if (checking !== undefined && query === '' && !failed) {

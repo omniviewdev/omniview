@@ -281,6 +281,11 @@ export class SearchAnswer {
      */
     "resolved"?: boolean;
 
+    /**
+     * Unread says that a connection was not read for a time: Problems says that beside what resolved, Home does not.
+     */
+    "unread"?: boolean;
+
     /** Creates a new SearchAnswer instance. */
     constructor($$source: Partial<SearchAnswer> = {}) {
         if (!("rows" in $$source)) {

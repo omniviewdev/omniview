@@ -176,5 +176,7 @@ func TestTheGapsOfAPageAreBounded(t *testing.T) {
 		}
 		assert.Equal(t, 500, total)
 		assert.Equal(t, []string{"0"}, lasting)
+		assert.True(t, r.registry.HasGaps(time.Time{}), "Problems has gaps to say")
+		assert.False(t, r.registry.HasResolved(time.Time{}, func(*problems.Record) bool { return true }), "and Home nothing")
 	})
 }

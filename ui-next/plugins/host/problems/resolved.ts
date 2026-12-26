@@ -10,6 +10,8 @@ import type { HostProblems } from './store';
 // clock draws it again. Home and the Problems tool show the same one.
 
 const PAGE = 500;
+/** The most lines of connections that were not read before one line that opens the rest. */
+const GAPS = 5;
 
 const NOTHING: ResolvedSnapshot = { rows: [], total: 0, gaps: [], since: '', unseen: '', listed: [], reveal: false };
 /** The key of the head of the group. */
@@ -119,19 +121,21 @@ export function createResolved(host: HostProblems): Resolved {
       return NOTHING.listed;
     }
 
-    const head = lineRow(HEAD, RESOLVED_LABEL, `${total === 0 ? '' : `${String(total)} \u00b7 `}since ${since}`, open.has(HEAD));
+    const head = lineRow(HEAD, RESOLVED_LABEL, `${total === 0 ? '' : `${COUNT.format(total)} \u00b7 `}since ${since}`, open.has(HEAD));
     if (!open.has(HEAD)) {
       return [head];
     }
 
-    const lines = gaps.flatMap((gap) => {
+    const said = (some: readonly GapLine[]): Condition[] => some.flatMap((gap) => {
       const key = `gap:${gap.key}`;
       // One time is said by its line already.
       const more = gap.spans.length > 1;
       return [lineRow(key, gap.connection, gap.summary, more ? open.has(key) : undefined), ...(more && open.has(key) ? gap.spans.map((span) => lineRow(`${key}:${span}`, span, '')) : [])];
     });
     const last = total > rows.length ? [lineRow(`${HEAD}:newest`, `Newest ${COUNT.format(rows.length)} of ${COUNT.format(total)}`, '')] : [];
-    return [head, ...rows, ...last, ...lines];
+    const rest = `${HEAD}:more`;
+    const more = gaps.length > GAPS ? [lineRow(rest, `and ${COUNT.format(gaps.length - GAPS)} more`, '', open.has(rest)), ...(open.has(rest) ? said(gaps.slice(GAPS)) : [])] : [];
+    return [head, ...rows, ...last, ...said(gaps.slice(0, GAPS)), ...more];
   }
 
   function relist(after: Omit<ResolvedSnapshot, 'listed'>): void {
@@ -165,7 +169,9 @@ export function createResolved(host: HostProblems): Resolved {
     });
     made = next;
 
-    const lines = (answer.gaps ?? []).map((one) => gapLine(host, one, now));
+    // Those that still last come first: they are what a person can do something about.
+    const running = (one: ResolvedAnswer['gaps'][number]): number => Number(one.gaps?.some(lasts) ?? false);
+    const lines = [...(answer.gaps ?? [])].sort((a, b) => running(b) - running(a)).map((one) => gapLine(host, one, now));
     const linesSaid = JSON.stringify(lines);
     const gaps = linesSaid === gapsSaid ? snapshot.gaps : lines;
     gapsSaid = linesSaid;

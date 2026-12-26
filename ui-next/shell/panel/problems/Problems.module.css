@@ -47,6 +47,14 @@
     color: var(--ov-fg-muted);
   }
 
+  /* No open problem, said over what resolved: one line with no space of its own, its words where those of the rows begin. */
+  .noneOpen {
+    margin: 0;
+    padding-block: var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-12);
+    color: var(--ov-fg-muted);
+  }
+
   .refusal {
     color: var(--ov-fg-muted);
   }

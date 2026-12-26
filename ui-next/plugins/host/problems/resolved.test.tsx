@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MenuHost } from '@omniviewdev/kit';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
@@ -182,6 +182,7 @@ describe('what resolved, when there is more than a page', () => {
     });
     list.toggle('resolved');
     expect(list.getSnapshot().listed.map((one) => one.label).slice(1, 5)).toEqual(['Label a', 'Label b', 'Newest 2 of 2,000', 'staging']);
+    expect(list.getSnapshot().listed[0]?.line?.text).toMatch(/^2,000 /);
     expect(list.getSnapshot().gaps[0]?.summary).toBe('Not read since 14:02');
     expect(asked).toHaveBeenCalledOnce();
     stop();
@@ -220,17 +221,78 @@ describe('what resolved, on Home', () => {
     expect(await violationsOf(view.container)).toEqual([]);
   });
 
-  it('says that there are gaps, and with nothing resolved says only them', async () => {
+  it('says that there are gaps beside what resolved, and is not there for gaps alone', async () => {
     const { service } = draw();
+    service.resolves({ rows: [], total: 0, gaps });
+    await act(async () => new Promise((done) => {
+      setTimeout(done, 20);
+    }));
+    expect(screen.queryByRole('region', { name: 'Resolved' })).toBeNull();
     service.resolves({ rows: [resolved('a')], gaps });
     expect((await card()).textContent).toContain('Not seen 4 h');
-    expect((await card()).textContent).toMatch(/since .*18:04/);
     service.resolves({ rows: [], total: 0, gaps });
-    await vi.waitFor(async () => {
-      expect((await card()).textContent).toContain('Not seen 2 times');
-      expect((await card()).textContent).toContain('Not seen 4 h');
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Resolved' })).toBeNull();
     });
-    expect((await card()).textContent).not.toMatch(/all (fine|clear|good)/i);
-    expect(within(await card()).queryByRole('button', { name: 'Show all' })).toBeNull();
+  });
+});
+
+describe('what was not read, of many connections', () => {
+  const many = Array.from({ length: 17 }, (_, i) => ({ plugin: 'alpha', connection: `n-${String(i)}`, gaps: [{ from: at(14, 2), why: 'not connected' }] }));
+
+  it('lists five lines, and one that opens the rest', async () => {
+    const { service, host } = world();
+    service.resolves({ rows: [], total: 0, gaps: many });
+    const list = createResolved(host);
+    const stop = list.subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(list.getSnapshot().gaps).toHaveLength(17);
+    });
+    list.toggle('resolved');
+    expect(list.getSnapshot().listed).toHaveLength(1 + 5 + 1);
+    const more = list.getSnapshot().listed.at(-1)!;
+    expect(more.label).toBe('and 12 more');
+    list.toggle(more.key);
+    expect(list.getSnapshot().listed).toHaveLength(1 + 17 + 1);
+    stop();
+  });
+
+  it('puts those that still last first, and opens the rest by Enter or Space with the focus kept', async () => {
+    const user = userEvent.setup();
+    const { service, host, open } = world();
+    const ended = many.map((one, i) => (i === 16 ? one : { ...one, gaps: [{ from: at(14, 2), to: at(14, 3), why: 'not connected' }] }));
+    service.resolves({ rows: [], total: 0, gaps: ended });
+    render(
+      <MenuHost>
+        <ProblemsTool problems={host} open={open} />
+      </MenuHost>,
+    );
+    await user.click(await screen.findByRole('button', { name: /^Resolved/ }));
+    expect(screen.getByText('n-16').closest('tr')?.textContent).toContain('Not read since 14:02');
+    expect(screen.getAllByText(/^n-\d+$/)[0]?.textContent).toMatch(/^n-16/);
+    const more = screen.getByRole('button', { name: /and 12 more/ });
+    more.focus();
+    await user.keyboard('{Enter}');
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getAllByText(/^n-\d+$/)).toHaveLength(17);
+    expect(document.activeElement).toBe(more);
+    await user.keyboard(' ');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getAllByText(/^n-\d+$/)).toHaveLength(5);
+    expect(document.activeElement).toBe(more);
+  });
+
+  it('names five of them in the tip on Home, and counts the others', async () => {
+    const { service, host, open } = world();
+    service.resolves({ rows: [resolved('a')], gaps: many });
+    render(
+      <MenuHost>
+        <HomeContent plugins={PLUGINS} connections={undefined} empty={false} onOpenPlugin={vi.fn()} problems={{ host, open, showProblems: vi.fn() }} />
+      </MenuHost>,
+    );
+    const region = within(await screen.findByRole('region', { name: 'Resolved' }));
+    const said = region.getByRole('button', { name: /^Not seen/ }).getAttribute('data-ov-tip');
+    expect(said).toContain('and 12 more');
+    expect(said?.split('Not seen')).toHaveLength(6);
   });
 });
