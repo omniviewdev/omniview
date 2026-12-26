@@ -596,6 +596,12 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	if err := resourcev2.ValidateMutationRequest(request); err != nil {
 		return _result, err
 	}
+	// Not an update: its CONFLICT is of the revision that it was made from.
+	if request.Operation == string(resourcev2.OperationDelete) {
+		if err = (actionHost{c}).ConnectionMoved(pluginID, request.Route.Connection); err != nil {
+			return _result, err
+		}
+	}
 	provider, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, request.Route)
 	if err != nil {
 		return _result, err
