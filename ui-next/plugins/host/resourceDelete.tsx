@@ -271,10 +271,14 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
     }
   };
 
-  function confirm({ owner, connection }: DeleteOrigin, targets: readonly SnapshotTarget[]) {
+  function confirm({ owner, connection }: DeleteOrigin, targets: readonly SnapshotTarget[], yes: boolean) {
     const next = confirmed.get(owner) ?? new Set<string>();
     for (const { key } of targets) {
-      next.add(receiptKey(connection, key));
+      if (yes) {
+        next.add(receiptKey(connection, key));
+      } else {
+        next.delete(receiptKey(connection, key));
+      }
     }
 
     confirmed.set(owner, next);
@@ -316,8 +320,8 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
       const result = await runBuiltinDelete(actions, origin.owner.id, {
         route: { connection: origin.connection },
         targets: targets.map(({ reference }) => ({ reference })),
-      }, origin.current, origin.watch, () => {
-        confirm(origin, targets);
+      }, origin.current, origin.watch, yes => {
+        confirm(origin, targets, yes);
       }, origin.many).catch(cause => {
         const error = parseAppError(cause);
         if (error.notDispatched) {
@@ -466,7 +470,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
         }
 
         if (isSent(origin.owner, origin.connection, target.key)) {
-          refuse('A selected resource is still being deleted.');
+          refuse(isRunning(origin.owner, origin.connection, target.key) ? 'A selected resource is still being deleted.' : 'Its delete is already being asked about.');
           return;
         }
 

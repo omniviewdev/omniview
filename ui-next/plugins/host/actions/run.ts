@@ -60,8 +60,8 @@ type DeleteOptions = {
   readonly watch?: Watch;
   /** The plural of the targets' type, where the page names one. */
   readonly many?: string | undefined;
-  /** The person said yes to the host's question in this window: from here on the delete is under way. */
-  readonly onYes?: (() => void) | undefined;
+  /** Whether the delete has the person's yes: not while a question of the host's is open, also one that is asked a second time, and from a yes given in this window on. */
+  readonly onAnswer?: ((yes: boolean) => void) | undefined;
   readonly execute: (request: DeleteBatchRequest & {
     readonly pluginID: string; readonly current: () => boolean; readonly watch: Watch; readonly approval: Approval;
   }) => Promise<DeleteBatchResult>;
@@ -1566,7 +1566,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     }, { catalogItem: selected[0], about: selected.length === 0 ? undefined : { items: selected, subject: undefined } });
   }
 
-  async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute, many, onYes }: DeleteOptions): Promise<DeleteBatchResult> {
+  async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute, many, onAnswer }: DeleteOptions): Promise<DeleteBatchResult> {
     let delegated = false;
     return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal, approval, early, free }) => {
       const { action, target: { pluginID, route, reference } } = item.ref;
@@ -1603,11 +1603,12 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         approval: {
           ...held,
           ask: async (one: ActionQuestion) => {
+            onAnswer?.(false);
             const yes = await held.ask(one);
             free();
             // A question that the host asks in a window of its own has its yes there: this one is not told.
             if (yes && !one.apart) {
-              onYes?.();
+              onAnswer?.(true);
             }
 
             return yes;
