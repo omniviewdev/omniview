@@ -171,3 +171,24 @@ it('draws a warning of the host\'s as one', () => {
   show({ question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, warning: 'A finalizer keeps it.' } });
   expect(screen.getByRole('alert').textContent).toBe('A finalizer keeps it.');
 });
+
+it('says quietly how many use what is deleted, on the line of what goes with it, and names them to the pointer and the reader', () => {
+  show({ question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, message: 'This is final.', dependents: 'Dependents not known.', usedBy: 'Used by 3', usedByNames: ['api-1', 'api-2\u202egnp', 'api-3'] } });
+  const used = screen.getByRole('button', { name: 'Used by 3: api-1, api-2⟦U+202E⟧gnp, api-3' });
+  expect(used.textContent).toBe('Used by 3');
+  expect(used.getAttribute('data-ov-tip')).toBe('api-1\napi-2⟦U+202E⟧gnp\napi-3');
+  // The names open away from the buttons, which they would else cover.
+  expect(used.getAttribute('data-ov-tip-side')).toBe('top');
+  expect(document.querySelector('[data-ov-dependents]')?.textContent).toBe('Dependents not known.Used by 3');
+  cleanup();
+  show({ question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, usedBy: 'Used by 1', usedByNames: ['api-1'] }, mount: 'early' });
+  expect(document.querySelector('[data-ov-dependents]')?.textContent).toBe('Used by 1');
+});
+
+// A tip of names that wrap is twice as tall, and finds no room but over the buttons.
+it('keeps each name in the tip to one line, cut in the middle, and says it whole to the reader', () => {
+  const name = 'Gadget a-very-long-workload-name-of-a-team-3-7c9f4d6b8-2kq8d';
+  show({ question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, usedBy: 'Used by 1', usedByNames: [name] } });
+  const used = screen.getByRole('button', { name: `Used by 1: ${name}` });
+  expect(used.getAttribute('data-ov-tip')).toBe('Gadget a-very-long-w…7c9f4d6b8-2kq8d');
+});
