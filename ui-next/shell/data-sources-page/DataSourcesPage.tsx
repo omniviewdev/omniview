@@ -14,9 +14,10 @@ import styles from './cards/Cards.module.css';
 import { Overview } from './cards/Overview';
 import { Coverage } from './coverage/Coverage';
 import { SourceView } from './cards/SourceView';
-import { addressOf, keyOf, nameOf, productsOf, slotOf, sourceKey, standingOf, typeOf, type Product, type Source } from './model';
+import { addressOf, keyOf, nameOf, productsOf, slotOf, sourceKey, standingOf, typeOf, type Product, type Source, fieldsOf } from './model';
 import { oneAtATime } from './oneAtATime';
 import type { Page, Way } from './page';
+import { offered, useAnswers, type Found } from './found';
 import { draftOf } from './parts/adding';
 import { Scroller } from './parts/Scroller';
 import { Workbench } from './workbench/Workbench';
@@ -215,6 +216,10 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     return type === undefined || type.icon === '' ? own ?? 'cable' : type.icon;
   };
 
+  const serving = listed.filter((each) => snapshot.providers.some((provider) => provider.pluginId === each.plugin));
+  const answered = useAnswers(client, serving, turn);
+  const found = offered(answered.answers, serving, products, sources);
+
   const boundAt = (of: Source): string => (of.keeper.fixed ? of.datasource.id : of.keeper.target.connection);
   const heldBy = (of: Source) => (of.datasource.credentialSlot === '' ? undefined : boundTo(held.rows, of.keeper.target.plugin, boundAt(of), of.datasource.credentialSlot)?.row);
   const known = (plugin: string): boolean => held.declared(plugin) !== undefined && !held.statusFailed && !held.problems.some((problem) => problem.plugin === plugin);
@@ -270,6 +275,19 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     signInMissing,
     usersOf,
     way,
+    found,
+    takeFound: (each: Found) => {
+      const draft = draftOf(page, each.product);
+      const url = fieldsOf(each.product.form, each.product.type).find((field) => field.type === 'url');
+      // A new draft, so that nothing typed or chosen for another goes with this one: no address of another, no sign-in, and the one connection that it was found in.
+      store.set(() => ({
+        view: { kind: 'wizard' },
+        draft: { ...draft, values: url === undefined || each.address === '' ? new Map() : new Map([[url.name, each.address]]), share: new Set([keyOf({ plugin: each.about.plugin, connection: each.about.key })]) },
+      }));
+    },
+    hideFound: (list) => {
+      act(async () => answered.hide(list));
+    },
     busy,
     asking: waiting,
     act,

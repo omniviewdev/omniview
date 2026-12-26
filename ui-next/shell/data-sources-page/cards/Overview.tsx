@@ -4,6 +4,7 @@ import { addressOf, givesOf, hostOf, keyOf, makerOf, nameOf, needsPerson, proble
 import type { Page } from '../page';
 import type { Target } from '../types';
 import { unsaved } from '../edits';
+import { FoundStrip } from '../parts/Found';
 import { ChoiceCard } from '../parts/ChoiceCard';
 import { takeFocus } from '../parts/focus';
 import { notRunning, Notices } from '../parts/Notices';
@@ -203,6 +204,7 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
           <h2 ref={first} tabIndex={-1} className={styles.heading}>Connect your first source</h2>
         </Stack>
       ) : unread === undefined ? <EmptyState icon="cable" title="No data sources to set up" hint="No connection of a plugin takes one." /> : null}
+      <FoundStrip page={page} />
       {sources.length === 0 && products.length > 0 ? cards : null}
       <Native page={page} actionsFor={actionsFor} />
       {sources.length > 0 && products.length > 0 ? (

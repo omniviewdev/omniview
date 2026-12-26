@@ -24,6 +24,10 @@ async function givenUp<T>(call: Promise<T>, signal: AbortSignal | undefined): Pr
 
 export const datasourcesClient: DatasourcesClient = {
   saved: async () => await SignalService.ListSaved() ?? { bindings: [], preferences: [] },
+  found: async (target) => (await SignalService.FoundSources(request(target)))?.sources ?? [],
+  hideFound: async (target, found) => {
+    await SignalService.HideFound(request(target, { found }));
+  },
   refusal: async (target, datasource) => SignalService.Refusal(request(target, { datasource })),
   bindings: async (target) => (await SignalService.ListBindings(about(target)))?.bindings ?? [],
   addBinding: async (target, provider, datasource, values) => {

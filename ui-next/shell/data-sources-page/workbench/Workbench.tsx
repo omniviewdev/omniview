@@ -6,6 +6,7 @@ import { unsaved } from '../edits';
 import { addressOf, makerOf, nameOf, productName, typeOf, usersOf, type Product, type Source } from '../model';
 import type { Page } from '../page';
 import { takeFocus } from '../parts/focus';
+import { FoundView, titleOf } from '../parts/Found';
 import { Notices } from '../parts/Notices';
 import { Scroller } from '../parts/Scroller';
 import { useNarrow } from '../parts/narrow';
@@ -34,9 +35,10 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
   const adding = view.kind === 'wizard' && draft !== undefined;
   const drafted = page.products.find((each) => each.key === draft?.product);
   const native = view.kind === 'native' ? view.plugin : undefined;
-  const source = adding || native !== undefined ? undefined : sources.find((each) => each.key === page.selected);
+  const offer = view.kind === 'found' ? page.found.find((each) => each.key === view.key) : undefined;
+  const source = adding || native !== undefined || offer !== undefined ? undefined : sources.find((each) => each.key === page.selected);
   // A thing was chosen, so a narrow page shows it; else it shows the list.
-  const chosen = view.kind !== 'overview';
+  const chosen = view.kind !== 'overview' && (view.kind !== 'found' || offer !== undefined);
 
   // The row that is named gets the focus once it is there: of a source just saved, beside one deleted, or of the one that was left.
   const list = useRef<HTMLDivElement>(null);
@@ -124,6 +126,10 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
                 ...group.rows.map(sourceRow),
               ])}
               {needle !== '' && shown.length === 0 ? <Text as="p" tone="muted">{`No source matches \u201c${nameOf(state.search.trim())}\u201d.`}</Text> : null}
+              {page.found.length === 0 ? null : <h3 className={styles.group}>Found in your connections<span>{page.found.length}</span></h3>}
+              {page.found.map((each) => row(`found-${each.key}`, () => {
+                store.set(() => ({ view: { kind: 'found', key: each.key } }));
+              }, <SourceMark icon={page.iconOf(each.product)} size={24} />, titleOf(each), 'Not contacted', offer?.key === each.key, makerOf(each.product)))}
               {own.length === 0 ? null : <h3 className={styles.group}>Comes with your connections</h3>}
               {own.map(({ provider, own: connections }) => row(`own-${provider.pluginId}`, () => {
                 store.set(() => ({ view: { kind: 'native', plugin: provider.pluginId } }));
@@ -142,7 +148,11 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
               }}>Sources</Button>
             </div>
           ) : null}
-          {adding ? <Setup page={page} onSaved={onSaved} /> : (
+          {adding ? <Setup page={page} onSaved={onSaved} /> : offer !== undefined ? (
+            <Scroller store={store} at={`found:${offer.key}`} className={styles.body}>
+              <FoundView page={page} found={offer} />
+            </Scroller>
+          ) : (
             <Scroller store={store} at={source === undefined ? `native:${native ?? ''}` : `source:${source.key}`} className={styles.body}>
               <Stack gap={12}>
                 <Notices page={page} late={late} />

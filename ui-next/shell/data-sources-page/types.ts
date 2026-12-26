@@ -90,6 +90,12 @@ export type Health = {
 };
 
 type Connection = { readonly pluginId: string; readonly connection: string };
+/** Something a connection holds that looks like a data source. `address` is empty where a person has to type it. */
+export type FoundSource = { readonly type: string; readonly name: string; readonly where: string; readonly address: string };
+
+/** What a person hides of what was found, by what it looks like and where it is. */
+export type FoundObject = Pick<FoundSource, 'type' | 'where'>;
+
 /** What is saved of every connection: who reads what, and which source was chosen for a signal. `about` is the connection that reads. */
 export type Saved = {
   readonly bindings: ReadonlyArray<Binding & { readonly about: Connection }>;
@@ -105,6 +111,9 @@ export type Catalogue = {
 export type Idle = { readonly plugin: string; readonly name: string };
 export type DatasourcesClient = {
   readonly saved: () => Promise<Saved>;
+  /** What the connection says it holds that looks like a source; nothing that it names is contacted. It fails where that is not known. */
+  readonly found: (target: Target) => Promise<readonly FoundSource[]>;
+  readonly hideFound: (target: Target, found: readonly FoundObject[]) => Promise<void>;
   /** What a built-in would refuse of a source as typed, and null for nothing: no person is asked and nothing is sent. */
   readonly refusal: (target: Target, datasource: Datasource) => Promise<TestResult | null>;
   readonly bindings: (about: Target) => Promise<readonly Binding[]>;
