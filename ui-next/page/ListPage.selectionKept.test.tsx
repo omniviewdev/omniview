@@ -140,6 +140,10 @@ describe('a selection lasts as long as its rows', () => {
     expect(screen.getByRole('searchbox', { name: 'Search Items' })).toHaveValue('');
     expect(box('beta')).toBeChecked();
     expect(said()).toBeUndefined();
+    // The command leaves with the sentence, and the list takes the focus: the next Escape is the list's.
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Items' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByText('3 selected')).not.toBeInTheDocument();
   });
 
   it('ends on Escape, unless something else takes the key', () => {

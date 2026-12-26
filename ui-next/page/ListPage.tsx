@@ -121,8 +121,12 @@ function summaryLead(summary: ListSummaryV1 | undefined, definition: Pick<ListPa
 function focusList(from: Element) {
   const view = from.closest('[data-ov-view]');
   if (view && !focusEntry(view)) {
-    view.querySelector<HTMLElement>('[role="region"]')?.focus({ preventScroll: true });
+    focusRows(view);
   }
+}
+
+function focusRows(view: Element | null) {
+  view?.querySelector<HTMLElement>('[role="region"]')?.focus({ preventScroll: true });
 }
 
 type SelectionAuthority = {
@@ -1049,7 +1053,8 @@ function ListCollection<TRow>({
           text: selectionStatus,
           // One press drops the search and the filters that keep selected rows out of sight.
           action: selectionStatus !== hiddenReason || (appliedText === '' && appliedFilter === null) || onShowAll === undefined ? undefined : { label: 'Show', onSelect: (event: MouseEvent<HTMLElement>) => {
-            focusList(event.currentTarget);
+            // The command leaves with the sentence. The rows that it brings back take the focus, so that the next key is theirs: an Escape in the search would be the search's.
+            focusRows(event.currentTarget.closest('[data-ov-view]'));
             onShowAll();
           } },
         }),
