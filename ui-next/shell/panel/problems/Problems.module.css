@@ -58,6 +58,14 @@
     color: var(--ov-fg-muted);
   }
 
+  /* What resolved scrolls in its own lane, so that the open ones keep theirs. */
+  .resolved {
+    flex: none;
+    max-block-size: 40%;
+    overflow: auto;
+    padding-inline: var(--ov-spacing-8);
+  }
+
   .unsure li {
     display: flex;
     align-items: center;

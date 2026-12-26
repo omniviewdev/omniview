@@ -42,11 +42,20 @@ export function Publish(encoded: string): $CancellablePromise<$models.PublishAns
 }
 
 /**
+ * Resolved answers one page of what has resolved.
+ */
+export function Resolved(encoded: string): $CancellablePromise<$models.ResolvedAnswer | null> {
+    return $Call.ByID(2256840643, encoded).then(($result: any) => {
+        return $$createType7($result);
+    });
+}
+
+/**
  * Search answers one page of the problems that the query asks for.
  */
 export function Search(encoded: string): $CancellablePromise<$models.SearchAnswer | null> {
     return $Call.ByID(100455747, encoded).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType9($result);
     });
 }
 
@@ -57,5 +66,7 @@ const $$createType2 = $models.Row.createFrom;
 const $$createType3 = $Create.Nullable($$createType2);
 const $$createType4 = $models.PublishAnswer.createFrom;
 const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = $models.SearchAnswer.createFrom;
+const $$createType6 = $models.ResolvedAnswer.createFrom;
 const $$createType7 = $Create.Nullable($$createType6);
+const $$createType8 = $models.SearchAnswer.createFrom;
+const $$createType9 = $Create.Nullable($$createType8);

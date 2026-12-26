@@ -10,6 +10,42 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as resourcev2$0 from "../../../../../plugin-sdk/pkg/resource/v2/models.js";
 
 /**
+ * ConnectionGaps are the gaps of one connection, the oldest first.
+ */
+export class ConnectionGaps {
+    "plugin": string;
+    "connection": string;
+    "gaps": Gap[];
+
+    /** Creates a new ConnectionGaps instance. */
+    constructor($$source: Partial<ConnectionGaps> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+        if (!("gaps" in $$source)) {
+            this["gaps"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConnectionGaps instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConnectionGaps {
+        const $$createField2_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("gaps" in $$parsedSource) {
+            $$parsedSource["gaps"] = $$createField2_0($$parsedSource["gaps"]);
+        }
+        return new ConnectionGaps($$parsedSource as Partial<ConnectionGaps>);
+    }
+}
+
+/**
  * Count is how many matching problems have one value.
  */
 export class Count {
@@ -72,11 +108,11 @@ export class Facets {
      * Creates a new Facets instance from a string or object.
      */
     static createFrom($$source: any = {}): Facets {
-        const $$createField0_0 = $$createType1;
-        const $$createField1_0 = $$createType1;
-        const $$createField2_0 = $$createType1;
-        const $$createField3_0 = $$createType1;
-        const $$createField4_0 = $$createType1;
+        const $$createField0_0 = $$createType3;
+        const $$createField1_0 = $$createType3;
+        const $$createField2_0 = $$createType3;
+        const $$createField3_0 = $$createType3;
+        const $$createField4_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("severity" in $$parsedSource) {
             $$parsedSource["severity"] = $$createField0_0($$parsedSource["severity"]);
@@ -94,6 +130,35 @@ export class Facets {
             $$parsedSource["scope"] = $$createField4_0($$parsedSource["scope"]);
         }
         return new Facets($$parsedSource as Partial<Facets>);
+    }
+}
+
+/**
+ * Gap is a time in which a connection was not read. To is absent while it lasts.
+ */
+export class Gap {
+    "from": string;
+    "to"?: string;
+    "why": string;
+
+    /** Creates a new Gap instance. */
+    constructor($$source: Partial<Gap> = {}) {
+        if (!("from" in $$source)) {
+            this["from"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("why" in $$source)) {
+            this["why"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Gap instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Gap {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Gap($$parsedSource as Partial<Gap>);
     }
 }
 
@@ -150,6 +215,107 @@ export class Read {
     static createFrom($$source: any = {}): Read {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new Read($$parsedSource as Partial<Read>);
+    }
+}
+
+/**
+ * Resolved is one problem that resolved. Its row has no state: it is in the list no more.
+ */
+export class Resolved {
+    "row": Row;
+
+    /**
+     * At is when it resolved, and where After is set the latest it can have: it was last seen open at After.
+     */
+    "at": string;
+    "after"?: string;
+    "times": number;
+
+    /** Creates a new Resolved instance. */
+    constructor($$source: Partial<Resolved> = {}) {
+        if (!("row" in $$source)) {
+            this["row"] = (new Row());
+        }
+        if (!("at" in $$source)) {
+            this["at"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("times" in $$source)) {
+            this["times"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Resolved instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Resolved {
+        const $$createField0_0 = $$createType4;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("row" in $$parsedSource) {
+            $$parsedSource["row"] = $$createField0_0($$parsedSource["row"]);
+        }
+        return new Resolved($$parsedSource as Partial<Resolved>);
+    }
+}
+
+/**
+ * ResolvedAnswer is one page of what resolved, the latest first, and the gaps of the same time.
+ */
+export class ResolvedAnswer {
+    "rows": Resolved[];
+
+    /**
+     * Cursor asks for the next page, and is empty on the last.
+     */
+    "cursor": string;
+    "total": number;
+
+    /**
+     * Since is what Rows and Gaps are from.
+     */
+    "since": string;
+    "gaps": ConnectionGaps[];
+    "revision": number;
+
+    /** Creates a new ResolvedAnswer instance. */
+    constructor($$source: Partial<ResolvedAnswer> = {}) {
+        if (!("rows" in $$source)) {
+            this["rows"] = [];
+        }
+        if (!("cursor" in $$source)) {
+            this["cursor"] = "";
+        }
+        if (!("total" in $$source)) {
+            this["total"] = 0;
+        }
+        if (!("since" in $$source)) {
+            this["since"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("gaps" in $$source)) {
+            this["gaps"] = [];
+        }
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResolvedAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResolvedAnswer {
+        const $$createField0_0 = $$createType6;
+        const $$createField4_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("rows" in $$parsedSource) {
+            $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
+        }
+        if ("gaps" in $$parsedSource) {
+            $$parsedSource["gaps"] = $$createField4_0($$parsedSource["gaps"]);
+        }
+        return new ResolvedAnswer($$parsedSource as Partial<ResolvedAnswer>);
     }
 }
 
@@ -227,8 +393,8 @@ export class Row {
      * Creates a new Row instance from a string or object.
      */
     static createFrom($$source: any = {}): Row {
-        const $$createField3_0 = $$createType2;
-        const $$createField12_0 = $$createType3;
+        const $$createField3_0 = $$createType9;
+        const $$createField12_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("subject" in $$parsedSource) {
             $$parsedSource["subject"] = $$createField3_0($$parsedSource["subject"]);
@@ -319,9 +485,9 @@ export class SearchAnswer {
      * Creates a new SearchAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): SearchAnswer {
-        const $$createField0_0 = $$createType5;
-        const $$createField2_0 = $$createType6;
-        const $$createField9_0 = $$createType8;
+        const $$createField0_0 = $$createType11;
+        const $$createField2_0 = $$createType12;
+        const $$createField9_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
@@ -358,8 +524,8 @@ export class Subject {
      * Creates a new Subject instance from a string or object.
      */
     static createFrom($$source: any = {}): Subject {
-        const $$createField4_0 = $$createType10;
-        const $$createField6_0 = $$createType12;
+        const $$createField4_0 = $$createType16;
+        const $$createField6_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField4_0($$parsedSource["reference"]);
@@ -390,7 +556,7 @@ export class SubjectAnswer {
      * Creates a new SubjectAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): SubjectAnswer {
-        const $$createField0_0 = $$createType5;
+        const $$createField0_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
@@ -400,16 +566,22 @@ export class SubjectAnswer {
 }
 
 // Private type creation functions
-const $$createType0 = Count.createFrom;
+const $$createType0 = Gap.createFrom;
 const $$createType1 = $Create.Array($$createType0);
-const $$createType2 = Subject.createFrom;
-const $$createType3 = $Create.Map($Create.Any, $Create.Any);
+const $$createType2 = Count.createFrom;
+const $$createType3 = $Create.Array($$createType2);
 const $$createType4 = Row.createFrom;
-const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = Facets.createFrom;
-const $$createType7 = Read.createFrom;
+const $$createType5 = Resolved.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = ConnectionGaps.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = resourcev2$0.ResourceReference.createFrom;
-const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = resourcev2$0.Part.createFrom;
-const $$createType12 = $Create.Nullable($$createType11);
+const $$createType9 = Subject.createFrom;
+const $$createType10 = $Create.Map($Create.Any, $Create.Any);
+const $$createType11 = $Create.Array($$createType4);
+const $$createType12 = Facets.createFrom;
+const $$createType13 = Read.createFrom;
+const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = resourcev2$0.ResourceReference.createFrom;
+const $$createType16 = $Create.Nullable($$createType15);
+const $$createType17 = resourcev2$0.Part.createFrom;
+const $$createType18 = $Create.Nullable($$createType17);

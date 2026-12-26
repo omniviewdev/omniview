@@ -4,6 +4,9 @@ import { copyToClipboard, dispositionOf, platformOf, type ModifierEvent } from '
 import type { OpenHow } from '../../shell/core/tabs';
 import type { ConnectionsState, HostConnections, RecentConnection } from './connections';
 import type { PluginSource } from './contributions';
+import { ROLE_OF } from '../../shell/panel/problems/words';
+import type { Resolved, ResolvedSnapshot } from '../../shell/panel/problems/types';
+import type { OpenSubject } from '../../shell/panel/subject';
 import { Home, type HomeAnnouncement, type HomeConnectionRow, type HomeProps } from './Home';
 import { homeConnectionsOf, homeEntriesOf } from './homeModel';
 import { HOME_PAGE_ID, type HostPageDefinition, type HostPageProps } from './hostPages';
@@ -25,6 +28,20 @@ const NO_RECENTS = {
   getSnapshot: (): readonly RecentConnection[] => NO_USES,
 };
 
+/** What Home shows of what resolved, and what a press there does. */
+export type HomeProblems = {
+  readonly resolved: Resolved;
+  readonly open: OpenSubject;
+  /** Shows the group in Problems, open. */
+  readonly showAll: () => void;
+};
+
+const NOTHING_RESOLVED: ResolvedSnapshot = { rows: [], total: 0, gaps: [], since: '', open: false };
+const NO_RESOLVED = { subscribe: (): (() => void) => () => undefined, getSnapshot: (): ResolvedSnapshot => NOTHING_RESOLVED };
+
+/** The most rows of what resolved that Home lists; the rest are in Problems. */
+const HOME_RESOLVED = 5;
+
 const PLATFORM = platformOf(navigator);
 
 /** Why Open is refused on a row whose start is under way: said on the item itself, where the person looks, and not by an item that does nothing. */
@@ -40,6 +57,8 @@ type HomeContentProps = {
   readonly empty: boolean;
   /** A plugin was chosen: its id, and the click or key that chose it. */
   readonly onOpenPlugin: HomeProps['onOpenPlugin'];
+  /** Absent: the window has no list of problems. */
+  readonly problems?: HomeProblems | undefined;
 };
 
 /**
@@ -51,7 +70,7 @@ type HomeContentProps = {
  *
  * THE HANDLERS ARE THE SAME BETWEEN RENDERS (`useCallback`), as Home's rows are drawn again when one changes (`Home.tsx`, WHAT IT COSTS).
  */
-export function HomeContent({ plugins, connections, empty, onOpenPlugin }: HomeContentProps) {
+export function HomeContent({ plugins, connections, empty, onOpenPlugin, problems }: HomeContentProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const source = connections?.store ?? NO_CONNECTIONS;
   const state = useSyncExternalStore(source.subscribe, source.getSnapshot);
@@ -59,6 +78,30 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin }: HomeC
   const used = useSyncExternalStore(lately.subscribe, lately.getSnapshot);
   const offered = useMemo(() => homeEntriesOf(entries), [entries]);
   const model = useMemo(() => homeConnectionsOf(entries, state.connections, used), [entries, state.connections, used]);
+  const gone = problems?.resolved ?? NO_RESOLVED;
+  const { rows, total, gaps, since } = useSyncExternalStore(gone.subscribe, gone.getSnapshot);
+  const resolved = useMemo(() => ({
+    total,
+    since,
+    gaps,
+    rows: rows.slice(0, HOME_RESOLVED).map((row) => ({
+      id: row.key,
+      label: row.label,
+      role: ROLE_OF[row.severity],
+      // How often comes first, where a narrow card cuts the line's end.
+      target: [row.times, row.target ?? row.source.name, row.connection].filter((word, at, all) => word !== undefined && all.indexOf(word) === at).join(' \u00b7 '),
+      when: row.when,
+    })),
+  }), [rows, total, gaps, since]);
+  const openResolved = useCallback((id: string): void => {
+    const subject = problems?.resolved.getSnapshot().rows.find((row) => row.key === id)?.subject;
+    if (subject === undefined) {
+      problems?.showAll();
+    } else {
+      problems?.open(subject, undefined);
+    }
+  }, [problems]);
+  const showResolved = useCallback((): void => problems?.showAll(), [problems]);
   const [said, setSaid] = useState<HomeAnnouncement | undefined>(undefined);
 
   const go = useCallback(
@@ -134,12 +177,15 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin }: HomeC
       onOpenPlugin={onOpenPlugin}
       onOpenConnection={open}
       onRetry={retry}
+      resolved={resolved}
+      onOpenResolved={openResolved}
+      onShowResolved={showResolved}
     />
   );
 }
 
-function HomePage({ plugins, connections, openPlugin }: HostPageProps) {
-  return <HomeContent plugins={plugins} connections={connections} empty={false} onOpenPlugin={openPlugin} />;
+function HomePage({ plugins, connections, openPlugin, resolved }: HostPageProps) {
+  return <HomeContent plugins={plugins} connections={connections} empty={false} onOpenPlugin={openPlugin} problems={resolved} />;
 }
 
 /** The Home page, registered with the window's host pages (`PluginHost.tsx`). */

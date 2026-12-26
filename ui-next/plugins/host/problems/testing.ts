@@ -1,4 +1,4 @@
-import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type { ResolvedAnswer, Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { fakeFindingService } from '../checks/testing';
 import type { ProblemsApi } from './api';
 
@@ -10,6 +10,7 @@ export function fakeProblemsService(findings = fakeFindingService()) {
   const listeners = new Set<() => void>();
   const published = new Map<string, readonly Row[]>();
   let held: readonly Row[] = [];
+  let resolved: Pick<ResolvedAnswer, 'rows' | 'total' | 'gaps' | 'since'> = { rows: [], total: 0, gaps: [], since: '2026-12-25T18:04:00' };
   const changed = (): void => {
     for (const listener of [...listeners]) {
       listener();
@@ -26,6 +27,7 @@ export function fakeProblemsService(findings = fakeFindingService()) {
       };
       return answer;
     },
+    resolved: async () => ({ ...resolved, cursor: '', revision: 1 }),
     publish: async (encoded) => {
       const { source, rows } = JSON.parse(encoded) as Published;
       published.set(source, rows.map((row) => ({ ...row, id: `${source}:${row.key}`, source: `window:${source}`, state: 'open', firstSeen: '', lastSeen: '', count: 1 })));
@@ -42,6 +44,11 @@ export function fakeProblemsService(findings = fakeFindingService()) {
   return {
     api,
     findings,
+    /** What the host says resolved, and when its connections were not read. */
+    resolves: (answer: Partial<typeof resolved>): void => {
+      resolved = { ...resolved, total: answer.rows?.length ?? resolved.total, ...answer };
+      changed();
+    },
     /** The host's own rows are now these. */
     holds: (rows: readonly Row[]): void => {
       held = rows;

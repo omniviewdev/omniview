@@ -226,7 +226,8 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 	} else {
 		row.subject.Revision = factsMark(facts, made)
 	}
-	// The same version taken in again was not read again.
+	// The same version taken in again was not read again. After a reset the rows are gone, and Read is then the reset's
+	// time: a version that was read before a gap and never judged would count as new.
 	if known && before.subject.Revision == row.subject.Revision {
 		row.subject.Read = before.subject.Read
 	}

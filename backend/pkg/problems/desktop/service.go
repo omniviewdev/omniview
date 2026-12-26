@@ -111,6 +111,8 @@ type Config struct {
 // Service is the Wails service of the list. Each exported method is bound to the page.
 type Service struct {
 	config Config
+	// started is when the service was made, with the application: nothing that resolved is older.
+	started time.Time
 
 	// publishing is held while what the windows say is put together and published, so that it reaches the list in the
 	// order it was taken. It guards windows and said.
@@ -144,7 +146,7 @@ func New(config Config) (*Service, error) {
 		return nil, errors.New("problems: the window service needs the list, windows, the check host and what sends an event")
 	}
 	s := &Service{ //nolint:exhaustruct // Nothing has been said or told yet.
-		config: config, windows: map[*invocation.Scope]map[string]map[string]saying{},
+		config: config, started: time.Now(), windows: map[*invocation.Scope]map[string]map[string]saying{},
 	}
 	s.leave = config.Registry.Subscribe(s.changed)
 	s.unfollow = config.FollowChecks(s.rechecked)

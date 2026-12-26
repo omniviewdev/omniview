@@ -78,6 +78,41 @@ export type ProblemsSnapshot = {
   readonly badge: ToolBadge | undefined;
 };
 
+/** A problem that resolved: the row it was, and when. */
+export type ResolvedCondition = Condition & {
+  /** `02:14 – 02:31`, or `by 06:40` where only the latest it can have been is known. */
+  readonly when: string;
+  /** `3 times`, where it was more than once. */
+  readonly times: string | undefined;
+};
+
+/** The times one connection was not read. */
+export type GapLine = {
+  readonly key: string;
+  readonly connection: string;
+  /** `Not seen 3 times · 4 h`. */
+  readonly summary: string;
+  readonly spans: readonly string[];
+};
+
+export type ResolvedSnapshot = {
+  /** The latest first, at most one page. */
+  readonly rows: readonly ResolvedCondition[];
+  readonly total: number;
+  readonly gaps: readonly GapLine[];
+  /** What the list is from, as a person reads it: empty before the first answer. */
+  readonly since: string;
+  /** The group in Problems is open. */
+  readonly open: boolean;
+};
+
+/** What resolved, as the host keeps it. Each member keeps its identity while it says the same. */
+export type Resolved = {
+  readonly getSnapshot: () => ResolvedSnapshot;
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly setOpen: (open: boolean) => void;
+};
+
 export type Problems = {
   /** The same object until something in it changes. */
   readonly getSnapshot: () => ProblemsSnapshot;

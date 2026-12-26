@@ -556,7 +556,7 @@ func TestProblemsStayDeniedToARemoteWindow(t *testing.T) {
 			methods++
 		}
 	}
-	require.Equal(t, 4, methods)
+	require.Equal(t, 5, methods)
 	decision, _, matched := policy.ClassifyEvent("problems:changes")
 	require.True(t, matched)
 	require.Equal(t, auditgate.Deny, decision)

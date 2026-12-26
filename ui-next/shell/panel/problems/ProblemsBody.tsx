@@ -8,8 +8,9 @@ import { ToolColumn } from '../ToolColumn';
 import { ConditionCell } from './ConditionCell';
 import { sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
+import { ResolvedGroup } from './ResolvedGroup';
 import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
-import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot } from './types';
+import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot, Resolved, ResolvedCondition } from './types';
 import { DETAILS_ICON, detailsLabel, leftOutLabel, membersLabel, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
@@ -254,6 +255,26 @@ function withConnection(columns: ReadonlyArray<DataTableColumn<Condition>>): Rea
 const NAMED_COLUMNS = withConnection(COLUMNS);
 const NAMED_COMMAND_COLUMNS = withConnection(COMMAND_COLUMNS);
 
+/** What resolved is drawn as the open rows are, with when it did and how often beside the condition, where a narrow panel shows it without scrolling. */
+function withWhen(columns: ReadonlyArray<DataTableColumn<Condition>>): ReadonlyArray<DataTableColumn<ResolvedCondition>> {
+  // A column of the open rows reads nothing that a resolved row lacks.
+  const shared = columns as ReadonlyArray<DataTableColumn<ResolvedCondition>>;
+  return [
+    ...shared.slice(0, 1),
+    {
+      id: 'when',
+      header: 'Resolved',
+      fit: 'fixed',
+      width: 200,
+      cell: (row) => <span className={styles.clip} data-ov-clip="">{row.times === undefined ? row.when : `${row.when} \u00b7 ${row.times}`}</span>,
+    },
+    ...shared.slice(1),
+  ];
+}
+
+const RESOLVED_COLUMNS = withWhen(COMMAND_COLUMNS);
+const NAMED_RESOLVED_COLUMNS = withWhen(NAMED_COMMAND_COLUMNS);
+
 const keyOf = (row: Condition): string => row.key;
 
 /** Where the focus was on a row: the button's command, its row, and its place among the buttons of that command. */
@@ -279,9 +300,11 @@ type ProblemsBodyProps = {
   readonly open: OpenSubject;
   /** Draws the sheet of a row's finding: mounting is opening, and `close` takes it away. */
   readonly details: (condition: Condition, finding: FindingRef, close: () => void) => ReactNode;
+  /** What resolved. Absent: no group is drawn. */
+  readonly resolved?: Resolved | undefined;
 };
 
-export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): ReactElement {
+export function ProblemsBody({ problems, open, details, resolved }: ProblemsBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
   const { rows, unsure, total, unsureTotal, leftOut, query, answered, failed, loaded, checking } = snapshot;
   const named = rows.some((row) => row.connection !== undefined);
@@ -398,6 +421,16 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
       : <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY} />;
   };
 
+  const activate = (row: Condition, event: Parameters<OpenSubject>[1]): void => {
+    if (row.group !== undefined) {
+      problems.toggle(row.group.id);
+    } else if (row.finding !== undefined) {
+      showDetails(row);
+    } else if (row.subject !== undefined) {
+      open(row.subject, event);
+    }
+  };
+
   // While the host's first read of the person's choices is out (at most `FIRST_READ_MS`) the table is not drawn: it is never drawn with the columns it declares and then moved.
   return (
     <OpenContext value={open}>
@@ -421,21 +454,14 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
                       onLayoutChange: columns.onLayoutChange,
                       lines: 1,
                       rowsAreImmutable: true,
-                      onRowActivate: (row, event) => {
-                        if (row.group !== undefined) {
-                          problems.toggle(row.group.id);
-                        } else if (row.finding !== undefined) {
-                          showDetails(row);
-                        } else if (row.subject !== undefined) {
-                          open(row.subject, event);
-                        }
-                      },
+                      onRowActivate: activate,
                     }}
                     footer={{ shown: problemCount(rows), total: { kind: 'exact', value: total - unsureTotal }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
                   />
                 )}
                 <Unsure rows={unsure} total={unsureTotal} />
                 {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
+                {resolved === undefined || query !== '' ? null : <ResolvedGroup resolved={resolved} columns={RESOLVED_COLUMNS} namedColumns={NAMED_RESOLVED_COLUMNS} onRowActivate={activate} />}
               </div>,
             )}
           </ToggleContext>

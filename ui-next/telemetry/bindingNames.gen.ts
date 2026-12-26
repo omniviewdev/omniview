@@ -279,6 +279,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   2248873144: '_exec_servicewrapper.ChannelTerminalRevealFile',
   2249742267: '_logs_servicewrapper.ListSessions',
   2253647403: '_derived_resourcevisuals.Preview',
+  2256840643: '_desktop_service.Resolved',
   2260974144: 'ExtensionDiagnosticsClient.Register',
   2264677073: 'PluginManager.InstallNewLocalPlugin',
   2276309856: '_plugin_themeservice.ReportThemeRefusals',
