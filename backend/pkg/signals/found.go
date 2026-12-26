@@ -122,12 +122,6 @@ func (h *Hub) HideFound(_ context.Context, caller invocation.Principal, key acce
 	return nil
 }
 
-// metadata are the addresses and the names at which a cloud hands a machine its own credentials, beyond the link-local ones.
-var (
-	metadataAddresses = []netip.Addr{netip.MustParseAddr("100.100.100.200"), netip.MustParseAddr("fd00:ec2::254")}
-	metadataNames     = []string{"metadata.google.internal", "metadata.goog"}
-)
-
 // foundAddress is the address of a found source that a person may be offered to contact, and empty for one that they have to type: one that names this machine,
 // a link or a metadata service, one that reads only inside a cluster, or one that is written so that it may be any of them. Nothing is resolved.
 func foundAddress(address string) string {
@@ -139,7 +133,8 @@ func foundAddress(address string) string {
 	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
 	if ip, bad := netip.ParseAddr(host); bad == nil {
 		ip = ip.Unmap()
-		if ip.Zone() != "" || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || slices.Contains(metadataAddresses, ip) {
+		// The last two hand a cloud's machine its own credentials, as a link-local address does.
+		if ip.Zone() != "" || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.String() == "100.100.100.200" || ip.String() == "fd00:ec2::254" {
 			return ""
 		}
 		return address
@@ -147,7 +142,7 @@ func foundAddress(address string) string {
 	// A name of one label is of the inside. A last label of digits is an address written another way, which a resolver reads and netip does not.
 	dot := strings.LastIndexByte(host, '.')
 	if dot < 0 || strings.ContainsFunc(host, notOfAName) || numeric(host[dot+1:]) || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".svc") ||
-		strings.HasSuffix(host, ".cluster.local") || slices.Contains(metadataNames, host) {
+		strings.HasSuffix(host, ".cluster.local") || host == "metadata.google.internal" || host == "metadata.goog" {
 		return ""
 	}
 	return address
