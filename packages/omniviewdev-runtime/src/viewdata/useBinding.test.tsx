@@ -29,6 +29,7 @@ import type { GraphFeed, HandleBinding, ObjectBinding, PluginGraphBinding, Resou
 import { VIEW_LINGER_MS } from './limits';
 import { registryFor } from './registry';
 import type { DataState } from './state';
+import { LiveSignalsScope } from '../signals/live';
 import { useBinding, type BindingResult } from './useBinding';
 
 const route = { connection: 'c' };
@@ -89,6 +90,35 @@ afterEach(async () => {
   await vi.advanceTimersByTimeAsync(VIEW_LINGER_MS + 1);
   client.clear();
   vi.useRealTimers();
+});
+
+describe('what a page shows of a server that does not answer', () => {
+  it('keeps the rows through the loss of the connection, and tells the page since when they are old until the server answers', async () => {
+    const said: number[] = [];
+    const onOld = vi.fn((since: number) => {
+      said.push(since);
+      return () => { said.splice(said.indexOf(since), 1); };
+    });
+    const scoped = ({ children }: { children: React.ReactNode }) => wrapper({ children: React.createElement(LiveSignalsScope, { cadence: 'normal', onOld }, children) });
+    const view = renderHook(() => useBinding(binding), { wrapper: scoped });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    await snapshot('one', [row('a')]);
+    expect(said).toEqual([]);
+
+    const unanswered: DataState = { ...live, phase: 'unavailable', freshness: 'stale', asOf: '2026-12-16T01:05:00Z', error: { code: 'UNAVAILABLE', class: 'offline', message: 'This data cannot be reached right now.' } };
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'status', status: following, state: unanswered });
+    await act(async () => { handlers.get('connection/status')?.({ data: { pluginID: 'plugin', connectionID: 'c', status: 'FAILED', error: { type: 'omniview:resource/unavailable', code: 'UNAVAILABLE', title: 'Unavailable', status: 503, detail: 'The source is unavailable.' }, since: '2026-12-16T01:05:15Z' } }); });
+    expect(view.result.current.data.map((record) => record.key)).toEqual(['a']);
+    expect(view.result.current.state.phase).toBe('unavailable');
+    expect(said).toEqual([Date.parse('2026-12-16T01:05:00Z')]);
+
+    await act(async () => { handlers.get('connection/status')?.({ data: { pluginID: 'plugin', connectionID: 'c', status: 'CONNECTED' } }); });
+    await tell({ viewGeneration: 'one', sequence: '4', kind: 'status', status: following, state: live });
+    expect(view.result.current.data.map((record) => record.key)).toEqual(['a']);
+    expect(view.result.current.state.phase).toBe('ready');
+    expect(said).toEqual([]);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('what the host is told of the panel', () => {
