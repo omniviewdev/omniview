@@ -360,8 +360,9 @@ var fieldGateway string //nolint:gochecknoglobals // set at link time
 
 // main resolves instance identity, initializes services and runs the host.
 //
-//nolint:funlen // main function is expected to be long
 // unbackedUI reads the manager when it is asked, and not when it is wired: the manager is made after the resource controller. With no manager yet there is no plugin.
+//
+//nolint:funlen // main function is expected to be long
 func unbackedUI(manager *plugin.Manager) func() bool {
 	return func() bool { return *manager != nil && (*manager).HasUnbackedUI() }
 }
