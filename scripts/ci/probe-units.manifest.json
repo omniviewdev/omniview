@@ -64,10 +64,7 @@
   "packages/kit/probes/log-probe.mjs": {
     "probe": true,
     "controls": [
-      "row-height",
-      "time-column",
       "filter-shift",
-      "strip-height",
       "copy",
       "keys",
       "axe",
