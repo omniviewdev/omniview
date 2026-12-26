@@ -114,7 +114,9 @@ type Config struct {
 	LegacyConnections map[string]map[string]ConnectionPolicy `json:"legacyConnections,omitempty"`
 	Context           ContextPolicy                          `json:"context"`
 	Response          ResponsePolicy                         `json:"response"`
-	AgentContent      map[string]bool                        `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
+	// PluginReach is the person's choice for the tools of a plugin that run on no connection. A plugin without one follows the default.
+	PluginReach  map[string]Reach `json:"pluginReach,omitempty"`
+	AgentContent map[string]bool  `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
 	// Quarantine holds the saved grants that are kept and not applied (QuarantinedGrant).
 	Quarantine []QuarantinedGrant `json:"quarantine,omitempty"`
 	// fromEarlier says that this start took over what a person changed in v0.36.0, which turned the server off or restricted
@@ -301,6 +303,7 @@ func (c Config) clone() Config {
 	out.Global.ToolOverrides = cloneOverrides(c.Global.ToolOverrides)
 	out.PluginEnabled = maps.Clone(c.PluginEnabled)
 	out.AgentContent = maps.Clone(c.AgentContent)
+	out.PluginReach = maps.Clone(c.PluginReach)
 	out.UserPresets = make(map[string]UserPreset, len(c.UserPresets))
 	for name, preset := range c.UserPresets {
 		out.UserPresets[name] = UserPreset{Tools: slices.Clone(preset.Tools), Owners: maps.Clone(preset.Owners)}
@@ -831,11 +834,11 @@ func (c *Config) confirmOperation(pluginID, connectionID string, policyTool, ope
 }
 
 // Listed reports whether the tool is offered to MCP clients at all:
-// plugin-scoped tools follow the global state; connection-scoped tools are
+// tools that run on no connection follow the person's choice for them (offered); connection-scoped tools are
 // listed when any accessible connection enables them.
 func (c *Config) Listed(t ToolInfo, allowedConnections []string) bool {
 	if t.Scope != ScopeConnection {
-		return c.GlobalEnabled(t)
+		return c.offered(t)
 	}
 	for _, connectionID := range allowedConnections {
 		if t.Resource != nil && t.Resource.Route.Connection != connectionID {
@@ -1075,6 +1078,13 @@ func (c *Config) resetToReadOnly(reads []ToolInfo) resetChange {
 	for plugin, owners := range c.BorrowedConnections {
 		for _, rows := range owners {
 			c.restrictRows(plugin, rows, reads, &change)
+		}
+	}
+	for plugin, reach := range c.PluginReach {
+		if reach == ReachChange {
+			c.PluginReach[plugin] = ReachRead
+			change.Wider++
+			change.Connections++
 		}
 	}
 	// The rows that a loan is still to carry carry no preset that gives more than read-only, only the choices go.

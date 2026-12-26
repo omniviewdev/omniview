@@ -109,13 +109,17 @@ func (s *ServiceWrapper) ServiceShutdown() error {
 // credential: the bearer token never reaches the page, which shows a mask and
 // asks CopyClientSetup to put it on the clipboard.
 type ConfigView struct {
-	Enabled                   bool     `json:"enabled"`
-	GraphReads                bool     `json:"graphReads"`
-	Port                      int      `json:"port"`
-	Endpoint                  string   `json:"endpoint"`
-	BlockConnectionsByDefault bool     `json:"blockConnectionsByDefault"`
-	GlobalPreset              string   `json:"globalPreset"`
-	UserPresets               []string `json:"userPresets"`
+	Enabled                   bool   `json:"enabled"`
+	GraphReads                bool   `json:"graphReads"`
+	Port                      int    `json:"port"`
+	Endpoint                  string `json:"endpoint"`
+	BlockConnectionsByDefault bool   `json:"blockConnectionsByDefault"`
+	GlobalPreset              string `json:"globalPreset"`
+	// DefaultReach is what agents may do on a connection with no choice of its own, and DefaultChangingTools how many tools may
+	// change something there where it is reading.
+	DefaultReach         Reach    `json:"defaultReach"`
+	DefaultChangingTools int      `json:"defaultChangingTools"`
+	UserPresets          []string `json:"userPresets"`
 	// ContextSharing and ContextSearchText are the two global keys of what an agent may be shown of what the person has open.
 	ContextSharing    ContextSharing `json:"contextSharing"`
 	ContextSearchText bool           `json:"contextSearchText"`
@@ -187,6 +191,11 @@ type ConnectionPolicyView struct {
 	EffectiveAccess bool   `json:"effectiveAccess"`
 	Preset          string `json:"preset"`
 	EffectivePreset string `json:"effectivePreset"`
+	// Reach is what agents may do on the connection now, whatever saved rule or choice says so, and ChangingTools how many tools
+	// may change something where it is reading. Tools are those that run on it, for the person's window alone.
+	Reach         Reach       `json:"reach"`
+	ChangingTools int         `json:"changingTools"`
+	Tools         []ReachTool `json:"tools"`
 	// InheritedFrom are the ids whose saved rules restrict the connection beside its own row, each cut for display, and
 	// InheritedReason says why they do: inheritedFormer or inheritedUnmatched, or "" with none. They are for the person's
 	// window alone: no agent is told a former id.
@@ -261,6 +270,7 @@ func (s *ServiceWrapper) configView() ConfigView {
 	// What a reset would remove, from the reset itself run on a copy.
 	copied := r.cfg.clone()
 	reset := copied.resetToReadOnly(r.readTools())
+	reach, changing := r.cfg.reachOf(globalPolicyScope(), r.catalog)
 	return ConfigView{
 		Enabled:                   r.cfg.Enabled,
 		GraphReads:                r.cfg.GraphReads,
@@ -268,6 +278,8 @@ func (s *ServiceWrapper) configView() ConfigView {
 		Endpoint:                  r.endpointLocked(),
 		BlockConnectionsByDefault: r.cfg.BlockConnectionsByDefault,
 		GlobalPreset:              r.cfg.Global.Preset,
+		DefaultReach:              reach,
+		DefaultChangingTools:      changing,
 		UserPresets:               presets,
 		ContextSharing:            r.cfg.sharing(),
 		ContextSharingUnanswered:  r.cfg.unanswered(),
@@ -990,8 +1002,8 @@ func (s *ServiceWrapper) borrowedScopeLabel(ctx context.Context, scope Scope) (s
 // errDefaultKeepsBlock refuses the default on a connection that stays blocked under it, and errDefaultKeepsNone the default
 // preset on one that stays at None.
 var (
-	errDefaultKeepsBlock = errors.New("a saved block that this connection inherits stays under Default: choose Allowed to lift it")
-	errDefaultKeepsNone  = errors.New("a saved preset None that this connection inherits stays under the default preset: choose another preset to lift it")
+	errDefaultKeepsBlock = errors.New("a saved rule keeps it closed: choose Read")
+	errDefaultKeepsNone  = errors.New("a saved rule keeps its tools off: choose Read")
 )
 
 // SetConnectionAccess sets the access of one connection of pluginID: its own when ownerID is empty, else the connection that it
@@ -1268,6 +1280,9 @@ func toolView(cfg *Config, scope Scope, t ToolInfo) ToolView {
 	}
 	if scope.global() {
 		view.Enabled = cfg.GlobalEnabled(t)
+		if t.Scope != ScopeConnection {
+			view.Enabled = cfg.offered(t)
+		}
 		view.Confirm = cfg.Confirm(t.PluginID, "", t)
 	} else {
 		view.Enabled = cfg.ConnectionEnabled(scope.PluginID, scope.ConnectionID, t)
@@ -1322,8 +1337,13 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 		seen[scope] = true
 		view := cfg.connectionView(scope, connectionName, name)
 		view.Gone, view.ReasonsTold = gone, person
+		view.Reach, view.ChangingTools = cfg.reachOf(scope, catalog)
 		if person {
 			view.AnyTool = cfg.anyTool(scope, catalog)
+			view.Tools = cfg.reachTools(scope, catalog)
+			if gone {
+				view.ChangingTools = cfg.savedChanging(scope, catalog)
+			}
 			if scope.OwnerID == "" {
 				cfg.tellSavedRules(&view, scope)
 			}
@@ -1343,6 +1363,13 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 	if person {
 		for _, scope := range cfg.goneRules() {
 			add(scope, boundedID(scope.ConnectionID), true)
+		}
+		for _, scope := range pluginWideScopes(catalog) {
+			view := cfg.pluginWideView(scope, name)
+			view.ReasonsTold = true
+			view.Reach, view.ChangingTools = cfg.reachOf(scope, catalog)
+			view.EffectiveAccess, view.Tools = view.Reach != ReachNever, cfg.reachTools(scope, catalog)
+			out = append(out, view)
 		}
 	}
 	for _, loan := range r.grantInventory(host) {

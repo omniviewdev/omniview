@@ -1,13 +1,13 @@
-import { Button, GroupHeader, IconButton, Notice, SearchField, SegmentedControl, SettingsRow, Stack, Text } from '@omniviewdev/kit';
-import { Fragment, useContext, useEffect, useReducer, useRef, useState, type RefObject } from 'react';
+import { Button, GroupHeader, Icon, IconButton, Notice, SearchField, SegmentedControl, SettingsRow, Stack, Status, Text } from '@omniviewdev/kit';
+import { useContext, useEffect, useReducer, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { hostAgentAccess } from '../agentAccessService';
 import { SettingsWindowShown } from '../context';
 import { failureText } from '../model/failureText';
-import { blockedByChoice, blockNotes, hasTwin, restrictionNotes, stateOf, titleOf, type AgentAccessClient, type AgentAccessRow, type Note } from '../model/agentAccess';
+import { canKeepOut, changingText, hasOwnChoice, hasTwin, rulesOf, titleOf, type AgentAccessClient, type AgentAccessRow, type AgentReach } from '../model/agentAccess';
 import styles from './AgentAccess.module.css';
 
-// Agent access in Settings: every connection with what agents get on it, the saved rules that restrict it, and Default, Allowed or Blocked. The host decides and asks (its consent window); this shows what it answers and nothing it has not.
-// It edits no tool, and a preset only to lift or keep a None that the app saved by itself.
+// Agent access in Settings: every connection with what agents may do on it, Never, Read or Change, and each tool with the same. The host decides, asks in its consent window before anything opens more, and says what is in force; this shows
+// what it answers and nothing it has not.
 
 type Level = 'h3' | 'h4';
 
@@ -22,8 +22,8 @@ type Listed =
   | { readonly phase: 'failed' }
   | { readonly phase: 'ready'; readonly rows: readonly AgentAccessRow[]; readonly stale: boolean };
 
-/** A choice on a connection: the access, keeping the preset None, or lifting it. */
-type Choice = { readonly access: string } | { readonly none: 'keep' | 'lift' };
+/** What the person chooses on a connection. */
+type Choice = { readonly reach: AgentReach | 'default' };
 
 /** From how many connections a filter is offered. */
 const FILTER_FROM = 20;
@@ -32,38 +32,71 @@ const WAITING = 'Waiting for your answer.';
 
 const keyOf = (row: AgentAccessRow): string => `${row.pluginID}\u0000${row.ownerID}\u0000${row.connectionID}`;
 
-function Sentences({ notes }: { readonly notes: readonly Note[] }) {
-  return notes.map((note, at) => (
-    // The sentences of one connection keep their order and hold no state.
-    <p key={at} className={styles.note} data-note>
-      {note.map((part, index) => (
-        <Fragment key={index}>{typeof part === 'string' ? part : <code className={styles.id}>{part.id}</code>}</Fragment>
-      ))}
-    </p>
-  ));
-}
+const REACHES = [
+  { value: 'never', label: 'Never', icon: 'ban' },
+  { value: 'read', label: 'Read', icon: 'eye' },
+  { value: 'change', label: 'Change', icon: 'pencil' },
+] as const;
 
-/** The buttons about what the app saved on a connection by itself: keep it as the person's own, or lift a preset None. */
-function SavedByApp({ row, waiting, onChoose }: { readonly row: AgentAccessRow; readonly waiting: boolean; readonly onChoose: (choice: Choice) => void }) {
-  const blocked = row.access === 'blocked' && row.blockedFrom !== '';
-  const none = row.preset === 'none' && row.noneFrom !== '';
-  const again = row.access === 'allowed' && row.inheritedBlockedBy.length > 0;
-  const button = (label: string, choice: Choice) => (
-    <Button size="row" disabledReason={waiting ? WAITING : undefined} onClick={() => {
-      onChoose(choice);
-    }}>{label}</Button>
-  );
-  if (!blocked && !none && !again) {
-    return null;
+/** The arrows only move, and Space or Enter chooses: on the way to one choice no other is made, which would close at once or put a question. */
+function moveOnly(event: KeyboardEvent<HTMLElement>): void {
+  const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1, Home: -Infinity, End: Infinity }[event.key];
+  if (step === undefined || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    return;
   }
 
+  const options = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+  const at = options.indexOf(event.target as HTMLElement);
+  if (at >= 0) {
+    // What is taken here the kit's control leaves alone.
+    event.preventDefault();
+    options[Math.abs(step) === 1 ? (at + step + options.length) % options.length : step < 0 ? 0 : options.length - 1]?.focus({ preventScroll: true });
+  }
+}
+
+export function ReachControl({ label, value, only, busy, onChange }: {
+  readonly label: string;
+  readonly value: AgentReach;
+  readonly only?: readonly AgentReach[] | undefined;
+  /** A choice waits for its answer. */
+  readonly busy: boolean;
+  readonly onChange: (reach: AgentReach) => void;
+}) {
+  const root = useRef<HTMLSpanElement>(null);
+  const pressed = useRef(false);
+  // A choice that was not made gives the focus back to the one that is in force.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (pressed.current && !busy && root.current?.contains(active) === true && active?.getAttribute('aria-checked') === 'false') {
+      root.current.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus({ preventScroll: true });
+    }
+  }, [busy, value]);
   return (
-    <span className={styles.actions}>
-      {again ? button('Allow again', { access: 'allowed' }) : null}
-      {blocked ? button('Keep blocked', { access: 'blocked' }) : null}
-      {none ? button('Use the default again', { none: 'lift' }) : null}
-      {none && !row.anyTool ? button('Keep no tools', { none: 'keep' }) : null}
+    // The settings row names the radios by its label alone.
+    <span ref={root} role="group" aria-label={`${label}, agent access`} className={styles.control} onKeyDownCapture={(event) => {
+      pressed.current = false;
+      moveOnly(event);
+    }}>
+      <SegmentedControl<AgentReach> label={label} value={value} options={REACHES.filter((option) => only === undefined || only.includes(option.value))} onValueChange={(reach) => {
+        pressed.current = true;
+        onChange(reach);
+      }} />
     </span>
+  );
+}
+
+function Tools({ row }: { readonly row: AgentAccessRow }) {
+  return (
+    <ul className={styles.tools}>
+      {row.tools.map((tool) => {
+        const reach = REACHES.find(({ value }) => value === tool.reach) ?? REACHES[0];
+        return (
+          <li key={tool.name} className={styles.tool} data-reach={tool.reach}>
+            <Icon name={reach.icon} /><span>{tool.title}</span><span className={styles.note}>{tool.reach !== 'never' && tool.asks ? `${reach.label} · Asks` : reach.label}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -75,64 +108,65 @@ function Connection({ row, title, twin, waiting, failure, onChoose }: {
   readonly failure: string | undefined;
   readonly onChoose: (choice: Choice) => void;
 }) {
-  // Two of one name are told apart by their ids, also by who hears the names alone.
+  const [open, setOpen] = useState(false);
   const named = twin ? `${title} (${row.connectionID})` : title;
+  const rules = rulesOf(row);
+  const changing = changingText(row.changingTools);
   return (
     <li aria-label={named} className={styles.connection} data-row={keyOf(row)}>
-      {/* The row's label is the control's name. */}
       <SettingsRow
         label={named}
-        help={stateOf(row)}
+        modified={hasOwnChoice(row)}
+        resetLabel={`Use default for ${named}`}
+        onReset={() => {
+          onChoose({ reach: 'default' });
+        }}
         disabledReason={waiting ? WAITING : undefined}
         message={failure === undefined ? undefined : { kind: 'error', text: failure }}
       >
-        <SegmentedControl
-          label={`Agent access for ${named}`}
-          value={row.access === '' ? 'default' : row.access}
-          options={[
-            // A borrowed connection is reached only on an explicit allowance under its owner: it has no default to inherit.
-            { value: 'default', label: row.ownerID !== '' ? 'Not allowed yet' : row.access === '' && !row.effectiveAccess ? 'Default (blocked)' : 'Default' },
-            { value: 'allowed', label: 'Allowed' },
-            { value: 'blocked', label: 'Blocked' },
-          ]}
-          onValueChange={(value) => {
-            onChoose({ access: value === 'default' ? '' : value });
-          }}
-        />
+        <div className={styles.reach}>
+          <ReachControl label={named} value={row.reach} busy={waiting} onChange={(reach) => {
+            onChoose({ reach });
+          }} />
+          {row.tools.length === 0 ? null : (
+            <Button size="row" variant="ghost" icon={open ? 'chevron-down' : 'chevron-right'} aria-expanded={open} description={named} onClick={() => {
+              setOpen(!open);
+            }}>{`${String(row.tools.filter(({ reach }) => reach !== 'never').length)} of ${String(row.tools.length)} tools`}</Button>
+          )}
+          {changing === undefined ? null : <Status role="attention">{changing}</Status>}
+          {rules.map(({ id, word }) => <span key={id} className={styles.rule} data-rule=""><Icon name="shield-alert" /><span>Earlier id <code className={styles.id}>{id}</code>: {word}</span></span>)}
+          {canKeepOut(row) ? (
+            <Button size="row" variant="ghost" icon="lock" description={named} disabledReason={waiting ? WAITING : undefined} onClick={() => {
+              onChoose({ reach: 'never' });
+            }}>Keep</Button>
+          ) : null}
+          {open ? <Tools row={row} /> : null}
+        </div>
       </SettingsRow>
-      {twin ? <span className={styles.note}>Id <code className={styles.id}>{row.connectionID}</code></span> : null}
-      <div aria-live="polite" className={styles.notes}>
-        <Sentences notes={[...blockNotes(row), ...restrictionNotes(row)]} />
-        <SavedByApp row={row} waiting={waiting} onChoose={onChoose} />
-      </div>
     </li>
   );
 }
 
-function GoneRules({ level, rules, restricting, waiting, failures, onRemove }: {
+function GoneRules({ level, rules, waiting, failures, onRemove }: {
   readonly level: 3 | 4;
   readonly rules: readonly AgentAccessRow[];
-  readonly restricting: boolean;
   readonly waiting: ReadonlySet<string>;
   readonly failures: ReadonlyMap<string, string>;
   readonly onRemove: (row: AgentAccessRow) => void;
 }) {
   return (
-    <GroupHeader title="Removed Connections" level={level}>
-      <Text as="p" variant="caption" tone="muted">
-        {`Saved rules of connections that are no longer listed.${restricting ? ' They can still restrict other connections.' : ''}`}
-      </Text>
+    <GroupHeader title="Removed connections" level={level}>
       <ul className={styles.list}>
         {rules.map((rule) => {
           const name = `${rule.pluginName} · ${rule.connectionName}`;
           const shownName = <>{rule.pluginName} · <code className={styles.id}>{rule.connectionName}</code></>;
-          const saved = rule.access || (rule.preset === '' ? 'tool settings' : `preset ${rule.preset}`);
-          const from = rule.blockedFrom || rule.noneFrom;
+          const saved = rule.access === 'blocked' || rule.preset === 'none' ? 'Never' : rule.preset === 'read-only' ? 'Read' : rule.preset === 'all' ? 'Change' : rule.access === 'allowed' ? 'Allowed' : 'Default';
+          const changing = changingText(rule.changingTools);
           const failure = failures.get(keyOf(rule));
           return (
             <li key={keyOf(rule)} className={styles.gone} data-row={keyOf(rule)}>
               <Text variant="body">{shownName}: {saved}</Text>
-              {from === '' ? null : <span className={styles.note}>(saved by the app because of <code className={styles.id}>{from}</code>)</span>}
+              {changing === undefined ? null : <Status role="attention">{changing}</Status>}
               <IconButton icon="trash" label={`Remove the rule of ${name}`} disabledReason={waiting.has(keyOf(rule)) ? WAITING : undefined} onClick={() => {
                 onRemove(rule);
               }} />
@@ -170,7 +204,7 @@ function useFocusKept(page: RefObject<HTMLDivElement | null>, listed: Listed): {
     if (document.activeElement === null || document.activeElement === document.body) {
       const row = [...(page.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])].find((item) => item.dataset.row === wanted.current);
       const within = row ?? page.current;
-      (within?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]') ?? within?.querySelector('button'))?.focus();
+      (within?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? within?.querySelector('button'))?.focus();
     }
 
     if (done.current) {
@@ -244,18 +278,14 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
   }
 
   if (listed.phase === 'failed') {
-    return <Notice tone="error" live="alert" actions={retry}>Couldn’t read the connections.</Notice>;
+    return <Notice tone="error" live="alert" actions={retry}>Couldn’t read the connections</Notice>;
   }
 
   const all = listed.rows.filter((row) => !row.gone);
   const gone = listed.rows.filter((row) => row.gone);
   const sought = all.length < FILTER_FROM ? '' : filter.trim().toLowerCase();
   const rows = sought === '' ? all : all.filter((row) => [row.connectionName, row.connectionID, row.pluginName].some((text) => text.toLowerCase().includes(sought)));
-  // What a saved choice closes comes first, so that a window of the default size shows it without scrolling.
-  const closed = rows.filter(blockedByChoice);
-  const rest = rows.filter((row) => !blockedByChoice(row));
-  const plugins = [...new Map(rest.map((row) => [row.pluginID, row.pluginName]))];
-  const off = [...new Map(all.filter((row) => row.pluginOff).map((row) => [row.pluginID, row.pluginName]))];
+  const plugins = [...new Map(rows.map((row) => [row.pluginID, row.pluginName]))];
   const heading = level === 'h3' ? 3 : 4;
   const connection = (row: AgentAccessRow, title: string) => (
     <Connection
@@ -266,42 +296,28 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
       waiting={waiting.has(keyOf(row))}
       failure={failures.get(keyOf(row))}
       onChoose={(choice) => {
-        const send = async (): Promise<void> => {
-          if ('access' in choice) {
-            return client.setAccess(row, choice.access);
-          }
-
-          return choice.none === 'lift' ? client.liftNone(row) : client.usePreset(row, 'none');
-        };
-
-        void change(row, send, 'Couldn’t change access');
+        void change(row, async () => client.setReach(row, choice.reach), 'Couldn’t change access');
       }}
     />
   );
   return (
     <div ref={page}>
       <Stack gap={12}>
-        {listed.stale ? <Notice tone="warning" live="status" actions={retry}>Couldn’t read the connections again. This list may be out of date.</Notice> : null}
-        {off.map(([pluginID, pluginName]) => <Text key={pluginID} as="p">{`Agents are switched off for ${pluginName}.`}</Text>)}
+        {listed.stale ? <Notice tone="warning" live="status" actions={retry}>May be out of date</Notice> : null}
         {all.length < FILTER_FROM ? null : <SearchField label="Filter connections" value={filter} onValueChange={setFilter} />}
         {/* Not "No connections": the build guard of scripts/ui-flavour.test.mjs reads that as a word of a plugin's own list. */}
-        {all.length === 0 ? <Text as="p" tone="muted">There are no connections yet.</Text> : null}
-        {all.length > 0 && rows.length === 0 ? <Text as="p" tone="muted">No connection matches.</Text> : null}
-        {closed.length === 0 ? null : (
-          <GroupHeader title="Closed to Agents" level={heading}>
-            <ul className={styles.list}>{closed.map((row) => connection(row, `${row.pluginName} · ${titleOf(row)}`))}</ul>
-          </GroupHeader>
-        )}
+        {all.length === 0 ? <Text as="p" tone="muted">No connection yet</Text> : null}
+        {all.length > 0 && rows.length === 0 ? <Text as="p" tone="muted">No match</Text> : null}
         {plugins.map(([pluginID, pluginName]) => (
           <GroupHeader key={pluginID} title={pluginName} level={heading}>
-            <ul className={styles.list}>{rest.filter((row) => row.pluginID === pluginID).map((row) => connection(row, titleOf(row)))}</ul>
+            {rows.some((row) => row.pluginID === pluginID && row.pluginOff) ? <Status role="stopped">Off for agents</Status> : null}
+            <ul className={styles.list}>{rows.filter((row) => row.pluginID === pluginID).map((row) => connection(row, titleOf(row)))}</ul>
           </GroupHeader>
         ))}
         {gone.length === 0 ? null : (
           <GoneRules
             level={heading}
             rules={gone}
-            restricting={gone.some((rule) => all.some((row) => row.pluginID === rule.pluginID && row.inheritedFrom.includes(rule.connectionName)))}
             waiting={waiting}
             failures={failures}
             onRemove={(rule) => {
@@ -309,7 +325,6 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
             }}
           />
         )}
-        <Text as="p" variant="caption" tone="muted">Connections of plugins that are not running are not shown.</Text>
       </Stack>
     </div>
   );
