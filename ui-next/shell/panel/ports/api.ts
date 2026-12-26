@@ -2,6 +2,7 @@ import { NetworkerClient } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from '../../../plugins/host/lifecycle';
+import { ENDED_EVENT, reasonWords } from '../../../plugins/host/portEnds';
 import { copyToClipboard } from '../logs/clipboard';
 
 // What the Ports tool asks of the window and the host, as far as it asks it: the host's calls on port forwards and the events that say the list changed, what opens an address outside the app, what puts text on the clipboard, and
@@ -13,7 +14,7 @@ export const CLOSED_EVENT = 'core/networker/portforward/closed';
 /** The host's event of a forward that runs and lost its tunnel, or has it again (`backend/pkg/plugin/networker/ends.go`: `PortForwardSessionChanged`). */
 export const CHANGED_EVENT = 'core/networker/portforward/changed';
 /** The host's event of a forward that ended and was not closed: the same that a page's `ended` hears. */
-export { ENDED_EVENT } from '../../../plugins/host/portEnds';
+export { ENDED_EVENT };
 /** The host's event that the status of a connection changed (`backend/pkg/plugin/resource/controller.go`: `EventConnectionStatus`). A connection that is retired ends its forwards with no event of their own, so a change of status is a reason to read the list again. */
 export const CONNECTION_EVENT = 'connection/status';
 /** The plugin lifecycle events the window already hears (`plugins/host/lifecycle.ts`): a plugin that stopped, and one that runs again. */
@@ -108,10 +109,10 @@ const regained = (listener: () => void): (() => void) => {
   };
 };
 
-/** The host's error as the runtime reads it: the type says whether the session is not there, and the detail is the public structured cause, which the host has already made safe to show. */
+/** The host's error as the runtime reads it: the type says whether the session is not there, the code why the plugin refused, where it said so, and the detail is the public structured cause, which the host has already made safe to show. */
 const explain = (error: unknown): Explained => {
   const read = parseAppError(error);
-  return { gone: read.type === SESSION_NOT_FOUND, text: read.detail };
+  return { gone: read.type === SESSION_NOT_FOUND, text: reasonWords(read.code ?? '') ?? read.detail };
 };
 
 /**

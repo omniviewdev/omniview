@@ -488,3 +488,35 @@ func TestARefusalOfThePluginIsToldInTheWordsOfTheHost(t *testing.T) {
 		})
 	}
 }
+
+// A refused start says why, where the plugin knows, the first one and one again: the code is the host's for its words, beside the class of the refusal.
+func TestARefusedStartHasTheReasonOfThePlugin(t *testing.T) {
+	for name, tc := range map[string]struct {
+		refusal error
+		want    string
+	}{
+		"a reason":  {&networker.EndError{Reason: networker.ReasonTargetScaledToZero, Err: resourcev2.NewError("UNAVAILABLE", "Enter WDJB-MJHT")}, "TARGET_SCALED_TO_ZERO"},
+		"no reason": {&networker.EndError{Err: resourcev2.NewError("UNAVAILABLE", "Enter WDJB-MJHT")}, "UNAVAILABLE"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, plugin, _ := watched(t)
+			id := start(t, c)
+			plugin.set(func() { plugin.states[id] = networker.SessionStateFailed; plugin.startErr = tc.refusal })
+			_, again := c.RestartPortForwardSession(t.Context(), id, 0)
+			_, first := c.StartResourcePortForwardingSession(t.Context(), "p", "c", networker.PortForwardSessionOptions{})
+			refused := []error{again, first}
+			if name == "no reason" {
+				require.Equal(t, tc.refusal, first, "its page shows the sentence of its own plugin")
+				refused = refused[:1]
+			}
+			for _, err := range refused {
+				var app *apperror.AppError
+				require.ErrorAs(t, err, &app)
+				require.Equal(t, tc.want, app.Code)
+				require.Equal(t, apperror.TypeConnectionFailed, app.Type)
+				require.Equal(t, "The source is unavailable.", app.Detail, "for a window that has no words for the reason")
+				require.NotContains(t, err.Error(), "WDJB")
+			}
+		})
+	}
+}

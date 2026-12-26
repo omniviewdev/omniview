@@ -2,7 +2,7 @@
 // four facts of its own and says them as its own: that Stop was pressed and has not ended it (`Stopping`), that the plugin that holds the forward stopped (`Stopped`, with the second line "Its plugin stopped."), why the last Stop could not end it,
 // and the name the window knows for the forward's connection. Nothing else is said: the mock's bytes, errors and latency are not stated by the producer (docs/ui-next/status/PF1.md, section 1.1), so no row has them.
 
-import { madeAt } from '../../../plugins/host/portEnds';
+import { madeAt, reasonWords } from '../../../plugins/host/portEnds';
 
 /** Where a forward listens, as far as the producer states it: not at all, on this computer only, on every network interface, or on another address (which others may reach it at). */
 export type Listens = 'unstated' | 'loopback' | 'everywhere' | 'elsewhere';
@@ -175,20 +175,6 @@ export const STATE_WORDS: Readonly<Record<PortState, string>> = Object.freeze({ 
 export const PLUGIN_STOPPED = 'Its plugin stopped.';
 /** Why a forward ended, where the window knows it. Of one that failed it knows that alone, and guesses no reason. */
 const NOT_CONNECTED = 'Its connection is not connected.';
-/** What the window says for each code of the SDK (`networker.Reason`). It stands under the name of what is forwarded. A code that is not here says nothing. */
-const CODES: Readonly<Record<string, string>> = {
-  TARGET_DELETED: 'It was deleted.',
-  TARGET_FINISHED: 'It has finished.',
-  TARGET_NOT_RUNNING: 'It is not running.',
-  TARGET_SCALED_TO_ZERO: 'It is scaled to 0.',
-  TARGET_STARTING: 'It is starting.',
-  PORT_REMOVED: 'It has no such port any more.',
-  LOGIN_FAILED: 'The login failed.',
-  LOGIN_PENDING: 'Logging in.',
-  ACCESS_DENIED: 'The login may not forward to it.',
-  UNREACHABLE: 'Its connection cannot be reached.',
-  TUNNEL_LOST: 'The tunnel broke.',
-};
 export const STARTING = 'Waiting for the start.';
 export const NOT_RUNNING = 'The forward must be running.';
 export const NO_LOCAL_PORT = 'The local port is not assigned yet.';
@@ -270,7 +256,7 @@ export function rowOf(forward: Forward, facts: Facts): PortRow {
   const host = stated === undefined ? '' : bracketed(forward.host);
   const endpoint = forward.local === 0 ? '' : host === '' ? String(forward.local) : `${host}:${String(forward.local)}`;
   const why = state === 'reconnecting' || state === 'failed' ? forward.why : undefined;
-  const known = why !== undefined && Object.hasOwn(CODES, why) ? CODES[why] : undefined;
+  const known = why === undefined ? undefined : reasonWords(why);
   const remote = forward.remote > 0 ? String(forward.remote) : '—';
   return {
     id: forward.id,
@@ -287,7 +273,7 @@ export function rowOf(forward: Forward, facts: Facts): PortRow {
     pluginStopped: facts.pluginStopped,
     starting: facts.starting === true ? true : undefined,
     removing: facts.removing === true ? true : undefined,
-    reason: facts.pluginStopped ? (known ?? PLUGIN_STOPPED) : facts.stopping ? undefined
+    reason: facts.pluginStopped ? (known ?? PLUGIN_STOPPED) : facts.stopping || facts.starting === true ? undefined
       : (facts.failure ?? known ?? (state === 'running' ? reachabilityOf(listens, forward.host) : state === 'stopped' && facts.connected === false ? NOT_CONNECTED : undefined)),
     host: stated === undefined ? '' : forward.host,
     listens,
