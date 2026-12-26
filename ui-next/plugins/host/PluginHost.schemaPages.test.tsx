@@ -54,7 +54,7 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => ({
 }));
 
 vi.mock(import('../../../packages/omniviewdev-runtime/src/action/hostClient'), async (original) => ({
-  ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(), checkDeleteOrigin: vi.fn().mockResolvedValue(''),
+  ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(),
 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
   ...await original<Record<string, unknown>>(), GetHostActions: async () => hostCatalogWithDelete(), GetActions: async () => wire.actions,

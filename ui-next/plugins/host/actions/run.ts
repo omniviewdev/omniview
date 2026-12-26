@@ -475,6 +475,31 @@ async function nativeUntilSettled<T>(call: Promise<T> & NativeCall, signal: Abor
 
 type MutationEnvelope = Extract<HostActionBudgetRequest, { lane: 'tracked' | 'bulk' | 'retry' }>;
 
+/** Settles when the window shows, or rejects with the signal's reason. */
+async function shown(signal: AbortSignal): Promise<void> {
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  const look = () => {
+    if (!document.hidden) {
+      resolve();
+    }
+  };
+
+  const stop = () => {
+    reject(signal.reason);
+  };
+
+  document.addEventListener('visibilitychange', look);
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    signal.throwIfAborted();
+    look();
+    await promise;
+  } finally {
+    document.removeEventListener('visibilitychange', look);
+    signal.removeEventListener('abort', stop);
+  }
+}
+
 async function admitMutation(
   pluginID: string, route: AccessRoute, signal: AbortSignal, envelope: MutationEnvelope,
   dispatch: () => void, beforeDispatch?: () => Promise<void>,
@@ -502,6 +527,11 @@ async function admitMutation(
       receipt = record;
       finish();
     };
+
+    // Nothing unsent is sent from a window out of sight: what has become of its place is not known there, and is judged when it shows.
+    if (document.hidden) {
+      await shown(signal);
+    }
 
     dispatch();
     // Hold the native promise itself: an async wrapper would erase its cancellation.
@@ -777,7 +807,8 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
     const isLive = options?.current;
     let ready = true;
     let preflight = currentBeforeSend;
-    const current = () => ready && available() && (isLive?.() ?? true) && (preflight?.() ?? true);
+    // A window out of sight (minimised, asleep or covered, which is all one to the engine) tells nothing new of its place: it is judged again when it shows.
+    const current = () => ready && (document.hidden || (available() && (isLive?.() ?? true) && (preflight?.() ?? true)));
     const check = () => {
       signal.throwIfAborted();
       if (!current()) {
@@ -917,7 +948,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
         return true;
       }
 
-      const seen = follow();
+      const seen = document.hidden ? undefined : follow();
       if (seen === undefined) {
         return false;
       }

@@ -358,8 +358,8 @@ func TestPageLanesAdmitExactlyOneHostTriple(t *testing.T) {
 	}, reached)
 }
 
-// A page's apply can be withdrawn until the person answers it: a decline or an expiry keeps its own class (and the decline memory), and after the work
-// is committed nothing withdraws it. A yes that is not yet committed can still be withdrawn: the recheck and the fence come after it, and nothing is written.
+// A page's apply can be withdrawn until the person answers it: a decline or an expiry keeps its own class (and the decline memory), and after a yes
+// nothing withdraws it.
 func TestAWithdrawalAfterTheAnswerWithdrawsNothing(t *testing.T) {
 	hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: Source{}}, nil)
 	t.Cleanup(func() { stopBulkTestHub(hub) })
@@ -383,7 +383,8 @@ func TestAWithdrawalAfterTheAnswerWithdrawsNothing(t *testing.T) {
 
 	approved, pending := flightOf()
 	pending.answered(true)
-	require.True(t, approved.withdraw(), "a yes is withdrawn until the work is committed")
+	require.False(t, approved.withdraw(), "a yes is not taken back")
+	require.NoError(t, pending.ctx.Err())
 
 	committed, pending := flightOf()
 	pending.answered(true)

@@ -543,6 +543,19 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   const phrase = !isDestructive ? undefined : !isBatch && name !== '' ? name : hostVerb(request.effect);
   const isTyped = phrase === undefined || typed.normalize('NFC').trim() === phrase.normalize('NFC');
 
+  // A delete asked again says what changed since the yes: that is read before the facts, in the smallest window too. Every other message follows the facts, so
+  // that no message, whoever writes it, ever pushes one of them out of view. A delete's words are the host's.
+  const changedFirst = request.stage === 'resource-delete';
+  const said = message !== '' && (
+    <div id={messageId} className={styles.message} data-lines={request.providerDeclared ? undefined : ''}>
+      {request.providerDeclared ? <PluginMessage text={message} isOpen={isMore} onToggle={() => {
+        setMore(!isMore);
+      }} />
+        // What changed since a deletion was asked names what a plugin named: no line of it is the host's to give away.
+        : changedFirst ? <Text as="p"><bdi>{visibleText(message)}</bdi></Text> : <Said text={message} />}
+    </div>
+  );
+
   return (
     <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId} aria-describedby={[factsId, hasReach && reachId, message !== '' && messageId, titled.whole.length > 0 && wholeId].filter(Boolean).join(' ')}>
       <header ref={header} className={styles.header} role="group" aria-label="Question" data-ov-scroll-region="">
@@ -595,20 +608,14 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
         </dl>
       </header>
       <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach ? 0 : undefined}>
+        {changedFirst && said}
         {hasReach && <dl id={reachId} className={styles.reach}>
           {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
           {dependentsTogether !== undefined && <Row icon="workflow" label="Dependents"><Known fact={dependentsTogether} /></Row>}
           {linkedEvidence !== undefined && <Row icon="link" label="Linked"><Known fact={linkedFact(linkedEvidence)} /></Row>}
           {linkedTogether !== undefined && <Row icon="link" label="Linked"><Known fact={linkedTogether} /></Row>}
         </dl>}
-        {/* It follows the facts, so that no message, whoever writes it, ever pushes one of them out of view. */}
-        {message !== '' && <div id={messageId} className={styles.message} data-lines={request.providerDeclared ? undefined : ''}>
-          {request.providerDeclared ? <PluginMessage text={message} isOpen={isMore} onToggle={() => {
-            setMore(!isMore);
-          }} />
-            // What changed since a deletion was asked names what a plugin named: no line of it is the host's to give away.
-            : request.stage === 'resource-delete' ? <Text as="p"><bdi>{visibleText(message)}</bdi></Text> : <Said text={message} />}
-        </div>}
+        {!changedFirst && said}
         {titled.whole.length > 0 && <dl id={wholeId} className={styles.reach}>
           {titled.whole.map(({ text, name = '' }) => (
             <Row key={name} icon="sliders-horizontal" label={<bdi className={styles.line}>{scopeLabel(name, 'Parameter')}</bdi>}><Quote text={text} label={name} /></Row>

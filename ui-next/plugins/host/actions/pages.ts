@@ -596,7 +596,8 @@ export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1
       const binding: DetailBinding = {
         place, visit, chosen, readiness, root, offRoot, record, displayed, deleteGeneration, state: 'current',
         readDisplayed: () => {
-          if (displayed === undefined || !current() || !readiness.hold()) {
+          // Out of sight, nothing is read to start an action with.
+          if (document.hidden || displayed === undefined || !current() || !readiness.hold()) {
             return undefined;
           }
 

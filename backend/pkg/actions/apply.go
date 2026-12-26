@@ -385,15 +385,22 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	asked, write, review := question.write, question.write, question.review
 	err = h.askApply(pending, recording, seat, plan, write, &review)
 	if err == nil {
-		write, err = settleApply(pending.ctx, plan, asked, request.Input, &review)
+		reread, cancel := context.WithTimeout(pending.ctx, ExecutionDeadline)
+		write, err = settleApply(reread, plan, asked, request.Input, &review)
 		if err == nil {
-			err = plan.Recheck(pending.ctx, write.sent)
+			err = plan.Recheck(reread, write.sent)
 		}
+		cancel()
 		err = unsaved(err, applyUnsavedSentence)
 	}
 	if err == nil {
 		err = h.runs.refuses(pluginID, "", request.Route.Connection)
 	}
+	answered := func() {}
+	if err == nil {
+		plan.Context, answered, err = h.AwaitWrite(plan.Context, pluginID, "", plan.DisplayName, recording)
+	}
+	defer answered()
 	if err == nil {
 		err = pending.commit()
 	}
@@ -509,6 +516,9 @@ func (h *Hub) askApply(pending *pendingConsent, recording Recording, place *seat
 	confirmation.Context = &reason
 	err = h.askSeated(askingAbout(pending.ctx, recording), place, confirmation)
 	pending.answered(err == nil)
+	if err == nil {
+		err = KeepRunning(pending.ctx)
+	}
 	return err
 }
 

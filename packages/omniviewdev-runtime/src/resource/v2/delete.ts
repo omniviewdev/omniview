@@ -1,5 +1,5 @@
 import type { CancellablePromise } from '@wailsio/runtime';
-import { checkDeleteOrigin, runDeleteBatch, withdrawDeleteBatch } from '../../action/hostClient';
+import { runDeleteBatch, withdrawDeleteBatch } from '../../action/hostClient';
 import type { DeleteBatchRequest, DeleteBatchResult } from '../../action/hostTypes';
 import { watchActionConnectionReadiness, withConnectionReady } from '../../connection/connectionReadiness';
 import { parseAppError } from '../../errors/parseAppError';
@@ -8,7 +8,6 @@ import { addressKey } from './addressKey';
 
 export const MAX_RESOURCE_DELETE_TARGETS = 50;
 
-const ORIGIN_POLL_MS = 500;
 const WITHDRAW_RETRY_MS = 500;
 const WITHDRAW_ATTEMPTS = 3;
 const AUXILIARY_REPLY_MS = 3_000;
@@ -72,31 +71,6 @@ function observeAuxiliary<T>(
   const finish = (value?: T) => { if (stop()) settled(value); };
   void reply.then(finish, () => { finish(); });
   return () => { if (stop()) cancelTransport(reply); };
-}
-
-function pollOrigin(pluginID: string, token: string, current: () => boolean): () => void {
-  let stopRequest: (() => void) | undefined;
-  const query = { token, challenge: '' };
-  const probe = () => {
-    timer = undefined;
-    if (!current()) return;
-    stopRequest = observeAuxiliary(() => checkDeleteOrigin(pluginID, query), challenge => {
-      stopRequest = undefined;
-      if (!challenge) {
-        timer = setTimeout(probe, ORIGIN_POLL_MS);
-      } else if (current()) {
-        // A challenge proves nothing about consent. Echo once, only while the same evidence is current.
-        stopRequest = observeAuxiliary(() => checkDeleteOrigin(pluginID, { token, challenge }), () => {
-          stopRequest = undefined;
-        });
-      }
-    });
-  };
-  let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(probe, ORIGIN_POLL_MS);
-  return () => {
-    clearTimeout(timer);
-    stopRequest?.();
-  };
 }
 
 function withdrawApproval(pluginID: string, token: string): () => void {
@@ -197,7 +171,6 @@ export async function executeResourceDelete({ pluginID, route, targets, current,
           stopAuxiliary = withdrawApproval(pluginID, token);
         };
         if (invalidated) withdraw();
-        else stopAuxiliary = pollOrigin(pluginID, token, checkCurrent);
         observed = await pending;
         return observed;
       } finally {

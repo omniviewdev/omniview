@@ -119,13 +119,44 @@ func (w *testWindows) pluginUI(id uint) context.Context {
 type lastRequest struct {
 	t   *testing.T
 	end context.CancelFunc
+	// unheard has the calls made from now on end without what follows them having heard of it, until it does.
+	unheard bool
 }
 
+// context is a call of a window as the window's binding follows it.
 func (l *lastRequest) context(parent context.Context) context.Context {
-	ctx, end := context.WithCancel(parent)
-	l.t.Cleanup(end)
-	l.end = end
-	return ctx
+	var call context.Context
+	if l.unheard {
+		late := &unheardCall{Context: parent, ended: new(atomic.Bool), done: make(chan struct{})}
+		l.end = func() { late.ended.Store(true) }
+		l.t.Cleanup(func() { close(late.done) })
+		call = late
+	} else {
+		ctx, end := context.WithCancel(parent)
+		l.t.Cleanup(end)
+		l.end = end
+		call = ctx
+	}
+	followed, release := FollowCaller(call)
+	l.t.Cleanup(release)
+	return followed
+}
+
+// unheardCall is a call that has ended and whose followers have not been told: its error says so at once, and what context.AfterFunc was set to do on it
+// runs later, as it may with any call. Here it is later than everything the test does.
+type unheardCall struct {
+	context.Context
+	ended *atomic.Bool
+	done  chan struct{}
+}
+
+func (c *unheardCall) Done() <-chan struct{} { return c.done }
+
+func (c *unheardCall) Err() error {
+	if c.ended.Load() {
+		return context.Canceled
+	}
+	return c.Context.Err()
 }
 
 func (l *lastRequest) giveUp() { l.end() }
@@ -136,12 +167,12 @@ type approverRig struct {
 	ask func(window uint) <-chan string
 	// giveUp ends the context of the request made last, as a caller does that stops waiting.
 	giveUp func()
+	// last holds the call of the request made last.
+	last *lastRequest
 	// closeWindow closes window id, as its user does.
 	closeWindow func(window uint)
 	// quit is the application ending: the hub revokes every question that stands.
 	quit func()
-	// settle runs after the person approved the request of window id, for a path whose window must also echo what it was asked.
-	settle func(window uint)
 	// foreign makes one request from each kind of caller that is not a window of the person's, and says how it ended.
 	foreign map[string]func() string
 	// question is the whole question the person must be shown for a request made from window id: written out from the request, not built by
@@ -237,7 +268,7 @@ func openActionRig(t *testing.T, person *scriptedApprover) approverRig {
 		Input      resourcev2.Value             `json:"input"`
 	}{TypeTarget: request.TypeTarget, Input: request.Input})
 	require.NoError(t, err)
-	last := &lastRequest{t: t, end: nil}
+	last := &lastRequest{t: t, end: nil, unheard: false}
 	run := func(ctx context.Context) string {
 		_, runErr := hub.Action(ctx, pipelineGuardPlugin, request)
 		return outcomeOf(runErr)
@@ -248,9 +279,9 @@ func openActionRig(t *testing.T, person *scriptedApprover) approverRig {
 			return goOutcome(func() string { return run(ctx) })
 		},
 		giveUp:      last.giveUp,
+		last:        last,
 		closeWindow: windows.closeWindow,
 		quit:        hub.StopConsent,
-		settle:      func(uint) {},
 		foreign: map[string]func() string{
 			"automation": func() string { return run(automationCaller(t)) },
 			"plugin":     func() string { return run(invocation.ForPlugin(pipelineGuardPlugin).Context(t.Context())) },
@@ -304,7 +335,7 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 		Targets []target               `json:"targets"`
 	}{Route: first.Route, Input: first.Input, Targets: targets})
 	require.NoError(t, err)
-	last := &lastRequest{t: t, end: nil}
+	last := &lastRequest{t: t, end: nil, unheard: false}
 	run := func(ctx context.Context) string {
 		_, runErr := f.hub.RunBulk(ctx, pipelineGuardPlugin, f.input)
 		return outcomeOf(runErr)
@@ -315,9 +346,9 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 			return goOutcome(func() string { return run(ctx) })
 		},
 		giveUp:      last.giveUp,
+		last:        last,
 		closeWindow: windows.closeWindow,
 		quit:        f.hub.StopConsent,
-		settle:      func(uint) {},
 		foreign: map[string]func() string{
 			"automation": func() string { return run(automationCaller(t)) },
 			"host":       func() string { return run(invocation.HostContext(t.Context())) },
@@ -352,14 +383,13 @@ func laneRequestJSON(token string) string {
 }
 
 func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
-	f := newWailsDeleteOriginFixture(t)
+	f := newWailsDeleteFixture(t)
 	controller, ok := f.service.controller.(*wailsLaneController)
 	require.True(t, ok)
 	controller.SetBroker(rigBroker(person))
 	callers := map[uint]context.Context{1: f.caller, 2: f.otherCaller}
 	closers := map[uint]func() context.Context{1: f.replaceCaller, 2: f.replaceOther}
-	awaiting := map[uint][]string{}
-	last := &lastRequest{t: t, end: nil}
+	last := &lastRequest{t: t, end: nil, unheard: false}
 	reference := resourcev2.ResourceReference{
 		Address: resourcev2.ResourceAddress{
 			Provider: "native", Authority: "bound", Type: "objects", Scope: []resourcev2.ScopeEntry{}, ID: "opaque",
@@ -390,7 +420,6 @@ func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
 	return approverRig{
 		ask: func(window uint) <-chan string {
 			token := wailsTestDeleteToken()
-			awaiting[window] = append(awaiting[window], token)
 			ctx := last.context(callers[window])
 			return goOutcome(func() string {
 				result, runErr := f.service.Run(ctx, wailsTestDeletePlugin, laneDelete, laneRequestJSON(token))
@@ -404,18 +433,11 @@ func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
 			})
 		},
 		giveUp: last.giveUp,
+		last:   last,
 		closeWindow: func(window uint) {
 			closers[window]()
 		},
 		quit: controller.StopConsent,
-		settle: func(window uint) {
-			token := awaiting[window][0]
-			awaiting[window] = awaiting[window][1:]
-			synctest.Wait()
-			challenge := f.current(callers[window], t, wailsTestDeletePlugin, token, "")
-			require.NotEmpty(t, challenge)
-			require.Empty(t, f.current(callers[window], t, wailsTestDeletePlugin, token, challenge))
-		},
 		foreign: map[string]func() string{
 			"host": func() string {
 				_, runErr := f.service.Run(invocation.HostContext(t.Context()), wailsTestDeletePlugin, laneDelete, laneRequestJSON(wailsTestDeleteToken()))
@@ -488,15 +510,15 @@ func openRawDeleteRig(t *testing.T, person *scriptedApprover) approverRig {
 			return outcomeOf(commitErr)
 		})
 	}
-	last := &lastRequest{t: t, end: nil}
+	last := &lastRequest{t: t, end: nil, unheard: false}
 	return approverRig{
 		ask: func(window uint) <-chan string {
 			return run(last.context(windows.caller(window)))
 		},
 		giveUp:      last.giveUp,
+		last:        last,
 		closeWindow: windows.closeWindow,
 		quit:        hub.StopConsent,
-		settle:      func(uint) {},
 		foreign: map[string]func() string{
 			"host":       func() string { return <-run(invocation.HostContext(t.Context())) },
 			"automation": func() string { return <-run(automationCaller(t)) },
@@ -560,16 +582,16 @@ func openCommandRig(t *testing.T, person *scriptedApprover) approverRig {
 			return "refused"
 		}
 	}
-	last := &lastRequest{t: t, end: nil}
+	last := &lastRequest{t: t, end: nil, unheard: false}
 	return approverRig{
 		ask: func(window uint) <-chan string {
 			ctx := last.context(windows.caller(window))
 			return goOutcome(func() string { return run(ctx) })
 		},
 		giveUp:      last.giveUp,
+		last:        last,
 		closeWindow: windows.closeWindow,
 		quit:        hub.StopConsent,
-		settle:      func(uint) {},
 		foreign: map[string]func() string{
 			"host":       func() string { return run(invocation.HostContext(t.Context())) },
 			"automation": func() string { return run(automationCaller(t)) },
@@ -607,6 +629,7 @@ func approverScenarios() []approverScenario {
 		{"refused", scenarioRefused},
 		{"timed out", scenarioTimedOut},
 		{"the caller gives up", scenarioGaveUp},
+		{"the caller has given up when the person says yes", scenarioGaveUpUnheard},
 		{"the window is closed", scenarioWindowClosed},
 		{"the application quits", scenarioQuit},
 		{"second request while one is pending", scenarioSecondRequest},
@@ -620,7 +643,6 @@ func scenarioApproved(t *testing.T, person *scriptedApprover, rig approverRig, w
 	done := rig.ask(1)
 	rig.requireQuestion(t, <-person.asked, 1)
 	person.answer <- true
-	rig.settle(1)
 	require.Equal(t, want.approved, <-done)
 	require.Equal(t, rig.perRequest, rig.effects())
 }
@@ -645,6 +667,17 @@ func scenarioGaveUp(t *testing.T, person *scriptedApprover, rig approverRig, wan
 	done := rig.ask(1)
 	<-person.asked
 	rig.giveUp()
+	require.Equal(t, want.gaveUp, <-done)
+	require.Zero(t, rig.effects(), "a request whose caller gave up got through")
+}
+
+// scenarioGaveUpUnheard ends the call just before the yes, too late for anything that follows the call to have heard of it: nothing is done.
+func scenarioGaveUpUnheard(t *testing.T, person *scriptedApprover, rig approverRig, want approverOutcomes) {
+	rig.last.unheard = true
+	done := rig.ask(1)
+	<-person.asked
+	rig.giveUp()
+	person.answer <- true
 	require.Equal(t, want.gaveUp, <-done)
 	require.Zero(t, rig.effects(), "a request whose caller gave up got through")
 }
@@ -683,20 +716,17 @@ func scenarioSecondRequest(t *testing.T, person *scriptedApprover, rig approverR
 		require.Equal(t, want.second, <-second)
 		require.Equal(t, recorded, rig.records(), "a second request that is refused at once leaves no run")
 		person.answer <- true
-		rig.settle(1)
 		require.Equal(t, want.first, <-first)
 		require.Equal(t, rig.perRequest, rig.effects(), "only the request that was asked got through")
 		return
 	}
 	person.answer <- true
-	rig.settle(1)
 	require.Equal(t, want.first, <-first)
 	secondQuestion := <-person.asked
 	rig.requireQuestion(t, secondQuestion, 1)
 	require.NotEqual(t, firstQuestion.ID, secondQuestion.ID)
 	require.NotEqual(t, firstQuestion.InvocationID, secondQuestion.InvocationID)
 	person.answer <- true
-	rig.settle(1)
 	require.Equal(t, want.second, <-second)
 	require.Equal(t, 2*rig.perRequest, rig.effects())
 }
@@ -716,7 +746,6 @@ func scenarioOtherWindowAsks(t *testing.T, person *scriptedApprover, rig approve
 	rig.requireQuestion(t, secondQuestion, 2)
 	require.NotEqual(t, firstQuestion.SessionID, secondQuestion.SessionID, "each window is its own caller")
 	person.answer <- true
-	rig.settle(2)
 	require.Equal(t, want.approved, <-second)
 	require.Equal(t, rig.perRequest, rig.effects(), "only the second window's request, which was approved, got through")
 }
@@ -728,7 +757,6 @@ func scenarioOtherWindowCloses(t *testing.T, person *scriptedApprover, rig appro
 	rig.closeWindow(2)
 	synctest.Wait()
 	person.answer <- true
-	rig.settle(1)
 	require.Equal(t, want.approved, <-done)
 	require.Equal(t, rig.perRequest, rig.effects())
 }

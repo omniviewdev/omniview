@@ -670,7 +670,8 @@ func TestARunThatLostItsPluginSaysSoAndKeepsItsLastMessage(t *testing.T) {
 		message string
 	}{
 		{"the plugin is gone", status.Error(codes.Unavailable, "resource transport failed"), "The plugin stopped."},
-		{"nobody knows why", context.DeadlineExceeded, "Contact lost."},
+		{"no answer came in time", context.DeadlineExceeded, "No answer in time."},
+		{"nobody knows why", errors.New("the reply was lost"), "Contact lost."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			recording, err := NewRecorder(newRecorderTestService(t), nil, nil).Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, nil, "")

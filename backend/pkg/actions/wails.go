@@ -30,7 +30,6 @@ const (
 	laneRetry          = "retry"
 	laneDelete         = "delete"
 	laneDeleteWithdraw = "delete-withdraw"
-	laneDeleteCurrent  = "delete-current"
 	laneApply          = "apply"
 	laneCommand        = "command"
 	laneHost           = "host"
@@ -45,7 +44,7 @@ const (
 // Leave room for JSON escaping without using the general resource message limit.
 const maxEncodedCommandBytes = 128 << 10
 
-// Delete control lanes carry a token and, for liveness, a challenge.
+// Delete control lanes carry a token.
 const maxEncodedDeleteControlBytes = 512
 
 type wailsController interface {
@@ -295,6 +294,8 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
 		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneRead || lane == laneHost)
 	}
+	ctx, done := FollowCaller(ctx)
+	defer done()
 	switch lane {
 	case laneUnary, laneStream, laneChosen:
 		return s.runAction(ctx, scope.Principal(), pluginID, lane, encoded)
@@ -312,8 +313,6 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 		return s.runDelete(ctx, pluginID, encoded)
 	case laneDeleteWithdraw:
 		return s.runDeleteWithdraw(ctx, pluginID, encoded)
-	case laneDeleteCurrent:
-		return s.runDeleteCurrent(ctx, pluginID, encoded)
 	case laneApply:
 		return s.runApply(ctx, scope.Principal(), pluginID, encoded)
 	case laneCommand:
@@ -555,7 +554,7 @@ func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunR
 	}); err != nil {
 		return RunResult{}, classifyRunError(err, true)
 	}
-	result, err := s.controller.RunDeleteBatch(context.WithValue(ctx, wailsDeleteOriginKey{}, struct{}{}), pluginID, input)
+	result, err := s.controller.RunDeleteBatch(ctx, pluginID, input)
 	err = classifyRunError(err, false)
 	if result.Record.ID == "" {
 		return RunResult{}, err
@@ -607,36 +606,6 @@ func (s *Service) runDeleteWithdraw(ctx context.Context, pluginID, encoded strin
 		return RunResult{}, classifyRunError(err, false)
 	}
 	return boolRunResult(matched), nil
-}
-
-func (s *Service) runDeleteCurrent(ctx context.Context, pluginID, encoded string) (RunResult, error) {
-	if len(encoded) > maxEncodedDeleteControlBytes {
-		err := apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Encoded delete liveness JSON exceeds byte limit."), uuid.NewString())
-		return RunResult{}, finishRunDecode(ctx, deleteCurrentOperation, pluginID, err)
-	}
-	var token, challenge string
-	if err := decodeRunObject(ctx, deleteCurrentOperation, pluginID, laneDeleteCurrent, encoded, runObject{
-		{name: "token", destination: &token, optional: false},
-		{name: "challenge", destination: &challenge, optional: false},
-	}); err != nil {
-		return RunResult{}, err
-	}
-	// The native controller promotes this private Hub method without making
-	// origin liveness part of the exported resource controller API.
-	controller, ok := s.controller.(interface {
-		deleteCurrent(context.Context, string, string, string) (string, error)
-	})
-	if !ok {
-		return RunResult{}, classifyRunError(unavailableAction(), false)
-	}
-	current, err := controller.deleteCurrent(ctx, pluginID, token, challenge)
-	if err != nil {
-		return RunResult{}, classifyRunError(err, false)
-	}
-	value := resourcev2.Value{
-		Kind: "string", Bool: false, String: current, Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil,
-	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: ""}, nil
 }
 
 func (s *Service) runCommand(ctx context.Context, pluginID, encoded string) (RunResult, error) {

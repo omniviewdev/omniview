@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourceauthoring"
@@ -132,7 +133,9 @@ func (s *ServiceWrapper) Mutate(ctx context.Context, pluginID string, encoded st
 	if s.MutationWindows.WindowRealm == nil {
 		return resourcev2.Record{}, apperror.ForResource(resourcev2.NewError("FORBIDDEN", "Resource mutations require an authenticated window."), "")
 	}
-	return s.Ctrl.Mutate(s.MutationWindows.Context(ctx), pluginID, request)
+	ctx, done := actions.FollowCaller(s.MutationWindows.Context(ctx))
+	defer done()
+	return s.Ctrl.Mutate(ctx, pluginID, request)
 }
 func (s *ServiceWrapper) AcceptConnectionTarget(ctx context.Context, pluginID, connectionID, moveID string) error {
 	return s.Ctrl.AcceptConnectionTarget(s.realmContext(ctx), pluginID, connectionID, moveID)

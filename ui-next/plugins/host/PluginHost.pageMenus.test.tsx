@@ -987,6 +987,137 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
   }
 });
 
+it.each([
+  ['the action is on its way', 'running'],
+  ['its form is open', 'form'],
+] as const)('takes a window out of sight for no change of place, while %s', async (_case, at) => {
+  const form = at === 'form' ? { paramsSchema: { type: 'object' as const } } : {};
+  serveRowActions([{ ...actionBase, id: 'restart', label: 'Restart item', effect: 'write', ...form } satisfies ActionDescriptor]);
+  const admission = Promise.withResolvers<{ task: { state: string } }>();
+  const cancel = vi.fn(async () => undefined);
+  nativeActions.startResourceAction.mockReturnValue(Object.assign(admission.promise, { cancel }));
+  await mount('list', { rows: [observedRow(ROWS[0])], record: row => row.record, menu: false, outlet: false });
+  await act(async () => undefined);
+  openRow('alpha');
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('menuitem', { name: 'Restart item' }));
+  if (at === 'running') {
+    await waitFor(() => {
+      expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
+    });
+  } else {
+    await screen.findByRole('dialog', { name: /^Restart item/ });
+  }
+
+  // Minimised, asleep or wholly covered: the engine hides the document, and shows it again.
+  const cover = async (hidden: boolean) => {
+    await act(async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  try {
+    await cover(true);
+    await cover(false);
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+  }
+
+  expect(cancel).not.toHaveBeenCalled();
+  if (at === 'form') {
+    const open = screen.getByRole('dialog', { name: /^Restart item/ });
+    await user.click(within(open).getByRole('button', { name: /^(Restart item|Run)$/ }));
+    await waitFor(() => {
+      expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
+    });
+  }
+
+  await act(async () => {
+    admission.resolve({ task: { state: 'running' } });
+  });
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it.each([false, true])('sends nothing that is not sent yet from a window out of sight, and judges it when the window shows (row replaced: %s)', async replaced => {
+  serveRowActions([{ ...actionBase, id: 'restart', label: 'Restart item', effect: 'write' } satisfies ActionDescriptor]);
+  const connected = Promise.withResolvers<{ status: ConnectionStatusCode; connection: null; error: string; details: string }>();
+  vi.spyOn(resourceService, 'CheckConnection').mockReturnValue(Object.assign(connected.promise, { cancel: vi.fn() }) as never);
+  nativeActions.withHostActionConnectionReady.mockImplementation(async (plugin, route, run) => {
+    await requireConnectionReady(plugin, route.connection);
+    return run();
+  });
+  nativeActions.startResourceAction.mockReturnValue(Object.assign(Promise.resolve({ task: { state: 'running' } }), { cancel: vi.fn() }));
+  const { set } = await mount('list', { rows: [observedRow(ROWS[0])], record: row => row.record, menu: false, outlet: false });
+  await act(async () => undefined);
+  openRow('alpha');
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Restart item' }));
+
+  const cover = async (hidden: boolean) => {
+    await act(async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  try {
+    // The connection answers only after the window is out of sight, and by then the list may hold another object under the name.
+    await cover(true);
+    if (replaced) {
+      set([observedRow(ROWS[0], 'new-incarnation', 'west', '3')]);
+    }
+
+    await act(async () => {
+      connected.resolve({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+    });
+    expect(nativeActions.startResourceAction).not.toHaveBeenCalled();
+    await cover(false);
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+  }
+
+  if (replaced) {
+    expect(nativeActions.startResourceAction).not.toHaveBeenCalled();
+    expect(await screen.findByRole('dialog', { name: / failed$/ })).toBeVisible();
+  } else {
+    await waitFor(() => {
+      expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  }
+});
+
+it('judges what changed while the window was out of sight when it shows again', async () => {
+  serveRowActions([{ ...actionBase, id: 'restart', label: 'Restart item', effect: 'write' } satisfies ActionDescriptor]);
+  const cancel = vi.fn(async () => undefined);
+  nativeActions.startResourceAction.mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel }));
+  const { set } = await mount('list', { rows: [observedRow(ROWS[0])], record: row => row.record, menu: false, outlet: false });
+  await act(async () => undefined);
+  openRow('alpha');
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Restart item' }));
+  await waitFor(() => {
+    expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
+  });
+
+  const cover = async (hidden: boolean) => {
+    await act(async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  try {
+    await cover(true);
+    set([observedRow(ROWS[0], 'new-incarnation', 'west', '3')]);
+    expect(cancel).not.toHaveBeenCalled();
+    await cover(false);
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+  }
+
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
 it.each([false, true])('keeps idle readiness through the row popup and draft, but still rejects revocation (%s)', async revoke => {
   const report = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object' } } satisfies ActionDescriptor;
   serveRowActions([report]);

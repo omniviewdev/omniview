@@ -365,7 +365,7 @@ func TestHostLaneDispatchesNothingAfterShutdownBegan(t *testing.T) {
 func TestHostLaneDispatchesNothingOnceTheDeadlinePassed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newHostRunFixture(t)
-		f.hub.SetRecorder(afterBeginRecorder{Recorder: NewRecorder(f.activity, nil, nil), after: func() { time.Sleep(actionExecutionDeadline + time.Second) }})
+		f.hub.SetRecorder(afterBeginRecorder{Recorder: NewRecorder(f.activity, nil, nil), after: func() { time.Sleep(ExecutionDeadline + time.Second) }})
 
 		_, err := f.send(f.windows.caller(1), hostRunRequest)
 
@@ -481,7 +481,7 @@ func TestHostLaneBoundsAndChecksBeforeAsking(t *testing.T) {
 		started = time.Now()
 		_, err = f.send(window, hostRunRequest)
 		require.Error(t, err)
-		require.Equal(t, actionExecutionDeadline, time.Since(started))
+		require.Equal(t, ExecutionDeadline, time.Since(started))
 		require.Equal(t, string(sdkaction.OutcomeUnknown), f.records()[0].Task.State)
 
 		f.hub.SetRecorder(nil)

@@ -305,7 +305,7 @@ func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input D
 }
 
 func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.MutationRequest, key deleteFlightKey, prepare func(context.Context, []resourcev2.MutationRequest) (NativeDeletePlan, error)) (DeleteBatchResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, actionExecutionDeadline)
+	ctx, cancel := context.WithTimeout(ctx, ExecutionDeadline)
 	defer cancel()
 	if err := h.deletions.begin(ctx, key, cancel); err != nil {
 		return DeleteBatchResult{}, err
@@ -337,6 +337,13 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 		return result, err
 	}
 	parent, children, approval, err := h.confirmBatch(ctx, plan.Lifetime, confirmation, records, nil)
+	if err == nil {
+		// From here on a withdrawal from the window takes nothing back.
+		if err = h.deletions.approve(key); err != nil {
+			finishBatchRefusal(approval.ctx, parent, children, err)
+			approval.end()
+		}
+	}
 	if err != nil {
 		if parent != nil {
 			result.Record = parent.Current()
@@ -344,12 +351,7 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 		return result, err
 	}
 	defer approval.end()
-	lost, err := h.settleDelete(approval, plan, requests, cancel)
-	// Provider reads may outlive the displayed evidence. Ask for the echo only
-	// after they finish; the native commit still reauthorizes the operation.
-	if err == nil && approval.ctx.Value(wailsDeleteOriginKey{}) != nil {
-		err = h.deletions.awaitOrigin(approval.ctx, key)
-	}
+	lost, err := h.settleDelete(approval, plan, requests, key, cancel)
 	var runCtx context.Context
 	if err == nil {
 		runCtx, err = approval.commit()
@@ -367,7 +369,9 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 
 // settleDelete reads the targets after each yes, and asks again while they hold something the last question did not show. It returns why each target that is no longer
 // there to delete is not deleted; when none is left, the first of those reasons ends the delete.
-func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, cancel context.CancelFunc) (map[int]error, error) {
+func (h *Hub) settleDelete(
+	approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, key deleteFlightKey, cancel context.CancelFunc,
+) (map[int]error, error) {
 	// A target once lost stays lost for this delete, whatever a later read says of it.
 	lost := make(map[int]error)
 	for {
@@ -399,10 +403,26 @@ func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, reque
 			return nil, err
 		}
 		approval.renew()
-		if err = h.askApprover(approval.ctx, confirmation); err != nil {
+		if err = h.askDeleteAgain(approval.ctx, key, confirmation); err != nil {
 			return nil, err
 		}
 	}
+}
+
+// askDeleteAgain asks about what changed since the yes. Until this question is answered the window takes it back as it takes the first one back.
+func (h *Hub) askDeleteAgain(ctx context.Context, key deleteFlightKey, confirmation access.Confirmation) error {
+	if err := h.deletions.reopen(key); err != nil {
+		return err
+	}
+	asking, answered, err := whileCalling(ctx)
+	if err != nil {
+		return err
+	}
+	defer answered()
+	if err = h.askApprover(asking, confirmation); err != nil {
+		return err
+	}
+	return h.deletions.approve(key)
 }
 
 // How many things of one kind of change a question asked again names; the rest it counts.
@@ -662,7 +682,7 @@ func notAmong[T comparable](before, after []T) []T {
 }
 
 func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, lost map[int]error, parent Recording, children []Recording) DeleteBatchResult {
-	ctx, stop := context.WithTimeout(ctx, actionExecutionDeadline)
+	ctx, stop := context.WithTimeout(ctx, ExecutionDeadline)
 	defer stop()
 	recordActionSnapshot(parent, ActionSnapshot{
 		Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: nil},
@@ -796,11 +816,16 @@ func (h *Hub) runNativeDeleteChild(ctx context.Context, approval *batchApproval,
 	var gate nativeDeleteGate
 	gate.requestID = caller.ID()
 	gate.runFence = approval.childFence(recording.ID())
-	reference, err := observeDeleteCall(ctx, h.runs, cancel, func(reservation *actionReservation) (resourcev2.ResourceReference, error) {
-		return plan.Dispatch(ctx, request, func(child context.Context, fence func() error) error {
-			return gate.commit(child, approval, request, reservation, fence)
-		})
-	}, nil)
+	var reference resourcev2.ResourceReference
+	send, answered, err := h.AwaitWrite(ctx, caller.Target().Provider, "", "Delete "+request.Reference.Address.ID, recording)
+	defer answered()
+	if err == nil {
+		reference, err = observeDeleteCall(send, h.runs, cancel, func(reservation *actionReservation) (resourcev2.ResourceReference, error) {
+			return plan.Dispatch(send, request, func(child context.Context, fence func() error) error {
+				return gate.commit(child, approval, request, reservation, fence)
+			})
+		}, nil)
+	}
 	sent, requestID := gate.seal()
 	if sent {
 		markDispatched(recording)

@@ -26,7 +26,6 @@ type RunResults = {
   apply: { record: ActivityRecord };
   host: { record: ActivityRecord };
   delete: { delete: DeleteBatchResult };
-  'delete-current': { value: Value };
   'delete-withdraw': { value: Value };
   'run-withdraw': { value: Value };
   command: { value: Value };

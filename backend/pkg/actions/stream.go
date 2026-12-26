@@ -139,6 +139,9 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	if err != nil {
 		return "", recording, err
 	}
+	if action.admitted != nil {
+		action.admitted(recording)
+	}
 
 	opening.recording = recording
 	producerBase, stopProducer := context.WithTimeout(reservationCtx, action.deadline())
@@ -152,7 +155,11 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	if nativeStop {
 		opening.nativeStop = reservation.requestCancel
 	}
-	stopBridge := opening.bridge(ctx, cancelCause)
+	startup := actionStartupTimeout
+	if action.writes() {
+		startup = actionWriteStartupTimeout
+	}
+	stopBridge := opening.bridge(ctx, cancelCause, startup)
 	defer stopBridge()
 	defer func() {
 		if !transferred && !nativeReply {
@@ -164,10 +171,18 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 		if err = h.runs.track(reservation, &stoppableRun{
 			plugin: reservation.provider, connection: request.Target().Connection, label: descriptor.Label, owner: descriptor.ConnectionOwner,
 			where:     h.connectionName(cmp.Or(descriptor.ConnectionOwner, reservation.provider), request.Target().Connection),
-			recording: recording, stopOpening: stopOpening, order: 0,
+			recording: recording, stopOpening: stopOpening, order: 0, awaited: false,
 		}); err != nil {
 			return "", recording, err
 		}
+	} else if action.writes() {
+		// Its first event is the answer that is outstanding.
+		var answered func()
+		answered, err = h.awaitAnswer(ctx, reservation.provider, descriptor.ConnectionOwner, descriptor.Label, recording, stopOpening)
+		if err != nil {
+			return "", recording, err
+		}
+		defer answered()
 	}
 
 	observationCtx, producerDiagnostic := h.startActionDiagnostic(producerBase, "resource.StreamAction", actionDiagnosticFromContext(ctx).target)
@@ -334,8 +349,8 @@ func (s *streamEstablishment) stopNative() {
 	})
 }
 
-func (s *streamEstablishment) bridge(ctx context.Context, cancel context.CancelCauseFunc) func() {
-	s.deadline = time.Now().Add(actionStartupTimeout)
+func (s *streamEstablishment) bridge(ctx context.Context, cancel context.CancelCauseFunc, startup time.Duration) func() {
+	s.deadline = time.Now().Add(startup)
 	// Once ctx or the deadline ended, checkOpen lets nothing be sent or committed any more, so the lock need not be held for the plugin's answer.
 	cancelOpening := func(err error) {
 		s.mu.Lock()
@@ -347,12 +362,12 @@ func (s *streamEstablishment) bridge(ctx context.Context, cancel context.CancelC
 		}
 	}
 	stopOpen := context.AfterFunc(ctx, func() { cancelOpening(ctx.Err()) })
-	startup := time.AfterFunc(actionStartupTimeout, func() {
+	expiry := time.AfterFunc(startup, func() {
 		s.expired.Store(true)
 		cancelOpening(context.DeadlineExceeded)
 	})
 	return func() {
-		startup.Stop()
+		expiry.Stop()
 		stopOpen()
 	}
 }
@@ -374,6 +389,9 @@ func (s *streamEstablishment) beginDispatch(ctx, producerCtx context.Context, ac
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	err := s.checkOpen(ctx, producerCtx)
+	if err == nil {
+		err = keepWrite(ctx, action)
+	}
 	if err == nil {
 		err = action.consent.commit()
 	}
