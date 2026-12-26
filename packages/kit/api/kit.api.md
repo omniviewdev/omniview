@@ -1683,6 +1683,7 @@ export type FormatUnitOptions = {
 export type FormCancel = {
     readonly label: string;
     readonly onSelect: () => void;
+    readonly disabledReason?: string | undefined;
 };
 
 // @public

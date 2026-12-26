@@ -25,6 +25,7 @@ const (
 	assetPrefix     = "/assets/consent/"
 	requestPath     = "/__omniview_consent/request"
 	renderedPath    = "/__omniview_consent/rendered"
+	paintedPath     = "/__omniview_consent/painted"
 	resizePath      = "/__omniview_consent/resize"
 	alivePath       = "/__omniview_consent/alive"
 	answerPath      = "/__omniview_consent/answer"
@@ -36,15 +37,22 @@ const (
 )
 
 // renderGrace is how long the window stays hidden for a page that has its
-// prompt but has not said it drew it. A page that says so shows at once.
-const renderGrace = 250 * time.Millisecond
+// prompt but has not said it drew it. A page that says so shows at once, and
+// does so within this on a busy machine too: it is for a page that never says it.
+const renderGrace = 600 * time.Millisecond
 
 // aliveInterval is how long the answer to a page that says it lives is held back: the page says it again on the answer. Timers of a page
 // that nobody sees run late, and its requests do not.
 const aliveInterval = time.Second
 
-// raiseGuard is how long no answer counts after the window was brought to the front: what the person was pressing then was not meant for it. The page holds back
-// its answers for as long when it gets the focus, and does not hear of a raise where it had it.
+// unaskedGrace is how long after its question arrived a window is shown though its page has not asked for it.
+const unaskedGrace = 3 * time.Second
+
+// windowTitle names the window to the platform.
+const windowTitle = "Omniview — Action Confirmation"
+
+// raiseGuard is how long no answer counts after the window appeared or was brought to the front: what the person was pressing then was not meant for it. The page
+// holds back its answers for as long when it is told that it got the focus, but keys reach it before that, and it does not hear of a raise where it had it.
 const raiseGuard = 700 * time.Millisecond
 
 type decision uint8
@@ -65,12 +73,15 @@ type dialog struct {
 	chosen   chan struct{}
 	ready    chan struct{} // closed when the page has been given its prompt
 	rendered chan struct{} // closed when the page says it has drawn that prompt
+	painted  chan struct{} // closed when the page says that what it drew was painted
 	armed    chan struct{}
 	windowID string
 
 	// onResize runs after the page reports a new content height. Set before
 	// the application runs, never changed.
 	onResize func()
+	// onDrawn runs when the page first says that it drew its prompt. Set as onResize is.
+	onDrawn func()
 	// given is the size the host gave the shown window. Only the main thread reads and writes it.
 	given givenSize
 	// onRaise brings the window to the front. Set as onResize is.
@@ -92,7 +103,13 @@ type dialog struct {
 	changed chan struct{}
 	// lost says that the page is gone, which is no answer of the person.
 	lost bool
-	// raised is when the window was last brought to the front.
+	// unshown says that the window was closed while its page had drawn nothing: no person refused a question.
+	unshown bool
+	// unasked says that the window is shown though its page has not asked for the question.
+	unasked bool
+	// covered says that the window is on the screen unseen, where no answer counts.
+	covered bool
+	// raised is when the window last appeared or was brought to the front.
 	raised time.Time
 }
 
@@ -101,9 +118,9 @@ func newDialog(parent context.Context, assets fs.FS) *dialog {
 	ctx, stop := context.WithCancel(parent)
 	return &dialog{
 		ctx: ctx, stop: stop, assets: assets, chosen: make(chan struct{}), ready: make(chan struct{}),
-		rendered: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, given: givenSize{width: 0, height: 0, before: 0}, onRaise: nil, beat: nil, mu: sync.Mutex{},
+		rendered: make(chan struct{}), painted: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, onDrawn: nil, given: givenSize{width: 0, height: 0, before: 0}, onRaise: nil, beat: nil, mu: sync.Mutex{},
 		prompt: unarmed, anchor: nil, height: 0, decision: pending, document: false, issued: false, drawn: false,
-		followed: false, change: nil, changed: make(chan struct{}), lost: false, raised: time.Time{},
+		followed: false, change: nil, changed: make(chan struct{}), lost: false, unshown: false, unasked: false, covered: false, raised: time.Time{},
 	}
 }
 
@@ -163,6 +180,9 @@ func (d *dialog) revoke() {
 	defer d.mu.Unlock()
 	if d.decision == pending {
 		d.decision = denied
+		// The question of an end is refused by closing it, drawn or not: a parent that hears nothing may take an end that must happen as one that nobody could be
+		// asked about, and the system's dialog draws no page.
+		d.unshown = !d.drawn && !d.followed
 	}
 }
 
@@ -182,11 +202,12 @@ func (d *dialog) invalidateLocked() {
 	d.lost = true
 }
 
-// unanswered says that the window of a followed prompt lost its page: the parent must hear that nobody answered, not a no.
+// unanswered says that the parent must hear that nobody answered, not a no: the window of a followed prompt lost its page, or a window that had drawn nothing
+// was closed.
 func (d *dialog) unanswered() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.followed && d.lost
+	return d.followed && d.lost || d.unshown
 }
 
 // follow takes one change of a followed prompt. The page hears of it on its next sign of life.
@@ -201,11 +222,68 @@ func (d *dialog) follow(change access.EndChange) {
 	}
 }
 
+// show puts the window before the person for the first time, and holds back every answer for a moment.
+func (d *dialog) show(present func()) {
+	d.holdBack()
+	d.setCovered(false)
+	present()
+}
+
+func (d *dialog) setCovered(covered bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.covered = covered
+}
+
+func (d *dialog) isCovered() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.covered
+}
+
+// holdBack refuses every answer for raiseGuard from now.
+func (d *dialog) holdBack() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.raised = time.Now()
+}
+
+func (d *dialog) isFollowed() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.followed
+}
+
+// bringForward brings a window that the person was shown to the front again. A covered one is not brought forward: it would take the keys of the person, who does
+// not see it. One whose page drew nothing is offered its close anew, so that the host's own Escape waits its moment from now, as the answers do.
+func (d *dialog) bringForward(offerClose, focus func()) {
+	if !d.canShow() || d.isCovered() {
+		return
+	}
+	if !d.isDrawn() {
+		offerClose()
+	}
+	focus()
+}
+
+// title is what the window is called now: nothing while it is covered, when assistive technologies list it all the same.
+func (d *dialog) title() string {
+	if d.isCovered() {
+		return ""
+	}
+	return windowTitle
+}
+
+// isDrawn says whether the page has said that it drew its prompt.
+func (d *dialog) isDrawn() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.drawn
+}
+
 // toFront brings the window to the front, and holds back every answer for a moment.
 func (d *dialog) toFront() {
-	d.mu.Lock()
-	d.raised = time.Now()
-	d.mu.Unlock()
+	d.holdBack()
 	if d.onRaise != nil {
 		d.onRaise()
 	}
@@ -215,13 +293,13 @@ func (d *dialog) toFront() {
 func (d *dialog) isEarly(allow bool) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return time.Since(d.raised) < raiseGuard || allow && d.change != nil
+	return d.covered || time.Since(d.raised) < raiseGuard || allow && d.change != nil
 }
 
 func (d *dialog) canShow() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.issued && d.decision == pending && d.live()
+	return (d.issued || d.unasked) && d.decision == pending && d.live()
 }
 
 func (d *dialog) proof() decisionProof {
@@ -260,6 +338,8 @@ func (d *dialog) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.serveRequest(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == renderedPath:
 		d.serveRendered(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == paintedPath:
+		d.servePainted(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == resizePath:
 		d.serveResize(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == alivePath:
@@ -394,6 +474,9 @@ func (d *dialog) serveRendered(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusGone)
 		return
 	}
+	if d.onDrawn != nil {
+		d.onDrawn()
+	}
 	// Normally the window is not shown yet and takes the height when it is. A page
 	// that was slow enough to be shown without it gets its height now.
 	if height > 0 && d.onResize != nil {
@@ -478,6 +561,117 @@ func (d *dialog) serveResize(w http.ResponseWriter, r *http.Request) {
 		d.onResize()
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// servePainted takes the page's word that what it drew was painted, which a page says of a window that is on the screen. As the rendered signal, it needs no
+// challenge, and counts once and only after that one.
+func (d *dialog) servePainted(w http.ResponseWriter, r *http.Request) {
+	if !fromConsentOrigin(r) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	var size pageSize
+	if !jsonBody(w, r, &size) {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.drawn || d.decision != pending || !d.live() {
+		w.WriteHeader(http.StatusGone)
+		return
+	}
+	select {
+	case <-d.painted:
+	default:
+		close(d.painted)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// awaitShowable holds the window back until it may be shown. Without cover it stays off the screen, as awaitRendered says. With it, the window is put on the
+// screen unseen (cover) as soon as the question arrives, since WebKit is late with a page that is not there, and may be shown once the page says it painted or
+// renderGrace has passed. A page that has not asked for the question by then has nothing to show: the window stays covered, where nothing reaches it, until the
+// page asks, and for unaskedGrace from the question at most. Then it is shown empty, so that the person can close it, except for a followed question, which its
+// parent gives up for another dialog. A covered window is never taken off the screen: it is the child's only one, and AppKit ends a process whose last window
+// goes. It reports false when the dialog ended first.
+func (d *dialog) awaitShowable(cover func()) bool {
+	if !d.await(d.armed) {
+		return false
+	}
+	var overdue <-chan time.Time
+	if !d.isFollowed() {
+		unasked := time.NewTimer(unaskedGrace)
+		defer unasked.Stop()
+		overdue = unasked.C
+	}
+	if cover == nil {
+		select {
+		case <-d.ready:
+			return d.awaitRendered()
+		case <-overdue:
+			d.showUnasked()
+			return true
+		case <-d.ctx.Done():
+		case <-d.chosen:
+		}
+		return false
+	}
+	d.setCovered(true)
+	cover()
+	limit := time.NewTimer(renderGrace)
+	defer limit.Stop()
+	select {
+	case <-d.painted:
+		return true
+	case <-limit.C:
+	case <-d.ctx.Done():
+		return false
+	case <-d.chosen:
+		return false
+	}
+	select {
+	case <-d.ready:
+		return true
+	default:
+	}
+	select {
+	case <-d.ready:
+	case <-overdue:
+		d.showUnasked()
+		return true
+	case <-d.ctx.Done():
+		return false
+	case <-d.chosen:
+		return false
+	}
+	// The question was asked for late: the page has the same time to paint it.
+	limit.Reset(renderGrace)
+	select {
+	case <-d.painted:
+	case <-limit.C:
+	case <-d.ctx.Done():
+		return false
+	case <-d.chosen:
+		return false
+	}
+	return true
+}
+
+func (d *dialog) showUnasked() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.unasked = true
+}
+
+// await waits for the signal, and reports false when the dialog ended first.
+func (d *dialog) await(signal <-chan struct{}) bool {
+	select {
+	case <-signal:
+		return true
+	case <-d.ctx.Done():
+	case <-d.chosen:
+	}
+	return false
 }
 
 // awaitRendered holds the hidden window back until it may be shown: the page

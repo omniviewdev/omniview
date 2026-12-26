@@ -102,6 +102,12 @@ func (s *Service) publishMessage(owner string, spec sdk.Spec) (sdk.Record, error
 	return r, err
 }
 
+// Tell publishes a message of the host's own to the person, as an error: it is shown at once.
+func (s *Service) Tell(said resourcev2.ActivityPresentation) error {
+	_, err := s.publishMessage("ui", sdk.Spec{Presentation: said, Source: nil, Severity: severityError, ParentID: ""})
+	return err
+}
+
 // repeated is how often a message was told, and when it was told last.
 type repeated struct {
 	count int

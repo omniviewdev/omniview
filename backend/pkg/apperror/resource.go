@@ -82,7 +82,7 @@ func (e confirmationUnavailableError) Unwrap() error { return e.ResourceOperatio
 
 // ConfirmationUnavailable is the refusal of a run whose confirmation could not be asked for.
 func ConfirmationUnavailable() error {
-	return confirmationUnavailableError{&resource.ResourceOperationError{Code: CodeConfirmationUnavailable, Message: "Omniview could not ask for a confirmation.", Err: nil, Title: "", Suggestions: nil, Fields: nil}}
+	return confirmationUnavailableError{&resource.ResourceOperationError{Code: CodeConfirmationUnavailable, Message: "The question could not be shown.", Err: nil, Title: "", Suggestions: nil, Fields: nil}}
 }
 
 type resourceClass struct {
@@ -129,7 +129,7 @@ func classifyResource(code string) (string, resourceClass) {
 	case "UNAVAILABLE", "CONNECTION_ERROR":
 		c = resourceClass{TypeConnectionFailed, 503, "reconnect", "Source unavailable", "The source is unavailable."}
 	case CodeConfirmationUnavailable:
-		c = resourceClass{TypeConnectionFailed, 503, "none", "Confirmation unavailable", "Omniview could not ask for a confirmation."}
+		c = resourceClass{TypeConnectionFailed, 503, "none", "Confirmation unavailable", "The question could not be shown."}
 	case CodeEnding:
 		c = resourceClass{TypeConnectionFailed, 503, "none", "Not started", "The action did not run: what it runs on is ending."}
 	case "CERTIFICATE_ERROR":

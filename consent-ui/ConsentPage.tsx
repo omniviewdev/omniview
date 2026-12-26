@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import styles from './ConsentPage.module.css';
 import { isScope, readDependentCounts, readLinkedEvidence, readNativeDetails, type DependentCounts, type LinkedEvidence, type NativeDetails, type NativeStage, type Scope } from './NativeArguments';
 
 const REQUEST_PATH = '/__omniview_consent/request';
 const ANSWER_PATH = '/__omniview_consent/answer';
 const TOO_EARLY = 425;
 const RENDERED_PATH = '/__omniview_consent/rendered';
+const PAINTED_PATH = '/__omniview_consent/painted';
 const RESIZE_PATH = '/__omniview_consent/resize';
 const ALIVE_PATH = '/__omniview_consent/alive';
 const privateFetch = { cache: 'no-store', credentials: 'omit', redirect: 'error' } as const;
@@ -171,6 +174,8 @@ type OnTheme = (theme: unknown) => void;
 export type ActionConfirmProps = {
   readonly request: Confirmation;
   readonly onDecision: (isApproved: boolean) => void;
+  /** How often the host took no answer yet to a no: each time the question holds its Cancel back for a moment, and says so. */
+  readonly refusedNos?: number;
   /**
    * Say, in CSS pixels, the height at which the page shows all of its content, whatever height the window has now.
    * Say it after each commit that can change it. The host sizes the window to it. A page that never says it keeps
@@ -499,11 +504,20 @@ function windowSignals() {
       }
     },
     async rendered() {
+      // Fonts that are still on their way change the height, which is then sent as a resize.
       document.documentElement.getBoundingClientRect();
-      await document.fonts?.ready;
       drawn = true;
       send(RENDERED_PATH, height);
       await sent;
+    },
+    // The host answered `rendered` once the window had the size the page asked for. The frame after the next one is drawn has been painted at that size. A window
+    // that is not on the screen draws no frames and the page says nothing, which the host then does not wait for.
+    async painted(lifetime: AbortSignal) {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (!lifetime.aborted) {
+        send(PAINTED_PATH, undefined);
+        await sent;
+      }
     },
   };
 }
@@ -523,13 +537,18 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
   const [state, setState] = useState<PageState>({ phase: 'loading' });
   const [signals] = useState(windowSignals);
   const answered = useRef(false);
+  const [refusedNos, setRefusedNos] = useState(0);
 
   useEffect(() => {
     const lifetime = new AbortController();
     void getPrompt(lifetime.signal, onTheme).then(
       prompt => {
         if (!lifetime.signal.aborted) {
-          setState({ phase: 'confirm', prompt });
+          // The window is hidden and stays so until the page says it drew the question. WebKit is slow with the timers of a page that nobody sees, so the
+          // question is drawn, measured and reported in this turn, and nothing of it is left to a later one.
+          flushSync(() => {
+            setState({ phase: 'confirm', prompt });
+          });
         }
       },
       () => {
@@ -545,14 +564,15 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
 
   const isConfirming = state.phase === 'confirm';
   const isEnd = isConfirming && state.prompt.request.stage === 'end-operations';
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isConfirming) {
       return undefined;
     }
 
-    // Once per prompt, after its first commit: styles are final and the question is in the document.
+    // Once per prompt, in its first commit: styles are final and the question is in the document, measured by its own effects before this one.
     const lifetime = new AbortController();
     const drawn = signals.rendered();
+    void drawn.then(async () => signals.painted(lifetime.signal)).catch(() => undefined);
     if (isEnd) {
       // A page that lost its question stops here, and the host then asks in another way.
       void drawn.then(async () => live(lifetime.signal, change => {
@@ -567,10 +587,10 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
 
   if (state.phase !== 'confirm') {
     const hasError = state.phase === 'unavailable' || state.phase === 'unacknowledged';
-    return <p role={hasError ? 'alert' : 'status'}>{statusText[state.phase]}</p>;
+    return <p className={styles.waiting} role={hasError ? 'alert' : 'status'}>{statusText[state.phase]}</p>;
   }
 
-  return <Confirm request={state.prompt.request} onContentHeight={signals.height} onDecision={isApproved => {
+  return <Confirm request={state.prompt.request} refusedNos={refusedNos} onContentHeight={signals.height} onDecision={isApproved => {
     // One answer at a time, and never again a decision the host may have received. The question stays until the host has taken the answer: it may still change.
     if (answered.current) {
       return;
@@ -583,6 +603,9 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
           setState({ phase: 'sent' });
         } else {
           answered.current = false;
+          if (!isApproved) {
+            setRefusedNos(count => count + 1);
+          }
         }
       },
       () => {
@@ -605,6 +628,11 @@ export function mountConsent(Confirm: ComponentType<ActionConfirmProps>, onTheme
       interaction.preventDefault(); 
     }, true);
   }
+
+  // The faces are fetched with the document, which is loaded before there is a question: the first height is then the last.
+  document.fonts?.forEach(face => {
+    void face.load().catch(() => undefined);
+  });
 
   createRoot(root).render(<ConsentPage Confirm={Confirm} onTheme={onTheme} />);
 }

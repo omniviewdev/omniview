@@ -24,29 +24,57 @@ type readYesKey struct {
 }
 
 type readYeses struct {
-	mu   sync.Mutex
-	held map[readYesKey]time.Time // when the yes was given
+	mu    sync.Mutex
+	held  map[readYesKey]readYes
+	given uint64 // how many yeses were given: each takes its number when the person gives it
 }
 
-func (r *readYeses) give(key readYesKey, now time.Time) {
+// readYes is when one yes was given, and its place among all of them: a later one has a greater number.
+type readYes struct {
+	at     time.Time
+	number uint64
+}
+
+// take is the number of a yes that the person gives now. It is kept under it once it is recorded.
+func (r *readYeses) take() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.given++
+	return r.given
+}
+
+// taken is the number of the last yes that was given.
+func (r *readYeses) taken() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.given
+}
+
+func (r *readYeses) give(key readYesKey, now time.Time, number uint64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.held == nil {
-		r.held = make(map[readYesKey]time.Time)
+		r.held = make(map[readYesKey]readYes)
 	}
-	for held, at := range r.held {
-		if now.Sub(at) >= readYesLife {
+	for held, yes := range r.held {
+		if now.Sub(yes.at) >= readYesLife {
 			delete(r.held, held)
 		}
 	}
-	r.held[key] = now
+	r.held[key] = readYes{at: now, number: number}
 }
 
-func (r *readYeses) stands(key readYesKey, now time.Time) bool {
+func (r *readYeses) stands(key readYesKey, now time.Time) bool { return r.number(key, now) != 0 }
+
+// number is the number of the yes that stands for the key, and 0 where none does.
+func (r *readYeses) number(key readYesKey, now time.Time) uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	at, ok := r.held[key]
-	return ok && now.Sub(at) < readYesLife
+	yes, ok := r.held[key]
+	if !ok || now.Sub(yes.at) >= readYesLife {
+		return 0
+	}
+	return yes.number
 }
 
 func (r *readYeses) forget(of func(readYesKey) bool) {
@@ -106,13 +134,15 @@ func (h *Hub) readStands(ctx context.Context, key readYesKey) bool {
 }
 
 // withEarlierReadYes has a read's question look, when its turn in the line comes, for a yes that was given while it waited, and keeps the yes the person gives
-// to it before the next one's turn. The read was pressed while the person was at the window: the focus is taken as it was then, since the window that asked
-// them may still hold it when the turn comes.
+// to it before the next one's turn. A yes given after the read came counts whatever has the focus: it was given to the host's own question for the same thing,
+// which the person was looking at. One given before the read came, and not yet recorded then, counts for a read of the focused window alone, as a recorded one
+// does where the read is admitted.
 func (h *Hub) withEarlierReadYes(ctx context.Context, plugin string, key readYesKey, action *preparedAction) context.Context {
-	focused := h.windowFocused != nil && h.windowFocused(ctx)
+	came, focused := h.yeses.taken(), h.windowFocused != nil && h.windowFocused(ctx)
 	return context.WithValue(ctx, earlierYesKey{}, &earlierYes{
 		stands: func() bool {
-			return focused && h.yeses.stands(key, h.registry.now()) && h.bursts.count(key.window, h.registry.now())
+			number := h.yeses.number(key, h.registry.now())
+			return number != 0 && (number > came || focused) && h.bursts.count(key.window, h.registry.now())
 		},
 		keep: func() { h.keepReadYes(ctx, plugin, key, action) }, stood: false,
 	})
@@ -135,6 +165,8 @@ func (h *Hub) keepReadYes(ctx context.Context, plugin string, key readYesKey, ac
 	if !ok || h.recorder == nil {
 		return
 	}
+	// Before the record is written: a read that comes meanwhile came after this yes.
+	number := h.yeses.take()
 	request := action.Request
 	// It is the host's own record of the opening, and no attempt of an action: a read has none. The input names what is read.
 	request.ExpectedDescriptor = nil
@@ -150,5 +182,5 @@ func (h *Hub) keepReadYes(ctx context.Context, plugin string, key readYesKey, ac
 	recordActionSnapshot(recording, ActionSnapshot{
 		Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil, Run: nil}, Terminal: true, ResultUnavailable: false,
 	})
-	h.yeses.give(key, h.registry.now())
+	h.yeses.give(key, h.registry.now(), number)
 }

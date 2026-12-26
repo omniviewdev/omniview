@@ -161,3 +161,16 @@ it('keeps everything running on Escape, and does nothing on it while the operati
   await screen.findByText('Decision sent.');
   expect(answers).toEqual([false]);
 });
+
+it('keeps everything running by its button on a page that never got the focus', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  ask(NextConfirm, question);
+  const keep = await screen.findByRole('button', { name: 'Keep running' });
+  // No focus comes, and the page lets its answer go after the first moment.
+  await waitFor(() => {
+    expect(keep).not.toHaveAttribute('aria-disabled');
+  }, { timeout: 3000 });
+  fireEvent.click(keep);
+  await screen.findByText('Decision sent.');
+  expect(answers).toEqual([false]);
+});

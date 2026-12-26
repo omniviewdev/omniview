@@ -478,7 +478,7 @@ export function ActionConfirm({ request, ...rest }: ActionConfirmProps) {
   return request.stage === 'end-operations' ? <EndOperations request={request} {...rest} /> : <Question request={request} {...rest} />;
 }
 
-function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) {
+function Question({ request, onDecision, refusedNos, onContentHeight }: ActionConfirmProps) {
   const titleId = useId();
   const messageId = useId();
   const factsId = useId();
@@ -494,14 +494,14 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  const isArmed = useArmed(askedText === undefined ? '' : 'asked');
+  const { isArmed, isHeld } = useArmed(askedText === undefined ? '' : 'asked', refusedNos);
   useContentHeight({ root, header, scroller }, onContentHeight);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
-        if (isArmed) {
+        if (!isHeld) {
           onDecision(false);
         }
       }
@@ -511,7 +511,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isArmed, onDecision]);
+  }, [isHeld, onDecision]);
 
   const { subject, context, pageOf, pageName = '', borrowed, facts = [] } = request;
   // A person asked for it in the app, on a connection of the plugin's own. An agent's question, and one about another plugin's connection, say and ask for more.
@@ -662,10 +662,8 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
           </div>
         )}
         <FormActions
-          cancel={{ label: 'Cancel', onSelect: () => {
-            if (isArmed) {
-              onDecision(false);
-            }
+          cancel={{ label: 'Cancel', disabledReason: isHeld ? 'Wait a moment to enable Cancel' : undefined, onSelect: () => {
+            onDecision(false);
           } }}
           primary={{
             label: confirmLabel,

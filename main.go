@@ -1726,6 +1726,7 @@ func main() {
 	if desktopQuit != nil {
 		desktopQuit.guard(endings)
 		desktopQuit.declined = updateService.abandonRestart
+		desktopQuit.tell = activityService.Tell
 		// The shell of this build keeps its web views working through the drain. Left to the services' shutdown, it would run on the main
 		// thread, which the answers to the web views need.
 		if themeBootEnabled {

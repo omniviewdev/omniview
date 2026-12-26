@@ -202,12 +202,21 @@ func openConsentWindow(app *application.App, d *dialog) *application.WebviewWind
 	}
 	d.onRaise = func() {
 		application.InvokeAsync(func() {
-			if d.canShow() && view.IsVisible() {
-				view.Focus()
+			if view.IsVisible() {
+				d.bringForward(func() { offerClose(view, true) }, func() { view.Focus() })
 			}
 		})
 	}
 	view.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { d.revoke() })
+	d.onDrawn = func() {
+		// Before the page is answered: a covered window has its size when the page waits for it to be painted.
+		application.InvokeSync(func() {
+			offerClose(view, false)
+			if d.canShow() && d.isCovered() {
+				d.given = placeWindow(app, view, d.placement(), d.contentHeight())
+			}
+		})
+	}
 	prepareNativeWindow(view, d)
 	go showConsentWhenReady(app, view, d)
 	return view
@@ -219,7 +228,7 @@ func openConsentWindow(app *application.App, d *dialog) *application.WebviewWind
 // close hook, the Deny button or Quit.
 func consentWindowOptions() application.WebviewWindowOptions {
 	options := application.WebviewWindowOptions{
-		Name: "action-consent", Title: "Omniview — Action Confirmation", URL: consentStartURL,
+		Name: "action-consent", Title: windowTitle, URL: consentStartURL,
 		Width: windowWidth, Height: windowHeight, MinWidth: windowMinWidth, MinHeight: windowMinHeight,
 		Hidden: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true,
 		BackgroundColour:      application.NewRGB(backgroundRed, backgroundGreen, backgroundBlue),
@@ -264,9 +273,22 @@ func consentWindowsOptions() application.WindowsWindow {
 }
 
 // showConsentWhenReady shows the window only once its page has the prompt and
-// has drawn it, so nothing blank or half-styled ever flashes.
+// has drawn it, or painted it where the window can wait unseen on the screen, so
+// that nothing blank or half-styled ever flashes.
 func showConsentWhenReady(app *application.App, view *application.WebviewWindow, d *dialog) {
-	if !d.awaitRendered() {
+	var cover func()
+	if coversWindow {
+		cover = func() {
+			application.InvokeAsync(func() {
+				// The window that was uncovered meanwhile stays as it is.
+				if d.isCovered() {
+					view.SetTitle(d.title())
+					coverWindow(view)
+				}
+			})
+		}
+	}
+	if !d.awaitShowable(cover) {
 		return
 	}
 	application.InvokeAsync(func() {
@@ -276,8 +298,18 @@ func showConsentWhenReady(app *application.App, view *application.WebviewWindow,
 			d.given = placeWindow(app, view, d.placement(), d.contentHeight())
 			// No smaller than it is shown: its facts and its commands stay in view together.
 			view.SetMinSize(windowMinWidth, view.Bounds().Height)
-			view.Show()
-			view.Focus()
+			// A page that has not drawn has no Cancel: the window then has its own way to say no.
+			if !d.isDrawn() {
+				offerClose(view, true)
+			}
+			d.show(func() {
+				if coversWindow {
+					view.SetTitle(d.title())
+					uncoverWindow(view)
+				}
+				view.Show()
+				view.Focus()
+			})
 		}
 	})
 }

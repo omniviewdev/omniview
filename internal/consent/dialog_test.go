@@ -544,6 +544,19 @@ func TestWindowWaitsForTheRenderedSignalOnlyBriefly(t *testing.T) {
 			require.Equal(t, started, time.Now(), "a page that says so must not wait out the grace")
 		})
 	})
+	// A busy machine draws late, within half a second: a window shown ahead of it stands empty and then changes its size.
+	t.Run("page draws late", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			d := newWarmTestDialog(t.Context())
+			shown := waiting(d)
+			serve(t, d)
+			time.Sleep(500 * time.Millisecond)
+			synctest.Wait()
+			require.Empty(t, shown, "the window waits for the first content")
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+			require.True(t, <-shown)
+		})
+	})
 	t.Run("page never says so", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			d := newWarmTestDialog(t.Context())
@@ -760,4 +773,216 @@ func TestARaiseHoldsBackEveryAnswerForTheGuard(t *testing.T) {
 			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, answer).Code, "the question still stands")
 		})
 	}
+}
+
+// A key that was typed for another window reaches the page as the question appears, before the page is told that it has the focus: the host takes no answer then.
+func TestNoAnswerCountsAsTheWindowAppears(t *testing.T) {
+	for _, answer := range []string{validAnswer, `{"challenge":"private-nonce","approved":false}`} {
+		synctest.Test(t, func(t *testing.T) {
+			d := newTestDialog(t.Context())
+			issueTestPrompt(t, d)
+			time.Sleep(time.Second)
+			shown := false
+
+			d.show(func() { shown = true })
+
+			require.True(t, shown)
+			time.Sleep(raiseGuard - time.Millisecond)
+			require.Equal(t, http.StatusTooEarly, call(d, http.MethodPost, answerPath, allowedWindowStamp, answer).Code)
+			time.Sleep(time.Millisecond)
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, answer).Code, "the question still stands")
+		})
+	}
+}
+
+// A page that is frozen before it drew leaves an empty window: the host offers its own way to say no until the page says it drew.
+func TestTheHostHearsWhenThePageDraws(t *testing.T) {
+	d := newTestDialog(t.Context())
+	heard := 0
+	d.onDrawn = func() { heard++ }
+	issueTestPrompt(t, d)
+	require.False(t, d.isDrawn())
+
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+
+	require.True(t, d.isDrawn())
+	require.Equal(t, 1, heard)
+}
+
+// On macOS the window is on the screen unseen from the moment the question arrives, so that WebKit draws its page, and is uncovered when the page says it painted
+// or after the limit: it is never longer over the person's work unseen.
+func TestTheWindowIsCoveredUntilThePageHasPainted(t *testing.T) {
+	run := func(d *dialog) (*[]time.Duration, <-chan time.Duration) {
+		var covers []time.Duration
+		started, shown := time.Now(), make(chan time.Duration, 1)
+		go func() {
+			if d.awaitShowable(func() { covers = append(covers, time.Since(started)) }) {
+				shown <- time.Since(started)
+			}
+		}()
+		return &covers, shown
+	}
+	t.Run("the page paints", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			d := newWarmTestDialog(t.Context())
+			covers, shown := run(d)
+			synctest.Wait()
+			require.Empty(t, *covers, "no question, no window")
+			d.arm(testFrame())
+			synctest.Wait()
+			require.Equal(t, []time.Duration{0}, *covers, "covered before the page asks, which it may do late in a window off the screen")
+			issueTestPrompt(t, d)
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+			synctest.Wait()
+			require.Empty(t, shown, "drawn is not painted")
+			require.Equal(t, http.StatusTooEarly, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code, "nobody sees the question")
+
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, paintedPath, allowedWindowStamp, noSize).Code)
+
+			require.Zero(t, <-shown)
+			d.show(func() {})
+			time.Sleep(raiseGuard - time.Millisecond)
+			require.Equal(t, http.StatusTooEarly, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code, "the guard runs from the uncovering")
+			time.Sleep(time.Millisecond)
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+		})
+	})
+	t.Run("the page never says so", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			d := newWarmTestDialog(t.Context())
+			covers, shown := run(d)
+			d.arm(testFrame())
+			synctest.Wait()
+			issueTestPrompt(t, d)
+
+			require.Equal(t, renderGrace, <-shown)
+			require.Equal(t, []time.Duration{0}, *covers)
+		})
+	})
+	t.Run("the page asks late", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			d := newWarmTestDialog(t.Context())
+			covers, shown := run(d)
+			d.arm(testFrame())
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+			require.Equal(t, []time.Duration{0}, *covers, "covered once, and never taken off the screen, which would end the child")
+			require.Empty(t, shown)
+
+			issueTestPrompt(t, d)
+
+			require.Equal(t, 2*time.Second+renderGrace, <-shown)
+			require.Equal(t, []time.Duration{0}, *covers)
+		})
+	})
+}
+
+// A page that hangs before it asks for the question would leave it unseen until its time ends, and nobody could say no: the window is shown, empty, and closing it
+// denies.
+func TestAWindowWhosePageNeverAsksIsShownToBeRefused(t *testing.T) {
+	for name, cover := range map[string]func(){"covered": func() {}, "off the screen": nil} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := newWarmTestDialog(t.Context())
+				started, shown := time.Now(), make(chan time.Duration, 1)
+				go func() {
+					if d.awaitShowable(cover) {
+						shown <- time.Since(started)
+					}
+				}()
+				d.arm(testFrame())
+
+				require.Equal(t, unaskedGrace, <-shown)
+				require.True(t, d.canShow())
+				require.False(t, d.isDrawn(), "so that the window has its close button")
+			})
+		})
+	}
+}
+
+// The window of an end that shows no question in time is given up for the system's dialog: an empty one must not flash up just before it.
+func TestAFollowedQuestionIsNotShownEmpty(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newWarmTestDialog(t.Context())
+		shown := make(chan bool, 1)
+		go func() { shown <- d.awaitShowable(func() {}) }()
+		frame := testFrame()
+		frame.Followed, frame.Deadline = true, time.Now().Add(time.Hour)
+		d.arm(frame)
+
+		time.Sleep(time.Minute)
+		synctest.Wait()
+
+		require.Empty(t, shown)
+		d.stop()
+		require.False(t, <-shown)
+	})
+}
+
+// A window whose page drew nothing showed no question: closing it is no refusal by a person, and the parent hears nothing, which it takes as a question that could
+// not be shown. A question that was drawn is refused by closing it.
+func TestClosingAWindowRefusesOnlyAQuestionThatWasDrawn(t *testing.T) {
+	for name, drawn := range map[string]bool{"drawn nothing": false, "drawn": true} {
+		t.Run(name, func(t *testing.T) {
+			d := newTestDialog(t.Context())
+			issueTestPrompt(t, d)
+			if drawn {
+				require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+			}
+			var output bytes.Buffer
+
+			d.revoke()
+			d.report(&output)
+
+			require.Equal(t, drawn, output.Len() > 0)
+		})
+	}
+}
+
+// A covered window is listed to assistive technologies: it has no name there until the person sees it.
+func TestACoveredWindowHasNoTitle(t *testing.T) {
+	d := newTestDialog(t.Context())
+	d.setCovered(true)
+	require.Empty(t, d.title())
+
+	d.show(func() { require.Equal(t, windowTitle, d.title()) })
+}
+
+// The question of an end is another matter: an end that nobody could be asked about is not one that somebody refused, and closing its window, or the system's
+// dialog, which draws no page, is a refusal.
+func TestClosingTheQuestionOfAnEndKeepsItRunning(t *testing.T) {
+	d := newWarmTestDialog(t.Context())
+	frame := testFrame()
+	frame.Followed = true
+	d.arm(frame)
+	issueTestPrompt(t, d)
+	var output bytes.Buffer
+
+	d.revoke()
+	d.report(&output)
+
+	require.Positive(t, output.Len(), "the parent hears the answer")
+	require.False(t, *d.proof().Answer.Approved)
+}
+
+// A raise begins the moment anew for the host's own Escape too, which a window whose page drew nothing has beside its button: an Escape meant for the window
+// before must not close it.
+func TestBringingForwardAWindowThatDrewNothingOffersItsCloseAnew(t *testing.T) {
+	d := newTestDialog(t.Context())
+	issueTestPrompt(t, d)
+	var did []string
+	raise := func() {
+		d.bringForward(func() { did = append(did, "offer close") }, func() { did = append(did, "focus") })
+	}
+
+	d.setCovered(true)
+	raise()
+	require.Empty(t, did, "a covered window is not brought forward")
+	d.setCovered(false)
+	raise()
+	require.Equal(t, []string{"offer close", "focus"}, did)
+	did = nil
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+	raise()
+	require.Equal(t, []string{"focus"}, did, "a page that drew has its own Cancel and Escape")
 }

@@ -2,11 +2,13 @@ import { Button, Input } from '@omniviewdev/base-ui';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, KEEP_EDITING, KEEP_RUNNING, sourceOf, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
+import { useRefusedNo } from '../../consent-ui/refused';
 import styles from './ActionConfirm.module.css';
 
 const TYPED_LIMIT = 100;
 
-export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
+export function ActionConfirm({ request, onDecision, refusedNos }: ActionConfirmProps) {
+  const isRefused = useRefusedNo(refusedNos);
   const titleId = useId();
   const messageId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -45,7 +47,7 @@ export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
       }}
       onCancel={event => {
         event.preventDefault();
-        if (ending?.stopping !== true) {
+        if (ending?.stopping !== true && !isRefused) {
           onDecision(false);
         }
       }}>
@@ -71,7 +73,7 @@ export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
         </label>
       )}
       <footer className={styles.actions}>
-        {ending?.stopping !== true && <Button ref={deny} type="button" tabIndex={0} variant="outline" onClick={() => {
+        {ending?.stopping !== true && <Button ref={deny} type="button" tabIndex={0} variant="outline" disabled={isRefused} onClick={() => {
           onDecision(false); 
         }}>{ending === undefined ? 'Deny' : ending.unsaved ? KEEP_EDITING : KEEP_RUNNING}</Button>}
         <Button type="button" tabIndex={0} variant="solid" color="danger" disabled={!isArmed || !isTyped} onClick={() => {

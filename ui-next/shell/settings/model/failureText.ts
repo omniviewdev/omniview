@@ -24,5 +24,10 @@ export function failureText(failed: string, error: unknown, refused = 'Not chang
     return 'Settings changed, try again';
   }
 
+  // The host's error is a sentence without its end, as every error there is.
+  if (message === 'the question could not be shown') {
+    return `${failed}: ${message}.`;
+  }
+
   return isNotSaved(error) ? 'In force, but not saved: a restart would undo it.' : `${failed}: ${message}`;
 }
