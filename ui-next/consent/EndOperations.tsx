@@ -1,5 +1,5 @@
 import { FormActions, ListRows, Status, Text, TooltipHost } from '@omniviewdev/kit';
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { KEEP_EDITING, KEEP_RUNNING, sourceOf, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
 import styles from './ActionConfirm.module.css';
@@ -14,8 +14,14 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
   const root = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  useContentHeight({ root, header, scroller }, `${title} ${String(operations.length)}`, onContentHeight);
-  const isArmed = useArmed();
+  useContentHeight({ root, header, scroller }, onContentHeight);
+  // Only one more than ever begins the wait anew: a list that empties fast must not keep the command off.
+  const [most, setMost] = useState(operations.length);
+  if (operations.length > most) {
+    setMost(operations.length);
+  }
+
+  const isArmed = useArmed(String(most));
 
   // The wait has no answer that takes it back.
   useEffect(() => {

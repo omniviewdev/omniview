@@ -4,9 +4,9 @@ type Frame = { readonly root: RefObject<HTMLElement | null>; readonly header: Re
 
 // The window is as tall as the page's content. The scroller takes whatever the header and footer leave, so the
 // content's height is the page's own height less the scroller's slack: more than the viewport when the details do
-// not fit, less when they do. It is read after every commit that can change it, which `shown` names, and again once fonts are in, as
-// they change where lines break. The content is everything in the scroller, from the top of its first element to the bottom of its last.
-export function useContentHeight({ root, header, scroller }: Frame, shown: string, onContentHeight: ((height: number) => void) | undefined): void {
+// not fit, less when they do. It is read after every commit, since a line that
+// comes later (how long ago an agent asked) needs its room too, and again once fonts are in, as they change where lines break. The content is everything in the scroller, from the top of its first element to the bottom of its last.
+export function useContentHeight({ root, header, scroller }: Frame, onContentHeight: ((height: number) => void) | undefined): void {
   useLayoutEffect(() => {
     const frame = root.current;
     const area = scroller.current;
@@ -33,5 +33,5 @@ export function useContentHeight({ root, header, scroller }: Frame, shown: strin
     return () => {
       isCurrent = false;
     };
-  }, [root, header, scroller, shown, onContentHeight]);
+  });
 }

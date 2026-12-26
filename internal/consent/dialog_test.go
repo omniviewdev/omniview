@@ -663,6 +663,25 @@ func TestConsentWindowFitsItsContentWithinTheRangeAndTheScreen(t *testing.T) {
 	}
 }
 
+func TestAWindowThatAPersonSizedKeepsItsSize(t *testing.T) {
+	given := givenSize{width: windowWidth, height: 340, before: 300}
+	for name, test := range map[string]struct {
+		width, height int
+		byHand        bool
+	}{
+		"as the host gave it":           {windowWidth, 340, false},
+		"rounded on a scaled screen":    {windowWidth - 1, 341, false},
+		"the platform has not grown it": {windowWidth, 300, false},
+		"taller":                        {windowWidth, 500, true},
+		"wider":                         {600, 340, true},
+		"taller by less than one line":  {windowWidth, 345, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, test.byHand, given.byHand(application.Rect{X: 0, Y: 0, Width: test.width, Height: test.height}))
+		})
+	}
+}
+
 func TestFirstShowIsAtTheHeightTheContentNeeds(t *testing.T) {
 	screen := application.Rect{X: 0, Y: 0, Width: 1920, Height: 1080}
 	for content, want := range map[int]int{100: windowMinHeight, 340: 340, 9999: windowMaxHeight} {

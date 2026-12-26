@@ -1145,6 +1145,29 @@ describe('next consent window', () => {
     expectDecision(fetch, true);
   });
 
+  it('begins that moment anew when a line comes without a press, since the buttons move', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
+    const { fetch, prompt } = await show({ kind: 'agent', requestedAt: new Date(Date.now() - 115_000).toISOString() });
+    const allow = prompt.getByRole('button', { name: 'Restart Pods' }), waits = (time: number) => {
+      act(() => {
+        vi.advanceTimersByTime(time);
+      });
+    };
+
+    waits(9999);
+    expect(allow).not.toHaveAttribute('aria-disabled');
+    waits(1);
+    expect(prompt.getByText('2 min ago')).toBeVisible();
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(allow);
+    waits(ARMING_MS - 1);
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    expect(exchange(fetch)).toHaveLength(1);
+    waits(1);
+    expect(allow).not.toHaveAttribute('aria-disabled');
+  });
+
   it('counts that moment only while the window is seen and has the focus', async () => {
     fakeClock();
     const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
@@ -2988,8 +3011,8 @@ describe('window height', () => {
     }}>Cancel</button>;
   }
 
-  async function drawn(Confirm: typeof Reports | typeof NextActionConfirm | typeof CurrentActionConfirm = Reports) {
-    const fetch = privateChannel(Response.json({ request, challenge }));
+  async function drawn(Confirm: typeof Reports | typeof NextActionConfirm | typeof CurrentActionConfirm = Reports, wire: ActionConfirmProps['request'] = request) {
+    const fetch = privateChannel(Response.json({ request: wire, challenge }));
     render(<ConsentPage Confirm={Confirm} />);
     await waitFor(() => {
       expect(urls(fetch)).toContain(renderedURL); 
@@ -3119,6 +3142,28 @@ describe('window height', () => {
       });
       // The page less the scroller's slack, and the 260 px of a header that has none of them.
       expect(windowCalls(await drawn(NextActionConfirm))).toEqual([sizeCall(renderedURL, 460)]);
+    });
+
+    it.each([
+      ['alone', {}],
+      ['under what the person stopped', { stoppedAt: new Date(Date.now() - 5 * 60_000).toISOString() }],
+    ])('gives the line that says how long ago an agent asked its room as it comes, %s', async (_, more) => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      layout({ collapsed: 40, open: 400 });
+      const line = 20;
+      vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function scrollHeight(this: Element) {
+        return this.localName === 'header' ? this.querySelectorAll('dt').length * line : 0;
+      });
+      const fetch = await drawn(NextActionConfirm, { ...request, ...more, requestedAt: new Date(Date.now() - 115_000).toISOString() });
+      const opened = (JSON.parse(windowCalls(fetch)[0][1]?.body as string) as { readonly height: number }).height;
+      expect(screen.queryByText('2 min ago')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      await screen.findByText('2 min ago');
+      await waitFor(() => {
+        expect(windowCalls(fetch).slice(1)).toEqual([sizeCall(resizeURL, opened + line)]);
+      });
     });
 
     it('reports the height its content needs, and a new one each time the details open or close', async () => {
