@@ -30,9 +30,11 @@ test('feature composition pins independent branches and keeps the source compati
   const sdk = { branch: 'feature/events', sha: 'b'.repeat(40) };
   const feature = await releaseComposition('feature-work', '99.0.0-feature-work.1.1', JSON.stringify({ ui, sdk }));
   const nightly = await releaseComposition('nightly', '0.0.0-nightly.20261215.1.1', '');
-  assert.match(nightly.baseline, /^\d+\.\d+\.\d+$/);
+  assert.equal(nightly.baseline, '0.35.2');
   assert.deepEqual(feature, { ui, sdk, baseline: nightly.baseline });
   const next = await releaseComposition('feature-ui-next', '1.0.0-feature-ui-next.1.1', JSON.stringify({ sdk }));
+  // The new UI has its own baseline.
+  assert.equal(next.baseline, '0.37.0');
   assert.deepEqual(next.ui, { source: 'workspace' });
   assert.deepEqual(next.sdk, sdk);
   const partial = await releaseComposition('feature-work', '1.0.0-feature-work.1.1', JSON.stringify({ ui }));

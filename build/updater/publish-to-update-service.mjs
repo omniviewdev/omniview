@@ -110,8 +110,10 @@ export async function recentChanges(gitSha, token, signal = AbortSignal.timeout(
 export async function releaseComposition(channel, version, rawOverrides) {
   const overrides = parseBuildOverrides(rawOverrides, channel);
   const files = new URL('../../', import.meta.url);
+  // The channel is built with the ui_next tag, which picks the other baseline.
+  const flavour = channel === 'feature-ui-next' ? 'next' : 'current';
   const [source, mod, lock] = await Promise.all([
-    channel === 'stable' ? '' : readFile(new URL('internal/version/version.go', files), 'utf8'),
+    channel === 'stable' ? '' : readFile(new URL(`internal/version/baseline_${flavour}.go`, files), 'utf8'),
     overrides.sdk ? '' : readFile(new URL('go.mod', files), 'utf8'),
     overrides.ui || channel === 'feature-ui-next' ? '' : readFile(new URL('pnpm-lock.yaml', files), 'utf8'),
   ]);

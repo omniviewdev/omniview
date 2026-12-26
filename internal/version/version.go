@@ -6,9 +6,6 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// sourceCompatibilityVersion describes capabilities in development and nightly builds.
-const sourceCompatibilityVersion = "0.35.2"
-
 var (
 	Version     = "0.0.0-dev"
 	GitCommit   = "unknown"
