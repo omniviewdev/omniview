@@ -82,7 +82,12 @@ func questionOf(plan ApplyPlan, params resourcev2.Value, draft resourcev2.Mutati
 	}
 	question.request, question.write = request, write
 	question.review.sent = question.write.diff(plan)
-	if refusal := cmp.Or(ownedRefusal(plan, request.Input), WriteOnlyRefusal(plan.WriteOnly, plan.Stored, question.write.sent.Patch), question.review.sent.refusal()); refusal != "" {
+	// Only a question refuses what it could not show whole.
+	shown := question.review.sent.refusal()
+	if plan.unasked {
+		shown = ""
+	}
+	if refusal := cmp.Or(ownedRefusal(plan, request.Input), WriteOnlyRefusal(plan.WriteOnly, plan.Stored, question.write.sent.Patch), shown); refusal != "" {
 		return question, invalidApply(refusal)
 	}
 	return question, nil

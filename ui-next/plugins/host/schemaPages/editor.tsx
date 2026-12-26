@@ -1,15 +1,14 @@
-import type { HostRecord, ResourceType } from '@omniviewdev/runtime/ui/v2';
+import { exactBody, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
 import { FormActions, LoadingRegion, Notice, Sheet } from '@omniviewdev/kit';
 import { createContext, lazy, Suspense, useContext, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
+import { useMaybeNotices } from '../../../shell/notices/context';
 import { lazyPart } from '../lazyPart';
 import type { EditSheetProps } from './edit';
 
 // The edit of the object of one page, held above everything that the page is drawn through: the plugin's state, its catalog, the connection's target and the object's own read. A plugin that recovers or a connection that drops takes the page away
 // and brings it back; the draft, and what the last write came to, stay. The page is of one object, and goes with the draft when the tab goes elsewhere. All of it is in memory.
 
-const SAVED = 'Saved.';
-const STORED = 'Saved. The object is shown as the plugin stores it.';
 const UNSURE = 'The change may have been saved. Check the object before you try again.';
 
 /** The object as the page reads it now. */
@@ -30,13 +29,13 @@ export type EditTarget = {
   readonly base: HostRecord;
 };
 
-type Came = { readonly kind: 'saved'; /** The revision the write was fenced by. */ readonly from: string } | { readonly kind: 'unsure' };
+type Came = { readonly kind: 'saved'; /** The revision the write was fenced by. */ readonly from: string; readonly elsewise: (stored: Value) => string | undefined } | { readonly kind: 'unsure' };
 
 export type ObjectEditor = {
-  /** What the last edit came to, as a sentence. */
+  /** What of the last edit stays to be said: that it may have been saved, or that the server holds something else than was sent. */
   readonly came: string | undefined;
-  /** Gives Edit back without a later read of the object. There is one while the object shown may be from before a write, and no edit of it is offered then. */
-  readonly release: (() => void) | undefined;
+  /** The object shown may be from before a write, which is being read: no edit of it is offered meanwhile. */
+  readonly held: boolean;
   readonly open: (target: EditTarget) => void;
   /** The page tells what it reads, and nothing when it is taken away. */
   readonly read: (live: LiveObject | undefined) => void;
@@ -97,15 +96,12 @@ export function ObjectEditorHold({ children }: { readonly children: ReactNode })
   // Only a read at another revision is of the object with the write in it: the write was fenced, so nothing else is between the two.
   const fresh = came?.kind === 'saved' && live?.record !== undefined && live.record.record.sourceRevision !== came.from;
   const held = came?.kind === 'saved' && !fresh && !released;
-  const sentence = came === undefined ? undefined : came.kind === 'unsure' ? UNSURE : fresh ? STORED : SAVED;
+  const elsewise = came?.kind === 'saved' && fresh ? came.elsewise(exactBody(live.record.record)) : undefined;
+  const sentence = came?.kind === 'unsure' ? UNSURE : elsewise === undefined ? undefined : `The server stored something else: ${elsewise}.`;
+  const notices = useMaybeNotices();
   const editor = useMemo<ObjectEditor>(() => ({
     came: sentence,
-    release: held ? () => {
-      // The read may fail or bring nothing new: the person has asked, so Edit comes back either way.
-      void (live?.refresh() ?? Promise.resolve()).finally(() => {
-        setReleased(true);
-      });
-    } : undefined,
+    held,
     open: (target) => {
       setCame(undefined);
       setReleased(false);
@@ -117,7 +113,7 @@ export function ObjectEditorHold({ children }: { readonly children: ReactNode })
         setSeen(next.type);
       }
     },
-  }), [sentence, held, live]);
+  }), [sentence, held]);
 
   return (
     <Context.Provider value={editor}>
@@ -150,11 +146,15 @@ export function ObjectEditorHold({ children }: { readonly children: ReactNode })
                   void live?.refresh();
                 }
               }}
-              onSaved={(from) => {
+              onSaved={(from, differs) => {
                 setEditing(undefined);
-                setCame({ kind: 'saved', from });
+                setCame({ kind: 'saved', from, elsewise: differs });
                 setReleased(false);
-                void live?.refresh();
+                notices?.store.notify({ severity: 'success', title: 'Saved', initiator: 'user' });
+                // The read may fail or bring nothing new: the write was fenced, so Edit comes back either way.
+                void (live?.refresh() ?? Promise.resolve()).finally(() => {
+                  setReleased(true);
+                });
               }}
             />
           </Suspense>

@@ -206,3 +206,45 @@ func TestAPagesApplyKeepsEveryFenceOfTheWindows(t *testing.T) {
 		})
 	}
 }
+
+// saveAsking runs an apply as the window's own shell does: the asking way, by the lane given.
+func saveAsking(window context.Context, t *testing.T, f *applyFixture, service *actions.Service) {
+	t.Helper()
+	input := f.request(t, "r1", nil)
+	encoded, err := json.Marshal(input)
+	require.NoError(t, err)
+	_, err = service.RunAsking(window, "p1", "apply", string(encoded))
+	require.NoError(t, err)
+}
+
+// The person's save from a window that calls the asking way writes with no window; the plain run is asked as before. A burst is asked, and so is any save beside a plugin with no process of its own.
+func TestAWindowsOwnSaveAsksNobodyOnlyTheAskingWay(t *testing.T) {
+	for name, unbacked := range map[string]bool{"quiet until a burst": false, "beside a plugin with no process": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			f.history.starts, f.history.outcomes = make(chan actions.RunStart, 16), make(chan observedDeleteOutcome, 16)
+			f.ctrl.SetUnbackedUI(func() bool { return unbacked })
+			service, window := pageApplyService(t, f)
+			if !unbacked {
+				for range 5 {
+					saveAsking(window, t, f, service)
+				}
+				require.Empty(t, f.asked)
+				require.Len(t, f.mutations, 5)
+				// The history says where a save that nobody was asked about came from.
+				for _, record := range f.activity.Snapshot().Records {
+					require.Equal(t, "Started from the edit sheet.", record.Presentation.Message)
+				}
+			}
+			saveAsking(window, t, f, service)
+			require.Len(t, f.asked, 1)
+		})
+	}
+}
+
+func TestThePlainRunOfAnApplyIsAskedAsBefore(t *testing.T) {
+	f := newApplyFixture(t)
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	require.NoError(t, err)
+	require.Len(t, f.asked, 1)
+}

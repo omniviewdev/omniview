@@ -1,5 +1,6 @@
 import { exactBody, jsonToValue, valueToJSON, type FieldPath, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
-import { parseDocument, stringify } from 'yaml';
+import type { CodeEditorMarker } from '@omniviewdev/kit';
+import { Lexer, LineCounter, parseDocument, stringify } from 'yaml';
 import { withheldOf, withholdWriteOnly } from './withheld';
 
 // The draft of an edit, as data: what the person typed read into an exact value, the places they changed, and those places put onto the latest record. Only the changed places travel, so that a draft based on an older revision takes what
@@ -329,6 +330,24 @@ function put(value: Value | undefined, path: FieldPath, next: Value | undefined)
 export const taken = (draft: Value, latest: Value, path: FieldPath): Value => put(draft, path, at(latest, path));
 
 /** What stands where a value is not drawn. */
+/** Whether `stored` holds all that `sent` does. A member that only the stored object has is the server's to add. */
+function keptAll(sent: Value | undefined, stored: Value | undefined): boolean {
+  if (sent?.kind === 'map' && stored?.kind === 'map') {
+    return Object.entries(sent.value).every(([name, value]) => keptAll(value, member(stored, name)));
+  }
+
+  if (sent?.kind === 'list' && stored?.kind === 'list') {
+    return sent.value.length === stored.value.length && sent.value.every((value, index) => keptAll(value, stored.value[index]));
+  }
+
+  return same(sent, stored);
+}
+
+/** The places of `edits` where the server stored something else than the object that was sent. */
+export const storedElsewise = (edits: readonly Edit[], sent: Value, stored: Value): readonly string[] => edits
+  .filter(({ path }) => !keptAll(at(sent, path), at(stored, path)))
+  .map(({ path }) => pointerOf(path));
+
 export const HIDDEN_SIDE: Value = { kind: 'string', value: 'Hidden' };
 
 /** Whether `record` holds `value` at `path`. */
@@ -392,8 +411,47 @@ export function rebase(base: Value, latest: Value, edits: readonly Edit[], kept:
   return { document, conflicts };
 }
 
-/** The places that differ between two reads of a record, up to `most`, and how many more: names only. */
-export function changedPointers(before: Value, after: Value, most: number): { readonly pointers: readonly string[]; readonly more: number } {
-  const changed = editsOf(before, after);
-  return { pointers: changed.slice(0, most).map(({ path }) => pointerOf(path)), more: Math.max(0, changed.length - most) };
+/** Whether the text holds a comment, which no save keeps. A `#` in a quoted or block text is none. */
+export function holdsComment(text: string): boolean {
+  if (!text.includes('#')) {
+    return false;
+  }
+
+  let block = false;
+  for (const token of new Lexer().lex(text)) {
+    if (!block && token.startsWith('#')) {
+      return true;
+    }
+
+    // The lexer's mark before the text of a block scalar.
+    block = token === '\u001f';
+  }
+
+  return false;
+}
+
+/** The places of the text that a refusal (`spec.replicas: must be 0 or more`) and each conflict are about. A place the text does not hold has no mark. */
+export function markersOf(text: string, refusal: string | undefined, conflicts: readonly Conflict[]): readonly CodeEditorMarker[] | undefined {
+  const named = /^([\w.[\]-]+):\s/u.exec(refusal ?? '')?.[1]?.split(/[.[\]]+/u).filter((part) => part !== '');
+  const places = [
+    ...(named === undefined ? [] : [{ path: named, severity: 'error' as const, message: refusal ?? '' }]),
+    ...conflicts.map(({ path }) => ({ path, severity: 'warning' as const, message: 'Changed in the cluster.' })),
+  ];
+  if (places.length === 0) {
+    return undefined;
+  }
+
+  const lines = new LineCounter();
+  const document = parseDocument(text, { lineCounter: lines });
+  const marks = places.flatMap(({ path, severity, message }) => {
+    const node = document.getIn(path, true) as { readonly range?: readonly number[] } | undefined;
+    const start = node?.range?.[0];
+    if (start === undefined) {
+      return [];
+    }
+
+    const { line, col } = lines.linePos(start);
+    return [{ startLineNumber: line, startColumn: col, severity, message }];
+  });
+  return marks.length === 0 ? undefined : marks;
 }

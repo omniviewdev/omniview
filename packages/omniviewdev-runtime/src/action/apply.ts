@@ -2,7 +2,7 @@ import { parseAppError } from '../errors/parseAppError';
 import type { AccessRoute, ResourceReference, Value } from '../resource/v2/domain';
 import { encodeRequestJSON } from '../resource/v2/requestJSON';
 import { withHostActionConnectionReady } from '../ui/callAction';
-import { runAction } from './service';
+import { invokeAction } from './service';
 
 /** One edit of one object, as the host's apply lane takes it: the object by its identity and the incarnation that was read, and the input `{object, expectedRevision}`. */
 export interface ApplyRequest {
@@ -38,7 +38,8 @@ export async function applyResource(pluginID: string, request: ApplyRequest, sig
   let cancel: (() => unknown) | undefined;
   const work = withHostActionConnectionReady(pluginID, request.route, async () => {
     signal.throwIfAborted();
-    const call = runAction(pluginID, 'apply', encoded);
+    // The asking way: this window's own save is written with no window. Where the host does ask, it asks in a window of its own and answers when that one did.
+    const call = invokeAction('RunAsking', pluginID, 'apply', encoded);
     sent = true;
     cancel = () => call.cancel();
     await call;

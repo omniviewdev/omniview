@@ -13,7 +13,7 @@ vi.mock('../connection/connectionReadiness', () => ({
   },
 }));
 
-const run = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run';
+const run = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service.RunAsking';
 const input: Value = { kind: 'map', value: {
   object: { kind: 'map', value: { size: { kind: 'uint64', value: '18446744073709551615' } } },
   expectedRevision: { kind: 'string', value: '41' },

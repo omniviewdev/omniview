@@ -112,10 +112,13 @@ describe('runAction', () => {
   describe('denied', () => {
     it.each([
       ['the person declined the confirmation', problem('DECLINED', 'The request was not approved.', { type: ErrorTypes.ACTION_DECLINED, status: 499 })],
-      ['the host refused permission before dispatch', problem('FORBIDDEN', 'The operation is not permitted.', { notDispatched: true, status: 403 })],
       ['the host found no authority before dispatch', problem('UNAUTHORIZED', 'The provider requires authentication.', { notDispatched: true, status: 401 })],
     ])('when %s', async (_name, error) => {
       expect(await outcomeOf(error)).toEqual({ status: 'denied' });
+    });
+
+    it('says when nobody was asked because permission was refused', async () => {
+      expect(await outcomeOf(problem('FORBIDDEN', 'The operation is not permitted.', { notDispatched: true, status: 403 }))).toEqual({ status: 'denied', code: 'FORBIDDEN' });
     });
 
     it('says for how long the host asks nobody, and takes no other word for it', async () => {
@@ -131,8 +134,8 @@ describe('runAction', () => {
       // Untyped plugin code can send what the types do not allow.
       const targetless = common as unknown as ActionRequest;
 
-      expect(await runAction({ pluginID, request: targetless })).toEqual({ status: 'denied' });
-      expect(await runAction({ pluginID, request: { ...request, route: { connection: '' } } })).toEqual({ status: 'denied' });
+      expect(await runAction({ pluginID, request: targetless })).toEqual({ status: 'denied', code: 'FORBIDDEN' });
+      expect(await runAction({ pluginID, request: { ...request, route: { connection: '' } } })).toEqual({ status: 'denied', code: 'FORBIDDEN' });
       expect(transport.call).not.toHaveBeenCalled();
     });
 
@@ -152,7 +155,7 @@ describe('runAction', () => {
 
       const outcome = await runAction({ pluginID, request });
 
-      expect(outcome).toEqual({ status: 'denied' });
+      expect(outcome).toEqual({ status: 'denied', code: 'FORBIDDEN' });
       expect(transport.call).not.toHaveBeenCalled();
     });
   });
