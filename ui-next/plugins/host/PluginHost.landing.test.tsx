@@ -661,7 +661,7 @@ describe('a plugin whose sidebar answers on its landing', () => {
     expect(faces()).toEqual(['Acme home']);
   });
 
-  it('opens a connection from the entry that names it, as a press on one of Home\'s rows does: the host starts it first, and the plugin\'s home opens in it, in a tab beside the landing', async () => {
+  it('opens a connection from the entry that names it, as a press on one of Home\'s rows does: the host starts it first, and the landing\'s tab becomes the connection\'s home', async () => {
     const { user, host } = mount(navigated(), { link: link(undefined) });
     const tree = await sidebar();
     await user.click(await tree.findByRole('treeitem', { name: 'Connections' }));
@@ -669,7 +669,7 @@ describe('a plugin whose sidebar answers on its landing', () => {
     await user.click(tree.getByRole('treeitem', { name: /^north/ }));
 
     await waitFor(() => {
-      expect(faces()).toEqual(['Acme home', 'Widgets']);
+      expect(faces()).toEqual(['Widgets']);
     });
     expect(host.api.start).toHaveBeenCalledExactlyOnceWith('acme', NORTH);
   });

@@ -35,13 +35,13 @@ type World = {
   readonly move: (to: Route | undefined) => void;
 };
 
-function world(first: Route | undefined, outcome: Promise<ConnectOutcome> | ConnectOutcome = { status: 'connected' }, windowed = false): World {
+function world(first: Route | undefined, outcome: Promise<ConnectOutcome> | ConnectOutcome | (() => Promise<ConnectOutcome>) = { status: 'connected' }, windowed = false): World {
   let current = first;
-  const connect = vi.fn(async () => outcome);
+  const connect = vi.fn(async () => (typeof outcome === 'function' ? outcome() : outcome));
   const navigate = vi.fn(() => ({ status: 'done', id: 't1' }));
   const open = vi.fn(() => ({ status: 'done', id: 't2', focused: true }));
   const tabs = {
-    getSnapshot: () => ({ active: current === undefined ? null : 't1', tabs: current === undefined ? {} : { t1: { location: { route: current } } } }),
+    getSnapshot: () => ({ active: current === undefined ? null : 't1', tabs: current === undefined ? {} : { t1: { location: { route: current, key: `k:${current.contribution}` } } } }),
     navigate,
     open,
     // Where the app has windows its tab store says so; a browser's has none (`withWindows`).
@@ -60,24 +60,31 @@ function world(first: Route | undefined, outcome: Promise<ConnectOutcome> | Conn
   };
 }
 
-describe('a press on a connection on the plugin\'s own page', () => {
-  it('follows the link: the tab it was pressed on is the one to navigate, but not when the person has gone elsewhere while the connection started, and not for a press from anywhere else', async () => {
+describe('a press on a connection on the plugin\'s own page or in its sidebar', () => {
+  it('follows the link: says where it was pressed, so that the model knows whether the person is still there, and says nothing of it for any other press', async () => {
     const w = world(route('landing'));
-    await w.actions.go('acme', 'south', { how: 'smart', source: 'landing' });
-    expect(w.open).toHaveBeenLastCalledWith({ route: route('items', 'south') }, { how: 'smart', source: 'landing', follow: 't1' });
+    for (const source of ['landing', 'sidebar']) {
+      await w.actions.go('acme', 'south', { how: 'smart', source });
+      expect(w.open).toHaveBeenLastCalledWith({ route: route('items', 'south') }, { how: 'smart', source, follow: { tab: 't1', key: 'k:landing' } });
+    }
 
     await w.actions.go('acme', 'south', { how: 'smart', source: 'home' });
     expect(w.open).toHaveBeenLastCalledWith({ route: route('items', 'south') }, { how: 'smart', source: 'home' });
+  });
 
-    let connected: (outcome: ConnectOutcome) => void = () => undefined;
-    const slow = world(route('landing'), new Promise<ConnectOutcome>((resolve) => {
-      connected = resolve;
+  it('counts a press as left behind when another connection was pressed while its own was starting, and not when the same one was pressed again', async () => {
+    const starts: Array<(outcome: ConnectOutcome) => void> = [];
+    const w = world(route('landing'), async () => new Promise<ConnectOutcome>((resolve) => {
+      starts.push(resolve);
     }));
-    const pressed = slow.actions.go('acme', 'south', { how: 'smart', source: 'landing' });
-    slow.move(route('settings', 'north'));
-    connected({ status: 'connected' });
-    await pressed;
-    expect(slow.open).toHaveBeenLastCalledWith({ route: route('items', 'south') }, { how: 'smart', source: 'landing' });
+    const presses = ['north', 'north', 'south'].map(async (key) => w.actions.go('acme', key, { how: 'smart', source: 'landing' }));
+    for (const connected of starts) {
+      connected({ status: 'connected' });
+    }
+
+    await Promise.all(presses);
+    const followed = w.open.mock.calls.map(([to, options]) => [(to as { route: Route }).route.params.connection, (options as { follow: { tab: string } }).follow.tab]);
+    expect(followed).toEqual([['north', ''], ['north', ''], ['south', 't1']]);
   });
 });
 

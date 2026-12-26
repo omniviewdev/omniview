@@ -31,17 +31,15 @@ export function TabGlyph({ item }: { readonly item: { readonly icon: string; rea
   return item.subject === undefined ? <Icon name={glyph} /> : <SubjectGlyph icon={glyph} subject={item.subject} />;
 }
 
-/** A title in two parts: the head gives way with an ellipsis, and the tail keeps its end. `named` is a resource's name, whose beginning is kept too (the style). */
+/** A title in two parts: the head gives way with an ellipsis, and the tail keeps its end. The tail of a resource's name (`named`) is its last few characters and is never cut. */
 function TitleParts({ head, tail, named }: { readonly head: string; readonly tail: string; readonly named: boolean }) {
-  const of = named && tail !== '' ? '' : undefined;
   return (
     <>
-      <span className={styles.head} data-short={head.length < 8 ? '' : undefined} data-named={of}>
+      <span className={styles.head} data-short={head.length < 8 ? '' : undefined}>
         <Text>{head}</Text>
       </span>
       {tail === '' ? null : (
-        // An end of a few characters is kept whole: there is nothing to take from it.
-        <span className={styles.tail} data-named={of} data-short={tail.length < 6 ? '' : undefined}>
+        <span className={styles.tail} data-named={named ? '' : undefined}>
           <span>
             <Text>{tail}</Text>
           </span>

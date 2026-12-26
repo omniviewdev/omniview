@@ -209,16 +209,9 @@
     flex: 0 0 auto;
   }
 
-  /* A resource's generated name, `checkout-669569fd-2zw55`: its beginning says which app it is and its end tells siblings apart, so both are kept and the middle, which says nothing to a person, is what goes. The head has ten characters'
-     room before the end gives anything, the end never less than about four of its own, and where even that is too much the head gives way. */
-  .head[data-named] {
-    flex: 1 1 10ch;
-    max-inline-size: max-content;
-  }
-
-  .tail[data-named]:not([data-short]) {
-    flex-shrink: 1000;
-    min-inline-size: 4.5ch;
+  /* A resource's name, `checkout-669569fd-2zw55`: its beginning says which app it is and its last characters tell siblings apart. Those few are never cut through: only the beginning gives way. */
+  .tail[data-named] {
+    flex-shrink: 0;
   }
 
   /* A resource's title, `{name} · {Kind}`: the kind is drawn whole beside a whole name, or not at all. Where the two do not fit one line it wraps to a second, which the title's one line of height clips, and the name has all the room.
@@ -237,10 +230,6 @@
 
   .name > .tail {
     flex-shrink: 0;
-  }
-
-  .name > .tail[data-named]:not([data-short]) {
-    flex-shrink: 1000;
   }
 
 
