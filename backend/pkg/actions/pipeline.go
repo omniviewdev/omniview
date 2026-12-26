@@ -364,19 +364,11 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		observation = &unaryObservation{delivered: sync.Once{}, requestID: request.ID(), recording: recording, observer: observer}
 	}
 	prepared, ok := action.source.Provider.(preparedActioner)
-	var admissionErr error
+	send, answered, admissionErr := ctx, func() {}, ErrCannotRunActions
 	if ok {
-		admissionErr = h.commitUnaryDispatch(ctx, pluginID, action, proof)
-	} else {
-		admissionErr = ErrCannotRunActions
+		send, answered, admissionErr = h.commitUnaryDispatch(ctx, pluginID, action, recording, proof)
 	}
-	send := ctx
-	if admissionErr == nil && action.writes() {
-		var answered func()
-		descriptor := action.Request.ExpectedDescriptor
-		send, answered, admissionErr = h.AwaitWrite(ctx, pluginID, descriptor.ConnectionOwner, descriptor.Label, recording)
-		defer answered()
-	}
+	defer answered()
 	if admissionErr != nil {
 		if observation != nil {
 			observation.reject(admissionErr, action.consent)
@@ -424,7 +416,12 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	return value, true, nil
 }
 
-func (h *Hub) commitUnaryDispatch(ctx context.Context, pluginID string, action preparedAction, proof *bulkChildProof) error {
+// commitUnaryDispatch passes the last gates before the one call to the provider. It answers the context the call is made under, and what is called once it
+// has answered.
+func (h *Hub) commitUnaryDispatch(
+	ctx context.Context, pluginID string, action preparedAction, recording Recording, proof *bulkChildProof,
+) (context.Context, func(), error) {
+	send, answered := ctx, func() {}
 	admissionCtx := ctx
 	if proof != nil {
 		// Batch preparation already refreshed the native evidence under a
@@ -432,18 +429,26 @@ func (h *Hub) commitUnaryDispatch(ctx context.Context, pluginID string, action p
 		admissionCtx = action.Context
 	}
 	if err := h.validateActionDispatch(admissionCtx, pluginID, action, false); err != nil {
-		return err
+		return send, answered, err
 	}
 	if err := keepWrite(ctx, action); err != nil {
-		return err
+		return send, answered, err
+	}
+	// Before the commit: a write that an end refuses here was not sent, and is recorded so.
+	if action.writes() {
+		descriptor := action.Request.ExpectedDescriptor
+		var err error
+		if send, answered, err = h.AwaitWrite(ctx, pluginID, descriptor.ConnectionOwner, descriptor.Label, recording); err != nil {
+			return send, answered, err
+		}
 	}
 	if err := action.consent.commit(); err != nil {
-		return err
+		return send, answered, err
 	}
 	if proof != nil {
-		return proof.consume(ctx, admissionCtx, action.Request)
+		return send, answered, proof.consume(ctx, admissionCtx, action.Request)
 	}
-	return nil
+	return send, answered, nil
 }
 
 // callUnary is the one call to the provider. onDispatch runs as the call is about to reach it. It answers whether the call was made:

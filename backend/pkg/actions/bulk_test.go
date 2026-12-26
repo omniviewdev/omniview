@@ -941,3 +941,55 @@ func TestABatchSentBeforeItsWindowClosedRunsToItsEnd(t *testing.T) {
 		})
 	}
 }
+
+// A member that an end's yes refuses just before its send was not sent, and is recorded so.
+func TestABatchMemberRefusedByAnEndAtItsSendIsNotRecordedAsSent(t *testing.T) {
+	f := newBulkTestFixture(t, 2, false, nil)
+	var approved atomic.Bool
+	f.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		approved.Store(true)
+		return true, nil
+	})))
+	base, ok := f.hub.host.(diagnosticHost)
+	require.True(t, ok)
+	// After the yes the host names a connection only as a member is counted among what an end asks about: the end's yes comes there.
+	f.hub.host = countingHost{diagnosticHost: base, named: func() {
+		if approved.Load() {
+			f.hub.runs.holdScope(EndScope{PluginID: "", ConnectionID: ""})
+		}
+	}}
+	history := newTestRunHistory()
+	f.hub.SetRecorder(NewRecorder(f.activity, nil, history))
+	var sent atomic.Int32
+	f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+		sent.Add(1)
+		return resourcev2.Value{Kind: "null"}, nil
+	}
+
+	result := receiveConsentTest(t, f.start(f.ctx))
+	require.NoError(t, result.err)
+	f.terminal(t, result.record)
+
+	require.Zero(t, sent.Load())
+	// The journal is told of every run, and whether it was sent: that is what says "outcome unknown" of one that was, after a revocation.
+	var members int
+	for len(history.starts) > 0 {
+		start := <-history.starts
+		if id := start.Request.Reference.Address.ID; id != "" {
+			members++
+			require.False(t, start.Dispatched(), "%s is recorded as sent", id)
+		}
+	}
+	require.Positive(t, members)
+}
+
+// countingHost is the fixture's host with a list of connection names, which tells the test when it is read.
+type countingHost struct {
+	diagnosticHost
+	named func()
+}
+
+func (h countingHost) ConsentConnectionName(string, string) string {
+	h.named()
+	return ""
+}
