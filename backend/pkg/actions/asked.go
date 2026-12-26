@@ -251,21 +251,23 @@ func deleteWarning(evidence []*DeleteEvidence) string {
 			}
 		}
 	}
+	notRead := ""
 	switch {
 	case unread == 0:
 	case len(evidence) == 1:
-		said = append(said, "Its record could not be read, so what may keep it is not known.")
+		notRead = "Its record could not be read, so what may keep it is not known."
 	default:
-		said = append(said, strconv.Itoa(unread)+" of "+strconv.Itoa(len(evidence))+" records could not be read, so what may keep them is not known.")
+		notRead = strconv.Itoa(unread) + " of " + strconv.Itoa(len(evidence)) + " records could not be read, so what may keep them is not known."
 	}
 	if len(said) == 0 {
-		return ""
+		return notRead
 	}
-	line, shown := apperror.PublicText(strings.Join(said, " "), warningRunes)
+	// The line on what was not read is the host's own and is never cut: the provider's words have what is left.
+	line, shown := apperror.PublicText(strings.Join(said, " "), warningRunes-len(notRead)-1)
 	if !shown {
-		return "The provider warned about this deletion, in words that cannot be shown."
+		line = "The provider warned about this deletion, in words that cannot be shown."
 	}
-	return line
+	return strings.TrimSpace(line + " " + notRead)
 }
 
 const warningRunes = 300
@@ -291,8 +293,8 @@ func dependentsLine(counts *access.DependentCounts, typeName func(string) string
 			noun = named
 		}
 	}
-	if n == 1 && !counts.Partial {
-		return "1 " + noun + " depends on it."
+	if n == 1 {
+		return total + " " + noun + " depends on it."
 	}
 	return total + " " + plural(noun) + " depend on it."
 }

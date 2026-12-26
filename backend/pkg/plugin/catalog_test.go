@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
@@ -804,5 +805,32 @@ func TestAPluginOfWindowCodeAloneIsRememberedWhenItIsTurnedOff(t *testing.T) {
 	pm.recordsMu.Unlock()
 	_, err := pm.SetPluginEnabled("script", false)
 	require.NoError(t, err)
+	require.True(t, pm.HasUnbackedUI())
+}
+
+// An enable that finishes while a disable waits for its turn is seen by it.
+func TestATurnOffThatWaitedForATurnOnStillRemembersIt(t *testing.T) {
+	pm := newTestManager(t)
+	record := &plugintypes.PluginRecord{ID: "script", Enabled: false, Metadata: config.PluginMeta{ID: "script", Name: "Script", Version: "1.0.0", Capabilities: []string{"ui"}}}
+	pm.recordsMu.Lock()
+	pm.records["script"] = record
+	pm.recordsMu.Unlock()
+	turning := pm.installOpsLock("script")
+	turning.Lock()
+	done := make(chan error, 1)
+	go func() {
+		_, err := pm.SetPluginEnabled("script", false)
+		done <- err
+	}()
+	for range 1000 {
+		runtime.Gosched()
+	}
+	pm.recordsMu.Lock()
+	enabled := *record
+	enabled.Enabled = true
+	pm.records["script"] = &enabled
+	pm.recordsMu.Unlock()
+	turning.Unlock()
+	require.NoError(t, <-done)
 	require.True(t, pm.HasUnbackedUI())
 }

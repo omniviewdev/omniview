@@ -680,3 +680,20 @@ func TestADeleteWithItsYesDoesNotRefuseTheNext(t *testing.T) {
 		require.NoError(t, flights.begin(t.Context(), deleteFlightKey{plugin: "p", token: second}, func() {}, false))
 	})
 }
+
+// One that is a lower bound is still said as one.
+func TestOneThatIsALowerBoundIsSaidAsAtLeastOne(t *testing.T) {
+	counts := &access.DependentCounts{Total: &access.DependentNumber{N: 1, AtLeast: true}}
+	require.Equal(t, "At least 1 resource depends on it.", dependentsLine(counts, nil))
+	require.Equal(t, "At least 1 resource depends on it.", dependentsLine(totalDependents([]*access.DependentCounts{counts}), nil))
+}
+
+// What the provider warns of never costs the line that a record was not read: neither its length nor words that cannot be shown.
+func TestAnUnreadRecordIsSaidBesideAnyWarning(t *testing.T) {
+	const unread = "1 of 2 records could not be read, so what may keep them is not known."
+	for _, warning := range []string{strings.Repeat("a long warning ", 40), "token=abcdefghijklmnopqrstuvwxyz0123456789ABCD"} {
+		said := deleteWarning([]*DeleteEvidence{{Warnings: []string{warning}}, {Unrecorded: true}})
+		require.Contains(t, said, unread)
+		require.LessOrEqual(t, len([]rune(said)), warningRunes)
+	}
+}
