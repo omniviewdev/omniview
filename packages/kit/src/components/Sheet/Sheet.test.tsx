@@ -938,7 +938,8 @@ describe('a sheet that holds its top edge', () => {
     const frame = document.querySelector<HTMLElement>('[data-ov-part="frame"]')!;
     top.mockImplementation(function measured(this: Element) {
       // Held, it says where it hangs; let go, where it is centred.
-      return { top: (this as HTMLElement).dataset.ovHeld === undefined ? 40 : 214 } as DOMRect;
+      const box: Partial<DOMRect> = { top: (this as HTMLElement).dataset.ovHeld === undefined ? 40 : 214 };
+      return box as DOMRect;
     });
     fireEvent(window, new Event('resize'));
     expect([frame.hasAttribute('data-ov-held'), frame.style.marginBlockStart]).toEqual([true, '40px']);
