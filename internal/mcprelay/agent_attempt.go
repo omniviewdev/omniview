@@ -113,7 +113,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	defer r.requests.leave(asks)
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	attempt := &agentAttempt{stop: func() { r.requests.stop(asks); stop(errStoppedByPerson) }, begun: false, limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, up: false, title: runTitle(tool, nil), written: args}
+	attempt := &agentAttempt{stop: func() { r.requests.stop(asks); stop(errStoppedByPerson) }, begun: false, limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, up: false, title: saidTitle(ctx, tool, nil), written: args}
 	if tool.Group != "" {
 		ctx = context.WithValue(ctx, agentAttemptKey{}, attempt)
 	}
@@ -315,8 +315,36 @@ func (r *Relay) explained(ctx context.Context, attempt *agentAttempt, err error)
 	return err
 }
 
-// maxTitleRunes is the most that a title has of one word of a plugin.
-const maxTitleRunes = 100
+// The most that a title has of one word of a plugin, and of a plugin's name beside the title of an entry. Both together
+// are within what a record takes.
+const (
+	maxTitleRunes      = 100
+	maxTitleOwnerRunes = 24
+)
+
+// entryTitle is what the question and the record of a call of the catalog say it does: the title of the entry with the
+// name of its plugin, both cleaned and capped. It is "" where the title has no words that can be shown.
+func entryTitle(title, plugin string) string {
+	does := titleWord(title)
+	if does == "" {
+		return ""
+	}
+	// A name that cannot be shown is left out.
+	name, _ := apperror.PublicText(plugin, maxTitleOwnerRunes)
+	if name == "" {
+		return does
+	}
+	return does + " (" + name + ")"
+}
+
+// saidTitle is what the record of the call of ctx says it does: the words of the entry for a call of the catalog, else
+// those of [runTitle].
+func saidTitle(ctx context.Context, tool ToolInfo, exact *resourceInvocation) string {
+	if title := calledFrom(ctx).title; title != "" {
+		return title
+	}
+	return runTitle(tool, exact)
+}
 
 // titleWord is a word of a plugin as a title has it, or "" for one that is left out: it may hold a secret, or reads as a tool of the host.
 func titleWord(said string) string {

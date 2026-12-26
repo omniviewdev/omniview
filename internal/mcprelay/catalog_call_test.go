@@ -131,6 +131,20 @@ func recentlyUsed(h *harness) []string {
 	return out
 }
 
+// removalOf is what a delete of one object of the generated type takes.
+func removalOf(t *testing.T, h *harness) map[string]any {
+	t.Helper()
+	catalog, err := BuildResourceCatalog(invocation.HostContext(t.Context()), h.relay.connections,
+		[]ResourceRoute{{PluginID: "alpha", PluginName: "Alpha", Route: resourcev2.AccessRoute{Connection: "route-a"}}})
+	require.NoError(t, err)
+	target := findGenerated(t, catalog, "route-a", "resource.Get").Resource.Target
+	return map[string]any{"input": map[string]any{"kind": "null"}, "reference": resourcev2.ResourceReference{
+		Address: resourcev2.ResourceAddress{
+			Provider: target.Provider, Authority: target.Authority, Type: target.Type, ID: "item", Scope: []resourcev2.ScopeEntry{},
+		},
+	}}
+}
+
 // ---- one call per lane ----
 
 func TestACatalogCallReachesTheProviderAsTheDirectCallDoes(t *testing.T) {
@@ -148,15 +162,7 @@ func TestACatalogCallReachesTheProviderAsTheDirectCallDoes(t *testing.T) {
 		defer provider.catalogMu.Unlock()
 		return [4]int{provider.pages, provider.queries, provider.actionCalls, provider.mutations}
 	}
-	catalog, err := BuildResourceCatalog(invocation.HostContext(t.Context()), h.relay.connections,
-		[]ResourceRoute{{PluginID: "alpha", PluginName: "Alpha", Route: resourcev2.AccessRoute{Connection: "route-a"}}})
-	require.NoError(t, err)
-	target := findGenerated(t, catalog, "route-a", "resource.Get").Resource.Target
-	removal := map[string]any{"input": map[string]any{"kind": "null"}, "reference": resourcev2.ResourceReference{
-		Address: resourcev2.ResourceAddress{
-			Provider: target.Provider, Authority: target.Authority, Type: target.Type, ID: "item", Scope: []resourcev2.ScopeEntry{},
-		},
-	}}
+	removal := removalOf(t, h)
 	for _, tc := range []struct {
 		name, tool, entry string
 		direct            *mcp.CallToolParams
@@ -295,6 +301,30 @@ func leftBy(t *testing.T, h *harness, events <-chan AuditEvent, session *mcp.Cli
 	return out
 }
 
+// unnamed says that through names the entry where direct does not, and is through without those names: an entry in each
+// audit event, and the entry's title on the record and on a question that declares none.
+func unnamed(t *testing.T, direct, through recorded, id, title string) recorded {
+	t.Helper()
+	for i := range through.audit {
+		require.Equal(t, id, through.audit[i].Entry)
+		require.Empty(t, direct.audit[i].Entry)
+		through.audit[i].Entry = ""
+	}
+	for i := range through.activity {
+		said, ok := through.activity[i]["presentation"].(map[string]any)
+		require.True(t, ok)
+		require.Equal(t, title, said["title"])
+		through.activity[i]["presentation"] = direct.activity[i]["presentation"]
+	}
+	for i := range through.questions {
+		if through.questions[i].Title != direct.questions[i].Title {
+			require.Equal(t, title, through.questions[i].Title)
+			through.questions[i].Title = direct.questions[i].Title
+		}
+	}
+	return through
+}
+
 // The same call, direct and through the catalog: the same question, the same audit events, the same record in Activity, a
 // reply of the same size and the same refusal.
 func TestACallIsAskedRecordedAndAuditedTheSameThroughTheCatalog(t *testing.T) {
@@ -322,6 +352,7 @@ func TestACallIsAskedRecordedAndAuditedTheSameThroughTheCatalog(t *testing.T) {
 		p.name, p.allow = name, allow
 		return p
 	}
+	titles := map[string]string{deleteResourceEntry: "delete_resource (Kubernetes)", cleanEntry: "Clean (alpha)"}
 	t.Run("hub action", func(t *testing.T) {
 		for _, p := range []pair{named(remove("test"), "allowed", true), named(remove("test"), "denied", false)} {
 			t.Run(p.name, func(t *testing.T) {
@@ -333,7 +364,7 @@ func TestACallIsAskedRecordedAndAuditedTheSameThroughTheCatalog(t *testing.T) {
 				require.NotEmpty(t, direct.questions)
 				require.NotEmpty(t, direct.audit)
 				require.NotEmpty(t, direct.activity)
-				require.Equal(t, direct, through)
+				require.Equal(t, direct, unnamed(t, direct, through, deleteResourceEntry, titles[deleteResourceEntry]))
 				require.Equal(t, !p.allow, direct.failed)
 			})
 		}
@@ -349,7 +380,7 @@ func TestACallIsAskedRecordedAndAuditedTheSameThroughTheCatalog(t *testing.T) {
 				require.NotEmpty(t, direct.questions)
 				require.NotEmpty(t, direct.audit)
 				require.NotEmpty(t, direct.activity)
-				require.Equal(t, direct, through)
+				require.Equal(t, direct, unnamed(t, direct, through, cleanEntry, titles[cleanEntry]))
 			})
 		}
 	})
@@ -365,7 +396,7 @@ func TestACallIsAskedRecordedAndAuditedTheSameThroughTheCatalog(t *testing.T) {
 		through := leftBy(t, h, events, session, p.through(t, h), true)
 		require.True(t, direct.failed)
 		require.True(t, through.failed)
-		require.Equal(t, direct.audit, through.audit)
+		require.Equal(t, direct.audit, unnamed(t, direct, through, deleteResourceEntry, "").audit)
 		require.Empty(t, through.questions)
 		require.Empty(t, through.activity)
 		require.Empty(t, h.hub.calls)
