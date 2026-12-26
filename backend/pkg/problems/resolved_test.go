@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
 func resolved(r *Registry) []*Resolved {
@@ -281,4 +283,57 @@ func TestThatActivityWasNotAvailableIsNotResolved(t *testing.T) {
 		cool()
 		assert.Empty(t, resolvedKeys(r))
 	})
+}
+
+func TestWhatResolvedIsListedAsOnePiece(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		full := record("disk")
+		full.Title, full.Label, full.Severity = "Disk full", "Full", severity.Error
+		r.Publish(checks, []Record{full}, nil)
+		time.Sleep(time.Hour)
+		unsure := full
+		unsure.Title, unsure.Label, unsure.Severity = "Not confirmed: disk full", "Not confirmed", severity.Warning
+		r.Publish(checks, []Record{unsure}, nil)
+		time.Sleep(time.Minute)
+		r.Publish(checks, nil, nil)
+		cool()
+		entries, _ := r.Resolved(time.Time{})
+		require.Len(t, entries, 1)
+		got := entries[0].Record
+		assert.Equal(t, []any{"Disk full", "Full", severity.Error}, []any{got.Title, got.Label, got.Severity})
+	})
+}
+
+// A time in which nothing was read is no time a sentence stood.
+func TestAGapCountsForNoSentence(t *testing.T) {
+	for name, clearInGap := range map[string]bool{"cleared in the gap": true, "cleared after it": false} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := registry(t, nil)
+				said := func(title string) {
+					one := record("pod")
+					one.Title = title
+					r.Publish(alerting, []Record{one}, nil)
+				}
+				found(r, Watched)
+				said("stood an hour")
+				time.Sleep(time.Hour)
+				said("stood a second")
+				time.Sleep(time.Second)
+				r.Slept()
+				if clearInGap {
+					r.Publish(alerting, nil, nil)
+				}
+				time.Sleep(8 * time.Hour)
+				r.Woke()
+				found(r, Watched)
+				r.Publish(alerting, nil, nil)
+				cool()
+				entries, _ := r.Resolved(time.Time{})
+				require.Len(t, entries, 1)
+				assert.Equal(t, "stood an hour", entries[0].Record.Title)
+			})
+		})
+	}
 }

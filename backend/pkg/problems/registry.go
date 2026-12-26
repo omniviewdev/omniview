@@ -206,17 +206,32 @@ func (r *Registry) settle(now time.Time) bool {
 	return ended
 }
 
-// retitle keeps how long the sentence that is shown stood, where next says another.
-func (it *item) retitle(next *Record, now time.Time) {
-	if it.shown != nil && it.shown.Title == next.Title {
+// retitle keeps the record that stood longest, where next is worded otherwise than what is shown. mu is held.
+func (r *Registry) retitle(id identity, it *item, next *Record, now time.Time) {
+	if was := it.shown; was != nil && was.Title == next.Title && was.Label == next.Label && was.Severity == next.Severity {
 		return
 	}
 	if it.shown != nil && it.coolUntil.IsZero() {
-		if lasted := now.Sub(it.titledAt); lasted > it.stoodFor {
-			it.stood, it.stoodFor = it.shown.Title, lasted
+		if lasted := r.standing(id, it, now); lasted > it.stoodFor {
+			it.stood, it.stoodFor = it.shown, lasted
 		}
 	}
 	it.titledAt = now
+}
+
+// standing is how long what is shown has stood while it was read: a gap counts for no wording. mu is held.
+func (r *Registry) standing(id identity, it *item, now time.Time) time.Duration {
+	lasted := now.Sub(it.titledAt)
+	for _, g := range r.gapsOf(id, it) {
+		to := g.To
+		if to.IsZero() {
+			to = now
+		}
+		if g.Why != NotStarted && to.After(it.titledAt) {
+			lasted -= to.Sub(later(g.From, it.titledAt))
+		}
+	}
+	return lasted
 }
 
 // show presents what moved, and ends a revision where something that is shown differs. mu is held.
@@ -240,7 +255,7 @@ func (r *Registry) show(now time.Time, changed bool) {
 		}
 		if it.shown == nil || it.shown.Flapping != next.Flapping || !same(it.shown, &next) {
 			copied := next
-			it.retitle(&copied, now)
+			r.retitle(id, it, &copied, now)
 			it.shown = &copied
 			r.changed = true
 		}
@@ -435,7 +450,7 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 		it.openedAt, it.seenAt = now, now
 	case !it.coolUntil.IsZero():
 		it.coolUntil, it.proof, it.blind = time.Time{}, presumed, false
-		it.stood, it.stoodFor, it.titledAt = "", 0, now
+		it.stood, it.stoodFor, it.titledAt = nil, 0, now
 		delete(r.cooling, id)
 		opens = 1
 		it.openedAt = now
@@ -495,6 +510,10 @@ func (r *Registry) clear(id identity, it *item, now time.Time) {
 	it.needsRead = it.needsRead && id.source.Name == checksName
 	r.judge(id, it)
 	it.blind = r.blocked(id, it)
+	// Settled here, before a clear that waits for a read is moved to the time of that read.
+	if it.stood != nil && r.standing(id, it, now) >= it.stoodFor {
+		it.stood = nil
+	}
 	r.cooling[id] = it.coolUntil
 	r.moved[id] = true
 }

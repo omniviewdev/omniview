@@ -106,12 +106,10 @@ func (r *Registry) keepResolved(id identity, it *item, now time.Time) {
 	if it.removals != r.removed(it.shown) {
 		return
 	}
-	// A sentence that came shortly before the problem went may be of what mended it: the one that stood longer is kept.
+	// What was said shortly before the problem went may be of what mended it: the record that stood longer is listed.
 	record := it.shown
-	if it.stoodFor > it.clearedAt.Sub(it.titledAt) {
-		said := *record
-		said.Title = it.stood
-		record = &said
+	if it.stood != nil {
+		record = it.stood
 	}
 	entry := &Resolved{
 		Record: record, FirstSeen: it.first, At: it.clearedAt, After: it.after, ListedAt: now,
