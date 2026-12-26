@@ -36,10 +36,20 @@ func waitOutput(t *testing.T, p *chanPage, text string) pageState {
 	return p.waitFor(text+" in the output", func(s pageState) bool { return strings.Contains(string(s.bytes()), text) })
 }
 
+// titlesAfter is the title frames that the page has when it has taken text in the output and n of them. A title is a fact of the terminal and no position in its output: a sender that is awake while the pump puts a
+// read in the ring sends the output before the title of it is settled, so the text alone does not say that the title came. A page that is sent fewer is given what it has, for the assertion to name.
+func titlesAfter(t *testing.T, p *chanPage, text string, n int) []titleWire {
+	t.Helper()
+	waitOutput(t, p, text)
+	for deadline := time.Now().Add(settle); len(p.state().titles) < n && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	return p.state().titles
+}
+
 func TestTheTitleAProgramSetsIsSaidWithTheFactThatAProgramRunsAndTheFactEndsWithTheProgram(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
 	// cat holds the foreground and writes back what it is typed (the terminal does not echo): a title typed to it is a title a program sets.
-	// What the page has seen of the output is a barrier: the host states a title before it sends the output that follows the read that set it.
 	info := m.startChannel(t, `stty -echo; printf 'up\n'; cat; printf 'after\n'; read x; printf 'barrier\n'; read x`, Options{})
 	page := m.attachTitle(t, info.Cap, nil, false)
 	ready := page.waitReady()
@@ -63,8 +73,7 @@ func TestTheTitleAProgramSetsIsSaidWithTheFactThatAProgramRunsAndTheFactEndsWith
 	page.input("\x04") // the end of input: cat ends and the shell takes the terminal back
 	waitOutput(t, page, "after")
 	page.input("\n")
-	waitOutput(t, page, "barrier")
-	got = page.state().titles
+	got = titlesAfter(t, page, "barrier", 2)
 	guarded(t, "title-detached-when-the-program-ends", func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "mytitle", Program: true}, {V: 1, Title: "mytitle", Program: false}}, got,
 			"the title is the program's no longer: the host says no program runs, and the page shows the shell's name; one frame for each change of the pair")
@@ -77,8 +86,7 @@ func TestATitleTheShellSetsItselfIsNotAProgramsAndASameTitleIsOneFrame(t *testin
 	info := m.startChannel(t, shellTitleScript, Options{})
 	page := m.attachTitle(t, info.Cap, nil, false)
 	page.waitReady()
-	waitOutput(t, page, "done")
-	got := page.state().titles
+	got := titlesAfter(t, page, "done", 1)
 	guarded(t, "same-title-is-one-frame", func() {
 		assert.Len(t, got, 1, "the same title twice is said once")
 	})
@@ -93,8 +101,7 @@ func TestAPageThatDidNotAskIsSentNoTitleFrameAndReadyDoesNotSayOne(t *testing.T)
 	info := m.startChannel(t, shellTitleScript, Options{})
 	asked := m.attachTitle(t, info.Cap, nil, false)
 	asked.waitReady()
-	waitOutput(t, asked, "done")
-	require.Len(t, asked.state().titles, 1, "a page that asks is sent the title")
+	require.Len(t, titlesAfter(t, asked, "done", 1), 1, "a page that asks is sent the title")
 
 	// The page that takes the terminal over does not ask: an unasked frame would break a page of this version 2 that never heard of it.
 	plain := m.attach(t, info.Cap, nil)
@@ -112,8 +119,8 @@ func TestAPageThatComesBackIsSentTheTitleTheHostHoldsAfterReady(t *testing.T) {
 	info := m.startChannel(t, shellTitleScript+`; printf 'barrier\n'; read x`, Options{})
 	first := m.attachTitle(t, info.Cap, nil, false)
 	first.waitReady()
-	waitOutput(t, first, "done")
-	guarded(t, "same-title-is-one-frame", func() { require.Len(t, first.state().titles, 1) })
+	said := titlesAfter(t, first, "done", 1)
+	guarded(t, "same-title-is-one-frame", func() { require.Len(t, said, 1) })
 	first.detach()
 	first.waitClosed()
 
@@ -122,8 +129,7 @@ func TestAPageThatComesBackIsSentTheTitleTheHostHoldsAfterReady(t *testing.T) {
 	second := m.attachTitle(t, info.Cap, &end, false)
 	second.waitReady()
 	second.input("\n")
-	waitOutput(t, second, "barrier")
-	got := second.state().titles
+	got := titlesAfter(t, second, "barrier", 1)
 	guarded(t, "title-sent-to-a-page-that-comes-back", func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "shell title", Program: false}}, got, "a reload gets the title the terminal has, though the bytes that set it are not replayed")
 	})
@@ -180,16 +186,14 @@ func TestACommandTheShellVouchedForMakesTheTitleAProgramsAndItsEndEndsIt(t *test
 	k.print(start)
 	k.print(osc("2;compiling"))
 	k.print("barrier one\n")
-	waitOutput(t, page, "barrier one")
-	got := page.state().titles
+	got := titlesAfter(t, page, "barrier one", 1)
 	guarded(t, "title-of-a-vouched-command", func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "compiling", Program: true}}, got, "the shell said a command runs: the title is a program's even where the shell holds the foreground")
 	})
 
 	k.print(osc("133;D;0") + osc("633;P;Cwd=/tmp;"+k.nonce) + osc("133;A") + "$ ")
 	k.print("barrier two\n")
-	waitOutput(t, page, "barrier two")
-	got = page.state().titles
+	got = titlesAfter(t, page, "barrier two", 2)
 	guarded(t, "title-detached-by-the-end-mark", func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "compiling", Program: true}, {V: 1, Title: "compiling", Program: false}}, got,
 			"the command ended: the host says no program runs, with no title set after it")
@@ -204,8 +208,7 @@ func TestAForgedStartMarkDoesNotMakeATitleAProgramsAndATitleOfAnUnverifiedComman
 	// Any program can print the marks of a prompt and a start: without the line the nonce vouches for, they prove nothing.
 	k.print(osc("133;C") + osc("633;E;build;wrong-nonce") + osc("2;forged"))
 	k.print("barrier\n")
-	waitOutput(t, page, "barrier")
-	got := page.state().titles
+	got := titlesAfter(t, page, "barrier", 1)
 	guarded(t, "forged-start-is-no-program", func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "forged", Program: false}}, got, "a start nobody vouched for is not a program")
 	})
@@ -239,16 +242,14 @@ func TestATitleSetBeforeTheStartMarkIsAProgramsWhenTheShellVouchesForTheCommandA
 	waitTitles(t, page, 1)
 	k.print(osc("633;E;build;"+k.nonce) + osc("133;C"))
 	k.print("barrier one\n")
-	waitOutput(t, page, "barrier one")
-	got := page.state().titles
+	got := titlesAfter(t, page, "barrier one", 2)
 	guarded(t, "preexec-title-is-decided-at-the-start-mark", func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "build", Program: false}, {V: 1, Title: "build", Program: true}}, got,
 			"the title came before the start mark, in another read: the start mark makes it a program's")
 	})
 	k.print(osc("133;D;0") + osc("133;A") + "$ ")
 	k.print("barrier two\n")
-	waitOutput(t, page, "barrier two")
-	got = page.state().titles
+	got = titlesAfter(t, page, "barrier two", 3)
 	guarded(t, "preexec-title-is-decided-at-the-start-mark", func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "build", Program: false}, {V: 1, Title: "build", Program: true}, {V: 1, Title: "build", Program: false}}, got, "and the end of the command ends it")
 	})
@@ -261,8 +262,7 @@ func TestATitleAndItsStartMarkInOneReadAreOneFrameThatSaysAProgramRuns(t *testin
 	page.waitReady()
 	// The fake shell is quiet until it is typed to, so what the test hands the terminal is exactly one read.
 	k.f.m.deliverChannel(k.f.m.chanOf(t, k.info), []byte(osc("133;A")+"$ "+osc("133;B")+"build\r\n"+osc("2;build")+osc("633;E;build;"+k.nonce)+osc("133;C")+"barrier\n"))
-	waitOutput(t, page, "barrier")
-	got := page.state().titles
+	got := titlesAfter(t, page, "barrier", 1)
 	guarded(t, "preexec-title-is-decided-at-the-start-mark", func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "build", Program: true}}, got, "one read is one change of the pair: the title was never stated as the shell's")
 	})
@@ -282,8 +282,7 @@ func TestASenderThatIsBehindSaysTheTitleTheTerminalHasAndNotTheOneItReplaced(t *
 	k.f.m.deliverChannel(s, []byte(osc("2;build")))
 	k.f.m.deliverChannel(s, []byte(osc("633;E;build;"+k.nonce)+osc("133;C")+"barrier\n"))
 	page.f.release()
-	waitOutput(t, page, "barrier")
-	got := page.state().titles
+	got := titlesAfter(t, page, "barrier", 1)
 	guarded(t, "preexec-title-is-decided-at-the-start-mark", func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "build", Program: true}}, got, "the pair that was replaced before it could be sent is not sent")
 	})
@@ -298,8 +297,7 @@ func TestATitleFromBeforeThePromptIsNotMadeAProgramsByTheNextCommand(t *testing.
 	k.print(osc("2;user@host: ~"))
 	k.print(osc("133;A") + "$ " + osc("133;B") + "ls\r\n" + osc("633;E;ls;"+k.nonce) + osc("133;C"))
 	k.print("barrier\n")
-	waitOutput(t, page, "barrier")
-	got := page.state().titles
+	got := titlesAfter(t, page, "barrier", 1)
 	guarded(t, "stale-title-is-not-made-a-programs", func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "user@host: ~", Program: false}}, got, "a title set before the prompt is the shell's: a command that sets none does not borrow it")
 	})
@@ -322,8 +320,7 @@ func TestAnEmptyTitleTakesTheTitleBackAndSaysNoProgramRunsUnderIt(t *testing.T) 
 	waitTitles(t, page, 1)
 	page.input("\x1b]2;\x07\n")
 	page.input("two\n")
-	waitOutput(t, page, "two")
-	got := page.state().titles
+	got := titlesAfter(t, page, "two", 2)
 	guardedAny(t, append([]string{"empty-title-is-no-program"}, programFaults()...), func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "mytitle", Program: true}, {V: 1, Title: "", Program: false}}, got, "the program took its title back while it still runs: no title, and no program under it")
 	})
@@ -337,8 +334,7 @@ func TestATitleThePromptDrawsBetweenItsMarksIsNotMadeAProgramsByTheNextCommand(t
 	k.print(osc("133;A") + osc("0;user@host: ~") + "$ " + osc("133;B"))
 	k.print("ls\r\n" + osc("633;E;ls;"+k.nonce) + osc("133;C"))
 	k.print("barrier\n")
-	waitOutput(t, page, "barrier")
-	got := page.state().titles
+	got := titlesAfter(t, page, "barrier", 1)
 	guarded(t, "prompt-title-is-not-made-a-programs", func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "user@host: ~", Program: false}}, got, "the PS1's title, drawn between the marks of the prompt, is the shell's")
 	})
@@ -353,8 +349,7 @@ func TestATitleThePromptDrawsIsNotMadeAProgramsWhenTheStartMarkComesInAReadOfIts
 	k.print("ls\r\n" + osc("633;E;ls;"+k.nonce))
 	k.print(osc("133;C"))
 	k.print("barrier\n")
-	waitOutput(t, page, "barrier")
-	got := page.state().titles
+	got := titlesAfter(t, page, "barrier", 1)
 	guarded(t, "prompt-title-is-not-made-a-programs", func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "user@host: ~", Program: false}}, got, "the PS1's title is the shell's, whichever read the start mark is in")
 	})
@@ -386,15 +381,13 @@ func TestAPromptTitleInTheReadOfTheStartMarkIsNotTheCommandsAndAPreexecTitleIs(t
 	page.waitReady()
 	k.print(osc("133;A") + osc("0;user@host: ~") + "$ " + osc("133;B") + "ls\r\n" + osc("633;E;ls;"+k.nonce) + osc("133;C"))
 	k.print("barrier one\n")
-	waitOutput(t, page, "barrier one")
-	got := page.state().titles
+	got := titlesAfter(t, page, "barrier one", 1)
 	guardedAny(t, append([]string{"pending-prompt-title-is-not-made-a-programs"}, programFaults()...), func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "user@host: ~", Program: false}}, got, "one read held the prompt with its title and the start mark: the title is the shell's")
 	})
 	k.print(osc("133;D;0") + osc("133;A") + "$ " + osc("133;B") + osc("2;build") + "build\r\n" + osc("633;E;build;"+k.nonce) + osc("133;C"))
 	k.print("barrier two\n")
-	waitOutput(t, page, "barrier two")
-	got = page.state().titles
+	got = titlesAfter(t, page, "barrier two", 2)
 	guardedAny(t, append([]string{"pending-preexec-title-is-made-a-programs"}, programFaults()...), func() {
 		require.NotEmpty(t, got)
 		assert.Equal(t, titleWire{V: 1, Title: "build", Program: true}, got[len(got)-1], "a title set after the prompt, in the read of the start mark, is the command's")
@@ -410,8 +403,7 @@ func TestARemotePromptTitleWhileAVouchedCommandRunsIsTheCommandsTitle(t *testing
 	k.print(osc("133;A") + "$ " + osc("133;B") + "ssh host\r\n" + osc("633;E;ssh host;"+k.nonce) + osc("133;C"))
 	k.print(osc("133;A") + osc("0;remote: ~") + "remote$ " + osc("133;B"))
 	k.print("barrier\n")
-	waitOutput(t, page, "barrier")
-	got := page.state().titles
+	got := titlesAfter(t, page, "barrier", 1)
 	guarded(t, "remote-prompt-title-is-the-commands", func() {
 		require.NotEmpty(t, got)
 		assert.Equal(t, titleWire{V: 1, Title: "remote: ~", Program: true}, got[len(got)-1], "a command is running: the remote prompt's title is its title")
