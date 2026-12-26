@@ -1081,7 +1081,8 @@ func deleteChildOutcome(request resourcev2.MutationRequest, reference resourcev2
 		outcome.Error.NotDispatched = !sent
 	}
 	return outcome, ActionSnapshot{
-		Sequence: 1, Event: ActionEventDTO{Type: event, Data: nil, Error: nil, Activity: nil}, Terminal: true, ResultUnavailable: false,
+		// The record says of a delete what it says of any other write: whether the provider refused it.
+		Sequence: 1, Event: ActionEventDTO{Type: event, Data: nil, Error: nil, Activity: nil, Run: nil, refused: sent && refused(err)}, Terminal: true, ResultUnavailable: false,
 	}
 }
 

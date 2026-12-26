@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 50,
+  "revision": 51,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:c1b07901fc3d1559cf448fe537314fba6f1c1a4751dc9fa2b271ff87783a3aae",
+  "digest": "sha256:d06985c4039196d3c8b819febde5aab763780055bc914b0fb452488606e4286d",
   "items": [
     {
       "key": "export:AccessChip",
@@ -14692,6 +14692,10 @@
     {
       "key": "member:SheetProps.footer",
       "since": 0
+    },
+    {
+      "key": "member:SheetProps.holdTop",
+      "since": 51
     },
     {
       "key": "member:SheetProps.icon",
