@@ -502,11 +502,16 @@
   .root[data-ov-column-groups] .columnGroup .groupName {
     position: sticky;
     inset-block-start: auto;
-    inset-inline-start: calc(var(--_target-basis, 0px) + 3 * var(--ov-spacing-8));
+    inset-inline-start: calc(var(--_pinned, 0px) + var(--ov-spacing-8));
     contain: none;
     inline-size: max-content;
     max-inline-size: 180px;
     min-block-size: 0;
+  }
+
+  /* The end of a group passes under the pinned names, and not over them. */
+  .root[data-ov-column-groups] .corner {
+    z-index: 1;
   }
 
   :is(.columnGroup, .column, .cell)[data-ov-group-start] {

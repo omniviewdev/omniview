@@ -42,6 +42,51 @@ it('keeps denied regions visible but out of inspection and clears the previous d
   expect(detail.textContent).toBe('');
 });
 
+it('lets the names of column groups stop where the pinned names really end, however wide they become', () => {
+  let width = 212;
+  let resized = () => {};
+  const disconnect = vi.fn();
+  // Only the corner is told of: the names in the cells watch themselves for another reason.
+  vi.stubGlobal('ResizeObserver', class {
+    #corner = false;
+    readonly #told: () => void;
+    constructor(told: () => void) {
+      this.#told = told;
+    }
+
+    observe(seen: HTMLElement) {
+      if (seen.dataset.ovPart === 'corner') {
+        this.#corner = true;
+        resized = this.#told;
+      }
+    }
+
+    unobserve() {}
+
+    disconnect() {
+      if (this.#corner) {
+        disconnect();
+      }
+    }
+  });
+  const measured = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return { width: this.dataset.ovPart === 'corner' ? width : 0 } as DOMRect;
+  });
+  try {
+    const { container, unmount } = render(<examples.ColumnGroupsWholeTable />);
+    const pinned = () => container.querySelector<HTMLElement>('[data-ov-part="column-group"]')?.style.getPropertyValue('--_pinned');
+    expect(pinned()).toBe('212px');
+    width = 340;
+    act(resized);
+    expect(pinned()).toBe('340px');
+    unmount();
+    expect(disconnect).toHaveBeenCalledOnce();
+  } finally {
+    measured.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 describe('Matrix header hues', () => {
   it('draw a swatch in the hue of the row or the column before its name, for the eye only', () => {
     render(

@@ -1,9 +1,10 @@
-import { memo, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { memo, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import bars from '../../shared/placeholder.module.css';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import type { DataColor } from '../../theme/dataColor';
 import type { ChipTone } from '../Chip';
+import { useMeasure } from '../DataTable/useMeasure';
 import { Icon, type IconName } from '../Icon';
 import { Link, type LinkTarget } from '../Link';
 import { MiddleEllipsis } from '../MiddleEllipsis';
@@ -333,11 +334,24 @@ function Skeleton({ span, identities }: { readonly span: number; readonly identi
   ))}</tbody>;
 }
 
+const outerWidth = (element: Element) => element.getBoundingClientRect().width;
+
+/** The headings of the groups of columns. Each stops beside the pinned names, whose widest name, a control or the text size can change at any time; then the headings alone are drawn again. */
+function ColumnGroupNames({ corner, runs, columns }: { readonly corner: RefObject<HTMLElement | null>; readonly runs: readonly ColumnRun[]; readonly columns: readonly MatrixHeader[] }) {
+  const pinned = useMeasure(corner, outerWidth, 0);
+  return runs.map(({ start, span, group }) => (
+    <th key={start} className={styles.columnGroup} scope="colgroup" colSpan={span} data-ov-part="column-group" data-ov-group-start={beginsGroup(columns, start)} style={{ '--_pinned': `${String(pinned)}px` }}>
+      <GroupName group={group} closed={false} onToggle={undefined} />
+    </th>
+  ));
+}
+
 function MatrixView({ label, corner, cornerControl, rows, columns, layout, columnSizing, markAlign, cell, groupDisclosure, viewport, pending, activity, ...rest }: MatrixProps): ReactElement | null {
   const plan = useMemo(() => planRows(rows, groupDisclosure?.collapsed), [rows, groupDisclosure?.collapsed]);
   // The window subscribes in a child layout effect, before a parent's DOM ref would be attached on the first commit.
   const [region, setRegion] = useState<HTMLDivElement | null>(null);
   const probe = useRef<HTMLSpanElement>(null);
+  const pinned = useRef<HTMLTableCellElement>(null);
   const skeleton = pending === true && rows.length === 0;
   const showRows = rows.length > 0 && (viewport !== undefined || columns.length > 0);
   const hasControl = Boolean(cornerControl);
@@ -375,17 +389,13 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
         <thead>
           <tr>
             {grouped && !hasControl ? <th className={styles.groupCorner} scope="col" rowSpan={headRows} data-ov-part="group-corner">{groupName}</th> : null}
-            <th className={controlInGroup ? styles.groupCorner : styles.corner} scope="col" rowSpan={headRows} data-ov-part={controlInGroup ? 'group-corner' : 'corner'}
+            <th ref={controlInGroup ? undefined : pinned} className={controlInGroup ? styles.groupCorner : styles.corner} scope="col" rowSpan={headRows} data-ov-part={controlInGroup ? 'group-corner' : 'corner'}
               aria-label={hasControl ? controlInGroup ? 'Group' : corner || 'Target' : undefined}>
               {hasControl ? <div className={styles.cornerControl} data-ov-part="corner-control">{controlInGroup ? groupName : cornerName}{cornerControl}</div> : cornerName}
             </th>
-            {controlInGroup ? <th className={styles.corner} scope="col" rowSpan={headRows} data-ov-part="corner">{cornerName}</th> : null}
+            {controlInGroup ? <th ref={pinned} className={styles.corner} scope="col" rowSpan={headRows} data-ov-part="corner">{cornerName}</th> : null}
             {skeleton && !columns.length ? Array.from({ length: span }, (_, i) => <th key={i} className={styles.column} aria-hidden="true"><span className={bars.bar} /></th>) : null}
-            {runs.length > 0 ? runs.map(({ start, span: across, group }) => (
-              <th key={start} className={styles.columnGroup} scope="colgroup" colSpan={across} data-ov-part="column-group" data-ov-group-start={beginsGroup(columns, start)}>
-                <GroupName group={group} closed={false} onToggle={undefined} />
-              </th>
-            )) : names}
+            {runs.length > 0 ? <ColumnGroupNames key={String(controlInGroup)} corner={pinned} runs={runs} columns={columns} /> : names}
           </tr>
           {runs.length > 0 ? <tr>{names}</tr> : null}
         </thead>

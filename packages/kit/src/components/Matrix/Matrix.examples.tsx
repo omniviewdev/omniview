@@ -312,6 +312,27 @@ export const ManyColumnGroups = () => (
   </div>
 );
 
+/** Without a viewport every row is there, and the pinned names are as wide as the longest of them. */
+export const ColumnGroupsWholeTable = () => (
+  <div className={styles.fluid}>
+    <Matrix label="Versions of six apps" corner="App" markAlign="start" rows={APPS.slice(0, 6)} columns={FORTY} cell={running} />
+  </div>
+);
+
+/** Controls in the corner make the pinned names wider. The headings stop beside them. */
+export function ColumnGroupsWithControls() {
+  const [behind, setBehind] = useState(false);
+  const [health, setHealth] = useState(true);
+  return (
+    <div className={styles.fluid}>
+      <Matrix layout="expanded" columnSizing="content" markAlign="start" label="Versions of the apps that are behind" corner="App"
+        cornerControl={<><Checkbox label="Only what is behind" checked={behind} onCheckedChange={setBehind} /><Checkbox label="With what is not healthy" checked={health} onCheckedChange={setHealth} /></>}
+        rows={behind ? APPS.filter(({ id }) => Number(id) % 3 === 0) : APPS} columns={FORTY} viewport={{ maxRows: 10 }}
+        cell={(row, column) => running(row, column)?.slice(health ? 0 : 1) ?? null} />
+    </div>
+  );
+}
+
 /** The quiet first-load state keeps the actual headings in place, without inventing rows or marks. */
 export const Pending = () => (
   <div className={styles.frame}>
