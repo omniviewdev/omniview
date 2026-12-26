@@ -396,6 +396,11 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	if err == nil {
 		err = h.runs.refuses(pluginID, "", request.Route.Connection)
 	}
+	answered := func() {}
+	if err == nil {
+		plan.Context, answered, err = h.AwaitWrite(plan.Context, pluginID, "", plan.DisplayName, recording)
+	}
+	defer answered()
 	if err == nil {
 		err = pending.commit()
 	}
@@ -512,7 +517,7 @@ func (h *Hub) askApply(pending *pendingConsent, recording Recording, place *seat
 	err = h.askSeated(askingAbout(pending.ctx, recording), place, confirmation)
 	pending.answered(err == nil)
 	if err == nil {
-		KeepRunning(pending.ctx)
+		err = KeepRunning(pending.ctx)
 	}
 	return err
 }

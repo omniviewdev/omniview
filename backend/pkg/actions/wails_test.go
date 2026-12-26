@@ -444,12 +444,11 @@ func TestWailsTrackedStreamRefreshesOnlyIssuingCatalog(t *testing.T) {
 			require.NoError(t, err)
 
 			result, err := service.Run(ctx, pipelineGuardPlugin, laneTracked, string(encoded))
+			// The window is answered at the admission, whatever the plugin says next: the record tells it.
+			require.NoError(t, err)
+			require.NotNil(t, result.Record)
 			if test.ready {
-				require.NoError(t, err)
-				require.NotNil(t, result.Record)
 				require.Empty(t, issuer.events)
-			} else {
-				requireActionBindingCode(t, err, actionResetRequired)
 			}
 			finish()
 			event := receiveConsentTest(t, issuer.events)

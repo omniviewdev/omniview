@@ -374,6 +374,13 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	} else {
 		admissionErr = ErrCannotRunActions
 	}
+	send := ctx
+	if admissionErr == nil && action.writes() {
+		var answered func()
+		descriptor := action.Request.ExpectedDescriptor
+		send, answered, admissionErr = h.AwaitWrite(ctx, pluginID, descriptor.ConnectionOwner, descriptor.Label, recording)
+		defer answered()
+	}
 	if admissionErr != nil {
 		if observation != nil {
 			observation.reject(admissionErr, action.consent)
@@ -387,7 +394,7 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		defer stop()
 	}
 
-	value, dispatched, replyErr := h.callUnary(ctx, pluginID, action, prepared, func() { markDispatched(recording) })
+	value, dispatched, replyErr := h.callUnary(send, pluginID, action, prepared, func() { markDispatched(recording) })
 	if !dispatched {
 		// The grant of a borrowed connection could not be made: nothing reached the plugin, as for any refusal before dispatch.
 		if observation != nil {
@@ -431,10 +438,12 @@ func (h *Hub) commitUnaryDispatch(ctx context.Context, pluginID string, action p
 	if err := h.validateActionDispatch(admissionCtx, pluginID, action, false); err != nil {
 		return err
 	}
+	if err := keepWrite(ctx, action); err != nil {
+		return err
+	}
 	if err := action.consent.commit(); err != nil {
 		return err
 	}
-	keepWrite(ctx, action)
 	if proof != nil {
 		return proof.consume(ctx, admissionCtx, action.Request)
 	}
@@ -541,6 +550,8 @@ func unobservedActionEvent(err error, requestID string) ActionEventDTO {
 	var reply *resourcev2.ResourceOperationError
 	if status.Code(err) == codes.Unavailable && !errors.As(err, &reply) {
 		event.Error.Detail = hostactivity.PluginStopped
+	} else if errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded {
+		event.Error.Detail = hostactivity.TimedOut
 	}
 	return event
 }
@@ -569,7 +580,7 @@ type activityLaunch struct {
 }
 
 // StartResourceAction runs an advertised mutation with its host-owned activity.
-// Unary actions return after admission and consent; streams also wait for readiness.
+// A window is answered after admission and consent; a stream started for another caller also waits for readiness.
 func (h *Hub) StartResourceAction(ctx context.Context, input sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error) {
 	if input.ParentID != "" {
 		return sdkactivity.Record{}, resourcev2.NewError("INVALID_REQUEST", "Action activity parents are assigned by the host.")
@@ -663,7 +674,12 @@ func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input re
 		tellNeverStarted(action.Context, recording, observer, err)
 		return launch, err
 	}
-	if err = action.Context.Err(); err == nil {
+	// The run is on its way from here, and the window is answered: the end of its call, which the answer is, ends it no more. Where the call had ended
+	// before, nothing is sent.
+	if err = keepWrite(ctx, action); err == nil {
+		err = action.Context.Err()
+	}
+	if err == nil {
 		err = action.consent.detachCaller()
 	}
 	// A shutdown waits for a fix run until the observer was told how it ended.
@@ -705,14 +721,63 @@ func (h *Hub) startTrackedStream(pluginID string, action preparedAction, present
 		return launch, err
 	}
 	action.Context = streamCtx
-	id, recording, err := h.openStream(streamCtx, pluginID, action, presentation, parentID, observer, publication, nil)
-	launch.recording = recording
-	if err != nil {
-		h.host.Finish(streamCtx, &err)
-	} else {
-		launch.cancel = func() error { return h.runs.requestCancellation(id) }
+	open := func(ctx context.Context, action preparedAction) (activityLaunch, error) {
+		id, recording, openErr := h.openStream(ctx, pluginID, action, presentation, parentID, observer, publication, nil)
+		opened := activityLaunch{recording: recording, cancel: nil, start: nil}
+		if openErr != nil {
+			h.host.Finish(ctx, &openErr)
+		} else {
+			opened.cancel = func() error { return h.runs.requestCancellation(id) }
+		}
+		return opened, openErr
 	}
+	if publication == streamTracked && parentID == "" && observer == nil && windowRun(streamCtx) {
+		return answerAtAdmission(streamCtx, action, open)
+	}
+	launch, err = open(streamCtx, action)
 	return launch, err
+}
+
+// windowRun says whether a call is a run that the person's own window asked for and waits for.
+func windowRun(ctx context.Context) bool {
+	request, ok := invocation.FromContext(ctx)
+	return ok && request.Principal().Kind() == invocation.KindWindow && pageLaneOf(ctx) == ""
+}
+
+// answerAtAdmission runs open and answers as soon as the run is admitted: asked and approved where it is asked, recorded, and about to be sent. A stream's
+// first event may be far off, and a window that waited for it would take a page left meanwhile for the end of an action that goes on. From the admission on
+// the record tells what becomes of the run, as for a write that is one call.
+func answerAtAdmission(call context.Context, action preparedAction, open func(context.Context, preparedAction) (activityLaunch, error)) (activityLaunch, error) {
+	ctx, release := FollowCaller(call)
+	admitted := make(chan Recording, 1)
+	action.Context = ctx
+	action.admitted = func(recording Recording) {
+		// A call that ended by now takes the run with it: open says so.
+		if KeepRunning(ctx) == nil {
+			admitted <- recording
+		}
+	}
+	type opened struct {
+		launch activityLaunch
+		err    error
+	}
+	done := make(chan opened, 1)
+	go func() {
+		defer release()
+		launch, err := open(ctx, action)
+		done <- opened{launch, err}
+	}()
+	select {
+	case recording := <-admitted:
+		return activityLaunch{recording: recording, cancel: nil, start: nil}, nil
+	case result := <-done:
+		select {
+		case recording := <-admitted:
+			return activityLaunch{recording: recording, cancel: nil, start: nil}, nil
+		default:
+			return result.launch, result.err
+		}
+	}
 }
 
 func (h *Hub) runTrackedAction(pluginID string, action preparedAction, recording Recording, observer func(ActionSnapshot)) {

@@ -361,7 +361,7 @@ func (h *Hub) askSeated(ctx context.Context, place *seat, confirmation access.Co
 		return err
 	}
 	if approved {
-		return nil
+		return heedCall(ctx)
 	}
 	return consentRefusal(reason)
 }
@@ -750,7 +750,9 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	if err = h.askApprover(ctx, confirmation); err != nil {
 		return err
 	}
-	keepWrite(ctx, *action)
+	if err = keepWrite(ctx, *action); err != nil {
+		return err
+	}
 	if err = recheckActionPolicy(ctx); err != nil {
 		return err
 	}
@@ -899,7 +901,11 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		approval.end()
 		return parent, children, nil, err
 	}
-	KeepRunning(approval.ctx)
+	if err = KeepRunning(approval.ctx); err != nil {
+		finishBatchRefusal(wait, parent, children, err)
+		approval.end()
+		return parent, children, nil, err
+	}
 	return parent, children, approval, nil
 }
 
@@ -1123,7 +1129,7 @@ func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, t
 	confirmation.DependentCounts, confirmation.LinkedEvidence = &evidence.Counts, evidence.Linked
 	err = h.askApprover(ctx, confirmation)
 	if err == nil {
-		KeepRunning(ctx)
+		err = KeepRunning(ctx)
 	}
 	return err
 }

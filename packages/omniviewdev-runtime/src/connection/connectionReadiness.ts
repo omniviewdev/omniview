@@ -232,11 +232,12 @@ function listen() {
       entry.actionEventsEpoch = actionEventsEpoch;
       invalidate(entry, snapshot, data.status === 'CONNECTED');
     }),
+    // What the host says of why is its log's: a page is told in words of the window's.
     Events.On('plugin/crash', ({ data, sender }) => {
-      if (fromHost(sender)) invalidatePlugin(data.pluginID, data.error || 'The plugin stopped unexpectedly.');
+      if (fromHost(sender)) invalidatePlugin(data.pluginID, 'The plugin stopped unexpectedly.');
     }),
     Events.On('plugin/crash_recovery_failed', ({ data, sender }) => {
-      if (fromHost(sender)) invalidatePlugin(data.pluginID, data.error || 'Plugin recovery failed.');
+      if (fromHost(sender)) invalidatePlugin(data.pluginID, 'Plugin recovery failed.');
     }),
     Events.On('plugin/recovered', ({ data, sender }) => {
       if (fromHost(sender)) recoverPlugin(data.pluginID);
@@ -244,7 +245,7 @@ function listen() {
     Events.On('plugin/state_change', ({ data, sender }) => {
       if (!fromHost(sender)) return;
       if (data.to === 'Running') recoverPlugin(data.pluginID);
-      else invalidatePlugin(data.pluginID, data.reason || `The plugin is ${data.to}.`);
+      else invalidatePlugin(data.pluginID, 'The plugin is not running.');
     }),
   ];
   if (typeof window !== 'undefined') {

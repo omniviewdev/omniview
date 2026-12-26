@@ -1805,6 +1805,17 @@ describe('the next window for a question that names its subject', () => {
     expect(within(factOf(agent.prompt, 'Asked by')).getByText('External agent').closest('[data-ov-tone]')).toHaveAttribute('data-ov-tone', 'warning');
   });
 
+  it('says what changed since the yes above what depends on the targets, where a small window shows it', async () => {
+    const counted = (at: number) => ({ ...deleteTarget(at), evidence: { dependentCounts: { reason: 'notCounted' } } });
+    const { prompt } = await showWire({
+      ...nativeDelete, label: 'Delete', title: 'Changed since you were asked', message: 'New dependent Pod web-1. This cannot be undone.',
+      subject: { name: '2 resources', kind: 'Widget', meta: 'connection-42' },
+      argumentsJSON: deleteArguments([counted(1), counted(2)]),
+    });
+    const said = prompt.getByText('New dependent Pod web-1. This cannot be undone.');
+    expect(said.compareDocumentPosition(prompt.getByText('Dependents'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it('names a batch by its count and keeps one target by its name', async () => {
     const wire = {
       ...nativeDelete, label: 'Delete', title: 'Delete resources', message: 'Deleting these resources cannot be undone.',

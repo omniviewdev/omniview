@@ -119,13 +119,44 @@ func (w *testWindows) pluginUI(id uint) context.Context {
 type lastRequest struct {
 	t   *testing.T
 	end context.CancelFunc
+	// unheard has the calls made from now on end without what follows them having heard of it, until it does.
+	unheard bool
 }
 
+// context is a call of a window as the window's binding follows it.
 func (l *lastRequest) context(parent context.Context) context.Context {
-	ctx, end := context.WithCancel(parent)
-	l.t.Cleanup(end)
-	l.end = end
-	return ctx
+	var call context.Context
+	if l.unheard {
+		late := &unheardCall{Context: parent, ended: new(atomic.Bool), done: make(chan struct{})}
+		l.end = func() { late.ended.Store(true) }
+		l.t.Cleanup(func() { close(late.done) })
+		call = late
+	} else {
+		ctx, end := context.WithCancel(parent)
+		l.t.Cleanup(end)
+		l.end = end
+		call = ctx
+	}
+	followed, release := FollowCaller(call)
+	l.t.Cleanup(release)
+	return followed
+}
+
+// unheardCall is a call that has ended and whose followers have not been told: its error says so at once, and what context.AfterFunc was set to do on it
+// runs later, as it may with any call. Here it is later than everything the test does.
+type unheardCall struct {
+	context.Context
+	ended *atomic.Bool
+	done  chan struct{}
+}
+
+func (c *unheardCall) Done() <-chan struct{} { return c.done }
+
+func (c *unheardCall) Err() error {
+	if c.ended.Load() {
+		return context.Canceled
+	}
+	return c.Context.Err()
 }
 
 func (l *lastRequest) giveUp() { l.end() }
@@ -136,6 +167,8 @@ type approverRig struct {
 	ask func(window uint) <-chan string
 	// giveUp ends the context of the request made last, as a caller does that stops waiting.
 	giveUp func()
+	// last holds the call of the request made last.
+	last *lastRequest
 	// closeWindow closes window id, as its user does.
 	closeWindow func(window uint)
 	// quit is the application ending: the hub revokes every question that stands.
@@ -235,7 +268,7 @@ func openActionRig(t *testing.T, person *scriptedApprover) approverRig {
 		Input      resourcev2.Value             `json:"input"`
 	}{TypeTarget: request.TypeTarget, Input: request.Input})
 	require.NoError(t, err)
-	last := &lastRequest{t: t, end: nil}
+	last := &lastRequest{t: t, end: nil, unheard: false}
 	run := func(ctx context.Context) string {
 		_, runErr := hub.Action(ctx, pipelineGuardPlugin, request)
 		return outcomeOf(runErr)
@@ -246,6 +279,7 @@ func openActionRig(t *testing.T, person *scriptedApprover) approverRig {
 			return goOutcome(func() string { return run(ctx) })
 		},
 		giveUp:      last.giveUp,
+		last:        last,
 		closeWindow: windows.closeWindow,
 		quit:        hub.StopConsent,
 		foreign: map[string]func() string{
@@ -301,7 +335,7 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 		Targets []target               `json:"targets"`
 	}{Route: first.Route, Input: first.Input, Targets: targets})
 	require.NoError(t, err)
-	last := &lastRequest{t: t, end: nil}
+	last := &lastRequest{t: t, end: nil, unheard: false}
 	run := func(ctx context.Context) string {
 		_, runErr := f.hub.RunBulk(ctx, pipelineGuardPlugin, f.input)
 		return outcomeOf(runErr)
@@ -312,6 +346,7 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 			return goOutcome(func() string { return run(ctx) })
 		},
 		giveUp:      last.giveUp,
+		last:        last,
 		closeWindow: windows.closeWindow,
 		quit:        f.hub.StopConsent,
 		foreign: map[string]func() string{
@@ -345,6 +380,95 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 func laneRequestJSON(token string) string {
 	const reference = `{"address":{"provider":"native","authority":"bound","type":"objects","scope":[],"id":"opaque"},"incarnation":"uid"}`
 	return `{"route":{"connection":"conn-1"},"targets":[{"reference":` + reference + `}],"token":"` + token + `"}`
+}
+
+func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
+	f := newWailsDeleteFixture(t)
+	controller, ok := f.service.controller.(*wailsLaneController)
+	require.True(t, ok)
+	controller.SetBroker(rigBroker(person))
+	callers := map[uint]context.Context{1: f.caller, 2: f.otherCaller}
+	closers := map[uint]func() context.Context{1: f.replaceCaller, 2: f.replaceOther}
+	last := &lastRequest{t: t, end: nil, unheard: false}
+	reference := resourcev2.ResourceReference{
+		Address: resourcev2.ResourceAddress{
+			Provider: "native", Authority: "bound", Type: "objects", Scope: []resourcev2.ScopeEntry{}, ID: "opaque",
+		},
+		Incarnation: new("uid"),
+	}
+	type target struct {
+		Reference resourcev2.ResourceReference `json:"reference"`
+	}
+	arguments, err := json.Marshal(struct {
+		Route   resourcev2.AccessRoute `json:"route"`
+		Input   resourcev2.Value       `json:"input"`
+		Targets []target               `json:"targets"`
+	}{
+		Route: resourcev2.AccessRoute{Connection: "conn-1"}, Input: resourcev2.Value{Kind: "null"},
+		Targets: []target{{Reference: reference}},
+	})
+	require.NoError(t, err)
+	// The hub's own entry for a caller that is not one of the lane's windows: the lane admits only a window before it reaches it.
+	hubCall := func(ctx context.Context) string {
+		var input DeleteBatchRequest
+		require.NoError(t, json.Unmarshal([]byte(laneRequestJSON(wailsTestDeleteToken())), &input))
+		_, runErr := controller.RunDeleteBatch(ctx, wailsTestDeletePlugin, input)
+		return outcomeOf(runErr)
+	}
+	_, scope, err := f.service.windows.AdmitCaller(f.caller)
+	require.NoError(t, err)
+	return approverRig{
+		ask: func(window uint) <-chan string {
+			token := wailsTestDeleteToken()
+			ctx := last.context(callers[window])
+			return goOutcome(func() string {
+				result, runErr := f.service.Run(ctx, wailsTestDeletePlugin, laneDelete, laneRequestJSON(token))
+				if runErr != nil {
+					return outcomeOf(runErr)
+				}
+				if result.Delete == nil || len(result.Delete.Outcomes) != 1 || result.Delete.Outcomes[0].Status != "accepted" {
+					return "not accepted"
+				}
+				return "ran"
+			})
+		},
+		giveUp: last.giveUp,
+		last:   last,
+		closeWindow: func(window uint) {
+			closers[window]()
+		},
+		quit: controller.StopConsent,
+		foreign: map[string]func() string{
+			"host": func() string {
+				_, runErr := f.service.Run(invocation.HostContext(t.Context()), wailsTestDeletePlugin, laneDelete, laneRequestJSON(wailsTestDeleteToken()))
+				return outcomeOf(runErr)
+			},
+			"automation": func() string { return hubCall(automationCaller(t)) },
+			"plugin":     func() string { return hubCall(invocation.ForPlugin(wailsTestDeletePlugin).Context(t.Context())) },
+			"plugin UI": func() string {
+				return hubCall(invocation.ForPluginUI(wailsTestDeletePlugin, scope.Principal()).Context(t.Context()))
+			},
+		},
+		question: func(uint) access.Confirmation {
+			return access.Confirmation{
+				ShowConnectionID: true, // The host of the fixture has no list of names.
+				PluginID:         wailsTestDeletePlugin, ConnectionID: "conn-1", ArgumentsJSON: string(arguments), Kind: string(invocation.KindWindow),
+				Target: invocation.Target{
+					Provider: wailsTestDeletePlugin, Connection: "conn-1", ResourceType: "objects", Object: "opaque", Action: DeleteActionID,
+					Scope: map[string]string{"resource-scope": "[]", invocationAuthority: "bound"},
+				},
+				CatalogRevision: 1, Stage: "resource-delete", Title: "Delete objects opaque?",
+				TitleParts: []access.TitlePart{{Text: "Delete objects ", Value: false, Name: ""}, {Text: "opaque", Value: true, Name: ""}, {Text: "?", Value: false, Name: ""}},
+				Subject:    &access.Subject{Name: "opaque", Kind: "objects", Meta: "conn-1"},
+				Message:    "This cannot be undone.", Label: "Delete",
+				Effect: string(sdkaction.EffectDestructive), ProviderDeclared: false, DescriptorDigest: "descriptor", Generation: "generation",
+				Incarnation: "uid",
+			}
+		},
+		effects:    func() int { synctest.Wait(); return int(f.dispatched.Load()) },
+		perRequest: 1,
+		records:    func() int { return len(f.activity.Snapshot().Records) },
+	}
 }
 
 func openRawDeleteRig(t *testing.T, person *scriptedApprover) approverRig {
@@ -386,12 +510,13 @@ func openRawDeleteRig(t *testing.T, person *scriptedApprover) approverRig {
 			return outcomeOf(commitErr)
 		})
 	}
-	last := &lastRequest{t: t, end: nil}
+	last := &lastRequest{t: t, end: nil, unheard: false}
 	return approverRig{
 		ask: func(window uint) <-chan string {
 			return run(last.context(windows.caller(window)))
 		},
 		giveUp:      last.giveUp,
+		last:        last,
 		closeWindow: windows.closeWindow,
 		quit:        hub.StopConsent,
 		foreign: map[string]func() string{
@@ -457,13 +582,14 @@ func openCommandRig(t *testing.T, person *scriptedApprover) approverRig {
 			return "refused"
 		}
 	}
-	last := &lastRequest{t: t, end: nil}
+	last := &lastRequest{t: t, end: nil, unheard: false}
 	return approverRig{
 		ask: func(window uint) <-chan string {
 			ctx := last.context(windows.caller(window))
 			return goOutcome(func() string { return run(ctx) })
 		},
 		giveUp:      last.giveUp,
+		last:        last,
 		closeWindow: windows.closeWindow,
 		quit:        hub.StopConsent,
 		foreign: map[string]func() string{
@@ -503,6 +629,7 @@ func approverScenarios() []approverScenario {
 		{"refused", scenarioRefused},
 		{"timed out", scenarioTimedOut},
 		{"the caller gives up", scenarioGaveUp},
+		{"the caller has given up when the person says yes", scenarioGaveUpUnheard},
 		{"the window is closed", scenarioWindowClosed},
 		{"the application quits", scenarioQuit},
 		{"second request while one is pending", scenarioSecondRequest},
@@ -540,6 +667,17 @@ func scenarioGaveUp(t *testing.T, person *scriptedApprover, rig approverRig, wan
 	done := rig.ask(1)
 	<-person.asked
 	rig.giveUp()
+	require.Equal(t, want.gaveUp, <-done)
+	require.Zero(t, rig.effects(), "a request whose caller gave up got through")
+}
+
+// scenarioGaveUpUnheard ends the call just before the yes, too late for anything that follows the call to have heard of it: nothing is done.
+func scenarioGaveUpUnheard(t *testing.T, person *scriptedApprover, rig approverRig, want approverOutcomes) {
+	rig.last.unheard = true
+	done := rig.ask(1)
+	<-person.asked
+	rig.giveUp()
+	person.answer <- true
 	require.Equal(t, want.gaveUp, <-done)
 	require.Zero(t, rig.effects(), "a request whose caller gave up got through")
 }
@@ -710,6 +848,11 @@ func approverPaths() []approverPath {
 		{"bulk", openBulkRig, approverOutcomes{
 			approved: "ran", refused: "DECLINED", gaveUp: "CANCELLED", windowClosed: "CANCELLED", quit: "CANCELLED",
 			timedOut: []string{"TIMEOUT", "CANCELLED"}, first: "ran", second: "ran", secondShown: true,
+			foreign: windowOnly("host", "automation", "plugin", "plugin UI"),
+		}},
+		{"deletion batch", openDeleteLaneRig, approverOutcomes{
+			approved: "ran", refused: "DECLINED", gaveUp: "CANCELLED", windowClosed: "CANCELLED", quit: "CANCELLED",
+			timedOut: []string{"TIMEOUT", "CANCELLED"}, first: "ran", second: "CONFLICT", secondShown: false,
 			foreign: windowOnly("host", "automation", "plugin", "plugin UI"),
 		}},
 		{"raw deletion", openRawDeleteRig, approverOutcomes{
