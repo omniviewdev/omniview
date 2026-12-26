@@ -464,6 +464,8 @@ describe('the sash\'s drag', () => {
     class Observer {
       observe = vi.fn();
 
+      unobserve = vi.fn();
+
       disconnect = vi.fn();
 
       constructor(callback: () => void) {
@@ -512,6 +514,8 @@ describe('a resize of the panel', () => {
     class Observer {
       observe = vi.fn();
 
+      unobserve = vi.fn();
+
       disconnect = vi.fn();
 
       constructor(callback: () => void) {
@@ -547,6 +551,8 @@ describe('the room for one more pane', () => {
     const resized: Array<() => void> = [];
     class Observer {
       observe = vi.fn();
+
+      unobserve = vi.fn();
 
       disconnect = vi.fn();
 

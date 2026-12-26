@@ -8,7 +8,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"unicode/utf16"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,9 +16,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 )
-
-// cut is what the consent page shows of a message.
-const cut = 300
 
 func packageOf(t *testing.T, id, name, version string, extra ...tarEntry) string {
 	t.Helper()
@@ -43,17 +39,15 @@ func TestInstallFromFileNamesThePluginItReplaces(t *testing.T) {
 	question := someone.asked[0]
 	assert.Equal(t, "Update Flux to 9.0.0?", question.Title)
 	assert.Equal(t, "Flux", question.Subject.Name)
-	for _, sentence := range []string{
-		"This replaces “Flux” (flux) 2.0.0. The new code gets its data and saved credentials.",
-		"This file calls itself “Nord Theme”.",
-		"The installed copy came from a registry; this file did not.",
-	} {
-		assert.Contains(t, question.Message[:min(cut, len(question.Message))], sentence)
-	}
+	open, why, _ := strings.Cut(question.Message, "\n\n")
+	assert.Contains(t, open, "Replaces “Flux”. Gets its data and sign-ins.")
+	assert.Contains(t, open, "This file calls itself “Nord Theme”.")
+	assert.Contains(t, why, "This replaces “Flux” (flux) 2.0.0.")
+	assert.Contains(t, why, "The installed copy came from a registry; this file did not.")
 }
 
-// The page cuts the message: the safety sentence and what is replaced and kept come first, whatever the file calls itself. The page counts UTF-16 units, of which an emoji takes two.
-func TestInstallFromFileSaysWhatMattersBeforeTheCut(t *testing.T) {
+// What is in the open is a short line each, however long the names, the id and the versions of a package are: the id and the versions are behind the help glyph.
+func TestInstallFromFileKeepsItsOpenLinesShort(t *testing.T) {
 	id := "flux-" + strings.Repeat("a", 58)
 	long := "-" + strings.Repeat("b", 200)
 	pm := newTestManager(t)
@@ -64,10 +58,9 @@ func TestInstallFromFileSaysWhatMattersBeforeTheCut(t *testing.T) {
 	_, err = pm.installPickedFile(t.Context(), packageOf(t, id, strings.Repeat("🚀", 40), "3.0.0"+long), someone.ask)
 	requireProblem(t, err, apperror.TypeCancelled)
 
-	shown := utf16.Encode([]rune(someone.asked[0].Message))
-	head := string(utf16.Decode(shown[:min(cut, len(shown))]))
-	assert.True(t, strings.HasPrefix(head, "Not signed: it runs code with your permissions."), head)
-	assert.Contains(t, head, "("+id+") 2.0.0-"+strings.Repeat("b", 25)+"…. The new code gets its data and saved credentials.")
+	open, why, _ := strings.Cut(someone.asked[0].Message, "\n\n")
+	assert.Equal(t, "Not signed: it runs code with your permissions.\nReplaces “"+strings.Repeat("🙂", 23)+"…”. Gets its data and sign-ins.\nThis file calls itself “"+strings.Repeat("🚀", 23)+"…”.", open)
+	assert.Contains(t, why, "("+id+") 2.0.0-"+strings.Repeat("b", 25)+"….")
 	assert.True(t, strings.HasSuffix(someone.asked[0].Title, " to 3.0.0-"+strings.Repeat("b", 25)+"…?"), someone.asked[0].Title)
 }
 
@@ -83,7 +76,7 @@ func TestInstallFromFileSaysNoWordsOfAVersion(t *testing.T) {
 
 	question := someone.asked[0]
 	assert.Equal(t, "Replace Flux with 2.0.0…?", question.Title)
-	assert.Contains(t, question.Message, "This replaces “Flux” (flux) 1.0.0…. The new code")
+	assert.Contains(t, question.Message, "This replaces “Flux” (flux) 1.0.0….")
 	assert.NotContains(t, question.Title+question.Message, "Omniview ver")
 	assert.NotContains(t, question.Message, "checked by")
 }
@@ -285,5 +278,6 @@ func TestInstallFromFileSaysThatTheLinkToAFolderGoes(t *testing.T) {
 	question, err := installQuestion(selection, identityOf(&plugintypes.PluginRecord{DevPath: "/work/flux"}))
 
 	require.NoError(t, err)
-	assert.Contains(t, question.Message, "It also removes the link to its development folder.")
+	open, _, _ := strings.Cut(question.Message, "\n\n")
+	assert.Contains(t, open, "Removes the link to its development folder.", "what is lost is said in the open")
 }

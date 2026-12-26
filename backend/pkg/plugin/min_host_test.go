@@ -160,7 +160,7 @@ func TestAnAutomaticUpdateSaysWhichOmniviewTheReleaseNeeds(t *testing.T) {
 	record := pm.records[themeOwner]
 	record.ArchiveProvenance = plugintypes.ArchiveProvenance{} // A file install follows no channel.
 
-	err = pm.installHostChannelRelease(t.Context(), hostChannelCandidate{id: themeOwner, version: "1.0.0", revision: record.Revision},
+	err = pm.installHostChannelRelease(t.Context(), hostChannelCandidate{id: themeOwner, version: "1.0.0", revision: record.Revision, update: new(automaticUpdate)},
 		registry.VersionInfo{Version: "2.0.0", RegistrySource: pm.primaryRegistry().Source, ArtifactChecksum: release.checksum})
 
 	require.Error(t, err)

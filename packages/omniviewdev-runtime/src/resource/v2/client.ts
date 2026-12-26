@@ -54,7 +54,7 @@ import type {
   ResolveReferenceRequest,
   ResolveTargetRequest,
 } from './host';
-import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
+import type { Connection, ConnectionStatus } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import { encodeRequestJSON, ResourceActionTargetError } from './requestJSON';
 import { observeResourceCall } from './observeCall';
 import type { ConnectionMetadataEnvelope } from '../../connection/metadata';
@@ -141,8 +141,27 @@ export const ImportConnectionProfile = (pluginID: string, id: string) =>
   invoke<ConnectionProfileResult>('ImportConnectionProfile', pluginID, id);
 export const ResetConnectionProfile = (pluginID: string, id: string) =>
   invoke<ConnectionProfileResult>('ResetConnectionProfile', pluginID, id);
+/** Stops a connection that operations run on, once the host has asked about them. False: none run, and nothing was asked or done. */
+/** A person's answer to the notice of a moved connection: accepts the move that it named, and no later one. */
+export const AcceptConnectionTarget = (pluginID: string, id: string, move: string) =>
+  invoke<void>('AcceptConnectionTarget', pluginID, id, move);
+
+export const StopConnectionInUse = (pluginID: string, id: string) =>
+  invoke<boolean>('StopConnectionInUse', pluginID, id);
+/** What else a disconnect of the connection ends, in the host's words, empty where that is nothing. */
+export const ConnectionAlsoEnds = (pluginID: string, id: string) =>
+  invoke<string>('ConnectionAlsoEnds', pluginID, id);
+/** A person's Connect: it ends the hold of their Disconnect, and starts the connection. */
+export const ConnectConnection = (pluginID: string, id: string) =>
+  invoke<ConnectionStatus>('ConnectConnection', pluginID, id);
+/** A person's Disconnect: the connection is stopped, and started for no one until `ConnectConnection`. `inUseOnly` as `StopConnectionInUse`: false, and nothing done, when nothing runs on it. */
+export const DisconnectConnection = (pluginID: string, id: string, inUseOnly: boolean) =>
+  invoke<boolean>('DisconnectConnection', pluginID, id, inUseOnly);
 export const RemoveConnection = (pluginID: string, id: string) =>
   invoke<void>('RemoveConnection', pluginID, id);
+/** Removes a connection that operations run on, as `StopConnectionInUse` stops one. */
+export const RemoveConnectionInUse = (pluginID: string, id: string) =>
+  invoke<boolean>('RemoveConnectionInUse', pluginID, id);
 export const RenameConnection = (pluginID: string, id: string, name: string) =>
   invoke<void>('RenameConnection', pluginID, id, name);
 export const GetResourceGroups = (pluginID: string, route: AccessRoute) =>
@@ -165,6 +184,14 @@ export const GetHealth = (pluginID: string, request: GetRequest, body: Value) =>
     pluginID,
     encodeRequestJSON({ request, body }, [pluginID]),
   );
+/**
+ * The values of a record that a page covers until the person asks for one, each as the steps to it from the root of the body: a member name, or an index of a list. The host says them for a type whose schema it has read, and
+ * answers `UNAVAILABLE` for one it has not.
+ */
+export const ConcealedValues = (pluginID: string, route: AccessRoute, type: string, body: Value) =>
+  invoke<Concealed>('ConcealedValues', pluginID, encodeRequestJSON({ route, type, body }, [pluginID]));
+/** What a page is told of one record: the values it covers, and the members whose name the type's schema declares. Any other name is a key of a value, which is drawn as it is written. */
+export type Concealed = { readonly covered: string[][]; readonly declared: string[][] };
 export const GetResourceEvents = (pluginID: string, request: GetRequest, limit: number) =>
   invoke<ResourceEvent[]>('GetResourceEvents', pluginID, request, limit);
 function captureResourceCatalogRoute({ connection }: AccessRoute, type: string): AccessRoute {

@@ -333,6 +333,7 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
   return (
     <a
       {...dataAttributes(rest)}
+      tabIndex={0}
       className={styles.root}
       href={opening.href}
       data-ov-part="link"

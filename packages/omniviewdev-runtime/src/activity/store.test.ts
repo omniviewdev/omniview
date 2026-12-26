@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ActivityStore, connectActivityStore } from './store';
+import { ActivityStore, connectActivityStore, isActiveTask } from './store';
 import type { ActivityAction, ActivityRecord, ActivityChange, ActivitySnapshot } from './types';
 
 function record(
@@ -42,6 +42,17 @@ function streamingAttempt(attempt: 1 | 2) {
 }
 
 describe('revisioned activity read model', () => {
+  it('takes a newer run of the same record revision, and never an older one', () => {
+    const store = new ActivityStore();
+    const at = (revision: number): ActivityRecord => ({ ...record('import', 2), run: { revision } });
+    const run = () => store.getSnapshot().records[0]?.run?.revision;
+    store.applySnapshot({ revision: 2, records: [at(5)] });
+    store.applyChange({ revision: 2, records: [at(6)] });
+    expect(run()).toBe(6);
+    store.applySnapshot({ revision: 2, records: [at(5)] });
+    expect(run()).toBe(6);
+  });
+
   it.each(['event before hydration', 'event after hydration'] as const)(
     'permanently withdraws same-revision alert fixes (%s)',
     (order) => {
@@ -418,6 +429,42 @@ describe('revisioned activity read model', () => {
       ['agent-task', { kind: 'agent' }],
       ['other-task', { kind: 'agent', sessionLabel: '1234abcd' }],
     ]);
+  });
+
+  it('keeps the order and the untouched records through changes, additions, removals and a later creation time', () => {
+    const store = new ActivityStore();
+    const at = (id: string, revision: number, second: number): ActivityRecord => ({
+      ...record(id, revision), createdAt: `2026-11-03T00:00:0${second}Z`,
+    });
+    store.applySnapshot({ revision: 5, records: [at('a', 1, 1), at('c', 2, 3), at('b', 3, 3), at('d', 4, 5)] });
+    const before = store.getSnapshot().records;
+    expect(before.map((item) => item.id)).toEqual(['d', 'b', 'c', 'a']);
+
+    store.applyChange({ revision: 8, records: [at('c', 6, 3), at('e', 7, 4), at('a', 8, 6)], removedIds: ['b'] });
+    const after = store.getSnapshot().records;
+    expect(after.map((item) => [item.id, item.revision])).toEqual([['a', 8], ['d', 4], ['e', 7], ['c', 6]]);
+    expect(after[1]).toBe(before[0]);
+    expect(before.map((item) => item.id)).toEqual(['d', 'b', 'c', 'a']);
+  });
+
+  it.each(['snapshot', 'change', 'receipt'] as const)('reads a state of a newer host in a %s as unknown', (frame) => {
+    const store = new ActivityStore();
+    const task = record('task', 1);
+    // A newer host is not bound by this window's types.
+    const queued = { ...task, task: { ...task.task!, state: 'queued' } } as unknown as ActivityRecord;
+    const alert = {
+      ...record('alert', 2), kind: 'alert', task: undefined, alert: { key: 'pressure', state: 'muted', occurrences: 1 },
+    } as unknown as ActivityRecord;
+    if (frame === 'snapshot') store.applySnapshot({ revision: 2, records: [queued, alert] });
+    else if (frame === 'change') store.applyChange({ revision: 2, records: [queued, alert] });
+    else [queued, alert].forEach(store.applyRecord);
+
+    const states = () => store.getSnapshot().records.map((item) => item.task?.state ?? item.alert?.state);
+    expect(states()).toEqual(['unknown', 'unknown']);
+    expect(store.getSnapshot().records.filter(isActiveTask)).toEqual([]);
+
+    store.applyChange({ revision: 3, records: [record('task', 3)] });
+    expect(states()).toEqual(['unknown', 'running']);
   });
 
   it('publishes one coherent view for a batch with both records and removals', () => {

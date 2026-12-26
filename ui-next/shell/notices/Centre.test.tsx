@@ -62,12 +62,11 @@ describe('the centre as a popover', () => {
 });
 
 describe('an empty history', () => {
-  it('says that there are no notifications and what appears here, and offers nothing to do', async () => {
+  it('says that there are no notifications, and offers nothing to do', async () => {
     const m = mountWindow();
     await open(m);
     const empty = dialog().querySelector('[data-notices-part="centreEmpty"]');
-    expect(empty?.textContent).toContain('No notifications');
-    expect(empty?.textContent).toContain('Messages from plugins and operations you start appear here.');
+    expect(empty?.textContent).toBe('No notifications');
     expect(within(dialog()).queryByRole('status')).toBeNull();
     expect(empty?.hasAttribute('aria-live')).toBe(false);
     expect(within(dialog()).queryByRole('list')).toBeNull();

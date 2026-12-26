@@ -9,7 +9,7 @@ import { MenuHost, type MenuAction, type MenuItem } from '../Menu';
 import type { TileVisual } from '../KindTile';
 import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
 import { STALE_GRACE_MS } from '../StaleIndicator';
-import { PageHeader, PageTileProvider, type PageHeaderCommand, type PageHeaderCommands, type PageHeaderProps } from './PageHeader';
+import { PageHeader, PageLiveProvider, PageTileProvider, type PageHeaderCommand, type PageHeaderCommands, type PageHeaderProps } from './PageHeader';
 import * as examples from './PageHeader.examples';
 
 const header = (props: Partial<PageHeaderProps> = {}) => (
@@ -1436,5 +1436,101 @@ describe('the tile of a brand', () => {
       expect(found.getAttribute('data-ov-size'), brand).toBe('20');
       unmount();
     }
+  });
+});
+
+// WebKit leaves a button with no tabindex out of the Tab order.
+describe('the path in WebKit', () => {
+  it('makes each part that goes somewhere a Tab stop', () => {
+    render(<PageHeader title="Main" level={2} path={[{ label: 'Sources', onSelect: () => undefined }, { label: 'Main' }]} />);
+    expect(screen.getByRole('button', { name: 'Sources' }).getAttribute('tabindex')).toBe('0');
+  });
+});
+
+describe('the choice of how live the page is', () => {
+  const chosen = vi.fn();
+  const choice = {
+    label: 'Live metrics',
+    value: 'normal',
+    options: [{ id: 'normal', label: 'Normal', face: 'Live' }, { id: 'off', label: 'Off', face: 'Off' }],
+    onChange: chosen,
+  };
+  const withChoice = (props: Partial<PageHeaderProps> = {}) => <PageLiveProvider choice={choice}>{header(props)}</PageLiveProvider>;
+  const refresh: PageHeaderCommands = { utility: { id: 'refresh', label: 'Refresh machines', onSelect: () => undefined } };
+
+  it('stands before Refresh, says what is chosen, and offers the others in a menu', async () => {
+    render(withChoice({ commands: refresh }));
+    const control = screen.getByRole('button', { name: 'Live' });
+
+    expect([...screen.getByRole('group', { name: 'orders-api commands' }).querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Live', 'Refresh machines']);
+    expect(control.getAttribute('data-ov-tip')).toBe('Live metrics: Normal');
+    await act(async () => {
+      fireEvent.click(control);
+    });
+    expect(screen.getByRole('menuitemradio', { name: 'Normal' }).getAttribute('aria-checked')).toBe('true');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitemradio', { name: 'Off' }));
+    });
+    expect(chosen).toHaveBeenCalledWith('off');
+  });
+
+  it('hears of a press of Refresh, which the page reads again for as well', () => {
+    const [pressed, again] = [vi.fn(), vi.fn()];
+    render(<PageLiveProvider choice={{ ...choice, onRefresh: pressed }}>{header({ commands: { utility: { ...refresh.utility!, onSelect: again } } })}</PageLiveProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh machines' }));
+    expect(pressed).toHaveBeenCalledTimes(1);
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays on the title\'s row with Refresh beside it, however narrow the page is', () => {
+    render(withChoice({ commands: refresh }));
+    expect(document.querySelector('[data-ov-lane]')?.getAttribute('data-ov-lane')).toBe('icon-only');
+  });
+
+  it('is on no header without a choice to offer, and on no header below the page\'s own', () => {
+    const { rerender } = render(header({ commands: refresh }));
+    expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
+
+    rerender(withChoice({ level: 2 }));
+    expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
+  });
+});
+
+describe('the layout slot', () => {
+  const layout = <span data-testid="layouts">switch</span>;
+  const lane = () => screen.getByRole('group', { name: 'orders-api commands' });
+
+  it('stands first in the commands lane, before the primary command, and makes a lane where there is no command', () => {
+    const { rerender } = render(header({ layout, commands: { primary: { id: 'add', label: 'Add', onSelect: () => undefined } } }));
+    expect(lane().firstElementChild?.textContent).toBe('switch');
+
+    rerender(header({ layout }));
+    expect(within(lane()).getByTestId('layouts')).toBeTruthy();
+  });
+
+  it('is counted in the lane\'s width, so that the lane drops and the switch is not cut', () => {
+    const commands = { primary: { id: 'add', label: 'Add source', onSelect: () => undefined }, utility: { id: 'refresh', label: 'Refresh', onSelect: () => undefined } };
+    const { container, rerender } = render(header({ commands }));
+    expect(container.querySelector('header')?.getAttribute('data-ov-lane')).toBe('short');
+
+    rerender(header({ commands, layout }));
+    expect(container.querySelector('header')?.getAttribute('data-ov-lane')).toBe('beside');
+  });
+});
+
+describe('a header with a layout switch and a choice of how live the page is', () => {
+  const choice = { label: 'Live metrics', value: 'normal', options: [{ id: 'normal', label: 'Normal', face: 'Live' }], onChange: () => undefined };
+  const commands: PageHeaderCommands = { primary: { id: 'add', label: 'Add source', onSelect: () => undefined }, utility: { id: 'refresh', label: 'Refresh', onSelect: () => undefined } };
+  const props = { commands, layout: <span>switch</span>, title: 'a-title-of-thirty-characters-x' };
+  const mode = () => document.querySelector('[data-ov-lane]')?.getAttribute('data-ov-lane');
+
+  it('holds both, the switch first and the choice before Refresh, and counts both in the lane\'s width', () => {
+    const { rerender } = render(header(props));
+    expect(mode()).toBe('beside');
+
+    rerender(<PageLiveProvider choice={choice}>{header(props)}</PageLiveProvider>);
+    expect(mode()).toBe('default');
+    const lane = screen.getByRole('group', { name: `${props.title} commands` });
+    expect([...lane.children].map((child) => child.getAttribute('aria-label') ?? child.textContent)).toEqual(['switch', 'Add source', 'Live', 'Refresh']);
   });
 });

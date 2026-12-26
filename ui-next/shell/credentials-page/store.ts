@@ -151,7 +151,7 @@ export type CredentialsStore = {
    * person confirms, and a slot that is bound to another credential is NOT changed (another window changed it, and what the sheet said is stale): the answer is `moved`, with what it is bound to now. Otherwise the host's answer is the window's short confirmation (a bind
    * that took the slot off another credential names both), and the host's refusal is the answer `refused`, in the host's own words, for the sheet that asked. The plugin's credentials and bindings are read again either way. Resolves when the host has answered; never rejects. What was sent is kept nowhere.
    */
-  readonly bind: (plugin: string, connection: string, slot: string, credential: string | Making, apply: ApplyMode, expected: string) => Promise<Bound>;
+  readonly bind: (plugin: string, connection: string, slot: string, credential: string | Making, apply: ApplyMode, expected: string, signal?: AbortSignal) => Promise<Bound>;
   /** A person confirmed that a slot of a connection is bound to nothing: the same answers as `bind`. A damaged record of a connection's bindings is removed by it, whatever slot is given: `expected` is `undefined` for it, which has no slot to check. */
   readonly unbind: (plugin: string, connection: string, slot: string, apply: ApplyMode, expected: string | undefined) => Promise<Bound>;
   /** The host's suggestions for the unbound slots of a connection, as it answers them (`core/suggestions.ts` reads them). */
@@ -218,7 +218,7 @@ function namesOf(state: ConnectionsState): ConnectionNames {
   for (const connection of state.connections) {
     const name = plain(connection.name, BOUNDS.label);
     const connected = connection.state === 'connected';
-    byKey.set(JSON.stringify([connection.plugin, connection.key]), { name, face: faceOf(connection.state), connected, code: connection.code });
+    byKey.set(JSON.stringify([connection.plugin, connection.key]), { name, face: faceOf(connection), connected, code: connection.code });
     byPlugin.set(connection.plugin, [...(byPlugin.get(connection.plugin) ?? []), { key: connection.key, name, connected }]);
   }
 
@@ -1084,7 +1084,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     replace: async (plugin, id, material) => written(async () => client.replace(plugin, id, material), plugin, savedOutcome('replace', calledBy(plugin, id))),
     rename: async (plugin, id, label) => written(async () => client.rename(plugin, id, label), plugin, savedOutcome('rename', label)),
     remove: async (plugin, id) => written(async () => client.remove(plugin, id), plugin, savedOutcome('delete', calledBy(plugin, id))),
-    bind: async (plugin, connection, slot, credential, apply, expected) =>
+    bind: async (plugin, connection, slot, credential, apply, expected, signal) =>
       settle(plugin, async () => {
         // Made first, so that what the slot holds is asked after an issuer's answer, which may be long in coming, and right before the bind.
         const id = typeof credential === 'string' ? credential : await credential(client);
@@ -1093,7 +1093,14 @@ export function createCredentialsStore({ client, connections, schedule = timeout
           return movedTo(plugin, before);
         }
 
-        const answered = await client.bind(plugin, connection, slot, id, apply);
+        const answered = await client.bind(plugin, connection, slot, id, apply, signal).catch(async (error: unknown): Promise<WireBindingResult> => {
+          // A cancel that came after the person's yes stops nothing: what the slot holds says whether the bind was made.
+          if (signal?.aborted !== true || await heldNow(plugin, connection, slot) !== id) {
+            throw error;
+          }
+
+          return { result: apply === 'now' ? 'restarted' : 'next-start', stoppedMeanwhile: false };
+        });
         const from = before === '' || before === id ? undefined : nameOf(plugin, before);
         const to = nameOf(plugin, id);
         return boundOutcome(plugin, 'bind', answered, from === undefined || to === undefined ? undefined : { from, to });

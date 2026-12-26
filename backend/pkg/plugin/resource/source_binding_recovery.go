@@ -102,6 +102,11 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 				continue
 			}
 		}
+		if interest.part != nil && interest.part.named != nil && (interest.target.Provider != target.Provider || interest.target.Authority != target.Authority) {
+			// The rows that it names are of the former authority too (namedRowKeys).
+			retired = append(retired, interest)
+			continue
+		}
 		// A grant for the former authority or scope cannot silently acquire the
 		// replacement. Every original operation must admit the actual target. A
 		// reader that its own principal refuses leaves the session alone: its

@@ -624,7 +624,7 @@ func TestRelayResourceGroupsStartNativeConnectionAndConfirm(t *testing.T) {
 	require.Zero(t, provider.starts.Load(), "connection must remain stopped until consent")
 	require.Equal(t, "route-a", group.request.ConnectionID)
 	require.Empty(t, group.request.Target.ResourceType)
-	require.Contains(t, group.request.Message, "does not approve an exact resource operation")
+	require.Contains(t, group.request.Message, "Does not approve an operation")
 	group.decide <- true
 
 	exact := presenter.next(t)
@@ -1122,6 +1122,23 @@ func TestActualHTTPCallsRetainOneHostSessionAfterInitializeResponse(t *testing.T
 	require.Equal(t, accepted[0].CredentialID, accepted[1].CredentialID)
 }
 
+// The question that reaches the person marks a connection whose name another one is drawn with, and never writes the id into the name.
+func TestAnAgentsQuestionMarksAConnectionWhoseNameIsNotEnough(t *testing.T) {
+	h := newHarness(t)
+	fake := h.hub.fakeConnections
+	session := h.connect(t, nil)
+	for other, marked := range map[string]bool{"Test cluster": false, "live\u200b": true} {
+		fake.shown = map[string]string{"kubernetes/prod": "Live", "kubernetes/test": other}
+		done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: "kubernetes_list_namespaces", Arguments: map[string]any{"connection_id": "prod"}})
+		question := h.presenter.next(t)
+		require.Equal(t, "Live", question.request.ConnectionName)
+		require.Equal(t, marked, question.request.ShowConnectionID)
+		require.Equal(t, "prod", question.request.Target.Connection, "the window draws the id from the target")
+		question.decide <- false
+		receiveRelay(t, done)
+	}
+}
+
 func TestActualHTTPDeleteCancelsPendingConsentBeforeSDKDrain(t *testing.T) {
 	h := newHarness(t)
 	session := h.connect(t, nil)
@@ -1436,6 +1453,20 @@ func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
 	require.Equal(t, "Live", relay.shownName(ctx, ToolInfo{PluginID: "kubernetes"}, connection))
 	require.Equal(t, "Production", relay.shownName(ctx, ToolInfo{PluginID: "flux"}, connection), "a plugin that has no such connection keeps the name it has")
 	require.Equal(t, "Dev", relay.shownName(ctx, ToolInfo{PluginID: "kubernetes"}, sdktypes.Connection{ID: "dev", Name: "Dev"}), "and so does a connection nobody named")
+
+	// A question says the name alone, and that the id is needed where another connection of the owner is drawn the same, or where the list does
+	// not have the connection or cannot be read.
+	lent := ToolInfo{PluginID: "flux", ConnectionOwner: "kubernetes"}
+	asked := func(tool ToolInfo) string {
+		name, needsID := relay.askedName(ctx, tool, connection)
+		return fmt.Sprint(name, " ", needsID)
+	}
+	require.Equal(t, "Live false", asked(lent))
+	lending.shown = map[string]string{"kubernetes/prod": "Live", "kubernetes/test": " LIVE\u200b"}
+	require.Equal(t, "Live true", asked(lent))
+	require.Equal(t, "Production true", asked(ToolInfo{PluginID: "flux"}))
+	relay.connections = nil
+	require.Equal(t, "Production true", asked(lent))
 }
 
 // A denial names a connection only when the client may target it. For one the policy blocks, own or borrowed, the text holds the ID the

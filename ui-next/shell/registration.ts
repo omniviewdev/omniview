@@ -87,6 +87,8 @@ export type ShellPaneAction = {
 /** The shell's picker can refresh its options when the trigger opens it. */
 export type ShellScopePicker = ScopePickerModel & {
   readonly onOpen?: (() => void) | undefined;
+  /** Follows the requests to open this picker that come from elsewhere in the window, and answers the function that stops it. */
+  readonly asked?: ((show: () => void) => () => void) | undefined;
 };
 
 /** A face as the shell draws it: the plugin's (`ShellScopeFace`) and, for the face the host made a control, its picker. A plugin never supplies one: the host copies the members it reads. */

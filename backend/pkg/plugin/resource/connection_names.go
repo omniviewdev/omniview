@@ -593,7 +593,7 @@ func (c *controller) shown(pluginID string, connection types.Connection) types.C
 // forWindow takes out of connection what no window reads: how it signs in, the keys of what it reaches, where a profile's
 // name and a role's ARN are, and what it was called before.
 func forWindow(connection *types.Connection) {
-	connection.SignIn, connection.Keys, connection.FormerIDs = nil, nil, nil
+	connection.SignIn, connection.Keys, connection.FormerIDs, connection.Target = nil, nil, nil, ""
 }
 
 // displayedName is the name a window says for a connection: the person's if there is one, else sourceName.
@@ -616,6 +616,18 @@ func (c *controller) connectionNameOf(pluginID, connectionID string) string {
 		}
 	}
 	return ""
+}
+
+// connectionNamesOf is what a window calls every listed connection of a plugin, by id.
+func (c *controller) connectionNamesOf(pluginID string) map[string]string {
+	c.connsMu.RLock()
+	listed := c.connections[pluginID]
+	c.connsMu.RUnlock()
+	names := make(map[string]string, len(listed))
+	for _, connection := range listed {
+		names[connection.ID] = c.displayedName(pluginID, connection.ID, connection.Name)
+	}
+	return names
 }
 
 // displayedStatus is the answer of a start or a check as a window reads it.

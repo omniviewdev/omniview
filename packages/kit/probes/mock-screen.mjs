@@ -10,7 +10,7 @@ export const MOCK_OPEN = `
 `;
 
 /**
- * The mock's list of nodes of the same connection, in a freshly loaded page: the screen the toast layer's reference is measured on (ui-next/shell/probes/mock-notices-measure.mjs). The toast stack stands at its home box above the
+ * The mock's list of nodes of the same connection, in a freshly loaded page: the screen the notification centre's reference is measured on (ui-next/shell/probes/mock-notice-centre-measure.mjs). The toast stack stands at its home box above the
  * status bar, and `MOCK_OPEN`'s list has row buttons under that box at 1440 x 900 (the mock then MOVES the stack: that measures its placement rule, not the toast); this list has none, so the stack stands at HOME at both viewports.
  */
 export const MOCK_OPEN_NODES = `

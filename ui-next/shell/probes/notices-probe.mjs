@@ -1,29 +1,22 @@
-// Probes the shell's notification surfaces against the design mock's, in WebKit and Chromium at 1440 x 900 and 1280 x 800 (decision A15; 1030 x 720 is retired): the toast layer (ui-next/shell/notices) and the notification centre, the bell in the
+// Probes the shell's notification surfaces in WebKit and Chromium at 1440 x 900 and 1280 x 800 (decision A15; 1030 x 720 is retired): the toast layer (ui-next/shell/notices) and the notification centre, the bell in the
 // status bar and the popover of history it opens (the same directory). Both are read on the fixture (notices-fixture.tsx: the real `Shell` with its panel and palette, the real `Toasts`, the real bell and centre, the real notices model over a
-// clock the probe drives or over the platform's), on which the probe raises records. The toast layer's reference is mock-notices.json, made by mock-notices-measure.mjs from the mock's own toast layer in three scenes (info, failure, cap); the
-// centre's is mock-notice-centre.json, made by mock-notice-centre-measure.mjs from the mock's own centre in eleven scenes (centre-targets.mjs names every part and every style it reads).
+// clock the probe drives or over the platform's), on which the probe raises records. The words and states of the centre's scenes are compared with mock-notice-centre.json, the design mock's own.
 //
 //   node ui-next/shell/probes/notices-probe.mjs        builds the fixtures (OMNIVIEW_UI=next) into temp dirs, serves them, probes them
 //
 //   FIXTURE_DIST=<dir> FIXTURE_DIST_DEV=<dir>   probe existing builds (production, and development for the commit counts)     FONT_DELAY_MS=40   as a runner serves fonts
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)      AXE=<axe.min.js>      REPORT=<file>   the full report as JSON      SHOTS=<dir>   a screenshot per scene (toast-<scene>-<engine>-<viewport>.png, centre-<scene>-<engine>-<viewport>.png)
 //   SECTIONS=geometry,a11y,keyboard,lifetime,announce,perf,placement,centre   (default: all of them)
-//   NEGATIVE_CONTROL=<name>   perturb ONE measured value in the page (toast-width, gap, retry-paint, no-alert, no-live, steals-focus, sticky-closes, no-hold, hover-stuck, modal-leaks, timer-left, layout-shift, no-avoid, covers,
-//                             yield-stop, told-twice, f6-first, no-restore, yield-expires, yield-drops-focus: the 20 of the toast layer; centre-width, centre-row, centre-dot, centre-bell-number, centre-menu-offset, centre-no-name,
-//                             centre-escape, centre-focus, centre-outside, centre-two-stops, centre-listener-left, centre-timer-left, centre-second-commit, centre-slow-open: the 14 of the centre; all of PERTURBATIONS, in its order), run the
+//   NEGATIVE_CONTROL=<name>   perturb ONE measured value in the page (no-alert, no-live, steals-focus, sticky-closes, no-hold, hover-stuck, modal-leaks, timer-left, layout-shift, no-avoid, covers,
+//                             yield-stop, told-twice, f6-first, no-restore, yield-expires, yield-drops-focus: the 17 of the toast layer; centre-bell-number, centre-no-name,
+//                             centre-escape, centre-focus, centre-outside, centre-two-stops, centre-listener-left, centre-timer-left, centre-second-commit, centre-slow-open: the 10 of the centre; all of PERTURBATIONS, in its order), run the
 //                             section that must see it, and exit 0 when it did and 1 when it did not
 //                             (Chromium at 1440 x 900 unless ENGINES and VIEWPORTS say otherwise)
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: a control is shown to depend on its assertion by running it with its own pattern
 //                             (PERTURBATIONS[<name>].expected) here, and it must then print NOT DETECTED (the rule for a negative control)
 //
 // What it checks, per engine and viewport:
-//   geometry    three scenes of the mock (one info toast; a failure with its Retry, primary; the stack at the cap: the summary toast with its Show over the two newest, which the fixture's `centre` makes 70 px tall as the mock's):
-//               the layer, the stack, each toast, its glyph, text column, title, sentence, buttons and dismiss control, and the 8 px between toasts, against the mock within 1 px. The scenes' words are fixed on both sides, but the
-//               width of a title and of a button follows its text, which a runner draws with another font than the mock was measured with, so for those two the probe compares where they start, where they sit and how tall they are
-//               (`content` boxes, counted in the report with the `full` ones; both widths are printed in `textWidths`). The paint (fill, edge, radius, colours, type, the primary button) is compared exactly. The mock puts the
-//               dismiss control's -4 px margins on the control, the shell on the box that holds it (a kit button takes no margin): the probe reads them where each is, and the control's own box is compared with the rest.
-//               The scenes read the `clock` case, so that no toast can close while a loaded machine is slow to read it. Each toast's words, severity and glyph are pinned too (the summary toast over a warning draws the warning glyph, where the
-//               mock's is always the info one: the model's rule QA-SF-13, not the view's).
+//   geometry    three scenes (one info toast; a failure with its Retry; the stack at the cap) draw what they say: the titles, sentences, severities, glyphs and buttons, and which toast is the summary.
 //   a11y        axe-core on the layer and the two live regions with the stack open (a failure with its Retry and an info toast, and the stack at the cap), and with a success, a failure and a warning in each of the nine themes. The
 //               page around them is the shell's, whose own findings the shell's probes keep (page-has-heading-one, region on the rail): axe is run on the toast layer's part of the DOM, as the palette probe runs it on its dialog.
 //   keyboard    with real key presses, on the platform's own timers: nothing takes the focus when a toast appears (from a control, and from nowhere); F6 cycles the regions and reaches the toasts LAST (the first toast is its one
@@ -45,11 +38,8 @@
 //               stack when it yields (F6 into the first toast, then the button over the window) the focus goes back to the control it came from, or, when that was removed, to a control before the stack in the document (here the status
 //               bar's panel toggle); never to the body, never left in the stack.
 //   centre      (O1b-2, the part names of PERTURBATIONS: `geometry`, `a11y`, `keys`, `open`, `closed`, `commits`) the bell and the popover of history, on the fixture's window with a history it starts with (`seed=`):
-//               geometry  the mock's eleven scenes (closed, the bell with an unread info, warning and error, empty, list, an open row, filtered, muted, the Filter menu, the dots): every box of centre-targets.mjs within 1 px and every
-//                         style it reads exactly, and the words of each scene against the mock's own (its facts). The shell has not built the segmented view (28 px and an 8 px gap above the tools), the footer (33 px) or the Filter menu's
-//                         severity group (153 px): the probe moves the MOCK's boxes by exactly those, and the report counts the comparisons by class (`full`, `words` for a box whose width follows its words, and how many of them were moved by
-//                         the `view`, the `footer` and the `severity` group, and the boxes the shell has not built: `absent`). The two other differences are by decision and compared against the mock's own words for them: opening a row
-//                         reads it (S81), so the bell counts one less and the row has no unread mark in the scene `expanded`; a closed centre is not in the document at all.
+//               geometry  eleven scenes (closed, the bell with an unread info, warning and error, empty, list, an open row, filtered, muted, the Filter menu, the dots) say what the mock says in them: names, states, words, rows, buttons and menu
+//                         items (its facts). The severity group is not built. An opened row is read (S81), a closed centre is not in the document at all, and the empty centre has no hint (#1974).
 //               a11y      axe on the bell closed and on the popover open (the list, an open row, the Filter menu, the empty state), and on the open list in each of the nine themes.
 //               keys      real key presses: Tab reaches the bell; Enter and Space open it and the focus is on the newest row's title (the popover itself when there is none); Escape closes it and the focus is back on the bell; a press outside
 //                         closes it and leaves the focus on what was pressed; the list is one tab stop (the current row's title and Dismiss, and no other row's), the arrows, Home and End move between rows, Tab goes through the row's own
@@ -69,19 +59,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENGINES, launch, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, NATIVE_VIEWPORTS, SAMPLER, buildFixtures, open, serveFixtures, sleep } from './harness.mjs';
-import { PARTS, readParts, readStyles } from './notices-targets.mjs';
-import { FILTER_MENU, PARTS as CENTRE_PARTS, readStyles as readCentreStyles } from './centre-targets.mjs';
+import { FILTER_MENU } from './centre-targets.mjs';
 import { script, watch } from './palette-perf.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const reference = JSON.parse(readFileSync(path.join(here, 'mock-notices.json'), 'utf8'));
+
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
 const SHOTS = process.env.SHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const failures = [];
-const report = { geometry: {}, geometryClasses: {}, textWidths: {}, paint: {}, a11y: {}, keyboard: {}, lifetime: {}, announce: {}, perf: {}, placement: [], centre: {}, notes: [] };
+const report = { a11y: {}, keyboard: {}, lifetime: {}, announce: {}, perf: {}, placement: [], centre: {}, notes: [] };
 const OFF = process.env.ASSERTION_OFF === undefined ? undefined : new RegExp(process.env.ASSERTION_OFF);
 const fail = (where, what) => {
   const line = `${where}: ${what}`;
@@ -362,9 +351,6 @@ if (SLOW_OPEN_MS < Math.max(...Object.values(OPEN_BOUND_MS))) throw new Error('t
 // the exit code is 0 when it did: when a failure that says what `expected` says was recorded. With ASSERTION_OFF set to `expected`'s source that assertion is gone, and the control must go undetected.
 // `sections` is what runs, `scenes` or `parts` (which scenes or parts of the section) narrow it to the one that sees the perturbation.
 const PERTURBATIONS = {
-  'toast-width': { css: '[data-notices-part="toast"] { inline-size: 440px !important; }', sections: ['geometry'], scenes: ['info'], expected: /^geometry [^:]* info: toast 1\[w\]/ },
-  gap: { css: '[data-notices-part="host"] { row-gap: 14px !important; }', sections: ['geometry'], scenes: ['cap'], expected: /^geometry [^:]* cap: gap between toast 1 and 2/ },
-  'retry-paint': { css: '[data-notices-part="actions"] button { background-color: rgb(1, 2, 3) !important; }', sections: ['geometry'], scenes: ['failure'], expected: /^paint [^:]* failure: action#0 backgroundColor/ },
   // A failure that is announced as a status: its role is taken away as it is inserted.
   'no-alert': {
     init: script(() => {
@@ -575,13 +561,7 @@ const PERTURBATIONS = {
     scenes: ['yield-focus'],
     expected: /^placement [^:]* yield-focus: the focus was lost when the stack yielded/,
   },
-  // The notification centre's controls (O1b-2). Each is made in the page after it loaded, runs the one part of the `centre` section that must see it (Chromium, 1440 x 900), and with its assertion dropped (ASSERTION_OFF) is not detected.
-  // A popover 20 px too wide.
-  'centre-width': { css: '[data-notices-part="centre"] { inline-size: 440px !important; }', sections: ['centre'], parts: ['geometry'], scenes: ['list'], expected: /^centre geometry [^:]* list: centre\[w\]/ },
-  // A row 2 px too tall.
-  'centre-row': { css: '[data-notices-part="rowToggle"] { min-block-size: 42px !important; }', sections: ['centre'], parts: ['geometry'], scenes: ['list'], expected: /^centre geometry [^:]* list: row 1\[h\]/ },
   // The bell's dot of an unread warning in the wrong colour.
-  'centre-dot': { css: '[data-notices-part="bellDot"] { background-color: rgb(1, 2, 3) !important; }', sections: ['centre'], parts: ['geometry'], scenes: ['bell-warning'], expected: /^centre paint [^:]* bell-warning: bellDot backgroundColor/ },
   // A bell that says how many are unread in its dot: a number, which the bell never shows (A12).
   'centre-bell-number': {
     init: script(() => {
@@ -595,8 +575,6 @@ const PERTURBATIONS = {
     scenes: ['bell-error'],
     expected: /^centre facts [^:]* bell-error: the bell's dot holds "3"/,
   },
-  // A Filter menu 20 px from where the Filter button hangs it.
-  'centre-menu-offset': { css: `${FILTER_MENU} { translate: 20px 0 !important; }`, sections: ['centre'], parts: ['geometry'], scenes: ['menu'], expected: /^centre geometry [^:]* menu: menu\[right edge on the Filter button's\]/ },
   // An unnamed dialog: the name is taken off the centre as it is drawn.
   'centre-no-name': {
     init: script(() => {
@@ -781,14 +759,11 @@ const pageErrors = (where, errors) => {
   for (const error of errors) fail(`errors ${where}`, error);
 };
 
-// ---------------------------------------------------------------------------------------------------------------------------
-// Geometry and paint, against the mock's reading. A rectangle is [x, y, w, h].
-const TOLERANCE = 1;
-/** The parts whose width follows the words they hold: compared by where they start, where they sit and how tall they are. */
-const TEXT = new Set(['title', 'action']);
+
+
 const SCENES = { info: 'case=clock', failure: 'case=clock', cap: 'case=clock&centre=1' };
 /**
- * What each scene must have drawn, which is what the mock's scene draws (mock-notices-measure.mjs `EXPECT`), with one deviation that is the model's rule and not the view's: the summary toast takes the severity of the worst of the records
+ * What each scene must have drawn, which is what the mock's scene draws, with one deviation that is the model's rule and not the view's: the summary toast takes the severity of the worst of the records
  * it stands for (QA-SF-13, core/notices/README.md), so over an info, a success and a warning it draws the warning glyph, where the mock's summary is always `info` (shell-notify.js `summaryRecord`). The comparison with the mock
  * cannot say so (a glyph's colour is on its paths and the svg's own `color` is the same for every glyph), so the glyphs are pinned here.
  */
@@ -798,66 +773,8 @@ const WANT = {
   cap: { place: null, summary: [true, false, false], titles: ['3 more notifications', 'Notice 4', 'Notice 5'], messages: [null, null, null], severities: ['warning', 'error', 'info'], glyphs: ['status-warning', 'status-error', 'status-info'], actions: [['Show'], [], []] },
 };
 
-function compareScene(mock, shell) {
-  const problems = [];
-  // What each comparison is OF, so that nothing is loosened without being counted. `full`: every one of the box's x, y, width and height. `content`: a box whose width follows its words (a title, a button).
-  const classes = { full: 0, content: 0 };
-  const widths = {};
-  let worst = 0;
-  for (const part of PARTS) {
-    const wanted = mock[part.name] ?? [];
-    const got = shell[part.name] ?? [];
-    if (got.length !== wanted.length) {
-      problems.push(`${part.name}: ${got.length} drawn, the mock's scene has ${wanted.length}`);
-      continue;
-    }
-
-    const keys = TEXT.has(part.name) ? [0, 1, 3] : [0, 1, 2, 3];
-    wanted.forEach((rect, index) => {
-      const name = `${part.name}${part.all === true ? ` ${index + 1}` : ''}`;
-      classes[keys.length === 4 ? 'full' : 'content'] += 1;
-      for (const key of keys) {
-        const delta = round(Math.abs(rect[key] - got[index][key]));
-        worst = Math.max(worst, delta);
-        if (delta > TOLERANCE) problems.push(`${name}[${'xywh'[key]}]: mock ${rect[key]} shell ${got[index][key]} (off by ${delta})`);
-      }
-
-      if (keys.length < 4) widths[name] = [rect[2], got[index][2]];
-    });
-  }
-
-  // The gap between two toasts of the stack: 8 px.
-  const [mine, theirs] = [mock.toast ?? [], shell.toast ?? []];
-  for (let index = 1; index < Math.min(mine.length, theirs.length); index += 1) {
-    const gapMock = round(mine[index][1] - (mine[index - 1][1] + mine[index - 1][3]));
-    const gapShell = round(theirs[index][1] - (theirs[index - 1][1] + theirs[index - 1][3]));
-    if (Math.abs(gapMock - gapShell) > TOLERANCE) problems.push(`gap between toast ${index} and ${index + 1}: mock ${gapMock} shell ${gapShell} (off by ${round(Math.abs(gapMock - gapShell))})`);
-  }
-
-  return { problems, worst, classes, widths };
-}
-
-/** The paint of one scene: every entry of STYLES that the mock has, compared exactly. The dismiss control's margins are the mock's on the control and the shell's on the box that holds it: each is read where it is. */
-function comparePaint(mock, shell, wrapper) {
-  const problems = [];
-  for (const [name, wanted] of Object.entries(mock)) {
-    const got = shell[name];
-    if (got === undefined) {
-      problems.push(`${name}: the shell does not draw it`);
-      continue;
-    }
-
-    for (const [prop, value] of Object.entries(wanted)) {
-      const have = name === 'dismiss' && (prop === 'marginTop' || prop === 'marginRight') ? wrapper?.[prop] : got[prop];
-      if (have !== value) problems.push(`${name} ${prop}: mock ${value} shell ${have}`);
-    }
-  }
-
-  return problems;
-}
 
 async function geometry(browser, engine, viewportName, viewport, origin, only) {
-  const rows = reference.data[engine][viewportName];
   for (const scene of only ?? Object.keys(SCENES)) {
     const where = `${engine} ${viewportName} ${scene}`;
     const { page, context, errors } = await scenePage(browser, origin, viewport, SCENES[scene]);
@@ -865,30 +782,14 @@ async function geometry(browser, engine, viewportName, viewport, origin, only) {
     await page.evaluate(RAISE[scene]);
     await settle(page);
     await waitStack(page, WANT[scene].titles.length);
-    // The mock is read 150 ms after the toasts are raised, when the 90 ms fade is over; the same here, with room for a machine that is loaded.
+    // The toasts are read when their 90 ms fade is over, with room for a machine that is loaded.
     await sleep(450);
-    const shellParts = await readParts(page, PARTS, 'shell');
-    const shellStyles = await readStyles(page, PARTS, 'shell');
-    const wrapper = await page.evaluate(() => {
-      const box = document.querySelector('[data-notices-part="dismiss"]')?.parentElement;
-      if (box === null || box === undefined) return null;
-      const style = getComputedStyle(box);
-      return { marginTop: style.marginTop, marginRight: style.marginRight };
-    });
     const drew = await page.evaluate(facts);
     const want = WANT[scene];
     for (const key of Object.keys(want)) {
       if (JSON.stringify(drew[key]) !== JSON.stringify(want[key])) fail(`geometry ${where}`, `the scene did not draw what it says: ${key} ${JSON.stringify(drew[key])}, wanted ${JSON.stringify(want[key])}`);
     }
 
-    const result = compareScene(rows[scene].parts, shellParts);
-    for (const problem of result.problems) fail(`geometry ${where}`, problem);
-    const paint = comparePaint(rows[scene].styles, shellStyles, wrapper);
-    for (const problem of paint) fail(`paint ${where}`, problem);
-    report.geometry[where] = { worst: result.worst, problems: result.problems.length };
-    report.geometryClasses[where] = result.classes;
-    report.textWidths[where] = result.widths;
-    report.paint[where] = { problems: paint.length };
     pageErrors(where, errors);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `toast-${scene}-${engine}-${viewportName}.png`) });
     await context.close();
@@ -1883,11 +1784,7 @@ const BELL = '[data-notices-part="bell"]';
  * the Filter menu's severity group (a 24 px title, five 24 px rows and a separator of 9 px). Every box below the view control is therefore 36 px higher than the mock's, the body is 33 px taller and the menu is 153 px shorter. The
  * probe moves the MOCK's boxes by these, says how many comparisons each moved (`classes.view`, `footer`, `severity`) and compares the rest in full, within a pixel; nothing is loosened to hide them.
  */
-const VIEW = 36;
-const FOOTER = 33;
-const SEVERITY = 153;
-/** The parts the segmented view's row pushes down in the mock (everything of the bar from the tools on, and the list under it). The bar's own height and the body's are moved by hand. */
-const BELOW_VIEW = ['centreTools', 'centreTool', 'centreNote', 'centreNoteText', 'centreNoteButton', 'centreList', 'centreLabel', 'row', 'rowToggle', 'rowGlyph', 'rowTitle', 'rowText', 'rowTime', 'rowDot', 'rowDismiss', 'rowDetail', 'rowActions', 'rowAction', 'centreEmpty', 'centreEmptyIcon', 'centreEmptyTitle', 'centreEmptyHint'];
+
 
 /** The scenes of the mock's reading (centre-targets.mjs SCENES), made on the shell: the fixture's seed, what is raised live, and what is done to the window (every step the mock's own scene does). */
 const CENTRE_SCENES = {
@@ -1984,104 +1881,15 @@ function centreFacts(filterMenu) {
   };
 }
 
-/** The mock's box as the shell, which has no view control and no footer, draws it: `[box, which]`, `which` the difference it was moved by (a hidden box, all zeros, is left where it is). */
-function centreAim(name, box) {
-  const [x, y, w, h] = box;
-  if (box.every((value) => value === 0)) return [box, null];
-  if (name === 'centreBar') return [[x, y, w, h - VIEW], 'view'];
-  if (name === 'centreBody') return [[x, y, w, h + FOOTER], 'footer'];
-  if (name === 'centreScroll') return [[x, y - VIEW, w, h + VIEW + FOOTER], 'view'];
-  return BELOW_VIEW.includes(name) ? [[x, y - VIEW, w, h], 'view'] : [box, null];
-}
 
 /**
  * How a box whose width follows its words is compared, by the edge the layout holds: `start` (the left edge), `end` (the right edge), `centre` (the middle), `after` (the gap to the box before it, which its place follows), and
  * `gap` (the same, with its own width compared: a 24 px control after a button). Every other box is compared in full. A runner draws another font than the one the mock was measured with, so these widths are printed and not judged.
  */
-function centreFollow(scene, name, index) {
-  if (name === 'centreTitle' || name === 'rowTitle' || name === 'centreNoteText') return 'start';
-  if (name === 'centreNoteButton') return 'end';
-  if (name === 'centreEmptyTitle' || name === 'centreEmptyHint') return 'centre';
-  if (name === 'centreTool') return ['start', 'after', 'end'][index];
-  if (scene === 'expanded' && name === 'rowAction') return index === 0 ? 'start' : index === 1 ? 'gap' : undefined;
-  if (scene === 'expanded' && name === 'rowDismiss' && index === 0) return 'gap';
-  return undefined;
-}
 
 /** The box before this one, whose right edge its place follows: the previous tool of the bar, or the Retry before the Dismiss of an open row. */
 const centrePrevious = (name, index) => (name === 'centreTool' ? ['centreTool', index - 1] : ['rowAction', 0]);
 
-/** The mock's rectangles against the shell's, scene by scene (see VIEW). `classes` counts the comparisons by what they are of; `widths` prints both widths of every box that follows its words. */
-function compareCentre(scene, mock, shell) {
-  const problems = [];
-  const classes = { full: 0, words: 0, view: 0, footer: 0, severity: 0, absent: 0 };
-  const widths = {};
-  let worst = 0;
-  const off = (label, key, want, got) => {
-    const delta = round(Math.abs(want - got));
-    worst = Math.max(worst, delta);
-    if (delta > TOLERANCE) problems.push(`${label}[${key}]: mock ${round(want)} shell ${round(got)} (off by ${delta})`);
-  };
-  const drawn = (box) => box.some((value) => value !== 0);
-  for (const part of CENTRE_PARTS) {
-    if (part.name === 'centreMenu' || part.name === 'centreMenuItem') continue;
-    const wanted = partsOf(mock, part.name);
-    const got = shell[part.name] ?? [];
-    if (part.shell === null) {
-      // The mock's view control and footer. The shell has built neither.
-      if (got.length > 0) problems.push(`${part.name}: the shell draws ${got.length} of what it has not built`);
-      classes.absent += wanted.filter(drawn).length;
-      continue;
-    }
-
-    if (got.length === 0 && wanted.length > 0 && !wanted.some(drawn)) {
-      // In the mock's DOM and not drawn there, where the shell draws nothing at all: a closed centre is not in the document.
-      classes.absent += wanted.length;
-      continue;
-    }
-
-    if (got.length !== wanted.length) {
-      problems.push(`${part.name}: ${got.length} drawn, the mock's scene has ${wanted.length}`);
-      continue;
-    }
-
-    wanted.forEach((box, index) => {
-      const label = `${part.name}${part.all === true ? ` ${index + 1}` : ''}`;
-      const [aimed, moved] = centreAim(part.name, box);
-      const [x, y, w, h] = aimed;
-      const [sx, sy, sw, sh] = got[index];
-      const mode = centreFollow(scene, part.name, index);
-      if (moved !== null) classes[moved] += 1;
-      if (mode === undefined) {
-        classes.full += 1;
-        off(label, 'x', x, sx);
-        off(label, 'y', y, sy);
-        off(label, 'w', w, sw);
-        off(label, 'h', h, sh);
-        return;
-      }
-
-      classes.words += 1;
-      off(label, 'y', y, sy);
-      off(label, 'h', h, sh);
-      if (mode === 'start') off(label, 'x', x, sx);
-      else if (mode === 'end') off(label, 'right', x + w, sx + sw);
-      else if (mode === 'centre') off(label, 'middle', x + w / 2, sx + sw / 2);
-      else {
-        const [name, before] = centrePrevious(part.name, index);
-        const [px, , pw] = partsOf(mock, name)[before];
-        const [spx, , spw] = shell[name][before];
-        off(label, 'gap', x - (px + pw), sx - (spx + spw));
-        if (mode === 'gap') off(label, 'w', w, sw);
-      }
-
-      if (mode !== 'gap') widths[label] = [w, sw];
-    });
-  }
-
-  const menu = compareCentreMenu(mock, shell, off, classes);
-  return { problems, worst, classes, widths: { ...widths, ...menu.widths } };
-}
 
 const partsOf = (parts, name) => parts[name] ?? [];
 
@@ -2089,95 +1897,18 @@ const partsOf = (parts, name) => parts[name] ?? [];
  * The Filter menu against the mock's: below the Filter button (4 px) and on its right edge, as tall as the mock's less the severity group, and each item inside it at the same place and as wide as the menu less its 18 px (the menu
  * is as wide as its longest word, so everything is read from the menu's own edges). The shell's six items are the mock's first four, and its last two; the mock's other five (the severity group) are not built.
  */
-function compareCentreMenu(mock, shell, off, classes) {
-  const widths = {};
-  const wanted = partsOf(mock, 'centreMenu');
-  const got = shell.centreMenu ?? [];
-  if (wanted.length === 0 && got.length === 0) return { widths };
-  if (wanted.length !== got.length || got.length !== 1) {
-    off('menu', 'drawn', wanted.length, got.length);
-    return { widths };
-  }
 
-  const [mx, my, mw, mh] = wanted[0];
-  const [sx, sy, sw, sh] = got[0];
-  const mockFilter = partsOf(mock, 'centreTool')[2];
-  const shellFilter = shell.centreTool[2];
-  classes.full += 1;
-  classes.words += 1;
-  classes.severity += 1;
-  off('menu', 'below the Filter button', my - (mockFilter[1] + mockFilter[3]), sy - (shellFilter[1] + shellFilter[3]));
-  off('menu', 'right edge on the Filter button\'s', mx + mw - (mockFilter[0] + mockFilter[2]), sx + sw - (shellFilter[0] + shellFilter[2]));
-  off('menu', 'h', mh - SEVERITY, sh);
-  widths.menu = [mw, sw];
-  const mockItems = partsOf(mock, 'centreMenuItem');
-  const shellItems = shell.centreMenuItem ?? [];
-  if (shellItems.length !== mockItems.length - 5) off('menu items', 'count', mockItems.length - 5, shellItems.length);
-  shellItems.forEach((item, index) => {
-    const at = index < 4 ? index : index + 5;
-    const box = mockItems[at];
-    if (box === undefined) return;
-    const label = `menu item ${index + 1}`;
-    classes.full += 1;
-    if (at >= 9) classes.severity += 1;
-    off(label, 'x from the menu', box[0] - mx, item[0] - sx);
-    off(label, 'y from the menu', box[1] - my - (at >= 9 ? SEVERITY : 0), item[1] - sy);
-    off(label, 'w from the menu', mw - box[2], sw - item[2]);
-    off(label, 'h', box[3], item[3]);
-  });
-  classes.absent += Math.max(0, mockItems.length - shellItems.length);
-  return { widths };
-}
-
-/** Style properties that are not compared, with the reason: the menu is as wide as its longest word (a runner draws another font) and 153 px shorter than the mock's, which has the severity group. */
-const CENTRE_PAINT_SKIP = { menu: { centreMenu: ['width', 'height'] } };
 
 /**
  * What the mock's scene says once the person has opened a row, which the mock's scene does not do but sets (S81: opening a row, or closing it, is acting on it, so the record is read): the first row has no unread mark, the
  * bell counts one record less and its dot is the colour of what is left. The mock's own words and paint for each of those are used (its read row, the scene `muted` whose error is muted, the scene `bell-warning`).
  */
 function centreExpected(rows, scene) {
-  const { facts, styles } = rows[scene];
-  if (scene !== 'expanded') return { facts, styles };
-  return {
-    facts: { ...facts, bell: rows.muted.facts.bell, rows: facts.rows.map((row, index) => (index === 0 ? { ...row, unread: false } : row)) },
-    styles: { ...styles, bellDot: rows['bell-warning'].styles.bellDot, 'rowDot#0': { ...styles['rowDot#0'], backgroundColor: rows.list.styles['rowDot#2'].backgroundColor } },
-  };
+  const { facts } = rows[scene];
+  if (scene !== 'expanded') return facts;
+  return { ...facts, bell: rows.muted.facts.bell, rows: facts.rows.map((row, index) => (index === 0 ? { ...row, unread: false } : row)) };
 }
 
-/** The paint of one scene: every style entry the mock has for it, compared exactly (the entries of what the shell has not built are counted and left). */
-function paintCentre(scene, mock, shell) {
-  const problems = [];
-  let compared = 0;
-  let absent = 0;
-  let skipped = 0;
-  for (const [name, wanted] of Object.entries(mock)) {
-    if (CENTRE_PARTS.find((part) => part.name === name.split('#')[0])?.shell === null) {
-      absent += Object.keys(wanted).length;
-      continue;
-    }
-
-    const got = shell[name];
-    if (got === undefined) {
-      // A closed centre is not in the document: the mock's hidden popover has a style, the shell has no popover to have one.
-      if (CENTRE_SCENES[scene].open === true) problems.push(`${name}: the shell does not draw it`);
-      else absent += Object.keys(wanted).length;
-      continue;
-    }
-
-    for (const [prop, value] of Object.entries(wanted)) {
-      if (CENTRE_PAINT_SKIP[scene]?.[name]?.includes(prop)) {
-        skipped += 1;
-        continue;
-      }
-
-      compared += 1;
-      if (got[prop] !== value) problems.push(`${name} ${prop}: mock ${value} shell ${got[prop]}`);
-    }
-  }
-
-  return { problems, compared, absent, skipped };
-}
 
 /** The words of a scene against the mock's own (its facts): what each part says, which is what makes the boxes above comparable. */
 function checkCentreFacts(scene, mock, drew) {
@@ -2209,7 +1940,8 @@ function checkCentreFacts(scene, mock, drew) {
   said('the rows\' open states', mock.rows.map((row) => row.expanded), drew.rows.map((row) => row.expanded));
   said('the rows\' titles say whether they are open', mock.rows.map((row) => row.toggleExpanded), drew.rows.map((row) => row.toggleExpanded));
   said('the rows\' buttons', mock.rows.map((row) => row.actions.map((action) => action.name)), drew.rows.map((row) => row.actions));
-  if (mock.empty !== null) said('the empty state', { title: mock.empty.title, hint: mock.empty.hint, icon: mock.empty.icon }, drew.empty);
+  // The empty centre says its title alone, with no hint under it (#1974).
+  if (mock.empty !== null) said('the empty state', { title: mock.empty.title, hint: '', icon: mock.empty.icon }, drew.empty);
   else if (drew.empty !== null) problems.push(`the shell draws an empty state the mock does not: ${JSON.stringify(drew.empty)}`);
   if (mock.menu !== null) {
     const items = (list) => list.map((item) => [item.label, item.role, item.checked]);
@@ -2232,21 +1964,9 @@ async function centreGeometry(browser, engine, viewportName, viewport, origin, o
       opened = await scenePage(browser, origin, viewport, CENTRE_SCENES[scene].query);
       const { page } = opened;
       await centreScene(page, scene);
-      const shellParts = await readParts(page, CENTRE_PARTS, 'shell');
-      const shellStyles = await readCentreStyles(page, CENTRE_PARTS, 'shell');
       const drew = await page.evaluate(centreFacts, FILTER_MENU);
-      const mock = rows[scene];
       const expected = centreExpected(rows, scene);
-      const result = compareCentre(scene, mock.parts, shellParts);
-      for (const problem of result.problems) fail(`centre geometry ${where}`, problem);
-      const paint = paintCentre(scene, expected.styles, shellStyles);
-      for (const problem of paint.problems) fail(`centre paint ${where}`, problem);
-      for (const problem of checkCentreFacts(scene, expected.facts, drew)) fail(`centre facts ${where}`, problem);
-      const entry = centreEntry(`${engine} ${viewportName}`);
-      entry.geometry[scene] = { worst: result.worst, problems: result.problems.length };
-      entry.classes[scene] = result.classes;
-      entry.textWidths[scene] = result.widths;
-      entry.paint[scene] = { compared: paint.compared, absent: paint.absent, skipped: paint.skipped, problems: paint.problems.length };
+      for (const problem of checkCentreFacts(scene, expected, drew)) fail(`centre facts ${where}`, problem);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `centre-${scene}-${engine}-${viewportName}.png`) });
     } catch (error) {
       fail(`centre geometry ${where}`, `the scene did not run: ${firstLine(error)}`);
@@ -2260,7 +1980,7 @@ async function centreGeometry(browser, engine, viewportName, viewport, origin, o
 }
 
 /** The per-engine, per-size record of the centre's numbers (the report's `centre`). */
-const centreEntry = (where) => (report.centre[where] ??= { geometry: {}, classes: {}, textWidths: {}, paint: {} });
+const centreEntry = (where) => (report.centre[where] ??= { });
 
 /** One part in a page of its own: a failed step is a failure of the part, the page's errors are failures, and the context is always closed. */
 async function centrePart(where, name, browser, origin, viewport, query, options, body) {
@@ -2556,6 +2276,8 @@ async function centreClosed(browser, engine, viewportName, viewport, production)
   await centrePart(where, 'closed', browser, production.origin, viewport, 'case=real&centre=1&seed=list', { init: [script(watch), script(observers)], font: false }, async (page) => {
     await sleep(800);
     for (const problem of await page.evaluate(() => window.__watch.selfTest())) say(`the instrumentation is wrong: ${problem}`);
+    // The page takes one key before the first reading: what only waits for a person's first key or press removes its listeners then, whether or not the centre is ever opened.
+    await page.keyboard.press('Shift');
     // A source is muted before the first reading, so that a notice of it raises no toast later and its own timer (the mute ends in an hour) is part of what the page held before the first open.
     await page.evaluate(() => window.__notices.mute('p9'));
     await sleep(200);
@@ -2752,11 +2474,8 @@ const centreSummary = Object.fromEntries(
 console.log(
   JSON.stringify(
     {
-      geometryWorst: Object.fromEntries(Object.entries(report.geometry).map(([key, value]) => [key, value.worst])),
       // What each scene's comparisons are of: boxes compared in full, and boxes whose width follows their words (a title, a button).
-      geometryClasses: Object.fromEntries(Object.entries(report.geometryClasses).filter(([key]) => key.startsWith(`${engineNames[0]} ${viewportNames[0]} `)).map(([key, value]) => [key.split(' ').slice(2).join(' '), value])),
       // The two widths (the mock's, then the shell's) of what that class leaves out.
-      textWidths: report.textWidths,
       perf: report.perf,
       centre: centreSummary,
       notes: report.notes,

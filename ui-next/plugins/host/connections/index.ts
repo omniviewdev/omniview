@@ -12,7 +12,6 @@ export { createSignIns } from './signIn';
 export type { SignInsStore } from './signIn';
 export { SignInPrompt } from './SignInPrompt';
 export { pickerOf } from './picker';
-export { reachOf } from './reach';
 export { createRecents, RECENTS_MAX, usesOf } from './recents';
 export type { RecentConnection, RecentsStore } from './recents';
 export { createConnectionsStore } from './store';

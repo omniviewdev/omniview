@@ -85,6 +85,12 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 	if err != nil {
 		return sdkactivity.Record{}, err
 	}
+	// Where a rail holds, the batch is asked once, apart; else the window's dialog asks it.
+	if hasDialog(admitted) {
+		if admitted, err = h.askBatchInDialog(admitted, stampKey(pin.key.stamp), first.ExpectedDescriptor, confirmation, evidence); err != nil {
+			return sdkactivity.Record{}, err
+		}
+	}
 	parent, children, approval, err := h.confirmBatch(admitted, pin.key.stamp.Generation, confirmation, requests, nil)
 	if err != nil {
 		if parent == nil {
@@ -215,22 +221,31 @@ func bulkConfirmation(group invocation.Target, stamp Stamp, digest, displayName 
 	}
 	descriptor := first.ExpectedDescriptor
 	text := sdkaction.Confirmation{Title: descriptor.Label, Message: descriptor.Description, Label: "Continue"}
+	name := first.Reference.Address.ID
+	if len(requests) > 1 {
+		name = fmt.Sprintf("(%d selected)", len(requests))
+	}
 	if descriptor.Confirmation != nil {
 		text = *descriptor.Confirmation
-		name := first.Reference.Address.ID
-		if len(requests) > 1 {
-			name = fmt.Sprintf("(%d selected)", len(requests))
-		}
-		text.Title = strings.ReplaceAll(text.Title, "{name}", name)
-		text.Message = strings.ReplaceAll(text.Message, "{name}", name)
+		text.Message = strings.ReplaceAll(text.Message, namePlaceholder, name)
 	}
 	generation, _ := stamp.Generation.Value(providerGenerationKey{}).(string)
 	confirmation := humanConfirmation(group, generation, digest, string(arguments), stamp.Changes, descriptor.Effect, text, nil)
 	confirmation.Stage = "action-batch"
+	switch {
+	case descriptor.Confirmation == nil:
+	case len(requests) > 1: // The count is the host's words and not a value.
+		confirmation.Title = strings.ReplaceAll(PlainQuestionTitle(text.Title, descriptor.Label), namePlaceholder, name)
+	default:
+		SetPlainTitle(&confirmation, text.Title, descriptor.Label, name)
+	}
 	subject := group
 	subject.Object = first.Reference.Address.ID
 	confirmation.Subject = resourceSubject(subject, displayName, len(requests))
 	confirmation.ProviderDeclared = true
+	if confirmation.Parameters, err = QuestionParameters(descriptor, first.Input); err != nil {
+		return access.Confirmation{}, err
+	}
 	return confirmation, nil
 }
 
@@ -307,6 +322,33 @@ func (p bulkPreparation) discard() {
 	if p.cleanup != nil {
 		p.cleanup()
 	}
+}
+
+// askBatchInDialog holds a window's yes to what its dialog was asked about, and answers the call with the question where it has none for that. The context it returns has no yes where the batch is asked
+// apart: by a rail, by values the small dialog cannot list whole, or by a burst that another change completed meanwhile.
+func (h *Hub) askBatchInDialog(ctx context.Context, stamp string, descriptor *sdkaction.Descriptor, confirmation access.Confirmation, evidence []TargetEvidence) (context.Context, error) {
+	apart := context.WithValue(ctx, approvedKey{}, false)
+	if _, whole := showable(&confirmation); !whole || h.unbacked() || h.bursting(ctx) {
+		return apart, nil
+	}
+	// A yes is to the declaration and the connection its question was about.
+	asked, _ := ctx.Value(askedStampKey{}).(string)
+	if !approvedFor(ctx, descriptor) || asked != "" && asked != stamp {
+		if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
+			slot.stamp = stamp
+		}
+		counts := make([]*access.DependentCounts, len(evidence))
+		for i := range evidence {
+			counts[i] = &evidence[i].Counts
+		}
+		confirmation.DependentCounts = totalDependents(counts)
+		return ctx, putToWindow(ctx, &confirmation, nil)
+	}
+	// A batch is one change of the window's burst.
+	if h.burst(ctx) {
+		return apart, nil
+	}
+	return ctx, nil
 }
 
 // prepareBulkAction keeps a blocked catalog read in the run quota until it
@@ -599,6 +641,8 @@ type batchTally struct {
 	cancelled int
 	unknown   int
 	skipped   int
+	// reason is why the first of them that failed did, where the run's record says it.
+	reason string
 }
 
 func (t *batchTally) add(outcome sdkaction.Outcome) {
@@ -619,9 +663,12 @@ func (t *batchTally) add(outcome sdkaction.Outcome) {
 }
 
 func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
+	message := fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped.", t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped)
+	if t.reason != "" {
+		message += " " + t.reason
+	}
 	return resourcev2.ActivityPresentation{
-		Title: title, Message: fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped.",
-			t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped),
+		Title: title, Message: message,
 		Details: "", Progress: nil, Metrics: nil, Actions: nil,
 	}
 }
@@ -656,7 +703,7 @@ func finishBatchRefusal(ctx context.Context, parent Recording, children []Record
 	for _, child := range children {
 		markBatchSkipped(child)
 	}
-	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children)}
+	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), reason: ""}
 	presentation := tally.presentation(parent.Current().Presentation.Title)
 	request, _ := invocation.FromContext(ctx)
 	snapshot := predispatchSnapshot(err, request.ID())

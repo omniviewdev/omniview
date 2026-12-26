@@ -69,7 +69,7 @@ export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy
           {/* The lines are blocks to the eye and run together to a name made of text alone, so a space stands between them (a flex container draws none). */}
           {' '}
           <Line gap={6} data-pl-part="row-line2">
-            {state.word === '' ? (hasNewerPublication(row, catalog) ? <span>Newer release published</span> : null) : (
+            {state.word === '' ? (hasNewerPublication(row, catalog) ? <span data-pl-part="row-update">Newer release published</span> : null) : (
               <span data-pl-part="row-chip">
                 <StateChip state={state} />
               </span>

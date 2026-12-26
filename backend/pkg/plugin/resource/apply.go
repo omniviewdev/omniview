@@ -55,9 +55,12 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	if err != nil {
 		return actions.ApplyPlan{}, err
 	}
-	stored, err := c.readApplyBase(ctx, source, getter, descriptor, request)
+	// An apply reads the object at whatever revision it is by now: the hub puts the edit onto it.
+	anyRevision := request
+	anyRevision.ExpectedRevision = nil
+	stored, err := c.readApplyBase(ctx, source, getter, descriptor, anyRevision)
 	if err != nil {
-		return actions.ApplyPlan{}, err
+		return actions.ApplyPlan{}, actions.ApplyUnread(err)
 	}
 	schema, withheld, cause := c.applySchema(ctx, pluginID, provider, generation, request, stored.Representation, nil)
 	if err = source.checkStamp(ctx, stamp); err != nil {
@@ -79,12 +82,10 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	}
 	plan := actions.ApplyPlan{
 		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
-		Revision: stamp.Changes, Stored: stored.Body, Representation: stored.Representation, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
-		Privacy: privacy, ReadOnly: readOnly, WriteOnly: writeOnly,
+		Revision: stamp.Changes, Stored: stored.Body, StoredRevision: *stored.SourceRevision, Representation: stored.Representation, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
+		Privacy: privacy, Covered: coveredPlaces(ctx, schema), ReadOnly: readOnly, WriteOnly: writeOnly,
 		Patches: modes.patches, Previews: modes.previews, PreviewsPatches: modes.previewsPatches, DryRun: nil,
 		Reread: func(ctx context.Context) (resourcev2.Record, error) {
-			anyRevision := request
-			anyRevision.ExpectedRevision = nil
 			record, readErr := c.readApplyBase(ctx, source, getter, descriptor, anyRevision)
 			if readErr == nil {
 				// What the plugin's refusal of the write is read against.
@@ -264,18 +265,27 @@ func (c *controller) applySchema(ctx context.Context, pluginID string, provider 
 	}
 }
 
-// applyScope is what an apply may show at one pointer of the object. A member is hidden, with all beneath it, when its name names a secret by either
-// of the host's rules (its public projections' and its logs'), or when the catalog's scope of the pointer is sensitive. The scope is the catalog's one
-// privacy rule: a document it does not model, and a walk past its budget, which all the pointers of one apply share, hide every value.
+// coveredPlaces asks the host's one rule of what may be secret (see conceal.go) of an object of the applied type.
+func coveredPlaces(ctx context.Context, schema *resourcecatalog.Schema) func(resourcev2.Value) ([][]string, error) {
+	var places resourcecatalog.WriteOnly
+	if schema != nil {
+		places = schema.Sensitive(ctx)
+	}
+	return func(body resourcev2.Value) ([][]string, error) { return coveredOf(body, places) }
+}
+
+// applyScope is what the schema keeps from an apply at one pointer of the object: the catalog's scope of the pointer is sensitive. What a member's name or
+// a value's shape keeps from it is the host's one rule of what may be secret (see [coveredPlaces]), which covers values and no path. The scope is the
+// catalog's one privacy rule: a document it does not model, and a walk past its budget, which all the pointers of one apply share, hide every value.
 type applyScope struct {
 	privacy *resourcecatalog.PointerPrivacy // nil: the type declares no schema
 	at      resourcecatalog.PrivacyScope
 	depth   int
-	named   bool
+	secret  bool // a member on the way here has a secret's name, which hides no value: it keeps the keys beneath it from being named
 }
 
 func newApplyScope(ctx context.Context, schema *resourcecatalog.Schema) applyScope {
-	scope := applyScope{privacy: nil, at: resourcecatalog.PrivacyScope{}, depth: 0, named: false}
+	scope := applyScope{privacy: nil, at: resourcecatalog.PrivacyScope{}, depth: 0, secret: false}
 	if schema != nil {
 		scope.privacy = resourcecatalog.NewPointerPrivacy(ctx, schema, resourcecatalog.DefaultPolicy())
 		scope.at = scope.privacy.Root()
@@ -284,15 +294,18 @@ func newApplyScope(ctx context.Context, schema *resourcecatalog.Schema) applySco
 }
 
 func (s applyScope) Member(token string) actions.ApplyScope {
-	child := applyScope{privacy: s.privacy, at: s.at, depth: s.depth + 1, named: s.named || secretMemberName(token, s.depth)}
-	if s.privacy != nil && !child.named {
-		child.at = s.privacy.Child(s.at, token)
+	s.secret = s.secret || secretMemberName(token, s.depth)
+	s.depth++
+	if s.privacy != nil {
+		s.at = s.privacy.Child(s.at, token)
 	}
-	return child
+	return s
 }
 
+func (s applyScope) Secret() bool { return s.secret }
+
 func (s applyScope) Hidden() bool {
-	return s.named || (s.privacy != nil && s.at.Sensitive())
+	return s.privacy != nil && s.at.Sensitive()
 }
 
 func (s applyScope) Declares(name string) bool {
@@ -340,8 +353,8 @@ func applyProviderError(err error, written applyWritten) error {
 	}
 }
 
-// readApplyBase reads the object an apply replaces, as the caller, in the type's whole representation. The answer must be the whole object at the
-// expected revision: the host never diffs or fences against a projection, and never lets a write over a newer object through.
+// readApplyBase reads the object a write replaces, as the caller, in the type's whole representation. The answer must be the whole object, at the expected
+// revision where the request names one: the host never diffs or fences against a projection.
 func (c *controller) readApplyBase(ctx context.Context, source actionCatalogSource, getter resourcev2.Getter, descriptor resourcev2.ResourceType, mutation resourcev2.MutationRequest) (resourcev2.Record, error) {
 	var none resourcev2.Record
 	representation := deleteRepresentation(descriptor)

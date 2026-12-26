@@ -27,6 +27,25 @@ export type AccessChipProps = {
 export type AccessMode = 'read-only' | 'write-only' | 'read-write';
 
 // @public
+export function ActivityTrack(input: ActivityTrackProps): ReactElement;
+
+// @public
+export type ActivityTrackPart = {
+    readonly role: 'good' | 'near' | 'bad' | 'old';
+    readonly count: number;
+    readonly label: string;
+};
+
+// @public (undocumented)
+export type ActivityTrackProps = {
+    readonly label: string;
+    readonly total?: number | undefined;
+    readonly parts: readonly ActivityTrackPart[];
+    readonly valueText?: string | undefined;
+    readonly still?: boolean | undefined;
+} & DataAttributes;
+
+// @public
 export function adjacentChange(times: readonly bigint[], from: TimeInstant, direction: 'previous' | 'next'): TimeInstant | undefined;
 
 // @public
@@ -519,8 +538,15 @@ export type ChooserPanelProps = {
     readonly onLayoutChange: (next: DataTableLayout) => void;
     readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
     readonly disabledReason?: string | undefined;
+    readonly chosen?: {
+        readonly heading: string;
+        readonly limit: number;
+        readonly full: string;
+        readonly missing?: ((id: string) => string) | undefined;
+    } | undefined;
     readonly noun: string;
     readonly hint?: string | undefined;
+    readonly note?: string | undefined;
     readonly reset?: {
         readonly label: string;
         readonly unchanged: string;
@@ -586,6 +612,7 @@ export type CodeEditorProps = {
     readonly uri: string;
     readonly language: EditorLanguage | EditorLanguageDefinition;
     readonly value: string;
+    readonly undoRestarts?: boolean | undefined;
     readonly onChange?: ((value: string, change: {
         readonly history: boolean;
     }) => void) | undefined;
@@ -695,6 +722,7 @@ export function ColumnChooser(input: ColumnChooserProps): JSX.Element;
 export type ColumnChooserColumn = {
     readonly id: string;
     readonly header: string;
+    readonly icon?: IconName | undefined;
     readonly required?: boolean | undefined;
     readonly defaultHidden?: true | undefined;
     readonly fit?: DataTableFit | undefined;
@@ -712,6 +740,7 @@ export type ColumnChooserProps = {
     readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
     readonly disabledReason?: string | undefined;
     readonly iconOnly?: boolean | undefined;
+    readonly below?: ReactNode;
 } & DataAttributes;
 
 // @public
@@ -732,6 +761,12 @@ export type CompiledThemeDefinition = ThemeDefinition & {
     readonly parent?: string;
     readonly missingParent?: string;
 };
+
+// @public
+export type ConcealedValue = Pick<SensitiveValueProps, 'reveal' | 'resetKey'>;
+
+// @public
+export function concealedValue(secret: ConcealedValue): Readonly<Record<string, never>>;
 
 // @public
 export function ConfirmDialog(input: ConfirmDialogProps): JSX.Element;
@@ -849,6 +884,7 @@ export type DataTableLayout = {
     readonly order?: readonly string[] | undefined;
     readonly hidden?: readonly string[] | undefined;
     readonly widths?: Readonly<Record<string, number>> | undefined;
+    readonly rowButtons?: readonly string[] | undefined;
 };
 
 // @public (undocumented)
@@ -875,9 +911,26 @@ export type DataTableProps<TRow> = {
     readonly maxHeight?: number | undefined;
     readonly rowMenu?: string | undefined;
     readonly rowMenuLabel?: ((row: TRow) => string) | undefined;
+    readonly rowButtons?: DataTableRowButtons<TRow> | undefined;
     readonly pending?: boolean | undefined;
     readonly groupStart?: ((row: TRow) => boolean) | undefined;
 } & DataAttributes;
+
+// @public
+export type DataTableRowButton = {
+    readonly id: string;
+    readonly label: string;
+    readonly icon?: IconName | undefined;
+    readonly destructive?: true | undefined;
+    readonly disabled?: string | undefined;
+};
+
+// @public
+export type DataTableRowButtons<TRow> = {
+    readonly items: readonly DataTableRowButton[];
+    readonly rowName: (row: TRow) => string;
+    readonly onPress: (row: TRow, id: string, button: HTMLElement) => void;
+};
 
 // @public
 export type DataTableSelection<TRow> = {
@@ -1557,6 +1610,7 @@ export type FormActionsProps = {
     readonly cancel?: FormCancel | undefined;
     readonly tone?: ButtonTone | undefined;
     readonly lead?: ReactNode;
+    readonly reasonTips?: boolean | undefined;
     readonly autoFocus?: 'cancel' | 'primary' | undefined;
 } & DataAttributes;
 
@@ -2369,6 +2423,11 @@ export type HeatmapTick = {
 };
 
 // @public
+export function HiddenValue(input: {
+    readonly label: string;
+}): JSX.Element;
+
+// @public
 function Highlight_2(input: HighlightProps): ReactNode;
 export { Highlight_2 as Highlight }
 
@@ -3016,15 +3075,28 @@ export type ListFilterInspectorProps = ListFilterBarProps & {
 export type ListRow = ListRowCells & ({
     readonly onActivate?: undefined;
     readonly to?: undefined;
+    readonly panel?: undefined;
+} | {
+    readonly panel: ListRowPanel;
+    readonly onActivate?: undefined;
+    readonly to?: undefined;
 } | {
     readonly onActivate: () => void;
     readonly to?: undefined;
+    readonly panel?: undefined;
     readonly selected?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } | {
     readonly to: LinkTarget;
     readonly onActivate?: undefined;
+    readonly panel?: undefined;
 });
+
+// @public
+export type ListRowPanel = {
+    readonly label: string;
+    readonly content: ReactNode;
+};
 
 // @public
 export function ListRows(input: ListRowsProps): JSX.Element | null;
@@ -3194,6 +3266,7 @@ export type LogViewProps = {
     readonly emptyNotice?: string | undefined;
     readonly statusNote?: string | undefined;
     readonly wrap?: boolean | undefined;
+    readonly excerpt?: number | undefined;
 } & DataAttributes;
 
 // @public
@@ -3502,10 +3575,41 @@ export type MeterProps = {
     readonly max: number;
     readonly parts: readonly MeterPart[];
     readonly marks?: readonly MeterMark[] | undefined;
-    readonly end?: 'closed' | 'open' | undefined;
+    readonly end?: 'closed' | 'open' | 'none' | undefined;
+    readonly cap?: 'reserved' | 'error' | 'neutral' | undefined;
     readonly size?: 'micro' | 'standard' | 'tall' | undefined;
+    readonly valuePlace?: 'end' | 'above' | undefined;
+    readonly age?: string | undefined;
     readonly valueText?: string | undefined;
     readonly valueWidth?: 4 | 10 | 18 | undefined;
+} & DataAttributes;
+
+// @public
+export type MeterReference = {
+    readonly role: 'ceiling' | 'target';
+    readonly name: string;
+    readonly value: number;
+};
+
+// @public
+export function MeterStrip(input: MeterStripProps): JSX.Element | null;
+
+// @public
+export type MeterStripItem = {
+    readonly id: string;
+    readonly label: string;
+    readonly value?: number | undefined;
+    readonly references?: readonly MeterReference[] | undefined;
+    readonly format: (value: number) => string;
+    readonly age?: string | undefined;
+    readonly pending?: boolean | undefined;
+    readonly note?: string | undefined;
+};
+
+// @public (undocumented)
+export type MeterStripProps = {
+    readonly label: string;
+    readonly items: readonly MeterStripItem[];
 } & DataAttributes;
 
 // @public
@@ -3624,6 +3728,8 @@ export type NumberInputProps = {
     readonly value: string;
     readonly onValueChange: (value: string) => void;
     readonly onCommit?: ((value: string) => void) | undefined;
+    readonly start?: string | undefined;
+    readonly onEnter?: (() => void) | undefined;
     readonly onBlur?: (() => void) | undefined;
     readonly onRevert?: (() => void) | undefined;
     readonly dirty?: boolean | undefined;
@@ -3646,6 +3752,7 @@ export type ObjectCopy = {
     readonly kind: 'path' | 'value';
     readonly text: string;
     readonly path: ObjectPath;
+    readonly hidden?: 'all' | 'some' | undefined;
 };
 
 // @public
@@ -3659,7 +3766,7 @@ export type ObjectField = {
 };
 
 // @public
-export type ObjectKind = 'null' | 'boolean' | 'number' | 'string' | 'bigint' | 'undefined' | 'symbol' | 'function' | 'date' | 'typed-array' | 'object' | 'array' | 'circular' | 'accessor' | 'unreadable' | 'more' | 'omitted';
+export type ObjectKind = 'null' | 'boolean' | 'number' | 'string' | 'bigint' | 'undefined' | 'symbol' | 'function' | 'date' | 'typed-array' | 'object' | 'array' | 'circular' | 'accessor' | 'unreadable' | 'more' | 'omitted' | 'concealed';
 
 // @public
 export type ObjectPath = ReadonlyArray<string | number>;
@@ -3679,6 +3786,7 @@ export type ObjectTreeProps = {
     readonly label: string;
     readonly value: unknown;
     readonly field?: ((path: ObjectPath) => ObjectField | undefined) | undefined;
+    readonly labelOf?: ((path: ObjectPath) => string | undefined) | undefined;
     readonly onCopy: (copy: ObjectCopy) => void;
     readonly expandDepth?: number | undefined;
     readonly search?: boolean | undefined;
@@ -3831,7 +3939,7 @@ export type PagedPickerState = {
     readonly queued?: boolean | undefined;
 };
 
-// @public
+// @public (undocumented)
 export function PageHeader(input: PageHeaderProps): JSX.Element;
 
 // @public
@@ -3842,6 +3950,7 @@ export type PageHeaderCommand = {
     readonly icon?: IconName | undefined;
     readonly disabledReason?: string | undefined;
     readonly busy?: boolean | undefined;
+    readonly gone?: boolean | undefined;
     readonly menu?: readonly MenuItem[] | undefined;
 };
 
@@ -3887,11 +3996,13 @@ export type PageHeaderProps = {
         readonly tone?: KindTileTone | undefined;
         readonly visual?: string | undefined;
         readonly type?: string | undefined;
+        readonly marked?: boolean | TilePlate | undefined;
         readonly brand?: string | undefined;
         readonly image?: string | undefined;
     } | undefined;
     readonly state?: PageHeaderState | undefined;
     readonly facts?: readonly PageHeaderFact[] | undefined;
+    readonly layout?: ReactNode;
     readonly note?: string | undefined;
     readonly commands?: PageHeaderCommands | undefined;
     readonly menuRevision?: string | undefined;
@@ -3901,6 +4012,7 @@ export type PageHeaderProps = {
         readonly items: (own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
     } & DataAttributes) | undefined;
     readonly operation?: PageOperation | null | undefined;
+    readonly readAt?: number | undefined;
     readonly stale?: {
         readonly label: string;
         readonly graceMs?: number | undefined;
@@ -3922,6 +4034,25 @@ export type PageLinkTarget = {
     readonly page: string;
     readonly params?: Readonly<Record<string, string>> | undefined;
 };
+
+// @public
+export type PageLiveChoice = {
+    readonly label: string;
+    readonly value: string;
+    readonly options: ReadonlyArray<{
+        readonly id: string;
+        readonly label: string;
+        readonly face: string;
+    }>;
+    readonly onChange: (id: string) => void;
+    readonly onRefresh?: (() => void) | undefined;
+};
+
+// @public
+export function PageLiveProvider(input: {
+    readonly choice: PageLiveChoice | undefined;
+    readonly children?: ReactNode;
+}): JSX.Element;
 
 // @public
 export type PageOperation = {
@@ -4454,6 +4585,7 @@ export type ResourceGlyphProps = {
     readonly size?: KindTileSize | undefined;
     readonly label?: string | undefined;
     readonly decorative?: boolean | undefined;
+    readonly marked?: boolean | TilePlate | undefined;
     readonly badge?: ResourceGlyphBadge | undefined;
 } & DataAttributes;
 
@@ -4600,6 +4732,8 @@ export type SchemaFormItem = {
     readonly label?: string | undefined;
     readonly types?: readonly FormFieldType[] | undefined;
     readonly format?: string | undefined;
+    readonly minimum?: number | undefined;
+    readonly maximum?: number | undefined;
     readonly enum?: readonly FormScalar[] | undefined;
     readonly required?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
@@ -4615,6 +4749,15 @@ export type SchemaFormItem = {
 };
 
 // @public
+export type SchemaFormLive = {
+    readonly status?: string | undefined;
+    readonly minimum?: number | undefined;
+    readonly maximum?: number | undefined;
+    readonly start?: string | undefined;
+    readonly outside?: string | undefined;
+};
+
+// @public
 export type SchemaFormObject = {
     readonly [member: string]: SchemaFormValue;
 };
@@ -4627,9 +4770,15 @@ export type SchemaFormProps = {
     readonly value: unknown;
     readonly onValueChange: (value: SchemaFormObject) => void;
     readonly errors?: Readonly<Record<string, string>> | undefined;
+    readonly notes?: Readonly<Record<string, ReactNode>> | undefined;
     readonly onSubmit?: ((submission: SchemaFormSubmission) => void) | undefined;
+    readonly enterSubmits?: boolean | undefined;
     readonly submit?: SchemaFormSubmit | undefined;
     readonly cancel?: FormCancel | undefined;
+    readonly unsetLabel?: string | undefined;
+    readonly secretsWithheld?: boolean | undefined;
+    readonly live?: Readonly<Record<string, SchemaFormLive>> | undefined;
+    readonly fill?: Readonly<Record<string, string | boolean>> | undefined;
 } & DataAttributes;
 
 // @public
@@ -4653,6 +4802,7 @@ export function ScopePicker(input: ScopePickerProps): JSX.Element;
 
 // @public (undocumented)
 export type ScopePickerControl = {
+    readonly show: (anchor: HTMLButtonElement) => void;
     readonly triggerProps: {
         readonly 'aria-haspopup': 'listbox';
         readonly 'aria-expanded': boolean;
@@ -4684,10 +4834,16 @@ export type ScopePickerModel = {
     readonly many?: undefined;
     readonly current: string | undefined;
     readonly onChoose: (id: string) => void;
+    readonly action?: {
+        readonly label: string;
+        readonly icon: IconName;
+        readonly onSelect: () => void;
+    } | undefined;
 } | {
     readonly many: ScopePickerMany;
     readonly current?: undefined;
     readonly onChoose?: undefined;
+    readonly action?: undefined;
 });
 
 // @public (undocumented)
@@ -4863,8 +5019,12 @@ export type SensitiveValueProps = {
     readonly encoding?: SensitiveValueEncoding | undefined;
     readonly unavailable?: string | undefined;
     readonly resetKey: string;
+    readonly onShownChange?: ((shown: boolean) => void) | undefined;
     readonly mono?: boolean | undefined;
 } & DataAttributes;
+
+// @public
+export function setEditorAppChords(chords: readonly string[]): void;
 
 // @public
 export function SettingsRow(input: SettingsRowProps): JSX.Element;
@@ -5012,6 +5172,7 @@ export type SheetProps = {
     readonly size?: SheetSize | undefined;
     readonly icon?: IconName | undefined;
     readonly meta?: string | undefined;
+    readonly actions?: ReactNode;
     readonly footer?: ReactNode;
     readonly describedBy?: string | undefined;
 } & DataAttributes;
@@ -5481,6 +5642,7 @@ export type TextAreaProps = {
     readonly rows?: number | undefined;
     readonly maxBytes?: number | undefined;
     readonly invalid?: boolean | undefined;
+    readonly enterCommits?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } & DataAttributes;
@@ -5755,7 +5917,11 @@ export type ThemeSummary = (typeof THEMES)[number];
 // @public
 export type TileBadge = TileVisual & {
     readonly fallback: IconName;
+    readonly plate?: TilePlate | undefined;
 };
+
+// @public
+export type TilePlate = 'accent' | 'danger';
 
 // @public
 export type TileVisual = {
@@ -6242,6 +6408,9 @@ export const UNITS: readonly [{
 }];
 
 // @public
+export function usageScale(value: number | undefined, references: readonly MeterReference[], format: (value: number) => string): Pick<MeterProps, 'max' | 'parts' | 'marks' | 'end' | 'cap'>;
+
+// @public
 export function useAge(value: string | number | Date | null | undefined, formatter: AgeFormatter): string;
 
 // @public
@@ -6255,6 +6424,9 @@ export function useHoverCard(content: HoverCardContent | undefined): HoverCardAt
 
 // @public
 export function useMenu(definition: MenuDefinition, revision?: unknown): string;
+
+// @public
+export function useOpenMenu(): (element: HTMLElement, id: string, key?: string) => void;
 
 // @public
 export function usePendingVisible(pending: boolean | PendingSource, input?: PendingVisibleOptions): boolean;
@@ -6317,6 +6489,7 @@ export type VisualRef = {
     readonly visual?: string | undefined;
     readonly type?: string | undefined;
     readonly fallback?: IconName | undefined;
+    readonly marked?: boolean | undefined;
 };
 
 // @public

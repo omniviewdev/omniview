@@ -389,6 +389,22 @@ func TestGroupedReadActionStaysQuietThroughExactConsent(t *testing.T) {
 	require.Empty(t, history.finished)
 }
 
+// An agent's question about a type that shares its name with another type of the connection says which one by its id.
+func TestAgentConsentSaysTheIDOfATypeWhoseNameAnotherTypeShares(t *testing.T) {
+	descriptor := groupChangeDescriptor()
+	history := newRelayRunHistoryProbe()
+	h, _, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, typeCount: 2, actionDescriptors: []sdkaction.Descriptor{descriptor}}, history)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	done := asyncRelayTool(t.Context(), h.connect(t, nil), groupChangeCall())
+	exact := h.presenter.nextForCall(t.Context(), t, done)
+	require.Equal(t, "exact", exact.request.Stage)
+	encoded, err := json.Marshal(exact.request.TypeTarget)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"name":"Items","id":"opaque/items"}`, string(encoded))
+	exact.decide <- false
+	receiveRelay(t, done)
+}
+
 func requireExactConsent(t *testing.T, group, exact shownConsent, descriptor sdkaction.Descriptor) {
 	t.Helper()
 	digest, err := sdkaction.DescriptorDigest(descriptor)
@@ -406,6 +422,7 @@ func requireExactConsent(t *testing.T, group, exact shownConsent, descriptor sdk
 	require.Equal(t, digest, exact.request.DescriptorDigest)
 	require.NotEmpty(t, exact.request.Generation)
 	require.Equal(t, "opaque/items", exact.request.Target.ResourceType)
+	require.Equal(t, &access.TypeTarget{Name: "Items", IDDimension: ""}, exact.request.TypeTarget, "a person reads the name of the type, not its id")
 	require.Equal(t, descriptor.ID, exact.request.Target.Action)
 	require.JSONEq(t, `{"input":{"kind":"map","value":{"label":{"kind":"string","value":"private-test-argument"}}}}`, exact.request.ArgumentsJSON)
 }
@@ -421,8 +438,21 @@ func TestAgentConsentForADestructiveActionWithNoQuestionIsTheHosts(t *testing.T)
 	req := access.Confirmation{Effect: string(sdkaction.EffectDestructive)}
 	setConsentText(&req, tool)
 	require.Equal(t, "Items: Clean", req.Title)
-	require.Equal(t, "The agent asks to run a destructive operation. This can delete data or disrupt workloads.", req.Message)
+	require.Equal(t, "Can delete data or disrupt workloads.", req.Message)
 	require.Equal(t, "Run", req.Label)
+
+	tool.Resource.ActionDescriptor.Confirmation = &sdkaction.Confirmation{Title: "Install {params.chart}?", Message: "", Label: "Install"}
+	setConsentText(&req, tool)
+	require.Equal(t, "Install", req.Title, "a question without the parameters never shows their names raw")
+}
+
+// The object that an agent names stands in a tool's own question as one line of it: it cannot end the lines that the window keeps in the open.
+func TestAnAgentsObjectIsOneLineOfAToolsQuestion(t *testing.T) {
+	tool := ToolInfo{MCPName: "remove", Title: "Remove", confirmation: &sdkaction.Confirmation{Title: "Remove {name}?", Message: "Removes {name}.\nIt cannot be undone.", Label: "Remove"}}
+	req := access.Confirmation{Target: invocation.Target{Object: "a\n\n\u2028b"}}
+	setConsentText(&req, tool)
+	require.Equal(t, "Remove a b?", req.Title)
+	require.Equal(t, "Removes a b.\nIt cannot be undone.", req.Message)
 }
 
 func TestExactConsentCannotOutliveProviderGeneration(t *testing.T) {

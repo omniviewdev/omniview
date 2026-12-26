@@ -16,6 +16,7 @@ export type {
   DetailKvSection,
   DetailListRow,
   DetailListSection,
+  DetailMetersSection,
   DetailOutlet,
   DetailPageDefinition,
   DetailPlacement,
@@ -324,6 +325,10 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // The buckets of an Overview (VIS-09) are minor, on the terms of the charts: `DetailSection` gains ONE NEW kind, `buckets` (`DetailBucketsSection`, the kit's `BarChart`). (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is
 // admitted and drawn as before. (3) Rule (3) turns round, as for `chart`: a host that predates the kind leaves the section out, never a wrong figure. That is why it is a kind and not a member of `chart`, which such a host would draw as a line through amounts that are not a level. With it the host bounds the series
 // and the points of a `chart` section, as it bounds the rows of the others: what is within the bounds is drawn as before, and a section that is cut says so.
+//
+// The meters of an Overview are minor, on the terms of the figures: `DetailSection` gains ONE NEW kind, `meters` (`DetailMetersSection`, the kit's `MeterStrip`). (1) Nothing that exists is removed, renamed or given another meaning. (2) Every
+// bundle written before it is admitted and drawn as before. (3) Rule (3) turns round, as for `stats`: the kind is in no artifact, so a host that predates it leaves such a section out (`hasContent`), never a wrong figure; a plugin that states it
+// in place of another raises the least host version it installs on. The host that ships it draws the section in the kit's section card, in either column, and leaves out one with no items.
 //
 // The object of a custom page is minor, on the terms of the subject of a page (LH8): `CustomPageV1` gains ONE NEW optional member, `definition`, the `kind`, `tile`, `identity` and `list` of a detail page's definition, for a page of scope `connection` that the plugin draws itself and that is the page of ONE object. (1) Nothing that exists is removed, renamed or given another meaning: a page that declares none is described by its `title` and `icon` as it was.
 // (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter, as for `subject`: admission never refused a member it does not know, so a host that predates it admits the page and calls each of its tabs by `title`, which is why `title` and `icon` stay required. A host that has it gives the page what a detail page has from its route: the tab `{name} · {Kind}` with the
@@ -936,8 +941,8 @@ export type CustomPageV1 = {
   /** For a page of scope `plugin` (LH8, the paragraph at the head of this file): the name of the route parameter that holds the key of the one connection of THIS plugin the page is about. The host says that connection by its name in the page's tabs, so two tabs of the page differ, and follows a rename by itself. Ignored on a page of scope `connection`. */
   readonly subject?: string | undefined;
   /**
-   * For a page of scope `connection` that is the page of ONE object: the words a detail page's definition names its object with. The host then gives the tab what it gives a detail page's, from the route and this alone, before the Body has run:
-   * the title `{name} · {Kind}` with the shortest qualifier, the type's visual, the path with a link to the list, and the list's entry current in the sidebar. `list.page` may be a custom page of scope `connection`. Absent, or a host that predates it: the page is called by its `title`.
+   * For the page of ONE object: the words a detail page's definition names its object with. The host then gives the tab what it gives a detail page's, from the route and this alone, before the Body has run:
+   * the title `{name} · {Kind}` with the shortest qualifier, the type's visual, the path with a link to the list, and the list's entry current in the sidebar. `list.page` may be a custom page of the same scope, and for a page of scope `plugin` it is one; its tab and its path then name no connection. A host that predates that refuses a page of scope `plugin` with a definition. Absent, or a host that predates it: the page is called by its `title`.
    */
   readonly definition?: Pick<DetailPageDefinition, 'kind' | 'tile' | 'identity' | 'list'> | undefined;
   /**
@@ -1257,7 +1262,7 @@ export type LogFeedSourceV1 = {
   readonly code?: string | undefined;
   /**
    * What the source is drawn as where it is a control of its own: the glyph beside its name in a chip and in a row of the picker, from the window's visual store (a part's key is its resource's with `#<category>/<name>`).
-   * Never drawn on a line. Each key is `res:`, `type:`, `conn:` or `folder:`; `fallback` is a glyph of the kit's registry.
+   * Never drawn on a line. Each key is `res:`, `like:`, `type:`, `conn:` or `folder:`; `fallback` is a glyph of the kit's registry.
    */
   readonly visual?: VisualRef | undefined;
 };
@@ -1711,7 +1716,7 @@ export type PaletteRowV1 = {
   readonly route?: RouteV1 | undefined;
   /** One of this plugin's commands, by the id it is registered under, with an argument the host copies. */
   readonly command?: { readonly id: string; readonly arg?: PaletteJsonV1 | undefined } | undefined;
-  /** What the row is about, drawn over its glyph from the window's visual store: the object's key, its type's, and the glyph that stands in. Each key is `res:`, `type:`, `conn:` or `folder:`; a subject that is not valid makes the row not valid. */
+  /** What the row is about, drawn over its glyph from the window's visual store: the object's key, its type's, and the glyph that stands in. Each key is `res:`, `like:`, `type:`, `conn:` or `folder:`; a subject that is not valid makes the row not valid. */
   readonly subject?: VisualRef | undefined;
 };
 

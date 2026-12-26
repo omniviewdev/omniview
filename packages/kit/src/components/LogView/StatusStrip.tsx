@@ -50,7 +50,7 @@ function useSettled(value: string | undefined, ms: number): string | undefined {
 /**
  * The status strip (the mock's `.ptool__status`, S116): a fixed 28 px lane that says what the session is doing: how many lines, how fast, whether the list
  * follows, what was dropped (one total: the lines the view evicted and the ones the feed never gave it; what it is made of is the tooltip and the accessible description), and the one way back to the live end, which is drawn only while the list is not there (scrolled back, or paused), so it never
- * covers a line. Its note says one sentence, the host's when it has one, else the view's own: that a list that wraps shows fewer than 50 rows of a long line because the log would be too tall for more. With no note, what the sources of a session that is not over
+ * covers a line. Its note says one sentence, the host's when it has one, else the view's own: that a list that wraps shows fewer than 50 rows of a long line because the log would be too tall for more; the view's own gives way while no source is read. With no note, what the sources of a session that is not over
  * say when not all of them are read (`sourcesRead`) comes after the numbers, so that they do not move while sources come and go, and is told to a screen reader only once it has stayed so for a second. While none is read the strip says no rate and no Following: nothing is coming, and the view's Follow and Pause are what they were. Its numbers come from their own subscription, told at most four times a second and only when one changed, so a stream does not render it
  * once per frame.
  */
@@ -64,7 +64,8 @@ export function StatusStrip({ model, state, paused: flagged, hostNote, wrapNote,
   const read = over === undefined && live ? sourcesRead(sources) : undefined;
   const quiet = read?.none === true;
   const fromHost = hostNote === undefined || hostNote.trim() === '' ? undefined : hostNote;
-  const said = fromHost ?? wrapNote;
+  // While no source is read, why the log is still says more than how its lines are laid out.
+  const said = fromHost ?? (quiet ? undefined : wrapNote);
   const unread = said === undefined ? read?.sentence : undefined;
   const heard = useSettled(unread, SETTLED_MS);
   return (

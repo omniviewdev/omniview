@@ -8,8 +8,8 @@ afterEach(() => {
 describe('background activity', () => {
   it('keeps overlapping runs of the same operation separate and ignores late replies after cancellation', () => {
     const work = createActivity();
-    const first = work.start('Read records');
-    const second = work.start('Read records');
+    const first = work.start('Read records', 'c-1');
+    const second = work.start('Read records', 'c-1');
     first.update('Waiting');
     second.update('Scanning', 0, 8);
     first.finish('cancelled');
@@ -33,7 +33,7 @@ describe('background activity', () => {
   it('keeps the last measured step and monotonic duration even if the system clock changes', () => {
     vi.useFakeTimers();
     const work = createActivity();
-    const task = work.start('Sync');
+    const task = work.start('Sync', 'c-1');
     vi.advanceTimersByTime(2500);
     vi.setSystemTime(Date.now() - 3600000);
     task.update('Scanning', 2, 7);
@@ -43,11 +43,11 @@ describe('background activity', () => {
 
   it('bounds diagnostics before publication and never keeps credential-shaped text or terminal controls', () => {
     const work = createActivity();
-    const task = work.start('\u001b[31mRead\u202e records\u001b[0m');
+    const task = work.start('\u001b[31mRead\u202e records\u001b[0m', 'c-1');
     task.update('Waiting for https://name:private@example.invalid/records');
     task.finish('failed', 'Request failed\nAuthorization: Bearer confidential');
-    work.start('Another task').finish('failed', 'token=private');
-    work.start('Long message').finish('failed', 'Slow. '.repeat(1000));
+    work.start('Another task', 'c-1').finish('failed', 'token=private');
+    work.start('Long message', 'c-1').finish('failed', 'Slow. '.repeat(1000));
     const { recent } = work.getSnapshot();
     expect(recent.at(-1)?.title).toBe('Read records');
     expect(JSON.stringify(recent)).not.toMatch(/private|confidential|Authorization/);
@@ -56,7 +56,7 @@ describe('background activity', () => {
 
   it('bounds retained work without losing the running count or cancelling unrelated tasks', () => {
     const work = createActivity();
-    const tasks = Array.from({ length: 100 }, (_, index) => work.start(`Job ${index}`));
+    const tasks = Array.from({ length: 100 }, (_, index) => work.start(`Job ${index}`, 'c-1'));
     expect(work.getSnapshot().running.length).toBeLessThan(tasks.length);
     expect(work.getSnapshot().count).toBe(100);
     const last = tasks.pop();

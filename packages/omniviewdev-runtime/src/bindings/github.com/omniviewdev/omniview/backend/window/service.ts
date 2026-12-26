@@ -40,6 +40,15 @@ export function Close(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * ConfirmDiscard asks in the app's question window whether the unsaved changes of these tabs of the named window may be lost, for a close of them
+ * in the page: the same question as a close of the window. A host that has no window to ask in says no; one whose window could not be opened says so
+ * with an error, and the page asks itself.
+ */
+export function ConfirmDiscard(name: string, tabs: $models.UnsavedTab[]): $CancellablePromise<boolean> {
+    return $Call.ByID(1510100513, name, tabs);
+}
+
+/**
  * EndDrag drops the tab on the window under the pointer (given in the source
  * window's client space) and waits for that window's RespondDrop. It returns
  * a not-accepted result when no other window is under the pointer, the
@@ -198,6 +207,13 @@ export function SaveState(name: string, slot: string, stateJSON: string): $Cance
  */
 export function SetSettingsLocation(target: string, requestID: number): $CancellablePromise<void> {
     return $Call.ByID(1547965995, target, requestID);
+}
+
+/**
+ * SetUnsaved says which tabs of the named window hold unsaved changes, by their titles. An empty list says that none does.
+ */
+export function SetUnsaved(name: string, tabs: $models.UnsavedTab[]): $CancellablePromise<void> {
+    return $Call.ByID(1994747509, name, tabs);
 }
 
 /**

@@ -4,7 +4,7 @@ import type { ActivityFeed, ActivityRecordLike, SourceResolver } from '../../she
 import { HOST_SOURCE } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
 import type { OpenSubject, Subject } from '../../shell/panel/subject';
-import { OPERATIONS_TOOL_ID, type CancelFailure, type Operations } from '../../shell/panel/operations';
+import { OPERATIONS_TOOL_ID, type AnotherQuestion, type CancelFailure, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL_ID, type Fixes } from '../../shell/panel/problems';
 import type { HostProblems } from './problems/store';
 import type { WindowActionHost } from './actions/host';
@@ -17,6 +17,7 @@ import type { Route } from '../../shell';
 import type { LinkedResource } from '@omniviewdev/kit';
 import { HOME_PAGE, type PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
+import { resourceRoute } from './resources';
 import type { ExtensionAuthority } from './extensionAuthority';
 import type { PluginEntry } from './pluginStore';
 
@@ -32,9 +33,9 @@ import type { PluginEntry } from './pluginStore';
 // name; a change of the records is read by the tool that reads them: a task's progress tick wakes the Operations model and nothing else.
 
 /** The name of a plugin the window shows: its contribution's name once it is ready, else the name its manifest gives it, else its id (an installed plugin the window has not been told of). */
-function nameOf(entries: readonly PluginEntry[], id: string): string {
-  const entry = entries.find((candidate) => candidate.id === id);
-  return entry === undefined ? id : entry.phase === 'ready' ? entry.contribution.plugin.name : entry.name;
+function nameOf(plugins: PluginSource, id: string): string {
+  const entry = plugins.getSnapshot().find((candidate) => candidate.id === id);
+  return entry === undefined ? (plugins.nameOf?.(id) ?? id) : entry.phase === 'ready' ? entry.contribution.plugin.name : entry.name;
 }
 
 /** The host's own work is `Omniview`: a record that names no plugin. */
@@ -71,7 +72,8 @@ export function resolverOf(plugins: PluginSource, connections: Pick<ConnectionsS
   let listed: readonly HostConnection[] | undefined;
   let names: ConnectionNames = new Map();
   return {
-    plugin: (id) => (id === undefined || id === '' ? { id: HOST_SOURCE, name: HOST_NAME } : { id, name: nameOf(plugins.getSnapshot(), id) }),
+    plugin: (id) => (id === undefined || id === '' ? { id: HOST_SOURCE, name: HOST_NAME } : { id, name: nameOf(plugins, id) }),
+    opens: (id) => plugins.getSnapshot().some((entry) => entry.id === id),
     connection: (plugin, key) => {
       if (connections === undefined) {
         return undefined;
@@ -85,6 +87,7 @@ export function resolverOf(plugins: PluginSource, connections: Pick<ConnectionsS
 
       return names.get(plugin)?.get(key);
     },
+    shows: (plugin, connection, address) => resourceRoute(plugins, { plugin, connection, reference: { address } }) !== undefined,
   };
 }
 
@@ -446,6 +449,19 @@ export function cancelFailed(store: NoticesStore, { title, error, running, retry
   });
 }
 
+/** Says that the question of an operation could not be brought to the front. */
+export function questionNotShown(store: NoticesStore, title: string, another?: AnotherQuestion): void {
+  if (another !== undefined) {
+    store.notify({
+      severity: 'info', title: 'Another question is open', detail: another.title === undefined ? undefined : `“${another.title}”`, initiator: 'user',
+      actions: another.answer === undefined ? [] : [{ id: 'answer', label: 'Answer', primary: true, run: another.answer }],
+    });
+    return;
+  }
+
+  store.notify({ severity: 'warning', title: `Couldn't show the question of ${title}`, detail: 'It may have been answered.', initiator: 'user' });
+}
+
 export type SubjectOpenerDeps = {
   readonly tabs: Pick<TabsStore, 'open'>;
   /** The address of the page that shows one resource, where the window has one (`resources.ts`). */
@@ -480,7 +496,7 @@ export function subjectOpener({ tabs, resourceRoute, contributions, connections,
     const how = dispositionOf(event, { platform });
     if (subject.kind === 'host') {
       // A page of the host is always there to open: the tab model's own rules (smart open, a singleton page shown where it is) decide where.
-      tabs.open({ route: { plugin: HOST_PLUGIN, contribution: subject.page, params: {} } }, { how, source });
+      tabs.open({ route: { plugin: HOST_PLUGIN, contribution: subject.page, params: subject.params ?? {} } }, { how, source });
       return;
     }
 

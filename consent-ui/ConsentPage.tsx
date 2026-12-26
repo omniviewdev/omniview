@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { readDependentCounts, readLinkedEvidence, readNativeDetails, type DependentCounts, type LinkedEvidence, type NativeDetails, type NativeStage } from './NativeArguments';
+import { isScope, readDependentCounts, readLinkedEvidence, readNativeDetails, type DependentCounts, type LinkedEvidence, type NativeDetails, type NativeStage, type Scope } from './NativeArguments';
 
 const REQUEST_PATH = '/__omniview_consent/request';
 const ANSWER_PATH = '/__omniview_consent/answer';
 const RENDERED_PATH = '/__omniview_consent/rendered';
 const RESIZE_PATH = '/__omniview_consent/resize';
+const ALIVE_PATH = '/__omniview_consent/alive';
 const privateFetch = { cache: 'no-store', credentials: 'omit', redirect: 'error' } as const;
 
 const requestFields = [
@@ -33,8 +34,28 @@ type Target = Readonly<Record<typeof targetFields[number], string>> & {
 };
 type JsonObject = Readonly<Record<string, unknown>>;
 
+/** One parameter as the question says it. `default` marks a value nothing was sent for, which the action's schema states. */
+export type Given = { readonly name: string; readonly value: string; readonly filled?: true; readonly default?: true; readonly label?: string; /** Nothing was sent and no default is stated: there is no value. */ readonly unset?: true };
+
+/** One row of a question of the host's: the label is the host's own word, and each value may be anyone's text. */
+export type Fact = { readonly label: string; readonly values: ReadonlyArray<{ readonly text: string; readonly was?: string; readonly note?: string; readonly help?: string; readonly warn?: string; readonly address?: true }> };
+
+function isFactValue(value: unknown): boolean {
+  return isJsonObject(value) && hasOnly(value, ['text', 'was', 'note', 'help', 'warn', 'address']) && isText(value.text) && isOptionalText(value.was) && isOptionalText(value.note) && isOptionalText(value.help) && isOptionalText(value.warn)
+    && (value.address === undefined || value.address === true);
+}
+
+function isFact(value: unknown): boolean {
+  return isJsonObject(value) && hasOnly(value, ['label', 'values']) && isText(value.label) && value.label !== '' && Array.isArray(value.values) && value.values.length > 0 && value.values.every(isFactValue);
+}
+
 /** What the host says the question is about, for display. Only `target` carries authority. */
-export type Subject = Readonly<Record<typeof subjectFields[number], string>>;
+export type Subject = Readonly<Record<typeof subjectFields[number], string>> & {
+  /** Where the target is, where the question's target does not say it. */
+  readonly scope?: Scope;
+  /** The target has a scope that the host could not carry. */
+  readonly scopeUnknown?: true;
+};
 
 /** The finding behind a fix or a rollback, by the ids of the check that found it. A rollback names the run it undoes. */
 export type Origin = {
@@ -89,19 +110,34 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly providerDeclared: boolean;
   /** The confirm command's own wording, from the action's declared confirmation. Absent from older hosts. */
   readonly label?: string;
+  /** The word a person types before a deletion can be approved: how many, or the name of one that takes its contents with it. The host sets it. */
+  readonly typedName?: string;
   readonly target: Target;
   /** Only the host's own questions have one: the relay's and the settings' do not. */
   readonly subject?: Subject;
+  /** The title in its parts, where it has a value: `value` marks one, and `name` is the parameter it is of. `title` is the same as one text. */
+  readonly titleParts?: readonly TitlePart[];
+  /** The type that an action on a type is about, where the target names no object: its name for a person, and the dimension of its scope that selects objects by their id. */
+  readonly typeTarget?: { readonly name: string; readonly id?: string; readonly idDimension?: string };
   readonly origin?: Origin;
+  /** The name of the connection does not say which one it is: its id is drawn beside it. */
+  readonly showConnectionID?: true;
   /** The plugin whose page asked (a page's apply): the host sets it from the lane the call came on. Only a window's question has one. */
   readonly pageOf?: string;
+  /** What that plugin's manifest calls it, beside its id. */
+  readonly pageName?: string;
+  /** The rows of a question of the host's about data sources or a credential, and the whole of it in lines, for the details. */
+  readonly facts?: readonly Fact[];
+  readonly detail?: string;
   /** The action runs on a connection of another plugin than its own: the host names the two, each by its manifest's name, which may be empty, and apart from it by its id. Only a window's question has one. */
   readonly borrowed?: Readonly<Record<typeof borrowedFields[number], string>> & {
     /** The object the host filled parameters from, as it holds it on the lent connection. */
     readonly object?: { readonly kind: string; readonly id: string; readonly scope?: readonly string[] };
     /** Everything the action was given, one entry for each parameter. `filled` marks one the host took from `object`. */
-    readonly given?: ReadonlyArray<{ readonly name: string; readonly value: string; readonly filled?: true }>;
+    readonly given?: readonly Given[];
   };
+  /** Everything an action uses where its schema fills in some of what was not sent: access.Confirmation.Parameters. */
+  readonly parameters?: readonly Given[];
   readonly context?: RunContext;
   /** What the graph counted of what depends on the one target of a destructive action that a window started. Only that question has it; a batch carries its counts with each target. */
   readonly dependentCounts?: DependentCounts;
@@ -112,9 +148,18 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
 type Confirmation = BaseConfirmation & (
   | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' | 'plugin-install' }
   | { readonly stage: NativeStage; readonly details: NativeDetails }
+  /** What an end of the app, a plugin or a connection would cut off. `stopping`: they were asked to stop, and the window shows the wait. */
+  | { readonly stage: 'end-operations'; readonly operations: readonly EndedOperation[]; readonly stopping: boolean; /** What else ends, in the host's words. */ readonly alsoEnds: string; /** A yes loses unsaved changes, which the title says. */ readonly unsaved: boolean; /** The tabs whose changes are lost, where the title counts them. */ readonly discards: readonly string[] }
 );
 
+/** The title is a plugin's text, the state the host's word; `plugin` and `where` name the plugin that runs it, from the host's records, and the connection. */
+export type EndedOperation = { readonly title: string; readonly state: string; readonly plugin: string; readonly where?: string };
+
+export type TitlePart = { readonly text: string; readonly value?: true; readonly name?: string };
+
 type Prompt = { readonly request: Confirmation; readonly challenge: string };
+/** Draws the page in the theme that the host names. It is given what the host sent, which may be nothing. */
+type OnTheme = (theme: unknown) => void;
 
 export type ActionConfirmProps = {
   readonly request: Confirmation;
@@ -152,13 +197,26 @@ function readInstant(text: string): number | undefined {
 }
 
 function decodeSubject(value: unknown): Subject | undefined {
-  if (!isJsonObject(value) || !hasOnly(value, subjectFields)) {
+  if (!isJsonObject(value) || !hasOnly(value, [...subjectFields, 'scope', 'scopeUnknown'])) {
     return undefined;
   }
 
-  const { name, kind, meta } = value;
-  return isText(name) && name !== '' && isText(kind) && isText(meta) ? { name, kind, meta } : undefined;
+  const { name, kind, meta, scope, scopeUnknown } = value;
+  if (!isText(name) || name === '' || !isText(kind) || !isText(meta) || (scope !== undefined && !isScope(scope))
+    || (scopeUnknown !== undefined && (scopeUnknown !== true || scope !== undefined))) {
+    return undefined;
+  }
+
+  return { name, kind, meta, scope, scopeUnknown };
 }
+
+const isTitlePart = (part: unknown) => isJsonObject(part) && hasOnly(part, ['text', 'value', 'name']) && isText(part.text) && part.text !== ''
+  && (part.value === undefined || part.value === true) && isOptionalText(part.name);
+
+const isEndedOperation = (value: unknown): value is EndedOperation => isJsonObject(value) && hasOnly(value, ['title', 'state', 'plugin', 'where']) && isText(value.title) && isText(value.state) && value.state !== '' && isText(value.plugin) && value.plugin !== '' && isOptionalText(value.where);
+const areEndedOperations = (value: unknown): value is readonly EndedOperation[] => Array.isArray(value) && value.every(isEndedOperation);
+
+const isTypeTarget = (value: unknown) => isJsonObject(value) && hasOnly(value, ['name', 'id', 'idDimension']) && isText(value.name) && isOptionalText(value.id) && isOptionalText(value.idDimension);
 
 function decodeOrigin(value: unknown): Origin | undefined {
   if (!isJsonObject(value) || !hasOnly(value, originFields)) {
@@ -189,7 +247,8 @@ function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
 }
 
 function isGiven(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'filled']) && isText(value.name) && isText(value.value) && (value.filled === undefined || value.filled === true);
+  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'filled', 'default', 'label', 'unset']) && isText(value.name) && isText(value.value) && isOptionalText(value.label)
+    && [value.filled, value.default, value.unset].every(mark => mark === undefined || mark === true);
 }
 
 function isBorrowedObject(value: unknown): boolean {
@@ -280,11 +339,12 @@ function decodePrompt(value: unknown): Prompt | undefined {
     return undefined;
   }
 
-  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown };
+  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly operations?: unknown; readonly stopping?: unknown; readonly alsoEnds?: unknown; readonly unsaved?: unknown; readonly discards?: unknown };
   const { stage } = data;
   if ((data.kind !== 'window' && data.kind !== 'agent')
     || typeof data.providerDeclared !== 'boolean'
     || (data.label !== undefined && typeof data.label !== 'string')
+    || (data.typedName !== undefined && (typeof data.typedName !== 'string' || data.typedName === '' || stage !== 'resource-delete' && stage !== 'exact'))
     || !requestFields.every(field => typeof data[field] === 'string')
     || !data.id || !data.sessionID || !data.effect
     || !isTarget(data.target) || (stage !== 'group' && data.target.Action === '')) {
@@ -297,14 +357,23 @@ function decodePrompt(value: unknown): Prompt | undefined {
   const context = data.context === undefined ? undefined : decodeContext(data.context);
   const dependentCounts = data.dependentCounts === undefined ? undefined : readDependentCounts(data.dependentCounts);
   const linkedEvidence = data.linkedEvidence === undefined ? undefined : readLinkedEvidence(data.linkedEvidence);
+  const marksID: unknown = data.showConnectionID;
   // The host says what depends on a target, and what keys link to it, for the one question of a destructive action that a window started, and for no other.
   const destroys = stage === 'exact' && data.kind === 'window' && data.effect === 'destructive';
   if ((data.subject !== undefined && subject === undefined) || (data.origin !== undefined && origin === undefined)
     || (data.context !== undefined && context === undefined)
+    || (marksID !== undefined && marksID !== true)
+    || (data.titleParts !== undefined && !(Array.isArray(data.titleParts) && data.titleParts.length > 0 && data.titleParts.every(isTitlePart)))
+    || (data.typeTarget !== undefined && !isTypeTarget(data.typeTarget))
     // A page asks only through a window, and its plugin is named.
     || (data.pageOf !== undefined && (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window'))
+    || (data.pageName !== undefined && (typeof data.pageName !== 'string' || data.pageOf === undefined))
+    // The rows and the lines are of the host's own questions alone.
+    || (data.facts !== undefined && (data.providerDeclared || !Array.isArray(data.facts) || !data.facts.every(isFact)))
+    || (data.detail !== undefined && (data.providerDeclared || typeof data.detail !== 'string'))
     // So is a borrowed connection: a window's question, with both plugins named.
     || (data.borrowed !== undefined && (!isBorrowed(data.borrowed) || data.kind !== 'window' || data.subject === undefined))
+    || (data.parameters !== undefined && !(Array.isArray(data.parameters) && data.parameters.every(isGiven)))
     || (data.dependentCounts !== undefined && (dependentCounts === undefined || !destroys))
     || (data.linkedEvidence !== undefined && (linkedEvidence === undefined || !destroys))) {
     return undefined;
@@ -314,6 +383,14 @@ function decodePrompt(value: unknown): Prompt | undefined {
   const { challenge } = value;
   if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential' || stage === 'plugin-install') {
     return { challenge, request: { ...request, stage } };
+  }
+
+  if (stage === 'end-operations') {
+    const { stopping, alsoEnds = '', unsaved, operations = [], discards = [] } = data;
+    // A question about unsaved changes may have no operation: every other has one.
+    return request.kind === 'window' && areEndedOperations(operations) && (operations.length > 0 || unsaved === true) && (stopping === undefined || stopping === true)
+      && (unsaved === undefined || unsaved === true) && isText(alsoEnds) && Array.isArray(discards) && discards.every(isText)
+      ? { challenge, request: { ...request, stage, operations, stopping: stopping === true, alsoEnds, unsaved: unsaved === true, discards } } : undefined;
   }
 
   if ((stage !== 'action-batch' && stage !== 'resource-delete' && stage !== 'command')
@@ -328,18 +405,36 @@ function decodePrompt(value: unknown): Prompt | undefined {
   return details === undefined ? undefined : { challenge, request: { ...request, stage, details } };
 }
 
-async function getPrompt(signal: AbortSignal): Promise<Prompt> {
+async function getPrompt(signal: AbortSignal, onTheme: OnTheme | undefined): Promise<Prompt> {
   const response = await fetch(REQUEST_PATH, { ...privateFetch, signal });
   if (response.status !== 200) {
     throw new Error('Consent request unavailable');
   }
 
-  const prompt = decodePrompt(await response.json());
+  const body: unknown = await response.json();
+  const prompt = decodePrompt(body);
   if (!prompt) {
     throw new Error('Invalid consent request');
   }
 
+  onTheme?.((body as { readonly theme?: unknown }).theme);
+
   return prompt;
+}
+
+/** Says that the question of an end is on the page, again on every answer, and hears what changed of it. The host holds each answer back for a while. */
+async function live(signal: AbortSignal, onChange: (change: { readonly title: string; readonly operations: readonly EndedOperation[] }) => void): Promise<void> {
+  while (!signal.aborted) {
+    const response = await fetch(ALIVE_PATH, { ...privateFetch, signal, method: 'POST' });
+    if (response.status !== 200 && response.status !== 204) {
+      return;
+    }
+
+    const change: unknown = response.status === 200 ? await response.json() : undefined;
+    if (isJsonObject(change) && isText(change.title) && areEndedOperations(change.operations)) {
+      onChange({ title: change.title, operations: change.operations });
+    }
+  }
 }
 
 async function sendDecision(challenge: string, approved: boolean): Promise<void> {
@@ -391,6 +486,7 @@ function windowSignals() {
       await document.fonts?.ready;
       drawn = true;
       send(RENDERED_PATH, height);
+      await sent;
     },
   };
 }
@@ -407,14 +503,14 @@ const statusText = {
   unacknowledged: 'Could not verify delivery of the decision. Close this window.',
 } as const;
 
-export function ConsentPage({ Confirm }: { readonly Confirm: ComponentType<ActionConfirmProps> }) {
+export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentType<ActionConfirmProps>; readonly onTheme?: OnTheme }) {
   const [state, setState] = useState<PageState>({ phase: 'loading' });
   const [signals] = useState(windowSignals);
   const answered = useRef(false);
 
   useEffect(() => {
     const lifetime = new AbortController();
-    void getPrompt(lifetime.signal).then(
+    void getPrompt(lifetime.signal, onTheme).then(
       prompt => {
         if (!lifetime.signal.aborted) {
           setState({ phase: 'confirm', prompt });
@@ -429,15 +525,29 @@ export function ConsentPage({ Confirm }: { readonly Confirm: ComponentType<Actio
     return () => {
       lifetime.abort();
     };
-  }, []);
+  }, [onTheme]);
 
   const isConfirming = state.phase === 'confirm';
+  const isEnd = isConfirming && state.prompt.request.stage === 'end-operations';
   useEffect(() => {
-    // Once per prompt, after its first commit: styles are final and the question is in the document.
-    if (isConfirming) {
-      void signals.rendered();
+    if (!isConfirming) {
+      return undefined;
     }
-  }, [isConfirming, signals]);
+
+    // Once per prompt, after its first commit: styles are final and the question is in the document.
+    const lifetime = new AbortController();
+    const drawn = signals.rendered();
+    if (isEnd) {
+      // A page that lost its question stops here, and the host then asks in another way.
+      void drawn.then(async () => live(lifetime.signal, change => {
+        setState(now => now.phase === 'confirm' && now.prompt.request.stage === 'end-operations' ? { ...now, prompt: { ...now.prompt, request: { ...now.prompt.request, ...change } } } : now);
+      })).catch(() => undefined);
+    }
+
+    return () => {
+      lifetime.abort();
+    };
+  }, [isConfirming, isEnd, signals]);
 
   if (state.phase !== 'confirm') {
     const hasError = state.phase === 'unavailable' || state.phase === 'unacknowledged';
@@ -463,7 +573,7 @@ export function ConsentPage({ Confirm }: { readonly Confirm: ComponentType<Actio
   }} />;
 }
 
-export function mountConsent(Confirm: ComponentType<ActionConfirmProps>) {
+export function mountConsent(Confirm: ComponentType<ActionConfirmProps>, onTheme?: OnTheme) {
   const root = document.getElementById('root');
   if (root === null) {
     throw new Error('Missing consent page root');
@@ -477,5 +587,5 @@ export function mountConsent(Confirm: ComponentType<ActionConfirmProps>) {
     }, true);
   }
 
-  createRoot(root).render(<ConsentPage Confirm={Confirm} />);
+  createRoot(root).render(<ConsentPage Confirm={Confirm} onTheme={onTheme} />);
 }

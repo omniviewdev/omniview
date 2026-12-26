@@ -340,7 +340,7 @@ describe('a drag of a header', () => {
 
   it('adds no Tab stop: a header cell is not focusable, and the stops of the header are its buttons', () => {
     const table = mount();
-    expect(table.container.querySelectorAll('thead [tabindex]')).toHaveLength(0);
+    expect(table.container.querySelectorAll('thead th[tabindex]')).toHaveLength(0);
     const stops = [...table.container.querySelectorAll<HTMLElement>('thead *')].filter((element) => element.tabIndex >= 0);
     expect(stops.length).toBeGreaterThan(0);
     expect(stops.every((element) => element.tagName === 'BUTTON')).toBe(true);

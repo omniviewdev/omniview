@@ -29,6 +29,14 @@ describe('panelOf: the state of the store', () => {
     expect(panelOf({ usable: true, reason: '', recovery: 'none' })).toBeUndefined();
   });
 
+  it('says what the host says the keystore is missing in place of its own line, and never calls a key that another keyring application may hold only missing', () => {
+    const advice = 'The keyring application that is running now has no key for these credentials. Start the earlier one before you reset.';
+
+    expect(panelOf({ ...status('key-missing', 'user'), advice })).toMatchObject({ tone: 'error', title: 'Key not in this keyring', line: advice, recovery: 'person', resettable: true });
+    expect(panelOf({ ...status('custody-locked', 'retry'), advice: 'A keyring other than the default one is locked.' })).toMatchObject({ title: 'Keychain locked', line: 'A keyring other than the default one is locked.' });
+    expect(panelOf(status('key-missing', 'user'))).toMatchObject({ title: 'Key missing' });
+  });
+
   it('says a locked keychain in a title and one line, as a warning that clears by itself', () => {
     expect(panelOf(status('custody-locked', 'retry'))).toEqual({ tone: 'warning', title: 'Keychain locked', line: 'Unlock it, then try again.', recovery: 'clears', reason: 'custody-locked', resettable: false });
   });

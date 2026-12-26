@@ -190,7 +190,7 @@ func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, e
 		v.Record.Alert.State = stateFiring
 		v.Record.Alert.Occurrences++
 		v.Record.ObservedAt = req.ObservedAt
-		v.Record.Presentation = clonePresentation(req.Presentation)
+		v.Record.Presentation = storedPresentation(req.Presentation)
 		if req.Severity != "" {
 			v.Record.Severity = req.Severity
 		}
@@ -295,6 +295,12 @@ func setAlertPresentation(alert *sdk.Alert, snoozedUntil *string, acknowledged *
 }
 
 func (s *Service) ClearHistory() error {
+	cleared := false
+	defer func() {
+		if cleared {
+			s.writeRuns() // What a person cleared does not wait for a checkpoint to leave the disk.
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	old := diskState{Version: s.state.Version, Revision: s.state.Revision, Records: maps.Clone(s.state.Records)}
@@ -314,6 +320,7 @@ func (s *Service) ClearHistory() error {
 		return err
 	}
 	s.publishLocked(removed)
+	cleared = true
 	return nil
 }
 
@@ -412,7 +419,10 @@ func (c taskCancellation) allowed(batch bool, principal invocation.Principal, cu
 
 // RetireProducer fences late reports and records lost observations as unknown.
 func (s *Service) RetireProducer(pluginID, generation string) error {
-	return s.retire("plugin:" + pluginID + ":" + generation)
+	owner := "plugin:" + pluginID + ":" + generation
+	err := s.retire(owner)
+	s.endProducerLogs(owner)
+	return err
 }
 
 func (s *Service) retire(owner string) error {
@@ -434,7 +444,9 @@ func (s *Service) retire(owner string) error {
 			notifyActionProgressError(handler, failure.owner, failure.id, failure.err)
 		}
 	}()
+	why := PluginStopped
 	if owner == "" {
+		why = HostStopped
 		s.stopping = true
 		clear(s.producers)
 	} else {
@@ -451,8 +463,10 @@ func (s *Service) retire(owner string) error {
 		if owner != "" && v.Owner != owner {
 			continue
 		}
+		lost := ""
 		switch {
 		case active(v.Record):
+			lost = why
 			v = detach(v)
 			markObservationLost(v.Record.Task)
 		case v.Record.Alert != nil && v.Record.Alert.State == stateFiring:
@@ -461,7 +475,7 @@ func (s *Service) retire(owner string) error {
 		default:
 			continue
 		}
-		_, progressErr, err := s.commitObservationEndLocked(v, false)
+		_, progressErr, err := s.commitObservationEndLocked(v, false, lost)
 		if err != nil {
 			s.withdrawRetiredActionStopsLocked(owner)
 			return err
@@ -470,6 +484,7 @@ func (s *Service) retire(owner string) error {
 			failures = append(failures, progressFailure{owner: v.Owner, id: id, err: progressErr})
 		}
 		delete(s.cancellations, id)
+		delete(s.asking, id)
 	}
 	return nil
 }
@@ -526,13 +541,20 @@ func (s *Service) publishWithdrawnLocked(withdrawn ...*storedRecord) {
 }
 
 func (s *Service) Shutdown() error {
-	return s.retire("")
+	err := s.retire("")
+	s.writeRuns()
+	return err
 }
 
 type reporter struct {
 	s               *Service
 	owner, pluginID string
 }
+
+// KeepsActivityRuns tells the SDK that this host takes the run out of what it records, see takeRunLocked. Without it no run comes.
+func (*reporter) KeepsActivityRuns() {}
+
+var _ sdk.RunKeeper = (*reporter)(nil)
 
 func (s *Service) Reporter(pluginID, generation string) sdk.Reporter {
 	owner := "plugin:" + pluginID + ":" + generation

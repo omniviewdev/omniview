@@ -1,0 +1,1075 @@
+package actions
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+const (
+	// endQuestionLimit is the longest a question stays open. No answer is a no.
+	endQuestionLimit = 5 * time.Minute
+	// endStopLimit is the longest that the end of a process, a plugin or a connection waits for operations that were asked to stop.
+	endStopLimit = 15 * time.Second
+	// endStoppingDelay holds the window that shows the wait back from operations that stop at once.
+	endStoppingDelay = 300 * time.Millisecond
+)
+
+// EndScope is what is about to end: a connection of a plugin, a plugin, or with no member the host itself.
+type EndScope struct{ PluginID, ConnectionID string }
+
+func (s EndScope) covers(plugin, connection string) bool {
+	return (s.PluginID == "" || s.PluginID == plugin) && (s.ConnectionID == "" || s.ConnectionID == connection)
+}
+
+// stoppableRun is a run that the end of its plugin's process or connection cuts off: it changes its target, and its descriptor says that a
+// stop reaches the work itself (CancellationStop), so the work lives in the plugin. A detachable run goes on without the host, and of one
+// that declares neither the host cannot tell.
+type stoppableRun struct {
+	plugin, connection, label string
+	// owner is the plugin whose connection it is, for a run on a borrowed one: the end of either plugin's connection cuts it off.
+	owner string
+	// where names the connection for a person.
+	where     string
+	recording Recording
+	// stopOpening ends an establishment that is not committed yet. It does nothing after the commit.
+	stopOpening context.CancelFunc
+	order       uint64 // Of the start, set by track or await.
+	// awaited is a write whose answer is outstanding, which is all that is known of it.
+	awaited bool
+}
+
+func (s EndScope) cuts(run *stoppableRun) bool {
+	return s.covers(run.plugin, run.connection) || run.owner != "" && s.covers(run.owner, run.connection)
+}
+
+// endHold admits no run in its scope. It is decided once the person allowed the end, and settled once its operations were waited for.
+type endHold struct {
+	scope   EndScope
+	settled bool
+	// attempt is what the person was asked and said yes to in the end that holds the scope.
+	attempt *discarding
+}
+
+// Draft is a tab of a window that holds unsaved changes. Key says which, so that the same words for another tab are not taken for it.
+// Plugin is the plugin whose page holds them: the end of its process drops them.
+type Draft struct{ Key, Title, Plugin string }
+
+// RunningOperation is an operation that an end would cut off.
+type RunningOperation struct {
+	// ID is the id of its activity, empty for one that has none.
+	ID, Title, State, Where string
+	run                     *stoppableRun
+}
+
+func endsWithHost(d *sdkaction.Descriptor) bool {
+	return d != nil && d.Cancellation == sdkaction.CancellationStop &&
+		(d.Effect == sdkaction.EffectWrite || d.Effect == sdkaction.EffectDestructive)
+}
+
+func (r *stoppableRun) operation(accepted bool) RunningOperation {
+	op := RunningOperation{ID: "", Title: r.label, State: "Starting", Where: r.where, run: r}
+	if accepted {
+		op.State = "Running"
+	}
+	if r.awaited {
+		op.State = "Waiting for an answer"
+	}
+	if r.recording == nil {
+		return op
+	}
+	op.ID = r.recording.ID()
+	record := r.recording.Current()
+	if record.Presentation.Title != "" {
+		op.Title = record.Presentation.Title
+	}
+	if record.Task != nil && record.Task.State == "paused" {
+		op.State = "Paused"
+	}
+	return op
+}
+
+// track makes a pending run one that an end asks about, just before it is dispatched. It refuses a run in a scope that is ending.
+func (r *Runs) track(reservation *actionReservation, run *stoppableRun) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.pending[reservation]; !ok || reservation.closing {
+		return unavailableAction()
+	}
+	if err := r.endingLocked(run.plugin, run.owner, run.connection); err != nil {
+		return err
+	}
+	r.tracked++
+	run.order = r.tracked
+	reservation.stoppable = run
+	r.changedLocked()
+	return nil
+}
+
+// endingLocked refuses a run in a scope that ends. owner is the plugin whose connection the run borrows, or none.
+func (r *Runs) endingLocked(plugin, owner, connection string) error {
+	for hold := range r.ending {
+		if hold.scope.covers(plugin, connection) || owner != "" && hold.scope.covers(owner, connection) {
+			return resourcev2.NewError(apperror.CodeEnding, "The action did not run: what it runs on is ending.")
+		}
+	}
+	return nil
+}
+
+// refuses says why a run cannot start now on the connection: its plugin stopped, or an end is under way.
+func (r *Runs) refuses(plugin, owner, connection string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed || r.blocked[plugin] {
+		return unavailableAction()
+	}
+	return r.endingLocked(plugin, owner, connection)
+}
+
+// refusesEnding is refuses for the target of a run that starts, whose plugin may still stop or start.
+func (r *Runs) refusesEnding(target invocation.Target) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.endingLocked(target.Provider, "", target.Connection)
+}
+
+// holdScope admits no run in the scope until release.
+func (r *Runs) holdScope(scope EndScope) *endHold {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.holdLocked(scope)
+}
+
+func (r *Runs) holdLocked(scope EndScope) *endHold {
+	hold := &endHold{scope: scope, settled: false, attempt: nil}
+	r.ending[hold] = struct{}{}
+	return hold
+}
+
+// holdIdle holds the scope only if nothing runs there, with no moment between the look and the hold for a run to start in.
+func (r *Runs) holdIdle(scope EndScope) *endHold {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.stoppableLocked(scope)) != 0 {
+		return nil
+	}
+	hold := r.holdLocked(scope)
+	hold.settled = true
+	return hold
+}
+
+func (r *Runs) unhold(hold *endHold) func() {
+	return func() {
+		r.mu.Lock()
+		delete(r.ending, hold)
+		r.mu.Unlock()
+	}
+}
+
+func (r *Runs) settle(hold *endHold) {
+	r.mu.Lock()
+	hold.settled = true
+	r.mu.Unlock()
+}
+
+// decided says whether an end that the person allowed already covers the whole scope, and whether its operations were waited for.
+func (r *Runs) decided(scope EndScope) (bool, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	decided, settled := false, false
+	for hold := range r.ending {
+		if hold.scope.covers(scope.PluginID, scope.ConnectionID) {
+			decided, settled = true, settled || hold.settled
+		}
+	}
+	return decided, settled
+}
+
+// attemptOf is the attempt of an end that was allowed and covers the whole scope, or a new one.
+func (r *Runs) attemptOf(scope EndScope) *discarding {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for hold := range r.ending {
+		if hold.attempt != nil && hold.scope.covers(scope.PluginID, scope.ConnectionID) {
+			return hold.attempt
+		}
+	}
+	return &discarding{named: nil, yeses: 0, all: false}
+}
+
+// carry has the hold remember the attempt that allowed it.
+func (r *Runs) carry(hold *endHold, attempt *discarding) {
+	r.mu.Lock()
+	hold.attempt = attempt
+	r.mu.Unlock()
+}
+
+// freeToDiscard says whether an end that was allowed and covers the scope may lose these.
+func (r *Runs) freeToDiscard(scope EndScope, drafts []Draft) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for hold := range r.ending {
+		if hold.attempt != nil && hold.scope.covers(scope.PluginID, scope.ConnectionID) && hold.attempt.free(drafts) {
+			return true
+		}
+	}
+	return false
+}
+
+// free is attempt.free, for an attempt that a hold may carry by now.
+func (r *Runs) free(attempt *discarding, drafts []Draft) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return attempt.free(drafts)
+}
+
+// answered takes a yes into the attempt, which others read once a hold carries it.
+func (r *Runs) answered(attempt *discarding, named []Draft, wholesale bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	attempt.yes(named, wholesale)
+}
+
+// changedLocked wakes whoever watches which runs an end would cut off.
+func (r *Runs) changedLocked() {
+	close(r.changed)
+	r.changed = make(chan struct{})
+	r.idleLocked()
+}
+
+func (r *Runs) idleLocked() {
+	close(r.idle)
+	r.idle = make(chan struct{})
+}
+
+// stoppable lists the runs that an end of the scope would cut off, oldest first, and a channel that closes when one starts, is accepted or ends.
+func (r *Runs) stoppable(scope EndScope) ([]endedRun, <-chan struct{}) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stoppableLocked(scope), r.changed
+}
+
+type endedRun struct {
+	*stoppableRun
+	accepted bool
+}
+
+func (r *Runs) stoppableLocked(scope EndScope) []endedRun {
+	var runs []endedRun
+	for reservation := range r.pending {
+		if run := reservation.stoppable; run != nil && scope.cuts(run) {
+			runs = append(runs, endedRun{run, false})
+		}
+	}
+	for _, handle := range r.entries {
+		if run := handle.stoppable; run != nil && !handle.closing && !handle.snapshot.Terminal && scope.cuts(run) {
+			runs = append(runs, endedRun{run, true})
+		}
+	}
+	for run := range r.awaited {
+		if scope.cuts(run) {
+			runs = append(runs, endedRun{run, true})
+		}
+	}
+	slices.SortFunc(runs, func(a, b endedRun) int { return cmp.Compare(a.order, b.order) })
+	return runs
+}
+
+func (r *Runs) awaitStopped(ctx context.Context, scope EndScope) error {
+	for {
+		runs, changed := r.stoppable(scope)
+		if len(runs) == 0 {
+			return nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// requestStop asks the plugin to stop the run, as its own Stop does.
+func (r *Runs) requestStop(run *stoppableRun) error {
+	run.stopOpening()
+	r.mu.Lock()
+	var id string
+	for _, handle := range r.entries {
+		if handle.stoppable == run {
+			id = handle.id
+		}
+	}
+	r.mu.Unlock()
+	if id == "" {
+		return nil
+	}
+	return r.requestCancellation(id)
+}
+
+// Ending words one kind of end: "Quit", "quit".
+type Ending struct {
+	Scope EndScope
+	Verb  string // Starts the question.
+	Do    string // Ends the command.
+	// Certain says that the end must not depend on a window that asks: with none, the operations are stopped and it goes on.
+	Certain bool
+}
+
+// EndWindow is the host's window for the question of an end. It follows what changes while it is open, and fails rather than answer for a
+// window that shows nothing.
+type EndWindow interface {
+	ApproveEnd(ctx context.Context, question access.Confirmation, changes <-chan access.EndChange) (bool, error)
+}
+
+// Endings asks the person before an end cuts off running operations, stops them, and waits for them.
+type Endings struct {
+	runs *Runs
+	ask  EndWindow
+	// AlsoEnds words what else the end of a connection ends, empty where that is nothing. Nil: nothing is said. Set during native composition.
+	AlsoEnds func(pluginID, connectionID string) string
+	// PluginName is what the host's records call a plugin. Without a name that can be shown a question says the id. Set as AlsoEnds is.
+	PluginName func(pluginID string) string
+	// Unsaved is what the windows hold that an end of the host would lose: their tabs with unsaved changes. It is read again after every answer
+	// and before what cannot be undone, for the windows stay in use: a yes covers only what its question named. Set as AlsoEnds is.
+	Unsaved func() []Draft
+	// Warn takes what an end loses without a yes, where no window could ask. Set as AlsoEnds is.
+	Warn func(message string)
+
+	mu   sync.Mutex
+	open *openEnd
+	line []*waitingEnd // In the order they came.
+}
+
+// NewEndings asks through the host's window. A build that has none gives nil: the operations are then stopped and not asked about.
+func NewEndings(hub *Hub, ask EndWindow) *Endings {
+	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Warn: nil, mu: sync.Mutex{}, open: nil, line: nil}
+}
+
+// Running lists the operations that an end of the scope would cut off, oldest first.
+func (e *Endings) Running(scope EndScope) []RunningOperation {
+	runs, _ := e.runs.stoppable(scope)
+	return operationsOf(runs)
+}
+
+func operationsOf(runs []endedRun) []RunningOperation {
+	operations := make([]RunningOperation, len(runs))
+	for i, run := range runs {
+		operations[i] = run.operation(run.accepted)
+	}
+	return operations
+}
+
+// EndIdle admits no run any more, if nothing runs that an end of the host would cut off.
+func (e *Endings) EndIdle() bool {
+	return !e.uncovered(EndScope{PluginID: "", ConnectionID: ""}) && e.runs.holdIdle(EndScope{PluginID: "", ConnectionID: ""}) != nil
+}
+
+// ConfirmDiscard asks before a window is closed with unsaved changes in it, and says whether it may close. One call is one attempt: unsaved
+// reads what the window holds, again after each answer. The question takes the one window of the questions about an end: a quit takes its place,
+// and asks about these changes with the rest. No answer keeps the window; a question that no window could show is an error.
+func (e *Endings) ConfirmDiscard(ctx context.Context, window string, unsaved func() []Draft) (bool, error) {
+	// The end of one window: no run is in this scope.
+	ending := Ending{Scope: EndScope{PluginID: "", ConnectionID: "window:" + window}, Verb: "Close", Do: "close", Certain: false}
+	var place *waitingEnd
+	defer func() { e.leaveLine(place) }()
+	for {
+		var everything EndScope
+		if decided, _ := e.runs.decided(everything); decided {
+			return false, nil // The host ends, with its windows: the person was asked about that.
+		}
+		now, waits, err := e.next(ending, place)
+		place = waits
+		switch {
+		case err != nil:
+			return false, nil // A close that found no place in the line is not made, as after a no.
+		case now.joined != nil:
+			join(ctx, now.joined) // It was asked again. The one that asked first closes the window.
+			return false, nil
+		case now.over != nil:
+			if place.wait(ctx, now.over) != nil {
+				return false, nil
+			}
+		default:
+			closed, unasked := e.askToClose(ctx, now.open, unsaved)
+			e.rise(now.open, endDeclined()) // Those who joined close nothing.
+			return closed, unasked
+		}
+	}
+}
+
+// askToClose asks about the drafts of one window until the attempt is free to close it, or ends with no yes.
+func (e *Endings) askToClose(ctx context.Context, open *openEnd, unsaved func() []Draft) (bool, error) {
+	var attempt discarding
+	for {
+		named := unsaved()
+		if attempt.free(named) {
+			return true, nil
+		}
+		wholesale := attempt.wholesale()
+		asked, cancel := context.WithTimeout(ctx, endQuestionLimit)
+		answer := e.present(asked, open, nil, func() bool { return false }, func(c *access.Confirmation, _ []RunningOperation) {
+			c.Title = "Discard " + discards(named, wholesale) + "?"
+			c.Label = "Discard"
+			c.Unsaved, c.Discards = true, listedNames(named)
+		})
+		cancel()
+		switch answer {
+		case endApproved:
+			attempt.yes(named, wholesale)
+		case endUnasked:
+			if e.Warn != nil {
+				e.Warn("no window could ask about unsaved changes: the window stays open")
+			}
+			return false, apperror.ConfirmationUnavailable()
+		case endDenied, endRestate:
+			return false, nil
+		}
+	}
+}
+
+// discards words what a question would lose.
+func discards(named []Draft, wholesale bool) string {
+	if wholesale {
+		return "all unsaved changes"
+	}
+	return "the changes in " + namesOf(titlesOf(named))
+}
+
+// drafts is what an end of the scope would lose, read now: the end of the host takes every window's, and the end of a plugin's process those
+// that its pages hold. An end of one connection drops no page.
+func (e *Endings) drafts(scope EndScope) []Draft {
+	if e.Unsaved == nil || scope.ConnectionID != "" {
+		return nil
+	}
+	drafts := e.Unsaved()
+	if scope.PluginID == "" {
+		return drafts
+	}
+	return slices.DeleteFunc(drafts, func(d Draft) bool { return d.Plugin != scope.PluginID })
+}
+
+// uncovered says whether an end of the scope would lose what no yes of an allowed end covers.
+func (e *Endings) uncovered(scope EndScope) bool {
+	drafts := e.drafts(scope)
+	return len(drafts) != 0 && !e.runs.freeToDiscard(scope, drafts)
+}
+
+// namesOf words the tabs of a question in its title: one by its name, quoted as a plugin chose it, and more by their number. Their names are
+// then listed in the body (listedNames): a title is cut after two lines.
+func namesOf(titles []string) string {
+	if len(titles) == 1 {
+		if name := consentText(unquoted(titles[0]), pluginNameRunes); name != "" {
+			return "“" + name + "”"
+		}
+	}
+	return countOfTabs(len(titles))
+}
+
+// maxListedDrafts is the most names that the body of a question lists: the rest are counted.
+const maxListedDrafts = 64
+
+// listedNames is the names that the body of a question lists: of more than one tab.
+func listedNames(drafts []Draft) []string {
+	if len(drafts) < 2 { //nolint:mnd // One is named by the title.
+		return nil
+	}
+	listed := min(len(drafts), maxListedDrafts)
+	names := make([]string, listed, listed+1)
+	for i := range names {
+		if names[i] = consentText(drafts[i].Title, pluginNameRunes); names[i] == "" {
+			names[i] = "A tab with no title"
+		}
+	}
+	if more := len(drafts) - listed; more > 0 {
+		names = append(names, "and "+strconv.Itoa(more)+" more")
+	}
+	return names
+}
+
+// unquoted takes the quotation marks out of a name: they would end the quotation that it stands in.
+func unquoted(name string) string {
+	return strings.NewReplacer("“", "", "”", "", "\"", "").Replace(name)
+}
+
+func titlesOf(drafts []Draft) []string {
+	titles := make([]string, len(drafts))
+	for i, draft := range drafts {
+		titles[i] = draft.Title
+	}
+	return titles
+}
+
+func countOfTabs(n int) string {
+	if n == 1 {
+		return "1 tab"
+	}
+	return strconv.Itoa(n) + " tabs"
+}
+
+// Prepare makes the end of a scope possible. It asks the person once about the operations that run there. While they think, runs go on and
+// start, and the question follows them. A yes is about all of them: from then on no run starts in the scope, and those that are there are
+// stopped and waited for, at most endStopLimit. Runs start again only after the returned function, which follows the end. An error means
+// that the scope must not end. A signal on again is a person who asked again: the open window comes to the front.
+func (e *Endings) Prepare(ctx context.Context, ending Ending, again <-chan struct{}) (func(), error) {
+	release, _, err := e.prepare(ctx, ending, again)
+	return release, err
+}
+
+// endingWaitLimit is how many ends of one plugin wait for the one that is asked about, and how many join it. A page can ask for ends without
+// limit.
+const endingWaitLimit = 8
+
+// openEnd is the one end that has a window: it asks, and then shows the wait.
+type openEnd struct {
+	ending Ending
+	// seated ends when an end that matters more takes the window. A question is then asked again later; a wait goes on without a window.
+	seated context.Context //nolint:containedctx // It is the life of the seat, not of a call.
+	leave  context.CancelFunc
+	raise  chan struct{} // A person asked for the same end again.
+	joined []chan endOutcome
+	over   chan struct{} // Closed once it has its outcome.
+}
+
+type endOutcome struct {
+	release func()
+	err     error
+}
+
+// errEndReplaced says that another end took the window before the person answered.
+var errEndReplaced = errors.New("another end is asked about first")
+
+// waitingEnd is an end that waits for its turn. It keeps its place until then.
+type waitingEnd struct {
+	ending Ending
+	out    chan struct{} // Closed when an end that covers it takes its place.
+}
+
+func (s EndScope) contains(other EndScope) bool { return s.covers(other.PluginID, other.ConnectionID) }
+
+// replaces says whether the end, when it is asked for, takes the window of another: a quit always, and any other end that of what it covers.
+func (ending Ending) replaces(other Ending) bool {
+	return ending.Certain || !other.Certain && ending.Scope.contains(other.Scope)
+}
+
+func tooManyEnds() error {
+	return resourcev2.NewError("RESOURCE_LIMIT", "Too many confirmations are waiting.")
+}
+
+// turn is what an end does next: ask, take the outcome of the same end, or wait until the open one is over.
+type turn struct {
+	open   *openEnd
+	joined <-chan endOutcome
+	over   <-chan struct{}
+}
+
+// next gives the end its turn. waiting is its place from an earlier turn, or nil: only a new end replaces another.
+func (e *Endings) next(ending Ending, waiting *waitingEnd) (turn, *waitingEnd, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var now turn
+	switch open := e.open; {
+	case open != nil && open.ending == ending:
+		if len(open.joined) == endingWaitLimit {
+			open.joined[0] <- endOutcome{release: nil, err: tooManyEnds()}
+			open.joined = open.joined[1:]
+		}
+		outcome := make(chan endOutcome, 1)
+		open.joined = append(open.joined, outcome)
+		select {
+		case open.raise <- struct{}{}:
+		default:
+		}
+		now.joined = outcome
+	case open == nil, waiting == nil && ending.replaces(open.ending):
+		if open != nil {
+			open.leave()
+		}
+		now.open = &openEnd{ending: ending, seated: nil, leave: nil, raise: make(chan struct{}, 1), joined: nil, over: make(chan struct{})}
+		now.open.seated, now.open.leave = context.WithCancel(context.Background())
+		e.open = now.open
+	default:
+		if waiting == nil {
+			var err error
+			if waiting, err = e.lineUpLocked(ending); err != nil {
+				return now, nil, err
+			}
+		}
+		now.over = open.over
+		return now, waiting, nil
+	}
+	e.leaveLineLocked(waiting)
+	return now, nil, nil
+}
+
+// lineUpLocked gives the end a place. In a full line it takes the place of the first end of its plugin that it covers.
+func (e *Endings) lineUpLocked(ending Ending) (*waitingEnd, error) {
+	count, covered := 0, (*waitingEnd)(nil)
+	for _, other := range e.line {
+		if other.ending.Scope.PluginID != ending.Scope.PluginID {
+			continue
+		}
+		count++
+		if covered == nil && ending.Scope.contains(other.ending.Scope) {
+			covered = other
+		}
+	}
+	if count >= endingWaitLimit {
+		if covered == nil {
+			return nil, tooManyEnds()
+		}
+		close(covered.out)
+		e.leaveLineLocked(covered)
+	}
+	place := &waitingEnd{ending: ending, out: make(chan struct{})}
+	e.line = append(e.line, place)
+	return place, nil
+}
+
+func (e *Endings) leaveLineLocked(place *waitingEnd) {
+	e.line = slices.DeleteFunc(e.line, func(other *waitingEnd) bool { return other == place })
+}
+
+func (e *Endings) leaveLine(place *waitingEnd) {
+	e.mu.Lock()
+	e.leaveLineLocked(place)
+	e.mu.Unlock()
+}
+
+// rise gives the window back and the outcome to all that joined. Each holds the scope itself: they end it in their own time.
+func (e *Endings) rise(open *openEnd, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	open.leave()
+	if e.open == open {
+		e.open = nil
+	}
+	for _, joined := range open.joined {
+		outcome := endOutcome{release: nil, err: err}
+		if err == nil {
+			hold := e.runs.holdScope(open.ending.Scope)
+			e.runs.settle(hold)
+			outcome.release = e.runs.unhold(hold)
+		}
+		joined <- outcome
+	}
+	close(open.over)
+}
+
+// join waits for the outcome of the end that was joined.
+func join(ctx context.Context, joined <-chan endOutcome) endOutcome {
+	select {
+	case outcome := <-joined:
+		return outcome
+	case <-ctx.Done():
+		go func() { // The outcome still comes, and may hold the scope.
+			if outcome := <-joined; outcome.release != nil {
+				outcome.release()
+			}
+		}()
+		return endOutcome{release: nil, err: endDeclined()}
+	}
+}
+
+func endDeclined() error {
+	return resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
+}
+
+// prepare also says whether anything ran there when it began, which is when the person was asked. One end at a time has a window. An end that
+// another replaced waits for that one, and is asked about again if it still can cut anything off.
+func (e *Endings) prepare(ctx context.Context, ending Ending, again <-chan struct{}) (func(), bool, error) {
+	var place *waitingEnd
+	defer func() { e.leaveLine(place) }()
+	for asked := false; ; asked = true {
+		decided, settled := e.runs.decided(ending.Scope)
+		unnamed := e.uncovered(ending.Scope)
+		if settled && !unnamed {
+			return func() {}, true, nil
+		}
+		if !decided && !unnamed {
+			if hold := e.runs.holdIdle(ending.Scope); hold != nil {
+				return e.runs.unhold(hold), asked, nil
+			}
+		}
+		now, waits, err := e.next(ending, place)
+		place = waits
+		switch {
+		case err != nil:
+		case now.over != nil:
+			err = place.wait(ctx, now.over)
+		default:
+			var outcome endOutcome
+			if now.joined != nil {
+				outcome = join(ctx, now.joined)
+			} else {
+				outcome.release, outcome.err = e.conduct(ctx, now.open, again, decided)
+				e.rise(now.open, outcome.err)
+			}
+			if !errors.Is(outcome.err, errEndReplaced) {
+				return outcome.release, true, outcome.err
+			}
+			place, err = e.lineUp(ending)
+		}
+		if err != nil {
+			return nil, true, err
+		}
+	}
+}
+
+func (e *Endings) lineUp(ending Ending) (*waitingEnd, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.lineUpLocked(ending)
+}
+
+func (w *waitingEnd) wait(ctx context.Context, over <-chan struct{}) error {
+	select {
+	case <-over:
+		return nil
+	case <-w.out:
+		return tooManyEnds()
+	case <-ctx.Done():
+		return endDeclined()
+	}
+}
+
+// conduct asks, unless the end is decided, and then stops what runs. What cannot be undone follows it, so it last reads again what is unsaved.
+func (e *Endings) conduct(ctx context.Context, open *openEnd, again <-chan struct{}, decided bool) (func(), error) {
+	ending := open.ending
+	attempt := e.runs.attemptOf(ending.Scope)
+	var hold *endHold
+	if !decided {
+		answer, idle := endRestate, (*endHold)(nil)
+		for answer == endRestate {
+			answer, idle = e.question(ctx, open, again, attempt, e.drafts(ending.Scope))
+		}
+		switch {
+		case idle != nil && answer != endDenied:
+			hold = idle
+		case answer == endApproved, answer == endUnasked && (ending.Certain || e.ask == nil):
+			hold = e.runs.holdScope(ending.Scope)
+			e.runs.carry(hold, attempt)
+			e.stop(ctx, open, again)
+			e.runs.settle(hold)
+		case answer == endUnasked:
+			return nil, apperror.ConfirmationUnavailable()
+		default:
+			if idle != nil {
+				e.runs.unhold(idle)()
+			}
+			return nil, declinedOrReplaced(ctx, open)
+		}
+	} else {
+		hold = e.runs.holdScope(ending.Scope)
+		e.stop(ctx, open, again)
+		e.runs.settle(hold)
+	}
+	e.runs.carry(hold, attempt)
+	if err := e.confirmUnsaved(ctx, open, again, attempt); err != nil {
+		e.runs.unhold(hold)()
+		return nil, err
+	}
+	return e.runs.unhold(hold), nil
+}
+
+// declinedOrReplaced says what a question that was not answered with yes comes to.
+func declinedOrReplaced(ctx context.Context, open *openEnd) error {
+	if ctx.Err() == nil && open.seated.Err() != nil {
+		return errEndReplaced
+	}
+	return endDeclined()
+}
+
+// takeAll has an end that must happen, and that no window could ask about, lose whatever there is, and says so.
+func (e *Endings) takeAll(attempt *discarding, drafts []Draft) {
+	if len(drafts) == 0 {
+		return
+	}
+	if e.Warn != nil {
+		e.Warn("no window could ask about unsaved changes: they are lost")
+	}
+	e.runs.answered(attempt, nil, true)
+}
+
+// confirmUnsaved asks until the attempt is free to lose what is unsaved: what is typed while a question is open, or while operations stop, was in
+// no question.
+func (e *Endings) confirmUnsaved(ctx context.Context, open *openEnd, again <-chan struct{}, attempt *discarding) error {
+	for {
+		named := e.drafts(open.ending.Scope)
+		if e.runs.free(attempt, named) {
+			return nil
+		}
+		answer, idle := e.question(ctx, open, again, attempt, named)
+		if idle != nil {
+			e.runs.unhold(idle)() // The end holds its scope already.
+		}
+		switch {
+		case answer == endRestate || answer == endApproved || idle != nil && answer != endDenied:
+		case answer == endUnasked && open.ending.Certain:
+		case answer == endUnasked:
+			return apperror.ConfirmationUnavailable()
+		default:
+			return declinedOrReplaced(ctx, open)
+		}
+	}
+}
+
+// StopNow stops every operation without a question and waits for them until ctx ends. Nothing starts after it.
+func (e *Endings) StopNow(ctx context.Context) {
+	var everything EndScope
+	hold := e.runs.holdScope(everything)
+	e.requestStops(everything)
+	_ = e.runs.awaitStopped(ctx, everything) // What is left is cut off, as the end of ctx says.
+	e.runs.settle(hold)
+}
+
+func (e *Endings) requestStops(scope EndScope) {
+	runs, _ := e.runs.stoppable(scope)
+	for _, run := range runs {
+		go func() { _ = e.runs.requestStop(run.stoppableRun) }() // A plugin that refuses is waited for as one that does not answer.
+	}
+}
+
+type endAnswer uint8
+
+const (
+	endDenied endAnswer = iota
+	endApproved
+	endUnasked // No window could ask.
+	endRestate // What is unsaved is not what the question named: it is asked again.
+)
+
+// question asks about what runs and the drafts that the attempt is not free of yet, until the person answers or nothing runs there any more: the
+// scope is then held if the attempt is free, and there is nothing to answer. With a draft that the question did not name by then, it is to be
+// asked again. A yes is taken into the attempt, and so is everything where an end that must happen finds no window to ask in.
+func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan struct{}, attempt *discarding, named []Draft) (endAnswer, *endHold) {
+	if e.runs.free(attempt, named) {
+		named = nil
+	}
+	if e.ask == nil {
+		e.takeAll(attempt, named)
+		return endUnasked, nil
+	}
+	ending := open.ending
+	ctx, cancel := context.WithTimeout(ctx, endQuestionLimit)
+	defer cancel()
+	verb := ending.Verb
+	if ending.Scope.PluginID != "" && ending.Scope.ConnectionID == "" {
+		verb += " “" + e.nameOf(ending.Scope.PluginID) + "”"
+	}
+	var also string
+	if e.AlsoEnds != nil && ending.Scope.ConnectionID != "" {
+		also = e.AlsoEnds(ending.Scope.PluginID, ending.Scope.ConnectionID)
+	}
+	var idle *endHold
+	wholesale := len(named) != 0 && attempt.wholesale()
+	// The words of a question about operations that then ended are of them no more. One about drafts alone says nothing that goes stale: what
+	// is typed while it is open is read at its answer.
+	restate, asked := false, discarding{named: nil, yeses: 0, all: false}
+	asked.yes(named, wholesale)
+	ran := len(e.Running(ending.Scope)) != 0
+	answer := e.present(ctx, open, again, func() bool {
+		switch now := e.drafts(ending.Scope); {
+		case e.runs.free(attempt, now):
+			idle = e.runs.holdIdle(ending.Scope)
+			return idle != nil
+		case ran && !asked.free(now):
+			restate = true
+		}
+		return restate
+	}, func(c *access.Confirmation, running []RunningOperation) {
+		c.AlsoEnds, c.Unsaved, c.Discards = also, len(named) != 0, listedNames(named)
+		stops := "stop " + countOf(running, "running operation")
+		switch loses := "discard " + discards(named, wholesale); {
+		case len(named) == 0:
+			c.Title, c.Label = verb+" and "+stops+"?", "Stop and "+ending.Do
+		case len(running) == 0:
+			c.Title, c.Label = verb+" and "+loses+"?", "Discard and "+ending.Do
+		default:
+			c.Title, c.Label = verb+", "+stops+" and "+loses+"?", "Stop, discard and "+ending.Do
+		}
+	})
+	switch {
+	case restate && answer != endDenied:
+		return endRestate, nil
+	case idle != nil:
+	case answer == endApproved:
+		e.runs.answered(attempt, named, wholesale)
+	case answer == endUnasked && ending.Certain:
+		e.takeAll(attempt, named)
+	}
+	return answer, idle
+}
+
+// present shows one window until the person answers or idle allows its end, which is asked whenever nothing runs. The window follows the runs.
+func (e *Endings) present(
+	ctx context.Context, open *openEnd, again <-chan struct{}, idle func() bool, word func(*access.Confirmation, []RunningOperation),
+) endAnswer {
+	ending := open.ending
+	ctx, end := context.WithCancel(ctx)
+	defer end()
+	defer context.AfterFunc(open.seated, end)()
+	runs, changed := e.runs.stoppable(ending.Scope)
+	question := e.endConfirmation(ending, operationsOf(runs), word)
+	shown, hide := context.WithCancel(ctx)
+	defer hide()
+	changes, followed := make(chan access.EndChange), make(chan struct{})
+	go func() {
+		defer close(followed)
+		last, raise := question, false
+		for {
+			if len(runs) == 0 && idle() {
+				hide()
+				return
+			}
+			next := e.endConfirmation(ending, operationsOf(runs), word)
+			var send chan<- access.EndChange
+			// A question about unsaved changes is one with no operation too.
+			if (len(runs) != 0 || next.Unsaved) && (raise || next.Title != last.Title || !slices.Equal(next.Operations, last.Operations)) {
+				send = changes
+			}
+			select {
+			case send <- access.EndChange{Raise: raise, Title: next.Title, Operations: next.Operations}:
+				last, raise = next, false
+			case <-again:
+				raise = true
+			case <-open.raise:
+				raise = true
+			case <-changed:
+				runs, changed = e.runs.stoppable(ending.Scope)
+			case <-shown.Done():
+				return
+			}
+		}
+	}()
+	approved, err := e.ask.ApproveEnd(shown, question, changes)
+	hide()
+	<-followed
+	switch {
+	case ctx.Err() != nil:
+		return endDenied
+	case err != nil:
+		return endUnasked
+	case approved:
+		return endApproved
+	}
+	return endDenied
+}
+
+// stop asks the operations of a held scope to stop and waits for them. A window shows the wait, and can end it.
+func (e *Endings) stop(ctx context.Context, open *openEnd, again <-chan struct{}) {
+	ending := open.ending
+	ctx, cancel := context.WithTimeout(ctx, endStopLimit)
+	defer cancel()
+	e.requestStops(ending.Scope)
+	quick, stopQuick := context.WithTimeout(ctx, endStoppingDelay)
+	err := e.runs.awaitStopped(quick, ending.Scope)
+	stopQuick()
+	if err == nil || ctx.Err() != nil {
+		return
+	}
+	if e.ask != nil && e.present(ctx, open, again, func() bool { return true }, func(c *access.Confirmation, running []RunningOperation) {
+		c.Title = "Stopping " + countOf(running, "operation")
+		c.Label = ending.Verb + " now"
+		c.Stopping = true
+		for i := range c.Operations {
+			c.Operations[i].State = "Stopping"
+		}
+	}) == endApproved {
+		return
+	}
+	_ = e.runs.awaitStopped(ctx, ending.Scope) // The window is gone; the wait is not.
+}
+
+func countOf(operations []RunningOperation, noun string) string {
+	if len(operations) == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", len(operations), noun)
+}
+
+// pluginNameRunes keeps the name of a plugin on one line of a question.
+const pluginNameRunes = 48
+
+// nameOf is the name of a plugin without quotation marks: they would end the quotation that it stands in.
+func (e *Endings) nameOf(pluginID string) string {
+	if e.PluginName != nil {
+		if name := consentText(unquoted(e.PluginName(pluginID)), pluginNameRunes); name != "" {
+			return name
+		}
+	}
+	return pluginID
+}
+
+func (e *Endings) endConfirmation(ending Ending, running []RunningOperation, word func(*access.Confirmation, []RunningOperation)) access.Confirmation {
+	var c access.Confirmation
+	c.ID = uuid.NewString()
+	c.SessionID = c.ID
+	c.RequestedAt = time.Now()
+	c.Kind = string(invocation.KindWindow)
+	c.Stage = "end-operations"
+	c.Effect = string(sdkaction.EffectWrite)
+	c.Target.Provider, c.Target.Connection, c.Target.Action = ending.Scope.PluginID, ending.Scope.ConnectionID, "end"
+	c.Operations = make([]access.EndedOperation, len(running))
+	for i, op := range running {
+		c.Operations[i] = access.EndedOperation{Title: op.Title, State: op.State, Plugin: e.nameOf(op.run.plugin), Where: op.Where}
+	}
+	word(&c, running)
+	return c
+}
+
+// PreparePlugin is Prepare for the process of a plugin.
+func (e *Endings) PreparePlugin(ctx context.Context, pluginID, verb, do string) (func(), error) {
+	release, err := e.Prepare(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: ""}, Verb: verb, Do: do, Certain: false}, nil)
+	if err != nil {
+		return nil, apperror.ForResource(err, uuid.NewString())
+	}
+	return release, nil
+}
+
+// EndPluginIdle admits no run of a plugin until release, if the end of its process would lose nothing: nothing runs that it would cut off, and
+// no page of it holds unsaved changes. Otherwise release is nil, it says how many operations run and how many tabs hold changes, and the channel
+// closes when that may have changed. It asks nobody.
+func (e *Endings) EndPluginIdle(pluginID string) (func(), int, int, <-chan struct{}) {
+	scope := EndScope{PluginID: pluginID, ConnectionID: ""}
+	e.runs.mu.Lock()
+	runs, changed := e.runs.stoppableLocked(scope), e.runs.idle
+	e.runs.mu.Unlock()
+	// Read after the channel was taken: what the windows say from here on closes it.
+	if operations, tabs := len(runs), len(e.drafts(scope)); operations+tabs != 0 {
+		return nil, operations, tabs, changed
+	}
+	if hold := e.runs.holdIdle(scope); hold != nil {
+		return e.runs.unhold(hold), 0, 0, changed
+	}
+	return nil, 1, 0, changed // An operation started in between, so changed is closed.
+}
+
+// PrepareConnection is Prepare for a connection of a plugin. It also says whether operations ran there: only then was the person asked.
+func (e *Endings) PrepareConnection(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error) {
+	release, ran, err := e.prepare(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: connectionID}, Verb: verb, Do: do, Certain: false}, nil)
+	if err != nil {
+		return nil, ran, apperror.ForResource(err, uuid.NewString())
+	}
+	return release, ran, nil
+}
+
+// UnsavedChanged says that what the windows hold unsaved may have changed.
+func (e *Endings) UnsavedChanged() {
+	e.runs.mu.Lock()
+	defer e.runs.mu.Unlock()
+	e.runs.idleLocked()
+}

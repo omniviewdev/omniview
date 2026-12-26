@@ -11,6 +11,8 @@ Set-StrictMode -Version Latest
 
 function Fail([string] $Message) { throw "installer smoke: $Message" }
 function Hash([string] $Path) { (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash }
+# What runs from the install folder. CIM knows a process's image from its creation; Get-Process can report no Path for one that is still starting.
+function Installed-Processes { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) }) }
 
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\Omniview'
 $exe = Join-Path $dir 'Omniview.exe'
@@ -65,7 +67,16 @@ if (-not $helper.WaitForExit(120000)) { Fail 'the updater helper did not finish 
 if ($helper.ExitCode -ne 0) { Fail "the updater helper exited with $($helper.ExitCode): $(Get-Content -Raw -LiteralPath $helperLog -ErrorAction SilentlyContinue)" }
 if ((Hash $exe) -ne $expected) { Fail 'the updater helper did not install the staged executable' }
 if (Test-Path -LiteralPath $staging) { Fail 'the updater helper left its staging folder' }
-Get-Process -Name Omniview -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | ForEach-Object { Stop-Process -Id $_.Id -Force; $_.WaitForExit(30000) | Out-Null }
+# The relaunched Omniview starts processes of its own exe (the warm confirmation window). Stop until none is left: an uninstall
+# that meets one stops, and without _?= nobody is told.
+$deadline = (Get-Date).AddSeconds(60)
+while ($running = Installed-Processes) {
+  if ((Get-Date) -gt $deadline) { Fail "still running from $dir after 60 s: $($running.CommandLine -join '; ')" }
+  foreach ($one in $running) {
+    $process = Get-Process -Id $one.ProcessId -ErrorAction SilentlyContinue
+    if ($process) { Stop-Process -InputObject $process -Force -ErrorAction SilentlyContinue; $null = $process.WaitForExit(30000) }
+  }
+}
 
 # An uninstall while Omniview.exe is in use must leave everything in place. _?= runs the
 # uninstaller in place instead of from a %TEMP% copy, so -Wait and ExitCode are its own.
@@ -87,7 +98,11 @@ $deadline = (Get-Date).AddSeconds(120)
 while ((Get-Date) -lt $deadline -and ((Test-Path -LiteralPath $dir) -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $shortcut))) {
   Start-Sleep -Milliseconds 500
 }
-foreach ($path in $dir, $key, $shortcut) {
-  if (Test-Path -LiteralPath $path) { Fail "$path is still there after the uninstall" }
+$left = @($dir, $key, $shortcut | Where-Object { Test-Path -LiteralPath $_ })
+if ($left) {
+  Write-Output "left after the uninstall: $($left -join ', ')"
+  Get-ChildItem -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "  file $($_.FullName)" }
+  Installed-Processes | ForEach-Object { Write-Output "  process $($_.ProcessId) (parent $($_.ParentProcessId)) $($_.CommandLine)" }
+  Fail "$($left -join ', ') is still there after the uninstall"
 }
 Write-Output "installer smoke passed: $Setup"

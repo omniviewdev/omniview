@@ -100,7 +100,7 @@ The development workspace supervisor builds and serves the new UI with one comma
 16. **Automated review.** Before reporting a PR ready, check for automated review comments (CodeRabbit). If it reviewed, read every comment, fix or answer each in the PR, and report how many there were and what you did. If it was rate-limited or skipped, say so and move on.
 17. **Run the same commands CI runs before reporting ready**: the full root `pnpm test` (not a subset), `pnpm lint`, both tsc projects and the kit's (`task check:ui-typecheck`), the kit's `verify`, the kit, table, fonts, tooltip, shell, strip, rail and detail probes with `FONT_DELAY_MS=40`, and the seam check. A step you did not run is the one that fails on the PR.
 18. **Dev tools.** A dev utility you wrote or used (a script, a probe, a recipe, a fixture) is recorded under a "Dev tools" heading in your status file (row N21).
-19. **Every control is a Tab stop** (decision A14): buttons, icon buttons, chips and links are Tab stops whatever the macOS keyboard setting says. Where VS Code and JetBrains agree, follow them.
+19. **Every control is a Tab stop** (decision A14): buttons, icon buttons, chips and links are Tab stops whatever the macOS keyboard setting says. The controls in the rows of a `DataTable` are one Tab stop together, with the arrows between them (owner note J1/J2). Where VS Code and JetBrains agree, follow them.
 20. **Plugins keep the new UI in their `ui/` project on `feature/ui-next`**, with no double pathway (decision A16): no `OMNIVIEW_UI` switch and no sibling directory in the plugin repository.
 21. **Test viewports are 1440 x 900 and 1280 x 800** (decision A15: the native window's minimum). 1030 x 720 is retired; the probes' references move with row N23.
 22. **Backend catalog.** When the proper fix or a large gain is in the plugin SDK, a plugin backend or the host Go side, do not work around it silently: record it under "Backend catalog" in your status file with class BLOCKER / TANGENTIAL / WIRE, location (file:line), evidence and the interim the UI uses; the lead adds it to `docs/ui-next/backend-catalog.md`. BLOCKER: the UI cannot behave properly without it. TANGENTIAL: an independent gain or fix. WIRE: it changes the plugin protocol.
@@ -124,6 +124,15 @@ The development workspace supervisor builds and serves the new UI with one comma
 40. **A Go test that takes 3 s or more on a 2-CPU runner (a flood through a pty, two hundred shells) or is the dev tooling's own (dev workspace, SDK verification, dev server, published artifacts) starts with `if testing.Short() { t.Skip("slow: <why>") }`.** A pull request runs `go test -short` (`task check:go-test -- -short`) and the job summary counts the skips by reason.
     The nightly (`Go build cache primer` in `pr.yml`, on the `ci-main-red` list) and a plain `task check:go-test` run every test, uncached; before you push a change to a package, run its tests without `-short`.
     A test that guards the shipped IDE and is slow only because it waits on a real clock (a drain cap, a shutdown wait, a discovery timeout) gets a fake clock or an injected short wait, not a skip.
+
+## Text and surfaces
+
+The owner's rule, 2026-12-25.
+
+- **UI text names things and states facts. It does not explain itself.** What a person needs only sometimes goes behind a help tooltip or into the docs. Only a consequence that cannot be undone stands in the open, in one short line.
+- **A safety fact never disappears** when text is cut: what, where (scope and connection), how many, that it cannot be undone, and who asks when that is a plugin or an agent. A value that is not known shows as not known, never as zero or as no.
+- **A dialog is one of four kinds.** Confirm: yes or no (`ConfirmDialog`, or the native window). Form: input, then one verb (`Sheet`, the form parts). Progress: what runs after the verb. Look-up: read only, a page panel first.
+- **One anatomy.** The title is the action and what it runs on, never "Action …". Where it runs is said as chips. The footer is Cancel, then the action's own verb, never "Continue" or "OK". An error stays where the person pressed. An explanation is never a dialog.
 
 ## The kit
 

@@ -215,13 +215,13 @@ export function OverlaySamples() {
       <Tile title="Menu">
         <menu className={styles.menu} aria-label="Resource commands">
           <li>
-            <button type="button" className={styles.menuSelected} ref={trigger} aria-haspopup="dialog" aria-describedby={`${id}-tip`} onClick={() => {
+            <button type="button" tabIndex={0} className={styles.menuSelected} ref={trigger} aria-haspopup="dialog" aria-describedby={`${id}-tip`} onClick={() => {
               setResult(undefined);
             }}>
               <Icon name="external-link" size={12} />Open details
             </button>
           </li>
-          <li><a href={`#${id}-tip`}><Icon name="info" size={12} />Usage notes</a></li>
+          <li><a href={`#${id}-tip`} tabIndex={0}><Icon name="info" size={12} />Usage notes</a></li>
           <li><Button icon="archive" size="compact" disabledReason="Read-only resource">Archive</Button></li>
         </menu>
       </Tile>

@@ -23,7 +23,7 @@ await build(
       outDir,
       emptyOutDir: true,
       ...(mode === 'development' ? { minify: false } : {}),
-      rollupOptions: { input: ['fixture.html', 'host-fixture.html', 'palette-fixture.html', 'palette-plugins-fixture.html', 'notices-fixture.html', 'problems-operations-fixture.html'].map((name) => path.join(here, name)) },
+      rollupOptions: { input: ['fixture.html', 'host-fixture.html', 'palette-fixture.html', 'palette-plugins-fixture.html', 'notices-fixture.html', 'problems-operations-fixture.html', 'activity-notice-fixture.html'].map((name) => path.join(here, name)) },
     },
   }),
 );

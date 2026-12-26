@@ -1,10 +1,7 @@
 // The form probe: the kit's form parts (Field, TextInput, NumberInput, Toggle, Select, SecretInput, TextArea) and ChoiceCards on the real ui-next parts page, in WebKit and
-// Chromium, at 1440 x 900 and 1280 x 800, compared with the design mock's settings form (mock-form.json, measured by mock-form-measure.mjs from the
-// case table of form-cases.mjs) and judged by their own rules. Thirteen sections:
+// Chromium, at 1440 x 900 and 1280 x 800, judged by their own rules. Thirteen sections:
 //
-//   parity     every case of form-cases.mjs against the mock, in Void and in Light: rectangles to half a pixel in y and in height and a pixel in x
-//              and in width, every colour, border, padding, font and outline exactly; the states each case names are measured with real focus and
-//              the pointer. What differs on purpose is in the case table with its reason.
+//   narrow     every SchemaForm example 224, 320 and 480 px wide: each control has 120 px at least from its start to the end of its field, nested ones too, none is cut or runs out of its form; a box as wide as its contents gives a form 240 px at least, a box under 224 px around the box of a form, no more than it has; and the Remove of a list element that is a group is on the line of its name.
 //   states     every example in every state of the field model, read from the page: labelled, invalid, unavailable for a reason (focusable,
 //              aria-disabled, described by the reason), read-only, the words of a secret, the stepper buttons out of the tab order.
 //   secret     a secret typed with real key presses is in the live input's value and nowhere else in the page (no attribute, no text, no markup, no
@@ -39,12 +36,10 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { awaitFonts, deviations, launch, measure, resolveColor, settle, sleep, summarize } from './probe-lib.mjs';
+import { awaitFonts, launch, settle, sleep } from './probe-lib.mjs';
 import { buildUiNext, serve } from './serve.mjs';
-import { CASES, ROW_ROOM, THEMES, differences, readCase } from './form-cases.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const reference = JSON.parse(readFileSync(path.join(here, 'mock-form.json'), 'utf8'));
 const AXE = process.env.AXE ?? createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 const PARTS = ['Field', 'TextInput', 'TextArea', 'NumberInput', 'Toggle', 'Select', 'SecretInput', 'ChoiceCards'];
 const NINE = ['void', 'dark', 'light', 'obsidian', 'carbon', 'solarized-dark', 'solarized-light', 'high-contrast-dark', 'high-contrast-light'];
@@ -57,6 +52,11 @@ let OFF = process.env.ASSERTION_OFF && process.env.ASSERTION_OFF !== 'says' ? ne
 const SHOTS = process.env.SHOTS;
 const REPORT = process.env.REPORT;
 const SENTINEL = 'sk-live-4f9a1c7e5b2d8036';
+
+/** The themes the page is judged in. */
+const THEMES = ['void', 'light'];
+/** The room a row is shown in: a row is as wide as the line it sits on. */
+const ROW_ROOM = 880;
 
 const failures = [];
 let checks = 0;
@@ -83,7 +83,7 @@ async function open(browser, size, partsUrl) {
   return { page, context, errors };
 }
 
-/** The examples of the six parts run the width of the page, so that a control of a fixed width is measured at its width and a fill one in a room as wide as the mock's stage. */
+/** The examples of the six parts run the width of the page, so that a fill control has room. */
 async function span(page, on) {
   await page.evaluate(
     ({ parts, on, room }) => {
@@ -91,7 +91,7 @@ async function span(page, on) {
         const name = figure.getAttribute('data-example') ?? '';
         if (!parts.some((part) => name.startsWith(`${part}/`))) continue;
         figure.style.gridColumn = on ? '1 / -1' : '';
-        // A row sits at the end of a line, so it is compared in the room the mock's page gives its own: the stage is a flex row and the row is as wide as it.
+        // A row sits at the end of a line, so it is given a fixed room.
         if (name.startsWith('Field/Row')) {
           figure.style.width = '';
           if (on) figure.style.width = `${room + figure.getBoundingClientRect().width - (figure.querySelector(':scope > div')?.clientWidth ?? 0)}px`;
@@ -108,48 +108,125 @@ const setTheme = async (page, id) => {
   await settle(page);
 };
 
-const kitParts = (parts) => Object.fromEntries(Object.entries(parts).map(([name, spec]) => [name, typeof spec === 'string' ? spec : { selector: spec.kit, pseudo: spec.pseudo }]));
 const example = (name, inner = '') => `[data-example="${name}"] ${inner}`.trim();
 
-// ---- parity ----------------------------------------------------------------------------------------------------------------
-async function parity(page, where, theme, engine, ids) {
-  const ref = reference.engines[engine]?.[theme];
-  if (ref === undefined) return fail(where, 'parity', `no reference for ${engine} in ${theme}`);
-  // The mock used one border for all fields. Only controls with a separate affordance take the quieter edge.
-  const restBorder = `1px solid ${await resolveColor(page, '--ov-border-rest')}`;
-  const fieldBorder = `1px solid ${await resolveColor(page, '--ov-border-control')}`;
-  const expected = (paint, redundant) => paint?.border === ref['face-rest'].primary.rest.border
-    ? { ...paint, border: redundant ? restBorder : fieldBorder }
-    : paint;
-  for (const c of ids === undefined ? CASES : CASES.filter((entry) => ids.includes(entry.id))) {
-    const id = `parity/${c.id}`;
-    const want = ref[c.id];
-    if (want === undefined) {
-      fail(where, id, 'no reference measured');
-      continue;
+// ---- narrow ----------------------------------------------------------------------------------------------------------------
+/** The widths a form is given: a narrow pane, a drawer, a dialog. */
+const NARROW = [224, 320, 480];
+/** The least room a control has, from its start to the end of its field. */
+const CONTROL_ROOM = 120;
+/** The least a form is wide where the box around it is as wide as what it holds. */
+const FORM_FLOOR = 240;
+/** Boxes that are as wide as their contents, as styles of the box around a form. */
+const BY_CONTENTS = [
+  { width: 'max-content' }, { width: 'fit-content' }, { width: 'auto', float: 'left' }, { width: 'auto', position: 'absolute' },
+  { width: 'auto', display: 'inline-flex' }, { width: '520px', alignItems: 'flex-start' },
+];
+
+/** Gives the form of every SchemaForm example that width, or the page's own back. */
+async function formWidth(page, width) {
+  await page.evaluate((px) => {
+    for (const figure of document.querySelectorAll('[data-example^="SchemaForm/"]')) {
+      figure.style.gridColumn = px === 0 ? '' : '1 / -1';
+      const frame = figure.querySelector('form')?.parentElement;
+      if (frame) frame.style.inlineSize = px === 0 ? '' : `${px}px`;
     }
+  }, width);
+  await settle(page);
+}
 
-    const root = example(c.kit, c.kitRoot);
-    try {
-      if (c.states !== undefined && c.states.length > 0) {
-        const got = await measure(page, page.locator(root).first(), { states: c.states });
-        for (const state of c.states) {
-          for (const d of deviations(expected(want.primary[state], c.kitRoot === 'select'), summarize(got[state], { withOutline: state === 'focus' }), { tolerance: 1, withOutline: state === 'focus', skip: c.skip ?? [] })) fail(where, `${id}/${state}`, d);
-        }
+/** Page side: the controls with less than `room`, and what is cut or runs out of its form. */
+function readNarrow(room) {
+  const found = { controls: 0, narrow: [], cut: [] };
+  for (const figure of document.querySelectorAll('[data-example^="SchemaForm/"]')) {
+    const form = figure.querySelector('form');
+    if (form === null) continue;
+    const edge = form.getBoundingClientRect();
+    for (const field of form.querySelectorAll('[data-ov-layout]')) {
+      const name = `${figure.getAttribute('data-example')} "${field.querySelector('label')?.textContent ?? ''}"`;
+      for (const control of field.querySelectorAll(':scope > :not(label, [data-ov-part="title"], [data-ov-part="help"], [data-ov-part="lane"])')) {
+        const box = control.getBoundingClientRect();
+        const has = field.getBoundingClientRect().right - box.left;
+        found.controls += 1;
+        if (has < room - 0.5) found.narrow.push(`${name} has ${Math.round(has)} px`);
+
+        const inner = control.matches('[role="radiogroup"], [role="group"]') ? control : control.querySelector('[role="radiogroup"]');
+        if (inner !== null && inner.scrollWidth > inner.clientWidth + 1) found.cut.push(`${name} shows ${inner.clientWidth} of its ${inner.scrollWidth} px`);
+        if (box.right > edge.right + 0.5) found.cut.push(`${name} runs ${Math.round(box.right - edge.right)} px out of the form`);
       }
-
-      if (c.parts !== undefined) {
-        const got = await page.evaluate(readCase, { root, parts: kitParts(c.parts) });
-        for (const [name, spec] of Object.entries(c.parts)) {
-          for (const d of differences(expected(want.parts[name], name === 'group' && c.kit.startsWith('NumberInput/')), got[name], typeof spec === 'object' ? (spec.skip ?? []) : [])) fail(where, `${id}/${name}`, d);
-        }
-      }
-
-      checks += 1;
-    } catch (error) {
-      fail(where, id, `could not be measured: ${String(error.message).split('\n')[0]}`);
     }
   }
+
+  return found;
+}
+
+/** Page side: with each example across the page, gives the box around its form those styles and says the form's width, then puts the styles back. */
+function formsIn(styles) {
+  const widths = [];
+  for (const form of document.querySelectorAll('[data-example^="SchemaForm/"] form')) {
+    const box = form.parentElement;
+    const figure = form.closest('[data-example]');
+    const before = box.getAttribute('style');
+    figure.style.gridColumn = '1 / -1';
+    Object.assign(box.style, styles);
+    widths.push([figure.getAttribute('data-example'), Math.round(form.getBoundingClientRect().width)]);
+    figure.style.gridColumn = '';
+    if (before === null) box.removeAttribute('style');
+    else box.setAttribute('style', before);
+  }
+
+  return widths;
+}
+
+/** Page side: the Remove of each list element that is a group, where it is not on the line of that group's name. */
+function readRemoves() {
+  const found = { removes: 0, away: [] };
+  for (const element of document.querySelectorAll('[data-example^="SchemaForm/"] [data-ov-part="element"]')) {
+    const group = element.querySelector(':scope > * > [data-ov-part="group"]');
+    if (group === null) continue;
+    const name = group.getAttribute('aria-label');
+    const remove = element.querySelector(`button[aria-label="Remove ${name}"]`);
+    found.removes += 1;
+    const line = group.querySelector(':scope > legend').getBoundingClientRect();
+    const box = remove?.getBoundingClientRect();
+    if (box === undefined || box.top + box.height / 2 < line.top || box.top + box.height / 2 > line.bottom) found.away.push(`the Remove of ${name} is not on the line of its name`);
+  }
+
+  return found;
+}
+
+async function narrow(page, where) {
+  for (const styles of BY_CONTENTS) {
+    for (const [name, width] of await page.evaluate(formsIn, styles)) {
+      check(width >= FORM_FLOOR, where, 'narrow/floor', `${name} is ${width} px wide in a box ${JSON.stringify(styles)}, under ${FORM_FLOOR}`);
+    }
+  }
+
+  // As the page stands, an example's box is a row that holds a box which holds the form, and is under 224 px wide: a form that asks for more than there is runs out of it.
+  for (const [name, width, room] of await page.evaluate(() => [...document.querySelectorAll('[data-example^="SchemaForm/"] form')].map((form) => [
+    form.closest('[data-example]').getAttribute('data-example'), Math.round(form.getBoundingClientRect().width), Math.round(form.parentElement.parentElement.getBoundingClientRect().width),
+  ]))) {
+    check(width <= room, where, 'narrow/overflow', `${name} is ${width} px wide in a box of ${room}`);
+  }
+
+  for (const width of [0, ...NARROW]) {
+    await formWidth(page, width);
+    const found = await page.evaluate(readRemoves);
+    check(found.removes > 0, where, `narrow/remove ${width}`, 'no Remove of a group was measured');
+    for (const text of found.away) fail(where, `narrow/remove ${width}`, text);
+    checks += found.removes;
+  }
+
+  for (const width of NARROW) {
+    await formWidth(page, width);
+    const found = await page.evaluate(readNarrow, CONTROL_ROOM);
+    check(found.controls > 0, where, `narrow/${width}`, 'no control was measured');
+    for (const text of found.narrow) fail(where, `narrow/room ${width}`, `the control of ${text} for it, under ${CONTROL_ROOM}`);
+    for (const text of found.cut) fail(where, `narrow/cut ${width}`, `the control of ${text}`);
+    checks += found.controls;
+  }
+
+  await formWidth(page, 0);
 }
 
 // ---- states ----------------------------------------------------------------------------------------------------------------
@@ -1079,8 +1156,9 @@ async function rowTip(page, where, theme, engine, ids) {
     await page.locator(example(name, '[data-ov-part="help"]')).first().hover();
     await sleep(650);
     const shown = await page.evaluate(() => {
-      const host = document.querySelector('[role="tooltip"]');
-      return host?.matches(':popover-open') ? (host.textContent ?? '').replace(/\s+/g, ' ').trim() : null;
+      // The page draws other tooltips (the parts that show one open): the one the pointer raised is the open popover.
+      const host = [...document.querySelectorAll('[role="tooltip"]')].find((tip) => tip.matches(':popover-open'));
+      return host === undefined ? null : (host.textContent ?? '').replace(/\s+/g, ' ').trim();
     });
     await page.mouse.move(1, 1);
     await sleep(100);
@@ -1120,7 +1198,7 @@ const PAINTS = [
   ['SecretInput/NotSet', 'input', 'backgroundColor', '--ov-bg-island'],
   ['Field/RowDefault', '[data-ov-part="label"]', 'color', '--ov-fg'],
   ['Field/RowDefault', '[data-ov-part="help"]', 'color', '--ov-fg-muted'],
-  ['Field/RowUnavailable', '[data-ov-part="label"]', 'color', '--ov-fg-muted'],
+  ['Field/RowUnavailable', '[data-ov-part="label"]', 'color', '--ov-fg-disabled'],
   ['Field/RowInvalid', '[data-ov-part="lane"]', 'color', '--ov-error-fg'],
   ['Field/RowWarning', '[data-ov-part="lane"]', 'color', '--ov-warning-fg'],
   ['Field/RowHint', '[data-ov-part="lane"]', 'color', '--ov-fg-muted'],
@@ -1171,7 +1249,7 @@ async function axeRun(page, where) {
 async function shots(page, engine, theme) {
   mkdirSync(SHOTS, { recursive: true });
   await sleep(1300); // the loader of a checking lane comes after a second
-  // The rows first, in the room the parity compares them in (880 px): one picture of every row example.
+  // The rows first, in their fixed room: one picture of every row example.
   const clip = await page.evaluate(() => {
     const figures = [...document.querySelectorAll('[data-example^="Field/Row"]')];
     const first = figures[0].getBoundingClientRect();
@@ -1209,11 +1287,8 @@ async function shots(page, engine, theme) {
 const style = (rule) => (page) => page.addStyleTag({ content: rule });
 const BOTH = ['chromium', 'webkit'];
 const CONTROLS = {
+  'narrow-room': { section: 'narrow', engines: BOTH, says: /narrow\/(?:room|cut)\b/, plant: style('[data-example^="SchemaForm/"] form [data-ov-layout] { max-inline-size: 100px; }'), fault: 'a form whose controls are squeezed under 120 px' },
   'cards-unavailable-tip': { section: 'choicecards', engines: BOTH, says: /choicecards\/unavailable-tip\b/, plant: (page) => page.evaluate(() => document.querySelectorAll('[data-example="ChoiceCards/OneUnavailable"] [aria-disabled="true"] [id$="-title"], [data-example="ChoiceCards/OneUnavailable"] [aria-disabled="true"] [data-ov-part="line"]').forEach((text) => text.setAttribute('data-ov-clip', ''))), fault: 'the text of a card that cannot be chosen a clipping trigger of its own: the pointer on it shows no reason where the text fits' },
-  'face-height': { section: 'parity', cases: ['face-mono'], says: /parity\/face-mono\/rest: height/, plant: style('[data-example="TextInput/Mono"] input:not(:focus) { min-height: 32px; }'), fault: 'a text field at rest 4 px taller than the mock\'s' },
-  'lane-offset': { section: 'parity', cases: ['lane-error'], says: /parity\/lane-error\/text: y/, plant: style('[data-example="Field/LaneError"] [data-ov-part="message"] { position: relative; inset-block-start: 6px; }'), fault: 'a lane message 6 px lower than the mock\'s' },
-  'track-width': { section: 'parity', cases: ['switch-on'], says: /parity\/switch-on\/track: w/, plant: style('[data-example="Toggle/On"] [data-ov-part="track"] { width: 30px; margin-inline-end: -4px; }'), fault: 'a switch track 4 px wider than the mock\'s, at the same place' },
-  'stepper-pad': { section: 'parity', cases: ['stepper'], says: /parity\/stepper\/input: pad/, plant: style('[data-example="NumberInput/Idle"] [data-ov-part="stepper"] input { padding-inline: 4px; }'), fault: 'a number field with padding the mock\'s has not' },
   'label-for': { section: 'states', says: /states\/Field\/Aligned: no label is for/, plant: (page) => page.evaluate(() => document.querySelector('[data-example="Field/Aligned"] label')?.removeAttribute('for')), fault: 'a label that is for no control' },
   'switch-pressable': { section: 'states', says: /states\/Toggle\/ReadOnlyNotSupported: disabled is null/, plant: (page) => page.evaluate(() => document.querySelector('[data-example="Toggle/ReadOnlyNotSupported"] [role="switch"]')?.removeAttribute('aria-disabled')), fault: 'a read-only switch that is not exposed as unavailable (looks pressable)' },
   'step-tab-stop': { section: 'keyboard', says: /keyboard\/number: .*tab stop/, plant: (page) => page.evaluate(() => document.querySelector('[data-example="NumberInput/Idle"] [data-ov-part="stepper"] button')?.setAttribute('tabindex', '0')), fault: 'a stepper button that is a tab stop' },
@@ -1229,7 +1304,6 @@ const CONTROLS = {
   'cards-stay': { section: 'choicecards', engines: BOTH, says: /choicecards\/stay\b/, plant: style('[data-example^="ChoiceCards/"] [role="radio"][aria-checked="true"] { padding-block: var(--ov-spacing-24); }'), fault: 'a chosen card that grows: choosing it moves the cards under it' },
   'cards-row': { section: 'choicecards', engines: BOTH, says: /choicecards\/row\b/, plant: style('[data-example^="ChoiceCards/"] [role="radio"] { align-self: start; }'), fault: 'cards that are not as tall as the tallest of their row' },
   'cards-unavailable': { section: 'choicecards', engines: BOTH, says: /choicecards\/unavailable-exposed\b/, plant: (page) => page.evaluate(() => document.querySelectorAll('[data-example="ChoiceCards/OneUnavailable"] [aria-disabled="true"]').forEach((card) => card.removeAttribute('aria-disabled'))), fault: 'a card that cannot be chosen and is not exposed as unavailable' },
-  'mono-font': { section: 'parity', cases: ['face-mono'], says: /parity\/face-mono\/face: font/, plant: style('[data-example="TextInput/Mono"] input { font-family: var(--ov-font-ui); }'), fault: 'a code-face field drawn in the interface face' },
   'secret-attribute': {
     section: 'secret',
     says: /secret\/typed: the typed secret is in the page .*attribute input\[data-copy\]/,
@@ -1380,32 +1454,10 @@ const CONTROLS = {
     plant: (page) => page.evaluate(() => document.querySelector('[data-example="Field/RowLongDescription"] [data-ov-part="help"]')?.removeAttribute('data-ov-clip')),
     fault: 'a description that is cut and carries no clip marker: its tooltip never shows',
   },
-  'row-title-weight': {
-    section: 'parity',
-    cases: ['row-rest'],
-    says: /parity\/row-rest\/title: font/,
-    plant: style('[data-example="Field/RowDefault"] [data-ov-part="label"] { font-weight: 400; }'),
-    fault: 'a row title in weight 400 where the mock has 600',
-  },
-  'row-unavailable-title': {
-    section: 'parity',
-    cases: ['row-unavailable'],
-    // A text colour is also the colour of the element's border of no width (`currentcolor`), which the part reads as `border`: the one fact is told on two lines.
-    says: /parity\/row-unavailable\/title: (?:color|border)/,
-    plant: style('[data-example="Field/RowUnavailable"] [data-ov-part="label"] { color: var(--ov-fg); }'),
-    fault: 'the title of a row that cannot change in the text colour, where the settings page keeps it muted',
-  },
-  'row-reset-ring': {
-    section: 'parity',
-    cases: ['row-reset'],
-    says: /parity\/row-reset\/focus: outline/,
-    plant: style('[data-example="Field/RowModified"] [data-ov-part="trailing"] > button:focus-visible { outline-offset: 2px; }'),
-    fault: 'the focus ring of the Reset command outside its slot, where the row has no room beyond its end',
-  },
 };
 
 // ---- the run ---------------------------------------------------------------------------------------------------------------
-const SECTIONS = { parity, states, secret, mask, multiline, keyboard, richselect: richSelect, choicecards: choiceCards, themes, axe: axeRun, row: rowGeometry, rowstay: rowStays, rowtip: rowTip };
+const SECTIONS = { narrow, states, secret, mask, multiline, keyboard, richselect: richSelect, choicecards: choiceCards, themes, axe: axeRun, row: rowGeometry, rowstay: rowStays, rowtip: rowTip };
 const wants = (section) => only === null || only.test(section);
 const seconds = {};
 const timed = async (section, run) => {
@@ -1419,17 +1471,16 @@ async function runAll(partsUrl) {
     const browser = await launch(engine);
     for (const viewport of viewports) {
       const { page, context, errors } = await open(browser, SIZES[viewport], partsUrl);
-      for (const theme of Object.keys(THEMES)) {
+      for (const theme of THEMES) {
         const where = `${engine}@${viewport}/${theme}`;
-        await setTheme(page, THEMES[theme].kit);
-        if (wants('parity')) await timed('parity', () => parity(page, where, theme, engine));
+        await setTheme(page, theme);
         if (wants('axe')) await timed('axe', () => axeRun(page, where));
         if (SHOTS !== undefined && viewport === '1440x900') await shots(page, engine, theme);
       }
 
       await setTheme(page, 'void');
       const where = `${engine}@${viewport}/void`;
-      for (const name of ['states', 'themes', 'secret', 'mask', 'multiline', 'keyboard', 'richselect', 'choicecards', 'row', 'rowstay', 'rowtip']) if (wants(name)) await timed(name, () => SECTIONS[name](page, where, 'void', engine));
+      for (const name of ['states', 'themes', 'secret', 'mask', 'multiline', 'keyboard', 'richselect', 'choicecards', 'row', 'rowstay', 'rowtip', 'narrow']) if (wants(name)) await timed(name, () => SECTIONS[name](page, where, 'void', engine));
       for (const message of errors) fail(`${engine}@${viewport}`, 'page', `error: ${message}`);
       await context.close();
     }

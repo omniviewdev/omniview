@@ -96,6 +96,7 @@ export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, 
         {...dataAttributes(rest)}
         {...dataAttributes(tipAttributes(tip))}
         type="button"
+        tabIndex={0}
         className={styles.root}
         data-ov-shape="action"
         data-ov-tone={tone}
@@ -118,6 +119,7 @@ export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, 
         {value}
         <button
           type="button"
+          tabIndex={0}
           className={styles.remove}
           aria-label={`Remove ${count === undefined ? children : `${children} ${count}`}`}
           onClick={() => {

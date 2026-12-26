@@ -57,6 +57,8 @@ type crule struct {
 	sig       string
 	// stamp marks a rule visited in one match pass (engine lock held).
 	stamp uint64
+	// byChartName: the rule goes by nothing but the name of a chart, which proves nothing (logoOf).
+	byChartName bool
 }
 
 func (r *crule) hasIcon() bool { return r.icon != "" || r.asset != nil }
@@ -362,7 +364,8 @@ func buildRule(input compiledRule, level tier) *crule {
 		preds[i] = predOf(&rule.When[i])
 	}
 	out := &crule{id: rule.ID, order: rule.Order, spec: spec, tier: level, propagate: propagate, icon: rule.Style.Icon, asset: input.asset,
-		tone: rule.Style.Tone, identity: rule.Style.Identity, preds: preds, source: rule, pack: input.pack, sig: "", stamp: 0}
+		tone: rule.Style.Tone, identity: rule.Style.Identity, preds: preds, source: rule, pack: input.pack, sig: "", stamp: 0,
+		byChartName: level == tierPack && len(preds) != 0 && !slices.ContainsFunc(preds, func(p pred) bool { return p.ref.field != chartFact })}
 	out.sig = signature(out)
 	return out
 }

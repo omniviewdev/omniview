@@ -5,6 +5,7 @@
 //
 // To add a part, add a directory `src/components/<Part>/` with an `index.ts` (its public exports); never edit this file.
 export * from './components/AccessChip';
+export * from './components/ActivityTrack';
 export * from './components/Avatar';
 export * from './components/Badge';
 export * from './components/BarChart';

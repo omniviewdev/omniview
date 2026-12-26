@@ -99,6 +99,7 @@ function Compact({ label, total, filters, selected, narrowed = false, onSelect, 
       {...dataAttributes(rest)}
       {...menuTrigger(menu)}
       type="button"
+      tabIndex={0}
       className={`${commandStyles.root} ${styles.face}`}
       data-ov-variant="secondary"
       data-ov-tone="neutral"

@@ -313,6 +313,8 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		action + "ListHost",
 		action + "Access",
 		action + "Run",
+		action + "RunApproved",
+		action + "RunAsking",
 		action + "Attach",
 		action + "Cancel",
 		// Metric provider credentials and persisted plugin data.
@@ -530,9 +532,9 @@ func TestSignalReadsStayDeniedToARemoteWindow(t *testing.T) {
 		require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, fqn)
 	}
 	require.Equal(t, []string{
-		"Ack", "AddBinding", "Catalog", "Close", "ConnectionCatalog", "DeleteDatasource", "DiscoverLabels", "ListBindings", "ListDatasources", "ListFacetValues", "ListPreferences",
-		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Providers", "Query", "Read", "RemoveBinding", "SaveDatasource", "SetPreference", "Settings", "SourceHealth",
-		"TestDatasource", "UpdateSelection", "Watch",
+		"Ack", "AddBinding", "Catalog", "Close", "ConnectionCatalog", "DeleteDatasource", "DiscoverLabels", "ListBindings", "ListDatasources", "ListFacetValues", "ListSaved",
+		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Providers", "Query", "Read", "Refusal", "RemoveBinding", "SaveDatasource", "SetPreference", "SetUpSource", "Settings", "SourceHealth",
+		"TestDatasource", "TrySource", "UpdateSelection", "Watch",
 	}, pinned)
 	decision, rule, matched := policy.ClassifyEvent("signals/00000000-0000-4000-8000-000000000001")
 	require.True(t, matched, "a session's payloads must be dropped by an explicit rule")

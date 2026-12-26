@@ -70,7 +70,8 @@ describe('Chip', () => {
       expect(chip.getAttribute('type')).toBe('button');
       expect(chip.getAttribute('aria-pressed')).toBe('false');
       expect(chip).toHaveProperty('dataset.ovShape', 'action');
-      for (const attribute of ['title', 'style', 'tabindex', 'disabled', 'aria-disabled', 'aria-label']) {
+      expect(chip.getAttribute('tabindex')).toBe('0');
+      for (const attribute of ['title', 'style', 'disabled', 'aria-disabled', 'aria-label']) {
         expect(chip.hasAttribute(attribute), attribute).toBe(false);
       }
 

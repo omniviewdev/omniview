@@ -52,6 +52,7 @@ const trend = {
   series: [{ id: 'out', label: 'Out', tone: 'blue', area: true, points: measured.points }],
 } satisfies PagesV1.DetailChartSection;
 const restarts = { id: 'restarts', kind: 'buckets', title: 'Restarts', bucketMs: 900_000, series: [{ id: 'oom', label: 'Out of memory', tone: 'red', points: [{ timeMs: observed, value: null }] }], thresholds: [{ value: 3, label: 'Budget 3' }] } satisfies PagesV1.DetailBucketsSection;
+const room = { id: 'room', kind: 'meters', title: 'Room', items: [{ id: 'bins', label: 'Bins', value: 3, references: [{ role: 'ceiling', name: 'Capacity', value: 4 }], format: (value: number) => `${String(value)} bins` }, { id: 'weight', label: 'Weight', pending: true, format: String }] } satisfies PagesV1.DetailMetersSection;
 const health = { id: 'health', kind: 'donut', title: 'Health', placement: 'aside', center: '3/4', centerNote: 'ready', parts: [{ label: 'Ready', value: 3, tone: 'success' }], legend: 'row' } satisfies PagesV1.DetailDonutSection;
 
 const detailDefinition = {
@@ -70,7 +71,7 @@ const detail = {
     scope: [scope],
     source: {
       state: { kind: 'ready' },
-      view: { tabs: { overview: { kind: 'custom', content: route.params?.name }, figures: { kind: 'overview', sections: [stats, { ...spread, label: 'Parts by site', max: 4 }, trend, restarts, health] } } },
+      view: { tabs: { overview: { kind: 'custom', content: route.params?.name }, figures: { kind: 'overview', sections: [stats, room, { ...spread, label: 'Parts by site', max: 4 }, trend, restarts, health] } } },
       refreshing: false,
       refresh: () => Promise.resolve(),
     },

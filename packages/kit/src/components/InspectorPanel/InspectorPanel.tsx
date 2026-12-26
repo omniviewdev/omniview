@@ -189,7 +189,7 @@ export function InspectorPanel({ title, onClose, icon, visual, lead, meta, statu
             <KindTile icon={icon} data-ov-part="icon" />
           )
         ) : (
-          <ResourceGlyph visual={visual.visual} type={visual.type} fallback={visual.fallback === undefined ? (icon ?? fallbackOf(visual)) : fallbackOf(visual)} size={20} data-ov-part="icon" />
+          <ResourceGlyph visual={visual.visual} type={visual.type} fallback={visual.fallback === undefined ? (icon ?? fallbackOf(visual)) : fallbackOf(visual)} marked={visual.marked} size={20} data-ov-part="icon" />
         )}
         <h2 id={titleId} className={styles.title} data-ov-part="title">
           {title}

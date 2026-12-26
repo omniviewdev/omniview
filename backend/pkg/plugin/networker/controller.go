@@ -2,6 +2,7 @@ package networker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -70,6 +71,8 @@ type Controller interface {
 
 	// ListAllPortForwardSessions returns all port forward sessions across all plugins
 	ListAllPortForwardSessions() ([]*networker.PortForwardSession, error)
+	// CountSessions is how many port forwards run on a connection.
+	CountSessions(pluginID, connectionID string) int
 
 	// FindPortForwardSessions returns a list of port forward sessions for a plugin
 	FindPortForwardSessions(
@@ -86,6 +89,9 @@ type Controller interface {
 
 	// ClosePortForwardSession closes a port forward session
 	ClosePortForwardSession(sessionID string) (*networker.PortForwardSession, error)
+
+	// CloseSessionsOf closes every port forward of a connection, and says when one did not close.
+	CloseSessionsOf(pluginID, connectionID string) error
 }
 
 // make it easy for us to lookup sessions by ID, without having to know
@@ -127,6 +133,8 @@ type controller struct {
 	clients      map[string]Provider
 	sessionIndex map[string]sessionIndex
 	stops        map[string]chan struct{}
+	// closes counts CloseSessionsOf by connection, so that a forward that was being made meanwhile is not kept. mu guards it.
+	closes map[sessionIndex]uint64
 }
 
 // SetReferenceAdmitter is configured by native composition before startup.
@@ -403,6 +411,18 @@ func (c *controller) ListPortForwardSessions(
 	)
 }
 
+func (c *controller) CountSessions(pluginID, connectionID string) int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	count := 0
+	for _, session := range c.sessionIndex {
+		if session.pluginID == pluginID && session.connectionID == connectionID {
+			count++
+		}
+	}
+	return count
+}
+
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) ListAllPortForwardSessions() (_ []*networker.PortForwardSession, resultErr error) {
 	ctx, span := tracer.Start(context.Background(), "networker.ListAllPortForwardSessions")
@@ -503,6 +523,8 @@ func (c *controller) StartResourcePortForwardingSession(
 		attribute.Int("local_port", int(opts.LocalPort)),
 		attribute.Int("remote_port", int(opts.RemotePort)),
 	)
+	// Read before anything is looked up: what is admitted or found from here on may be of the connection as it was before a move.
+	closes := c.closesOf(pluginID, connectionID)
 	var reference *resourcev2.ResourceReference
 	var route *resourcev2.AccessRoute
 	switch connection := opts.Connection.(type) {
@@ -589,6 +611,15 @@ func (c *controller) StartResourcePortForwardingSession(
 
 	span.SetAttributes(attribute.String("session_id", session.ID))
 	c.mu.Lock()
+	if c.closes[sessionIndex{pluginID: pluginID, connectionID: connectionID}] != closes {
+		// The connection was found to reach another system while the plugin made this one: it forwards to the old address.
+		c.mu.Unlock()
+		if _, closeErr := provider.ClosePortForwardSession(pctx, session.ID); closeErr != nil {
+			c.logger.Errorw(ctx, "a port forward made for a moved connection could not be closed",
+				"pluginID", pluginID, "sessionID", session.ID, "errorClass", telemetryutil.ErrorClass(closeErr))
+		}
+		return nil, resourcev2.NewError("CONFLICT", "This connection now points at another cluster.")
+	}
 	c.sessionIndex[session.ID] = sessionIndex{
 		pluginID:     pluginID,
 		connectionID: connectionID,
@@ -656,4 +687,42 @@ func (c *controller) ClosePortForwardSession(
 	}
 
 	return session, nil
+}
+
+func (c *controller) closesOf(pluginID, connectionID string) uint64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.closes[sessionIndex{pluginID: pluginID, connectionID: connectionID}]
+}
+
+// CloseSessionsOf ends every port forward of a connection. A forward keeps the address it was started with, so those of a connection that now
+// reaches another system would go on at the old one. A close that fails is logged by the close, keeps its session and is returned.
+func (c *controller) CloseSessionsOf(pluginID, connectionID string) error {
+	c.mu.Lock()
+	if c.closes == nil {
+		c.closes = map[sessionIndex]uint64{}
+	}
+	c.closes[sessionIndex{pluginID: pluginID, connectionID: connectionID}]++
+	var ids []string
+	for id, session := range c.sessionIndex {
+		if session.pluginID == pluginID && session.connectionID == connectionID {
+			ids = append(ids, id)
+		}
+	}
+	c.mu.Unlock()
+	var failed error
+	for _, id := range ids {
+		// One that another close took meanwhile is closed, whatever this one says of it.
+		if _, err := c.ClosePortForwardSession(id); err != nil && c.holds(id) {
+			failed = errors.Join(failed, err)
+		}
+	}
+	return failed
+}
+
+func (c *controller) holds(sessionID string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	_, held := c.sessionIndex[sessionID]
+	return held
 }

@@ -8,37 +8,47 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
-	"net/url"
 	"os"
-	"path"
 	"path/filepath"
-	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
 const (
-	remoteTimeout    = 5 * time.Second
+	remoteTimeout    = 10 * time.Second
 	remoteSuccessTTL = 7 * 24 * time.Hour
 	remoteMissTTL    = time.Hour
-	remoteEntries    = 512
-	remoteWorkers    = 2
-	remoteRoot       = "remote"
-	remoteIndexFile  = "remote-artwork.json"
-
-	// The artwork client's bounds.
-	artworkIdleTimeout   = 30 * time.Second
-	artworkIdleConns     = 2
-	artworkHeaderBytes   = 16 << 10
-	artworkMaxURLBytes   = 512
-	artworkMaxAddresses  = 16
-	artworkPermittedPort = "443"
-	// owner/repository/ref/file at least.
-	artworkPathSlashes = 4
+	// A failing address is asked again after 1, 2, 4, 8 and then every 16 hours.
+	remoteMissDoublings = 4
+	remoteEntries       = 2048
+	// Borrowed URLs have at most this many of the places.
+	remoteBorrowed = remoteEntries / 2
+	// A few at a time, and fewer of one host. A host that lets a request run out of time is left alone for a while, so
+	// it takes the place of no other.
+	remoteWorkers  = 6
+	remotePerHost  = 3
+	remoteHostRest = 5 * time.Minute
+	// While the computer has no network, a URL has not failed. It is asked for again after this, and twice as long each time
+	// up to 16 minutes.
+	remoteAwayTTL       = time.Minute
+	remoteAwayDoublings = 4
+	remoteRoot          = "remote"
+	remoteIndexFile     = "remote-artwork.json"
+	// An index is written at most this often while fetches finish.
+	remotePersistDelay = time.Second
 )
 
-// RemoteArtwork resolves artwork URLs that resources declare (a Helm chart's icon).
+var (
+	errArtworkOff    = errors.New("artwork is turned off")
+	errArtworkAnswer = errors.New("artwork answered")
+	// errArtworkAway is a request that did not leave this network.
+	errArtworkAway = errors.New("no network for artwork")
+)
+
+// RemoteArtwork resolves artwork URLs that resources declare (a Helm chart's icon). The hosts of such icons see the
+// person's network address and which icons are asked for, so nothing is asked while resourceVisuals.remoteArtwork is off.
+// What they send never reaches the page: the store decodes it and writes a small PNG of its own.
 type RemoteArtwork interface {
 	// Resolve answers from the disk cache and never waits on the network. A URL
 	// not cached yet answers false; Remote fetches it in the background, retries
@@ -46,150 +56,56 @@ type RemoteArtwork interface {
 	// image to each Subscribe callback. Everything answers false while remote artwork is off.
 	Resolve(ctx context.Context, url string) (Asset, bool)
 	Subscribe(func(url string, a Asset)) (cancel func())
-}
-
-// remoteArtworkHost is the only host contacted. raw.githubusercontent.com
-// serves static repository files and is where chart icons are overwhelmingly
-// published; it was previously limited to three repositories because the
-// fetched bytes reached the UI. They no longer do: every image is decoded,
-// sanitized and re-encoded by the store. Fetching is off unless the person
-// enables resourceVisuals.remoteArtwork, which is consent for their address
-// to contact GitHub for the icons their own charts declare. Other publishers'
-// hosts stay out: each one would be a further party learning which software a
-// cluster runs.
-const remoteArtworkHost = "raw.githubusercontent.com"
-
-// approvedArtworkURL admits https URLs of a static file on the allowed host,
-// with no credentials, port, query, fragment, escapes or dot segments.
-func approvedArtworkURL(raw string) bool {
-	if len(raw) > artworkMaxURLBytes || strings.ContainsAny(raw, "?#%\\") {
-		return false
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Host != remoteArtworkHost ||
-		path.Clean(u.Path) != u.Path || u.RawPath != "" {
-		return false
-	}
-	return strings.Count(u.Path, "/") >= artworkPathSlashes
-}
-
-var errArtworkDestination = errors.New("artwork destination is not permitted")
-
-//nolint:gochecknoglobals // Fixed address blocks, read only.
-var (
-	publicIPv6 = netip.MustParsePrefix("2000::/3")
-	// Globally numbered ranges can still be non-public. Exclude shared, test,
-	// protocol and transition networks in addition to private and local addresses.
-	specialNetworks = [...]netip.Prefix{
-		netip.MustParsePrefix("0.0.0.0/8"),
-		netip.MustParsePrefix("100.64.0.0/10"),
-		netip.MustParsePrefix("192.0.0.0/24"),
-		netip.MustParsePrefix("192.0.2.0/24"),
-		netip.MustParsePrefix("192.88.99.0/24"),
-		netip.MustParsePrefix("198.18.0.0/15"),
-		netip.MustParsePrefix("198.51.100.0/24"),
-		netip.MustParsePrefix("203.0.113.0/24"),
-		netip.MustParsePrefix("240.0.0.0/4"),
-		netip.MustParsePrefix("2001::/23"),
-		netip.MustParsePrefix("2001:db8::/32"),
-		netip.MustParsePrefix("2002::/16"),
-		netip.MustParsePrefix("3fff::/20"),
-	}
-)
-
-func publicIP(ip netip.Addr) bool {
-	if ip.Zone() != "" || !ip.IsGlobalUnicast() || ip.IsPrivate() || (!ip.Is4() && !publicIPv6.Contains(ip)) {
-		return false
-	}
-	for _, block := range specialNetworks {
-		if block.Contains(ip) {
-			return false
-		}
-	}
-	return true
-}
-
-// artworkDial resolves an allowed host itself, refuses the whole answer if any
-// address is not public, and dials a vetted address (never the name again).
-func artworkDial(
-	lookup func(context.Context, string, string) ([]netip.Addr, error),
-	dial func(context.Context, string, string) (net.Conn, error),
-) func(context.Context, string, string) (net.Conn, error) {
-	return func(ctx context.Context, network, address string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(address)
-		if err != nil || port != artworkPermittedPort || host != remoteArtworkHost {
-			return nil, errArtworkDestination
-		}
-		ips, err := lookup(ctx, "ip", host)
-		if err != nil {
-			return nil, err
-		}
-		if len(ips) == 0 || len(ips) > artworkMaxAddresses {
-			return nil, errArtworkDestination
-		}
-		for _, ip := range ips {
-			if !publicIP(ip.Unmap()) {
-				return nil, errArtworkDestination
-			}
-		}
-		// The HTTP transport still authenticates TLS against the original hostname.
-		for _, ip := range ips {
-			var conn net.Conn
-			conn, err = dial(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
-			if err == nil {
-				return conn, nil
-			}
-		}
-		return nil, err
-	}
-}
-
-func newArtworkClient() *http.Client {
-	var dialer net.Dialer
-	dialer.Timeout = remoteTimeout
-	return &http.Client{
-		Timeout: remoteTimeout,
-		// A fresh transport uses no environment proxy, cookie jar or client credentials.
-		Transport: &http.Transport{
-			DialContext:            artworkDial(net.DefaultResolver.LookupNetIP, dialer.DialContext),
-			DisableCompression:     true,
-			IdleConnTimeout:        artworkIdleTimeout,
-			MaxIdleConns:           artworkIdleConns,
-			MaxResponseHeaderBytes: artworkHeaderBytes,
-		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	// Borrow is Resolve for what is only looked at, as a chart that nobody installed. All of these together have a part of
+	// the table alone, so that they never take the places of what is there to stay.
+	Borrow(ctx context.Context, url string) (Asset, bool)
+	// Return says that nothing looks at a borrowed URL now: it is not asked for, or not again, until something does.
+	Return(url string)
 }
 
 // fetchArtwork returns the bounded body of an approved URL; the store decodes it.
 func fetchArtwork(ctx context.Context, client *http.Client, raw string) ([]byte, error) {
-	if !approvedArtworkURL(raw) {
+	canonical, approved := canonicalArtwork(raw)
+	if !approved {
 		return nil, errArtworkDestination
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, canonical.String(), nil)
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("Accept", "image/png, image/svg+xml;q=0.9")
+	request.Header.Set("Accept", "image/png, image/webp, image/jpeg, image/svg+xml;q=0.9, image/gif;q=0.8")
+	request.Header.Set("User-Agent", "Omniview") // some public hosts answer nobody who gives no name
 	response, err := client.Do(request)
+	if noNetwork(err) {
+		return nil, fmt.Errorf("%w: %w", errArtworkAway, err)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("artwork answered %d", response.StatusCode)
+		return nil, fmt.Errorf("%w %d", errArtworkAnswer, response.StatusCode)
 	}
-	if response.ContentLength > MaxInputBytes {
+	if response.ContentLength > maxBitmapBytes {
 		return nil, ErrTooLarge
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, MaxInputBytes+1))
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxBitmapBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > MaxInputBytes {
+	if len(data) > maxBitmapBytes {
 		return nil, ErrTooLarge
 	}
 	return data, nil
+}
+
+// noNetwork is whether a request ended before it reached its host: a name that is not found, no way to any address, or a
+// proxy that is not there. A host that refuses, resets or says nothing has failed by itself.
+func noNetwork(err error) bool {
+	var name *net.DNSError
+	var step *net.OpError
+	return errors.As(err, &name) || (errors.As(err, &step) && step.Op == "proxyconnect") ||
+		errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETDOWN)
 }
 
 // RemoteOptions configures NewRemote.
@@ -199,22 +115,51 @@ type RemoteOptions struct {
 	Dir string
 	// Enabled reads resourceVisuals.remoteArtwork.
 	Enabled func() bool
-	// Client defaults to the hardened artwork client; tests replace it.
+	// Network is the host's own transport: its proxy and its certificate authorities apply to artwork too.
+	Network *http.Transport
+	// Client defaults to the hardened artwork client over Network; tests replace it.
 	Client *http.Client
 	Now    func() time.Time
+}
+
+// whileEnabled reads the setting again before each request, a redirect's included.
+type whileEnabled struct {
+	enabled func() bool
+	next    http.RoundTripper
+}
+
+func (w whileEnabled) RoundTrip(request *http.Request) (*http.Response, error) {
+	if !w.enabled() {
+		return nil, errArtworkOff
+	}
+	return w.next.RoundTrip(request)
+}
+
+type remoteHost struct {
+	asked int // requests under way
+	rests time.Time
 }
 
 type remoteEntry struct {
 	Asset   string    `json:"asset,omitempty"` // empty: never fetched, or every fetch failed
 	Checked time.Time `json:"checked"`         // last fetch attempt; zero: never attempted
 	Used    time.Time `json:"used"`            // last Resolve
+	// Failures counts the fetches that failed since the last that did not.
+	Failures int `json:"failures,omitempty"`
+	// Away counts the fetches since then that ended for no fault of the URL: without a network, or with a disk that takes nothing.
+	Away int `json:"away,omitempty"`
+	// Borrowed: nothing but Borrow asked for it.
+	Borrowed bool   `json:"borrowed,omitempty"`
+	returned bool   // nothing looks at a borrowed one now
+	host     string // the canonical one of the URL
 }
 
 // Remote is the RemoteArtwork backed by Store and a disk index of URL → asset.
-// Every URL resolved in the last remoteForget is kept current by Remote itself:
-// a miss is retried after remoteMissTTL and a success refreshed after
-// remoteSuccessTTL, without another Resolve, and every new image is reported
-// through Subscribe.
+// Every URL resolved since it started is kept current by Remote itself: a miss
+// is retried after remoteMissTTL, and later each time it fails again, and a
+// success refreshed after remoteSuccessTTL, without another Resolve. Every new
+// image is reported through Subscribe. A URL of an earlier run is asked for
+// again only once something resolves it.
 type Remote struct {
 	store      Store
 	file       string
@@ -223,21 +168,30 @@ type Remote struct {
 	now        func() time.Time
 	successTTL time.Duration
 	missTTL    time.Duration
+	awayTTL    time.Duration
 	wake       chan struct{}
-	jobs       chan string
 	stop       context.CancelFunc
+	started    time.Time
 	done       sync.WaitGroup
 
-	mu          sync.Mutex
-	entries     map[string]remoteEntry
-	inflight    map[string]bool
+	mu       sync.Mutex
+	entries  map[string]remoteEntry
+	inflight map[string]bool
+	// hosts are those that are being asked, or rest.
+	hosts       map[string]*remoteHost
 	subscribers map[int]func(string, Asset)
 	nextID      int
+	// answered is when a server last answered; off is whether artwork was off when it was last asked for.
+	answered time.Time
+	off      bool
+	// saving is the pending write of the index; nil: the index on disk is the current one.
+	saving *time.Timer
+	closed bool
 }
 
 var _ RemoteArtwork = (*Remote)(nil)
 
-// remoteForget stops refreshing a URL nobody resolved for this long and drops it.
+// remoteForget drops a URL that nobody resolved for this long.
 const remoteForget = 30 * 24 * time.Hour
 
 // NewRemote loads the URL index and starts the background scheduler and fetchers.
@@ -251,24 +205,25 @@ func newRemote(opts RemoteOptions, successTTL, missTTL time.Duration) (*Remote, 
 	}
 	r := &Remote{
 		store: opts.Store, file: filepath.Join(opts.Dir, remoteIndexFile), enabled: opts.Enabled,
-		client: opts.Client, now: opts.Now, successTTL: successTTL, missTTL: missTTL,
-		wake: make(chan struct{}, 1), jobs: make(chan string), stop: nil, done: sync.WaitGroup{},
-		mu: sync.Mutex{}, entries: make(map[string]remoteEntry), inflight: make(map[string]bool), subscribers: make(map[int]func(string, Asset)),
-		nextID: 0,
+		client: opts.Client, now: opts.Now, successTTL: successTTL, missTTL: missTTL, awayTTL: min(missTTL, remoteAwayTTL),
+		wake: make(chan struct{}, 1), stop: nil, started: time.Time{}, done: sync.WaitGroup{},
+		mu: sync.Mutex{}, entries: make(map[string]remoteEntry), inflight: make(map[string]bool), hosts: make(map[string]*remoteHost), subscribers: make(map[int]func(string, Asset)),
+		nextID: 0, answered: time.Time{}, off: false, saving: nil, closed: false,
 	}
 	if r.client == nil {
-		r.client = newArtworkClient()
+		r.client = newArtworkClient(opts.Network)
 	}
 	if r.now == nil {
 		r.now = time.Now
 	}
+	r.started = r.now()
 	r.load()
 	ctx, stop := context.WithCancel(context.Background())
 	r.stop = stop
+	client := *r.client
+	client.Transport = whileEnabled{enabled: r.enabled, next: client.Transport}
+	r.client = &client
 	r.done.Go(func() { r.schedule(ctx) })
-	for range remoteWorkers {
-		r.done.Go(func() { r.work(ctx) })
-	}
 	return r, nil
 }
 
@@ -277,12 +232,12 @@ func (r *Remote) load() {
 	var stored map[string]remoteEntry
 	if data, err := os.ReadFile(r.file); err == nil && json.Unmarshal(data, &stored) == nil {
 		for raw, entry := range stored {
-			if approvedArtworkURL(raw) && (entry.Asset == "" || ValidID(entry.Asset)) {
+			if len(r.entries) < remoteEntries && approvedArtworkURL(raw) && (entry.Asset == "" || ValidID(entry.Asset)) {
+				entry.host = hostOf(raw)
 				r.entries[raw] = entry
 			}
 		}
 	}
-	r.evictLocked()
 	r.store.Retain(remoteRoot, r.assetIDsLocked())
 }
 
@@ -298,18 +253,61 @@ func (r *Remote) assetIDsLocked() []string {
 
 // Resolve implements RemoteArtwork.
 func (r *Remote) Resolve(_ context.Context, raw string) (Asset, bool) {
-	if !r.enabled() || !approvedArtworkURL(raw) {
+	return r.resolve(raw, false)
+}
+
+// Borrow implements RemoteArtwork.
+func (r *Remote) Borrow(_ context.Context, raw string) (Asset, bool) {
+	return r.resolve(raw, true)
+}
+
+// Return implements RemoteArtwork. What was asked for keeps its place and its failures, so that a list that is scrolled up
+// and down asks once.
+func (r *Remote) Return(raw string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entry, known := r.entries[raw]
+	if !known || !entry.Borrowed {
+		return
+	}
+	if entry.Checked.IsZero() && !r.inflight[raw] {
+		delete(r.entries, raw)
+		return
+	}
+	entry.returned = true
+	r.entries[raw] = entry
+}
+
+func (r *Remote) resolve(raw string, borrow bool) (Asset, bool) {
+	enabled := r.enabled()
+	if enabled && !approvedArtworkURL(raw) {
 		var none Asset
 		return none, false
 	}
 	r.mu.Lock()
+	if !enabled {
+		r.off = true
+		r.mu.Unlock()
+		var none Asset
+		return none, false
+	}
+	if r.off {
+		r.off = false
+		r.forgiveLocked() // to turn it on again is how a person asks to try again
+	}
 	entry, known := r.entries[raw]
 	now := r.now()
-	entry.Used = now
-	r.entries[raw] = entry
-	if !known {
-		r.evictLocked()
+	if !known && !r.roomLocked(now, borrow) {
+		r.mu.Unlock()
+		var none Asset
+		return none, false
 	}
+	entry.Used, entry.returned = now, false
+	entry.Borrowed = borrow && (entry.Borrowed || !known)
+	if !known {
+		entry.host = hostOf(raw)
+	}
+	r.entries[raw] = entry
 	asset, stored := r.store.Lookup(entry.Asset)
 	due := !r.inflight[raw] && r.dueIn(entry, stored, now) <= 0
 	r.mu.Unlock()
@@ -321,13 +319,30 @@ func (r *Remote) Resolve(_ context.Context, raw string) (Asset, bool) {
 	return asset, stored
 }
 
+func (r *Remote) forgiveLocked() {
+	for raw, entry := range r.entries {
+		if entry.Failures > 0 || entry.Away > 0 {
+			entry.Failures, entry.Away, entry.Checked = 0, 0, time.Time{}
+			r.entries[raw] = entry
+		}
+	}
+	clear(r.hosts)
+}
+
 // dueIn is how long until entry needs fetching; ≤0 is now.
 func (r *Remote) dueIn(entry remoteEntry, stored bool, now time.Time) time.Duration {
 	if entry.Checked.IsZero() {
 		return 0
 	}
 	ttl := r.missTTL
-	if stored {
+	switch {
+	case entry.Away > 0:
+		ttl = r.awayTTL << min(entry.Away-1, remoteAwayDoublings)
+	case entry.Failures == 0 && !stored && entry.Asset != "":
+		return 0 // the image was lost
+	case entry.Failures > 1:
+		ttl <<= min(entry.Failures-1, remoteMissDoublings)
+	case entry.Failures == 0 && stored:
 		ttl = r.successTTL
 	}
 	return ttl - now.Sub(entry.Checked)
@@ -354,9 +369,10 @@ func (r *Remote) signal() {
 	}
 }
 
-// schedule hands every due URL to the fetchers, then sleeps until the next one
-// is due or a Resolve or finished fetch wakes it. While remote artwork is off it
-// sleeps until woken: the engine resolves again when the setting is turned on.
+// schedule starts the fetches that are due and have a place, then sleeps until
+// the next one is due or a Resolve or finished fetch wakes it. While remote
+// artwork is off it sleeps until woken: the engine resolves again when the
+// setting is turned on.
 func (r *Remote) schedule(ctx context.Context) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
@@ -367,31 +383,35 @@ func (r *Remote) schedule(ctx context.Context) {
 		case <-r.wake:
 		case <-timer.C:
 		}
-		due, next := r.due()
-		for _, raw := range due {
-			select {
-			case <-ctx.Done():
-				return
-			case r.jobs <- raw:
-			}
-		}
 		timer.Stop()
-		if next > 0 {
-			timer.Reset(next)
+		for {
+			raw, next := r.due()
+			if raw == "" {
+				if next > 0 {
+					timer.Reset(next)
+				}
+				break
+			}
+			r.done.Go(func() {
+				r.fetch(ctx, raw)
+				r.signal()
+			})
 		}
 	}
 }
 
-// due marks and returns the URLs to fetch now, and how long until the next one
-// is due (0: none scheduled). It forgets URLs nobody resolved for remoteForget.
-func (r *Remote) due() ([]string, time.Duration) {
+// due marks and returns the URL to fetch now, the one that was asked for last
+// before the others, or how long until another one is due (0: none scheduled,
+// or a fetch that ends will tell). It forgets URLs nobody resolved for
+// remoteForget.
+func (r *Remote) due() (string, time.Duration) {
 	if !r.enabled() {
-		return nil, 0
+		return "", 0
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.now()
-	var due []string
+	var chosen string
 	var next time.Duration
 	forgot := false
 	for raw, entry := range r.entries {
@@ -403,57 +423,114 @@ func (r *Remote) due() ([]string, time.Duration) {
 			forgot = true
 			continue
 		}
-		_, stored := r.store.Lookup(entry.Asset)
-		left := r.dueIn(entry, stored, now)
-		if left <= 0 {
-			r.inflight[raw] = true
-			due = append(due, raw)
-		} else if next == 0 || left < next {
-			next = left
+		if entry.returned || entry.Used.Before(r.started) {
+			continue
+		}
+		left, place := r.placeLocked(entry, now)
+		switch {
+		case left > 0:
+			if next == 0 || left < next {
+				next = left
+			}
+		case place && (chosen == "" || entry.Used.After(r.entries[chosen].Used)):
+			chosen = raw // without a place, the fetch that ends wakes the scheduler
 		}
 	}
 	if forgot {
 		r.persistLocked()
 	}
-	return due, next
+	if chosen != "" {
+		r.inflight[chosen] = true
+		name := r.entries[chosen].host
+		host := r.hosts[name]
+		if host == nil {
+			host = new(remoteHost)
+			r.hosts[name] = host
+		}
+		host.asked++
+	}
+	return chosen, next
 }
 
-func (r *Remote) work(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case raw := <-r.jobs:
-			r.fetch(ctx, raw)
-			r.signal()
-		}
+// placeLocked is how long until entry may be fetched, and whether its host and
+// the program have a place for it.
+func (r *Remote) placeLocked(entry remoteEntry, now time.Time) (time.Duration, bool) {
+	_, stored := r.store.Lookup(entry.Asset)
+	left := r.dueIn(entry, stored, now)
+	host := r.hosts[entry.host]
+	if host == nil {
+		return left, len(r.inflight) < remoteWorkers
+	}
+	return max(left, host.rests.Sub(now)), len(r.inflight) < remoteWorkers && host.asked < remotePerHost
+}
+
+func hostOf(raw string) string {
+	canonical, approved := canonicalArtwork(raw)
+	if !approved {
+		return ""
+	}
+	return canonical.Host
+}
+
+// endLocked gives back the place of a fetch. A host that did not answer in time rests.
+func (r *Remote) endLocked(raw string, err error) {
+	delete(r.inflight, raw)
+	name := hostOf(raw)
+	host := r.hosts[name]
+	if host == nil {
+		return // forgiven meanwhile
+	}
+	host.asked--
+	var late net.Error
+	if errors.As(err, &late) && late.Timeout() {
+		host.rests = r.now().Add(remoteHostRest)
+	}
+	if host.asked == 0 && !host.rests.After(r.now()) {
+		delete(r.hosts, name)
 	}
 }
 
 func (r *Remote) fetch(ctx context.Context, raw string) {
+	began := r.now()
 	data, err := fetchArtwork(ctx, r.client, raw)
+	away := errors.Is(err, errArtworkAway)
+	answered := err == nil || errors.Is(err, errArtworkAnswer)
 	var asset Asset
 	if err == nil {
-		asset, err = r.store.Put(ctx, path.Base(raw), data)
+		data, err = logoOf(ctx, data) // the bytes say what they are, never the name
+	}
+	if err == nil {
+		asset, err = r.store.Put(ctx, "", data)
+		away = err != nil
 	}
 	if ctx.Err() != nil {
 		return
 	}
 	r.mu.Lock()
-	delete(r.inflight, raw)
+	r.endLocked(raw, err)
 	previous, known := r.entries[raw]
-	if !known {
+	if !previous.Checked.IsZero() {
+		began = previous.Checked
+	}
+	if answered {
+		r.answered = r.now()
+	} else if away && r.answered.After(began) {
+		away = false // another server did answer since the last try, so there is a network, and no such host
+	}
+	if !known || errors.Is(err, errArtworkOff) {
 		r.mu.Unlock()
-		return // forgotten or evicted meanwhile
+		return // forgotten or evicted meanwhile, or nothing was asked
 	}
 	before, hadBefore := r.store.Lookup(previous.Asset)
-	entry := remoteEntry{Asset: asset.ID, Checked: r.now(), Used: previous.Used}
+	entry := remoteEntry{Asset: asset.ID, Checked: r.now(), Used: previous.Used, Failures: 0, Away: 0,
+		Borrowed: previous.Borrowed, returned: previous.returned, host: previous.host}
 	if err != nil {
-		// Keep serving the last good image; retry after the miss TTL.
-		entry.Asset = ""
+		entry.Asset, entry.Failures, entry.Away = "", previous.Failures, previous.Away+1
+		if !away {
+			entry.Failures, entry.Away = previous.Failures+1, 0
+		}
 		if hadBefore {
-			entry.Asset = before.ID
-			entry.Checked = entry.Checked.Add(r.missTTL - r.successTTL)
+			entry.Asset = before.ID // the last good image
 		}
 	}
 	r.entries[raw] = entry
@@ -470,32 +547,83 @@ func (r *Remote) fetch(ctx context.Context, raw string) {
 	}
 }
 
-// persistLocked retains the cached images and writes the index under the lock,
-// so two fetchers never apply an older index last.
+// persistLocked retains the cached images and writes the index soon: many
+// fetches that finish together are one write.
 func (r *Remote) persistLocked() {
+	if r.saving == nil && !r.closed {
+		r.saving = time.AfterFunc(remotePersistDelay, r.save)
+	}
+}
+
+func (r *Remote) save() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.saving == nil {
+		return
+	}
+	r.saving = nil
 	r.store.Retain(remoteRoot, r.assetIDsLocked())
 	if index, err := json.Marshal(r.entries); err == nil {
 		_ = writeAtomic(r.file, index)
 	}
 }
 
-// evictLocked keeps the remoteEntries most recently resolved URLs.
-func (r *Remote) evictLocked() {
-	for len(r.entries) > remoteEntries {
-		var oldest string
-		for raw, entry := range r.entries {
-			if oldest == "" || entry.Used.Before(r.entries[oldest].Used) {
-				oldest = raw
+// roomLocked makes room for one more URL. It lets go only of those that nobody
+// looked at for a while: a full table refuses a new URL, because one that is
+// forgotten too early would be asked again although it just failed.
+func (r *Remote) roomLocked(now time.Time, borrow bool) bool {
+	room := func() bool {
+		if len(r.entries) >= remoteEntries {
+			return false
+		}
+		borrowed := 0
+		if borrow {
+			for _, entry := range r.entries {
+				if entry.Borrowed {
+					borrowed++
+				}
 			}
 		}
-		delete(r.entries, oldest)
+		return borrowed < remoteBorrowed
 	}
+	if room() {
+		return true
+	}
+	for raw, entry := range r.entries {
+		if !r.inflight[raw] && (entry.Used.Before(r.started) || now.Sub(entry.Used) >= remoteMissTTL) {
+			delete(r.entries, raw)
+		}
+	}
+	if borrow && !room() {
+		r.dropReturnedLocked()
+	}
+	return room()
+}
+
+// dropReturnedLocked gives up the place of the borrowed URL that nothing looks at for the longest time, so that the end of
+// a long catalog has its logos too. One with an image goes before one that failed, which would only fail again.
+func (r *Remote) dropReturnedLocked() {
+	var oldest string
+	for raw, entry := range r.entries {
+		if !entry.returned || r.inflight[raw] {
+			continue
+		}
+		held := r.entries[oldest]
+		if better := (entry.Asset != "") != (held.Asset != ""); oldest == "" || (better && entry.Asset != "") || (!better && entry.Used.Before(held.Used)) {
+			oldest = raw
+		}
+	}
+	delete(r.entries, oldest)
 }
 
 // Close stops the scheduler and fetchers.
 func (r *Remote) Close() {
 	r.stop()
 	r.done.Wait()
+	r.mu.Lock()
+	r.closed = true
+	r.mu.Unlock()
+	r.save()
 }
 
 func writeAtomic(file string, data []byte) error {

@@ -468,7 +468,8 @@ export function infoNotice(authority: ExtensionAuthority, notices: NoticesStore,
  */
 export function commandActs(authority: ExtensionAuthority, notices: NoticesStore, current: () => boolean, name: MenuActs['name'], reach: () => ExtensionMenuNavigation | null): NonNullable<MenuActs['command']> {
   const commands = commandsOf(authority);
-  const host = { name, openPage: (contributor: string, page: string, params: Readonly<Record<string, string>>, on: string | undefined) => reach()?.openPage(contributor, page, params, on) === true };
+  const host = { name, openPage: (contributor: string, page: string, params: Readonly<Record<string, string>>, on: string | undefined) => reach()?.openPage(contributor, page, params, on) === true,
+    tells: async (contributor: string, since: number) => (await reach()?.tells?.(contributor, since)) === true };
   return { commands, run: (_binding, demand, chosen) => {
     runChosen({ authority, notices, host, current, ...chosen }, demand);
   } };

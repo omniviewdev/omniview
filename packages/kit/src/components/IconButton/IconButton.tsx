@@ -38,6 +38,7 @@ export function IconButton({ icon, label, variant = 'secondary', tone = 'neutral
     <button
       {...dataAttributes(rest)}
       type="button"
+      tabIndex={0}
       className={styles.root}
       data-ov-shape="icon"
       data-ov-variant={variant}

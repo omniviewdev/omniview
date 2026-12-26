@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -156,7 +157,7 @@ func (h *Hub) confirmAdmittedCommand(
 		return false, err
 	}
 	if contract.TargetPlugin != "" {
-		confirmation.Subject = h.resourceQuestionSubject(input.Target.Connection, contract)
+		confirmation.Subject, confirmation.ShowConnectionID = h.resourceQuestionSubject(input.Target.Connection, contract)
 	}
 	if err = h.askApprover(pending.ctx, confirmation); err != nil {
 		var refusal *resourcev2.ResourceOperationError
@@ -198,22 +199,21 @@ func recheckCommandReply(
 
 // resourceQuestionSubject names the resource a command is chosen on in the header of its question, from the host's
 // reading of it: a destructive one asks for that name, and two of one name read apart by their scope and connection. The
-// offer stays in the details.
-func (h *Hub) resourceQuestionSubject(connection string, contract CommandContract) *access.Subject {
-	// The header is cut where it is long, so the connection is said first. A scope the host could not carry is nil.
-	meta := h.namedConnection(contract.TargetPlugin, connection, connection)
-	switch {
-	case contract.TargetScope == nil:
-		meta += " · its scope is too long to show"
-	case len(contract.TargetScope) > 0:
-		meta += " · " + strings.Join(contract.TargetScope, ", ")
-	}
+// offer stays in the details. It also says whether the id of the connection must stand beside its name.
+func (h *Hub) resourceQuestionSubject(connection string, contract CommandContract) (*access.Subject, bool) {
 	// The type is said by its name, as the other questions say it, and by its ID where it has none that can be shown.
 	kind, ok := apperror.PublicText(contract.TargetKind, subjectLabelRunes)
 	if !ok {
 		kind = contract.TargetType
 	}
-	return &access.Subject{Name: contract.TargetLabel, Kind: kind, Meta: meta}
+	label, needsID := h.connectionLabel(contract.TargetPlugin, connection)
+	// A scope the host could not carry is nil.
+	subject := &access.Subject{Name: contract.TargetLabel, Kind: kind, Meta: label, Scope: nil, ScopeUnknown: contract.TargetScope == nil}
+	for _, item := range contract.TargetScope {
+		dimension, value, _ := strings.Cut(item, "=")
+		subject.Scope = append(subject.Scope, access.SubjectScope{Dimension: dimension, Value: agentout.Redact(value)})
+	}
+	return subject, needsID
 }
 
 // own validates the host request envelope and takes its own copy of the facts
@@ -302,7 +302,9 @@ func commandConfirmation(input CommandRequest, target invocation.Target, contrac
 	confirmation := humanConfirmation(target, input.ContributorGeneration, hex.EncodeToString(digest.Sum(nil)), string(arguments), 0, effect,
 		sdkaction.Confirmation{Title: contract.Title, Message: contract.Body, Label: contract.Verb}, nil)
 	confirmation.Stage = "command"
-	confirmation.Subject = &access.Subject{Name: target.Action, Kind: "Extension command", Meta: target.Connection}
+	confirmation.Subject = &access.Subject{Name: target.Action, Kind: "Extension command", Meta: target.Connection, Scope: nil, ScopeUnknown: false}
+	// Whose connection the window named is not known here, so neither is a name for it.
+	confirmation.ShowConnectionID = target.Connection != ""
 	confirmation.PluginName = contract.ContributorName
 	confirmation.ProviderDeclared = true
 	return confirmation, nil

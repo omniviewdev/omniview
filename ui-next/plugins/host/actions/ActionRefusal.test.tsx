@@ -13,6 +13,10 @@ import type { ActionItemV1 } from './types';
 const native = vi.hoisted(() => ({ previewAction: vi.fn(), callHostAction: vi.fn(), startResourceAction: vi.fn(), StreamAction: vi.fn() }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
 
+// The part that draws a dialog is loaded before the tests: what they time is the dialog, not the loading of the part.
+beforeAll(async () => {
+  await import('./ActionDialog');
+});
 beforeAll(installDialog);
 beforeEach(() => {
   vi.resetAllMocks();
@@ -65,14 +69,14 @@ it('marks the drawn fields a refused preview names, counts the places it does no
     '/secret-elsewhere': 'x', '/copies/0': 'x', '/nothing': 'x', '/options/note/deeper': 'x',
   }));
   const { user, form } = await open(resize);
-  await user.type(within(form()).getByRole('textbox', { name: 'copies' }), '40');
+  await user.type(within(form()).getByRole('spinbutton', { name: 'Copies' }), '40');
   await user.click(within(form()).getByRole('button', { name: 'Preview' }));
 
-  const copies = within(form()).getByRole('textbox', { name: 'copies' });
+  const copies = within(form()).getByRole('spinbutton', { name: 'Copies' });
   expect(copies).toHaveAttribute('aria-invalid', 'true');
   expect(copies).toHaveAccessibleDescription('Error:Fixture Tools says: “<b>Too many.</b>”');
   expect(copies).toHaveValue('40');
-  expect(within(form()).getByRole('textbox', { name: 'note' })).toHaveAccessibleDescription('Error:Fixture Tools says: “Say why.”');
+  expect(within(form()).getByRole('textbox', { name: 'Note' })).toHaveAccessibleDescription('Error:Fixture Tools says: “Say why.”');
   expect(within(form()).getByText(/4 further problems from the plugin match no field here\./)).toBeInTheDocument();
   expect(form().textContent).not.toMatch(/secret-elsewhere|copies\/0|\/nothing|deeper/);
   expect(form().querySelector('b')).toBeNull();
@@ -88,22 +92,22 @@ it('marks the drawn fields a refused preview names, counts the places it does no
 it('opens the form again with what was typed when a run that answers the window refuses fields, and runs the corrected input', async () => {
   native.callHostAction.mockRejectedValueOnce(refused({ '/name': 'Use lower case.' })).mockResolvedValueOnce(undefined);
   const { user, form } = await open(lookup);
-  await user.type(within(form()).getByRole('textbox', { name: 'name' }), 'Loud');
+  await user.type(within(form()).getByRole('textbox', { name: 'Name' }), 'Loud');
 
-  await user.click(within(form()).getByRole('button', { name: 'Continue' }));
+  await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
-  const name = within(form()).getByRole('textbox', { name: 'name' });
+  const name = within(form()).getByRole('textbox', { name: 'Name' });
   expect(name).toHaveValue('Loud');
   expect(name).toHaveAccessibleDescription('Error:Fixture Tools says: “Use lower case.”');
   expect(within(form()).getByRole('alert')).toHaveTextContent('The request was not accepted.');
 
   await user.clear(name);
   await user.type(name, 'quiet');
-  await user.click(within(form()).getByRole('button', { name: 'Continue' }));
+  await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
   expect(native.callHostAction).toHaveBeenCalledTimes(2);
   expect(native.callHostAction.mock.lastCall?.[0].request.input).toEqual({ kind: 'map', value: { name: { kind: 'string', value: 'quiet' } } });
-  expect(screen.getByRole('dialog', { name: 'Action result' })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: 'Look up' })).toBeInTheDocument();
 });
 
 it('refreshes the catalog and says so, and reopens no stale form, when a run that refuses fields says the actions changed', async () => {
@@ -113,23 +117,23 @@ it('refreshes the catalog and says so, and reopens no stale form, when a run tha
     throw refused({ '/name': 'Gone.' }, 'RESET_REQUIRED');
   });
   const { user, form, store } = await open(lookup);
-  await user.type(within(form()).getByRole('textbox', { name: 'name' }), 'x');
+  await user.type(within(form()).getByRole('textbox', { name: 'Name' }), 'x');
 
-  await user.click(within(form()).getByRole('button', { name: 'Continue' }));
+  await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
   expect(screen.queryByRole('dialog', { name: 'Look up' })).toBeNull();
-  expect(screen.getByRole('dialog', { name: 'Action failed' })).toHaveTextContent('The available actions changed.');
+  expect(await screen.findByRole('dialog', { name: / failed$/ })).toHaveTextContent('The available actions changed.');
   expect(store.refreshAfterReset).toHaveBeenCalledOnce();
 });
 
 it('marks no field of a preview that says the actions changed', async () => {
   native.previewAction.mockRejectedValue(refused({ '/copies': 'Gone.' }, 'RESET_REQUIRED'));
   const { user, form, store } = await open(resize);
-  await user.type(within(form()).getByRole('textbox', { name: 'copies' }), '4');
+  await user.type(within(form()).getByRole('spinbutton', { name: 'Copies' }), '4');
 
   await user.click(within(form()).getByRole('button', { name: 'Preview' }));
 
-  expect(within(form()).getByRole('textbox', { name: 'copies' })).not.toHaveAttribute('aria-invalid', 'true');
+  expect(within(form()).getByRole('spinbutton', { name: 'Copies' })).not.toHaveAttribute('aria-invalid', 'true');
   expect(within(form()).queryByText(/was not accepted/)).toBeNull();
   expect(store.refreshAfterReset).toHaveBeenCalledOnce();
 });
@@ -137,43 +141,43 @@ it('marks no field of a preview that says the actions changed', async () => {
 it('takes the marks of an earlier preview away when the same input is previewed again and answered', async () => {
   native.previewAction.mockRejectedValueOnce(refused({ '/copies': 'Busy.', '/gone': 'x' })).mockResolvedValueOnce({ changes: [], warnings: [], blockers: [] });
   const { user, form } = await open(resize);
-  await user.type(within(form()).getByRole('textbox', { name: 'copies' }), '4');
+  await user.type(within(form()).getByRole('spinbutton', { name: 'Copies' }), '4');
   await user.click(within(form()).getByRole('button', { name: 'Preview' }));
-  expect(within(form()).getByRole('textbox', { name: 'copies' })).toHaveAttribute('aria-invalid', 'true');
+  expect(within(form()).getByRole('spinbutton', { name: 'Copies' })).toHaveAttribute('aria-invalid', 'true');
 
   await user.click(within(form()).getByRole('button', { name: 'Preview' }));
 
   expect(native.previewAction).toHaveBeenCalledTimes(2);
-  expect(within(form()).getByRole('textbox', { name: 'copies' })).not.toHaveAttribute('aria-invalid', 'true');
+  expect(within(form()).getByRole('spinbutton', { name: 'Copies' })).not.toHaveAttribute('aria-invalid', 'true');
   expect(within(form()).queryByText(/was not accepted/)).toBeNull();
-  expect(within(form()).getByRole('button', { name: 'Continue' })).not.toHaveAttribute('aria-disabled', 'true');
+  expect(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ })).not.toHaveAttribute('aria-disabled', 'true');
 });
 
 it('keeps no mark of an earlier preview once the answer for the same input, edited while it ran, is accepted', async () => {
   const answered = Promise.withResolvers<unknown>();
   native.previewAction.mockRejectedValueOnce(refused({ '/copies': 'Busy.' })).mockReturnValueOnce(answered.promise);
   const { user, form } = await open(resize);
-  await user.type(within(form()).getByRole('textbox', { name: 'copies' }), '4');
+  await user.type(within(form()).getByRole('spinbutton', { name: 'Copies' }), '4');
   await user.click(within(form()).getByRole('button', { name: 'Preview' }));
   await user.click(within(form()).getByRole('button', { name: 'Preview' }));
 
   // The space changes nothing that is sent, so the question still stands.
-  await user.type(within(form()).getByRole('textbox', { name: 'copies' }), ' ');
+  await user.type(within(form()).getByRole('spinbutton', { name: 'Copies' }), ' ');
   await act(async () => {
     answered.resolve({ changes: [], warnings: [], blockers: [] });
   });
 
   expect(native.previewAction).toHaveBeenCalledTimes(2);
-  expect(within(form()).getByRole('textbox', { name: 'copies' })).not.toHaveAttribute('aria-invalid', 'true');
+  expect(within(form()).getByRole('spinbutton', { name: 'Copies' })).not.toHaveAttribute('aria-invalid', 'true');
   expect(within(form()).queryByText(/was not accepted/)).toBeNull();
 });
 
 it('says the run failed, as before, when the refusal names no field', async () => {
   native.callHostAction.mockRejectedValueOnce(refused({}));
   const { user, form } = await open(lookup);
-  await user.type(within(form()).getByRole('textbox', { name: 'name' }), 'x');
+  await user.type(within(form()).getByRole('textbox', { name: 'Name' }), 'x');
 
-  await user.click(within(form()).getByRole('button', { name: 'Continue' }));
+  await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
-  expect(screen.getByRole('dialog', { name: 'Action failed' })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: / failed$/ })).toBeInTheDocument();
 });

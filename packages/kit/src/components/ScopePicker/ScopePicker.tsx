@@ -54,15 +54,17 @@ const noMatches = (query: string): string => `No matches for "${query}"`;
 /** The keys of the two rows that are no option. An option's id never holds a NUL, so neither key is one's. */
 const ALL_KEY = '\u0000all';
 const USE_KEY = '\u0000use';
+const ACTION_KEY = '\u0000action';
 
 /** A row of the list: an option, and in a picker of several choices also the row of every value (first) and the row that takes what was typed (last). */
 type Row =
   | { readonly kind: 'all'; readonly key: typeof ALL_KEY }
   | { readonly kind: 'use'; readonly key: typeof USE_KEY; readonly value: string }
+  | { readonly kind: 'action'; readonly key: typeof ACTION_KEY; readonly action: NonNullable<ScopePickerModel['action']> }
   | { readonly kind: 'option'; readonly key: string; readonly option: ScopePickerOption; readonly ranges: Matched<ScopePickerOption>['ranges'] };
 
 /** The rows a query leaves. The row of every value is only there while nothing is typed, and the row of a typed value only where the picker takes one. */
-function rowsOf(results: ReadonlyArray<Matched<ScopePickerOption>>, many: ScopePickerMany | undefined, query: string, options: readonly ScopePickerOption[]): Row[] {
+function rowsOf(results: ReadonlyArray<Matched<ScopePickerOption>>, many: ScopePickerMany | undefined, query: string, options: readonly ScopePickerOption[], action?: ScopePickerModel['action']): Row[] {
   const rows: Row[] = [];
   if (many !== undefined && query.trim() === '') {
     rows.push({ kind: 'all', key: ALL_KEY });
@@ -77,6 +79,10 @@ function rowsOf(results: ReadonlyArray<Matched<ScopePickerOption>>, many: ScopeP
     if (value !== undefined) {
       rows.push({ kind: 'use', key: USE_KEY, value });
     }
+  }
+
+  if (action !== undefined && query.trim() === '') {
+    rows.push({ kind: 'action', key: ACTION_KEY, action });
   }
 
   return rows;
@@ -174,7 +180,7 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
   }
 
   const results = filterOptions(picker.options, query);
-  const rows = rowsOf(results, many, query, picker.options);
+  const rows = rowsOf(results, many, query, picker.options, picker.action);
   const found = rows.findIndex((row) => row.key === activeId);
   const activeIndex = found >= 0 ? found : rows.length > 0 ? 0 : -1;
   const activeRow = rows[activeIndex];
@@ -294,7 +300,7 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
       setSaid({ text: `${row.value} chosen`, counts: false });
       setQuery('');
       setActiveId(undefined);
-    } else if (row !== undefined && row.option.busy !== true && row.option.disabled !== true) {
+    } else if (row?.kind === 'option' && row.option.busy !== true && row.option.disabled !== true) {
       const next = toggled(choice.chosen, row.option.id);
       choice.onChange(next);
       setSaid({ text: `${row.option.label} ${next.includes(row.option.id) ? 'chosen' : 'removed'}${next.length === 0 ? `. ${choice.all}` : ''}`, counts: false });
@@ -305,6 +311,9 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
   const press = (row: Row | undefined): void => {
     if (picker.many !== undefined) {
       toggle(row, picker.many);
+    } else if (row?.kind === 'action') {
+      onClose();
+      row.action.onSelect();
     } else {
       choose(row?.kind === 'option' ? row.option : undefined, picker.onChoose);
     }
@@ -502,7 +511,7 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
                   onPointerMove(event, row.key);
                 }}
               >
-                {row.kind === 'option' && many === undefined ? (
+                {(row.kind === 'option' || row.kind === 'action') && many === undefined ? (
                   <span className={styles.mark} aria-hidden="true">
                     {isCurrent ? '•' : ''}
                   </span>
@@ -512,7 +521,7 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
                   </span>
                 )}
                 <span className={styles.icon}>
-                  <Icon name={picker.icon} />
+                  <Icon name={row.kind === 'action' ? row.action.icon : picker.icon} />
                 </span>
                 {row.kind === 'option' ? (
                   <>
@@ -526,7 +535,7 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
                   </>
                 ) : (
                   <span className={styles.label} data-ov-clip="">
-                    {row.kind === 'all' ? many?.all : `Use "${row.value}"`}
+                    {row.kind === 'action' ? row.action.label : row.kind === 'all' ? many?.all : `Use "${row.value}"`}
                   </span>
                 )}
                 {reason === '' ? null : (

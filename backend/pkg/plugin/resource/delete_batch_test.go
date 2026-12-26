@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -112,7 +113,7 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 	require.Equal(t, "resource-delete", confirmation.Stage)
 	require.Equal(t, "omniview/resource.delete.v1", confirmation.Target.Action)
 	require.Empty(t, confirmation.Target.Object)
-	require.Equal(t, &access.Subject{Name: "3 resources of Fixture Pod", Kind: "Fixture Pod", Meta: "conn-1"}, confirmation.Subject)
+	require.Equal(t, &access.Subject{Name: "3 resources", Kind: "Fixture Pod", Meta: "conn-1"}, confirmation.Subject)
 	require.NotContains(t, confirmation.ArgumentsJSON, "never render an entire source body")
 	var display struct {
 		Targets []struct {
@@ -128,8 +129,8 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 	require.Equal(t, []string{"Cleanup can take time.", deleteEvidenceLimited}, display.Targets[0].Evidence.Warnings,
 		"the plugin offers relationships and the test host has no live graph to walk, so the list of owned dependents is said to be missing")
 	require.Empty(t, display.Targets[0].Evidence.Dependents, "no plugin names the dependents of a deletion with its record")
-	require.Equal(t, []string{"one", "two", "three", "one", "two", "three"}, counted, "the graph is asked about each target, in order, before the question and after the yes")
-	require.Equal(t, slices.Repeat([]invocation.Kind{invocation.KindWindow}, 6), countedAs, "as the window of the person who deletes")
+	require.Equal(t, []string{"one", "two", "three"}, counted, "the graph is asked about each target, in order, before the question, and not after the yes")
+	require.Equal(t, slices.Repeat([]invocation.Kind{invocation.KindWindow}, 3), countedAs, "as the window of the person who deletes")
 	require.Equal(t, new(countedOf(3, false, access.DependentCount{Type: "native::Pod", DependentNumber: access.DependentNumber{N: 3, AtLeast: false}})), display.Targets[0].Evidence.DependentCounts)
 	require.NotNil(t, display.Targets[1].Evidence, "every target says what the graph counted of its dependents, even when it has nothing else to show")
 	require.Equal(t, new(access.NotCounted()), display.Targets[1].Evidence.DependentCounts, "and a graph that gave no count says so")
@@ -527,6 +528,36 @@ func TestNativeDeleteBatchShutdownCancelsInitialEvidenceRead(t *testing.T) {
 	err := waitForDeleteConsent(t, done)
 	require.Equal(t, "CANCELLED", requireAppError(t, err).Code)
 	require.Empty(t, presented)
+}
+
+// Between the yes and the DELETE no read waits long: one with no answer ends the delete with nothing sent.
+func TestNativeDeleteSendsNothingWhenTheReadAfterTheYesDoesNotAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		newTestActionRecorder(t, ctrl)
+		provider := finiteTestProvider("native")
+		provider.GetFunc = func(ctx context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+			if actions.AfterYes(ctx) {
+				<-ctx.Done()
+				return resourcev2.Record{}, ctx.Err()
+			}
+			return batchDeleteRecord(req), nil
+		}
+		var sent atomic.Int32
+		provider.MutateFunc = func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error) {
+			sent.Add(1)
+			return resourcev2.Record{}, nil
+		}
+		registerMockPlugin(ctrl, "p1", provider)
+		input := nativeDeleteBatchRequest(t, ctrl, "one")
+		ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+		began := time.Now()
+		_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
+		require.Equal(t, "No answer. Nothing was sent.", requireAppError(t, err).Detail)
+		require.Equal(t, 10*time.Second, time.Since(began))
+		require.Zero(t, sent.Load())
+		ctrl.StopConsent()
+	})
 }
 
 func TestNativeDeleteBatchFencesEpochAfterFinalAuthorization(t *testing.T) {

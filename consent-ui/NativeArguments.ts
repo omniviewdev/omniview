@@ -2,11 +2,14 @@ export type NativeStage = 'action-batch' | 'resource-delete' | 'command';
 
 type JsonObject = Readonly<Record<string, unknown>>;
 
+/** Where an object is, by the dimensions that the contract of its type names. */
+export type Scope = ReadonlyArray<{ readonly dimension: string; readonly value: string }>;
+
 type Address = {
   readonly provider: string;
   readonly authority: string;
   readonly type: string;
-  readonly scope: ReadonlyArray<{ readonly dimension: string; readonly value: string }>;
+  readonly scope: Scope;
   readonly id: string;
 };
 
@@ -264,12 +267,12 @@ export function readLinkedEvidence(value: unknown): LinkedEvidence | undefined {
   return { items: listed, omitted, partial };
 }
 
-function isScopeEntry(value: unknown): value is Address['scope'][number] {
+function isScopeEntry(value: unknown): value is Scope[number] {
   return isObject(value) && onlyFields(value, ['dimension', 'value'])
     && text(value.dimension) && typeof value.value === 'string';
 }
 
-function isIdentityScope(value: unknown): value is Address['scope'] {
+export function isScope(value: unknown): value is Scope {
   if (!Array.isArray(value)) {
     return false;
   }
@@ -289,7 +292,7 @@ function isIdentityScope(value: unknown): value is Address['scope'] {
 function isAddress(value: unknown): value is Address {
   return isObject(value) && onlyFields(value, ['provider', 'authority', 'type', 'scope', 'id'])
     && text(value.provider) && text(value.authority) && text(value.type) && text(value.id)
-    && isIdentityScope(value.scope);
+    && isScope(value.scope);
 }
 
 function isReference(value: unknown): value is Reference {
@@ -346,30 +349,64 @@ function isActionInput(value: unknown): value is JsonObject & { readonly kind: s
   }
 }
 
+/** The values of one dimension that a target is in: those named, which can be none, or every one. */
+export type ScopePart = { readonly dimension: string; readonly values: readonly string[] | 'all' };
+
+function readScopeText(raw: string): unknown {
+  try {
+    // Go marshals a nil routing slice as null; the SDK address marshaler
+    // canonicalizes that same dimensionless scope to [] and sorts dimensions.
+    const value: unknown = JSON.parse(raw) ?? [];
+    return scanJSON(raw) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The scope that a type target selects, as the SDK encodes a QueryScope: `any` has no values, and `oneOf` has its list, where an empty one selects nothing. */
+function readQueryScope(value: unknown): readonly ScopePart[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+
+  const parts = new Map<string, ScopePart>();
+  for (const entry of value as unknown[]) {
+    if (!isObject(entry) || !onlyFields(entry, ['dimension', 'match', 'values']) || !text(entry.dimension) || parts.has(entry.dimension)) {
+      return undefined;
+    }
+
+    const { dimension, match, values } = entry;
+    if (match === 'any' && values === undefined) {
+      parts.set(dimension, { dimension, values: 'all' });
+    } else if (match === 'oneOf' && Array.isArray(values) && values.every((item): item is string => typeof item === 'string')) {
+      parts.set(dimension, { dimension, values });
+    } else {
+      return undefined;
+    }
+  }
+
+  return [...parts.values()];
+}
+
+/** The scope that the host bound to a target: where an object is, or what an action on a type selects. A target that says none has no part, and one whose scope cannot be read is `undefined`. */
+export function scopeOfTarget(scope: TargetBinding['Scope']): readonly ScopePart[] | undefined {
+  const resource = scope?.['resource-scope'];
+  if (resource !== undefined) {
+    const value = readScopeText(resource);
+    return isScope(value) ? value.map(entry => ({ dimension: entry.dimension, values: [entry.value] })) : undefined;
+  }
+
+  const query = scope?.['query-scope'];
+  return query === undefined ? [] : readQueryScope(readScopeText(query));
+}
+
 function matchesDeleteScope(scope: TargetBinding['Scope'], address: Address): boolean {
   if (scope === null || !onlyFields(scope, ['authority', 'resource-scope']) || scope.authority !== address.authority) {
     return false;
   }
 
-  const raw = scope['resource-scope'];
-  if (typeof raw !== 'string') {
-    return false;
-  }
-
-  let mirrored: unknown;
-  try {
-    mirrored = JSON.parse(raw);
-  } catch {
-    return false;
-  }
-
-  // Go marshals a nil routing slice as null; the SDK address marshaler
-  // canonicalizes that same dimensionless scope to [] and sorts dimensions.
-  if (mirrored === null) {
-    return address.scope.length === 0;
-  }
-
-  if (!isIdentityScope(mirrored) || mirrored.length !== address.scope.length || !scanJSON(raw)) {
+  const mirrored = scope['resource-scope'] === undefined ? undefined : readScopeText(scope['resource-scope']);
+  if (!isScope(mirrored) || mirrored.length !== address.scope.length) {
     return false;
   }
 

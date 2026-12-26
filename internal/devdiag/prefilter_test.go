@@ -63,6 +63,7 @@ func tokenShapeExamples() []string {
 		"xoxr-0123456789abc",
 		"xoxs-0123456789abc",
 		"AKIAIOSFODNN7EXAMPLE",
+		"ASIAIOSFODNN7EXAMPLE",
 		"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpM",
 	}
 }
@@ -90,6 +91,8 @@ func TestRedactSkipsThePatternsOnlyWhenNoneCanMatch(t *testing.T) {
 		for _, word := range keyValueWords(t) {
 			spellings := []string{word, strings.ToUpper(word), strings.ToUpper(word[:1]) + word[1:], alternatingCase(word)}
 			for _, spelled := range spellings {
+				requireFound(t, "run --"+spelled+" value")
+				requireFound(t, `{\"`+spelled+`\":\"value\"}`)
 				for _, tail := range []string{"=value", ": value", `":"value"`, " = 'value'"} {
 					requireFound(t, "prefix_"+spelled+tail)
 					requireFound(t, spelled+tail)
@@ -250,7 +253,7 @@ func generatedFragments(t *testing.T) ([]string, []string) {
 		":", "=", ": ", " = ", `":"`, `="`, "':'", " ", "\n", "\t", ", ", ";", `"`, "'", "-", "_", ".", "/", "&", "#",
 		"://", "https://", "HTTP://", "ssh://", "@", "?", "user:pass@", "host.example.com", "/a/b", "?x=1&y=2", "[REDACTED]",
 		"ghp_", "gho_", "gh_", "ghx_", "github_pat_", "glpat-", "xox", "xoxb-", "xoxz-",
-		"AKIA", "AKIAIOSFODNN7", "eyJ", "eyJ.", "a.b.c",
+		"--", " --", `\"`, `\":\"`, "-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----", "|\n", "ASIA", "AKIA", "AKIAIOSFODNN7", "eyJ", "eyJ.", "a.b.c",
 		"0123456789abcdefghij", "abc123def456ghi789", "pods", "namespace", "failed", "ok", "123", "sha256:deadbeef",
 		"\u017f", "\u212a", "\u00e9", "\u65e5\u672c\u8a9e", "\U0001f642", "\u00a0",
 	}

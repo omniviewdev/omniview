@@ -51,6 +51,10 @@ func dependencyWalks(requested []string) ([]string, []string) {
 	return up, down
 }
 
+// DependentWalks is the relationships of the table of the hub, split by the way each is followed. A count over both walks counts a resource that both reach twice; a caller
+// that must not count it twice asks for each walk by naming its relationships.
+func DependentWalks() ([]string, []string) { return dependencyWalks(nil) }
+
 // validateDependents checks what a count of dependents asks before the host is asked about it, and returns the depth of the walks.
 func validateDependents(request *DependentsRequest) (int, error) {
 	if err := ValidateTarget(request.Target, TargetResource); err != nil {

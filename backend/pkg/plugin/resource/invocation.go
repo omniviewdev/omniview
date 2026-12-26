@@ -52,6 +52,9 @@ func finishResource(ctx context.Context, err *error) {
 			session, _ := sdkresource.SessionFromContext(ctx)
 			if session.Connection != nil {
 				c.healthShown(session.PluginID, session.Connection.ID)
+				if failure.Class == apperror.ClassOffline { // a person got no answer: the check does not wait for its turn
+					c.healthSuspect(session.PluginID, session.Connection.ID)
+				}
 			}
 		}
 	}
@@ -97,6 +100,11 @@ func (actionHost) Finish(ctx context.Context, err *error) { finishResource(ctx, 
 // connection belongs on the question, never in the provider session.
 func (h actionHost) ConsentConnectionName(pluginID, connectionID string) string {
 	return h.ctrl.connectionNameOf(pluginID, connectionID)
+}
+
+// ConsentConnectionLabel is what a question calls a connection, and whether its id must stand beside that.
+func (h actionHost) ConsentConnectionLabel(pluginID, connectionID string) (string, bool) {
+	return actions.ConnectionLabel(connectionID, h.ctrl.connectionNamesOf(pluginID))
 }
 
 func (h actionHost) Acquire(ctx context.Context, plugin string, route sdkresource.AccessRoute) (actions.Source, func(), error) {

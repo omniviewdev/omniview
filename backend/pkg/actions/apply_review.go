@@ -45,9 +45,11 @@ func applyRefusalReason(said string) string {
 	return "refused"
 }
 
-// refusedField is a place of the edit a plugin refused, as far as the host names it: inside says that the plugin's place is further in.
+// refusedField is a place of the edit a plugin refused, as far as the host names it: rows are where on the path a position in a list stands, and
+// inside says that the plugin's place is further in.
 type refusedField struct {
 	path   resourcev2.FieldPath
+	rows   []int
 	said   string
 	inside bool
 }
@@ -58,17 +60,37 @@ func refusedFields(patch []resourcev2.FieldChange, fields map[string]string, sco
 	var held []refusedField
 	for _, change := range patch {
 		pointer := change.Path.Pointer()
+		named := namedPrefix(scope, change.Path)
+		cut := len(named) < len(change.Path)
 		if said, ok := fields[pointer]; ok {
-			held = append(held, refusedField{path: change.Path, said: said, inside: false})
+			held = append(held, refusedField{path: named, rows: nil, said: said, inside: cut})
 		}
 		for _, key := range keys {
 			if rest, under := strings.CutPrefix(key, pointer+"/"); under {
-				path, whole := innerPath(scope, change, strings.Split(rest, "/"))
-				held = append(held, refusedField{path: path, said: fields[key], inside: !whole})
+				path, rows, whole := named, []int(nil), false
+				if !cut {
+					path, rows, whole = innerPath(scope, change, strings.Split(rest, "/"))
+				}
+				held = append(held, refusedField{path: path, rows: rows, said: fields[key], inside: !whole})
 			}
 		}
 	}
 	return held
+}
+
+// namedPrefix is a path of the host's edit up to the first key of a value beneath a member that has a secret's name: an edit goes into maps key by key,
+// and such a key may be the secret itself, so no sentence names it.
+func namedPrefix(scope ApplyScope, path resourcev2.FieldPath) resourcev2.FieldPath {
+	for i, segment := range path {
+		if scope == nil {
+			break
+		}
+		if scope.Secret() && !scope.Declares(segment) {
+			return path[:i]
+		}
+		scope = scope.Member(segment)
+	}
+	return path
 }
 
 // memberIdentifier is what the name of a member of a type looks like.
@@ -76,9 +98,10 @@ var memberIdentifier = regexp.MustCompile(`^[A-Za-z0-9_.$/-]{1,63}$`)
 
 // innerPath is the place that rest names under a change, as far as the host knows its names: a position of a list of the sent value, or a member the
 // type's schema declares, which a required member that is not set is. Any other segment is a key of a value, or nothing of the type, and ends the path,
-// as the first hidden field does. whole says that the path reaches the place.
-func innerPath(scope ApplyScope, change resourcev2.FieldChange, rest []string) (resourcev2.FieldPath, bool) {
+// as the first hidden field does. rows are where on the path the positions stand, and whole says that the path reaches the place.
+func innerPath(scope ApplyScope, change resourcev2.FieldChange, rest []string) (resourcev2.FieldPath, []int, bool) {
 	path := slices.Clip(change.Path)
+	var rows []int
 	for _, segment := range path {
 		if scope != nil {
 			scope = scope.Member(segment)
@@ -90,26 +113,42 @@ func innerPath(scope ApplyScope, change resourcev2.FieldChange, rest []string) (
 	}
 	for _, segment := range rest {
 		if scope == nil || scope.Hidden() {
-			return path, false
+			return path, rows, false
 		}
 		if value.Kind == applyListKind {
 			i, err := strconv.Atoi(segment)
 			if err != nil || i < 0 || i >= len(value.List) || strconv.Itoa(i) != segment {
-				return path, false
+				return path, rows, false
 			}
+			rows = append(rows, len(path))
 			value = value.List[i]
 		} else {
 			segment = strings.ReplaceAll(strings.ReplaceAll(segment, "~1", "/"), "~0", "~")
 			// The schema is the plugin's too: a name it declares is shown only where it reads as a member's and not as a sentence.
 			if !memberIdentifier.MatchString(segment) || !scope.Declares(segment) {
-				return path, false
+				return path, rows, false
 			}
 			value = value.Map[segment]
 		}
 		path = append(path, segment)
 		scope = scope.Member(segment)
 	}
-	return path, true
+	return path, rows, true
+}
+
+// spelled is the path a sentence names for a refused field: as far as it may be shown, with each position in a list counted from 1, as a person
+// counts the rows of a form.
+func (f refusedField) spelled(scope ApplyScope) resourcev2.FieldPath {
+	path := slices.Clone(shownPrefix(scope, f.path))
+	for _, at := range f.rows {
+		if at >= len(path) {
+			break
+		}
+		if i, err := strconv.Atoi(path[at]); err == nil {
+			path[at] = "item " + strconv.Itoa(i+1)
+		}
+	}
+	return path
 }
 
 // applyReview is what a person is told of one write: the changes it makes of what was read, and after a dry run where what the server would store
@@ -133,20 +172,21 @@ func (d *applyDiff) refusal() string {
 
 // message is what the question says of the write beside its lists.
 func (r *applyReview) message(write applyWrite) string {
-	message := applyReplaces
+	// What the write does, and what else it changes, are lines in the open; why the server was not asked follows an empty line (see [access.Confirmation]).
+	open := applyReplaces
 	if write.sent.Patch != nil {
-		message = applyPatches
-	}
-	if !write.previews {
-		message += " " + ApplyNoPreviewWarning
-	}
-	if len(r.server.changes) > 0 || r.server.unlisted() > 0 {
-		message += " " + ApplyStoresOtherWarning
+		open = applyPatches
 	}
 	if r.sent.merged > 0 {
-		message += " " + strconv.Itoa(r.sent.merged) + applyMergedSuffix
+		open += "\n" + strconv.Itoa(r.sent.merged) + applyMergedSuffix
 	}
-	return message
+	if len(r.server.changes) > 0 || r.server.unlisted() > 0 {
+		open += "\n" + applyStoresOther
+	}
+	if write.previews {
+		return open
+	}
+	return open + "\n\n" + ApplyNoPreviewWarning
 }
 
 // applyRows is a list as the question carries it, every row of it: the host built each text to read as it is, so none is cleaned again.
@@ -199,7 +239,7 @@ func ApplyConflictSentence(patch []resourcev2.FieldChange, fields map[string]str
 	var held []resourcev2.FieldPath
 	for _, change := range patch {
 		if _, ok := fields[change.Path.Pointer()]; ok {
-			held = append(held, change.Path)
+			held = append(held, namedPrefix(scope, change.Path))
 		}
 	}
 	names, unnamed := fieldList(held, scope, applyFieldBytes, nil)
@@ -241,9 +281,10 @@ func ApplyRefusalSentence(stored resourcev2.Value, sent resourcev2.MutationReque
 	}
 	paths := make([]resourcev2.FieldPath, len(held))
 	for i, field := range held {
-		paths[i] = field.path
+		paths[i] = field.spelled(scope)
 	}
-	names, unnamed := fieldList(paths, scope, applyFieldBytes, func(i int) string {
+	// The paths are cut already, and a row's words are not the value's names: no scope walks them again.
+	names, unnamed := fieldList(paths, nil, applyFieldBytes, func(i int) string {
 		if held[i].inside {
 			return " (a field inside it: " + applyRefusalReason(held[i].said) + ")"
 		}

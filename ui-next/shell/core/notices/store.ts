@@ -1241,7 +1241,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       actions.unshift({ id: 'retry', kind: 'retry', label: 'Retry' });
     }
 
-    const text = rec.log.length === 0 ? rec.details : [rec.details, ...rec.log].filter((part) => part !== '').join('\n');
     return {
       id: rec.id,
       kind: rec.kind,
@@ -1252,7 +1251,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       title: rec.title,
       doneTitle: rec.doneTitle,
       detail: running ? '' : rec.detail,
-      details: running ? '' : text.slice(0, LIMITS.storedDetails),
       ...(rec.target === undefined ? {} : { target: { label: rec.target.label, kind: rec.target.kind, ...(rec.target.route === undefined ? {} : { route: rec.target.route }), ...(rec.target.removed ? { removed: true } : {}) } }),
       fields: running ? [] : rec.fields,
       actions,
@@ -1280,7 +1278,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       title: saved.title,
       doneTitle: saved.doneTitle,
       detail: saved.detail,
-      details: saved.details,
+      details: '',
       target: saved.target === undefined ? undefined : Object.freeze({ label: saved.target.label, kind: saved.target.kind, route: saved.target.route, removed: saved.target.removed === true }),
       state: saved.state,
       raised: saved.raised,

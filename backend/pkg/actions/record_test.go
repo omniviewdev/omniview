@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
@@ -82,6 +84,25 @@ func TestNativeRecorderPinsInstanceWithoutRecordingActionData(t *testing.T) {
 	snapshot, err := json.Marshal(record)
 	require.NoError(t, err)
 	require.NotContains(t, string(snapshot), secret.String)
+}
+
+// The host's own apply and delete have no descriptor of a plugin, and their rows name the object as any other action's row does.
+func TestNativeRecorderNamesTheObjectOfAHostOwnedOperation(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	for _, action := range []string{ApplyActionID, DeleteActionID} {
+		request := recorderInstanceRequest(fixture, "object", new("original-incarnation"))
+		request.Action, request.ExpectedDescriptor = action, nil
+		service := newRecorderTestService(t)
+		recorder := newNativeRecorderForTest(t, service, nil)
+
+		recording, err := recorder.Begin(batchRecorderTestContext(t, request), pipelineGuardPlugin, request, nil, "")
+		require.NoError(t, err)
+
+		record := recording.Current()
+		require.Nil(t, record.Action, action)
+		require.NotNil(t, record.Source.Resource, action)
+		require.Equal(t, request.Reference, record.Source.Resource.Reference, action)
+	}
 }
 
 func batchRecorderTestContext(t *testing.T, first resourcev2.ActionRequest) context.Context {
@@ -640,4 +661,27 @@ func TestActivitySeparatesUnavailableResultFromKnownSuccess(t *testing.T) {
 	recording.Observe(ActionSnapshot{Sequence: 3, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventError}})
 	require.Empty(t, rejected, "late observations must not reach the store or emit a warning")
 	require.Equal(t, finished, recording.Current())
+}
+
+func TestARunThatLostItsPluginSaysSoAndKeepsItsLastMessage(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		cause   error
+		message string
+	}{
+		{"the plugin is gone", status.Error(codes.Unavailable, "resource transport failed"), "The plugin stopped."},
+		{"no answer came in time", context.DeadlineExceeded, "No answer in time."},
+		{"nobody knows why", errors.New("the reply was lost"), "Contact lost."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recording, err := NewRecorder(newRecorderTestService(t), nil, nil).Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, nil, "")
+			require.NoError(t, err)
+			recording.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventProgress, Activity: &resourcev2.ActivityPresentation{Title: "Update", Message: "Waiting for 4 objects."}}})
+			recording.Observe(ActionSnapshot{Sequence: 2, Terminal: true, Event: unobservedActionEvent(tc.cause, "request")})
+			finished := recording.Current()
+			require.Equal(t, "unknown", finished.Task.State)
+			require.Equal(t, tc.message, finished.Presentation.Message)
+			require.Equal(t, "Last message: Waiting for 4 objects.", finished.Presentation.Details)
+		})
+	}
 }

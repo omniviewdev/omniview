@@ -167,11 +167,15 @@ func TestActivityBrokerChildProcess(t *testing.T) {
 		return
 	}
 	implementation := &activityBrokerPlugin{binding: &sdkactivity.Binding{}, hostBinding: &hostconnections.Binding{}, legacy: mode == "legacy"}
+	plugins := goplugin.PluginSet{"lifecycle": implementation}
+	if mode == drainingChildMode {
+		plugins["resource"] = drainingPlugin()
+	}
 	bindsThenReports := mode == "late-unimplemented" || mode == "late-failure" || mode == "wrong-version" ||
 		mode == channelAuthChildMode
 	goplugin.Serve(&goplugin.ServeConfig{
 		HandshakeConfig: activityBrokerHandshake,
-		Plugins:         goplugin.PluginSet{"lifecycle": implementation},
+		Plugins:         plugins,
 		GRPCServer: func(options []grpc.ServerOption) *grpc.Server {
 			return grpc.NewServer(append(options, grpc.UnaryInterceptor(func(ctx context.Context, request any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 				response, err := handler(ctx, request)
@@ -241,7 +245,7 @@ func startActivityBrokerChild(t *testing.T, mode string, env ...string) activity
 	command.Env = append(command.Env, env...)
 	client := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig: activityBrokerHandshake, SkipHostEnv: true, Cmd: command,
-		Plugins:          goplugin.PluginSet{"lifecycle": &lc.Plugin{}},
+		Plugins:          goplugin.PluginSet{"lifecycle": &lc.Plugin{}, "resource": &resourceClientPlugin{}},
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC}, StartTimeout: 15 * time.Second,
 	})
 	t.Cleanup(func() { client.Kill(); require.True(t, client.Exited(), "child process must exit") })

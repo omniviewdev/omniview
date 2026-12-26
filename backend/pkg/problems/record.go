@@ -96,6 +96,9 @@ type Record struct {
 	// row shows, folded; Target the target's name folded, and ClassLower the class in lower case: a search allocates
 	// nothing for a record.
 	Order, Words, Target, ClassLower string
+	// Group is shared by the records that a folded search shows as one row, and is empty for a record that is about
+	// nothing with an owner.
+	Group string
 }
 
 // The bounds of a record. A longer text is cut. An id is never cut: a record whose key or whose ids are longer than they

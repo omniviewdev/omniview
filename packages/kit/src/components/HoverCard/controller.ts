@@ -363,7 +363,10 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
       }
 
       if (!shown) {
-        host.showPopover();
+        if (host.isConnected) {
+          host.showPopover();
+        }
+
         shown = true;
         // The content of a card changes by itself (what it subscribes to): when its size does, it is placed again.
         if (typeof win.ResizeObserver === 'function') {

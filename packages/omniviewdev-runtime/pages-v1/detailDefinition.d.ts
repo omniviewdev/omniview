@@ -16,6 +16,7 @@ import type {
   PageOperation,
   StackBarPart,
   StatusCell,
+  MeterStripItem,
   StatItem,
   TagItem,
 } from '@omniviewdev/kit';
@@ -102,6 +103,8 @@ export type DetailSectionBase = {
   readonly action?: { readonly label: string; readonly icon?: IconName | undefined; readonly onSelect: () => void } | undefined;
   /** The order in its column, lowest first; sections of one priority keep the order they were given in. Default 50. */
   readonly priority?: number | undefined;
+  /** Ids of the checks whose findings of this object the section already says ("acme/widget.stopped"): the page's Findings section leaves them out while this section is on screen. Only checks of the page's own plugin count. */
+  readonly covers?: readonly string[] | undefined;
 };
 
 /**
@@ -196,6 +199,11 @@ export type DetailListRow = {
   readonly to?: LinkTarget | undefined;
   /** The plain-text tooltip of the whole row. */
   readonly tip?: string | undefined;
+  /**
+   * The long words behind the row (a condition's message, what a failure said), at most 32768 units of plain text, their line breaks kept. The row stays its lines: choosing it opens a card beside it with the row's state, title and time and these words
+   * whole, to select or to copy. A row with a destination (`to`) goes there and has no card. A host that does not know the member draws the row without it.
+   */
+  readonly note?: string | undefined;
   /** The thing the row names is gone: its title is struck and dimmed. */
   readonly removed?: boolean | undefined;
 };
@@ -203,6 +211,8 @@ export type DetailListRow = {
 /** Rows of a title over a muted detail line and a trailing value: what happened lately, what uses the object. */
 export type DetailListSection = DetailSectionBase & {
   readonly kind: 'list';
+  /** A short muted fragment after the heading's count ("2 not OK"): what a person must not miss among many rows. At most 128 units. */
+  readonly meta?: string | undefined;
   readonly placement?: DetailPlacement | undefined;
   readonly rows: readonly DetailListRow[];
 };
@@ -217,6 +227,16 @@ export type DetailStatsSection = DetailSectionBase & {
   readonly items: readonly StatItem[];
   /** The columns, 2 to 6, which step down when the column is narrow. Default: as many as fit at 140 px each. */
   readonly columns?: 2 | 3 | 4 | 5 | 6 | undefined;
+};
+
+/**
+ * How much of what is bounded is in use, for the object (CPU against its limit, a quota against what is left), drawn with the kit's `MeterStrip`, whose `label` is the section's title. A value that has not been read is absent, never a zero,
+ * and the item keeps its shape while it is read, when there is none and when it is old, so nothing under it moves.
+ */
+export type DetailMetersSection = DetailSectionBase & {
+  readonly kind: 'meters';
+  readonly placement?: DetailPlacement | undefined;
+  readonly items: readonly MeterStripItem[];
 };
 
 /**
@@ -242,6 +262,17 @@ export type DetailChartSection = DetailSectionBase & {
   readonly thresholds?: readonly LineChartThreshold[] | undefined;
   /** Of the plot: 120, 160 (the default) or 200 px. */
   readonly height?: LineChartHeight | undefined;
+  /**
+   * The chart has nothing to draw because of a source of this kind: the connection has none to read its history from, or the one it has refused or did not answer. Say it only once the answer is in: not while reading, and not of a failure
+   * that is not the source's. Give the chart with the series, the thresholds and the height it has when drawn, with no points. While it has no reading the host draws over it, at its height, the way to add a source, or the state of the source that fails; where no installed plugin can fill it, or a
+   * source reads well, the chart is as given. A host that does not know the member draws the chart as given.
+   */
+  readonly needsSource?: 'metrics' | undefined;
+  /**
+   * The chart's readings are on their way. Give it with the series, the thresholds and the height it has when drawn, with no points: the host shows its loading placeholder in the plot's place, at that height. A host that does not know the
+   * member draws the chart as given.
+   */
+  readonly loading?: boolean | undefined;
 };
 
 /**
@@ -311,7 +342,7 @@ export type DetailBarSection = DetailSectionBase & {
  * A section of the Overview. A table's rows are of one type the plugin knows and the page does not, so a section of any row type is held under the one erased type here, as a
  * contribution's pages are (`PageV1`): each section is typed with its rows where the plugin writes it (`satisfies DetailTableSection<Row>`).
  */
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
+export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailMetersSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
 
 /** The pure SDK outlet builders check a point's exact context before erasing its type at this ordinary page boundary. */
 export type DetailOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
@@ -377,6 +408,11 @@ export type DetailSource = {
   readonly state: DetailState;
   /** The object: present once `state` is `ready`, and kept while a refresh runs and after a failure that follows it. */
   readonly view: DetailView | undefined;
+  /**
+   * When what is drawn was read, in epoch milliseconds, where nothing keeps it current: the oldest such read of the page. The header says how long ago, and the page asks `refresh` again when a person comes back to it and that is more than
+   * a minute. Left out while everything drawn is kept current.
+   */
+  readonly readAt?: number | undefined;
   /** A refresh runs on a view that stays on screen, whoever asked for it. */
   readonly refreshing: boolean;
   /**

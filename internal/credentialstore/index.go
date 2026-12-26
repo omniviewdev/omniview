@@ -122,7 +122,7 @@ func (s *Store) indexable() error {
 		return fieldError(ErrInvalid, "state")
 	case LockedDamaged, LockedUnsupportedVersion:
 	}
-	return s.state.lockError()
+	return s.lockError()
 }
 
 // generationWithoutKey is the image that the store file holds when no other file could be the store's, which is the one case in which the

@@ -87,6 +87,7 @@ export type { SourceContinuity, SourceCoverage, SourceMode, SourceSessionState }
 export type {
   AccessRoute,
   ActionRequest,
+  PluginActionRequest,
   Count,
   Coverage,
   Dimension,
@@ -278,11 +279,11 @@ export { useGraphSignalDemand } from '../hooks/metric/useGraphSignalDemand';
 export type { GraphSignalDemand, GraphSignalSubject } from '../hooks/metric/useGraphSignalDemand';
 
 // The visuals the host resolved (packs, user rules and inheritance are the host's; nothing here evaluates one), by key: a resource or one of its
-// parts, a resource type, a connection, a folder. A key is built by these functions alone. `useVisual` reads one (the object's, else its type's);
+// parts, something that is no resource yet, a resource type, a connection, a folder. A key is built by these functions alone. `useVisual` reads one (the object's, else its type's);
 // the kit's `ResourceGlyph` draws one through the `VisualSourceProvider` the host mounts with `visualSource`. A key that no open view covers
 // (a tab's resource) is kept current by `useWatchedVisual`.
-export { connectionVisualKey, folderVisualKey, resourceVisualKey, typeVisualKey } from '../visuals/keys';
-export type { VisualKey } from '../visuals/keys';
+export { connectionVisualKey, describedVisualKey, folderVisualKey, resourceVisualKey, typeVisualKey } from '../visuals/keys';
+export type { DescribedFacts, VisualKey } from '../visuals/keys';
 export { useVisual, useWatchedVisual } from '../visuals/useVisual';
 export { visualSource } from '../visuals/host';
 export type {

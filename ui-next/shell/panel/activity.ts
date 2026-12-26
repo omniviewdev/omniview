@@ -1,4 +1,5 @@
 import type { AccessRoute, ActionEffect, ActionScope, ResourceReference, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
+import type { RunAnswer } from '../activity/run/types';
 import type { Subject } from './subject';
 
 // What the Problems and Operations tools read of the host's activity service (`backend/pkg/activity`, observed in the window by the runtime's `ActivityProvider`): its records, the two calls the tools make (cancel a task, mark a
@@ -22,6 +23,8 @@ export type ActivityRecordLike = {
   readonly severity: ActivitySeverity;
   /** RFC 3339: when the host first had the record. */
   readonly createdAt: string;
+  /** RFC 3339: when a task ended. */
+  readonly finishedAt?: string | undefined;
   readonly source: {
     readonly pluginID?: string | undefined;
     readonly connectionID?: string | undefined;
@@ -49,9 +52,21 @@ export type ActivityRecordLike = {
   readonly batchChild?: boolean | undefined;
   /** This child never dispatched; a generic cancelled state cannot prove that. */
   readonly batchSkipped?: boolean | undefined;
+  /** The run never began: nobody answered its question in time. */
+  readonly unanswered?: boolean | undefined;
+  /** The run never began: the person who started it said no to its question. */
+  readonly declined?: boolean | undefined;
+  /** The run waits for the answer to its question. */
+  readonly asking?: boolean | undefined;
+  /** RFC 3339: when that question was answered. The work began then. */
+  readonly answeredAt?: string | undefined;
+  /** There is a run to read (`ActivityFeed.readRun`), and what a list shows of it. */
+  readonly run?: { readonly revision: number; readonly phase?: string | undefined; readonly failed?: number | undefined; readonly blocked?: boolean | undefined; readonly unknown?: boolean | undefined } | undefined;
   readonly presentation: {
     readonly title: string;
     readonly message?: string | undefined;
+    /** Why it ended as it did, in the host's public words. */
+    readonly details?: string | undefined;
     readonly progress?: ActivityProgress | undefined;
     readonly actions?: readonly unknown[] | undefined;
   };
@@ -62,7 +77,7 @@ export type ActivityRecordLike = {
     readonly unknownReason?: string | undefined;
   } | undefined;
   readonly alert?: { readonly key: string; readonly state: 'firing' | 'resolved' | 'unknown'; readonly occurrences: number } | undefined;
-  readonly visibility: { readonly read: boolean };
+  readonly visibility: { readonly read: boolean; readonly toastDismissed?: boolean | undefined };
 };
 
 /** Only a known terminal outcome on a native user attempt can be offered for explicit retry. */
@@ -71,6 +86,12 @@ export function retryableActivity(record: ActivityRecordLike): boolean {
   return record.retryEligible === true && !record.retrySuperseded && record.actor?.kind === 'you' && !record.batchChild && record.batchSize === undefined &&
     (state === 'failed' || state === 'denied' || state === 'cancelled');
 }
+
+/** What became of the wish to see a question. `another`: the one that is open is not of this run; `other` is the run it is of, where it is of one. */
+export type QuestionShown = { readonly shown: boolean; readonly another: boolean; readonly other?: string | undefined };
+
+/** `mine`: this window tells of them. `later`: another one may first, and this one asks again. */
+export type NoticeTurns = { readonly mine: readonly string[]; readonly later: readonly string[] };
 
 /** The records as the window holds them, what a failed observation of the service says, and the two things a tool asks of the service. `getSnapshot` answers the same array until the records change. */
 export type ActivityFeed = {
@@ -86,6 +107,16 @@ export type ActivityFeed = {
   readonly cancel: (id: string) => Promise<unknown>;
   /** Marks a record read (`SetPresentation { read: true }`): the host keeps it, so every window and the next run agree. */
   readonly markRead: (id: string) => Promise<unknown>;
+  /** Keeps that a person has dealt with a record (`SetPresentation { toastDismissed: true }`): no window asks for a look at it again. */
+  readonly clear: (id: string) => Promise<unknown>;
+  /** Takes `clear` back. */
+  readonly restore: (id: string) => Promise<unknown>;
+  /** Brings the question a run waits for to the front. False: there is none to bring. */
+  readonly showQuestion: (id: string) => Promise<QuestionShown>;
+  /** Asks which of these runs this window tells of (`TakeNotices`): that they ended, or that they wait for an answer. Absent: the window tells of none. */
+  readonly takeNotices?: ((ids: readonly string[], question: boolean, isVisible: boolean, isFocused: boolean) => Promise<NoticeTurns>) | undefined;
+  /** How a run stands, for this window only. Absent: the window reads none. */
+  readonly readRun?: ((id: string) => Promise<RunAnswer>) | undefined;
 };
 
 /** What a person reads for a plugin and for a connection, as the host knows them now: the tools never show an id or a key. */
@@ -94,19 +125,47 @@ export type SourceResolver = {
   readonly plugin: (id: string | undefined) => { readonly id: string; readonly name: string };
   /** What the connection is called, or `undefined` when the window does not know it (its plugin is not loaded, or the list has not been read). */
   readonly connection: (plugin: string, key: string) => string | undefined;
+  /** Whether the window can open the plugin: one that is turned off or uninstalled has nothing to open. Absent: it can. */
+  readonly opens?: ((id: string) => boolean) | undefined;
+  /** Whether the window has a page that shows a resource of the connection. Absent: it has none. */
+  readonly shows?: ((plugin: string, connection: string, address: ResourceReference['address']) => boolean) | undefined;
 };
 
 /** The id of the host's own work: a record that names no plugin. */
 export const HOST_SOURCE = 'host';
 
-/** Where a record's row goes: the connection it names when the window knows it, else its plugin; a record of the host's own work has no page. */
-export function subjectOf(source: ActivityRecordLike['source'], resolve: SourceResolver): Subject | undefined {
-  const { pluginID, connectionID } = source;
+/** What is read of an action that a producer offers with its words. */
+type ProducerAction = { readonly kind?: string; readonly target?: { readonly pluginID: string; readonly route: AccessRoute; readonly reference: ResourceReference } };
+
+/** The object that a producer says to go to, when it is of the record's own plugin and connection. */
+function wayOf(actions: readonly unknown[], plugin: string, connection: string): ResourceReference['address'] | undefined {
+  for (const action of actions as ReadonlyArray<ProducerAction | null>) {
+    if (action?.kind === 'navigate-resource' && action.target?.pluginID === plugin && action.target.route.connection === connection) {
+      return action.target.reference.address;
+    }
+  }
+
+  return undefined;
+}
+
+/** Where a record's row goes: the object it is about, else the one its producer says to go to (`actions`), when a page shows it, else the connection when the window knows it, else its plugin; a record of the host's own work has no page. */
+export function subjectOf(source: ActivityRecordLike['source'], resolve: SourceResolver, actions: readonly unknown[] = []): Subject | undefined {
+  const { pluginID, connectionID, resource } = source;
   if (pluginID === undefined || pluginID === '') {
     return undefined;
   }
 
-  return connectionID !== undefined && resolve.connection(pluginID, connectionID) !== undefined ? { kind: 'connection', plugin: pluginID, connection: connectionID } : { kind: 'plugin', plugin: pluginID };
+  if (connectionID === undefined || resolve.connection(pluginID, connectionID) === undefined) {
+    return resolve.opens?.(pluginID) === false ? undefined : { kind: 'plugin', plugin: pluginID };
+  }
+
+  const address = resource === undefined ? wayOf(actions, pluginID, connectionID) : resource.reference.address;
+  if (address !== undefined && resolve.shows?.(pluginID, connectionID, address) === true) {
+    const { provider, type, id, scope } = address;
+    return { kind: 'resource', plugin: pluginID, connection: connectionID, address: { provider, type, id, scope } };
+  }
+
+  return { kind: 'connection', plugin: pluginID, connection: connectionID };
 }
 
 /** The feed the host hands both tools, and the way the window's activity provider feeds it. */
@@ -121,7 +180,7 @@ export type ActivityFeedControl = {
 
 const NONE: readonly ActivityRecordLike[] = Object.freeze([]);
 
-export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRead'>): ActivityFeedControl {
+export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRead' | 'clear' | 'restore' | 'readRun'> & Partial<Pick<ActivityFeed, 'showQuestion' | 'takeNotices'>>): ActivityFeedControl {
   let records = NONE;
   let failure: string | undefined;
   const listeners = new Set<() => void>();
@@ -137,6 +196,11 @@ export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRea
       },
       cancel: async (id) => calls.cancel(id),
       markRead: async (id) => calls.markRead(id),
+      clear: async (id) => calls.clear(id),
+      restore: async (id) => calls.restore(id),
+      showQuestion: async (id) => (await calls.showQuestion?.(id)) ?? { shown: false, another: false },
+      readRun: calls.readRun,
+      takeNotices: calls.takeNotices,
     },
     push: (next, unavailable) => {
       if (next === records && unavailable === failure) {

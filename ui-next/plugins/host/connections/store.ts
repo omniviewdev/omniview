@@ -1,5 +1,7 @@
+import { isSilent, silentSentence } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
 import { nameText } from '../connectionName';
 import type { ConnectionsApi, StateRecord } from './api';
+import type { Moves } from './moves';
 import type { ConnectionBusy, ConnectOutcome, HostConnection } from './types';
 import { detailOf, failureOf, labelsOf, NOT_LISTED, nameOf, outcomeOfStatus, refusalOf, sameLabels, stateOfReadiness } from './words';
 
@@ -50,6 +52,10 @@ export type ConnectionsStore = {
    * the list says, and the store keeps nothing of a failed start of its own. Calls for the same connection that overlap share one start. A connection that a verb holds is not started: the answer is a failure that says so. Never rejects.
    */
   readonly connect: (plugin: string, key: string) => Promise<ConnectOutcome>;
+  /** What this window keeps of the connections that moved: none until the host says one has (`moves.ts`, loaded then). */
+  readonly moves: () => Moves | undefined;
+  /** Calls `run` with it when it is made, before the window is told of the first move. */
+  readonly onMoves: (run: (moves: Moves) => void) => void;
   /**
    * Holds a connection for a verb (`busy`): it is listed with what the verb is doing and nothing else runs on it, until `release`, which reads the list again and only then lets go. Not held, and told why in a sentence: the connection
    * is not listed, another verb holds it, or it is connecting.
@@ -112,7 +118,9 @@ function flatten(answer: Readonly<Record<string, readonly StateRecord[]>>): Host
       const source = nameText(record.sourceName);
       const found = record.readinessSince === undefined ? Number.NaN : Date.parse(record.readinessSince);
       const since = state === 'connected' || Number.isNaN(found) ? undefined : found;
-      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), ...(source === undefined ? {} : { sourceName: source }), ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, reason, ...(code === undefined ? {} : { code }), ...(since === undefined ? {} : { since }) });
+      // A server that went silent, or gave a start no answer in time, is said as the pages say it, without the name that every row shows; a failure with a reason of its own keeps it.
+      const silent = state === 'unreachable' && isSilent(record.readinessError?.code, since);
+      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), ...(source === undefined ? {} : { sourceName: source }), ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, ...(record.held ? { held: true as const } : {}), reason: silent ? silentSentence(undefined, since, reason) : reason, ...(code === undefined ? {} : { code }), ...(since === undefined ? {} : { since }), latest: record.moveID, moved: record.moved ? record.moveID : undefined, ...(record.moveCause ? { cause: record.moveCause } : {}) });
     }
   }
 
@@ -128,7 +136,7 @@ function reuse(previous: readonly HostConnection[], next: readonly HostConnectio
 
   const kept = next.map((entry) => {
     const before = held.get(idOf(entry.plugin, entry.key));
-    return before?.name === entry.name && before.sourceName === entry.sourceName && before.unnamed === entry.unnamed && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.reason === entry.reason && before.code === entry.code && before.since === entry.since && before.busy === entry.busy ? before : entry;
+    return before?.name === entry.name && before.sourceName === entry.sourceName && before.unnamed === entry.unnamed && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.held === entry.held && before.reason === entry.reason && before.code === entry.code && before.since === entry.since && before.busy === entry.busy && before.notice === entry.notice ? before : entry;
   });
   return kept.length === previous.length && kept.every((entry, index) => entry === previous[index]) ? previous : kept;
 }
@@ -166,6 +174,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   const holds = new Map<string, Exclude<ConnectionBusy, 'connecting'>>();
   // The loads of a plugin's connections that are running (`reload`), by plugin, and the promise each answers by.
   const reloads = new Map<string, Promise<void>>();
+  let moves: Moves | undefined;
+  let moved: ((moves: Moves) => void) | undefined;
 
   // The reads. `started` counts the reads begun and `newest` is the last one whose answer was taken: an answer is taken only if no later read's has been, so what is said last about the host is what began last.
   // `version` counts what may have changed the host under a read in flight, and `shared` is the read that a call may share (the one that began at the version the host is at).
@@ -221,7 +231,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       didFail = true;
     } else {
       didFail = false;
-      host = answer;
+      host = moves?.note(answer, host) ?? answer;
     }
 
     publish();
@@ -230,7 +240,23 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   const settle = async (generation: number): Promise<void> => {
     let answer: readonly HostConnection[] | undefined;
     try {
-      answer = flatten(await api.states());
+      let listed = flatten(await api.states());
+      // Loaded at the first move the host knows of. A window that cannot load it takes the pages of what moved away as those of a disconnected
+      // connection are (`HeldPage.tsx`), until a later read can: they would read the objects of the other cluster.
+      if (!moves && listed.some((entry) => entry.latest)) {
+        try {
+          const made = await import('./moves');
+          const saved = await api.seenMoves?.read();
+          moves ??= made.createMoves(api.accept, connect, changed, () => host, (next) => {
+            host = next;
+            publish();
+          }, moved, saved === undefined || api.seenMoves === undefined ? undefined : { saved: saved.seen, made: saved.made, write: api.seenMoves.write });
+        } catch {
+          listed = listed.map((entry) => (entry.latest ? { ...entry, held: true, state: 'disconnected' } : entry));
+        }
+      }
+
+      answer = listed;
     } catch {
       answer = undefined;
     }
@@ -314,6 +340,14 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     };
 
     const stopStatus = api.onStatus(onEvent);
+    // Drawn at once, not after the next read: the pages of a held connection are hidden before anything they read ends.
+    const stopHeld = api.onHeld?.((plugin, key, held) => {
+      // No read begun before the word is taken: it would undo it.
+      newest = started;
+      host = host.map((entry): HostConnection => (entry.plugin === plugin && entry.key === key ? { ...entry, held: held || undefined } : entry));
+      publish();
+      onEvent();
+    });
     sync(true);
     const stopPlugins = options.onPlugins?.(() => {
       sync();
@@ -323,6 +357,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       stop: () => {
         isLive = false;
         stopStatus();
+        stopHeld?.();
         stopPlugins?.();
         for (const stop of followed.values()) {
           stop();
@@ -395,6 +430,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     }
   };
 
+  const rowOf = (plugin: string, key: string) => snapshot.connections.find((candidate) => candidate.plugin === plugin && candidate.key === key);
+
   /** Runs the start that `connect` marked, and settles what the window knows once it ended: the list is read again, and only then does the mark go. The outcome is the start's own, whichever way it ended, or the one after a sign-in (`signedIn`). */
   const finish = async (plugin: string, key: string, id: string): Promise<ConnectOutcome> => {
     const first = await ended(plugin, key);
@@ -407,7 +444,9 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       publish();
     }
 
-    return outcome;
+    // What the row says of a start that failed is what its caller is told: a start that met a connection the host had lost says nothing of its own, and a start that was given up can say less than the host kept.
+    const row = rowOf(plugin, key);
+    return row?.reason === undefined ? outcome : { status: 'failed', state: row.state as Exclude<typeof row.state, 'connected' | 'connecting' | 'disconnected'>, reason: row.reason };
   };
 
   const connect = async (plugin: string, key: string): Promise<ConnectOutcome> => {
@@ -418,10 +457,16 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     }
 
     // A connection that a verb holds is not started: a start while it is being stopped or removed would undo what the person asked for.
-    const entry = snapshot.connections.find((candidate) => candidate.plugin === plugin && candidate.key === key);
+    const entry = rowOf(plugin, key);
     const refusal = holds.has(id) && entry !== undefined ? refusalOf(entry) : undefined;
     if (refusal !== undefined) {
       return { status: 'failed', state: 'failed', reason: refusal };
+    }
+
+    // Asked by a page on its own, it would connect to what nobody has seen.
+    const unseen = moves?.refusal(entry);
+    if (unseen) {
+      return unseen;
     }
 
     if (entry?.state === 'connected') {
@@ -441,7 +486,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   };
 
   const hold = (plugin: string, key: string, busy: Exclude<ConnectionBusy, 'connecting'>): Hold => {
-    const entry = snapshot.connections.find((candidate) => candidate.plugin === plugin && candidate.key === key);
+    const entry = rowOf(plugin, key);
     if (entry === undefined) {
       return { ok: false, reason: NOT_LISTED };
     }
@@ -518,6 +563,10 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     refresh,
     changed,
     connect,
+    moves: () => moves,
+    onMoves: (run) => {
+      moved = run;
+    },
     hold,
     reload,
     attach,

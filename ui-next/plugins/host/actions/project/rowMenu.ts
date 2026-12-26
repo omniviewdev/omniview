@@ -1,6 +1,8 @@
 import { isIconName, type MenuItem } from '@omniviewdev/kit';
+import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
+import type { OfferedRowButton } from '../../../../page/rowButtons';
 import { needsParameters } from '../parameters';
-import { canPreview, type ActionItemV1 } from '../types';
+import { canPreview, isListedAction, type ActionItemV1 } from '../types';
 
 type RowMenuSections = {
   readonly regular: readonly MenuItem[];
@@ -69,12 +71,26 @@ export function projectRowMenu(
   return { regular, destructive };
 }
 
-/** Keep the extension source's item IDs and callbacks; put destructive items in the final section. */
-export function joinRowMenu(existing: readonly MenuItem[], { regular, destructive }: RowMenuSections): readonly MenuItem[] {
+/** The backend actions a person can add to the rows of a list as buttons: the instance actions the type's catalogue declares, each with the id of its item in the row's menu. */
+export function actionButtons(declared: ReadonlyMap<string, ActionDescriptor>): readonly OfferedRowButton[] {
+  return [...declared.values()].filter((one) => one.scope === 'instance' && isListedAction(one)).map(({ id, label, icon, effect }) => ({
+    id: `action:${id}`, item: `${PREFIX}:item:${id}`, label, ...(isIconName(icon) ? { icon } : {}), ...(effect === 'destructive' ? { destructive: true as const } : {}),
+  }));
+}
+
+/**
+ * Keep the extension source's item IDs and callbacks; put destructive items in the final section. `between` stands before the regular items that are added, where something is above them.
+ * `existing` may be a menu this made: its destructive section is taken apart and made again, so that what is added goes before it.
+ */
+export function joinRowMenu(existing: readonly MenuItem[], { regular, destructive }: RowMenuSections, between: MenuItem | undefined = ACTIONS): readonly MenuItem[] {
   const menu: MenuItem[] = [];
   const existingDanger: MenuItem[] = [];
   for (const item of existing) {
-    if ('destructive' in item && item.destructive) {
+    if (item.id === DANGER.id) {
+      continue;
+    }
+
+    if (('destructive' in item && item.destructive === true) || item.id.startsWith(`${PREFIX}:danger-group:`)) {
       existingDanger.push(item);
     } else {
       menu.push(item);
@@ -82,8 +98,8 @@ export function joinRowMenu(existing: readonly MenuItem[], { regular, destructiv
   }
 
   if (regular.length > 0) {
-    if (menu.length > 0) {
-      menu.push(ACTIONS);
+    if (menu.length > 0 && between !== undefined) {
+      menu.push(between);
     }
 
     menu.push(...regular);

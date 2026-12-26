@@ -25,14 +25,17 @@
 //	SaveDatasource(request)   -> SaveAnswer
 //	DeleteDatasource(request)
 //	TestDatasource(request)   -> TestAnswer
+//	Refusal(request)          -> TestAnswer, or null: what a built-in refuses of typed settings, with no question and nothing sent
+//	TrySource(request)        -> TestAnswer
+//	SetUpSource(request)      -> SaveAnswer
 //	DiscoverLabels(request)   -> DiscoverAnswer
 //	PreviewRecipe(request)    -> QueryAnswer
 //
 //	ListBindings(request)     -> BindingsAnswer
 //	AddBinding(request)
 //	RemoveBinding(request)
-//	ListPreferences(request)  -> PreferencesAnswer
 //	SetPreference(request)
+//	ListSaved()               -> SavedAnswer
 //
 //	SourceHealth()            -> SourceHealthAnswer
 //
@@ -241,15 +244,23 @@
 //
 // # Datasources
 //
-// Every request starts with the connection, {"pluginId": "…", "connection": "…"}, and has these members besides:
+// Every request starts with the connection, {"pluginId": "…", "connection": "…"}, and has these members besides (ListSaved takes no request: it answers for every connection):
 //
 //	Settings, ListDatasources   none
 //	SaveDatasource              "datasource": {"id": "", "name": "…", "credentialSlot": "", "settings": [{"name": "…", "value": "…"}]}
 //	TestDatasource              "datasource": the same; an id alone tests the saved one, and anything more tests the settings given, with no credential
 //	DeleteDatasource            "id": "…"
+//	TrySource                   "datasource": with no "id", and with "type" when the form has types,
+//	                            "signIn": null, {"credential": "…"} of a saved one, or {"type": "…", "name": "…", "material": {…}} of a typed one
+//	SetUpSource                 the same, and "share": [{"about": {"pluginId": "…", "connection": "…"}, "values": [{"name": "…", "value": "…"}]}]
 //	DiscoverLabels              "datasource": "", "metric": "…", "label": "…", "matchers": [{"key": "…", "value": "…"}], "from": 0, "to": 0, "limit": 0
 //	PreviewRecipe               "datasource": "", "recipe": {"id": "…", "evaluator": "…", "expression": "…", "params": [{"name": "…", "value": "…"}]},
 //	                            "subject": <subject>, "window": <window>
+//
+// TrySource tests a source that is not saved. A sign-in is lent for that one test, to a plugin whose type says that it tries one; its credential slot is named in
+// the datasource. With a saved sign-in the person is asked to send it, and a yes holds ten minutes for the same window and values; a test with a typed one or
+// none asks each time. SetUpSource asks one question and then saves the datasource, binds the sign-in (a typed one is kept as a credential) and shares it with
+// the connections of "share": all of it or none. A set-up that failed after its yes is refused with a sentence that says so.
 //
 // The host makes the id of a new datasource. An empty datasource of DiscoverLabels and PreviewRecipe is the connection's own source.
 //
@@ -269,7 +280,7 @@
 // A binding lets another plugin's connection answer for a connection's resources, and so be told their names, kinds and scopes. A preference names the source of a signal
 // that two claim. Every request names the connection whose resources they are, "about": {"pluginId": "…", "connection": "…"}, and has these members besides:
 //
-//	ListBindings, ListPreferences    none
+//	ListBindings                     none
 //	AddBinding, RemoveBinding        "provider": {"pluginId": "…", "connection": "…"}, "datasource": "" or an id of the provider's list
 //	AddBinding                       "values": [{"name": "…", "value": "…"}], at most 16, for the inputs of the recipes that the
 //	                                 provider evaluates. Other values of a saved binding ask the person again and take their place.

@@ -9,6 +9,8 @@ const (
 	MaxInterests = 512
 	// MaxJobs keeps the coordinator's finiteMaxJobs bound on concurrent provider calls.
 	MaxJobs = 4
+	// MaxSourceJobs is how many of them the metrics reads of one source may hold, so that a source that is slow to answer leaves places for the others. A source is a provider's connection and a datasource of it.
+	MaxSourceJobs = 2
 	// MaxRequestedPairs keeps the coordinator's readFiniteLane bound on all outstanding subject and signal pairs.
 	MaxRequestedPairs = 32_768
 
@@ -54,8 +56,10 @@ const (
 	// CatalogEntryBytes keeps the per-catalog limit in finite_catalog.go, also the SDK's MaxCatalogBytes.
 	CatalogEntryBytes = 64 << 10
 
-	// MetricDeadline is the plan's shorter metric timeout (formerly 30 seconds) so slow polls free their slots sooner.
-	MetricDeadline = 5 * time.Second
+	// MetricDeadline is how long a metrics read is waited for. A source may be slow to answer one; [MaxSourceJobs] keeps it from the places of the others.
+	MetricDeadline = 15 * time.Second
+	// DescribeDeadline is how long a source is waited for to say what it serves.
+	DescribeDeadline = 5 * time.Second
 	// RowsDeadline is new for logs and events: the plan gives larger reads the coordinator's full 30-second timeout.
 	RowsDeadline = 30 * time.Second
 	// DeadlineGrace is how much longer the hub waits for a call than the deadline that it hands the provider, which

@@ -58,7 +58,7 @@ export function FieldLane({ id, message, onRetry }: FieldLaneProps) {
         </span>
       )}
       {retry ? (
-        <button type="button" className={styles.retry} onClick={onRetry}>
+        <button type="button" tabIndex={0} className={styles.retry} onClick={onRetry}>
           Retry
         </button>
       ) : null}

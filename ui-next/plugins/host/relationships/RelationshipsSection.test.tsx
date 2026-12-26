@@ -5,6 +5,10 @@ import type { DataState, GraphShowResultV1, ResourceReference } from '@omniviewd
 import { act, cleanup, render, screen, within, type RenderResult } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ColumnLayoutsContext, createColumnLayouts, type ColumnLayouts } from '../../../page/columnLayout';
+import { createHostDocument } from '../../../shell/settings/hostDocument';
+import { LAYOUT_DOCUMENT } from '../../../shell/settings/layoutReset';
+import { memoryLayoutHost } from '../layout/testing';
 import { incarnate, info, neighbourhood, node, recording } from '../../../graph/testing';
 import { NOT_LIVE } from '../../../shell/core/history/NotLive';
 import type { KindNames } from './model';
@@ -39,19 +43,21 @@ function hostOf() {
   return { links, onOpen, hrefs };
 }
 
-type Options = { readonly state?: DataState; readonly catalog?: 'answers' | 'fails'; readonly kinds?: Readonly<Record<string, KindNames>>; readonly request?: RelationshipsRequest; readonly openInGraph?: () => GraphShowResultV1 };
+type Options = { readonly state?: DataState; readonly catalog?: 'answers' | 'fails'; readonly kinds?: Readonly<Record<string, KindNames>>; readonly request?: RelationshipsRequest; readonly openInGraph?: () => GraphShowResultV1; readonly layouts?: ColumnLayouts };
 
 /** Draws the section over a binding that says `answer` in `state`, once what it asks at once has answered. */
-async function open(answer: GraphNeighbourhood | undefined, { state, catalog, kinds, request = REQUEST, openInGraph }: Options = {}) {
+async function open(answer: GraphNeighbourhood | undefined, { state, catalog, kinds, request = REQUEST, openInGraph, layouts }: Options = {}) {
   const binding = createBindingDouble(answer, state);
   hub.use = binding.use as (binding: unknown) => unknown;
   const double = createPortDouble({ catalog, kinds });
   const host = hostOf();
   const refreshes = createRefreshes();
   const element = (given: RelationshipsRequest) => (
-    <LinkProvider handler={host.links}>
-      <RelationshipsSection port={double.port} request={given} refreshes={refreshes} openInGraph={openInGraph} />
-    </LinkProvider>
+    <ColumnLayoutsContext.Provider value={layouts}>
+      <LinkProvider handler={host.links}>
+        <RelationshipsSection port={double.port} request={given} refreshes={refreshes} openInGraph={openInGraph} />
+      </LinkProvider>
+    </ColumnLayoutsContext.Provider>
   );
   let view!: RenderResult;
   await act(async () => {
@@ -213,6 +219,19 @@ describe('the one-step relationship graph', () => {
   const showGraph = () => screen.getByRole('radio', { name: 'Graph' });
   const showList = () => screen.getByRole('radio', { name: 'List' });
 
+  it('keeps Graph for the next section that is drawn', async () => {
+    const layouts = createColumnLayouts({ backend: createHostDocument(memoryLayoutHost().client(), LAYOUT_DOCUMENT), lifecycle: { onHide: () => () => undefined } });
+    layouts.activate();
+    const answer = neighbourhood([alpha, ...gadgets(2)], uses(2));
+    const first = await open(answer, { layouts });
+    await first.user.click(showGraph());
+    first.view.unmount();
+    await open(answer, { layouts });
+    expect(showGraph()).toBeChecked();
+    expect(graph()).toBeInTheDocument();
+    layouts.dispose();
+  });
+
   it('keeps the grouped list first, draws both directions of just its rows and returns to all rows from the keyboard', async () => {
     const owner = node('widgets', 'owner', -1);
     const privateNode = { ...node('gadgets', 'withheld', 1), stub: { plugin: 'other', type: 'gadgets' } };
@@ -356,6 +375,11 @@ describe('the one-step relationship graph', () => {
       expect(screen.queryByRole('list', { name: 'Owns' })).toBeNull();
     }
 
+    // A read that lost to a newer version withholds nothing.
+    act(() => {
+      binding.sayState(stateOf({ phase: 'unavailable', freshness: 'stale', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'population_changed', message: 'Resources changed while the graph was being read.' } }));
+    });
+    expect(graph()).toBeInTheDocument();
     act(() => {
       binding.say(answer(), stateOf({ phase: 'denied', error: { code: 'FORBIDDEN', class: 'denied', message: 'Access refused.' } })); 
     });
@@ -569,6 +593,18 @@ describe('a read that failed', () => {
     expect(alert).not.toHaveTextContent(/indexing/i);
   });
 
+  it('keeps the answer it has where a read lost to a newer version of what it read, and says no failure of it', async () => {
+    const double = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)));
+    const shown = section()?.textContent;
+
+    await act(async () => {
+      double.binding.sayState(mapped({ code: 'UNAVAILABLE', message: 'Resources changed while the graph was being read.' }, { phase: 'unavailable', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'population_changed', message: 'Resources changed while the graph was being read.' } }));
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(section()?.textContent).toBe(shown);
+  });
+
   it('shows the host diagnosis and searchable reason instead of generic connection advice', async () => {
     await open(undefined, { state: stateOf({ phase: 'unavailable', error: { code: 'TIMEOUT', class: 'offline', reason: 'declarations', message: 'Reading relationship declarations timed out.' } }) });
     const alert = screen.getByRole('alert');
@@ -576,11 +612,10 @@ describe('a read that failed', () => {
     expect(alert).not.toHaveTextContent('Retry after connection startup');
   });
 
-  it('says that no relationships are read for a kind that is outside the graph, and reports no failure', async () => {
+  it('draws no section for a kind that is outside the graph, and reports no failure', async () => {
     await open(undefined, { state: stateOf({ phase: 'unavailable', error: { code: 'UNSUPPORTED', class: 'invalid', reason: 'outside_graph', message: 'This data could not be read.' } }) });
 
-    expect(screen.getByRole('heading', { level: 2, name: 'Relationships' })).toBeInTheDocument();
-    expect(section()).toHaveTextContent('Omniview has no live relationships for this kind.');
+    expect(screen.queryByRole('heading', { name: 'Relationships' })).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });

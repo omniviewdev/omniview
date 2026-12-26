@@ -1,4 +1,4 @@
-// The neutral plugins both sides of the Plugins page probe draw (PL1): the design mock (mock-plugins-measure.mjs writes these words into the mock's own plugin world before it opens the page) and the
+// The neutral plugins the Plugins page probe draws (PL1) and the
 // host's fixture (fixture.tsx builds its inventory from them). The same words on both sides are what lets a rectangle that depends on the width of its text be compared at all. The words are invented:
 // the host and its probes name no real plugin (decision A13, AGENTS rule 15).
 //

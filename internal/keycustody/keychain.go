@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
@@ -146,37 +148,113 @@ type keychainItem struct {
 	label   string
 }
 
-// keychainAPI is what the custody asks of the operating system's keychain: one generic password item, named by its service and
-// account, in the user's login keychain. It is the seam between the custody's rules and the calls that macOS makes, so that the
-// rules are tested without a keychain. Each method answers the OSStatus of the call, and a method that is given a buffer or a
-// secret is the last to touch it before the caller wipes it.
+// keychainAPI is what the custody asks of a keystore of the operating system: one secret, named by its service and account. It is
+// the seam between the custody's rules and the calls of a platform (the login keychain of macOS, Windows Credential Manager, a
+// Secret Service), so that the rules are tested without one. Each method answers the status of the call in the platform's own
+// numbers, 0 for success, which the classify of the keystore reads; a method that is given a buffer or a secret is the last to
+// touch it before the caller wipes it. The context ends the calls that can be ended: those of macOS cannot.
 //
 // interactive says whether the keychain may wait for a person. A call that is not interactive answers at once, and a keychain that
 // is locked, or would have asked, answers it with a status in the family that classify takes for ErrLocked; one that is interactive
 // unlocks a keychain that is locked first, which asks the user for its password, and goes on once the user has.
 type keychainAPI interface {
 	// add makes the item with the secret. It never replaces an item: an item of the name that is there is errSecDuplicateItem.
-	add(item keychainItem, secret []byte, interactive bool) int32
+	add(ctx context.Context, item keychainItem, secret []byte, interactive bool) int32
 	// read copies the secret of the item into the buffer, as much of it as the buffer holds, and answers the length that the
 	// item has.
-	read(item keychainItem, buffer []byte, interactive bool) (length int, status int32)
+	read(ctx context.Context, item keychainItem, buffer []byte, interactive bool) (length int, status int32)
 	// remove deletes the item.
-	remove(item keychainItem, interactive bool) int32
+	remove(ctx context.Context, item keychainItem, interactive bool) int32
 }
+
+// replaceableKeychain is a keychainAPI that also replaces: what keeps a registry token, which a person enters again.
+type replaceableKeychain interface {
+	keychainAPI
+	// replace makes the item with the secret, in place of an item of the name if one is there.
+	replace(ctx context.Context, item keychainItem, secret []byte, interactive bool) int32
+}
+
+// keystore is what tells one platform's keystore from another: the kind that a store file records, what its statuses mean, and the
+// status of a prompt that a person dismissed, which is 0, success, for a keystore that has no such answer.
+type keystore struct {
+	kind      Kind
+	classify  func(operation keychainOperation, status int32) error
+	dismissed int32
+}
+
+// macKeystore is the login keychain.
+var macKeystore = keystore{kind: KindMacOSKeychain, classify: classify, dismissed: 0} //nolint:gochecknoglobals // Immutable.
 
 // gate lets one call at a time into the keychain. Whether a call may ask a person is a setting of the whole process in the
 // operating system, so that two calls must not overlap, and a call that waits for a person must not be joined by a second
 // prompt for the same person: the later calls wait outside, each for as long as its own context lets it.
-type gate chan struct{}
+type gate struct {
+	turn chan struct{}
+	// dismissed counts the prompts that a person dismissed (see Person).
+	dismissed *atomic.Uint64
+	// prompt says whether a prompt is on the screen.
+	prompt *promptMark
+}
 
-func newGate() gate { return make(gate, 1) }
+func newGate() gate {
+	return gate{
+		turn: make(chan struct{}, 1), dismissed: new(atomic.Uint64),
+		prompt: &promptMark{mu: sync.Mutex{}, up: make(chan struct{})},
+	}
+}
+
+// processGate is the gate that every custody of the process goes through: on macOS whether the keychain may wait for a person is
+// a setting of the whole process in the operating system, and on a Secret Service a second call would raise a second prompt, so
+// one gate serves them all.
+var processGate = newGate() //nolint:gochecknoglobals // The setting that a call may not prompt is the process's, and so is the gate that keeps calls apart.
+
+// promptMark is whether a prompt is on the screen: up is closed while one is. The gate lets one call in at a time, so there is at
+// most one.
+type promptMark struct {
+	mu sync.Mutex
+	up chan struct{}
+}
+
+func (p *promptMark) shown() <-chan struct{} {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.up
+}
+
+func (p *promptMark) show() func() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	close(p.up)
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.up = make(chan struct{})
+	}
+}
+
+// gateKey is where the context of a call into the keystore has the gate that let it in.
+type gateKey struct{}
+
+// asking says that the call that ctx is of has a prompt on the screen, until the function that it returns is called.
+func asking(ctx context.Context) func() {
+	if g, ok := ctx.Value(gateKey{}).(gate); ok {
+		return g.prompt.show()
+	}
+	return func() {}
+}
 
 // enter waits for the gate, or for the end of the context, whichever is first. A context that has ended never gets in: with a
 // free gate both cases of the select are ready and select takes either at random, so the context is looked at again once the gate
 // is taken, and a call that is let in goes on to make its call into the keychain after its caller was given the context's error.
 func (g gate) enter(ctx context.Context) error {
+	// A call that may not ask a person waits for none of the time that one takes: with a prompt up it is told at once that the
+	// keystore is locked, whether it came while the prompt was up or was waiting already.
+	var prompt <-chan struct{}
+	if !PromptsAllowed(ctx) {
+		prompt = g.prompt.shown()
+	}
 	select {
-	case g <- struct{}{}:
+	case g.turn <- struct{}{}:
 		if err := ctx.Err(); err != nil {
 			g.leave()
 			return err
@@ -184,13 +262,18 @@ func (g gate) enter(ctx context.Context) error {
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-prompt:
+		return errPromptUp
 	}
 }
 
-func (g gate) leave() { <-g }
+func (g gate) leave() { <-g.turn }
 
-// keychain keeps the keys of a production instance on macOS as generic password items in the user's login keychain, the
-// file-based keychain that every user has.
+// keychain keeps the keys of a production instance in the keystore of the platform, which it asks through api and whose statuses
+// classify reads. Its rules are the same on every platform: what follows is what they are on macOS, where the items are generic
+// password items in the user's login keychain, the file-based keychain that every user has. On Windows an item is a generic
+// credential whose target is the service and the account (credentialManager), and on Linux an item of the default keyring with
+// both as its attributes (secretService).
 //
 // Why that keychain, and not the data protection keychain: the data protection keychain needs the keychain-access-groups
 // (or application-identifier) entitlement, and for an app that is signed with a Developer ID that entitlement is restricted: it
@@ -219,6 +302,8 @@ func (g gate) leave() { <-g }
 // made it asks nothing of a keychain that is locked, which is ErrLocked, and asks the others with the keychain refusing to prompt.
 // Only a call that may prompt unlocks a keychain that is locked, so that the unlock dialog is only ever a person's own.
 type keychain struct {
+	keystore
+
 	api     keychainAPI
 	gate    gate
 	service string
@@ -230,14 +315,19 @@ var _ Custody = (*keychain)(nil)
 // newKeychain returns the custody of the production instance that the marker names, over the keychain that api reaches. shared
 // is the gate that all the custodies of a process use. It refuses the zero marker with ErrNotProduction.
 func newKeychain(api keychainAPI, marker ProductionMarker, shared gate) (*keychain, error) {
+	return newKeystoreCustody(macKeystore, api, marker, shared)
+}
+
+// newKeystoreCustody is newKeychain over the keystore of any platform.
+func newKeystoreCustody(store keystore, api keychainAPI, marker ProductionMarker, shared gate) (*keychain, error) {
 	if marker.channel == "" {
 		return nil, ErrNotProduction
 	}
-	return &keychain{api: api, gate: shared, service: marker.service(), label: marker.label()}, nil
+	return &keychain{keystore: store, api: api, gate: shared, service: marker.service(), label: marker.label()}, nil
 }
 
-// Kind returns KindMacOSKeychain.
-func (*keychain) Kind() Kind { return KindMacOSKeychain }
+// Kind returns the kind of the keystore.
+func (k *keychain) Kind() Kind { return k.kind }
 
 func (k *keychain) item(scope KeyID) keychainItem {
 	return keychainItem{service: k.service, account: string(scope), label: k.label}
@@ -257,14 +347,17 @@ func (o outcome) wipe() { clear(o.data) }
 // answers the context's error and fn runs on, and whatever it comes back with is wiped by the goroutine that ran it: no one is
 // waiting for it any more. The gate stays held until the outcome is handed over or wiped, so that a call that gets in after a
 // call that was given up on finds nothing of it left.
-func (k *keychain) call(ctx context.Context, fn func() outcome) (outcome, error) {
+func (k *keychain) call(ctx context.Context, fn func(context.Context) outcome) (outcome, error) {
 	if err := k.gate.enter(ctx); err != nil {
 		return outcome{status: errSecSuccess, data: nil, length: 0}, err
 	}
 	finished := make(chan outcome)
 	abandoned := make(chan struct{})
 	go func() {
-		result := fn()
+		result := fn(context.WithValue(ctx, gateKey{}, k.gate))
+		if k.dismissed != 0 && result.status == k.dismissed {
+			k.gate.dismissed.Add(1)
+		}
 		select {
 		case finished <- result:
 		case <-abandoned:
@@ -291,15 +384,15 @@ func (k *keychain) Open(ctx context.Context, scope KeyID) (Key, error) {
 	// One byte more than a key: a longer item is not a key.
 	buffer := make([]byte, KeySize+1)
 	item, interactive := k.item(scope), PromptsAllowed(ctx)
-	result, err := k.call(ctx, func() outcome {
-		length, status := k.api.read(item, buffer, interactive)
+	result, err := k.call(ctx, func(ctx context.Context) outcome {
+		length, status := k.api.read(ctx, item, buffer, interactive)
 		return outcome{status: status, data: buffer, length: length}
 	})
 	if err != nil {
 		return Key{}, err
 	}
 	defer clear(buffer)
-	if answer := classify(operationOpen, result.status); answer != nil {
+	if answer := k.classify(operationOpen, result.status); answer != nil {
 		return Key{}, answer
 	}
 	if result.length != KeySize || allZero(buffer[:KeySize]) {
@@ -318,15 +411,15 @@ func (k *keychain) Create(ctx context.Context, scope KeyID) (Key, error) {
 	item, interactive := k.item(scope), PromptsAllowed(ctx)
 	// The key is made once the call is let in: a call that is refused makes no key bytes, and those of a call that the context
 	// gave up on are wiped by the goroutine that made them.
-	result, err := k.call(ctx, func() outcome {
+	result, err := k.call(ctx, func(ctx context.Context) outcome {
 		material := make([]byte, KeySize)
 		_, _ = rand.Read(material) // Read never fails.
-		return outcome{status: k.api.add(item, material, interactive), data: material, length: KeySize}
+		return outcome{status: k.api.add(ctx, item, material, interactive), data: material, length: KeySize}
 	})
 	if err != nil {
 		return Key{}, err
 	}
-	if answer := classify(operationCreate, result.status); answer != nil {
+	if answer := k.classify(operationCreate, result.status); answer != nil {
 		result.wipe()
 		return Key{}, answer
 	}
@@ -339,11 +432,11 @@ func (k *keychain) Delete(ctx context.Context, scope KeyID) error {
 		return err
 	}
 	item, interactive := k.item(scope), PromptsAllowed(ctx)
-	result, err := k.call(ctx, func() outcome {
-		return outcome{status: k.api.remove(item, interactive), data: nil, length: 0}
+	result, err := k.call(ctx, func(ctx context.Context) outcome {
+		return outcome{status: k.api.remove(ctx, item, interactive), data: nil, length: 0}
 	})
 	if err != nil {
 		return err
 	}
-	return classify(operationDelete, result.status)
+	return k.classify(operationDelete, result.status)
 }

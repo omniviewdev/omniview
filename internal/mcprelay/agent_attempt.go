@@ -143,7 +143,7 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 		recorded := ctx
 		if tool.ConnectionOwner != "" && attempt.connection != nil {
 			// The row says which connection of the owner the run used, by the name the person gave it.
-			recorded = actions.WithRecordedOwner(ctx, tool.ConnectionOwner, r.shownName(ctx, tool, *attempt.connection))
+			recorded = actions.WithRecordedOwner(ctx, tool.ConnectionOwner, attempt.connection.ID, r.shownName(ctx, tool, *attempt.connection))
 		}
 		ctx, err = r.beginAgentAttempt(recorded, attempt, req)
 		if err != nil {
@@ -160,10 +160,17 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 	if !confirm {
 		return ctx, nil
 	}
+	// Without a name for the connection the question says its id.
+	req.ShowConnectionID = req.ConnectionID != ""
 	if attempt.connection != nil {
-		req.ConnectionName = r.shownName(ctx, tool, *attempt.connection)
+		req.ConnectionName, req.ShowConnectionID = r.askedName(ctx, tool, *attempt.connection)
 	}
-	return ctx, r.askConsent(ctx, req, approve)
+	err := r.askConsent(ctx, req, approve)
+	var moved movedQuestionError
+	if attempt.run != nil && errors.As(err, &moved) {
+		attempt.run.Explain(moved.why)
+	}
+	return ctx, err
 }
 
 func (r *Relay) beginAgentAttempt(ctx context.Context, attempt *agentAttempt, req access.Confirmation) (context.Context, error) {

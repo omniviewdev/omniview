@@ -32,6 +32,17 @@ type Config struct {
 	// Approver asks a person before an operation on datasource settings that sends a credential or changes where one is sent. It is optional: a hub without it does
 	// none of those.
 	Approver ConfigApprover
+	// Refuses is what a plugin that is built into the host says of a datasource that it would try nothing of, so that no question is put about one: a test of it, and nil
+	// for one that it would try. It is optional, and nil for every other plugin, which says so only after the question.
+	Refuses func(plugin string, source signals.Datasource) *signals.TestResult
+}
+
+// refusal is what a built-in refuses of a datasource before anything is asked or sent, and nil for none.
+func (h *Hub) refusal(plugin string, source signals.Datasource) *signals.TestResult {
+	if h.refuses == nil {
+		return nil
+	}
+	return h.refuses(plugin, source)
 }
 
 // Hub is the one reader of signals. Every call names the principal it is made for, and the hub asks the rules of package access what that principal may read before it
@@ -42,6 +53,7 @@ type Config struct {
 // A Hub is safe for use by many goroutines.
 type Hub struct {
 	providers   Providers
+	refuses     func(string, signals.Datasource) *signals.TestResult
 	policy      Policy
 	preferences Preferences
 	sources     func(access.Key) []access.Key
@@ -91,6 +103,9 @@ type Hub struct {
 	// approver asks a person, and configuring is the operation on the settings of each connection that has one running.
 	approver    ConfigApprover
 	configuring map[access.Key]*configOp
+	// signIns lends and binds the sign-ins of datasources, and is set once before any plugin starts. allowed are the yeses to sending a saved one.
+	signIns SignIns
+	allowed map[allowanceKey]allowance
 	// health is what was heard of each source (health.go). healthTold is told of its changes, and healthTimer is armed
 	// while one waits to be told.
 	health      map[SourceID]*sourceRecord
@@ -119,6 +134,7 @@ func New(config Config) (*Hub, error) {
 	}
 	h := new(Hub)
 	h.providers, h.policy, h.preferences, h.sources, h.saved = config.Providers, config.Policy, preferences, sources, config.Saved
+	h.refuses = config.Refuses
 	h.bindings = bindings
 	h.readers = make(map[*reader]bool)
 	h.shares = make(map[principalKey]*share)
@@ -132,6 +148,7 @@ func New(config Config) (*Hub, error) {
 	h.health = make(map[SourceID]*sourceRecord)
 	h.liveShares = make(map[principalKey]int)
 	h.approver, h.configuring = config.Approver, make(map[access.Key]*configOp)
+	h.allowed = make(map[allowanceKey]allowance)
 	h.shutdown, h.endShutdown = context.WithCancel(context.Background())
 	return h, nil
 }
@@ -219,12 +236,22 @@ func (h *Hub) shut() []*Live {
 // may have changed. A provider ignoring cancellation keeps its slot until it returns.
 // The live sessions that the connection serves or is the origin of end, as reconfigured, or as restarted for
 // an entire plugin, and their sinks are told before Retire returns. It does not wait for their providers.
-func (h *Hub) Retire(plugin, connection string) { h.retireExcept(plugin, connection, nil, "") }
+func (h *Hub) Retire(plugin, connection string) {
+	h.forgetAllowed(plugin, connection)
+	h.retireExcept(plugin, connection, nil, "")
+}
+
+func (h *Hub) forgetAllowed(plugin, connection string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.forgetAllowedLocked(plugin, connection)
+}
 
 // SignInChanged is [Hub.Retire] for a new sign-in: of a connection, or, with no connection, of one datasource of a plugin that reads its sign-ins at each request.
 // Such a plugin is retired whole, and of what was heard of its sources only that datasource's is dropped.
 func (h *Hub) SignInChanged(plugin, connection, datasource string) {
-	h.retireExcept(plugin, connection, nil, datasource)
+	// The bind of a set-up is not an end of the set-up that makes it.
+	h.retireExcept(plugin, connection, h.settingUp(datasource), datasource)
 }
 
 // retiredBy is the cause that the sessions of a retired connection end with, and of a plugin when the connection is empty.

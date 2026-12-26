@@ -30,6 +30,8 @@ const (
 	confirmationCancelled   = "cancelled"
 	confirmationBusy        = "busy"
 	confirmationTimedOut    = "timeout"
+	// confirmationPaused is the reason of a page's question that was not put to the person, because they refused the like of it a moment ago (pageAsk).
+	confirmationPaused = "paused"
 	// confirmationInternal is the reason of a question that does not match its caller: the host built it wrongly, and nobody is asked.
 	confirmationInternal = "internal"
 )
@@ -46,6 +48,8 @@ type Broker struct {
 	pageShare chan struct{}
 	// pageWindows counts the places of the share that each window holds.
 	pageWindows pageWindows
+	// pluginName is what a plugin's manifest calls it, or empty: see [WithPluginNames].
+	pluginName func(pluginID string) string
 }
 
 // pageWindows counts, for each window, the places of the pages' share that its pages' questions hold. The zero value is ready.
@@ -83,10 +87,15 @@ func WithAutomation(approver access.Approver) BrokerOption {
 	}
 }
 
+// WithPluginNames has a page's question name its plugin as a person knows it, beside its id. Without a name that can be shown the id stands alone.
+func WithPluginNames(name func(pluginID string) string) BrokerOption {
+	return func(b *Broker) { b.pluginName = name }
+}
+
 // NewBroker creates a broker that puts every question but an automation's to person, the consent window on the desktop. A nil approver, which is
 // what a build with no native surface has, fails closed.
 func NewBroker(person access.Approver, options ...BrokerOption) *Broker {
-	broker := &Broker{person: newLane(person), automation: nil, tracer: resourceTracer(), pageShare: make(chan struct{}, confirmationPageLimit), pageWindows: pageWindows{mu: sync.Mutex{}, held: nil}}
+	broker := &Broker{person: newLane(person), automation: nil, tracer: resourceTracer(), pageShare: make(chan struct{}, confirmationPageLimit), pageWindows: pageWindows{mu: sync.Mutex{}, held: nil}, pluginName: nil}
 	for _, option := range options {
 		option(broker)
 	}
@@ -125,6 +134,14 @@ func (s *seat) release() {
 	if s != nil && s.taken.CompareAndSwap(false, true) {
 		s.line.leave(s.hold)
 	}
+}
+
+type shownKey struct{}
+
+// OnShown returns ctx with shown to be called when the question asked with it is put to the approver: one that is refused, or that still waits for its turn when it
+// ends, was never seen.
+func OnShown(ctx context.Context, shown func()) context.Context {
+	return context.WithValue(ctx, shownKey{}, shown)
 }
 
 // Ask waits for consent. Its deadline includes time waiting for the approver.
@@ -186,11 +203,20 @@ func (b *Broker) askIn(ctx context.Context, place *seat, req access.Confirmation
 	}
 	line, hold := place.line, place.hold
 	req.RequestedAt = time.Now()
+	if req.PageOf != "" && b.pluginName != nil {
+		// A name that only repeats the id says nothing more.
+		if name := consentText(unquoted(b.pluginName(req.PageOf)), pluginNameRunes); name != req.PageOf {
+			req.PageName = name
+		}
+	}
 	ctx, span := b.tracer.Start(ctx, "resource.action.confirm_wait")
 	defer span.End()
 	originalScope := req.Target.Scope
 	req.Target.Scope = maps.Clone(originalScope)
-	reason := line.wait(ctx, &req, hold)
+	open := new(openQuestion)
+	reason := line.wait(ctx, &req, hold, open)
+	open.end()
+	pageAskIn(ctx).answered(reason)
 	if reason == confirmationApproved && req.Kind == string(invocation.KindAgent) && req.Stage == "exact" {
 		if run := agentRunFromContext(ctx); run != nil && run.origin != nil {
 			// The approver owns its copy, not the authority's admitted target.
@@ -253,7 +279,7 @@ func (l *lane) leave(hold func()) {
 	}
 }
 
-func (l *lane) wait(ctx context.Context, req *access.Confirmation, hold func()) string {
+func (l *lane) wait(ctx context.Context, req *access.Confirmation, hold func(), open *openQuestion) string {
 	presentCtx, cancel := context.WithDeadline(ctx, req.RequestedAt.Add(confirmationTimeout))
 	defer cancel()
 
@@ -266,7 +292,13 @@ func (l *lane) wait(ctx context.Context, req *access.Confirmation, hold func()) 
 
 	reply := make(chan string, 1)
 	go func() {
-		reason := l.present(ctx, presentCtx, req)
+		reason := l.present(ctx, presentCtx, req, open)
+		// The next question's turn comes with the presentation slot, and a page's own no counts for it.
+		if stop := confirmationStopReason(ctx, presentCtx); stop != "" {
+			pageAskIn(ctx).answered(stop)
+		} else {
+			pageAskIn(ctx).answered(reason)
+		}
 		// Hold the presentation slot until Approve returns, even if Ask has
 		// already timed out. An uncooperative approver cannot pile up workers.
 		l.leave(hold)
@@ -285,11 +317,22 @@ func (l *lane) wait(ctx context.Context, req *access.Confirmation, hold func()) 
 	}
 }
 
-func (l *lane) present(ctx, presentCtx context.Context, req *access.Confirmation) string {
+func (l *lane) present(ctx, presentCtx context.Context, req *access.Confirmation, open *openQuestion) string {
 	if stop := confirmationStopReason(ctx, presentCtx); stop != "" {
 		return stop
 	}
+	// The person refused the like of it while it waited: they are not asked again so soon.
+	if !pageAskIn(ctx).asking() {
+		return confirmationPaused
+	}
 	req.ID = uuid.NewString()
+	if shown, ok := presentCtx.Value(shownKey{}).(func()); ok {
+		shown()
+	}
+	// The run asks from here on, and not while it waits in the line or when it was held back. No person answers for an automation.
+	if req.Kind != string(invocation.KindAutomation) {
+		open.begin(ctx, req.ID)
+	}
 	approved, err := l.approver.Approve(presentCtx, *req)
 	if err != nil {
 		return confirmationUnavailable

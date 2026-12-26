@@ -8,7 +8,11 @@ export {
 
 export {
     Actor,
+    NoticeTurns,
+    QuestionShown,
     Record,
+    RunDetail,
+    RunSummary,
     Snapshot,
     Subscription
 } from "./models.js";

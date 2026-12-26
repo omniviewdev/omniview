@@ -4,7 +4,7 @@ import { offersReset } from './reset';
 import { BOUNDS, keyOf, plain } from './text';
 import type { BindingFacts, ConnectionNames, CredentialFacts, Face, InputUse, IssuedFacts, PluginFacts, ReadBy, Row, StorePanel, StoreStatus, UsedBy } from './types';
 import {
-  CANNOT_AUTHENTICATE, CONNECTION_UNLISTED, CONNECTION_UNREAD, DAMAGED_LABEL, entryOf, KIND_WORDS, MISSING, NO_KEYCHAIN_BUILD, PROBLEM, RECORD, REASONS, REFUSALS, STATUS_FACES, STATUS_NOTES, TARGET_MISMATCH, UNKNOWN_REASON, UNNAMED_CREDENTIAL, UNREADABLE_LABEL, USED_LEASE,
+  CANNOT_AUTHENTICATE, CONNECTION_UNLISTED, CONNECTION_UNREAD, DAMAGED_LABEL, entryOf, KIND_WORDS, KEY_NOT_HERE_TITLE, MISSING, NO_KEYCHAIN_BUILD, PROBLEM, RECORD, REASONS, REFUSALS, STATUS_FACES, STATUS_NOTES, TARGET_MISMATCH, UNKNOWN_REASON, UNNAMED_CREDENTIAL, UNREADABLE_LABEL, USED_LEASE,
 } from './words';
 
 // What the page draws, from what it holds: the store's state as a panel, and every credential of every credential-capable plugin as a row, with the connections that use it. Pure: the rows are a function of the facts and the window's connection
@@ -19,7 +19,10 @@ export function panelOf(status: StoreStatus): StorePanel | undefined {
   const noKeychain = status.reason === 'no-custody' && status.recovery === 'user';
   const words = noKeychain ? NO_KEYCHAIN_BUILD : entryOf(REASONS, status.reason) ?? UNKNOWN_REASON;
   const recovery: StorePanel['recovery'] = noKeychain ? 'build' : status.recovery === 'retry' ? 'clears' : status.recovery === 'user' ? 'person' : 'unknown';
-  return { tone: words.tone, title: words.title, line: words.line, recovery, reason: status.reason, resettable: offersReset(status) };
+  // The host's sentence says more than the page's line. A key that it has one for may be held by another keyring application, and is not only missing.
+  const advice = status.advice ?? '';
+  const title = advice !== '' && status.reason === 'key-missing' ? KEY_NOT_HERE_TITLE : words.title;
+  return { tone: words.tone, title, line: advice === '' ? words.line : advice, recovery, reason: status.reason, resettable: offersReset(status) };
 }
 
 const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

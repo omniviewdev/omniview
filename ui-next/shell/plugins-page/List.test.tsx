@@ -15,7 +15,7 @@ import type { Catalog } from './registry';
 
 afterEach(cleanup);
 
-const blankCatalog: Catalog = { entries: new Map(), fetching: false, loading: false, failed: false, fetchedAt: 1, refresh: () => undefined };
+const blankCatalog: Catalog = { entries: new Map(), fetching: false, loading: false, failed: false, reason: undefined, fetchedAt: 1, refresh: () => undefined };
 const render = (children: ReactNode) => renderDOM(children, { wrapper: MenuHost });
 
 function List({ model, catalog = blankCatalog }: { readonly model: PluginsModel; readonly catalog?: Catalog }) {
@@ -271,7 +271,7 @@ describe('when there are no rows to show', () => {
     const { container } = render(<List model={model} catalog={{ ...blankCatalog, entries: new Map([[alpha.id, alpha]]) }} />);
 
     expect(container.querySelector('[data-pl-part="list-empty"]')).toHaveTextContent('No plugins installed');
-    expect(container.querySelector('[data-pl-part="list-empty"]')).toHaveTextContent('Plugins add pages, tools and connections to Omniview.');
+    expect(container.querySelector('[data-pl-part="list-empty"]')).not.toHaveTextContent('Plugins add pages, tools and connections');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Browse the registry' }));
     expect(screen.getByRole('radio', { name: 'Registry 1' })).toBeChecked();
     expect(names()).toEqual(['Alpha']);

@@ -1,22 +1,68 @@
-import type { MenuItem } from '@omniviewdev/kit';
 import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
-import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
+import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { preloadDialogPart } from './actions/dialogPart';
 import type { ListPageProps } from '../../page';
 import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { copyToClipboard, useMaybeNotices } from '../../shell';
 import { useActionHost } from './actions/context';
-import { ACCESS_CHECKING } from './actions/availability';
-import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
+import { ACCESS_CHECKING, sameObject } from './actions/availability';
+import { actionButtons, joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { pinActionReadiness } from './actions/readiness';
-import { triggerAction, type Followed } from './actions/run';
+import { places, sameAction } from './actions/places';
+import { triggerAction, type Followed, type Typed } from './actions/run';
 import { addressInActionType } from './actions/target';
 import type { PluginSource } from './contributions';
 import { placeNow, type PlaceHost } from './detailScope';
+import { outletOf } from './detailPlacements';
+import type { ExtensionBinding } from './extensionAuthority';
+import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { offerButtons, READING_ID } from './offerButtons';
+import { contributorName } from './notices';
+import { pageButtons } from '../../page/pageButtons';
 import { useResourceOffers } from './DetailOutlets';
 import { useGuardedHeader } from './pageFailures';
 import { useListHeaderMenu, useMenuNotice, useRowMenu } from './pageMenus';
 import type { PluginEntry } from './pluginStore';
 import type { RowExtension, RowPlacesProps } from './resourcePlaces';
+
+/** The point the owner gives a list's rows, as it says of one of them; none where its adapter fails or gives none. */
+function rowPointOf<TRow>(owner: string, { rowOutlet }: Pick<ListPageDefinition<TRow>, 'rowOutlet'>, row: TRow | undefined): string | undefined {
+  try {
+    return rowOutlet === undefined || row === undefined ? undefined : outletOf(owner, rowOutlet(row))?.point;
+  } catch {
+    return undefined;
+  }
+}
+
+const NO_OFFERS: readonly ExtensionBinding[] = [];
+
+/** What other plugins offer at the menu points of the list's owner, and at the host's own of a resource where the list's rows have one. */
+function useRowOffers({ id, generation }: PluginEntry, ofResources: boolean) {
+  const authority = useContext(ExtensionAuthorityContext);
+  const [offers, setOffers] = useState({ own: NO_OFFERS, host: NO_OFFERS });
+  useLayoutEffect(() => {
+    if (!authority || generation === undefined) {
+      return undefined;
+    }
+
+    const read = () => {
+      const own = authority.menuBindings(id, generation);
+      const host = ofResources ? authority.point('host/resource-item') : NO_OFFERS;
+      setOffers((held) => (same(held.own, own) && same(held.host, host) ? held : { own, host }));
+    };
+
+    const stops = [authority.subscribeMenuBindings(id, generation, read), ofResources ? authority.subscribePoint('host/resource-item', read) : undefined];
+    read();
+    return () => {
+      for (const stop of stops) {
+        stop?.();
+      }
+    };
+  }, [authority, id, generation, ofResources]);
+  return offers;
+}
+
+const same = (a: readonly ExtensionBinding[], b: readonly ExtensionBinding[]) => a.length === b.length && a.every((binding, at) => binding === b[at]);
 
 // Typed once for every row type: what the lazy module takes is generic in it.
 const RowPlaces = lazy(async () => import('./resourcePlaces').then(module => ({ default: module.RowPlaces }))) as <TRow>(props: RowPlacesProps<TRow>) => ReactElement | null;
@@ -35,7 +81,7 @@ type Props<TRow> = {
   /** The installed plugins, by which a contributor is named. */
   readonly entries: readonly PluginEntry[];
   readonly view: ListPageViewV1<TRow>;
-  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'onCopyValue' | 'onRowMenuNotice' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
+  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'offeredRowButtons' | 'onCopyValue' | 'onRowMenuNotice' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
 };
 
 function rowEvidence<TRow>(
@@ -82,6 +128,8 @@ function createMenuBinding<T>() {
   };
 }
 
+const NOTHING_TO_HEAR = () => () => undefined;
+
 /**
  * Keep the list frame mounted while authorization changes. Menu hooks read window navigation here,
  * below the plugin's data hook. Outlets see no rows or header view while blocked.
@@ -89,7 +137,8 @@ function createMenuBinding<T>() {
 export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, menuScope, host, plugins, context, verifyFilter, entries, view, children }: Props<TRow>) {
   const { entry, route, tabs, tabId, connections } = host;
   const actions = useActionHost();
-  const { record: recordOf, typeTarget } = view;
+  const { record: recordOf, typeTarget, source } = view;
+  const complete = source.state.kind === 'ready' && source.complete && !source.refreshing;
   const readable = rows !== undefined;
   const actionReady = visibleRows !== undefined && recordOf !== undefined && typeTarget !== undefined;
   const scope = useMemo(() => readable ? { menuScope, entry, route, context } : undefined, [readable, menuScope, entry, route, context]);
@@ -103,11 +152,13 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     readonly typeTarget: typeof typeTarget;
     readonly visibleRows: typeof visibleRows;
     readonly rows: typeof rows;
+    /** Whether `rows` is all there is to list. */
+    readonly complete: boolean;
   };
   const [committed] = useState(createMenuBinding<Binding>);
   useLayoutEffect(() => {
-    committed.publish(scope === undefined ? undefined : { scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows });
-  }, [committed, scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows]);
+    committed.publish(scope === undefined ? undefined : { scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows, complete });
+  }, [committed, scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows, complete]);
   useLayoutEffect(() => () => {
     committed.publish(undefined);
   }, [committed]);
@@ -144,7 +195,10 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   const wanted = useResourceOffers('host/resource-item') && recordOf !== undefined && readIn !== undefined;
   const [placed, setPlaced] = useState<RowExtension<TRow>>();
   const hosted = wanted ? placed : undefined;
-  const appendActions = useCallback<NonNullable<ListPageProps<TRow>['extendRowMenu']>>((row: TRow, own: readonly MenuItem[]) => {
+  /** `pick` is handed how an action of the row is chosen, where its menu would offer any. */
+  type Choose = (id: string, preview: boolean, typed?: Typed) => void;
+  type RowItems = NonNullable<ListPageProps<TRow>['extendRowMenu']>;
+  const appendActions = useCallback<(row: TRow, own: Parameters<RowItems>[1], pick?: (choose: Choose) => void) => ReturnType<RowItems>>((row, own, pick) => {
     const menu = owned?.(row, own) ?? own;
     const displayed = committed.read();
     if (actionScope === undefined || displayed?.actionScope !== actionScope || !displayed.visibleRows?.includes(row) ||
@@ -234,16 +288,46 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       }
 
       const offered = store.items(actionTarget(found));
-      return offered.find(one => one.ref.action === id) ?? (offered.length === 0 ? undefined : 'withdrawn');
+      const one = offered.find(item => item.ref.action === id);
+      // A newer version the provider has not answered of yet says nothing against the run: the host asks again as it runs.
+      return one?.disabledReason === ACCESS_CHECKING ? undefined : one ?? (offered.length === 0 ? undefined : 'withdrawn');
     };
 
-    const choose = (id: string, preview: boolean) => {
+    // The provider's answer is asked for by the menu and kept by the run: let go with the menu, it would be asked again, the item off meanwhile, and the run would refuse it.
+    const watchRun = (notify: () => void) => {
+      let asked = follow() ?? evidence;
+      let release = store.requestAccess(actionTarget(asked));
+      const changed = () => {
+        const now = follow();
+        if (now !== undefined && now.record.sourceRevision !== asked.record.sourceRevision) {
+          asked = now;
+          const next = store.requestAccess(actionTarget(now));
+          release();
+          release = next;
+        }
+
+        notify();
+      };
+
+      const stopRow = watch(changed);
+      const stopStore = store.subscribe(notify);
+      return () => {
+        stopRow();
+        stopStore();
+        release();
+      };
+    };
+
+    const choose = (id: string, preview: boolean, typed?: Typed) => {
       const chosen = follow();
       const item = chosen && store.items(actionTarget(chosen)).find(({ descriptor }) => descriptor.id === id);
       if (item !== undefined) {
-        triggerAction(runner, item, { current: here, follow: newestOf(chosen!.row, id), watch, ...(preview ? { preview } : {}) });
+        const stays = () => tabs.getSnapshot().active === tabId && tabs.getSnapshot().tabs[tabId]?.location === place.visit.location;
+        triggerAction(runner, item, { current: here, follow: newestOf(chosen!.row, id), watch: watchRun, draft: typed, stays, ...(preview ? { preview } : {}) });
       }
     };
+
+    pick?.(choose);
 
     const project = (list: typeof items) => projectRowMenu(list, item => {
       choose(item.descriptor.id, false);
@@ -266,6 +350,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       subscribe(update) {
         // Ask the provider once for the items of this opening that declare its access arm, and let the answer go when the menu closes.
         let stopAccess = store.requestAccess(target);
+        preloadDialogPart();
         const redraw = (hold = false) => {
           // An answer from the provider, or a newer version of the object, changes why an item is disabled and nothing else about the menu.
           const next = store.items(target);
@@ -332,12 +417,57 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         return (selected) => {
           stopRow();
           stopCatalog();
-          stopAccess();
+          // What was chosen is read after this: its run takes its own hold on the answer first.
+          if (selected) {
+            queueMicrotask(stopAccess);
+          } else {
+            stopAccess();
+          }
+
           stopExtension?.(selected);
         };
       },
     };
   }, [committed, scope, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer]);
+  // A form that lapsed is opened anew on the row of its object, by whichever list of it is on screen then: the list says so at each of its commits.
+  useLayoutEffect(() => places.stand((item) => {
+    const latest = committed.read();
+    const { reference } = item.ref.target;
+    if (reference === undefined || latest?.actionScope === undefined || tabs.getSnapshot().active !== tabId) {
+      return undefined;
+    }
+
+    const { actions: { store }, connection } = latest.actionScope;
+    if (item.ref.target.pluginID !== entry.id || item.ref.target.route.connection !== connection) {
+      return undefined;
+    }
+
+    const of = (candidate: TRow) => {
+      const found = rowEvidence(latest.recordOf, latest.typeTarget, candidate, connection);
+      return found !== undefined && sameObject(found.record.reference, reference) ? found : undefined;
+    };
+
+    const row = latest.visibleRows?.find((candidate) => {
+      const found = of(candidate);
+      return found !== undefined &&
+        store.items({ pluginID: entry.id, route: found.route, reference: found.record.reference, record: found.record }).some((one) => sameAction(one, item));
+    });
+    if (row === undefined) {
+      // Only a list that holds all there is can say that an object is not there, and only of one that it would know again.
+      return latest.complete && reference.incarnation !== undefined && latest.rows?.some((candidate) => of(candidate) !== undefined) === false ? 'gone' : undefined;
+    }
+
+    // The row's menu is built anew, as when it is opened, and the action is chosen in it.
+    return () => {
+      let choose: Choose | undefined;
+      appendActions(row, [], (picked) => {
+        choose = picked;
+      });
+      return choose && ((typed, preview) => {
+        choose!(item.ref.action, preview, typed);
+      });
+    };
+  }));
   // The items of the owner's point stand with the owner's own, then the actions, then the host's points', as in the page's menu.
   const listed = actionScope === undefined ? owned : appendActions;
   const extendRowMenu = useMemo<ListPageProps<TRow>['extendRowMenu']>(
@@ -345,10 +475,33 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     [hosted, listed],
   );
   const extendMenu = useListHeaderMenu(host, entries, rows === undefined ? undefined : view, definition.title, menuScope);
+  // The backend actions a person can add as row buttons: those the page's catalogue of the type declares, once it has answered.
+  const type = actionScope === undefined ? undefined : typeTarget?.type;
+  const declared = useSyncExternalStore(actions?.store.subscribe ?? NOTHING_TO_HEAR, () => (type === undefined ? undefined : actions?.store.typeCatalog(entry.id, readIn!, type).declared));
+  // And the items other plugins offer to these rows. Which of the owner's points its rows have, only a row says: it is asked of the first one when the list of what can be added opens, which reads nothing (`listedAt`).
+  const offers = useRowOffers(entry, wanted);
+  const authority = useContext(ExtensionAuthorityContext);
+  // The offers whose backend action destroys, as far as the catalogues have been read: a string, so that the list renders again only when that changes.
+  const destroying = useSyncExternalStore(actions?.store.subscribe ?? NOTHING_TO_HEAR, () => [...offers.own, ...offers.host].filter((binding) => {
+    const action = authority?.backendActionOf(binding);
+    return action !== undefined && actions !== undefined && [{ connection: '' }, { connection: readIn ?? '' }].some((route) => (
+      actions.store.items({ pluginID: action.pluginID, route, ...(route.connection ? { owner: entry.id } : {}) }).some(({ descriptor }) => descriptor.id === action.id && descriptor.effect === 'destructive')));
+  }).map(({ offer }) => offer).join());
+  const offeredRowButtons = useMemo(() => {
+    const listedAt = () => rowPointOf(entry.id, definition, committed.read()?.rows?.[0]);
+    const own = [...pageButtons(definition.rowActions), ...(declared ? actionButtons(declared) : [])];
+    const naming = {
+      reserved: new Set(own.map(({ label }) => label)),
+      pluginName: (plugin: string) => contributorName(plugins.getSnapshot(), authority, plugin),
+      destroys: ({ offer }: ExtensionBinding) => destroying.split(',').includes(offer),
+    };
+    const all = [...(declared ? actionButtons(declared) : []), ...offerButtons(offers.own, { ...naming, listedAt }), ...offerButtons(offers.host, { ...naming, waits: READING_ID })];
+    return all.length === 0 ? undefined : all;
+  }, [declared, offers, destroying, authority, plugins, entry.id, definition, committed]);
   // A row's extension point is resolved at opening. Only extension-enabled tables carry the owner marker.
   const tableData = owned === undefined && hosted === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
   return <>
-    {children({ commands, extendRowMenu, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice })}
+    {children({ commands, extendRowMenu, offeredRowButtons, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice })}
     {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={rows} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} /></Suspense> : null}
   </>;
 }

@@ -184,7 +184,7 @@ export function NavList({ label, groups, selected, onSelect, id, ...rest }: NavL
                     {step}
                   </span>
                 )}
-                {item.visual === undefined ? null : <ResourceGlyph visual={item.visual.visual} type={item.visual.type} fallback={fallbackOf(item.visual)} size={16} />}
+                {item.visual === undefined ? null : <ResourceGlyph visual={item.visual.visual} type={item.visual.type} fallback={fallbackOf(item.visual)} marked={item.visual.marked} size={16} />}
                 <span className={styles.text}>
                   <span className={styles.line}>
                     <span className={styles.label} data-ov-part="label">

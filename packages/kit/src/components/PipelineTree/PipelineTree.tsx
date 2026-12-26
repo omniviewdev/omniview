@@ -120,7 +120,7 @@ const Item = memo(function Item({ row, level, index, siblings, open, selected, l
       aria-selected={selected} aria-expanded={open} className={styles.row}>
       <span className={styles.indent} style={{ '--_depth': level - 1 }} />
       <span className={styles.arrow}>{open === undefined ? null : <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />}</span>
-      <ResourceGlyph visual={row.visual?.visual} type={row.visual?.type} fallback={row.visual ? fallbackOf(row.visual) : 'workflow'}
+      <ResourceGlyph visual={row.visual?.visual} type={row.visual?.type} fallback={row.visual ? fallbackOf(row.visual) : 'workflow'} marked={row.visual?.marked}
         size={16} tone={level === 1 ? 'blue' : 'neutral'} label={row.label} />
       <span className={styles.name} data-ov-clip="">{row.label}</span>
       {hidden ? <span className={styles.issues}>{hidden} {hidden === 1 ? 'issue' : 'issues'}</span> : null}

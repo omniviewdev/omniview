@@ -6,6 +6,11 @@ import type { PartV1 } from '../../../../packages/omniviewdev-runtime/src/resour
 export const HOST_PLUGIN = 'omniview';
 
 /** Whether an action id is of the host's own form. A plugin's catalog never holds one, and no plugin lane runs one. */
+/** Whether menus and commands list a catalog's action: not one the host runs under its own name, nor a hidden one, nor one a plugin's own view presents. */
+export function isListedAction({ id, hidden, effect, confirmation }: ActionDescriptor): boolean {
+  return !(isHostActionID(id) || hidden === true || effect === 'open-ui' || (effect === 'read' && confirmation !== undefined));
+}
+
 export function isHostActionID(id: string): boolean {
   return id.startsWith(`${HOST_PLUGIN}/`);
 }

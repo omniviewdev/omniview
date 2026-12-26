@@ -33,6 +33,7 @@ import type { LogFeedSourceState } from '@omniviewdev/kit';
 import { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import type { MenuItem } from '@omniviewdev/kit';
 import type { MenuSource } from '@omniviewdev/kit';
+import type { MeterStripItem } from '@omniviewdev/kit';
 import type { NoticeTone } from '@omniviewdev/kit';
 import type { PageHeaderCommand } from '@omniviewdev/kit';
 import type { PageHeaderCommands } from '@omniviewdev/kit';
@@ -234,6 +235,8 @@ export type DetailChartSection = DetailSectionBase & {
     readonly max?: number | undefined;
     readonly thresholds?: readonly LineChartThreshold[] | undefined;
     readonly height?: LineChartHeight | undefined;
+    readonly needsSource?: 'metrics' | undefined;
+    readonly loading?: boolean | undefined;
 };
 
 // @public
@@ -279,14 +282,23 @@ export type DetailListRow = {
     readonly meta?: Cell | undefined;
     readonly to?: LinkTarget | undefined;
     readonly tip?: string | undefined;
+    readonly note?: string | undefined;
     readonly removed?: boolean | undefined;
 };
 
 // @public
 export type DetailListSection = DetailSectionBase & {
     readonly kind: 'list';
+    readonly meta?: string | undefined;
     readonly placement?: DetailPlacement | undefined;
     readonly rows: readonly DetailListRow[];
+};
+
+// @public
+export type DetailMetersSection = DetailSectionBase & {
+    readonly kind: 'meters';
+    readonly placement?: DetailPlacement | undefined;
+    readonly items: readonly MeterStripItem[];
 };
 
 // @public
@@ -326,7 +338,7 @@ export type DetailPageViewV1 = {
 export type DetailPlacement = 'main' | 'aside';
 
 // @public
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
+export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailMetersSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
 
 // @public
 export type DetailSectionBase = {
@@ -335,12 +347,14 @@ export type DetailSectionBase = {
     readonly count?: number | undefined;
     readonly action?: { readonly label: string; readonly icon?: IconName | undefined; readonly onSelect: () => void } | undefined;
     readonly priority?: number | undefined;
+    readonly covers?: readonly string[] | undefined;
 };
 
 // @public
 export type DetailSource = {
     readonly state: DetailState;
     readonly view: DetailView | undefined;
+    readonly readAt?: number | undefined;
     readonly refreshing: boolean;
     readonly refresh: () => Promise<void>;
 };
@@ -529,6 +543,7 @@ export type ListPageDefinition<TRow> = {
     readonly getRowKey: (row: TRow) => string;
     readonly searchText: (row: TRow) => string;
     readonly rowMenu?: ((row: TRow) => readonly MenuItem[]) | undefined;
+    readonly rowActions?: ReadonlyArray<{ readonly id: string; readonly label: string; readonly icon?: string | undefined; readonly destructive?: boolean | undefined }> | undefined;
     readonly rowOutlet?: ((row: TRow) => MenuOutlet | undefined) | undefined;
     readonly rowDetail?: ((row: TRow) => RowDetail | undefined) | undefined;
     readonly refreshNotice?: 'updated' | 'none' | undefined;

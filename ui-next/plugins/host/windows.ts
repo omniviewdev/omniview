@@ -5,6 +5,9 @@ import { MAIN_WINDOW } from '../../shell/session/window';
 
 // A window of the app opening another (ch16 S64, S30), over the host's window service. Only where the app has native windows: a browser serves one window, so there the request is refused with a reason.
 
+/** The slot of a window's state that holds the routes of its tabs with unsaved changes. */
+export const UNSAVED_SLOT = 'unsaved';
+
 type Listed = ReadonlyArray<{ readonly name: string; readonly kind: string }>;
 
 /** What the host's window service gives a window (`WindowClient`), as far as this reads it. */
@@ -13,6 +16,10 @@ export type WindowService = {
   /** Opens a workspace window that starts with this session document; resolves when the window exists. Given a point in the pixels of the window it names, the window opens under it. */
   readonly open: (session: string, at?: WindowPoint & { readonly window: string }) => Promise<unknown>;
   readonly close: (name: string) => Promise<unknown>;
+  /** What each open window saved, by window name and slot (`ListStates`). Absent: none is asked. */
+  readonly states?: (() => Promise<Readonly<Record<string, Readonly<Record<string, string | undefined>> | undefined>>>) | undefined;
+  /** Keeps a text in a slot of the window's state (`SaveState`), which `states` lists. Absent: nothing is kept. */
+  readonly save?: ((name: string, slot: string, text: string) => Promise<unknown>) | undefined;
   /** The windows that are open, in creation order. */
   readonly list: () => Promise<Listed>;
   readonly focus: (name: string) => Promise<unknown>;
@@ -20,6 +27,10 @@ export type WindowService = {
   readonly place: (name: string, x: number, y: number) => Promise<unknown>;
   /** The size of a window's viewport: by it the service finds a window's content on the screen, to place a window by a point of it. */
   readonly viewport: (name: string, width: number, height: number) => Promise<unknown>;
+  /** Tells the host which tabs of a window hold unsaved changes, each with its title and the plugin of its page: it asks before it lets them go, at a close and before that plugin ends. */
+  readonly unsaved: (name: string, tabs: ReadonlyArray<{ readonly id: string; readonly title: string; readonly plugin: string }>) => Promise<unknown>;
+  /** Asks in the app's question window whether the unsaved changes of these tabs may be lost. */
+  readonly confirmDiscard: (name: string, tabs: ReadonlyArray<{ readonly id: string; readonly title: string }>) => Promise<boolean>;
   /**
    * The service's drag session of a tab dragged out of a strip over the other windows (`backend/window/drag.go`). `beginDrag` starts it with the tab as saved, `moveDrag` follows the pointer in this window's pixels, `endDrag` drops the tab on the window under the
    * pointer and answers whether that window took it and which window was under the pointer (empty when none was), and `cancelDrag` ends it with no drop. The window dropped on answers with `respondDrop`: whether it took the tab, and the id the tab has there.
@@ -81,6 +92,27 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
       own().then(async (self) => service.viewport(self, window.innerWidth, window.innerHeight)).catch(warn('the viewport could not be told'));
     }
   };
+
+  // What a page holds goes with its window, so the host is told of it: at the start too, for a page that loaded again holds nothing of the one before it. One word is on its way at a time, so that they
+  // arrive in order, each says what there is when it leaves, and what the host did not take is said again at the next change.
+  let held: string | undefined;
+  let word = Promise.resolve();
+  const reportUnsaved = () => {
+    word = word.then(async () => {
+      const { order, tabs: open } = tabs.getSnapshot();
+      const unsaved = order.flatMap((id) => (open[id]?.flags.unsaved ? [{ id, title: open[id].face.title, plugin: open[id].location.route.plugin }] : []));
+      const said = JSON.stringify(unsaved);
+      if (said !== held) {
+        await service.unsaved(await own(), unsaved);
+        // Which connections they are on is told by their routes, which a question of another window reads (`connections/reach.ts`).
+        await service.save?.(await own(), UNSAVED_SLOT, JSON.stringify(order.flatMap((id) => (open[id]?.flags.unsaved ? [open[id].location.route] : []))));
+        held = said;
+      }
+    }).catch(warn('the unsaved changes could not be told'));
+  };
+
+  tabs.subscribe(reportUnsaved);
+  reportUnsaved();
 
   window.addEventListener('resize', report);
   service.on('windows/drag/begin', () => {
@@ -306,7 +338,11 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
   const stranding = () => Object.values(panel.getSnapshot().sessions).some((session) => session.state === 'starting' || session.state === 'running');
   tabs.subscribeTo((state) => state.order.length === 0, (empty) => {
     if (empty && !stranding()) {
-      void own().then(async (name) => (name !== MAIN_WINDOW && tabs.getSnapshot().order.length === 0 && !stranding() ? service.close(name) : undefined)).catch(warn('the window could not be closed'));
+      // The host hears that nothing is unsaved before it is asked to close: the other way round it would ask about a draft that was just discarded.
+      void own().then(async (name) => {
+        await word;
+        return name !== MAIN_WINDOW && tabs.getSnapshot().order.length === 0 && !stranding() ? service.close(name) : undefined;
+      }).catch(warn('the window could not be closed'));
     }
   });
 

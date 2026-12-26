@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -274,6 +275,55 @@ func TestAPluginThatIsOutIsAskedUntilItAnswers(t *testing.T) {
 		time.Sleep(10 * countsRetryMost)
 		require.Equal(t, []string{"Lease unavailable", "Node 60"}, rig.told(t, view))
 		require.Len(t, rig.questions(), 11)
+	})
+}
+
+// A limit may pass: a cluster that throttles for a moment is said in the same words as an answer that will never fit. It is asked a few times, further apart
+// each time, and then no more.
+func TestAQuestionOverALimitIsAskedAFewTimesAndThenNoMore(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCountsRig(t)
+		rig.says["Node"] = exactly(60)
+		for range 10 {
+			rig.fails["Node"] = append(rig.fails["Node"], resourcev2.NewError("RESOURCE_LIMIT", "too large"))
+		}
+		_, ctx := rig.window(t)
+		view := rig.counts(ctx, t, nil, "Node")
+		require.Equal(t, []string{"Node unavailable"}, rig.told(t, view))
+		time.Sleep(10 * countsRetryMost)
+		require.Equal(t, []string{"Node", "Node", "Node", "Node"}, rig.questions())
+		require.Equal(t, []string{"Node unavailable"}, rig.told(t, view))
+	})
+}
+
+func TestACountOfAClusterThatThrottledForAMomentIsAnswered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCountsRig(t)
+		rig.says["Node"] = exactly(60)
+		for range 2 {
+			rig.fails["Node"] = append(rig.fails["Node"], resourcev2.NewError("RESOURCE_LIMIT", "throttled"))
+		}
+		_, ctx := rig.window(t)
+		view := rig.counts(ctx, t, nil, "Node")
+		require.Equal(t, []string{"Node unavailable"}, rig.told(t, view))
+		time.Sleep(countsRetryMost)
+		require.Equal(t, []string{"Node 60"}, rig.told(t, view))
+	})
+}
+
+// A host that is only busy answers with the same code, and is asked until it answers.
+func TestAQuestionThatFoundTheHostBusyIsAskedUntilItAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCountsRig(t)
+		rig.says["Node"] = exactly(60)
+		for range 6 {
+			rig.fails["Node"] = append(rig.fails["Node"], apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "saturated")))
+		}
+		_, ctx := rig.window(t)
+		view := rig.counts(ctx, t, nil, "Node")
+		require.Equal(t, []string{"Node unavailable"}, rig.told(t, view))
+		time.Sleep(5 * countsRetryMost)
+		require.Equal(t, []string{"Node 60"}, rig.told(t, view))
 	})
 }
 

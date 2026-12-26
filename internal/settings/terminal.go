@@ -166,7 +166,7 @@ func validateTerminalFontFamily(value any) settings.ValidationResult {
 var Terminal = settings.Category{
 	ID:          "terminal",
 	Label:       "Terminal",
-	Description: "Customize the behavior of the terminal",
+	Description: "",
 	Icon:        "LuSquareTerminal",
 	Order:       orderTerminal,
 	Groups:      terminalGroups(),
@@ -193,7 +193,7 @@ var Terminal = settings.Category{
 			Type:        settings.Text,
 			Label:       "Startup shell",
 			Default:     defaultShell(),
-			Description: "The default shell to use when opening a terminal",
+			Description: "",
 			Validator: func(value interface{}) settings.ValidationResult {
 				val, ok := value.(string)
 				if !ok {
@@ -243,7 +243,7 @@ var Terminal = settings.Category{
 			Type:        settings.Text,
 			Label:       "Color scheme",
 			Default:     themeApplication,
-			Description: "The color theme for the terminal",
+			Description: "",
 			Options: []settings.SettingOption{
 				{Value: themeApplication, Label: "Application", Description: ""},
 				{Value: "dracula", Label: "Dracula", Description: ""},
@@ -272,7 +272,7 @@ var Terminal = settings.Category{
 			Type:        settings.Integer,
 			Label:       "Font size",
 			Default:     defaultTerminalFontSize,
-			Description: "The size of the font in the terminal, in pixels, from 6 to 72.",
+			Description: "",
 			Validator:   terminalWholeNumber("font_size", "Enter a whole number of pixels from 6 to 72.", minTerminalFontSize, maxTerminalFontSize),
 		},
 		"fontFamily": {
@@ -303,7 +303,7 @@ var Terminal = settings.Category{
 			Type:        settings.Integer,
 			Label:       "Scrollback lines",
 			Default:     defaultTerminalScrollback,
-			Description: "Lines the terminal keeps above the screen, from 0 to 100000. A larger value uses more memory for each terminal.",
+			Description: "",
 			Validator:   terminalWholeNumber("scrollback", "Enter a whole number of lines from 0 to 100000.", 0, maxTerminalScrollback),
 		},
 		"cursorStyle": {
@@ -311,7 +311,7 @@ var Terminal = settings.Category{
 			Type:        settings.Text,
 			Label:       "Cursor style",
 			Default:     "block",
-			Description: "The style of the cursor in the terminal",
+			Description: "",
 			Validator:   terminalChoice("cursor_style", "Choose block, underline or bar.", "block", "underline", "bar"),
 			Options: []settings.SettingOption{
 				{Value: "block", Label: "Block", Description: ""},
@@ -324,7 +324,7 @@ var Terminal = settings.Category{
 			Type:        settings.Toggle,
 			Label:       "Cursor blink",
 			Default:     true,
-			Description: "Whether the cursor should blink in the terminal",
+			Description: "",
 		},
 		settingCursorBlinkNext: {
 			ID:          settingCursorBlinkNext,
@@ -376,7 +376,8 @@ var Terminal = settings.Category{
 			Type:        settings.Toggle,
 			Label:       "Copy on select",
 			Default:     false,
-			Description: "Copy the selected text to the clipboard when you finish selecting it with the mouse.",
+			Description: "",
+			Keywords:    []string{"clipboard"},
 		},
 		"multiLinePasteWarning": {
 			ID:          "multiLinePasteWarning",
@@ -396,14 +397,14 @@ var Terminal = settings.Category{
 			Type:        settings.Toggle,
 			Label:       "Confirm closing running sessions",
 			Default:     true,
-			Description: "Ask before closing a terminal that has a program running in it. When off, closing a terminal ends its program at once.",
+			Description: "When off, closing a terminal ends its program.",
 		},
 		settingWordSeparators: {
 			ID:          settingWordSeparators,
 			Type:        settings.Text,
 			Label:       "Word separators",
 			Default:     defaultWordSeparators,
-			Description: "The characters that end a word when you double-click in the terminal to select it.",
+			Description: "Double-click selects up to one of these characters.",
 			Validator:   validateWordSeparators,
 		},
 	}, terminalRows()...),

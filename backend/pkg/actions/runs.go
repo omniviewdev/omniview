@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -19,6 +20,8 @@ const (
 	actionTerminalRetention   = 30 * time.Second
 	actionObservationLifetime = 10 * time.Minute
 	actionStartupTimeout      = 30 * time.Second
+	// A write's first event waits on the server's own admission, which may be as slow as any write that is one call.
+	actionWriteStartupTimeout = time.Minute
 	actionSnapshotBudget      = 64 * 1024
 	actionRealmQuota          = 32
 	actionTotalQuota          = 64
@@ -41,6 +44,9 @@ type ActionEventDTO struct {
 	Data     *resourcev2.Value                `json:"data,omitempty"`
 	Error    *apperror.AppError               `json:"error,omitempty"`
 	Activity *resourcev2.ActivityPresentation `json:"activity,omitempty"`
+	// Run is how the run stands, apart from Activity: only the activity of the action takes it. It is in no JSON, so that no window,
+	// agent or store that a snapshot is sent to gets a producer's log.
+	Run *resourcev2.ActivityRun `json:"-"`
 }
 
 // ActionSnapshot is the latest event and its position in an action stream.
@@ -73,6 +79,7 @@ type actionReservation struct {
 	record        func(ActionSnapshot)
 	affected      actionAffectedObserver
 	ready         *resourcev2.ActivityPresentation
+	stoppable     *stoppableRun // Nil for a run that an end does not ask about.
 }
 
 type actionHandle struct {
@@ -96,17 +103,24 @@ type actionHandle struct {
 	record          func(ActionSnapshot)
 	affected        actionAffectedObserver
 	observationDone chan struct{}
+	stoppable       *stoppableRun
 }
 
 // Runs manages pending and accepted action streams and their owner-bound handles.
 type Runs struct {
-	mu        sync.Mutex
-	pending   map[*actionReservation]struct{}
-	entries   map[string]*actionHandle
-	blocked   map[string]bool
-	grants    map[string]int // The runs in flight of each grant of an automation, by the grant's id.
-	previews  map[invocation.Principal]int
-	accesses  map[string]int // The provider access calls in flight of each caller, by grant or by owner.
+	mu       sync.Mutex
+	pending  map[*actionReservation]struct{}
+	entries  map[string]*actionHandle
+	blocked  map[string]bool
+	grants   map[string]int // The runs in flight of each grant of an automation, by the grant's id.
+	previews map[invocation.Principal]int
+	accesses map[string]int             // The provider access calls in flight of each caller, by grant or by owner.
+	awaited  map[*stoppableRun]struct{} // The writes that are sent and not answered, of the lanes that no reservation tracks.
+	ending   map[*endHold]struct{}
+	tracked  uint64
+	changed  chan struct{} // Closed and made anew when a run that an end cuts off starts, is accepted or ends.
+	// idle is closed and made anew when an end that waits for nothing to be lost may go on: with changed, and when the windows hold other drafts.
+	idle      chan struct{}
 	closed    bool
 	afterFunc func(time.Duration, func()) actionTimer
 	// Remote Wails cancellation cannot synchronously reenter delivery.
@@ -122,6 +136,11 @@ func newRuns(emit func(string, ActionSnapshot)) *Runs {
 		grants:    make(map[string]int),
 		previews:  make(map[invocation.Principal]int),
 		accesses:  make(map[string]int),
+		awaited:   make(map[*stoppableRun]struct{}),
+		ending:    make(map[*endHold]struct{}),
+		tracked:   0,
+		changed:   make(chan struct{}),
+		idle:      make(chan struct{}),
 		closed:    false,
 		afterFunc: func(d time.Duration, fn func()) actionTimer { return time.AfterFunc(d, fn) },
 		emit:      emit,
@@ -228,6 +247,9 @@ func (r *Runs) reserve(request invocation.Request, cancel context.CancelFunc) (*
 	if r.closed || r.blocked[provider] {
 		return nil, unavailableAction()
 	}
+	if err := r.endingLocked(provider, "", request.Target().Connection); err != nil {
+		return nil, err
+	}
 	count := 0
 	for pending := range r.pending {
 		if pending.request.Principal() == request.Principal() {
@@ -272,6 +294,7 @@ func (r *Runs) release(reservation *actionReservation) {
 
 func (r *Runs) releaseLocked(reservation *actionReservation) {
 	delete(r.pending, reservation)
+	r.changedLocked()
 	if reservation.recordDone != nil {
 		close(reservation.recordDone)
 	}
@@ -287,6 +310,7 @@ func (r *Runs) commit(ctx context.Context, reservation *actionReservation) (*act
 		return nil, err
 	}
 	r.releaseLocked(reservation)
+	ready, run := splitRun(reservation.ready)
 	handle := &actionHandle{
 		delivery:      sync.Mutex{},
 		id:            uuid.NewString(),
@@ -300,7 +324,7 @@ func (r *Runs) commit(ctx context.Context, reservation *actionReservation) (*act
 		detachOnly:    reservation.detachOnly,
 		snapshot: ActionSnapshot{
 			Sequence:          1,
-			Event:             ActionEventDTO{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: reservation.ready},
+			Event:             ActionEventDTO{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: ready, Run: run},
 			Terminal:          false,
 			ResultUnavailable: false,
 		},
@@ -311,6 +335,7 @@ func (r *Runs) commit(ctx context.Context, reservation *actionReservation) (*act
 		record:          reservation.record,
 		affected:        reservation.affected,
 		observationDone: make(chan struct{}),
+		stoppable:       reservation.stoppable,
 	}
 	r.entries[handle.id] = handle
 	if !handle.detached && handle.observer == nil {
@@ -364,7 +389,7 @@ func (r *Runs) cancelOwned(ctx context.Context, id string) error {
 		r.removeLocked(handle)
 		r.mu.Unlock()
 		handle.cancel()
-		r.finishRemoval(handle)
+		r.finishRemoval(handle, "")
 		return nil
 	}
 
@@ -390,6 +415,7 @@ func (handle *actionHandle) observe(snapshot ActionSnapshot) {
 	if handle.record != nil {
 		handle.record(snapshot)
 	}
+	snapshot.Event.Run = nil // For the activity of the action only.
 	if handle.observer != nil && (snapshot.Event.Type != sdkaction.EventReady || snapshot.Event.Activity != nil) {
 		handle.observer(snapshot)
 	}
@@ -452,6 +478,9 @@ func (r *Runs) update(handle *actionHandle, event ActionEventDTO, terminal bool)
 		stopActionTimer(&handle.lifetimeTimer)
 		handle.terminalTimer = r.afterFunc(actionTerminalRetention, func() { r.expire(handle, false) })
 	}
+	if terminal {
+		r.changedLocked()
+	}
 	snapshot, attached, emit := handle.snapshot, handle.attached, r.emit
 	r.mu.Unlock()
 	handle.observe(snapshot)
@@ -488,12 +517,14 @@ func (r *Runs) removeLocked(handle *actionHandle) {
 	}
 	// Keep closing handles discoverable by concurrent stop calls until fenced.
 	handle.closing = true
+	r.changedLocked()
 	close(handle.observationDone)
 	r.detachLocked(handle)
 	stopActionTimer(&handle.terminalTimer)
 }
 
-func (r *Runs) finishRemoval(handle *actionHandle) {
+// finishRemoval ends the observation of a handle that was removed. why is what a person is told of a run whose end is not known, or nothing.
+func (r *Runs) finishRemoval(handle *actionHandle, why string) {
 	handle.delivery.Lock()
 	defer handle.delivery.Unlock()
 	r.mu.Lock()
@@ -503,6 +534,9 @@ func (r *Runs) finishRemoval(handle *actionHandle) {
 	}
 	if !handle.snapshot.Terminal && handle.tracksOutcome() {
 		handle.snapshot = actionObservationLost(handle)
+		if why != "" {
+			handle.snapshot.Event.Error.Detail = why
+		}
 		snapshot := handle.snapshot
 		r.mu.Unlock()
 		handle.observe(snapshot)
@@ -526,7 +560,7 @@ func (r *Runs) expireUnattached(handle *actionHandle) {
 	r.removeLocked(handle)
 	r.mu.Unlock()
 	handle.cancel()
-	r.finishRemoval(handle)
+	r.finishRemoval(handle, "")
 }
 
 func (r *Runs) expire(handle *actionHandle, observationTimeout bool) {
@@ -562,6 +596,9 @@ func actionObservationLost(handle *actionHandle) ActionSnapshot {
 	return ActionSnapshot{Sequence: handle.snapshot.Sequence + 1, Terminal: true, Event: actionObservationLostEvent(handle.request.ID()), ResultUnavailable: false}
 }
 
+// observationLostCode is of the end that the host makes for a run it can no longer see.
+const observationLostCode = "ACTIVITY_OBSERVATION_LOST"
+
 func actionObservationLostEvent(requestID string) ActionEventDTO {
 	return ActionEventDTO{
 		Type: sdkaction.EventUnknown,
@@ -575,7 +612,7 @@ func actionObservationLostEvent(requestID string) ActionEventDTO {
 			Instance:    "",
 			Suggestions: nil,
 			Actions:     nil,
-			Code:        "ACTIVITY_OBSERVATION_LOST",
+			Code:        observationLostCode,
 			RequestID:   requestID,
 			Recovery:    actionObservationLostRecovery,
 			Location:    nil,
@@ -656,8 +693,12 @@ func (r *Runs) stop(provider string, all bool) {
 	for _, handle := range handles {
 		handle.cancel()
 	}
+	why := hostactivity.PluginStopped
+	if all {
+		why = hostactivity.HostStopped
+	}
 	for _, handle := range handles {
-		r.finishRemoval(handle)
+		r.finishRemoval(handle, why)
 	}
 	for _, reservation := range pending {
 		if reservation.recordDone != nil {

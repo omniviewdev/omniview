@@ -11,7 +11,7 @@ import (
 )
 
 func TestUnavailableConsentChildDoesNotStartHost(t *testing.T) {
-	require.Nil(t, NewPresenter((*application.App)(nil)))
+	require.Nil(t, NewPresenter((*application.App)(nil), nil))
 	handled, exit := RunChild([]string{childArgument}, embed.FS{})
 	require.True(t, handled)
 	require.NotZero(t, exit)

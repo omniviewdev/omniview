@@ -49,7 +49,7 @@ export function useRecordingActivity(plugin: string, connection: string, recordi
     }
 
     if (!recording.environment || starting > 0) {
-      entry.task ??= activity.start('Starting graph recording');
+      entry.task ??= activity.start('Starting graph recording', key);
       if (!recording.environment) {
         entry.task.update('Waiting for the recording environment');
       } else {

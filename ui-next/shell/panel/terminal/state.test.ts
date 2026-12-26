@@ -289,6 +289,12 @@ describe('a terminal this page lost, and one the host closed when no tab took it
       expect(exitLine(lost('taken-over'))).toBe(`[${TAKEN}]`);
     });
 
+    it('says that the host no longer holds a resource shell, names no other tab, and states no cause that it does not know', () => {
+      const released = snap('ended', { exit: { closedBy: 'released' } });
+      expect(exitLine(released)).toBe('[Process closed: Omniview no longer holds it (its plugin may have been reloaded or stopped)]');
+      expect(laneOf(released)).toEqual({ words: 'Closed: Omniview no longer holds it (its plugin may have been reloaded or stopped)', note: 'Input is off. Its output stays readable here.' });
+    });
+
     it('says that the process was closed when no tab took it back in time', () => {
       expect(exitLine(snap('ended', { exit: { closedBy: 'detach-timeout' } }))).toBe('[Process closed: no tab took it back in time]');
     });

@@ -34,6 +34,8 @@ export type FormActionsProps = {
   readonly tone?: ButtonTone | undefined;
   /** What stands at the start of the lane, which pushes the commands to the end: a short muted note, the state of an operation. */
   readonly lead?: ReactNode;
+  /** A command that is off has its reason as a tip too: for a lane whose reason is printed out of the person's sight, as at the head of a long form. */
+  readonly reasonTips?: boolean | undefined;
   /** The command that takes the focus when the lane mounts: Cancel, where the safe answer should be under Enter, or the primary. Use it only inside a dialog, never on a page. */
   readonly autoFocus?: 'cancel' | 'primary' | undefined;
 } & DataAttributes;
@@ -42,9 +44,10 @@ type CommandProps = {
   readonly action: FormAction;
   readonly variant: 'secondary' | 'primary';
   readonly tone?: ButtonTone | undefined;
+  readonly tips?: boolean | undefined;
 };
 
-function Command({ action, variant, tone }: CommandProps) {
+function Command({ action, variant, tone, tips }: CommandProps) {
   return (
     <Button
       variant={variant}
@@ -52,6 +55,7 @@ function Command({ action, variant, tone }: CommandProps) {
       icon={action.icon}
       busy={action.busy}
       disabledReason={action.disabledReason}
+      data-ov-tip={tips === true ? action.disabledReason : undefined}
       data-ov-part={variant}
       onClick={() => {
         action.onSelect();
@@ -69,7 +73,7 @@ function Command({ action, variant, tone }: CommandProps) {
  * @category Actions
  * @icon clipboard-check
  */
-export function FormActions({ primary, secondary, cancel, tone = 'neutral', lead, autoFocus, ...rest }: FormActionsProps) {
+export function FormActions({ primary, secondary, cancel, tone = 'neutral', lead, autoFocus, reasonTips, ...rest }: FormActionsProps) {
   const root = useRef<HTMLDivElement>(null);
 
   // The focus is taken in the lane's own effect, as a field takes it: what presents the lane may open itself in its own layout effect, and a control of a surface that is not open yet cannot take the focus.
@@ -81,7 +85,25 @@ export function FormActions({ primary, secondary, cancel, tone = 'neutral', lead
 
   const hasLead = lead !== undefined && lead !== null && typeof lead !== 'boolean';
   return (
-    <div {...dataAttributes(rest)} ref={root} className={styles.root} role="group" data-ov-part="actions">
+    <div
+      {...dataAttributes(rest)}
+      ref={root}
+      className={styles.root}
+      role="group"
+      data-ov-part="actions"
+      // A press that began before the command was there is no answer to it: the second click of a double click, and an Enter that is still held down.
+      onClickCapture={(event) => {
+        if (event.detail > 1) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      onKeyDownCapture={(event) => {
+        if (event.key === 'Enter' && event.repeat) {
+          event.preventDefault();
+        }
+      }}
+    >
       {hasLead ? (
         <div className={styles.lead} data-ov-part="lead">
           {lead}
@@ -97,8 +119,8 @@ export function FormActions({ primary, secondary, cancel, tone = 'neutral', lead
           {cancel.label}
         </Button>
       )}
-      {secondary?.map((action) => <Command key={action.label} action={action} variant="secondary" />)}
-      {primary === undefined ? null : <Command action={primary} variant="primary" tone={tone} />}
+      {secondary?.map((action) => <Command key={action.label} action={action} variant="secondary" tips={reasonTips} />)}
+      {primary === undefined ? null : <Command action={primary} variant="primary" tone={tone} tips={reasonTips} />}
     </div>
   );
 }

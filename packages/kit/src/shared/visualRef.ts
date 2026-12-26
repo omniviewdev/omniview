@@ -8,6 +8,11 @@ export type VisualRef = {
   readonly visual?: string | undefined;
   readonly type?: string | undefined;
   readonly fallback?: IconName | undefined;
+  /**
+   * What the glyph says is not said by the words beside it (the act of a page: an upgrade; the type of a thing among others), so it stays as a small mark in the corner when the thing's own picture takes its place. Until then, and for a thing
+   * that has none, the glyph is drawn alone, as without this.
+   */
+  readonly marked?: boolean | undefined;
 };
 
 /**

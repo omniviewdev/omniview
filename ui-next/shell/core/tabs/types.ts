@@ -66,6 +66,8 @@ export type VisualSubject = {
   readonly visual?: string | undefined;
   readonly type?: string | undefined;
   readonly fallback?: string | undefined;
+  /** The glyph stays as a mark in the corner of the resource's own picture (the kit's `ResourceGlyph`). */
+  readonly marked?: boolean | undefined;
 };
 
 /** The hues a plugin's icon is drawn in: the design's brand hues (the token scale has seven). */

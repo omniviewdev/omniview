@@ -3,13 +3,17 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useContext } from 'react';
 import { LinkProvider, type Cell, type LinkHandler } from '@omniviewdev/kit';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTableColumn, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { DetailFocus } from '../plugins/host/DetailFocus';
 import { createLinkHandler } from '../plugins/host/links';
 import type { TabsStore } from '../shell';
 import { StagedPageContext } from '../shell/tabs/settle';
+import { CoveredChecks } from './coveredChecks';
 import { DetailPage } from './DetailPage';
+// The chunks a page loads late are loaded with the file, so that their load is not on a test's clock.
+import './RowNote';
 import { forgetRefusals } from './sectionCells';
 import { SECTION_LIMITS } from './sectionLimits';
 
@@ -343,6 +347,40 @@ describe('a long text', () => {
     expect(section('cells').querySelector(`[data-ov-full="${clipped}"]`)).not.toBeNull();
     expect(screen.queryByRole('img', { name: /^No / })).toBeNull();
     expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('opens the whole words of a list row that has a note, keeps the row one line, and copies them', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const note = `${'the valve does not answer. '.repeat(40)}end`;
+    const listed: DetailSection = {
+      id: 'conditions', kind: 'list', title: 'Conditions',
+      rows: [{ id: 'one', lead: { kind: 'status', label: 'Settled', role: 'attention' }, title: { kind: 'text', text: 'False \u00b7 Stuck' }, meta: { kind: 'age', at: Date.parse('2026-11-17T02:09:00Z') }, tip: note, note }],
+    };
+    render(page([listed]));
+
+    const row = within(section('conditions')).getByRole('button', { name: /Settled/ });
+    expect(section('conditions').querySelector('[data-ov-part="detail"]')).toBeNull();
+    fireEvent.click(row);
+    // jsdom's own style sheet hides an element with `popover`, open or not, so the card is found by what it is and not by its role.
+    const card = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Settled"]')!;
+    // The card is its own chunk: wait for it, however long a busy machine takes to load it.
+    await vi.waitFor(() => {
+      expect(card.querySelector('[data-ov-selectable]')).toHaveTextContent(note);
+    });
+    const button = () => card.querySelector<HTMLButtonElement>('button')!;
+    expect(button()).toHaveTextContent('Copy');
+    fireEvent.click(button());
+    await vi.waitFor(() => {
+      expect(button()).toHaveTextContent('Copied');
+    });
+    expect(writeText).toHaveBeenCalledWith(`Settled\nFalse \u00b7 Stuck\n2026-11-17T02:09:00.000Z\n${note}`);
+  });
+
+  it('draws the short words of a list heading after its count', () => {
+    const listed: DetailSection = { id: 'conditions', kind: 'list', title: 'Conditions', count: 6, meta: '2 not OK', rows: [{ id: 'one', title: { kind: 'text', text: 'Ready' } }] };
+    render(page([listed]));
+    expect(section('conditions').querySelector('[data-ov-part="meta"]')).toHaveTextContent('2 not OK');
   });
 
   it('keeps the status and its word when only its tip is over the limit, and clips the tip', () => {
@@ -1217,11 +1255,105 @@ describe('a section whose data is not what its kind says', () => {
     expect(within(section('broken')).getByRole('alert')).toHaveTextContent('This section failed to display.');
   });
 
+  it.each(['main', 'aside'] as const)('draws two sections of one id in the %s column, and takes both away with the data that gave them', (placement) => {
+    const facts = (id: string, title: string): DetailSection => ({ id, kind: 'kv', title, placement, rows: [{ label: 'Bay', cell: { kind: 'text', text: title } }] });
+    const twins = [facts('twin', 'First'), facts('twin', 'Second')];
+    const drawn = () => [...document.querySelectorAll('[data-detail-section="twin"]')].map((card) => within(card as HTMLElement).getByRole('heading').textContent);
+    const { rerender } = render(page([facts('one', 'One'), ...twins]));
+    expect(drawn()).toEqual(['First', 'Second']);
+
+    rerender(page([facts('one', 'One'), facts('two', 'Two'), ...twins]));
+    expect(drawn()).toEqual(['First', 'Second']);
+    rerender(page([facts('one', 'One')]));
+    expect(drawn()).toEqual([]);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
   it('leaves out what is no section at all, as it leaves out a kind it does not know, and draws the others', () => {
     render(page([details, null, undefined, 7, { id: 'map', kind: 'map', title: 'Map' }, recent] as unknown as readonly DetailSection[]));
 
     expectTheRestStays();
     expect(document.querySelectorAll('[data-detail-section]')).toHaveLength(2);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('a section of meters', () => {
+  it('draws each amount against what bounds it in the kit meter, in the section card, and is left out without an item', () => {
+    const load: DetailSection = {
+      id: 'load',
+      kind: 'meters',
+      title: 'Load now',
+      items: [{ id: 'mass', label: 'Mass', value: 250, references: [{ role: 'ceiling', name: 'Rating', value: 500 }], format: (amount) => `${String(amount)} kg` }],
+    };
+    render(page([load, { id: 'none', kind: 'meters', title: 'Nothing', items: [] }]));
+
+    expect(within(section('load')).getByRole('group', { name: 'Load now' })).toBeTruthy();
+    expect(within(section('load')).getByRole('img', { name: /^Mass, 250 kg: 50% of rating \(500 kg\)/ })).toBeTruthy();
+    expect(document.querySelector('[data-detail-section="none"]')).toBeNull();
+  });
+});
+
+describe('what a page does when a section comes above what is read', () => {
+  const made = (id: string): DetailSection => ({ id, kind: 'kv', title: id, rows: [{ label: 'Site', cell: text('north') }] });
+  const read = [made('a'), made('b'), made('c')];
+
+  /** Lays the sections out as a browser would: under one another, 100 px each and one named `tall` 300, less what is scrolled. */
+  const layOut = () => vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function box(this: Element) {
+    const region = this.closest('[data-ov-part="view-frame-body"]');
+    const all = [...document.querySelectorAll('[data-detail-section]')];
+    const place = all.indexOf(this);
+    const high = (one: Element) => (one.getAttribute('data-detail-section') === 'tall' ? 300 : 100);
+    const top = place < 0 || region === null ? 0 : all.slice(0, place).reduce((sum, one) => sum + high(one), 0) - region.scrollTop;
+    const found: DOMRect = { top, bottom: top + (place < 0 ? 600 : high(this)), left: 0, right: 0, x: 0, y: top, width: 0, height: 0, toJSON: () => undefined };
+    return found;
+  });
+
+  it('keeps what is read where it is once the person scrolled, and leaves a page at its start', () => {
+    layOut();
+    const view = render(page(read));
+    const region = screen.getByRole('region', { name: 'Widget content' });
+    const scrollTo = (top: number) => {
+      region.scrollTop = top;
+      fireEvent.scroll(region);
+    };
+
+    scrollTo(150);
+    view.rerender(page([made('first'), ...read]));
+    expect(region.scrollTop).toBe(250);
+    view.rerender(page(read));
+    expect(region.scrollTop).toBe(150);
+    // The same sections again move nothing, whatever else changed.
+    view.rerender(page([...read]));
+    expect(region.scrollTop).toBe(150);
+
+    scrollTo(0);
+    view.rerender(page([made('first'), ...read]));
+    expect(region.scrollTop).toBe(0);
+  });
+
+  it('holds what takes most of the view, so that one that comes back above it does not move it', () => {
+    layOut();
+    const sections = [made('a'), made('b'), made('tall')];
+    const view = render(page([made('problem'), ...sections]));
+    const region = screen.getByRole('region', { name: 'Widget content' });
+    region.scrollTop = 250;
+    fireEvent.scroll(region);
+
+    // The problem goes, and a section that stood aside for it comes back above what is read.
+    view.rerender(page([made('a'), made('b'), made('usage'), made('tall')]));
+    expect(region.scrollTop).toBe(250);
+    view.rerender(page([made('a'), made('b'), made('tall')]));
+    expect(region.scrollTop).toBe(150);
+  });
+
+  it('tells the host\'s own sections which checks the page has already said', () => {
+    const Probe = () => <p>covered: {[...useContext(CoveredChecks)].join(' ')}</p>;
+    const said = { ...made('problem'), covers: ['alpha/one', 'alpha/two', 7] } as unknown as DetailSection;
+    const view = render(<DetailPage definition={definition} params={{ name: 'lathe-4' }} source={sourceOf([said, made('a')])} hostSections={<Probe />} />);
+
+    expect(screen.getByText(/covered:/).textContent).toBe('covered: alpha/one alpha/two');
+    view.rerender(<DetailPage definition={definition} params={{ name: 'lathe-4' }} source={sourceOf([made('a')])} hostSections={<Probe />} />);
+    expect(screen.getByText(/covered:/).textContent).toBe('covered: ');
   });
 });

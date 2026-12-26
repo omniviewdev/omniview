@@ -1,5 +1,6 @@
 import { Button, DataTable, IconButton, Line, Notice, SectionCard, Text, type DataTableColumn } from '@omniviewdev/kit';
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { CoveredChecks } from '../../../page/coveredChecks';
 import { ConditionCell } from '../../../shell/panel/problems/ConditionCell';
 import type { Condition } from '../../../shell/panel/problems/types';
 import { DETAILS_ICON, detailsLabel, RETRY_LABEL } from '../../../shell/panel/problems/words';
@@ -46,7 +47,10 @@ function columnsOf(details: (row: Condition, from: Element) => void): ReadonlyAr
 export default function FindingsSection({ host, subject, open, showProblems }: FindingsSlotProps) {
   // The slot draws another section for another object.
   const [view] = useState(() => createSubjectFindings(host, subject));
-  const { rows, gap, unjudged, failed } = useSyncExternalStore(view.subscribe, view.getSnapshot);
+  const { rows: held, gap, unjudged, failed } = useSyncExternalStore(view.subscribe, view.getSnapshot);
+  // What a section of the page already says is not told again here. A plugin speaks for its own checks only: an id begins with the one who ships the check.
+  const covered = useContext(CoveredChecks);
+  const rows = covered.size === 0 ? held : held.filter(({ check }) => !(covered.has(check) && check.startsWith(`${subject.plugin}/`)));
   const [opened, setOpened] = useState<Opened | null>(null);
   const [details] = useState(() => (row: Condition, from: Element): void => {
     setOpened({ row, page: pageOf(from) });

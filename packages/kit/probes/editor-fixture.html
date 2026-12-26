@@ -42,7 +42,7 @@
     <script type="module">
       import { createElement, useState } from 'react';
       import { createRoot } from 'react-dom/client';
-      import { CodeEditor, ThemeProvider } from '@omniviewdev/kit';
+      import { Button, CodeEditor, DiffEditor, EditorWorkspace, ThemeProvider } from '@omniviewdev/kit';
       import '@omniviewdev/kit/styles.css';
       import '../../../ui-next/global.css';
 
@@ -102,7 +102,37 @@ ${Array.from({ length: 25 }, (_, i) => `        - name: SETTING_${i}\n          
         });
       }
 
-      createRoot(document.getElementById('root')).render(createElement(ThemeProvider, null, params.has('update')
+      // `?commands`: a caller's commands in the lane of a workspace that draws no identity.
+      const commands = () => createElement(EditorWorkspace, {
+        view: 'source', views: [{ value: 'source', label: 'YAML' }], onViewChange: () => undefined, actions: createElement(Button, null, 'Save'),
+      }, createElement(CodeEditor, { uri: 'editor-commands.yaml', accessibleLabel: 'Editor fixture', language: 'yaml', value }));
+
+      // `?stored`: a stored document with a region folded by default, as a caller that saves shows it: undo begins at the stored text.
+      const managed = (text) => {
+        const lines = text.split('\n');
+        const start = lines.indexOf('  managedFields:');
+        let end = start + 1;
+        while (end < lines.length && lines[end].startsWith('    ')) end++;
+        return start < 0 ? undefined : [{ id: 'metadata.managedFields', verified: true, startLineNumber: start + 1, endLineNumber: end }];
+      };
+      function Stored() {
+        const [{ text, stored }, set] = useState({ text: value, stored: value });
+        // `value` opens with its `managedFields` folded, as a caller's parser verified it.
+        window.editorStored = { value: text, save: (next) => set({ text: next, stored: next }) };
+        const clean = text === stored;
+        return createElement(CodeEditor, {
+          uri: 'editor-stored.yaml', accessibleLabel: 'Editor fixture', language: 'yaml', value: text, undoRestarts: clean,
+          onChange: (next) => set((state) => ({ ...state, text: next })),
+          presentation: clean ? { value: text, documentKey: 'stored', initialFolds: managed(text) } : undefined,
+        });
+      }
+      // `?diff`: a comparison whose one change is far below the first lines.
+      const compared = () => createElement(DiffEditor, {
+        uri: 'editor-diff.yaml', accessibleLabel: 'Editor fixture', language: 'yaml', original: value, modified: value.replace('value: "24"', 'value: "changed"'),
+      });
+
+      createRoot(document.getElementById('root')).render(createElement(ThemeProvider, null, params.has('stored') ? createElement(Stored)
+        : params.has('diff') ? compared() : params.has('commands') ? commands() : params.has('update')
         ? createElement(Updating)
         : createElement(CodeEditor, { uri: 'editor-probe.yaml', accessibleLabel: 'Editor fixture', language: 'yaml', value, schema })));
     </script>

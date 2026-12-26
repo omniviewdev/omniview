@@ -816,6 +816,33 @@ describe('Sheet: the focus when it opens', () => {
     expect(document.activeElement).toBe(help);
   });
 
+  it.each([
+    ['a switch', <button key="s" type="button" role="switch" aria-checked="true" aria-label="First" />],
+    ['a checkbox', <input key="c" type="checkbox" aria-label="First" />],
+    ['the chosen one of a set', <div key="r" role="radiogroup"><button type="button" role="radio" aria-checked="false" tabIndex={-1} aria-label="Other" /><button type="button" role="radio" aria-checked="true" tabIndex={0} aria-label="First" /></div>],
+  ])('enters a form on its first control in order, %s as much as a field to type in', (_, first) => {
+    render(
+      <Sheet title="Run" onClose={noop} data-ov-form="">
+        <button type="button">About</button>
+        {first}
+        <input aria-label="Later" />
+      </Sheet>,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText('First'));
+  });
+
+  it('enters the content, not a control of the head, and waits for content that is on its way', async () => {
+    const form = (ready: boolean) => (
+      <Sheet title="Edit" onClose={noop} data-ov-form="" actions={<button type="button" role="radio" aria-checked="true">Form</button>}>
+        {ready ? <input aria-label="Draft" /> : <p>Loading</p>}
+      </Sheet>
+    );
+    const view = render(form(false));
+    view.rerender(form(true));
+    await act(async () => Promise.resolve());
+    expect(document.activeElement).toBe(screen.getByLabelText('Draft'));
+  });
+
   it('keeps a deliberate return to Close while a form loads', () => {
     const form = (ready: boolean) => (
       <Sheet title="Edit" onClose={noop} data-ov-form={ready ? 'ready' : undefined}>

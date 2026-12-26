@@ -31,6 +31,8 @@ var (
 	// errNotDelivered means a warm child was gone before it took the prompt, so
 	// it never saw one and a new child may be asked instead.
 	errNotDelivered = errors.New("consent child did not take the prompt")
+	// errNoSign means a window that must show itself did not, or stopped.
+	errNoSign = errors.New("consent window shows no sign of life")
 )
 
 const (
@@ -41,6 +43,11 @@ const (
 	warmFailureLimit = 3
 	waylandBackend   = "wayland"
 	x11Backend       = "x11"
+	// drawnLimit is how long the window of an end may take to show its question, and silenceLimit how long it may then say nothing.
+	drawnLimit   = 3 * time.Second
+	silenceLimit = 5 * time.Second
+	// systemLimit is drawnLimit for the system's own dialog: a process starts for it, and nobody is asked after it.
+	systemLimit = 10 * time.Second
 )
 
 // presenter asks in a private native child process, one process for each
@@ -49,8 +56,13 @@ const (
 // and waits for its one prompt frame, so a prompt costs only the time to draw.
 type presenter struct {
 	argument string
+	// system is the argument of the child that asks in the system's own dialog; empty where there is none.
+	system                   string
+	drawnLimit, silenceLimit time.Duration
 	// frame is the host window to center over; nil, or false, centers on the screen.
 	frame func() (application.Rect, bool)
+	// theme is the theme of the app now; nil keeps the page's own.
+	theme func() Theme
 	// life ends with the host. Every child's context derives from it.
 	life   context.Context
 	end    context.CancelFunc
@@ -58,14 +70,18 @@ type presenter struct {
 
 	mu       sync.Mutex
 	warm     *child // started, no prompt yet
+	asking   *child // shows a question that is not followed
+	question string // the id of that question
 	failures int    // warm children in a row that died unused
 }
 
 // NewPresenter confirms in a private native process and keeps the next one
 // warm. The first starts as the application does; each prompt starts its
 // replacement; the host's shutdown ends them all.
-func NewPresenter(app *application.App) access.Approver {
+func NewPresenter(app *application.App, theme func() Theme) Presenter {
 	p := newPresenter(childArgument, hostFrame(app))
+	p.system = systemArgument
+	p.theme = theme
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		p.replenish()
 	})
@@ -76,8 +92,8 @@ func NewPresenter(app *application.App) access.Approver {
 func newPresenter(argument string, frame func() (application.Rect, bool)) *presenter {
 	life, end := context.WithCancel(context.Background())
 	return &presenter{
-		argument: argument, frame: frame, life: life, end: end, reaped: sync.WaitGroup{},
-		mu: sync.Mutex{}, warm: nil, failures: 0,
+		argument: argument, system: "", drawnLimit: drawnLimit, silenceLimit: silenceLimit, frame: frame, theme: nil, life: life, end: end, reaped: sync.WaitGroup{},
+		mu: sync.Mutex{}, warm: nil, asking: nil, question: "", failures: 0,
 	}
 }
 
@@ -102,6 +118,42 @@ func hostFrame(app *application.App) func() (application.Rect, bool) {
 }
 
 func (p *presenter) Approve(ctx context.Context, req access.Confirmation) (bool, error) {
+	return p.approve(ctx, req, nil)
+}
+
+func (p *presenter) ApproveEnd(ctx context.Context, req access.Confirmation, changes <-chan access.EndChange) (bool, error) {
+	now := &followed{changes: changes, question: req}
+	approved, err := p.approve(ctx, req, now)
+	// A wait needs no answer, so it goes on with no window.
+	if err == nil || ctx.Err() != nil || req.Stopping || p.system == "" {
+		return approved, err
+	}
+	deadline, _ := ctx.Deadline()
+	request := prompt{Request: now.question, Challenge: rand.Text(), Deadline: deadline, Theme: Theme{Fixed: "", Dark: "", Light: ""}}
+	body, err := encodePayload(promptFrame{prompt: request, Anchor: nil, Followed: true}, maxPromptBytes)
+	if err != nil {
+		return false, err
+	}
+	c, err := p.spawn(p.system)
+	if err != nil {
+		return false, err
+	}
+	// The system's dialog holds the main thread of its process, which can then not end by itself.
+	defer c.kill()
+	proof, err := p.exchange(ctx, c, false, body, "", now, systemLimit)
+	if err != nil {
+		return false, err
+	}
+	return verifyProof(request, proof)
+}
+
+// followed is the question of an end as it is now. It is read again only after the exchange that follows it.
+type followed struct {
+	changes  <-chan access.EndChange
+	question access.Confirmation
+}
+
+func (p *presenter) approve(ctx context.Context, req access.Confirmation, now *followed) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -112,11 +164,15 @@ func (p *presenter) Approve(ctx context.Context, req access.Confirmation) (bool,
 	if !ok || req.ID == "" {
 		return false, errUnavailable
 	}
+	theme := Theme{Fixed: "", Dark: "", Light: ""}
+	if p.theme != nil {
+		theme = p.theme()
+	}
 	// A new challenge for each attempt: a warm child that was gone before it
 	// took the prompt is replaced by a cold one, which gets a prompt of its own.
 	for useWarm := true; ; useWarm = false {
-		request := prompt{Request: req, Challenge: rand.Text(), Deadline: deadline}
-		body, err := encodePayload(promptFrame{prompt: request, Anchor: p.anchor()}, maxPromptBytes)
+		request := prompt{Request: req, Challenge: rand.Text(), Deadline: deadline, Theme: theme}
+		body, err := encodePayload(promptFrame{prompt: request, Anchor: p.anchor(), Followed: now != nil}, maxPromptBytes)
 		if err != nil {
 			return false, err
 		}
@@ -124,7 +180,7 @@ func (p *presenter) Approve(ctx context.Context, req access.Confirmation) (bool,
 		if err != nil {
 			return false, err
 		}
-		proof, err := p.exchange(ctx, c, warm, body)
+		proof, err := p.exchange(ctx, c, warm, body, req.ID, now, p.drawnLimit)
 		if warm && errors.Is(err, errNotDelivered) {
 			continue
 		}
@@ -138,6 +194,20 @@ func (p *presenter) Approve(ctx context.Context, req access.Confirmation) (bool,
 		}
 		return allowed, proofErr
 	}
+}
+
+func (p *presenter) Front(question string) (bool, bool) {
+	// The broker asks one question at a time, and nothing but this writes to the child of one that is not followed.
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.asking == nil {
+		return false, false
+	}
+	if p.question != question {
+		return false, true
+	}
+	_, err := p.asking.send.Write(raiseOf(question))
+	return err == nil, false
 }
 
 func (p *presenter) anchor() *application.Rect {
@@ -165,7 +235,7 @@ func (p *presenter) acquire(useWarm bool) (*child, bool, error) {
 			return warm, true, nil
 		}
 	}
-	cold, err := p.spawn()
+	cold, err := p.spawn(p.argument)
 	return cold, false, err
 }
 
@@ -177,7 +247,7 @@ func (p *presenter) replenish() {
 	if p.warm != nil || p.failures >= warmFailureLimit || p.life.Err() != nil {
 		return
 	}
-	c, err := p.spawn()
+	c, err := p.spawn(p.argument)
 	if err != nil {
 		p.failures++
 		return
@@ -224,8 +294,9 @@ type child struct {
 	send    *os.File // EOF revokes consent in the child
 	output  *proofBuffer
 	stop    context.CancelFunc // EOF now, then a kill after childWaitDelay
-	done    chan struct{}      // closed once the process is reaped and its profile removed
-	waitErr error              // valid once done is closed
+	kill    func()
+	done    chan struct{} // closed once the process is reaped and its profile removed
+	waitErr error         // valid once done is closed
 }
 
 func (c *child) exited() bool {
@@ -240,7 +311,7 @@ func (c *child) exited() bool {
 // spawn starts a child that waits for its prompt frame on stdin. The profile
 // is a fresh OS-private directory that only this child uses and that goes
 // away with it.
-func (p *presenter) spawn() (*child, error) {
+func (p *presenter) spawn(argument string) (*child, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, errUnavailable
@@ -255,8 +326,8 @@ func (p *presenter) spawn() (*child, error) {
 		return nil, errUnavailable
 	}
 	ctx, stop := context.WithCancel(p.life)
-	c := &child{profile: profile, send: send, output: new(proofBuffer), stop: stop, done: make(chan struct{}), waitErr: nil}
-	cmd := exec.CommandContext(ctx, executable, p.argument)
+	c := &child{profile: profile, send: send, output: &proofBuffer{buffer: bytes.Buffer{}, beats: make(chan struct{}, 1)}, stop: stop, kill: nil, done: make(chan struct{}), waitErr: nil}
+	cmd := exec.CommandContext(ctx, executable, argument)
 	cmd.Env = childEnvironment(profile, os.Environ())
 	cmd.Dir = profile
 	cmd.Stdin = input
@@ -276,6 +347,7 @@ func (p *presenter) spawn() (*child, error) {
 		removeProfile(profile)
 		return nil, errUnavailable
 	}
+	c.kill = func() { _ = cmd.Process.Kill() }
 	go func() {
 		c.waitErr = cmd.Wait()
 		_ = send.Close()
@@ -291,13 +363,28 @@ func (p *presenter) spawn() (*child, error) {
 // stays open across the dialog: EOF revokes consent in the child even if the
 // parent disappears without cancelling its context. While the user decides,
 // the next warm child starts.
-func (p *presenter) exchange(ctx context.Context, c *child, warm bool, body []byte) (decisionProof, error) {
+func (p *presenter) exchange(ctx context.Context, c *child, warm bool, body []byte, question string, now *followed, drawn time.Duration) (decisionProof, error) {
 	defer context.AfterFunc(ctx, c.stop)()
 	writeErr := writePacket(c.send, body)
 	if writeErr == nil {
 		p.replenish()
 	} else {
 		c.stop()
+	}
+	if now == nil && writeErr == nil {
+		p.mu.Lock()
+		p.asking, p.question = c, question
+		p.mu.Unlock()
+		defer func() {
+			p.mu.Lock()
+			p.asking, p.question = nil, ""
+			p.mu.Unlock()
+		}()
+	}
+	if now != nil && writeErr == nil {
+		if err := p.follow(ctx, c, now, drawn); err != nil {
+			return decisionProof{}, err
+		}
 	}
 	<-c.done
 	if err := ctx.Err(); err != nil {
@@ -315,15 +402,64 @@ func (p *presenter) exchange(ctx context.Context, c *child, warm bool, body []by
 	return c.output.proof()
 }
 
+// follow passes the changes of the question on to the child until it is done. It does not wait for a window that is frozen: neither for its
+// answer, nor for its end.
+func (p *presenter) follow(ctx context.Context, c *child, now *followed, drawn time.Duration) error {
+	ended := make(chan struct{})
+	passed := make(chan struct{})
+	defer func() { close(ended); <-passed }()
+	go func() {
+		defer close(passed)
+		for {
+			select {
+			case change := <-now.changes:
+				now.question.Title, now.question.Operations = change.Title, change.Operations
+				if body, err := encodePayload(change, maxPromptBytes); err == nil {
+					_ = writePacket(c.send, body) // A child that is gone ends the exchange itself.
+				}
+			case <-ended:
+				return
+			}
+		}
+	}()
+	sign := time.NewTimer(drawn)
+	defer sign.Stop()
+	for {
+		select {
+		case <-c.done:
+			return nil
+		case <-c.output.beats:
+			sign.Reset(p.silenceLimit)
+		case <-sign.C:
+			c.kill()
+			return errNoSign
+		case <-ctx.Done():
+			c.stop()
+			return ctx.Err()
+		}
+	}
+}
+
 // proofBuffer caps output before decoding; stdout is a private protocol, not a
 // log. Extra output or a truncated frame cannot be mistaken for approval.
-type proofBuffer struct{ buffer bytes.Buffer }
+type proofBuffer struct {
+	buffer bytes.Buffer
+	beats  chan struct{} // Holds one beat until it is heard.
+}
 
 func (p *proofBuffer) Write(data []byte) (int, error) {
 	if p.buffer.Len()+len(data) > maxProofBytes+frameHeaderBytes {
 		return 0, errUnavailable
 	}
-	return p.buffer.Write(data)
+	n, err := p.buffer.Write(data)
+	for bytes.HasPrefix(p.buffer.Bytes(), beat[:]) {
+		p.buffer.Next(len(beat))
+		select {
+		case p.beats <- struct{}{}:
+		default:
+		}
+	}
+	return n, err
 }
 
 func (p *proofBuffer) proof() (decisionProof, error) {

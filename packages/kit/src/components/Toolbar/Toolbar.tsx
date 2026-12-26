@@ -105,6 +105,7 @@ export function ToolbarToggle({ label, icon, pressed, onPressedChange, badge, ..
     <button
       {...dataAttributes(rest)}
       type="button"
+      tabIndex={0}
       className={`${commandStyles.root} ${styles.toggle}`}
       data-ov-shape="icon"
       data-ov-variant="ghost"

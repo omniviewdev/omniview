@@ -12,6 +12,11 @@ static NSString *allowedDocument;
 static WKWebView *initConsentWebView(WKWebView *view, SEL sel, NSRect frame, WKWebViewConfiguration *configuration) {
     configuration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
+    if (@available(macOS 15.0, *)) {
+        // The person types the name themselves: macOS puts the handle of Writing Tools over the edge of the field.
+        // WebKit's header declares the property only for a deployment target of 15, and ours is older.
+        [configuration setValue:@(NSWritingToolsBehaviorNone) forKey:@"writingToolsBehavior"];
+    }
     return originalInit(view, sel, frame, configuration);
 }
 
@@ -54,4 +59,46 @@ bool omniviewIsolateConsentWebView(const char *document) {
         }
         return true;
     }
+}
+
+// While the dialog is open its loop is nested in a block of the main queue, which therefore runs no other: only blocks of the run loop do.
+static void onModalLoop(void (^block)(void)) {
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), (__bridge CFTypeRef)NSModalPanelRunLoopMode, block);
+    CFRunLoopWakeUp(CFRunLoopGetMain());
+}
+
+void omniviewRaiseSystemDialog(void) {
+    onModalLoop(^{
+        [NSApp activateIgnoringOtherApps:YES];
+        [NSApp.modalWindow makeKeyAndOrderFront:nil];
+    });
+}
+
+bool omniviewSystemDialogShown(void) {
+    static bool first = true;
+    static id escape = nil;
+    __block bool shown = false;
+    dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+    onModalLoop(^{
+        shown = NSApp.modalWindow.isVisible;
+        if (shown && first) {
+            first = false;
+            // A process that never had a window is behind every other, and Escape has no button of its own beside Return.
+            NSApp.modalWindow.level = NSFloatingWindowLevel;
+            [NSApp activateIgnoringOtherApps:YES];
+            [NSApp.modalWindow makeKeyAndOrderFront:nil];
+            escape = [[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+                if (event.keyCode != 53) {
+                    return event;
+                }
+                [NSApp stopModalWithCode:NSAlertFirstButtonReturn]; // Wails adds the last button first: Keep running.
+                return nil;
+            }] retain];
+        }
+        dispatch_semaphore_signal(answered);
+    });
+    // The block may still run after this: it holds what it uses.
+    bool inTime = dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) == 0;
+    dispatch_release(answered);
+    return inTime && shown;
 }

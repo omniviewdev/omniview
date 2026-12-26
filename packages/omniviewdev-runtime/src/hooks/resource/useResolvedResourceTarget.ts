@@ -1,4 +1,6 @@
 import { skipToken, useQuery, useQueryClient, type QueryClient, type QueryFilters } from '@tanstack/react-query';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { admittedAuthority, subscribeAdmittedAuthority } from '../../resource/v2/admittedAuthority';
 import { ResolveTarget } from '../../resource/v2/client';
 import { VIEW_LINGER_MS } from '../../viewdata/limits';
 import type { ResolvedResourceTarget, ResolveTargetRequest } from '../../resource/v2/host';
@@ -114,6 +116,15 @@ export function useResolvedResourceTarget({
     staleTime: Infinity,
     gcTime: VIEW_LINGER_MS,
     placeholderData: undefined,
+  });
+  // A view of this route and type was admitted under another authority than the target names: it is resolved again. Once for each such authority, so that a host that goes on saying two is not asked in a loop.
+  const held = queryEnabled ? query.data?.target : undefined;
+  const admitted = useSyncExternalStore(subscribeAdmittedAuthority, () => (held === undefined ? undefined : admittedAuthority(pluginID, held.route.connection, held.provider, held.type)));
+  const asked = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (held === undefined || admitted === undefined || admitted === held.authority || asked.current === admitted) return;
+    asked.current = admitted;
+    void queryClient.invalidateQueries({ queryKey: [pluginID, 'resource-v2', 'resolve-target', request, generation], exact: true });
   });
   // An old admission is never a placeholder for a pending, failed or disabled resolution.
   return { ...query, data: queryEnabled && query.isSuccess && !query.isFetching ? query.data : undefined };

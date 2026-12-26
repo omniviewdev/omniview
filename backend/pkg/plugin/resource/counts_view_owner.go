@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -38,7 +39,8 @@ const (
 	// countsRetry is how long the owner waits before it tries again what failed. The wait doubles up to countsRetryMost for a question to a plugin.
 	countsRetry     = 2 * time.Second
 	countsRetryMost = time.Minute
-	// countsTries is how often the catalog of the route is read before the counts are said to be unavailable.
+	// countsTries is how often the catalog of the route is read before the counts are said to be unavailable, and a type asked of a plugin that says it is over
+	// a limit.
 	countsTries = 4
 	// maxCountAsks is how many types are asked of plugins at once, and countsAskLimit how long one of them may take.
 	maxCountAsks   = 4
@@ -264,12 +266,20 @@ func (r *countsViewReader) finish(ctx context.Context, questions map[string]coun
 // ask asks the plugin for a type until it answers, and has each answer told. It ends when the answer is of no use any more: a session holds the type, or the plugin or the connection is
 // another.
 func (r *countsViewReader) ask(ctx context.Context, typ string, answer *countsAnswer) {
+	over := 0
 	for wait := countsRetry; ; wait = min(wait+wait, countsRetryMost) {
 		question, wanted := r.asks(typ, answer)
 		if !wanted {
 			return
 		}
-		row, answered := r.owner.askPlugin(ctx, r.binding.Plugin, question)
+		row, err := r.owner.askPlugin(ctx, r.binding.Plugin, question)
+		// Over a limit: of a cluster that throttles for a moment, or of what one answer holds, which the same question meets again. The two are said in the
+		// same words, so it is asked countsTries times, and then the answer stands until the connection is another, a session holds the type, or a person asks
+		// again. A host that is only busy says so, and is not counted.
+		if resourcev2.ErrorCode(err) == scopeCodeResourceLimit && !apperror.IsBusy(err) {
+			over++
+		}
+		answered := err == nil || over == countsTries
 		if ctx.Err() != nil || !r.answer(answer, row, answered) || answered {
 			return
 		}
@@ -305,18 +315,17 @@ func (r *countsViewReader) answer(answer *countsAnswer, row viewdata.TypeCount, 
 	return true
 }
 
-// askPlugin asks for one count, once there is a place for the question. It answers false when the plugin gave no answer.
-func (o *countsViewOwner) askPlugin(ctx context.Context, pluginID string, question countsQuestion) (viewdata.TypeCount, bool) {
+// askPlugin asks for one count, once there is a place for the question. It fails when the plugin gave no answer.
+func (o *countsViewOwner) askPlugin(ctx context.Context, pluginID string, question countsQuestion) (viewdata.TypeCount, error) {
 	select {
 	case o.slots <- struct{}{}:
 		defer func() { <-o.slots }()
 	case <-ctx.Done():
-		return uncounted(question.target.Type, viewdata.CountUnavailable), false
+		return uncounted(question.target.Type, viewdata.CountUnavailable), ctx.Err()
 	}
 	ctx, cancel := context.WithTimeout(ctx, countsAskLimit)
 	defer cancel()
-	row, err := o.c.countOfPlugin(ctx, pluginID, question)
-	return row, err == nil
+	return o.c.countOfPlugin(ctx, pluginID, question)
 }
 
 // Current is the final fence of a hand-off: the rows are of the plugin generation and the connection epoch that serve now.

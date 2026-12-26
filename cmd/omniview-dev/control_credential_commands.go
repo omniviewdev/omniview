@@ -691,6 +691,9 @@ func printStoreStatus(out io.Writer, afterReset bool, status devcontrol.Credenti
 		recovery += " (only a person ends it; trying again does not help)"
 	}
 	fmt.Fprintf(out, "credential store: not usable\n  reason:   %s\n  recovery: %s\n", printable(status.Reason), recovery)
+	if status.Advice != "" {
+		fmt.Fprintf(out, "  %s\n", printable(status.Advice))
+	}
 }
 
 // printUnrevoked says what a reset left of the leases of the issuers that revoke: the host asked each issuer to revoke what it held before it

@@ -32,9 +32,9 @@ export function actionsOf(installed: Installed, state: State, op: Operation | nu
 
   const reloadWhy = !installed.enabled ? 'Enable it first.' : state.kind === 'failed' && !refused ? 'Use Retry.' : 'It is not running.';
   const retryWhy = refused
-    ? 'The id is refused; asking again cannot help. Uninstall it, or install a release whose id follows the rule.'
+    ? 'The id is refused. Uninstall it, or install a release whose id follows the rule.'
     : state.kind === 'incompatible'
-      ? 'The host will not run it, and asking again cannot help.'
+      ? 'The host will not run it.'
       : 'It has not failed.';
   return {
     retry: gate(state.kind === 'failed' && !refused, retryWhy),

@@ -135,12 +135,12 @@ func TestEveryDatasourceMethodAnswersItsWindow(t *testing.T) {
 		require.NoError(t, err)
 		got[name] = string(encoded)
 	}
-	stored := `{"id":"ds-1","name":"main","credentialSlot":"token","settings":[{"name":"url","value":"` + savedURL + `"}]}`
+	stored := `{"id":"ds-1","name":"main","credentialSlot":"token","settings":[{"name":"url","value":"` + savedURL + `"}],"type":""}`
 	assert.JSONEq(t, `{"fields":[{"name":"url","display":"URL","help":"Where","type":"url","required":true,"choices":[]}],`+
-		`"credentialSlots":[{"name":"token","origins":["https://metrics.example"]}]}`, got["Settings"])
+		`"credentialSlots":[{"name":"token","origins":["https://metrics.example"]}],"types":[]}`, got["Settings"])
 	assert.JSONEq(t, `{"datasources":[`+stored+`],"droppedValues":0}`, got["ListDatasources"])
-	assert.Regexp(t, `^\{"datasource":\{"id":"[0-9a-f-]{36}","name":"new","credentialSlot":"token","settings":\[\{"name":"url","value":"`+savedURL+`"\}\]\}\}$`, got["SaveDatasource"])
-	assert.JSONEq(t, `{"ok":false,"issues":[{"field":"url","code":"unreachable"}]}`, got["TestDatasource"])
+	assert.Regexp(t, `^\{"datasource":\{"id":"[0-9a-f-]{36}","name":"new","credentialSlot":"token","settings":\[\{"name":"url","value":"`+savedURL+`"\}\],"type":""\}\}$`, got["SaveDatasource"])
+	assert.JSONEq(t, `{"ok":false,"issues":[{"field":"url","code":"unreachable"}],"checks":[],"sample":null,"choices":null}`, got["TestDatasource"])
 	assert.JSONEq(t, `{"values":["api"],"truncated":true}`, got["DiscoverLabels"])
 	assert.Len(t, d.person.asked, 5, "every operation but the two reads is put to the person")
 }

@@ -64,7 +64,7 @@ export function GroupHeader({
       <div className={styles.bar} data-ov-part="bar">
         <Heading className={styles.heading} data-ov-part="heading">
           {collapsible ? (
-            <button type="button" id={triggerId} className={styles.trigger} aria-expanded={expanded} aria-controls={hasBody ? bodyId : undefined} onClick={toggle}>
+            <button type="button" tabIndex={0} id={triggerId} className={styles.trigger} aria-expanded={expanded} aria-controls={hasBody ? bodyId : undefined} onClick={toggle}>
               <span className={styles.slot} data-ov-part="slot">
                 <Icon name="chevron-right" size={12} />
               </span>

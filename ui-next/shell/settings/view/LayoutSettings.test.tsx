@@ -36,10 +36,36 @@ function mount(initial: unknown = ARRANGED) {
 afterEach(cleanup);
 
 describe('the Layout page', () => {
-  it('is one command and nothing else, with no sentence on the page', () => {
+  it('has one row for each page with a choice of layouts, and no sentence', async () => {
     const { container } = mount();
+    expect(screen.getByRole('heading', { name: 'Page Layouts' })).toBeInTheDocument();
+    const row = screen.getByRole('radiogroup', { name: 'Relationships' });
+    await waitFor(() => {
+      expect(within(row).getByRole('radio', { name: 'List' })).toBeChecked();
+    });
+    // The default is not a change: there is nothing to reset.
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Reset all']);
     expectNoProse(container);
+  });
+
+  it('keeps a layout chosen here, and gives the default back with the row\'s reset', async () => {
+    const user = userEvent.setup();
+    const { host } = mount();
+    const row = screen.getByRole('radiogroup', { name: 'Relationships' });
+    await waitFor(() => {
+      expect(within(row).getByRole('radio', { name: 'List' })).toBeChecked();
+    });
+    await user.click(within(row).getByRole('radio', { name: 'Graph' }));
+    expect(within(row).getByRole('radio', { name: 'Graph' })).toBeChecked();
+    await waitFor(() => {
+      expect(host.document()).toMatchObject({ pages: { 'host/relationships': { layout: 'graph' } }, lists: ARRANGED.lists });
+    });
+    await user.click(screen.getByRole('button', { name: 'Reset Relationships layout' }));
+    await waitFor(() => {
+      expect((host.document() as { pages: Record<string, unknown> }).pages).toEqual({});
+    });
+    expect(within(row).getByRole('radio', { name: 'List' })).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Reset Relationships layout' })).toBeNull();
   });
 
   it('asks in four words or fewer and writes nothing until it is answered', async () => {

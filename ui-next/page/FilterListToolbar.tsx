@@ -299,7 +299,7 @@ function ValueEditor<TRow>({ context, field, slotKey, selected, onChange, onValu
       <div ref={list} className={styles.options}>
         {slotKey === undefined && (reason === undefined || selected.length > 0) ? (
           <div className={styles.counted} data-ov-part="filter-option">
-            <button type="button" className={styles.option} aria-pressed={selected.length === 0}
+            <button type="button" tabIndex={0} className={styles.option} aria-pressed={selected.length === 0}
               aria-describedby={hints?.total === undefined ? undefined : countId} onClick={() => update(EMPTY)}>
               <span data-ov-part="option-label"><FacetLabel>{any}</FacetLabel></span>
             </button>
@@ -307,12 +307,12 @@ function ValueEditor<TRow>({ context, field, slotKey, selected, onChange, onValu
           </div>
         ) : null}
         {canUseDraft && !options.some(({ value }) => value === draft) ? (
-          <button type="button" className={styles.option} data-ov-filter-suggestion={draft} data-ov-filter-literal="" onClick={applyDraft}>
+          <button type="button" tabIndex={0} className={styles.option} data-ov-filter-suggestion={draft} data-ov-filter-literal="" onClick={applyDraft}>
             <span className={styles.label}>{`Use “${listFilterValueLabel(field, draft)}”`}</span>
           </button>
         ) : null}
         {canUseEmpty ? (
-          <button type="button" className={styles.option} data-ov-filter-suggestion="" data-ov-filter-literal="" onClick={() => {
+          <button type="button" tabIndex={0} className={styles.option} data-ov-filter-suggestion="" data-ov-filter-literal="" onClick={() => {
             if (update([...selected, ''])) {
               navigation.searchInput()?.focus({ preventScroll: true });
             }
@@ -327,7 +327,7 @@ function ValueEditor<TRow>({ context, field, slotKey, selected, onChange, onValu
           return (
             <div key={value} className={styles.counted} data-ov-part="filter-option">
               <label className={styles.option} data-ov-tip={description}>
-                <input type="checkbox" checked={checked} aria-labelledby={labelId} aria-describedby={describedBy}
+                <input type="checkbox" tabIndex={0} checked={checked} aria-labelledby={labelId} aria-describedby={describedBy}
                   data-ov-filter-suggestion={hints === undefined || (checked && draft !== '') ? undefined : value} onChange={() => {
                     const changed = update(checked ? selected.filter((item) => item !== value) : [...selected, value]);
                     if (changed && checked && searchable) {
@@ -529,7 +529,7 @@ function KeyedEditor<TRow>({ context, field, slots, changeSlot }: {
             }} />
           <div ref={list} className={styles.options} role="group" aria-label={`${field.label} keys`}>
             {canUseDraft && !keys.some(({ value }) => value === draft) ? (
-              <button type="button" className={`${styles.option} ${styles.addKey}`} data-ov-filter-suggestion={draft} data-ov-filter-literal="" onClick={() => {
+              <button type="button" tabIndex={0} className={`${styles.option} ${styles.addKey}`} data-ov-filter-suggestion={draft} data-ov-filter-literal="" onClick={() => {
                 choose(draft);
               }}>
                 <Icon name="plus" size={12} />
@@ -539,7 +539,7 @@ function KeyedEditor<TRow>({ context, field, slots, changeSlot }: {
             {keys.map(({ value, label }) => {
               const leafStart = label.lastIndexOf('/') + 1;
               return (
-                <button key={value} type="button" className={`${styles.option} ${styles.addKey}`} aria-label={label}
+                <button key={value} type="button" tabIndex={0} className={`${styles.option} ${styles.addKey}`} aria-label={label}
                   data-ov-filter-suggestion={value} onClick={() => {
                     choose(value);
                   }}>

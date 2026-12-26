@@ -111,6 +111,10 @@ describe('the Legend stylesheet', () => {
     expect(declarationsOf(css, '.mark[data-ov-mark=\'ring\']')).toMatchObject({ border: '1px solid var(--_tone)', 'background-color': 'transparent' });
   });
 
+  it('keeps the colour of its marks under forced colours, as the plot it explains does', () => {
+    expect(declarationsOf(css, '.mark')['forced-color-adjust']).toBe('none');
+  });
+
   // A key and its chart are read together: the mark of a tone has to be the colour a Meter (a StackBar's track) fills that tone with.
   it('paints each tone as a Meter part of that tone is filled', () => {
     for (const tone of ['success', 'warning', 'error', 'info', 'muted', 'neutral', ...DATA_COLORS]) {

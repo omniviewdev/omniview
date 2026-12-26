@@ -10,7 +10,7 @@ let height = 500;
 const FOOTER = 60;
 // Whether the footer takes its height as soon as it holds any count, as a browser's does, or only once it offers to collapse a frame.
 let anyFooter = false;
-const observers = new Set<() => void>();
+const observers = new Set<(entries: never[]) => void>();
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
@@ -27,7 +27,7 @@ beforeAll(() => {
     },
   });
   vi.stubGlobal('ResizeObserver', class {
-    constructor(callback: () => void) {
+    constructor(callback: (entries: never[]) => void) {
       observers.add(callback);
     }
 
@@ -60,7 +60,7 @@ const scaleOf = (pose: string | undefined) => Number(/matrix\(([^,]+),/u.exec(po
 function observe(): void {
   act(() => {
     for (const notify of observers) {
-      notify();
+      notify([]);
     }
   });
 }

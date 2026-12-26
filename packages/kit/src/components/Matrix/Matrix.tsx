@@ -168,7 +168,7 @@ function RowName({ header }: { readonly header: MatrixHeader }) {
   return (
     <span className={styles.rowName} data-ov-part="row-name">
       {header.hue === undefined ? null : <span className={styles.swatch} aria-hidden="true" data-ov-part="swatch" data-ov-tone={header.hue} />}
-      {header.visual === undefined ? null : <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} size={16} />}
+      {header.visual === undefined ? null : <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} marked={header.visual.marked} size={16} />}
       {header.to === undefined ? name : <Link to={header.to}>{name}</Link>}
     </span>
   );
@@ -182,7 +182,7 @@ function ColumnName({ header, upright }: { readonly header: MatrixHeader; readon
       {header.visual === undefined && header.hue === undefined ? null : (
         <span className={styles.glyph} data-ov-part="glyph">
           {header.hue === undefined ? null : <span className={styles.swatch} aria-hidden="true" data-ov-part="swatch" data-ov-tone={header.hue} />}
-          {header.visual === undefined ? null : <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} size={16} />}
+          {header.visual === undefined ? null : <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} marked={header.visual.marked} size={16} />}
         </span>
       )}
       <span className={styles.headingText} data-ov-part="heading-text">
@@ -217,7 +217,7 @@ function GroupName({ group, closed, onToggle }: {
     return <span className={styles.groupName} {...dataAttributes(tip(group.label))}>{name}</span>;
   }
 
-  return <button type="button" className={styles.groupName} data-ov-part="group-toggle" aria-expanded={!closed} aria-label={group.label} onClick={() => {
+  return <button type="button" tabIndex={0} className={styles.groupName} data-ov-part="group-toggle" aria-expanded={!closed} aria-label={group.label} onClick={() => {
     onToggle(group.id);
   }}><Icon name="chevron-right" />{name}</button>;
 }

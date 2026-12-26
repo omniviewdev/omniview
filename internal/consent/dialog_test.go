@@ -3,6 +3,7 @@
 package consent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -48,6 +49,7 @@ func testFrame() promptFrame {
 		Request:   access.Confirmation{ID: "request", ArgumentsJSON: testArguments},
 		Challenge: "private-nonce",
 		Deadline:  time.Now().Add(time.Minute),
+		Theme:     Theme{Fixed: "light", Dark: "", Light: ""},
 	}, Anchor: nil}
 }
 
@@ -193,6 +195,33 @@ func TestLossOfParentRevokesConsent(t *testing.T) {
 		synctest.Wait()
 		require.Error(t, d.ctx.Err(), "losing the request pipe did not revoke consent")
 		require.Equal(t, http.StatusGone, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+	})
+}
+
+func TestThePersonCanAskForTheWindowOfAnOpenQuestion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		input, parent := io.Pipe()
+		d := newWarmTestDialog(t.Context())
+		raised := 0
+		d.onRaise = func() { raised++ }
+		go d.receive(input)
+		body, err := encodePayload(testFrame(), maxPromptBytes)
+		require.NoError(t, err)
+		require.NoError(t, writePacket(parent, body))
+		for _, question := range []string{testFrame().Request.ID, "another", testFrame().Request.ID} {
+			_, err = parent.Write(raiseOf(question))
+			require.NoError(t, err)
+		}
+		synctest.Wait()
+		require.Equal(t, 2, raised, "for its own question alone")
+		require.NoError(t, d.ctx.Err())
+		require.Equal(t, pending, d.decision, "to be seen answers nothing")
+
+		go func() { _ = writePacket(parent, body) }()
+		synctest.Wait()
+		require.Error(t, d.ctx.Err(), "another prompt revokes")
+		require.NoError(t, input.Close())
+		require.Equal(t, 2, raised)
 	})
 }
 
@@ -641,4 +670,40 @@ func TestFirstShowIsAtTheHeightTheContentNeeds(t *testing.T) {
 	}
 	// No screen gives the window more than it has to show in.
 	require.Equal(t, 150, heightFor(400, application.Rect{X: 0, Y: 0, Width: 800, Height: 150}))
+}
+
+func TestAFollowedPageSaysThatItLivesAndHearsWhatChanged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newWarmTestDialog(t.Context())
+		beats := 0
+		d.beat = func() { beats++ }
+		alive := func() *httptest.ResponseRecorder { return call(d, http.MethodPost, alivePath, allowedWindowStamp, "") }
+		frame := testFrame()
+		frame.Followed = true
+		d.arm(frame)
+		issueTestPrompt(t, d)
+		require.Equal(t, http.StatusGone, alive().Code, "a page that drew nothing shows nothing")
+		require.Zero(t, beats)
+		require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+		begun := time.Now()
+		require.Equal(t, http.StatusNoContent, alive().Code)
+		require.Equal(t, aliveInterval, time.Since(begun))
+		require.Equal(t, 1, beats)
+
+		d.follow(access.EndChange{Raise: false, Title: "Quit and stop 2 running operations?", Operations: []access.EndedOperation{{Title: "a", State: "Running", Plugin: "p", Where: ""}}})
+		answer := alive()
+		require.Equal(t, http.StatusOK, answer.Code)
+		require.JSONEq(t, `{"title":"Quit and stop 2 running operations?","operations":[{"title":"a","state":"Running","plugin":"p"}]}`, answer.Body.String())
+		d.invalidate()
+		var output bytes.Buffer
+		d.report(&output)
+		require.Empty(t, output.Bytes(), "a page that is gone is no answer of the person")
+	})
+}
+
+func TestAPageThatIsNotFollowedHasNoSignsOfLife(t *testing.T) {
+	d := newTestDialog(t.Context())
+	issueTestPrompt(t, d)
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+	require.Equal(t, http.StatusGone, call(d, http.MethodPost, alivePath, allowedWindowStamp, "").Code)
 }

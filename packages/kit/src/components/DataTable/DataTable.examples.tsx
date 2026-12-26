@@ -1,4 +1,4 @@
-import { Button, DataTable, Icon, IconButton, Stack, menuTrigger, useMenu, type DataTableColumn, type DataTableLayout, type DataTableSort } from '@omniviewdev/kit';
+import { Button, DataTable, Icon, IconButton, Stack, useMenu, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort } from '@omniviewdev/kit';
 import { useMemo, useState } from 'react';
 import styles from './DataTable.examples.module.css';
 
@@ -194,7 +194,7 @@ export const Empty = () => <DataTable label="Jobs" rows={[]} getRowKey={getRowKe
 
 /**
  * `rowMenu` makes every row a context trigger for the view's one menu: right click, Shift+F10 or the Menu key from the focused link or the
- * "..." button, one registration however many rows. The resolver runs when a menu opens and returns nothing for a key that names no row.
+ * "..." button that `rowMenuLabel` ends each row in, one registration however many rows. The resolver runs when a menu opens and returns nothing for a key that names no row.
  */
 export const RowMenu = () => {
   const [rows, setRows] = useState<readonly Job[]>(SMALL);
@@ -232,20 +232,41 @@ export const RowMenu = () => {
       ),
     },
     stateColumn,
-    {
-      id: 'actions',
-      header: 'Actions',
-      hideHeader: true,
-      fit: 'fixed',
-      width: 40,
-      cell: (row) => <IconButton icon="ellipsis" label={`Actions for ${row.name}`} {...menuTrigger(menu, row.key)} />,
-    },
-  ], [menu]);
+  ], []);
   return (
     <>
-      <DataTable label="Jobs" rows={rows} getRowKey={getRowKey} columns={menuColumns} rowMenu={menu} maxHeight={320} />
+      <DataTable label="Jobs" rows={rows} getRowKey={getRowKey} columns={menuColumns} rowMenu={menu} rowMenuLabel={(row) => `Actions for ${row.name}`} maxHeight={320} />
       <p>{`Last: ${last}`}</p>
     </>
+  );
+};
+
+const JOB_BUTTONS: DataTableRowButtons<Job>['items'] = [
+  { id: 'logs', label: 'Logs', icon: 'scroll-text' },
+  { id: 'shell', label: 'Shell', icon: 'square-terminal' },
+  { id: 'runbook', label: 'Open runbook' },
+  { id: 'remove', label: 'Remove', icon: 'trash', destructive: true },
+];
+
+/** `rowButtons` ends every row in the same buttons before the menu's: nothing is asked of a row to draw them, and a press tells the row and the button. */
+export const RowButtons = () => {
+  const [last, setLast] = useState('nothing');
+  const menu = useMenu((key) => [{ kind: 'action', id: 'open', label: 'Open', onSelect: () => {
+    setLast(`Opened ${key ?? ''}`);
+  } }]);
+  const buttons = useMemo((): DataTableRowButtons<Job> => ({
+    items: JOB_BUTTONS,
+    rowName: (row) => row.name,
+    onPress: (row, id) => {
+      setLast(`${id} on ${row.name}`);
+    },
+  }), []);
+  const names = useMemo<ReadonlyArray<DataTableColumn<Job>>>(() => [{ id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name }, stateColumn], []);
+  return (
+    <Stack gap={8}>
+      <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={names} rowMenu={menu} rowMenuLabel={(row) => `Actions for ${row.name}`} rowButtons={buttons} maxHeight={320} />
+      <p>{`Last: ${last}`}</p>
+    </Stack>
   );
 };
 

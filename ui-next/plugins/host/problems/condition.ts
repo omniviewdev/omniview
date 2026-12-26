@@ -47,18 +47,47 @@ export function sourceNameOf(host: HostProblems, row: Row): string {
   return row.sourceName === undefined || row.sourceName === '' ? plugin : row.sourceName;
 }
 
-export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | undefined): Condition {
+/** The plural of a type's name, by the ends that such names have. */
+function manyOf(one: string): string {
+  if (one === '') {
+    return 'problems';
+  }
+
+  return /[^aeiou]y$/i.test(one) ? `${one.slice(0, -1)}ies` : `${one}${/(?:s|x|z|ch|sh)$/i.test(one) ? 'es' : 's'}`;
+}
+
+/** A row of the list; `open` says of one that stands for several that they are listed under it, and `connection` is the name of its connection where the row is to say it. */
+export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | undefined, open = false, connection?: string): Condition {
   const plugin = row.subject.plugin ?? '';
-  const finding = findingOf(row);
-  return {
-    key: row.id,
+  const shared = {
     severity: row.severity as Severity,
     label: row.label === undefined || row.label === '' ? row.title : row.label,
-    title: row.title,
     source: { id: plugin === '' ? HOST_SOURCE : plugin, name: sourceName },
+    state: row.stale === true ? 'not confirmed' as const : STATES[row.state],
+  };
+  // A row of several has no page, sheet or fix of its own: each of its members has.
+  if (row.group !== undefined && row.members !== undefined) {
+    const owner = row.labels?.owner ?? '';
+    const things = manyOf(row.typeName ?? '');
+    return {
+      ...shared,
+      key: `group:${row.group}${row.stale === true || row.unknown === true ? ':unsure' : ''}`,
+      title: `${shared.label}: ${String(row.members)} ${things} of ${owner}`,
+      target: `${owner} \u00b7 ${String(row.members)} ${things}`,
+      ...(connection === undefined ? {} : { connection }),
+      subject: undefined,
+      group: { id: row.group, count: row.members, owner, things, open },
+    };
+  }
+
+  const finding = findingOf(row);
+  return {
+    ...shared,
+    key: row.id,
+    title: row.title,
     target: row.targetName === undefined || row.targetName === '' ? undefined : row.targetName,
+    ...(connection === undefined ? {} : { connection }),
     subject: subjectOf(row),
-    state: row.stale === true ? 'not confirmed' : STATES[row.state],
     ...(fixes === undefined ? {} : { fixes }),
     ...(finding === undefined ? {} : { finding }),
   };

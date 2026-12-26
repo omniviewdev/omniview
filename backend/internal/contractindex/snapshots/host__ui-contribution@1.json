@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 10,
+  "revision": 17,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:61392f66daa1f48e3be0289789e53621eb77a47afa58377d929747279cef964c",
+  "digest": "sha256:75ce7daf443a242566aa3151393c48bf0b2f1c624c27f708646b5f0a0c5632b1",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -119,6 +119,10 @@
     {
       "key": "export:DetailListSection",
       "since": 0
+    },
+    {
+      "key": "export:DetailMetersSection",
+      "since": 15
     },
     {
       "key": "export:DetailOutlet",
@@ -1257,6 +1261,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailBarSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailBarSection.id",
       "since": 0
     },
@@ -1303,6 +1311,10 @@
     {
       "key": "member:DetailBucketsSection.count",
       "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.covers",
+      "since": 17
     },
     {
       "key": "member:DetailBucketsSection.format",
@@ -1369,6 +1381,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailChartSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailChartSection.format",
       "since": 0
     },
@@ -1389,12 +1405,20 @@
       "since": 0
     },
     {
+      "key": "member:DetailChartSection.loading",
+      "since": 15
+    },
+    {
       "key": "member:DetailChartSection.max",
       "since": 0
     },
     {
       "key": "member:DetailChartSection.min",
       "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.needsSource",
+      "since": 15
     },
     {
       "key": "member:DetailChartSection.placement",
@@ -1443,6 +1467,10 @@
     {
       "key": "member:DetailDonutSection.count",
       "since": 0
+    },
+    {
+      "key": "member:DetailDonutSection.covers",
+      "since": 17
     },
     {
       "key": "member:DetailDonutSection.id",
@@ -1511,6 +1539,10 @@
     {
       "key": "member:DetailKvSection.count",
       "since": 0
+    },
+    {
+      "key": "member:DetailKvSection.covers",
+      "since": 17
     },
     {
       "key": "member:DetailKvSection.id",
@@ -1805,6 +1837,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailListRow.note",
+      "since": 11
+    },
+    {
       "key": "member:DetailListRow.removed",
       "since": 0
     },
@@ -1829,12 +1865,20 @@
       "since": 0
     },
     {
+      "key": "member:DetailListSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailListSection.id",
       "since": 0
     },
     {
       "key": "member:DetailListSection.kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailListSection.meta",
+      "since": 12
     },
     {
       "key": "member:DetailListSection.placement",
@@ -1851,6 +1895,42 @@
     {
       "key": "member:DetailListSection.title",
       "since": 0
+    },
+    {
+      "key": "member:DetailMetersSection.action",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.count",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.covers",
+      "since": 17
+    },
+    {
+      "key": "member:DetailMetersSection.id",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.items",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.kind",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.placement",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.priority",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.title",
+      "since": 15
     },
     {
       "key": "member:DetailOutlet.context",
@@ -1977,6 +2057,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection.format",
       "since": 0
     },
@@ -2021,12 +2105,24 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection.loading",
+      "since": 15
+    },
+    {
       "key": "member:DetailSection.max",
       "since": 0
     },
     {
+      "key": "member:DetailSection.meta",
+      "since": 12
+    },
+    {
       "key": "member:DetailSection.min",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection.needsSource",
+      "since": 15
     },
     {
       "key": "member:DetailSection.parts",
@@ -2085,6 +2181,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSectionBase.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSectionBase.id",
       "since": 0
     },
@@ -2103,6 +2203,10 @@
     {
       "key": "member:DetailSection[kind=bar].count",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=bar].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=bar].id",
@@ -2151,6 +2255,10 @@
     {
       "key": "member:DetailSection[kind=buckets].count",
       "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=buckets].format",
@@ -2209,6 +2317,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=chart].covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection[kind=chart].format",
       "since": 0
     },
@@ -2229,12 +2341,20 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=chart].loading",
+      "since": 15
+    },
+    {
       "key": "member:DetailSection[kind=chart].max",
       "since": 0
     },
     {
       "key": "member:DetailSection[kind=chart].min",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=chart].needsSource",
+      "since": 15
     },
     {
       "key": "member:DetailSection[kind=chart].placement",
@@ -2275,6 +2395,10 @@
     {
       "key": "member:DetailSection[kind=donut].count",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=donut].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=donut].id",
@@ -2321,6 +2445,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=kv].covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection[kind=kv].id",
       "since": 0
     },
@@ -2357,12 +2485,20 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=list].covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection[kind=list].id",
       "since": 0
     },
     {
       "key": "member:DetailSection[kind=list].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=list].meta",
+      "since": 12
     },
     {
       "key": "member:DetailSection[kind=list].placement",
@@ -2381,6 +2517,42 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=meters].action",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].count",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].covers",
+      "since": 17
+    },
+    {
+      "key": "member:DetailSection[kind=meters].id",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].items",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].kind",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].placement",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].priority",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].title",
+      "since": 15
+    },
+    {
       "key": "member:DetailSection[kind=stats].action",
       "since": 0
     },
@@ -2391,6 +2563,10 @@
     {
       "key": "member:DetailSection[kind=stats].count",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=stats].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=stats].id",
@@ -2427,6 +2603,10 @@
     {
       "key": "member:DetailSection[kind=table].count",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=table].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=table].getRowKey",
@@ -2473,6 +2653,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=tags].covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection[kind=tags].id",
       "since": 0
     },
@@ -2499,6 +2683,10 @@
     {
       "key": "member:DetailSection[kind=tags].visible",
       "since": 0
+    },
+    {
+      "key": "member:DetailSource.readAt",
+      "since": 16
     },
     {
       "key": "member:DetailSource.refresh",
@@ -2595,6 +2783,10 @@
     {
       "key": "member:DetailStatsSection.count",
       "since": 0
+    },
+    {
+      "key": "member:DetailStatsSection.covers",
+      "since": 17
     },
     {
       "key": "member:DetailStatsSection.id",
@@ -2713,6 +2905,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailTableSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailTableSection.getRowKey",
       "since": 0
     },
@@ -2755,6 +2951,10 @@
     {
       "key": "member:DetailTagsSection.count",
       "since": 0
+    },
+    {
+      "key": "member:DetailTagsSection.covers",
+      "since": 17
     },
     {
       "key": "member:DetailTagsSection.id",
@@ -3111,6 +3311,26 @@
     {
       "key": "member:ListFilterDefinition.refreshNotice",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowActions",
+      "since": 13
+    },
+    {
+      "key": "member:ListFilterDefinition.rowActions.destructive",
+      "since": 14
+    },
+    {
+      "key": "member:ListFilterDefinition.rowActions.icon",
+      "since": 13
+    },
+    {
+      "key": "member:ListFilterDefinition.rowActions.id",
+      "since": 13
+    },
+    {
+      "key": "member:ListFilterDefinition.rowActions.label",
+      "since": 13
     },
     {
       "key": "member:ListFilterDefinition.rowDetail",
@@ -3703,6 +3923,26 @@
     {
       "key": "member:ListPageDefinition.refreshNotice",
       "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.rowActions",
+      "since": 13
+    },
+    {
+      "key": "member:ListPageDefinition.rowActions.destructive",
+      "since": 14
+    },
+    {
+      "key": "member:ListPageDefinition.rowActions.icon",
+      "since": 13
+    },
+    {
+      "key": "member:ListPageDefinition.rowActions.id",
+      "since": 13
+    },
+    {
+      "key": "member:ListPageDefinition.rowActions.label",
+      "since": 13
     },
     {
       "key": "member:ListPageDefinition.rowDetail",

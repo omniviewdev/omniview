@@ -69,6 +69,7 @@ export function SectionCard({ title, level = 2, count, meta, actions, pad, colla
             {collapse === undefined ? null : (
               <button
                 type="button"
+                tabIndex={0}
                 className={commandStyles.root}
                 data-ov-shape="icon"
                 data-ov-variant="ghost"

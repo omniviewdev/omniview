@@ -37,9 +37,9 @@ func enableRelay(ctx context.Context, s *ServiceWrapper) error { return s.SetEna
 func TestContextPolicyEnablingTheRelayStatesWhatAgentsMayBeShownOfWhatIsOpen(t *testing.T) {
 	const base = "Clients with the agent server credential can use the tools and connections permitted by your policy."
 	const (
-		off       = base + " Context sharing is off: they are shown nothing of what you have open."
-		page      = base + " Context sharing is set to page: they may be shown the page you have open"
-		selection = base + " Context sharing is set to selection: they may be shown the page you have open and what you have selected on it"
+		off       = base + "\nContext sharing is off: they are shown nothing of what you have open."
+		page      = base + "\nContext sharing is set to page: they may be shown the page you have open"
+		selection = base + "\nContext sharing is set to selection: they may be shown the page you have open and what you have selected on it"
 		noText    = ", without the text you type into search fields."
 		withText  = ", with the text you type into search fields."
 		// A page says what is found and reported of the resource on it, which the question says too.
@@ -162,7 +162,7 @@ func TestContextPolicySwitchingAPluginOnSaysWhetherItsAgentContentComesWithIt(t 
 		{"the agent content is on", true, "Enable plugin tools and agent content for MCP", "Enable tools and content",
 			"Clients may use this plugin's tools and agent content as allowed by your policy.", "on"},
 		{"the agent content is off", false, "Enable plugin tools for MCP", "Enable plugin tools",
-			"Clients may use this plugin's tools as allowed by your policy. Its agent content stays off.", "off"},
+			"Clients may use this plugin's tools as allowed by your policy.\n\nIts agent content stays off.", "off"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -349,7 +349,7 @@ func TestContextPolicyAPluginThatIsOffKeepsTheDenialOfItsContentUntilThePersonAp
 	asked := approving.questions()
 	require.Len(t, asked, 1)
 	require.Equal(t, settingsConfirmationPrefix+"agent-content", asked[0].MCPName)
-	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your policy. Nothing is shown while the plugin is switched off.",
+	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your policy.\n\nNothing is shown while the plugin is switched off.",
 		asked[0].Message, "the question says that the plugin's own switch is off")
 	require.Empty(t, service.configView().AgentContentOff)
 	cfg := relaySettingsConfig(relay)

@@ -57,6 +57,7 @@ function SelectAll({ state, label, onToggle, reason, reasonId }: AllProps) {
         setMixed(element, state);
       }}
       type="checkbox"
+      tabIndex={0}
       className={styles.check}
       checked={state === true}
       onChange={reason === undefined ? onToggle : noop}
@@ -127,6 +128,7 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
               {sortable ? (
                 <button
                   type="button"
+                  tabIndex={0}
                   className={styles.sort}
                   onClick={() => {
                     onSort(column.id);
@@ -142,7 +144,7 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
               ) : (
                 column.header
               )}
-              {sized ? <button type="button" className={styles.resize} data-ov-resize={column.id} aria-label={`Resize ${column.header} column`} aria-description={RESIZE_HINT} /> : null}
+              {sized ? <button type="button" tabIndex={0} className={styles.resize} data-ov-resize={column.id} aria-label={`Resize ${column.header} column`} aria-description={RESIZE_HINT} /> : null}
             </th>
           );
         })}

@@ -353,6 +353,7 @@ export async function carryOutCommand(choice: CommandChoice, demand: ExtensionDe
       confirmed.add(demand);
     }
 
+    const since = Date.now();
     const outcome = await runExtensionCommand(authority, demand, host, choice.authorize);
     const title = noticeTitle(declaration.label, about);
     const clipboard = outcome.copied === undefined ? '' : `Copied ${String(outcome.copied)} characters to the clipboard. `;
@@ -360,7 +361,8 @@ export async function carryOutCommand(choice: CommandChoice, demand: ExtensionDe
     if (outcome.ok) {
       const said = `${clipboard}${outcome.message ?? `${line(declaration.label, 80)} finished.`}`;
       producer.notify({ title, detail: said, details: said, severity: 'info', initiator: 'user' });
-    } else {
+    } else if (outcome.copied !== undefined || await host.tells?.(contributor, since) !== true) {
+      // The run that the command started says it itself, in the one notice of runs.
       const said = `${clipboard}${outcome.reason}`;
       producer.notify({ title, detail: said, details: said, severity: 'error', initiator: 'user' });
     }

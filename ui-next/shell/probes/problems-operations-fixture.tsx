@@ -9,6 +9,7 @@
 //   ?read=hold       what the host's `markRead` does: `hold` (default) records the call and leaves the record as it was, so a dot stays; `apply` is the host's: the record comes back read
 //   ?columns=1       the window keeps the person's choices of columns, as the real one does (`PluginHostScreen`): the layout store over the host's document client, the host's settings service kept in memory, started with the window.
 //                    Each tool then draws its column of tools with the Columns command (default 0: the bodies as a window with no store draws them, which is what the other sections read)
+//   ?bar=1           the status bar reads the Operations model, as the real window's does (default 0: the other sections count what a TOOL costs, and the bar draws each change of its own)
 //   ?control=...     the probe's perturbations, each the fault one of its assertions is there to see (the others are made in the loaded page, by the probe, as stylesheets and one-off scripts):
 //                      per-record      what arrives, arrives one record at a time with a task between two (`arrive`): a producer that hands its records over as they come and not as one list
 //                      all-rows        the Operations snapshot is made of new row objects after the first change: a body that gives every row a new object on every change (a tick renders every row in view)
@@ -33,9 +34,12 @@ import { ColumnLayoutsContext, type ColumnLayouts } from '../../page/columnLayou
 import { createWindowLayouts } from '../../plugins/host/layout/windowLayouts';
 import { memoryLayoutHost } from '../../plugins/host/layout/testing';
 import { badgesOf } from '../../plugins/host/panelTools';
+import { activity } from '../activity';
+import { isSection, keyOf, rowsOf, runsOf } from '../activity/rows';
 import type { ToolInput } from '../core/panel';
 import { createActivityFeed, HOST_SOURCE, type ActivityProgress, type ActivityRecordLike, type SourceResolver, type TaskState } from '../panel/activity';
-import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../panel/operations';
+import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../panel/operations';
+import { OperationsBody } from '../panel/operations/OperationsBody';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Condition, type Problems } from '../panel/problems';
 import { ProblemsBody } from '../panel/problems/ProblemsBody';
 import { createProblems } from '../panel/problems/testing';
@@ -51,6 +55,7 @@ const TOOL = params.get('tool') ?? PROBLEMS_TOOL_ID;
 const PANEL_OPEN = params.get('open') !== '0';
 const APPLY_READ = params.get('read') === 'apply';
 const KEEPS_COLUMNS = params.get('columns') === '1';
+const HAS_BAR = params.get('bar') === '1';
 
 /** The window's layout store, as `PluginHostScreen` makes it: over the host's document client, the host's settings service kept in memory, started with the window. */
 function hostLayouts(): ColumnLayouts | undefined {
@@ -196,6 +201,13 @@ const opened: Opened[] = [];
 const cancelled: string[] = [];
 const read: string[] = [];
 
+const cleared: string[] = [];
+
+/** The host's answer to Clear and its undo: the record comes back through the feed. */
+function dismiss(id: string, toastDismissed: boolean): void {
+  control.push(control.feed.getSnapshot().map((record) => (record.id === id ? { ...record, visibility: { ...record.visibility, toastDismissed } } : record)));
+}
+
 const control = createActivityFeed({
   cancel: async (id) => {
     cancelled.push(id);
@@ -206,6 +218,13 @@ const control = createActivityFeed({
       // The host's answer: the record comes back read, through the feed.
       control.push(control.feed.getSnapshot().map((record) => (record.id === id ? { ...record, visibility: { read: true } } : record)));
     }
+  },
+  clear: async (id) => {
+    cleared.push(id);
+    dismiss(id, true);
+  },
+  restore: async (id) => {
+    dismiss(id, false);
   },
 });
 
@@ -518,7 +537,32 @@ const api = {
     kind === 'problems'
       ? problems.getSnapshot().rows.map((row) => ({ key: row.key, name: row.label, subject: row.subject }))
       : operations.getSnapshot().rows.map((row) => ({ key: row.id, name: row.title, subject: row.subject })),
+  /** The rows as the tool draws them: those of Operations with their headings among them. */
+  drawn: (kind: Kind): Array<{ readonly key: string; readonly name: string; readonly subject: Subject | undefined }> =>
+    kind === 'problems'
+      ? api.rows(kind)
+      : rowsOf(runsOf(operations.getSnapshot(), activity.getSnapshot()), 'all', new Date().setHours(0, 0, 0, 0)).map((row) => ({ key: keyOf(row), name: row.title, subject: isSection(row) ? undefined : row.subject })),
+  /** How many the tool on screen says it lists: Problems in its footer, Operations in its headings (all of the table's rows but the headings, which are in view only where it is scrolled to). */
+  said: (kind: Kind): string | null => {
+    if (kind === 'problems') {
+      return document.querySelector('[data-shell-part="panelDeck"] [data-ov-part="footer"]')?.textContent ?? null;
+    }
+
+    const count = document.querySelector('[data-shell-part="panelDeck"] table')?.getAttribute('aria-rowcount');
+    return count === null || count === undefined ? null : `${String(Number(count) - 1 - api.drawn(kind).filter(({ key }) => key.startsWith('section:')).length)} operations`;
+  },
   subscribers: (): Record<keyof typeof tallies, Tally> => ({ problems: { ...tallies.problems }, operations: { ...tallies.operations }, feed: { ...tallies.feed } }),
+  /** Tasks as the bar's scenes tell them, newest last: `[id, state]`. */
+  tell: (tasks: ReadonlyArray<readonly [id: string, state: TaskState]>): void => {
+    control.push(tasks.map(([id, state], index) => ({ ...task(id, { title: `Work ${id}`, state, plugin: 'alpha', connection: 'c-1', message: state === 'failed' ? 'No answer' : undefined, index: tasks.length - index }), actor: { kind: 'you' as const } })));
+  },
+  /** Five classes at once, in numbers of up to three digits. */
+  classes: (): void => {
+    const of = (prefix: string, count: number, state: TaskState): ActivityRecordLike[] => Array.from({ length: count }, (_, index) => ({ ...task(`${prefix}${String(index)}`, { state, plugin: 'alpha', index }), actor: { kind: 'you' as const } }));
+    const batch = (id: string): ActivityRecordLike[] => [{ ...of(id, 1, 'running')[0], id, batchSize: 2 }, { ...of(`${id}-m`, 1, 'failed')[0], parentId: id, batchChild: true }];
+    control.push([...of('f', 12, 'failed'), ...of('u', 3, 'unknown'), ...batch('p1'), ...batch('p2'), ...of('r', 228, 'running'), ...of('o', 24, 'running').map((record) => ({ ...record, actor: undefined }))]);
+  },
+  cleared,
   opened,
   cancelled,
   read,
@@ -569,7 +613,7 @@ root.render(
           commits.push({ phase, actualDuration });
         }}
       >
-        <StaticShell registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }} panel={panel} />
+        <StaticShell registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }} panel={panel} activity={HAS_BAR ? { operations: operationsModel, open, clearFailed: () => undefined } : undefined} />
       </Profiler>
     </ColumnLayoutsContext.Provider>
     <TooltipHost />

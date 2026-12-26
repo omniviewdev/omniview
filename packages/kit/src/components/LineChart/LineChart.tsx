@@ -6,11 +6,12 @@ import type { DataTableSort } from '../DataTable';
 import { Legend, type LegendItem } from '../Legend';
 import { Notice } from '../Notice';
 import { MONTHS } from '../TimeAxis/format';
-import { civilMillis, civilOf, resolveZone, type TimeZoneMode } from '../TimeAxis/zone';
+import { civilOf, resolveZone, type TimeZoneMode } from '../TimeAxis/zone';
 import { tip } from '../TooltipHost';
 import { alignBuckets, barsOf, bucketWords, stacksOf } from './bars';
 import { annotationLayers, Cursor, readingAt, tallestReading, type ChartAnnotations, type ChartInspection, type ChartStop } from './inspection';
 import { BY_TIME, ReadingsTable, type ReadingRow } from './ReadingsTable';
+import { dateTicks, timeTicks } from './timeTicks';
 import { timeWords } from './timeWords';
 import styles from './LineChart.module.css';
 
@@ -88,11 +89,7 @@ const plain = (value: number) => NUMBER.format(value);
 const NO_THRESHOLDS: readonly LineChartThreshold[] = [];
 
 const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-/** The steps of the time axis: the first that gives six ticks or fewer over the span is taken. */
-const TIME_STEPS = [MINUTE, 2 * MINUTE, 5 * MINUTE, 10 * MINUTE, 15 * MINUTE, 30 * MINUTE, HOUR, 2 * HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY];
-const MAX_TIME_TICKS = 6;
+const DAY = 1440 * MINUTE;
 /** The value axis has three or four ticks, so a small chart is never crowded and never bare. */
 const MAX_VALUE_TICKS = 4;
 /** A tip column per instant, up to this many over the width; beyond it, the instants nearest each column's middle. */
@@ -138,35 +135,6 @@ function tickTexts(ticks: readonly number[], format: (value: number) => string):
   }
 
   return texts.map((text, index) => (index === texts.length - 1 ? text : (parts[index]?.[1] ?? text)));
-}
-
-/** The zone's wall clock against UTC at an instant, in milliseconds. */
-const offsetAt = (millis: number, timeZone: string) => civilMillis(civilOf(millis, timeZone)) - Math.floor(millis / 1000) * 1000;
-
-/** The time ticks: on round wall-clock instants of the zone, labelled with the time of day, or with the date at a midnight and for steps of a day or more. */
-function timeTicks(start: number, end: number, timeZone: string): Array<{ readonly at: number; readonly text: string }> {
-  const span = end - start;
-  const step = TIME_STEPS.find((candidate) => span / candidate <= MAX_TIME_TICKS - 1) ?? Math.ceil(span / (MAX_TIME_TICKS - 1) / (7 * DAY)) * 7 * DAY;
-  const offset = offsetAt(start, timeZone);
-  const ticks: Array<{ readonly at: number; readonly text: string }> = [];
-  for (let instant = Math.ceil((start + offset) / step) * step - offset; instant <= end; instant += step) {
-    const civil = civilOf(instant, timeZone);
-    const date = step >= DAY || (civil.hour === 0 && civil.minute === 0);
-    ticks.push({ at: (instant - start) / span, text: date ? `${MONTHS[civil.month - 1] ?? ''} ${String(civil.day)}` : `${two(civil.hour)}:${two(civil.minute)}` });
-  }
-
-  return ticks;
-}
-
-/** The dates of bars of a day or more, from the bars themselves: a day under the middle of its bar, a longer bucket where it starts. */
-function dateTicks(starts: readonly number[], bucketMs: number, start: number, end: number, timeZone: string): ReturnType<typeof timeTicks> {
-  const every = Math.ceil(starts.length / MAX_TIME_TICKS);
-  return starts.filter((_, index) => index % every === 0).map((time) => {
-    const from = Math.max(start, time);
-    const place = bucketMs < 2 * DAY ? (from + Math.min(end, time + bucketMs)) / 2 : from;
-    const { month, day } = civilOf(time, timeZone);
-    return { at: (place - start) / (end - start), text: `${MONTHS[month - 1] ?? ''} ${String(day)}` };
-  });
 }
 
 /** A label at an end of the axis is set inside the plot's width rather than centred on its tick. */

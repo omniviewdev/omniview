@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -443,4 +444,34 @@ func TestAGrantSavedNowIsStampedWithItsOwnerAndStaysActive(t *testing.T) {
 	require.Len(t, owners, len(cfg.UserPresets["Mine now"].Tools), "every tool of the preset has an owner")
 	require.Empty(t, cfg.Quarantine)
 	require.Contains(t, toolNames(t, h.connect(t, nil)), "a_b_list_connections")
+}
+
+// The question of an override says in the open which tool, and what of it the override takes away from the person's say.
+func TestTheOverrideQuestionSaysTheToolAndWhatChanges(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(false), Confirm: new(true)}))
+	person := &askedBroker{answer: false}
+	setBroker(h.relay, person.broker())
+
+	require.Error(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(true), Confirm: new(false)}))
+
+	open, _, _ := strings.Cut(person.questions()[0].Message, "\n\n")
+	// And which connections it reaches, which is not the same for each half: a connection keeps its confirmation only by its own confirmation choice for the tool.
+	require.Equal(t, "alpha_ping everywhere: asks → does not ask.\nalpha_ping everywhere: disabled → enabled.", open)
+}
+
+// A connection with only a preset of its own stops asking when the confirmation is waived for every connection, so the question must not say that it is left out.
+func TestTheOverrideQuestionCountsAConnectionThatHasOnlyAPreset(t *testing.T) {
+	h := newHarness(t)
+	const tool = "kubernetes_delete_resource"
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "prod"}, actions.PresetAll))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, tool, ToolOverride{Enabled: new(false), Confirm: new(true)}))
+	person := &askedBroker{answer: false}
+	setBroker(h.relay, person.broker())
+
+	require.Error(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, tool, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+
+	open, _, _ := strings.Cut(person.questions()[0].Message, "\n\n")
+	require.Equal(t, tool+" on every connection without its own confirmation choice for this tool: asks → does not ask.\n"+
+		tool+" on every connection without its own preset or choice for this tool: disabled → enabled.", open)
 }

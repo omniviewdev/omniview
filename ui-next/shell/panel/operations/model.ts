@@ -1,7 +1,11 @@
-import { retryableActivity, subjectOf, type ActivityRecordLike, type ActivitySeverity, type SourceResolver } from '../activity';
+import type { RunAnswer } from '../../activity/run/types';
+import { retryableActivity, subjectOf, type ActivityRecordLike, type ActivitySeverity, type QuestionShown, type SourceResolver } from '../activity';
 import type { ToolBadge } from '../badge';
+import { failureText } from '../../core/failure';
+import { cleanText } from '../../core/fields/text';
 import { progressOf } from './progress';
 import type { BatchParent, CancelFailure, Operation, OperationState, Operations, OperationsDeps, OperationsSnapshot } from './types';
+import { CONTACT_LOST } from './words';
 
 // The model of the Operations tool (ch16 S122, S74, S81, S84, S114). It reads the feed's task records (`../activity`: the one subscription the window has to the host's activity service, which the Problems tool reads too) and
 // turns them into rows that already hold every decision a table needs: the order (S122: running work first, then the newest), the producer's words for progress, what Cancel may say (S84), what is unread (S81) and the dot the tab
@@ -24,6 +28,9 @@ const NONE: readonly ActivityRecordLike[] = Object.freeze([]);
 const EMPTY: OperationsSnapshot = Object.freeze({ rows: Object.freeze([]), active: 0, unread: Object.freeze({ ids: Object.freeze([]), errors: 0, warnings: 0 }), badge: undefined, unavailable: undefined });
 
 /** The states that have not finished. A state this table does not know (a newer host) has finished nothing it can claim: it is not active. */
+/** The bounds of a producer's text, which is cleaned: no code that colours a terminal, and none that turns the words around. */
+const LINE = 300;
+const MESSAGE = 2000;
 const ACTIVE: Readonly<Record<OperationState, boolean>> = { starting: true, running: true, paused: true, succeeded: false, failed: false, denied: false, cancelled: false, unknown: false };
 
 const ZERO_STATES: BatchParent['states'] = { starting: 0, running: 0, paused: 0, succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: 0 };
@@ -72,13 +79,60 @@ function countBatches(tasks: ReadonlyMap<string, TaskRecord>): ReadonlyMap<strin
   return counts;
 }
 
+/** What a task is about: its object, or for a report with none what it does. An action on no single object has none, because its record does not say on which. */
+const keys = new WeakMap<TaskRecord, string>();
+
+function keyOfWork(record: TaskRecord): string | undefined {
+  const { action, source: { pluginID, connectionID, resource }, presentation } = record;
+  if (action !== undefined && resource === undefined) {
+    return undefined;
+  }
+
+  let key = keys.get(record);
+  if (key === undefined) {
+    const { provider, authority, type, scope, id } = resource?.reference.address ?? {};
+    key = JSON.stringify([pluginID, connectionID, resource === undefined ? presentation.title : undefined, provider, authority, type, scope?.map(({ dimension, value }) => [dimension, value]), id]);
+    keys.set(record, key);
+  }
+
+  return key;
+}
+
+/** When the last run that succeeded began, for each object: the failures before it give way to it, a failed update to its rollback too. An action that only reads repairs nothing. */
+function repairsOf(tasks: ReadonlyMap<string, TaskRecord>): ReadonlyMap<string, number> {
+  const repairs = new Map<string, number>();
+  for (const record of tasks.values()) {
+    const key = record.task.state === 'succeeded' && record.action?.effect !== 'read' ? keyOfWork(record) : undefined;
+    if (key !== undefined) {
+      repairs.set(key, Math.max(repairs.get(key) ?? 0, Date.parse(record.createdAt)));
+    }
+  }
+
+  return repairs;
+}
+
+/** A batch that was cleared was cleared with its members. The old interface sets `toastDismissed` too, when a person closes the toast of a record. */
+function isDealt(record: TaskRecord, tasks: ReadonlyMap<string, TaskRecord>, repairs: ReadonlyMap<string, number>): boolean {
+  const { state } = record.task;
+  if (state !== 'failed' && state !== 'unknown' && state !== 'denied') {
+    return false;
+  }
+
+  if (record.visibility.toastDismissed === true || (record.batchChild === true && record.parentId !== undefined && tasks.get(record.parentId)?.visibility.toastDismissed === true)) {
+    return true;
+  }
+
+  const key = state === 'denied' ? undefined : keyOfWork(record);
+  return key !== undefined && (repairs.get(key) ?? 0) > Date.parse(record.createdAt);
+}
+
 /** How much a severity asks of a person; success is the least. A record whose severity is not one of the four (a newer host) asks nothing more of a state than the state asks. */
 const RANK: Readonly<Record<ActivitySeverity, number>> = { success: 0, info: 1, warning: 2, error: 3 };
 
 /** S74: what a finished task's own state says of it. The record's own severity raises it and never lowers it. */
-const OF_STATE: Readonly<Record<OperationState, ActivitySeverity>> = { starting: 'info', running: 'info', paused: 'info', succeeded: 'success', failed: 'error', denied: 'warning', cancelled: 'info', unknown: 'warning' };
+const OF_STATE: Readonly<Record<OperationState, ActivitySeverity>> = { starting: 'info', running: 'info', paused: 'info', succeeded: 'success', failed: 'error', denied: 'info', cancelled: 'info', unknown: 'warning' };
 
-/** S81: a finished task needs a look when it failed, was denied, has an unknown outcome, or when its record says so, and nobody has had it. An active task is never unread: it becomes unread when it finishes. */
+/** S81: a finished task needs a look when it failed, has an unknown outcome, or when its record says so, and nobody has had it. An active task is never unread: it becomes unread when it finishes. */
 function unreadOf(record: ActivityRecordLike, state: OperationState, active: boolean): Operation['unread'] {
   if (active || record.visibility.read) {
     return undefined;
@@ -109,29 +163,30 @@ function cancelOf(task: Task, active: boolean, requested: boolean): Operation['c
 /** The plugin a record names, or `undefined` for the host's own work: an empty id is no plugin. */
 const pluginOf = (record: ActivityRecordLike): string | undefined => (record.source.pluginID === '' ? undefined : record.source.pluginID);
 
-/** The object of a row by its id and where it is. A title that already holds the id as a word of its own names the object, so only where it is remains to be said. */
-function resourceOf(address: NonNullable<ActivityRecordLike['source']['resource']>['reference']['address'] | undefined, title: string): string | undefined {
-  if (address === undefined) {
-    return undefined;
-  }
-
-  const where = address.scope?.map(({ dimension, value }) => `${dimension}: ${value}`).join(', ') ?? '';
-  if (title.split(' ').includes(address.id)) {
-    return where === '' ? undefined : where;
-  }
-
-  return where === '' ? address.id : `${address.id} (${where})`;
+/** Where the target of a record is within its connection. A query over several places names none. */
+function scopeOf({ source: { resource }, typeTarget }: TaskRecord): string | undefined {
+  const values = resource?.reference.address.scope?.map(({ value }) => value) ??
+    typeTarget?.scope?.flatMap((entry) => (entry.match === 'oneOf' && entry.values.length === 1 ? entry.values : [])) ?? [];
+  return values.length === 0 ? undefined : values.join(' / ');
 }
 
-function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operation['retry'], parent: BatchParent | undefined, resolve: SourceResolver): Operation {
+function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operation['retry'], parent: BatchParent | undefined, dealt: boolean, resolve: SourceResolver): Operation {
   const { task } = record;
   const batch: Operation['batch'] = record.batchChild && record.parentId !== undefined
     ? { kind: 'child', parentId: record.parentId, skipped: record.batchSkipped === true } : parent;
-  const resource = resourceOf(record.source.resource?.reference.address, record.presentation.title);
-
+  const address = record.source.resource?.reference.address;
   const plugin = pluginOf(record);
   const connection = record.source.connectionID;
-  const active = ACTIVE[task.state];
+  const target = plugin === undefined || connection === undefined ? undefined : resolve.connection(plugin, connection);
+  // Nothing was run, so nothing failed.
+  const state = record.unanswered ? 'denied' : task.state;
+  const active = ACTIVE[state];
+  const { title, message, details } = record.presentation;
+  const said = message ?? (active ? undefined : (details ?? (task.unknownReason ? CONTACT_LOST : undefined)));
+  const cause = said === undefined ? undefined : failureText(cleanText(said, MESSAGE));
+  // What it said last, where nobody knows how it ended.
+  const raw = cause?.raw ?? (state === 'unknown' && message !== undefined && details !== undefined && details !== message ? cleanText(details, MESSAGE) : undefined);
+  const scope = scopeOf(record);
   const { actor } = record;
   const actorLabel = actor?.kind === 'agent' ? (actor.sessionLabel ? `Agent · Session ${actor.sessionLabel}` : 'Agent')
     : actor?.kind === 'automation' ? (actor.sessionLabel ? `Automation · Grant ${actor.sessionLabel}` : 'Automation')
@@ -140,20 +195,32 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     id,
     ...(record.attempt === undefined ? {} : { attempt: { id: record.id, number: record.attempt } }),
     ...(batch === undefined ? {} : { batch }),
-    ...(resource === undefined ? {} : { resource }),
+    ...(address === undefined ? {} : { object: cleanText(address.id, LINE) }),
+    ...(scope === undefined ? {} : { scope }),
+    ...(record.unanswered ? { unanswered: true } : {}),
+    ...(record.declined ? { declined: true } : {}),
+    ...(record.action === undefined ? {} : { ofAction: true }),
+    ...(active && record.asking ? { asks: true } : {}),
+    ...(record.run === undefined ? {} : { run: record.run }),
     ...(retry === undefined ? {} : { retry }),
-    title: record.presentation.title,
+    title: cleanText(title, LINE),
     actorLabel,
-    state: task.state,
+    own: plugin !== undefined && actor === undefined && record.action === undefined,
+    state,
     active,
-    progress: active ? progressOf(record.presentation.progress) : undefined,
+    progress: state === 'succeeded' ? undefined : progressOf(record.presentation.progress),
     source: resolve.plugin(plugin),
-    target: plugin === undefined || connection === undefined ? undefined : resolve.connection(plugin, connection),
+    target,
+    ...(plugin === undefined || connection === undefined || target === undefined ? {} : { connection: { kind: 'connection', plugin, connection } }),
     startedAt: Date.parse(record.createdAt),
+    ...(record.answeredAt === undefined ? {} : { answeredAt: Date.parse(record.answeredAt) }),
+    endedAt: active || record.finishedAt === undefined ? undefined : Date.parse(record.finishedAt),
+    dealt,
     cancel: batch?.kind === 'child' ? 'none' : cancelOf(task, active, requested),
-    unread: unreadOf(record, task.state, active),
-    subject: subjectOf(record.source, resolve),
-    message: record.presentation.message,
+    unread: dealt ? undefined : unreadOf(record, state, active),
+    subject: subjectOf(record.source, resolve, record.presentation.actions),
+    message: cause?.text,
+    ...(raw === undefined ? {} : { raw }),
   };
 }
 
@@ -218,6 +285,7 @@ export function createOperations(deps: OperationsDeps): Operations {
   let held: readonly ActivityRecordLike[] = NONE;
   let tasks: ReadonlyMap<string, TaskRecord> = new Map();
   let batches: ReadonlyMap<string, BatchParent> | undefined;
+  let repairs: ReadonlyMap<string, number> = new Map();
   let entries = new Map<string, Entry>();
   let snapshot = EMPTY;
   /** What the feed said of whether the service can be observed when the model last read it. */
@@ -270,15 +338,16 @@ export function createOperations(deps: OperationsDeps): Operations {
       const old = entries.get(id);
       const requested = inflight.has(record.id);
       const parent = batches?.get(id);
+      const dealt = isDealt(record, tasks, repairs);
       const canRetry = retryAction !== undefined && failure === undefined && retryableActivity(record) &&
         (!refreshActions && old?.record === record ? old.row.retry !== undefined : retryAction.available(record));
       const retryState = canRetry ? (openingRetry.has(record.id) ? 'requested' : 'available') : undefined;
       let entry: Entry;
-      if (!refreshNames && old?.record === record && old.requested === requested && old.row.retry === retryState &&
+      if (!refreshNames && old?.record === record && old.requested === requested && old.row.retry === retryState && old.row.dealt === dealt &&
           (parent === undefined || same(old.row.batch, parent))) {
         entry = old;
       } else {
-        const row = rowOf(id, record, requested, retryState, parent, resolve);
+        const row = rowOf(id, record, requested, retryState, parent, dealt, resolve);
         entry = { record, requested, row: old !== undefined && same(old.row, row) ? old.row : row };
       }
 
@@ -298,6 +367,7 @@ export function createOperations(deps: OperationsDeps): Operations {
         held = records;
         tasks = latestTasks(records);
         batches = countBatches(tasks);
+        repairs = repairsOf(tasks);
         for (const [attempt, root] of openingRetry) {
           const latest = tasks.get(root);
           if (latest?.id !== attempt || !retryableActivity(latest)) {
@@ -398,6 +468,32 @@ export function createOperations(deps: OperationsDeps): Operations {
     return done;
   }
 
+  async function answer(id: string): Promise<void> {
+    const isAsking = () => entries.get(id)?.row.asks === true;
+    const entry = entries.get(id);
+    if (entry === undefined || !isAsking()) {
+      return;
+    }
+
+    const told = await asked(async () => feed.showQuestion(entry.record.id)).catch((error: unknown): QuestionShown => {
+      console.warn(`The question of "${entry.row.title}" could not be shown`, error);
+      return { shown: false, another: false };
+    });
+    if (told.shown || !isAsking()) {
+      return;
+    }
+
+    if (!told.another) {
+      deps.unanswerable?.(entry.row.title);
+      return;
+    }
+
+    const other = [...entries.values()].find(({ record }) => record.id === told.other)?.row;
+    deps.unanswerable?.(entry.row.title, other === undefined ? {} : { title: other.title, answer: () => {
+      void answer(other.id);
+    } });
+  }
+
   async function markRead(ids: readonly string[]): Promise<void> {
     const answers = await Promise.allSettled(ids.map(async (id) => asked(async () => feed.markRead(id))));
     answers.forEach((answer, index) => {
@@ -405,6 +501,20 @@ export function createOperations(deps: OperationsDeps): Operations {
         console.warn(`Could not mark the operation ${String(ids[index])} read`, answer.reason);
       }
     });
+  }
+
+  async function readRun(id: string): Promise<RunAnswer | undefined> {
+    try {
+      return await feed.readRun?.(id);
+    } catch (error) {
+      console.warn(`Could not read how the operation ${id} stands`, error);
+      return undefined;
+    }
+  }
+
+  async function refusedOf(ids: readonly string[], call: (id: string) => Promise<unknown>): Promise<readonly string[]> {
+    const answers = await Promise.allSettled(ids.map(async (id) => asked(async () => call(id))));
+    return ids.filter((_, index) => answers[index]?.status === 'rejected');
   }
 
   return {
@@ -439,7 +549,12 @@ export function createOperations(deps: OperationsDeps): Operations {
       derive(true);
     },
     cancel,
+    answer,
     retry,
     markRead,
+    readRun,
+    shows: (plugin, connection, address) => deps.resolve.shows?.(plugin, connection, address) === true,
+    clear: async (ids) => refusedOf(ids, feed.clear),
+    restore: async (ids) => refusedOf(ids, feed.restore),
   };
 }

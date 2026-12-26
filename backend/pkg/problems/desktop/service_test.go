@@ -74,7 +74,34 @@ func (h *host) Serves(string, string) bool {
 	return h.serving
 }
 
+// reading is what the checks read, as the test says it.
+type reading struct {
+	mu       sync.Mutex
+	read     []desktop.Read
+	checking bool
+	// rechecked is what the service asked to be called with.
+	rechecked func()
+}
+
+func (r *reading) follow(rechecked func()) func() {
+	r.rechecked = rechecked
+	return func() {}
+}
+
+func (r *reading) now() ([]desktop.Read, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.read, r.checking
+}
+
+func (r *reading) say(checking bool, read ...desktop.Read) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.read, r.checking = read, checking
+}
+
 type rig struct {
+	checks   *reading
 	registry *problems.Registry
 	windows  *windows
 	host     *host
@@ -85,9 +112,9 @@ type rig struct {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	r := &rig{registry: problems.New(nil), windows: newWindows(), host: &host{connected: true, serving: true}}
+	r := &rig{checks: &reading{}, registry: problems.New(nil), windows: newWindows(), host: &host{connected: true, serving: true}}
 	service, err := desktop.New(desktop.Config{
-		Registry: r.registry, Windows: r.windows, Host: r.host,
+		Registry: r.registry, Windows: r.windows, Host: r.host, Checks: r.checks.now, FollowChecks: r.checks.follow,
 		Emit: func(topic, payload string) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -165,6 +192,40 @@ func TestSearchGetAndForSubjectServeOnlyWhatStillHolds(t *testing.T) {
 		require.NoError(t, err)
 		require.Zero(t, gone.Badge)
 	})
+}
+
+// The window's list asks for folded rows: one row says how many it stands for and of what, and its members are asked for by its group.
+func TestAFoldedSearchSaysWhatARowStandsForAndListsItsMembers(t *testing.T) {
+	r := newRig(t)
+	records := make([]problems.Record, 0, 2)
+	for _, name := range []string{"web-b", "web-a"} {
+		records = append(records, problems.Record{
+			Key: "other:" + name, Severity: severity.Error, Label: "Cannot start", Title: name + " cannot start.", TargetName: name,
+			Subject: problems.Subject{Kind: problems.SubjectResource, Plugin: "p", Connection: "c", AddressKey: name},
+			Labels:  map[string]string{"check": "start", "owner": "web"}, TypeNames: [3]string{"Widget"},
+		})
+	}
+	r.registry.Publish(problems.Source{Name: "checks", Plugin: "p", Connection: "c"}, records, nil)
+
+	answer, err := r.service.Search(t.Context(), `{"fold":true}`)
+	require.NoError(t, err)
+	require.Len(t, answer.Rows, 1)
+	row := answer.Rows[0]
+	require.Equal(t, 2, row.Members)
+	require.Equal(t, "Widget", row.TypeName)
+	require.Equal(t, "web", row.Labels["owner"])
+	require.Equal(t, 2, answer.Total)
+
+	members, err := r.service.Search(t.Context(), `{"fold":true,"group":"`+row.Group+`"}`)
+	require.NoError(t, err)
+	require.Len(t, members.Rows, 2)
+	require.Equal(t, []string{"web-a", "web-b"}, []string{members.Rows[0].TargetName, members.Rows[1].TargetName})
+	require.Zero(t, members.Rows[0].Members)
+
+	// A search that does not ask for folded rows, as before.
+	plain, err := r.service.Search(t.Context(), `{}`)
+	require.NoError(t, err)
+	require.Len(t, plain.Rows, 2)
 }
 
 func TestAWindowPublishesItsOwnRowsUntilItCloses(t *testing.T) {
@@ -293,5 +354,40 @@ func TestASnoozeIsAskedAndHidesTheProblem(t *testing.T) {
 		r.registry.Publish(problems.Source{Name: "checks", Plugin: "demo", Connection: "c1"}, nil, []string{"f:1", "unread"})
 		require.ErrorIs(t, call.Commit(t.Context()), actions.ErrNothingWritten)
 		require.ErrorIs(t, showing.Commit(t.Context()), actions.ErrNothingWritten)
+	})
+}
+
+// A list with no row is not yet a list with no problem: the answer says whether the checks still owe their first one, and
+// the windows that were told so are told when it has come, though the list itself did not change.
+func TestAWindowIsToldWhenTheChecksHaveFirstAnswered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		one := desktop.Read{Plugin: "demo", Connection: "c1"}
+		r.checks.say(true, one)
+		answer, err := r.service.Search(t.Context(), `{}`)
+		require.NoError(t, err)
+		require.True(t, answer.Checking)
+		require.Equal(t, []desktop.Read{one}, answer.Reads)
+		r.checks.rechecked()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		told := r.sent()
+
+		r.checks.say(false, one)
+		r.checks.rechecked()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		require.Equal(t, told+1, r.sent(), "the first answer is told")
+
+		r.checks.rechecked()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		require.Equal(t, told+1, r.sent(), "nothing is told while nothing changed")
+
+		r.checks.say(false, one, desktop.Read{Plugin: "demo", Connection: "c2"})
+		r.checks.rechecked()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		require.Equal(t, told+2, r.sent(), "another connection that is read is told")
 	})
 }

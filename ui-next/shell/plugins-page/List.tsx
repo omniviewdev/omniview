@@ -1,4 +1,4 @@
-import { Button, CollectionFooter, EmptyBody, ErrorBody, Field, IconButton, Line, LoadingBody, Rating, RovingGroup, SearchField, SegmentedControl, Select, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
+import { Button, CollectionFooter, EmptyBody, ErrorBody, Field, IconButton, Line, LoadingBody, Rating, RovingGroup, SearchField, SegmentedControl, Select, menuTrigger, useMenu, type MenuItem, tip } from '@omniviewdev/kit';
 import { memo, useDeferredValue, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { compactCount, facetsOf, filterCount, hasNewerPublication, listEntry, registryInstallation, otherRegistry, unverifiedInstallation, ratingOf, SORTS, visibleIds, type CatalogPlugin, type Facet, type Filters, type RegistryRef, type Sort, type Source } from './core/catalog';
 import type { PluginsModel, Tile as TileSpec } from './core/model';
@@ -56,13 +56,14 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
   const row = unverified === undefined ? installed : undefined;
   const update = hasNewerPublication(row, plugin);
   const word = row?.state.word;
-  const status = releaseBusy ? 'Changing release…' : unverified ?? (word === undefined || word === '' ? update ? 'Newer release published' : row === undefined ? '' : 'Installed' : word);
-  const localVersion = row?.plugin.version;
+  // A package that is not this listing's copy is only installed, for the row: how it came is in the tooltip, and on the page.
+  const status = releaseBusy ? 'Changing release…' : unverified !== undefined ? 'Installed' : word === undefined || word === '' ? update ? 'Newer release published' : row === undefined ? '' : 'Installed' : word;
+  const localVersion = installed?.plugin.version;
   const version = localVersion === undefined || localVersion === '' ? plugin.latest_version : localVersion;
   const name = plugin.name || plugin.id;
   const rating = ratingOf(plugin);
   return (
-    <button type="button" className={rowStyles.row} data-pl-part="row" data-pl-id={plugin.id} data-pl-selected={selected ? 'true' : 'false'} aria-current={selected ? 'true' : undefined} onClick={() => {
+    <button type="button" className={rowStyles.row} data-pl-part="row" data-pl-id={plugin.id} data-pl-selected={selected ? 'true' : 'false'} aria-current={selected ? 'true' : undefined} {...(unverified === undefined || releaseBusy ? {} : tip(unverified))} onClick={() => {
       choose(plugin.id);
     }}>
       <Tile tile={row?.tile ?? CATALOG_TILE} size={24} data-pl-part="row-tile" />
@@ -72,8 +73,8 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
           {version === '' ? null : <>{' '}<span className={rowStyles.version}>{version}</span></>}
         </span>
         {' '}
-        <Line gap={6}>
-          {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <span>{status}{status === unverified ? ' ' : ' · '}</span>}
+        <Line gap={6} data-pl-part="row-line2">
+          {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <><span data-pl-part={update ? 'row-update' : undefined}>{status}</span>{' · '}</>}
           <span className={rowStyles.clip} data-ov-clip="">{[plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
         </Line>
       </span>
@@ -203,7 +204,8 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
   const hasQuery = query.trim() !== '' || filtered !== 0;
   let body: ReactNode;
   if (failed) {
-    body = <div data-pl-part="list-failed"><ErrorBody title={browse ? 'Couldn’t reach the registry' : 'Couldn\'t list the installed plugins'} onRetry={browse ? catalog.refresh : model.refresh} /></div>;
+    const unread = catalog.reason === undefined ? 'Couldn’t reach the registry' : 'Registry unavailable';
+    body = <div data-pl-part="list-failed"><ErrorBody title={browse ? unread : 'Couldn\'t list the installed plugins'} message={browse ? catalog.reason : undefined} onRetry={browse ? catalog.refresh : model.refresh} /></div>;
   } else if (loading) {
     body = <div data-pl-part="list-loading"><LoadingBody label={label.toLocaleLowerCase()} columns={2} /></div>;
   } else if (count === 0) {
@@ -212,7 +214,7 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
         <EmptyBody
           title={hasQuery ? 'No matching plugins' : browse ? 'The registry is empty' : 'No plugins installed'}
           hint={onClearThemeFilter !== undefined && entries.size === 0 ? 'No compatible releases in this catalog declare themes.'
-            : hasQuery ? 'Change the search or filters.' : browse ? 'No plugins are listed for this version of Omniview.' : 'Plugins add pages, tools and connections to Omniview.'}
+            : hasQuery ? 'Change the search or filters.' : browse ? 'No plugins are listed for this version of Omniview.' : undefined}
         />
         {hasQuery ? <Button onClick={clear}>Clear search and filters</Button> : browse ? null : <Button onClick={() => {
           onSource('registry');
@@ -266,7 +268,7 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
       </div>
       {browse ? (
         <div className={styles.lane} role="status">
-          {catalog.fetching ? 'Refreshing the registry…' : failed ? 'Registry unavailable' : catalog.failed ? `Can’t reach the registry. Showing catalog from ${formatTime.format(catalog.fetchedAt)}.` : `Registry updated ${formatTime.format(catalog.fetchedAt)}.`}
+          {catalog.fetching ? 'Refreshing the registry…' : failed ? 'Registry unavailable' : catalog.failed ? `${catalog.reason ?? 'Can’t reach the registry.'} Showing catalog from ${formatTime.format(catalog.fetchedAt)}.` : `Registry updated ${formatTime.format(catalog.fetchedAt)}.`}
         </div>
       ) : null}
       {working === undefined ? null : <div className={styles.lane} role="status">{working}</div>}

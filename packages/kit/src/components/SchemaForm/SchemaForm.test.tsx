@@ -198,13 +198,61 @@ describe('SchemaForm', () => {
     expect(within(screen.getByRole('combobox', { name: 'Tier' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['gold', 'silver']);
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Tier' }).value).toBe('');
     expect(within(screen.getByRole('combobox', { name: 'Size' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Not set', '1', '2', '3']);
-    expect(within(screen.getByRole('combobox', { name: 'On' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Not set (default: true)', 'true', 'false']);
+    // A yes-or-no that states what the server uses is a switch that shows it, and nothing is sent until it is pressed.
+    expect(screen.getByRole('switch', { name: 'On' }).getAttribute('aria-checked')).toBe('true');
     fireEvent.change(screen.getByRole('combobox', { name: 'Size' }), { target: { value: '2' } });
     expect(seen).toHaveBeenLastCalledWith({ size: 3 });
     fireEvent.change(screen.getByRole('combobox', { name: 'Size' }), { target: { value: '' } });
     expect(seen).toHaveBeenLastCalledWith({});
-    fireEvent.change(screen.getByRole('combobox', { name: 'On' }), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('switch', { name: 'On' }));
     expect(seen).toHaveBeenLastCalledWith({ on: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Unset On' }));
+    expect(seen).toHaveBeenLastCalledWith({});
+  });
+
+  it('offers a yes-or-no that states no default as its three answers, and claims neither on nor off', () => {
+    const seen = vi.fn();
+    render(<Draft fields={[{ name: 'force', label: 'Force', types: ['boolean'] }, { name: 'sure', label: 'Sure', types: ['boolean'], required: true }]} seen={seen} unsetLabel="Default" />);
+    const answers = within(screen.getByRole('radiogroup', { name: 'Force' })).getAllByRole('radio');
+    expect(answers.map((answer) => answer.textContent)).toEqual(['Default', 'On', 'Off']);
+    expect(answers[0]!.getAttribute('aria-checked')).toBe('true');
+    const required = within(screen.getByRole('radiogroup', { name: /^Sure/ })).getAllByRole('radio');
+    expect(required.map((answer) => answer.textContent)).toEqual(['On', 'Off']);
+    expect(required.filter((answer) => answer.getAttribute('aria-checked') === 'true')).toEqual([]);
+    fireEvent.click(answers[2]!);
+    expect(seen).toHaveBeenLastCalledWith({ force: false });
+    fireEvent.click(answers[0]!);
+    expect(seen).toHaveBeenLastCalledWith({});
+  });
+
+  it('steps a whole number kept as its text, draws a slider where the bounds are near, and submits on Enter and not on a step', async () => {
+    const seen = vi.fn();
+    const sent = vi.fn();
+    render(<Draft
+      fields={[
+        { name: 'replicas', label: 'Replicas', types: ['string'], format: 'integer', minimum: 0, maximum: 10 },
+        { name: 'grace', label: 'Grace', types: ['string'], format: 'integer', minimum: -1, maximum: 9_000_000 },
+      ]}
+      seen={seen} onSubmit={sent} unsetLabel="Default"
+    />);
+    // Nothing is known, so no slider claims a place.
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(spin('Grace').placeholder).toBe('Default');
+    // A step invents no start: with nothing known it does nothing.
+    await userEvent.click(screen.getByRole('button', { name: 'Increase Replicas' }));
+    expect(seen).not.toHaveBeenCalled();
+    fireEvent.change(spin('Replicas'), { target: { value: '1' } });
+    expect(seen).toHaveBeenLastCalledWith({ replicas: '1' });
+    expect(screen.getByRole<HTMLInputElement>('slider', { name: 'Replicas' }).value).toBe('1');
+    expect(screen.queryByRole('slider', { name: 'Grace' })).toBeNull();
+    fireEvent.change(screen.getByRole('slider', { name: 'Replicas' }), { target: { value: '7' } });
+    expect(seen).toHaveBeenLastCalledWith({ replicas: '7' });
+    expect(spin('Replicas').value).toBe('7');
+    expect(sent).not.toHaveBeenCalled();
+    fireEvent.keyDown(spin('Replicas'), { key: 'Enter' });
+    expect(sent).toHaveBeenCalledExactlyOnceWith(submitted({ replicas: '7' }));
+    fireEvent.change(spin('Replicas'), { target: { value: '' } });
+    expect(seen).toHaveBeenLastCalledWith({});
   });
 
   it('holds a submit back until a required field has a value, and puts the focus on it', async () => {
@@ -803,5 +851,270 @@ describe('SchemaForm examples', () => {
     const { container } = render(<Example />);
     const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(results.violations).toEqual([]);
+  });
+
+  it('steps a number with no value only from a default that is stated, and says nothing of one for an empty element of a list', () => {
+    const seen = vi.fn();
+    render(<Draft
+      fields={[
+        { name: 'grace', label: 'Grace', types: ['string'], format: 'integer', minimum: -1 },
+        { name: 'retries', label: 'Retries', types: ['string'], format: 'integer', default: '3' },
+        { name: 'args', label: 'Args', types: ['array'], items: { label: 'Item', types: ['string'] } },
+      ]}
+      seen={seen} unsetLabel="Default"
+    />);
+    expect(screen.getByRole('button', { name: 'Increase Grace' }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Grace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Retries' }));
+    expect(seen).toHaveBeenCalledExactlyOnceWith({ retries: '4' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Args' }));
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Item 1' }).placeholder).toBe('');
+  });
+});
+
+describe('SchemaForm with what is true now', () => {
+  const FIELDS: readonly SchemaFormField[] = [
+    { name: 'replicas', label: 'Replicas', types: ['string'], format: 'integer', minimum: 0, maximum: 2_147_483_647, required: true },
+    { name: 'grace', label: 'Grace', types: ['string'], format: 'integer', minimum: 0 },
+  ];
+
+  it('says what stands now beside its field, keeps the bounds that hold now, and steps from the value that stands', () => {
+    const seen = vi.fn();
+    render(<Draft
+      fields={FIELDS} initial={{ replicas: '3' }} seen={seen} unsetLabel="Default"
+      live={{ '/replicas': { status: 'Now 3 replicas · 2 to 8 · Set by web-hpa', minimum: 2, maximum: 8 }, '/grace': { status: 'Now 30 s', start: '30' } }}
+    />);
+    expect(screen.getByText(/Now 3 replicas · 2 to 8 · Set by web-hpa/)).toBeDefined();
+    const slider = screen.getByRole<HTMLInputElement>('slider', { name: 'Replicas' });
+    expect([slider.min, slider.max, slider.value]).toEqual(['2', '8', '3']);
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Grace' }));
+    expect(seen).toHaveBeenLastCalledWith({ replicas: '3', grace: '31' });
+    // An empty field sends nothing: what stands now is said, not filled in.
+    expect(spin('Replicas').value).toBe('3');
+  });
+
+  it('takes a value that stands into a field nobody changed, follows it, and never writes over a person', () => {
+    const seen = vi.fn();
+    const form = (fill: Readonly<Record<string, string>>) => <Draft fields={FIELDS} fill={fill} seen={seen} unsetLabel="Default" />;
+    const view = render(form({ '/replicas': '3' }));
+    expect(spin('Replicas').value).toBe('3');
+    expect(seen).toHaveBeenLastCalledWith({ replicas: '3' });
+    view.rerender(form({ '/replicas': '5' }));
+    expect(spin('Replicas').value).toBe('5');
+    // No longer known: what was taken goes, so nothing stale is sent.
+    view.rerender(form({}));
+    expect(spin('Replicas').value).toBe('');
+    view.rerender(form({ '/replicas': '5' }));
+    fireEvent.change(spin('Replicas'), { target: { value: '7' } });
+    view.rerender(form({ '/replicas': '9' }));
+    expect(spin('Replicas').value).toBe('7');
+  });
+
+  it('keeps the field, and what is typed in it, when the slider comes and goes', () => {
+    const form = (live?: SchemaFormProps['live']) => <Draft fields={FIELDS} live={live} unsetLabel="Default" />;
+    const view = render(form());
+    const field = spin('Replicas');
+    field.focus();
+    view.rerender(form({ '/replicas': { minimum: 2, maximum: 8 } }));
+    expect(spin('Replicas')).toBe(field);
+    expect(document.activeElement).toBe(field);
+    fireEvent.change(field, { target: { value: '3' } });
+    expect(screen.getByRole('slider', { name: 'Replicas' })).toBeDefined();
+    view.rerender(form());
+    expect(spin('Replicas')).toBe(field);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('writes nothing into a field a person is using: one with a value that has the focus, or one a key was pressed in', () => {
+    const form = (fill: Readonly<Record<string, string>>) => <Draft fields={FIELDS} fill={fill} unsetLabel="Default" />;
+    const view = render(form({ '/replicas': '6' }));
+    spin('Replicas').focus();
+    view.rerender(form({ '/replicas': '3' }));
+    expect(spin('Replicas').value).toBe('6');
+    spin('Replicas').blur();
+    view.rerender(form({ '/replicas': '4' }));
+    expect(spin('Replicas').value).toBe('4');
+    // The same number typed again changes no value, and is still the person's.
+    spin('Replicas').focus();
+    fireEvent.keyDown(spin('Replicas'), { key: '4' });
+    spin('Replicas').blur();
+    view.rerender(form({ '/replicas': '9' }));
+    expect(spin('Replicas').value).toBe('4');
+  });
+
+  it('fills an empty field that has the focus, as a form that opens on it does, with its text selected so that typing replaces it', () => {
+    const form = (fill?: Readonly<Record<string, string>>) => <Draft fields={FIELDS} fill={fill} unsetLabel="Default" />;
+    const view = render(form());
+    spin('Replicas').focus();
+    // Moving through a field is not an edit.
+    fireEvent.keyDown(spin('Replicas'), { key: 'Shift' });
+    view.rerender(form({ '/replicas': '3' }));
+    expect([spin('Replicas').value, spin('Replicas').selectionStart, spin('Replicas').selectionEnd]).toEqual(['3', 0, 1]);
+  });
+
+  it('has its own line while a number stands outside the bounds that hold now', () => {
+    render(<Draft fields={FIELDS} initial={{ replicas: '20' }} unsetLabel="Default"
+      live={{ '/replicas': { status: '2 to 8 · Set by web-hpa', minimum: 2, maximum: 8, outside: 'Outside 2 to 8, set by web-hpa' } }} />);
+    expect(screen.getByText(/Outside 2 to 8, set by web-hpa/)).toBeDefined();
+    fireEvent.change(spin('Replicas'), { target: { value: '1' } });
+    expect(screen.getByText(/Outside 2 to 8, set by web-hpa/)).toBeDefined();
+    fireEvent.change(spin('Replicas'), { target: { value: '5' } });
+    expect(screen.queryByText(/Outside/)).toBeNull();
+  });
+
+  it('leaves the schema\'s bounds to the steppers where the ones that hold now do not overlap them', async () => {
+    const seen = vi.fn();
+    render(<Draft fields={[{ name: 'count', label: 'Count', types: ['string'], format: 'integer', minimum: 0, maximum: 10 }]} initial={{ count: '5' }}
+      seen={seen} unsetLabel="Default" live={{ '/count': { minimum: 20, maximum: 30, status: '20 to 30' } }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Increase Count' }));
+    expect(seen).toHaveBeenLastCalledWith({ count: '6' });
+  });
+
+  it('starts over when the caller replaces the draft: what stands is taken again, also into a field that had been edited', () => {
+    const fill = { '/replicas': '3' };
+    // A caller that keeps the draft the form reports, and starts it over when it is given another.
+    function Caller({ from }: { readonly from: Record<string, unknown> }): ReactElement {
+      const [value, setValue] = useState<unknown>(from);
+      const [started, setStarted] = useState(from);
+      if (started !== from) {
+        setStarted(from);
+        setValue(from);
+      }
+
+      return <SchemaForm label="Form" fields={FIELDS} value={value} fill={fill} onValueChange={setValue} unsetLabel="Default" />;
+    }
+
+    const view = render(<Caller from={{}} />);
+    fireEvent.change(spin('Replicas'), { target: { value: '7' } });
+    expect(spin('Replicas').value).toBe('7');
+    view.rerender(<Caller from={{}} />);
+    expect(spin('Replicas').value).toBe('3');
+  });
+
+  it('keeps a value the caller already had', () => {
+    render(<Draft fields={FIELDS} initial={{ replicas: '1' }} fill={{ '/replicas': '3' }} unsetLabel="Default" />);
+    expect(spin('Replicas').value).toBe('1');
+  });
+
+  it('names a default with its value, and a yes-or-no stands on its default as a switch', () => {
+    const seen = vi.fn();
+    render(<Draft
+      fields={[
+        { name: 'retries', label: 'Retries', types: ['string'], format: 'integer', default: '3' },
+        { name: 'mode', label: 'Mode', types: ['string'], default: 'fast' },
+        { name: 'force', label: 'Force', types: ['boolean'], default: true },
+      ]}
+      seen={seen} unsetLabel="Default"
+    />);
+    expect(spin('Retries').placeholder).toBe('3');
+    expect(described(spin('Retries')).trim()).toBe('default');
+    expect(input('Mode').placeholder).toBe('Default (fast)');
+    const force = screen.getByRole('switch', { name: 'Force' });
+    expect(force.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(force);
+    expect(seen).toHaveBeenLastCalledWith({ force: false });
+    fireEvent.click(force);
+    expect(seen).toHaveBeenLastCalledWith({});
+  });
+});
+
+describe('what the caller says at a field', () => {
+  const SPEC: readonly SchemaFormField[] = [{ name: 'spec', label: 'spec', types: ['object'], children: [{ name: 'farbe', label: 'farbe', types: ['string'] }, { name: 'form', label: 'form', types: ['string'] }] }];
+
+  it('says of an empty secret whose value it was not given that it is unchanged, and "Not set" only where the draft holds null', () => {
+    render(<Draft fields={[{ name: 'token', label: 'Token', types: ['string'], writeOnly: true }, { name: 'pass', label: 'Pass', types: ['string', 'null'], writeOnly: true }]} initial={{ pass: null }} secretsWithheld />);
+    expect(screen.getByLabelText<HTMLInputElement>('Token').placeholder).toBe('Unchanged');
+    expect(described(screen.getByLabelText('Token'))).toContain('Leave it empty to keep it.');
+    expect(screen.getByLabelText<HTMLInputElement>('Pass').placeholder).toBe('Not set');
+  });
+
+  it('draws a note within the field of its pointer, and one whose field is not drawn above the form', () => {
+    render(<Draft fields={SPEC} initial={{ spec: { farbe: 'blau' } }} notes={{ '/spec/farbe': <p>Theirs: gruen</p>, '/spec/gone': <p>Theirs: nothing</p> }} />);
+    const farbe = screen.getByRole('textbox', { name: 'farbe' });
+    expect(screen.getByText('Theirs: gruen').closest('[data-ov-at]')?.getAttribute('data-ov-at')).toBe('/spec/farbe');
+    expect(farbe.closest('[data-ov-at]')?.getAttribute('data-ov-at')).toBe('/spec/farbe');
+    const above = screen.getByText('Theirs: nothing');
+    expect(above.closest('[data-ov-at]')).toBeNull();
+    expect(above.compareDocumentPosition(farbe) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('names a group by its label alone where the command that unsets it stands in its heading', () => {
+    render(<Draft fields={SPEC} initial={{ spec: { farbe: 'blau' } }} />);
+    const group = screen.getByRole('group', { name: 'spec' });
+    expect(screen.getByRole('button', { name: 'Unset spec' }).closest('legend')).toBe(group.querySelector('legend'));
+  });
+});
+
+describe('what a field is for, and what it is when nothing is sent', () => {
+  it('keeps a description, short or long, off the page: behind the mark beside the label, and as the description of its control', () => {
+    render(<Draft fields={[{ name: 'wait', label: 'Wait', types: ['string'], description: 'Seconds to wait.' }]} />);
+    const control = screen.getByRole('textbox', { name: 'Wait' });
+
+    expect(screen.getByRole('img', { name: 'About Wait' }).getAttribute('tabindex')).toBe('0');
+    expect([described(control).trim(), screen.getAllByText('Seconds to wait.').every((copy) => copy.closest('[hidden]') !== null)]).toEqual(['Seconds to wait.', true]);
+  });
+
+  it('stands a yes or no with a default on it, marked so, sends nothing for it, and takes it back when it is pressed back', async () => {
+    const seen = vi.fn();
+    render(<Draft fields={[{ name: 'skip', label: 'Skip', types: ['boolean'], default: true }]} seen={seen} unsetLabel="Default" />);
+    const control = screen.getByRole('switch', { name: 'Skip' });
+    const mark = screen.getByText('default');
+    const at = () => [control.getAttribute('aria-checked'), mark.hasAttribute('data-ov-unsaid'), described(control).trim()];
+
+    expect(at()).toEqual(['true', false, 'default']);
+    await userEvent.click(control);
+    expect([at(), seen.mock.lastCall?.[0]]).toEqual([['false', true, ''], { skip: false }]);
+    await userEvent.click(control);
+    expect([at(), seen.mock.lastCall?.[0]]).toEqual([['true', false, 'default'], {}]);
+  });
+});
+
+
+describe('Enter in a form', () => {
+  it('does nothing on a switch or a choice: it neither turns them nor submits', () => {
+    const sent = vi.fn();
+    const seen = vi.fn();
+    render(<Draft fields={[{ name: 'wipe', label: 'Wipe', types: ['boolean'], default: true }, { name: 'skip', label: 'Skip', types: ['boolean'] }]} unsetLabel="Default" seen={seen} onSubmit={sent} />);
+    // A button's own Enter is a click: the key is taken, so none follows.
+    for (const control of [screen.getByRole('switch', { name: 'Wipe' }), screen.getByRole('radio', { name: 'On' })]) {
+      expect(fireEvent.keyDown(control, { key: 'Enter' })).toBe(false);
+      expect(fireEvent.keyDown(control, { key: ' ' })).toBe(true);
+    }
+
+    expect([sent.mock.calls.length, seen.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it('submits from a field of one line, which still takes a break with Shift and keeps a pasted one', () => {
+    const sent = vi.fn();
+    render(<Draft fields={[{ name: 'key', label: 'Key', types: ['string'], format: 'line' }]} initial={{ key: 'a' }} onSubmit={sent} />);
+    const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Key' });
+    expect(field.rows).toBe(1);
+    expect(fireEvent.keyDown(field, { key: 'Enter', shiftKey: true })).toBe(true);
+    expect(sent).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(field, { key: 'Enter' })).toBe(false);
+    expect(sent).toHaveBeenCalledOnce();
+    fireEvent.change(field, { target: { value: 'a\nb' } });
+    expect(field.rows).toBeGreaterThan(1);
+  });
+});
+
+describe('the Remove of a list element', () => {
+  const ROUTES: readonly SchemaFormField[] = [
+    { name: 'rules', label: 'Rule', types: ['array'], items: { types: ['object'], children: [{ name: 'paths', label: 'Path', types: ['array'], items: { types: ['object'], children: [{ name: 'prefix', types: ['string'] }] } }] } },
+    { name: 'ports', label: 'Port', types: ['array'], items: { types: ['integer'] } },
+  ];
+
+  it('stands on the heading line of an element that is a group, each on its own', () => {
+    render(<Draft fields={ROUTES} initial={{ rules: [{ paths: [{ prefix: 'a' }] }], ports: [80] }} />);
+    for (const name of ['Rule 1', 'Path 1']) {
+      const heading = screen.getByRole('group', { name }).querySelector<HTMLElement>(':scope > legend')!;
+      expect(within(heading).getByRole('button', { name: `Remove ${name}` })).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: `Remove ${name}` })).toHaveLength(1);
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Path 1' }));
+    expect(screen.queryByRole('group', { name: 'Path 1' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove Rule 1' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove Port 1' }).closest('legend')).toBeNull();
   });
 });

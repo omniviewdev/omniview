@@ -71,6 +71,7 @@ func sameBinding(a, b *ResourceBinding) bool {
 		a.Language == b.Language &&
 		a.Action == b.Action &&
 		a.TypeAction == b.TypeAction &&
+		a.SharedName == b.SharedName &&
 		a.actionObservation == b.actionObservation &&
 		// Retained observation: identity of the plugin generation and the
 		// catalog digest, never its content (see resource.Observation.Same).

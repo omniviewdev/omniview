@@ -72,6 +72,9 @@ var classes = map[string]Class{
 	CodeCredentialTargetMismatch:      ClassOffline,
 	CodeCredentialAudienceMismatch:    ClassOffline,
 	CodeCredentialUnusable:            ClassOffline,
+
+	CodeConfirmationUnavailable: ClassOffline,
+	CodeEnding:                  ClassOffline,
 }
 
 // ClassOf is the class of a code.

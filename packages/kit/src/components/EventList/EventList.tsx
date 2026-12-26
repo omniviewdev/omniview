@@ -88,7 +88,7 @@ const Row = memo(function Row({ entry, id, index, size, active, selected, zone, 
       <b className={styles.reason} data-ov-clip="">{reason}</b>
       {subject === '' ? null : <span className={styles.subject} data-ov-clip="">{subject}</span>}
       {times === undefined ? null : <span className={styles.count}>{`×${String(times)}`}</span>}
-      <span className={styles.message} data-ov-selectable="" data-ov-clip="">{message}</span>
+      {message === '' ? null : <span className={styles.message} data-ov-selectable="" data-ov-clip="">{message}</span>}
     </div>
   );
 });

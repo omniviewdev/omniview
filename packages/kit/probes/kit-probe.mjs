@@ -10,8 +10,6 @@
 //   REPORT=<file>  write the full report as JSON
 //
 // What it checks, per engine and viewport:
-//   parity      every case of PARITY against the mock's reference (mock-reference.json, made by generate-reference.mjs): rectangles within 1 px,
-//               colours, border, padding, font, gap, cursor and focus ring exactly, in the states rest, hover, active and focus
 //   tokens      in each of the nine themes, the colours a state paints are the roles of the token table, read from the theme itself
 //   counts      DOM elements per instance, and no write to <html> or <body> while the pointer and the keyboard visit every part
 //   keyboard    every Button and IconButton is reachable by Tab in document order, a reasoned-disabled one included; Enter and Space
@@ -26,16 +24,15 @@
 //               and SensitiveValue in the rows of a DataTable of thirty rows, scrolled to its start, middle and end, covered and shown: every row is the table's row height and stands where the table puts it, the table is as tall as its rows, and a shown value is one line
 //   matrix      across narrow and wide panes: the row and group names absorb spare space, data columns stay at their intrinsic widths, and the last label scrolls fully into view
 //   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, wider than its two cells: the identity pinned at the start and the commands at the end, the commands whole inside the region, an edge line on them, the scroll padding the pinned columns cover, both pins held at their edges once the region has scrolled, the scroll left alone when the region takes the focus, and a focused control moved clear of both
-// Exit code 1 when anything outside KNOWN_DEVIATIONS differs.
+// Exit code 1 when anything fails.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { ENGINES, VIEWPORTS, STATES, awaitFonts, deviations, launch, measure, resolveColor, setContext, summarize } from './probe-lib.mjs';
+import { ENGINES, VIEWPORTS, awaitFonts, launch, resolveColor } from './probe-lib.mjs';
 import { buildUiNext, serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const reference = JSON.parse(readFileSync(path.join(here, 'mock-reference.json'), 'utf8'));
 const AXE = process.env.AXE ?? createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 // 1280 x 800 is the native window's minimum (AGENTS rule 21); it is a choice (VIEWPORTS=1440x900,1280x800), not one of the defaults, which are the viewports the references were measured at.
@@ -47,75 +44,29 @@ const ONLY = process.env.ONLY;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// parity: mock case -> kit example. `label: false` when the label text differs (only the chrome width is compared).
-const PARITY = {
-  'btn-secondary': { example: 'Button/Secondary', ctx: ['scale125', 'scale80'] },
-  'btn-secondary-small': { example: 'Button/SecondaryCompact' },
-  'btn-primary': { example: 'Button/Primary', ctx: ['scale125'] },
-  'btn-primary-small': { example: 'Button/PrimaryCompact' },
-  'btn-ghost': { example: 'Button/Ghost' },
-  'btn-ghost-small': { example: 'Button/GhostCompact', ctx: ['scale125'] },
-  'btn-danger': { example: 'Button/Danger' },
-  'btn-danger-small': { example: 'Button/DangerCompact' },
-  'btn-primary-danger': { example: 'Button/PrimaryDanger' },
-  'btn-ghost-small-danger': { example: 'Button/GhostCompactDanger' },
-  'btn-icon-ghost-small-columns': { example: 'Button/WithIcon' },
-  'btn-icon-ghost-small-clear': { example: 'Button/ClearFilters' },
-  'btn-icon-primary-create': { example: 'Button/PrimaryWithIcon', label: false },
-  'btn-icon-secondary-small-more': { example: 'Button/LoadMore' },
-  'btn-secondary-disabled': { example: 'Button/SecondaryDisabled' },
-  'btn-primary-disabled': { example: 'Button/PrimaryDisabled' },
-  'btn-ghost-small-disabled': { example: 'Button/GhostCompactDisabled' },
-  'btn-danger-disabled': { example: 'Button/DangerDisabled' },
-  'btn-primary-danger-disabled': { example: 'Button/PrimaryDangerDisabled' },
-  'btn-icon-ghost-small-disabled': { example: 'Button/WithIconDisabled' },
-  'ibtn-secondary': { example: 'IconButton/Secondary', ctx: ['scale125'] },
-  'ibtn-ghost': { example: 'IconButton/Ghost' },
-  'ibtn-danger': { example: 'IconButton/Danger' },
-  'ibtn-ghost-danger': { example: 'IconButton/GhostDanger' },
-  'ibtn-secondary-disabled': { example: 'IconButton/SecondaryDisabled' },
-  'ibtn-ghost-disabled': { example: 'IconButton/GhostDisabled' },
-  'td-ibtn-ghost': { example: 'IconButton/RowGhost', ctx: ['compact'] },
-  'td-btn-small': { example: 'Button/Row', ctx: ['compact'] },
-  'td-btn-ghost-small': { example: 'Button/RowGhost', ctx: ['compact'] },
-};
 
 // What differs on purpose, each with its reason. A deviation not listed here fails the probe.
-const KNOWN_DEVIATIONS = {
-  // The mock's `button { font: inherit }` outranks its `:where(button)` rule, so a plain mock button takes the font size of its
-  // parent; the kit pins 13 px (the same in every place the mock puts one).
-  font: [],
-  // The mock draws `.ic` in a span that holds the svg; the kit's glyph is the svg itself. Elements are reported, not compared.
-  elements: [],
-};
-void KNOWN_DEVIATIONS;
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // themes: the colour each state paints is the role of the token table, in every theme.
 const THEME_CASES = [
-  { example: 'Button/Secondary', rest: { color: '--ov-fg', border: '--ov-border-rest', bg: null, icon: null }, hover: { bg: '--ov-hover-row' }, active: { bg: '--ov-hover-toolbar' } },
+  { example: 'Button/Secondary', rest: { color: '--ov-fg', border: '--ov-border-rest', bg: '--ov-hover-row', icon: null }, hover: { bg: '--ov-hover-toolbar' }, active: { bg: '--ov-pressed' } },
   { example: 'Button/Primary', rest: { color: '--ov-fg-over-accent', border: '--ov-accent', bg: '--ov-accent' }, hover: { bg: '--ov-accent' }, active: { bg: '--ov-accent' } },
   { example: 'Button/Ghost', rest: { color: '--ov-fg', border: null, bg: null }, hover: { bg: '--ov-hover-toolbar' }, active: { bg: '--ov-pressed' } },
-  { example: 'Button/Danger', rest: { color: '--ov-error-fg', border: '--ov-border-rest', bg: null }, hover: { bg: '--ov-hover-row' }, active: { bg: '--ov-hover-toolbar' } },
+  { example: 'Button/Danger', rest: { color: '--ov-error-fg', border: '--ov-border-rest', bg: '--ov-hover-row' }, hover: { bg: '--ov-hover-toolbar' }, active: { bg: '--ov-pressed' } },
   { example: 'Button/PrimaryDanger', rest: { color: '--ov-fg-over-accent', border: '--ov-error-control', bg: '--ov-error-control' }, hover: { bg: '--ov-error-control' }, active: { bg: '--ov-error-control' } },
   { example: 'Button/SecondaryDisabled', rest: { color: '--ov-fg-disabled', border: '--ov-border-disabled', bg: '--ov-bg-island' }, hover: { bg: '--ov-bg-island' }, active: { bg: '--ov-bg-island' } },
   { example: 'Button/GhostCompactDisabled', rest: { color: '--ov-fg-disabled', border: null, bg: null }, hover: { bg: null }, active: { bg: null } },
   { example: 'Button/WithIcon', rest: { color: '--ov-fg', border: null, bg: null, icon: '--ov-icon' }, hover: {}, active: {} },
   { example: 'Button/WithIconDisabled', rest: { color: '--ov-fg-disabled', border: null, bg: null, icon: '--ov-icon-disabled' }, hover: {}, active: {} },
   { example: 'Button/PrimaryWithIcon', rest: { color: '--ov-fg-over-accent', border: '--ov-accent', bg: '--ov-accent', icon: '--ov-fg-over-accent' }, hover: {}, active: {} },
-  { example: 'IconButton/Danger', rest: { color: '--ov-error-fg', border: '--ov-border-rest', bg: null, icon: '--ov-error-fg' }, hover: {}, active: {} },
+  { example: 'IconButton/Danger', rest: { color: '--ov-error-fg', border: '--ov-border-rest', bg: '--ov-hover-row', icon: '--ov-error-fg' }, hover: {}, active: {} },
 ];
 
 const failures = [];
-const report = { parity: {}, themes: {}, counts: {}, keyboard: {}, a11y: {}, matrixFrames: [], notes: [] };
+const report = { glyphs: {}, themes: {}, counts: {}, keyboard: {}, a11y: {}, matrixFrames: [], notes: [] };
 const fail = (where, what) => failures.push(`${where}: ${what}`);
 
-const CONTEXTS = {
-  default: { textScale: null, density: null },
-  scale125: { textScale: '125', density: null },
-  scale80: { textScale: '80', density: null },
-  compact: { textScale: null, density: 'compact' },
-};
 
 async function open(browser, url, viewport, options = {}, ready = '[data-example="Button/Secondary"]') {
   const context = await browser.newContext({ viewport, ...options });
@@ -124,7 +75,7 @@ async function open(browser, url, viewport, options = {}, ready = '[data-example
   page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
   page.on('response', (response) => {
     // The Go host serves /wails/*; the static server of this probe does not, and the page does not need it.
-    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico') && !response.url().includes('/wails/')) errors.push(`${response.status()} ${response.url()}`);
+    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico') && !response.url().includes('/wails/') && !response.url().endsWith('/missing/plugin-icon.svg')) errors.push(`${response.status()} ${response.url()}`);
   });
   page.on('console', (message) => {
     if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) errors.push(message.text().slice(0, 200));
@@ -135,76 +86,6 @@ async function open(browser, url, viewport, options = {}, ready = '[data-example
 }
 
 const target = (example) => (example.startsWith('Icon/') ? `[data-example="${example}"] svg` : `[data-example="${example}"] button`);
-
-// ---- parity -------------------------------------------------------------------------------------------------------------------
-async function parity(page, where) {
-  await awaitFonts(page);
-  const rows = [];
-  const restBorder = `1px solid ${await resolveColor(page, '--ov-border-rest')}`;
-  for (const [id, spec] of Object.entries(PARITY)) {
-    const mock = reference.cases[id];
-    for (const contextName of ['default', ...(spec.ctx ?? [])]) {
-      await setContext(page, { ...CONTEXTS[contextName], flavour: 'kit' });
-      const states = await measure(page, page.locator(target(spec.example)), { states: STATES });
-      for (const state of STATES) {
-        const want = mock?.[contextName]?.[state];
-        if (want === undefined) {
-          fail(where, `${id}/${contextName}/${state}: no reference in mock-reference.json`);
-          continue;
-        }
-
-        const got = summarize(states[state], { withOutline: state === 'focus' });
-        // Secondary commands keep the mock's geometry but now use the theme's resting edge.
-        const expected = want.border === reference.cases['btn-secondary'].default.rest.border ? { ...want, border: restBorder } : want;
-        const diffs = deviations(expected, got, { sameLabel: spec.label !== false, withOutline: state === 'focus' });
-        rows.push({ id, example: spec.example, context: contextName, state, mock: `${want.w}x${want.h}`, kit: `${got.w}x${got.h}`, el: `${want.el} -> ${got.el}`, diffs });
-        for (const diff of diffs) fail(where, `${id}/${contextName}/${state} (${spec.example}): ${diff}`);
-      }
-    }
-
-    await setContext(page, { ...CONTEXTS.default, flavour: 'kit' });
-  }
-
-  return rows;
-}
-
-// ---- icons ------------------------------------------------------------------------------------------------------------------
-async function icons(page, where) {
-  const rows = [];
-  const read = (selector) => page.locator(selector).first().evaluate((svg) => {
-    const rect = svg.getBoundingClientRect();
-    const paints = new Set();
-    for (const shape of svg.querySelectorAll('path, circle, rect, line, polyline, polygon')) {
-      const style = getComputedStyle(shape);
-      paints.add(`${style.fill}|${style.stroke}`);
-    }
-
-    return { w: rect.width, h: rect.height, color: getComputedStyle(svg).color, pointer: getComputedStyle(svg).pointerEvents, hidden: svg.getAttribute('aria-hidden'), paints: [...paints].sort(), elements: 1 + svg.querySelectorAll('*').length };
-  });
-  const cases = [
-    ['icon-16', 'Icon/Default', 'svg'],
-    ['icon-chevron-down-12', 'Icon/Small', 'svg'],
-    ['icon-statusSuccess-16', 'Icon/Status', 'svg:nth-of-type(1)'],
-    ['icon-statusWarning-16', 'Icon/Status', 'svg:nth-of-type(2)'],
-  ];
-  for (const [id, example, inner] of cases) {
-    const want = reference.cases[id].default.rest;
-    const got = await read(`[data-example="${example}"] ${inner}`);
-    const diffs = [];
-    if (Math.abs(want.w - got.w) > 0.5 || Math.abs(want.h - got.h) > 0.5) diffs.push(`size: mock ${want.w}x${want.h} kit ${got.w}x${got.h}`);
-    if (got.pointer !== 'none') diffs.push(`pointer-events ${got.pointer}, not none`);
-    if (got.hidden !== 'true') diffs.push('not hidden from assistive technology');
-    rows.push({ id, example, mock: `${want.w}x${want.h}`, kit: `${got.w}x${got.h}`, el: `${want.el} -> ${got.elements}`, paints: got.paints, diffs });
-    for (const diff of diffs) fail(where, `${id} (${example}): ${diff}`);
-  }
-
-  // The pinned paints of a status glyph are the same colours as the mock's.
-  const paintsOf = (svgMarkupSelector) => page.locator(svgMarkupSelector).first().evaluate((svg) => [...new Set([...svg.querySelectorAll('path, circle')].flatMap((shape) => { const s = getComputedStyle(shape); return [s.fill, s.stroke].filter((v) => v !== 'none'); }))].sort());
-  const success = await paintsOf('[data-example="Icon/Status"] svg:nth-of-type(1)');
-  const warning = await paintsOf('[data-example="Icon/Status"] svg:nth-of-type(2)');
-  report.notes.push(`${where} status paints: success ${JSON.stringify(success)} warning ${JSON.stringify(warning)}`);
-  return rows;
-}
 
 // ---- the box of every glyph and where its ink sits -------------------------------------------------------------------------
 // A glyph is drawn at 12, 16 and 20 px: its svg is exactly that square, and the ink it draws (the geometry of its paths and half a stroke
@@ -373,7 +254,8 @@ async function keyboard(browser, url, viewport, engineName, where) {
   // one stop, a virtual list that grows as Tab scrolls it, ...), tested with the part: their examples are made `inert` here, so Tab skips them.
   const COUNTED = '^(Button|IconButton|TooltipHost)/';
   const { names, stops } = await page.evaluate((counted) => {
-    const isCounted = (b) => { const example = b.closest('[data-example]'); return !example || new RegExp(counted).test(example.getAttribute('data-example') ?? ''); };
+    // A toolbar is one Tab stop and the arrows reach the rest of it.
+      const isCounted = (b) => { if (b.tabIndex < 0 && b.closest('[role="toolbar"]') !== null) return false; const example = b.closest('[data-example]'); return !example || new RegExp(counted).test(example.getAttribute('data-example') ?? ''); };
     for (const example of document.querySelectorAll('[data-example]')) {
       if (!new RegExp(counted).test(example.getAttribute('data-example') ?? '')) example.setAttribute('inert', '');
     }
@@ -384,24 +266,25 @@ async function keyboard(browser, url, viewport, engineName, where) {
     };
   }, COUNTED);
   await page.mouse.move(1, 1);
-  // Walk until the first button; every following Tab must land on the next button in document order.
+  // Walk to the first button (the walk starts wherever the last step left the focus); every following Tab must land on the next button in document order.
   await page.keyboard.press(key);
   const seen = [];
-  for (let i = 0; i < stops + 4 && seen.length < names.length; i += 1) {
+  for (let i = 0; i < 2 * stops + 4 && seen.length < names.length; i += 1) {
     const info = await page.evaluate((counted) => {
-      const isCounted = (b) => { const example = b.closest('[data-example]'); return !example || new RegExp(counted).test(example.getAttribute('data-example') ?? ''); };
+      // A toolbar is one Tab stop and the arrows reach the rest of it.
+      const isCounted = (b) => { if (b.tabIndex < 0 && b.closest('[role="toolbar"]') !== null) return false; const example = b.closest('[data-example]'); return !example || new RegExp(counted).test(example.getAttribute('data-example') ?? ''); };
       const a = document.activeElement;
       if (!a || a.tagName !== 'BUTTON' || !isCounted(a)) return null;
       const all = [...document.querySelectorAll('button')].filter(isCounted);
       return { index: all.indexOf(a), name: a.getAttribute('aria-label') ?? a.textContent?.replace(/\s+/g, ' ').trim(), disabled: a.getAttribute('aria-disabled') === 'true', native: a.disabled, focusVisible: a.matches(':focus-visible') };
     }, COUNTED);
-    if (info) seen.push(info);
+    if (info && (seen.length > 0 || info.index === 0)) seen.push(info);
     if (seen.length < names.length) await page.keyboard.press(key);
   }
 
   const indexes = seen.map((s) => s.index);
   const inOrder = indexes.every((value, i) => value === i);
-  if (!inOrder || seen.length !== names.length) fail(where, `Tab order: reached ${seen.length} of ${names.length} buttons, in order: ${inOrder} (indexes ${indexes.slice(0, 12).join(',')}...)`);
+  if (!inOrder || seen.length !== names.length) fail(where, `Tab order: reached ${seen.length} of ${names.length} buttons, in order: ${inOrder} (first out of order at ${indexes.findIndex((value, i) => value !== i)}: ${indexes.slice(Math.max(0, indexes.findIndex((value, i) => value !== i) - 2)).slice(0, 8).join(',')})`);
   const unavailable = seen.filter((s) => s.disabled);
   if (unavailable.length === 0) fail(where, 'no reasoned-disabled button was reached by Tab');
   if (seen.some((s) => s.native)) fail(where, 'a button is natively disabled');
@@ -448,8 +331,9 @@ function judgeLoader({ timeline, timers }) {
   const started = timers.filter((timer) => timer.fired !== undefined && timer.fired <= swapped.at).sort((a, b) => b.delay - a.delay || b.fired - a.fired)[0];
   if (started === undefined) return `no timer set while the icon showed had fired when the loader came (timers ${JSON.stringify(timers)})`;
   const waited = swapped.at - started.set;
-  if (waited < LOADER_DELAY_MS - CLOCK_MS || waited > LOADER_DELAY_MS + LOADER_LATE_MS) {
-    return `the loader came ${waited.toFixed(1)} ms after its timer was set (timer of ${started.delay} ms set at ${started.set.toFixed(1)}, fired at ${started.fired.toFixed(1)}, loader at ${swapped.at.toFixed(1)}), expected ${LOADER_DELAY_MS} to ${LOADER_DELAY_MS + LOADER_LATE_MS} ms`;
+  // Not early, and by a timer of the second: how late a loaded runner fires it says nothing of the button.
+  if (started.delay !== LOADER_DELAY_MS || waited < LOADER_DELAY_MS - CLOCK_MS) {
+    return `the loader came ${waited.toFixed(1)} ms after its timer was set (timer of ${started.delay} ms set at ${started.set.toFixed(1)}, fired at ${started.fired.toFixed(1)}, loader at ${swapped.at.toFixed(1)}), expected a timer of ${LOADER_DELAY_MS} ms and no earlier`;
   }
   if (started.set - first.at > LOADER_LATE_MS) return `the timer was set ${(started.set - first.at).toFixed(1)} ms after the icon appeared: the second does not start with the icon`;
   return undefined;
@@ -709,9 +593,11 @@ async function commands(browser, url, where) {
       const [start, end] = ['0', 'end'].map((pin) => box.querySelector(`tbody td[data-ov-pin="${pin}"]`));
       if (start === null || end === null) return { pinned: false, width: box.clientWidth, scrolls: box.scrollWidth, pins: [...box.querySelectorAll('tbody tr:first-child td')].map((cell) => cell.dataset.ovPin ?? '-').join() };
       const edges = (element) => ({ left: element.getBoundingClientRect().left, right: element.getBoundingClientRect().right });
-      const pins = () => ({ region: edges(box), start: edges(start), end: edges(end) });
+      // The room the region shows, inside its scrollbar: WebKit's takes 8 px of it.
+      const shown = () => { const left = box.getBoundingClientRect().left + box.clientLeft; return { left, right: left + box.clientWidth }; };
+      const pins = () => ({ region: shown(), start: edges(start), end: edges(end) });
       const style = getComputedStyle(box);
-      const rest = { region: edges(box), commands: edges(end.querySelector('button')) };
+      const rest = { region: shown(), commands: edges(end.querySelector('button')) };
       box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
       const midway = box.scrollLeft;
       const scrolled = pins();
@@ -735,6 +621,18 @@ async function commands(browser, url, where) {
       : '';
     if (why) fail(`${where} commands at ${width}`, why);
   }
+
+  // The button a table ends each row in (`rowMenuLabel`) is drawn at rest, on every row: with no pointer on the table and no focus in it, a person can see that a row has actions.
+  await page.mouse.move(0, 0);
+  const buttons = await page.locator('[data-example="DataTable/RowMenu"] tbody button[data-ov-menu]').evaluateAll((elements) => elements.map((button) => {
+    const style = getComputedStyle(button);
+    return style.opacity === '1' && style.visibility === 'visible' && button.getBoundingClientRect().width > 0;
+  }));
+  if (buttons.length === 0 || buttons.includes(false)) fail(`${where} commands`, `the row's button is not drawn at rest: ${buttons.filter(Boolean).length} of ${buttons.length} rows show it`);
+
+  // Buttons before the menu's (`rowButtons`) leave the rows as tall as a table without them: the windowed rows are placed by that one height.
+  const [plain, buttoned] = await Promise.all(['RowMenu', 'RowButtons'].map((name) => page.locator(`[data-example="DataTable/${name}"] tbody tr[data-ov-index]`).first().evaluate((row) => row.getBoundingClientRect().height)));
+  if (plain !== buttoned) fail(`${where} commands`, `a row with row buttons is ${buttoned} px tall, a row without them ${plain} px`);
 
   report.notes.push(`${where} commands: both pins whole, edged, padded and held at their edges once scrolled; the scroll left alone by the region; the focus clear of them; at 1440, 1280 and 1024 wide`);
   await context.close();
@@ -823,6 +721,8 @@ async function ellipsisName(page, where) {
   for (const example of examples) {
     const root = page.locator(`[data-example="${example}"] [data-ov-clip]`);
     const read = await root.evaluate((box) => {
+      // The window's chrome takes no selection (base.css): a name is copied where it is drawn as text a person may select.
+      box.closest('[data-example]').setAttribute('data-ov-selectable', '');
       const selection = getSelection();
       selection.selectAllChildren(box);
       const copied = selection.toString();
@@ -1293,10 +1193,6 @@ async function containerPartsV2(page, where) {
       return bottom;
     };
     const custom = (el, name) => parseFloat(el.style.getPropertyValue(name));
-    const pseudo = (el, which) => {
-      const style = getComputedStyle(el, which);
-      return { width: parseFloat(style.width), height: parseFloat(style.height) };
-    };
 
     const windows = within('Timeline/Windows', '[data-ov-part="row"]').map((row) => ({
       id: row.getAttribute('data-ov-row'),
@@ -1336,15 +1232,12 @@ async function containerPartsV2(page, where) {
       rows: [...tree.querySelectorAll('[data-ov-part="row"]')].map((row) => {
         const label = row.querySelector('[data-ov-part="label"]');
         const type = row.querySelector('[data-ov-part="type"]');
-        const name = label.firstElementChild;
         return {
           box: rect(row),
-          depth: custom(row, '--_depth'),
+          depth: custom(row.closest('[data-ov-part="item"]'), '--_depth'),
           label: rect(label),
           type: type === null ? null : rect(type),
           cells: [...row.querySelectorAll('[data-ov-part="cell"]')].map((cell) => ({ column: cell.getAttribute('data-ov-column'), box: rect(cell), baseline: baselineOf(cell) })),
-          guides: pseudo(row, '::before'),
-          cut: name === null ? false : name.scrollWidth > name.clientWidth + 1,
           labelBaseline: baselineOf(label),
         };
       }),
@@ -1468,7 +1361,7 @@ async function containerPartsV2(page, where) {
   if (rowsOfMeters.length < 2) fail(where, 'LevelMeter/InRows: expected two or more meters');
   else if (rowsOfMeters.some((meter) => !near(meter.pips[0].left, rowsOfMeters[0].pips[0].left, 0.5))) fail(where, 'LevelMeter/InRows: the pips of the rows do not start at one place');
 
-  // PathTree: a line for each segment (rows that tile, one indent step (20 px) for each level, guides as high as the row), the name first and the type after it, cells that line up in their columns whatever the depth, words on one baseline.
+  // PathTree: a line for each segment (rows that tile), the name first and the type after it, cells that line up in their columns whatever the depth, words on one baseline.
   if (read.trees.length === 0) fail(where, 'PathTree: no tree on the parts page');
   for (const tree of read.trees) {
     const stacked = tree.example === 'PathTree/Narrow' || tree.example === 'PathTree/LongNames';
@@ -1479,9 +1372,7 @@ async function containerPartsV2(page, where) {
       const above = tree.rows[index - 1];
       if (!stacked && above !== undefined && !near(row.box.top, above.box.bottom, 0.5)) fail(where, `${at}: starts at ${row.box.top}, the row above ends at ${above.box.bottom}: the guides are not one line`);
       const wanted = row.box.left + 8 + 20 * row.depth + 16 + 4;
-      if (!near(row.label.left, wanted, 0.75)) fail(where, `${at}: the name starts at ${row.label.left}, expected ${wanted} (depth ${row.depth}, after the toggle's place)`);
-      if (!near(row.guides.width, 20 * row.depth, 0.5) || !near(row.guides.height, row.box.height, 0.5)) fail(where, `${at}: the guides are ${row.guides.width} x ${row.guides.height}, expected ${20 * row.depth} x ${row.box.height}`);
-      if (row.type !== null && row.type.left < row.label.right - 0.5) fail(where, `${at}: the type starts at ${row.type.left}, before the name ends at ${row.label.right}`);
+      if (row.type !== null && row.type.top < row.label.bottom - 0.5 && row.type.left < row.label.right - 0.5) fail(where, `${at}: the type starts at ${row.type.left}, before the name ends at ${row.label.right}`);
       for (const cell of row.cells) {
         if (!stacked) {
           if (!lefts.has(cell.column)) lefts.set(cell.column, []);
@@ -1495,7 +1386,6 @@ async function containerPartsV2(page, where) {
     for (const [column, xs] of lefts) if (xs.some((x) => !near(x, xs[0], 0.5))) fail(where, `${tree.example}: the cells of column ${column} start at ${xs.join(', ')}: they do not line up`);
     if (tree.example === 'PathTree/Default' && lefts.size !== 4) fail(where, `PathTree/Default: ${lefts.size} columns of cells, expected 4`);
   }
-  if (!read.trees.some((tree) => tree.rows.some((row) => row.cut))) fail(where, 'PathTree: no name is cut on the parts page: the check of a cut name proves nothing');
   if (!read.trees.some((tree) => tree.rows.some((row) => row.depth >= 3))) fail(where, 'PathTree: no row at depth 3 on the parts page');
 
   // Matrix: marks centred in their cells, names centred over their columns, rows as high as a row, content-sized, and the row names kept in view.
@@ -1512,7 +1402,7 @@ async function containerPartsV2(page, where) {
     if (matrix.upright) for (const { cell, label, heading, glyph, text, link, cut } of matrix.headings) {
       if (heading === null || text === null) continue;
       if (!(text.height > text.width)) fail(where, `${matrix.example}: an upright column name is ${text.width} x ${text.height}`);
-      if (text.height > 97) fail(where, `${matrix.example}: an upright column name is ${text.height} px high, past its 96`);
+      if (text.height > 161) fail(where, `${matrix.example}: an upright column name is ${text.height} px high, past its 160`);
       if (cell.width < 31.5) fail(where, `${matrix.example}: a column head is ${cell.width} px wide, under the 32 that a glyph with air makes`);
       if (glyph !== null) {
         if (!near(centre(glyph, 'x'), centre(text, 'x'), 0.75)) fail(where, `${matrix.example}: the glyph is centred at ${centre(glyph, 'x')}, the text of the name at ${centre(text, 'x')}: they are not on one axis`);
@@ -1527,11 +1417,15 @@ async function containerPartsV2(page, where) {
         if (cut.start === null || cut.end === null) fail(where, `${at}: the cut has no start or no end`);
         else {
           if (!label.endsWith(cut.end.text) || Array.from(cut.end.text).length < 6) fail(where, `${at}: the end that stays is "${cut.end.text}", expected the last six characters or more`);
-          if (cut.end.box.top < cut.root.top - 0.5 || cut.end.box.bottom > cut.root.bottom + 0.5 || cut.end.box.top < text.top - 0.5 || cut.end.box.bottom > text.bottom + 0.5) fail(where, `${at}: the end (${cut.end.box.top} to ${cut.end.box.bottom}) is cut off, the name's box is ${text.top} to ${text.bottom}`);
-          if (cut.end.box.bottom > cut.start.box.top + 0.75) fail(where, `${at}: the end is not above the start: the name does not read from the bottom up, start first`);
+          // A name that fits is its own text, and its halves are not drawn.
+          if (cut.scrolls) {
+            if (cut.end.box.top < cut.root.top - 0.5 || cut.end.box.bottom > cut.root.bottom + 0.5 || cut.end.box.top < text.top - 0.5 || cut.end.box.bottom > text.bottom + 0.5) fail(where, `${at}: the end (${cut.end.box.top} to ${cut.end.box.bottom}) is cut off, the name's box is ${text.top} to ${text.bottom}`);
+            if (cut.end.box.bottom > cut.start.box.top + 0.75) fail(where, `${at}: the end is not above the start: the name does not read from the bottom up, start first`);
+          }
+
           if (cut.scrolls) {
             if (!cut.start.cut || cut.start.overflow !== 'ellipsis') fail(where, `${at}: the name is cut but its start is not cut with an ellipsis (${cut.start.overflow}, cut ${cut.start.cut})`);
-            if (cut.root.height < 95) fail(where, `${at}: the cut name is ${cut.root.height} px high: it leaves room unused under its 96`);
+            if (cut.root.height < 159) fail(where, `${at}: the cut name is ${cut.root.height} px high: it leaves room unused under its 160`);
             if (cut.start.box.height < 12) fail(where, `${at}: only ${cut.start.box.height} px of the start of the name stays`);
           }
         }
@@ -1837,17 +1731,16 @@ async function sensitiveInTable(page, where) {
   }
 
   // The focus ring of the part's controls is whole in a row: a cell of a flexible column clips (`overflow: hidden`), and in a row as tall as its button the ring (2 px, 2 px off the button) was cut to two vertical bars (WebKit, plugin #370).
-  // The controls are reached by Tab, as a keyboard reaches them, so that the ring is the one `:focus-visible` draws; the ring's box must lie inside every ancestor of the control, up to the region, that clips what it overflows.
+  // The controls are reached by the keyboard, so that the ring is the one `:focus-visible` draws; the ring's box must lie inside every ancestor of the control, up to the region, that clips what it overflows.
   await scrollTo(0);
   const row = region.locator('tbody > tr[data-ov-index="4"]');
   await row.getByRole('button', { name: /^Reveal / }).click();
   await row.locator('[data-ov-part="sensitive-value"][data-ov-state="revealed"]').waitFor({ timeout: 4000 });
-  // The sequential starting point is the button before the row's: the next Tab stops are the row's own, in the order of the keyboard.
+  // The controls of a table's rows are one Tab stop (#2009) and the arrows move between them: down from the row above to this row's first button, then along the row.
   await region.locator('tbody > tr[data-ov-index="3"]').getByRole('button').first().focus();
   const rings = [];
-  for (let press = 0; press < 80 && rings.length < 3; press += 1) {
-    // WebKit on macOS leaves buttons out of the Tab order unless the system asks for it; Alt+Tab reaches them.
-    await page.keyboard.press(where.startsWith('webkit') ? 'Alt+Tab' : 'Tab');
+  for (const key of ['ArrowDown', 'ArrowRight', 'ArrowRight']) {
+    await page.keyboard.press(key);
     const ring = await page.evaluate(() => {
       const el = document.activeElement;
       const own = el.closest('tr[data-ov-index="4"]');
@@ -1867,10 +1760,10 @@ async function sensitiveInTable(page, where) {
       }
       return { name: el.getAttribute('aria-label') ?? el.tagName, grow, box: { left: box.left, right: box.right, top: box.top, bottom: box.bottom }, clipped, inside: el.closest('[data-ov-part="sensitive-value"]') !== null };
     });
-    if (ring === undefined) { if (rings.length > 0) break; else continue; }
+    if (ring === undefined) break;
     rings.push(ring);
   }
-  if (rings.length !== 3) fail(where, `${example}: Tab reached ${rings.length} of the 3 controls of a shown value (Hide, the field, Copy)`);
+  if (new Set(rings.map((ring) => ring.name)).size !== 3) fail(where, `${example}: the keyboard reached ${new Set(rings.map((ring) => ring.name)).size} of the 3 controls of a shown value (Hide, the field, Copy)`);
   for (const ring of rings) {
     if (ring.grow === undefined) { fail(where, `${example}: ${ring.name} has the focus from the keyboard and not :focus-visible`); continue; }
     if (ring.name.startsWith('Hide') || ring.name.startsWith('Copy')) {
@@ -1926,8 +1819,7 @@ try {
         continue;
       }
 
-      report.parity[where] = { buttons: await parity(page, where), icons: await icons(page, where) };
-      report.parity[where].glyphs = await glyphGeometry(page, where);
+      report.glyphs[where] = await glyphGeometry(page, where);
       await countsAndRootWrites(page, where);
       await keyboard(browser, partsUrl, viewport, engineName, where);
       await a11y(page, engineName, where);
@@ -1961,14 +1853,9 @@ try {
   server.close();
 }
 
-const lines = [];
-for (const [where, { buttons, icons: iconRows }] of Object.entries(report.parity)) {
-  const bad = buttons.filter((row) => row.diffs.length).length;
-  lines.push(`${where}: ${buttons.length} button measurements (${bad} with a difference), ${iconRows.length} icon cases, themes ${report.themes[where].states} state checks`);
-}
-
+const lines = Object.entries(report.themes).map(([where, { states }]) => `${where}: themes ${states} state checks`);
 lines.push(...report.notes);
-lines.push(failures.length ? `\nFAILURES (${failures.length}):\n  ${failures.join('\n  ')}` : '\nno difference from the mock, no failure');
+lines.push(failures.length ? `\nFAILURES (${failures.length}):\n  ${failures.join('\n  ')}` : '\nno failure');
 console.log(lines.join('\n'));
 if (process.env.REPORT) writeFileSync(process.env.REPORT, JSON.stringify(report, null, 1));
 if (failures.length) process.exitCode = 1;

@@ -2,6 +2,7 @@ package activity
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -68,7 +69,7 @@ const (
 	// asReply is the view that answers the call of one caller: a snapshot, the end of an attachment, the record that a presentation control or a stop returns. It goes to the
 	// caller that asked and to no other, so that it may show what only that caller's own window may see.
 	asReply audience = iota
-	// asEvent is the view of a change that a subscription is sent. The application's emit delivers it to every window and every socket that listens, whichever subscription it was
+	// asEvent is the view of a change that a subscription is sent. A server host delivers it to every page and every socket that listens, whichever subscription it was
 	// built for, so that it shows nothing that only a window of the host may see: a window of the host reads that in a snapshot.
 	asEvent
 )
@@ -77,8 +78,15 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 	omitProposals := stored.Record.Alert != nil && s.producerUnavailableLocked(stored.Owner)
 	out := Record{
 		Record: cloneProjectedRecord(stored.Record, omitProposals), Actor: nil, Origin: cloneOrigin(stored.Origin),
+		Run:         s.runSummaryLocked(stored.Record.ID),
 		RetryRootID: "", Attempt: 0, RetryEligible: false, RetrySuperseded: false, TypeTarget: nil,
 		BatchSize: 0, BatchChild: false, BatchSkipped: false,
+		Unanswered: stored.Record.Task != nil && stored.Record.Task.State == stateFailed && stored.Record.Presentation.Details == QuestionExpired &&
+			strings.HasPrefix(stored.Owner, "native:"),
+		Declined: stored.Record.Task != nil && stored.Record.Task.State == stateDenied && stored.Record.Presentation.Details == QuestionDeclined &&
+			stored.Actor != nil && stored.Actor.Kind == actorYou,
+		Asking:     s.asking[stored.Record.ID] != "" && active(stored.Record),
+		AnsweredAt: s.answered[stored.Record.ID],
 	}
 	if out.Origin != nil {
 		out.Origin.EvidenceHash = ""
@@ -121,11 +129,8 @@ func (s *Service) viewChangeLocked(principal invocation.Principal, records []*st
 	return out
 }
 
-func clonePresentation(presentation resourcev2.ActivityPresentation) resourcev2.ActivityPresentation {
-	return cloneProjectedPresentation(presentation, false)
-}
-
 func cloneProjectedPresentation(presentation resourcev2.ActivityPresentation, omitProposals bool) resourcev2.ActivityPresentation {
+	presentation.Run = nil // It is held apart from the records.
 	if presentation.Progress != nil {
 		progress := *presentation.Progress
 		presentation.Progress = &progress

@@ -48,6 +48,7 @@ const table = {
   maxHeight: 300,
   rowMenu: 'row-menu',
   rowMenuLabel: (row) => `Actions for ${row.name}`,
+  rowButtons: { items: [{ id: 'logs', label: 'Logs' }], rowName: (row) => row.name, onPress: () => undefined },
   pending: false,
   groupStart: (row: Item) => row.key === 'b',
   layout,

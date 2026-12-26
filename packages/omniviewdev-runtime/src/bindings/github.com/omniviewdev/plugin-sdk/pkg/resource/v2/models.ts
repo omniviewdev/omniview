@@ -83,6 +83,124 @@ export class ActivityAction {
     }
 }
 
+/**
+ * ActivityGroup is a set of items with its own count. The counts are of all its items, not of those that were sent.
+ */
+export class ActivityGroup {
+    "id": string;
+
+    /**
+     * Phase is the ID of the phase it belongs to, if it belongs to one: a rollback works on what the upgrade did.
+     */
+    "phase"?: string;
+    "title": string;
+    "kind"?: string;
+    "state": ActivityState;
+
+    /**
+     * Reason is one short word for the state, such as "CrashLoopBackOff".
+     */
+    "reason"?: string;
+
+    /**
+     * Message is one line more, such as "Attempt 2 of 3".
+     */
+    "message"?: string;
+    "done"?: number;
+    "failed"?: number;
+    "total"?: number;
+
+    /**
+     * Old is how many of the things that are replaced are still there.
+     */
+    "old"?: number;
+    "resource"?: ResourceReference | null;
+
+    /** Creates a new ActivityGroup instance. */
+    constructor($$source: Partial<ActivityGroup> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = ActivityState.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ActivityGroup instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ActivityGroup {
+        const $$createField11_0 = $$createType5;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("resource" in $$parsedSource) {
+            $$parsedSource["resource"] = $$createField11_0($$parsedSource["resource"]);
+        }
+        return new ActivityGroup($$parsedSource as Partial<ActivityGroup>);
+    }
+}
+
+/**
+ * ActivityItem is one thing the work is about: a Pod, a file, a row.
+ */
+export class ActivityItem {
+    "id": string;
+
+    /**
+     * Group is the ID of its group, if it has one.
+     */
+    "group"?: string;
+    "title": string;
+    "state": ActivityState;
+
+    /**
+     * Old marks a thing that is being replaced.
+     */
+    "old"?: boolean;
+    "reason"?: string;
+
+    /**
+     * Message is one line more, such as "Row 812: no such date".
+     */
+    "message"?: string;
+
+    /**
+     * Resource is the resource it is, of the connection of the activity. The host opens it and its log.
+     */
+    "resource"?: ResourceReference | null;
+
+    /** Creates a new ActivityItem instance. */
+    constructor($$source: Partial<ActivityItem> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = ActivityState.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ActivityItem instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ActivityItem {
+        const $$createField7_0 = $$createType5;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("resource" in $$parsedSource) {
+            $$parsedSource["resource"] = $$createField7_0($$parsedSource["resource"]);
+        }
+        return new ActivityItem($$parsedSource as Partial<ActivityItem>);
+    }
+}
+
 export class ActivityMetric {
     "id": string;
     "label": string;
@@ -115,6 +233,53 @@ export class ActivityMetric {
 }
 
 /**
+ * ActivityPhase is one step of the work. The times are RFC 3339.
+ */
+export class ActivityPhase {
+    /**
+     * ID tells the parts of one kind apart. It is at most 512 bytes and is not shown when there is a title.
+     */
+    "id": string;
+    "title": string;
+    "state": ActivityState;
+
+    /**
+     * Reason is one short word for the state, such as "Timeout".
+     */
+    "reason"?: string;
+    "started"?: string;
+    "ended"?: string;
+
+    /**
+     * Until is when the work gives this phase up.
+     */
+    "until"?: string;
+
+    /** Creates a new ActivityPhase instance. */
+    constructor($$source: Partial<ActivityPhase> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = ActivityState.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ActivityPhase instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ActivityPhase {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ActivityPhase($$parsedSource as Partial<ActivityPhase>);
+    }
+}
+
+/**
  * ActivityPresentation is safe, data-only presentation independent of business output.
  */
 export class ActivityPresentation {
@@ -124,6 +289,11 @@ export class ActivityPresentation {
     "progress"?: ActivityProgress | null;
     "metrics"?: ActivityMetric[];
     "actions"?: ActivityAction[];
+
+    /**
+     * Run is the work in detail, for a host that announced FeatureActivityRun. Any other is sent the rest.
+     */
+    "run"?: ActivityRun | null;
 
     /** Creates a new ActivityPresentation instance. */
     constructor($$source: Partial<ActivityPresentation> = {}) {
@@ -138,9 +308,10 @@ export class ActivityPresentation {
      * Creates a new ActivityPresentation instance from a string or object.
      */
     static createFrom($$source: any = {}): ActivityPresentation {
-        const $$createField3_0 = $$createType5;
-        const $$createField4_0 = $$createType7;
-        const $$createField5_0 = $$createType9;
+        const $$createField3_0 = $$createType7;
+        const $$createField4_0 = $$createType9;
+        const $$createField5_0 = $$createType11;
+        const $$createField6_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("progress" in $$parsedSource) {
             $$parsedSource["progress"] = $$createField3_0($$parsedSource["progress"]);
@@ -150,6 +321,9 @@ export class ActivityPresentation {
         }
         if ("actions" in $$parsedSource) {
             $$parsedSource["actions"] = $$createField5_0($$parsedSource["actions"]);
+        }
+        if ("run" in $$parsedSource) {
+            $$parsedSource["run"] = $$createField6_0($$parsedSource["run"]);
         }
         return new ActivityPresentation($$parsedSource as Partial<ActivityPresentation>);
     }
@@ -180,6 +354,110 @@ export class ActivityProgress {
         return new ActivityProgress($$parsedSource as Partial<ActivityProgress>);
     }
 }
+
+/**
+ * ActivityRun is the work behind an activity, for the page of that one run. Every part is optional, and a report
+ * replaces the whole run. A report without one leaves the run as it was.
+ * 
+ * It is only shown: whatever is in it, the report and the work go on, see WithBoundedRun. Send it a few times a second
+ * at most, as one report can be 128 KB.
+ * 
+ * Only a person sees it. It is never given to an agent, and the host stores no line of Log. It is no place for a
+ * secret all the same: name objects and causes, never a value.
+ */
+export class ActivityRun {
+    /**
+     * Phases are the steps of the work in their order.
+     */
+    "phases"?: ActivityPhase[];
+
+    /**
+     * Groups are what Items belong to: the workloads of a release, the tables of an import.
+     */
+    "groups"?: ActivityGroup[];
+
+    /**
+     * Items are the single things the work is about.
+     */
+    "items"?: ActivityItem[];
+
+    /**
+     * MorePhases, MoreGroups and MoreItems are how many are not sent.
+     */
+    "morePhases"?: number;
+    "moreGroups"?: number;
+    "moreItems"?: number;
+
+    /**
+     * Log is the end of what the work writes, oldest line first. For the log of a resource, set Resource instead.
+     */
+    "log"?: string[];
+
+    /** Creates a new ActivityRun instance. */
+    constructor($$source: Partial<ActivityRun> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ActivityRun instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ActivityRun {
+        const $$createField0_0 = $$createType15;
+        const $$createField1_0 = $$createType17;
+        const $$createField2_0 = $$createType19;
+        const $$createField6_0 = $$createType20;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("phases" in $$parsedSource) {
+            $$parsedSource["phases"] = $$createField0_0($$parsedSource["phases"]);
+        }
+        if ("groups" in $$parsedSource) {
+            $$parsedSource["groups"] = $$createField1_0($$parsedSource["groups"]);
+        }
+        if ("items" in $$parsedSource) {
+            $$parsedSource["items"] = $$createField2_0($$parsedSource["items"]);
+        }
+        if ("log" in $$parsedSource) {
+            $$parsedSource["log"] = $$createField6_0($$parsedSource["log"]);
+        }
+        return new ActivityRun($$parsedSource as Partial<ActivityRun>);
+    }
+}
+
+/**
+ * ActivityState is how one phase, group or item of an [ActivityRun] stands.
+ */
+export enum ActivityState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * ActivityWaiting: its turn has not come.
+     */
+    ActivityWaiting = "waiting",
+    ActivityRunning = "running",
+
+    /**
+     * ActivityBlocked: it cannot get further, such as a rollout past its deadline or an eviction that a budget refuses.
+     * It may go on trying, or this may be its last word.
+     */
+    ActivityBlocked = "blocked",
+    ActivityDone = "done",
+    ActivityFailed = "failed",
+
+    /**
+     * ActivityUnknown: nobody knows whether it happened, such as a request that got no answer. A host also reads a
+     * state that it does not know as this one, so that a later state does not cost an older host the report.
+     */
+    ActivityUnknown = "unknown",
+
+    /**
+     * ActivitySkipped: it will not run. For work that a person stopped before it ran, set the reason "Stopped".
+     */
+    ActivitySkipped = "skipped",
+};
 
 /**
  * Catalog describes support observed through the requested route. Revision is
@@ -213,7 +491,7 @@ export class CatalogRequest {
      * Creates a new CatalogRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): CatalogRequest {
-        const $$createField0_0 = $$createType10;
+        const $$createField0_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -262,9 +540,9 @@ export class ColumnDefinition {
      * Creates a new ColumnDefinition instance from a string or object.
      */
     static createFrom($$source: any = {}): ColumnDefinition {
-        const $$createField4_0 = $$createType11;
-        const $$createField12_0 = $$createType13;
-        const $$createField13_0 = $$createType11;
+        const $$createField4_0 = $$createType22;
+        const $$createField12_0 = $$createType24;
+        const $$createField13_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("colorMap" in $$parsedSource) {
             $$parsedSource["colorMap"] = $$createField4_0($$parsedSource["colorMap"]);
@@ -357,8 +635,8 @@ export class ConnectionMetadataSnapshot {
      * Creates a new ConnectionMetadataSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionMetadataSnapshot {
-        const $$createField5_0 = $$createType15;
-        const $$createField6_0 = $$createType16;
+        const $$createField5_0 = $$createType26;
+        const $$createField6_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("lastRefreshError" in $$parsedSource) {
             $$parsedSource["lastRefreshError"] = $$createField5_0($$parsedSource["lastRefreshError"]);
@@ -427,9 +705,9 @@ export class DerivedFacts {
      * Creates a new DerivedFacts instance from a string or object.
      */
     static createFrom($$source: any = {}): DerivedFacts {
-        const $$createField0_0 = $$createType17;
-        const $$createField1_0 = $$createType19;
-        const $$createField2_0 = $$createType21;
+        const $$createField0_0 = $$createType28;
+        const $$createField1_0 = $$createType30;
+        const $$createField2_0 = $$createType32;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("facts" in $$parsedSource) {
             $$parsedSource["facts"] = $$createField0_0($$parsedSource["facts"]);
@@ -476,8 +754,8 @@ export class DerivedLink {
      * Creates a new DerivedLink instance from a string or object.
      */
     static createFrom($$source: any = {}): DerivedLink {
-        const $$createField2_0 = $$createType22;
-        const $$createField4_0 = $$createType17;
+        const $$createField2_0 = $$createType4;
+        const $$createField4_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField2_0($$parsedSource["target"]);
@@ -514,7 +792,7 @@ export class DerivedPart {
      * Creates a new DerivedPart instance from a string or object.
      */
     static createFrom($$source: any = {}): DerivedPart {
-        const $$createField2_0 = $$createType17;
+        const $$createField2_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("facts" in $$parsedSource) {
             $$parsedSource["facts"] = $$createField2_0($$parsedSource["facts"]);
@@ -581,7 +859,7 @@ export class EnumerateRequest {
      * Creates a new EnumerateRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): EnumerateRequest {
-        const $$createField0_0 = $$createType23;
+        const $$createField0_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -894,6 +1172,15 @@ export enum Feature {
     FeatureActionReceipts = "actionReceipts",
 
     /**
+     * FeatureActivityRun is announced by a host that keeps ActivityPresentation.Run. A plugin sends the
+     * member only to a host that announced it: with the call for an action, and once when the host binds the
+     * activity reporter. Any other host is sent the rest of the presentation.
+     * The host announces it itself, where it takes the run out of what it records: plugin.Client.Announce
+     * and activity.RunKeeper. The SDK announces it for no host, and drops a run that comes unasked.
+     */
+    FeatureActivityRun = "activityRun",
+
+    /**
      * FeatureActionPreview is stated by a plugin whose SDK answers a dry run: a request
      * with dry_run set goes to the provider's PreviewAction, never to its Action, and is
      * answered with a Preview. A host that reads previews announces it with every call,
@@ -984,6 +1271,16 @@ export enum Feature {
     FeatureConnectionFormerIDs = "connectionFormerIds",
 
     /**
+     * FeatureConnectionTarget is announced by a host that reads what a connection
+     * reaches: types.Connection.Target. A plugin sends it only on calls that announce
+     * it, for the reason that FeatureConnectionKeys gives. A plugin states nothing
+     * for it: a connection with no Target says that it is not known.
+     * It asks the host not to go on by itself when the Target changed, so the host announces it with
+     * plugin.Client.Announce. The SDK announces it for no host.
+     */
+    FeatureConnectionTarget = "connectionTarget",
+
+    /**
      * FeaturePointReads is announced by a host that reads Dimension.SelectsID and
      * opens point reads (see ScopeForPointRead). A plugin sends the declaration only
      * on calls that announce it, so a host that predates it never receives a field its
@@ -1006,6 +1303,12 @@ export enum Feature {
      * travels as it always has, so a plugin that declares them needs a host built on this SDK.
      */
     FeatureSearchMetadata = "searchMetadata",
+
+    /**
+     * FeatureDeletesContents is announced by a host that reads ResourceType.DeletesContents. A plugin sends it only on
+     * calls that announce it, so a host that predates it never receives a field its strict admission would refuse.
+     */
+    FeatureDeletesContents = "deletesContents",
 
     /**
      * FeatureTypePresentation is announced by a host that reads type presentation:
@@ -1031,12 +1334,30 @@ export enum Feature {
     FeatureStatusConditions = "statusConditions",
 
     /**
+     * FeatureConditionsWithoutStatus is announced by a host that reads
+     * ConditionsHint.WithoutStatus. A plugin sends a hint that says it only on calls that
+     * announce it: a host from before the field refuses the whole catalog that carries
+     * it, so such a host is sent the block without the conditions.
+     */
+    FeatureConditionsWithoutStatus = "conditionsWithoutStatus",
+
+    /**
+     * FeatureActionFormHints is announced by a host that reads SchemaProperty.Title and Default and
+     * action.Descriptor.FormState. A plugin sends them only on calls that announce it: a host from before
+     * them refuses a catalog that carries one, so it is sent the actions without them.
+     * It asks the host to show the defaults that a run fills in, so the host announces it with
+     * plugin.Client.Announce. The SDK announces it for no host.
+     */
+    FeatureActionFormHints = "actionFormHints",
+
+    /**
      * FeatureAgentValues is announced by a host that reads
      * ResourceType.AgentValues. A plugin sends the member only on calls that
      * announce it, so a host that predates it never receives a field its strict
      * admission would refuse; such a host may hide nothing by type. A plugin built
-     * on an SDK without the member declares none. A host announces it only once it
-     * applies ResourceType.HiddenFromAgents.
+     * on an SDK without the member declares none. The SDK announces it for every host:
+     * a host that forgot to would never learn that a type is to be hidden from agents.
+     * A host that lets agents read applies ResourceType.HiddenFromAgents.
      */
     FeatureAgentValues = "agentValues",
 
@@ -1093,7 +1414,7 @@ export class FeatureSet {
      * Creates a new FeatureSet instance from a string or object.
      */
     static createFrom($$source: any = {}): FeatureSet {
-        const $$createField0_0 = $$createType24;
+        const $$createField0_0 = $$createType34;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("traits" in $$parsedSource) {
             $$parsedSource["traits"] = $$createField0_0($$parsedSource["traits"]);
@@ -1131,8 +1452,8 @@ export class GetRequest {
      * Creates a new GetRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): GetRequest {
-        const $$createField0_0 = $$createType10;
-        const $$createField1_0 = $$createType22;
+        const $$createField0_0 = $$createType21;
+        const $$createField1_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -1347,7 +1668,7 @@ export class ReadTarget {
      * Creates a new ReadTarget instance from a string or object.
      */
     static createFrom($$source: any = {}): ReadTarget {
-        const $$createField0_0 = $$createType10;
+        const $$createField0_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -1402,9 +1723,9 @@ export class Record {
      * Creates a new Record instance from a string or object.
      */
     static createFrom($$source: any = {}): Record {
-        const $$createField0_0 = $$createType22;
-        const $$createField2_0 = $$createType25;
-        const $$createField5_0 = $$createType27;
+        const $$createField0_0 = $$createType4;
+        const $$createField2_0 = $$createType35;
+        const $$createField5_0 = $$createType37;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -1476,9 +1797,9 @@ export class RelationshipDescriptor {
      * Creates a new RelationshipDescriptor instance from a string or object.
      */
     static createFrom($$source: any = {}): RelationshipDescriptor {
-        const $$createField6_0 = $$createType29;
-        const $$createField7_0 = $$createType31;
-        const $$createField8_0 = $$createType33;
+        const $$createField6_0 = $$createType39;
+        const $$createField7_0 = $$createType41;
+        const $$createField8_0 = $$createType43;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("extractor" in $$parsedSource) {
             $$parsedSource["extractor"] = $$createField6_0($$parsedSource["extractor"]);
@@ -1515,7 +1836,7 @@ export class RelationshipExtractor {
      * Creates a new RelationshipExtractor instance from a string or object.
      */
     static createFrom($$source: any = {}): RelationshipExtractor {
-        const $$createField2_0 = $$createType11;
+        const $$createField2_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labelSelector" in $$parsedSource) {
             $$parsedSource["labelSelector"] = $$createField2_0($$parsedSource["labelSelector"]);
@@ -1673,7 +1994,7 @@ export class ResourceDefinition {
      * Creates a new ResourceDefinition instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceDefinition {
-        const $$createField0_0 = $$createType35;
+        const $$createField0_0 = $$createType45;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("columnDefs" in $$parsedSource) {
             $$parsedSource["columnDefs"] = $$createField0_0($$parsedSource["columnDefs"]);
@@ -1762,7 +2083,7 @@ export class ResourceGroup {
      * Creates a new ResourceGroup instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceGroup {
-        const $$createField4_0 = $$createType36;
+        const $$createField4_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resources" in $$parsedSource) {
             $$parsedSource["resources"] = $$createField4_0($$parsedSource["resources"]);
@@ -1796,7 +2117,7 @@ export class ResourceHealth {
      * Creates a new ResourceHealth instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceHealth {
-        const $$createField4_0 = $$createType38;
+        const $$createField4_0 = $$createType47;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("conditions" in $$parsedSource) {
             $$parsedSource["conditions"] = $$createField4_0($$parsedSource["conditions"]);
@@ -1840,8 +2161,8 @@ export class ResourceLink {
      * Creates a new ResourceLink instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceLink {
-        const $$createField2_0 = $$createType11;
-        const $$createField4_0 = $$createType33;
+        const $$createField2_0 = $$createType22;
+        const $$createField4_0 = $$createType43;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("typeMap" in $$parsedSource) {
             $$parsedSource["typeMap"] = $$createField2_0($$parsedSource["typeMap"]);
@@ -1885,8 +2206,8 @@ export class ResourceNavigationIntent {
      * Creates a new ResourceNavigationIntent instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceNavigationIntent {
-        const $$createField2_0 = $$createType10;
-        const $$createField3_0 = $$createType22;
+        const $$createField2_0 = $$createType21;
+        const $$createField3_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField2_0($$parsedSource["route"]);
@@ -1948,8 +2269,8 @@ export class ResourceOperationError {
      * Creates a new ResourceOperationError instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceOperationError {
-        const $$createField3_0 = $$createType36;
-        const $$createField4_0 = $$createType11;
+        const $$createField3_0 = $$createType20;
+        const $$createField4_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("suggestions" in $$parsedSource) {
             $$parsedSource["suggestions"] = $$createField3_0($$parsedSource["suggestions"]);
@@ -2025,7 +2346,7 @@ export class SchemaDocument {
      * Creates a new SchemaDocument instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaDocument {
-        const $$createField0_0 = $$createType39;
+        const $$createField0_0 = $$createType48;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -2166,7 +2487,7 @@ export class SourceCoverage {
      * Creates a new SourceCoverage instance from a string or object.
      */
     static createFrom($$source: any = {}): SourceCoverage {
-        const $$createField2_0 = $$createType36;
+        const $$createField2_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("limitations" in $$parsedSource) {
             $$parsedSource["limitations"] = $$createField2_0($$parsedSource["limitations"]);
@@ -2229,39 +2550,48 @@ const $$createType0 = ResourceNavigationIntent.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
 const $$createType2 = ResourceActionIntent.createFrom;
 const $$createType3 = $Create.Nullable($$createType2);
-const $$createType4 = ActivityProgress.createFrom;
+const $$createType4 = ResourceReference.createFrom;
 const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = ActivityMetric.createFrom;
-const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = ActivityAction.createFrom;
+const $$createType6 = ActivityProgress.createFrom;
+const $$createType7 = $Create.Nullable($$createType6);
+const $$createType8 = ActivityMetric.createFrom;
 const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = AccessRoute.createFrom;
-const $$createType11 = $Create.Map($Create.Any, $Create.Any);
-const $$createType12 = ResourceLink.createFrom;
+const $$createType10 = ActivityAction.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = ActivityRun.createFrom;
 const $$createType13 = $Create.Nullable($$createType12);
-const $$createType14 = ConnectionMetadataError.createFrom;
-const $$createType15 = $Create.Nullable($$createType14);
-const $$createType16 = $Create.Map($Create.Any, $Create.Any);
-const $$createType17 = $Create.Map($Create.Any, $Create.Any);
-const $$createType18 = DerivedPart.createFrom;
+const $$createType14 = ActivityPhase.createFrom;
+const $$createType15 = $Create.Array($$createType14);
+const $$createType16 = ActivityGroup.createFrom;
+const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = ActivityItem.createFrom;
 const $$createType19 = $Create.Array($$createType18);
-const $$createType20 = DerivedLink.createFrom;
-const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = ResourceReference.createFrom;
-const $$createType23 = ReadTarget.createFrom;
-const $$createType24 = $Create.Array($Create.Any);
-const $$createType25 = Representation.createFrom;
-const $$createType26 = DerivedFacts.createFrom;
-const $$createType27 = $Create.Nullable($$createType26);
-const $$createType28 = RelationshipExtractor.createFrom;
-const $$createType29 = $Create.Nullable($$createType28);
-const $$createType30 = ScopeEntry.createFrom;
-const $$createType31 = $Create.Array($$createType30);
-const $$createType32 = ScopeExtractor.createFrom;
-const $$createType33 = $Create.Array($$createType32);
-const $$createType34 = ColumnDefinition.createFrom;
-const $$createType35 = $Create.Array($$createType34);
-const $$createType36 = $Create.Array($Create.Any);
-const $$createType37 = HealthCondition.createFrom;
-const $$createType38 = $Create.Array($$createType37);
-const $$createType39 = SchemaDocumentReference.createFrom;
+const $$createType20 = $Create.Array($Create.Any);
+const $$createType21 = AccessRoute.createFrom;
+const $$createType22 = $Create.Map($Create.Any, $Create.Any);
+const $$createType23 = ResourceLink.createFrom;
+const $$createType24 = $Create.Nullable($$createType23);
+const $$createType25 = ConnectionMetadataError.createFrom;
+const $$createType26 = $Create.Nullable($$createType25);
+const $$createType27 = $Create.Map($Create.Any, $Create.Any);
+const $$createType28 = $Create.Map($Create.Any, $Create.Any);
+const $$createType29 = DerivedPart.createFrom;
+const $$createType30 = $Create.Array($$createType29);
+const $$createType31 = DerivedLink.createFrom;
+const $$createType32 = $Create.Array($$createType31);
+const $$createType33 = ReadTarget.createFrom;
+const $$createType34 = $Create.Array($Create.Any);
+const $$createType35 = Representation.createFrom;
+const $$createType36 = DerivedFacts.createFrom;
+const $$createType37 = $Create.Nullable($$createType36);
+const $$createType38 = RelationshipExtractor.createFrom;
+const $$createType39 = $Create.Nullable($$createType38);
+const $$createType40 = ScopeEntry.createFrom;
+const $$createType41 = $Create.Array($$createType40);
+const $$createType42 = ScopeExtractor.createFrom;
+const $$createType43 = $Create.Array($$createType42);
+const $$createType44 = ColumnDefinition.createFrom;
+const $$createType45 = $Create.Array($$createType44);
+const $$createType46 = HealthCondition.createFrom;
+const $$createType47 = $Create.Array($$createType46);
+const $$createType48 = SchemaDocumentReference.createFrom;

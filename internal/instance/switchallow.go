@@ -53,6 +53,8 @@ func seedFiles() []string {
 		"plugin_origins.json",
 		// The activity history, and v0.36.0's own, which the new profile takes over or keeps for going back.
 		"activity-history.json",
+		// How the runs of its actions stood.
+		"activity-runs.json",
 		"activities.json",
 	}
 }

@@ -67,7 +67,7 @@ func TestInstallFromFileAsksInTheHostWindowThenInstalls(t *testing.T) {
 	assert.Equal(t, "write", question.Effect)
 	assert.Equal(t, "plugin.install-file", question.Target.Action)
 	assert.Equal(t, "flux", question.Target.Object)
-	assert.Equal(t, "Not signed: it runs code with your permissions. Install only what you trust. Plugin id: flux.", question.Message)
+	assert.Equal(t, "Not signed: it runs code with your permissions.\n\nInstall only what you trust. Plugin id: flux.", question.Message)
 	require.NotNil(t, question.Subject)
 	assert.Equal(t, "Flux", question.Subject.Name)
 	assert.Contains(t, question.ArgumentsJSON, `"sha256":"`)
@@ -110,18 +110,20 @@ func TestInstallFromFileDoesNotReplaceAnInstallationThatChangedAfterTheQuestion(
 }
 
 func TestInstallFromFileSaysWhatItReplaces(t *testing.T) {
-	const replaces = "Not signed: it runs code with your permissions. Install only what you trust. This replaces “Flux” (flux) 2.0.0. The new code gets its data and saved credentials."
+	// What is taken over, and what may be lost, stays in the open: a line each, ahead of the empty line. What explains them follows it.
+	const open = "Not signed: it runs code with your permissions.\nReplaces “Flux”. Gets its data and sign-ins."
+	const replaces = "\n\nInstall only what you trust. This replaces “Flux” (flux) 2.0.0."
 	const running = " Omniview restarts it."
 	for _, test := range []struct {
 		name, version  string
 		disabled       bool
 		title, message string
 	}{
-		{name: "newer", version: "2.1.0", title: "Update Flux to 2.1.0?", message: replaces + running},
-		{name: "older", version: "1.0.0", title: "Downgrade Flux to 1.0.0?", message: replaces + " This file is older: the data may not work with it." + running},
-		{name: "same", version: "2.0.0", title: "Reinstall Flux 2.0.0?", message: replaces + " It is the same version." + running},
-		{name: "versions that cannot be compared", version: "nightly", title: "Replace Flux with nightly?", message: replaces + running},
-		{name: "turned off", version: "2.1.0", disabled: true, title: "Update Flux to 2.1.0?", message: replaces + " The plugin is turned off and stays off."},
+		{name: "newer", version: "2.1.0", title: "Update Flux to 2.1.0?", message: open + replaces + running},
+		{name: "older", version: "1.0.0", title: "Downgrade Flux to 1.0.0?", message: open + "\nThis file is older: the data may not work with it." + replaces + running},
+		{name: "same", version: "2.0.0", title: "Reinstall Flux 2.0.0?", message: open + replaces + " It is the same version." + running},
+		{name: "versions that cannot be compared", version: "nightly", title: "Replace Flux with nightly?", message: open + replaces + running},
+		{name: "turned off", version: "2.1.0", disabled: true, title: "Update Flux to 2.1.0?", message: open + replaces + " The plugin is turned off and stays off."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			pm := newTestManager(t)

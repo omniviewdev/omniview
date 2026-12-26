@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 40,
+      "revision": 51,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:b4299938021e7913a64afffb0fd80b2f1d4c27a945a67b105b8321b32c058aa2",
+      "digest": "sha256:62d0819b242822ddc3aaafb106b6a345b08953e9111b42fe7c9d6f9bace8a9ed",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -243,6 +243,10 @@
         {
           "key": "export:DataTruncation",
           "since": 0
+        },
+        {
+          "key": "export:DescribedFacts",
+          "since": 50
         },
         {
           "key": "export:Dimension",
@@ -893,6 +897,10 @@
           "since": 31
         },
         {
+          "key": "export:PluginActionRequest",
+          "since": 46
+        },
+        {
           "key": "export:PluginData",
           "since": 0
         },
@@ -1385,6 +1393,10 @@
           "since": 0
         },
         {
+          "key": "export:describedVisualKey",
+          "since": 50
+        },
+        {
           "key": "export:detailStateOf",
           "since": 0
         },
@@ -1657,12 +1669,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 10,
+      "revision": 17,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:61392f66daa1f48e3be0289789e53621eb77a47afa58377d929747279cef964c",
+      "digest": "sha256:75ce7daf443a242566aa3151393c48bf0b2f1c624c27f708646b5f0a0c5632b1",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -1775,6 +1787,10 @@
         {
           "key": "export:DetailListSection",
           "since": 0
+        },
+        {
+          "key": "export:DetailMetersSection",
+          "since": 15
         },
         {
           "key": "export:DetailOutlet",
@@ -2450,13 +2466,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 16,
+      "revision": 37,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:a342a0e5beaca35f2224668217b4f2adfa6c447482d02a5471aff6b17797ac73",
+      "digest": "sha256:4edb2c6673920db8b0912b8c6e426c1fad3c2b4a9da59e9b657a4a5f955006ea",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2469,6 +2485,18 @@
         {
           "key": "export:AccessMode",
           "since": 0
+        },
+        {
+          "key": "export:ActivityTrack",
+          "since": 17
+        },
+        {
+          "key": "export:ActivityTrackPart",
+          "since": 17
+        },
+        {
+          "key": "export:ActivityTrackProps",
+          "since": 17
         },
         {
           "key": "export:AgeCell",
@@ -2823,6 +2851,10 @@
           "since": 0
         },
         {
+          "key": "export:ConcealedValue",
+          "since": 21
+        },
+        {
           "key": "export:ConfirmDialog",
           "since": 0
         },
@@ -2925,6 +2957,14 @@
         {
           "key": "export:DataTableProps",
           "since": 0
+        },
+        {
+          "key": "export:DataTableRowButton",
+          "since": 22
+        },
+        {
+          "key": "export:DataTableRowButtons",
+          "since": 22
         },
         {
           "key": "export:DataTableSelection",
@@ -3659,6 +3699,10 @@
           "since": 0
         },
         {
+          "key": "export:HiddenValue",
+          "since": 33
+        },
+        {
           "key": "export:Highlight",
           "since": 0
         },
@@ -4039,6 +4083,10 @@
           "since": 0
         },
         {
+          "key": "export:ListRowPanel",
+          "since": 18
+        },
+        {
           "key": "export:ListRows",
           "since": 0
         },
@@ -4303,6 +4351,22 @@
           "since": 0
         },
         {
+          "key": "export:MeterReference",
+          "since": 19
+        },
+        {
+          "key": "export:MeterStrip",
+          "since": 24
+        },
+        {
+          "key": "export:MeterStripItem",
+          "since": 24
+        },
+        {
+          "key": "export:MeterStripProps",
+          "since": 24
+        },
+        {
           "key": "export:MiddleEllipsis",
           "since": 0
         },
@@ -4449,6 +4513,14 @@
         {
           "key": "export:PageLinkTarget",
           "since": 0
+        },
+        {
+          "key": "export:PageLiveChoice",
+          "since": 23
+        },
+        {
+          "key": "export:PageLiveProvider",
+          "since": 23
         },
         {
           "key": "export:PageOperation",
@@ -4917,6 +4989,10 @@
         {
           "key": "export:SchemaFormItem",
           "since": 0
+        },
+        {
+          "key": "export:SchemaFormLive",
+          "since": 26
         },
         {
           "key": "export:SchemaFormObject",
@@ -5523,6 +5599,10 @@
           "since": 0
         },
         {
+          "key": "export:TilePlate",
+          "since": 37
+        },
+        {
           "key": "export:TileVisual",
           "since": 0
         },
@@ -5875,6 +5955,10 @@
           "since": 0
         },
         {
+          "key": "export:concealedValue",
+          "since": 21
+        },
+        {
           "key": "export:createLogViewControls",
           "since": 0
         },
@@ -6067,6 +6151,10 @@
           "since": 0
         },
         {
+          "key": "export:setEditorAppChords",
+          "since": 32
+        },
+        {
           "key": "export:shapeGraph",
           "since": 0
         },
@@ -6095,6 +6183,10 @@
           "since": 0
         },
         {
+          "key": "export:usageScale",
+          "since": 19
+        },
+        {
           "key": "export:useAge",
           "since": 0
         },
@@ -6113,6 +6205,10 @@
         {
           "key": "export:useMenu",
           "since": 0
+        },
+        {
+          "key": "export:useOpenMenu",
+          "since": 22
         },
         {
           "key": "export:usePendingVisible",

@@ -1,4 +1,4 @@
-//go:build ui_next && darwin && cgo && !ios && !server && !purego
+//go:build darwin && cgo && !ios && !server && !purego
 
 package main
 
@@ -20,8 +20,7 @@ import "C"
 import "github.com/wailsapp/wails/v3/pkg/application"
 
 func installQuitGate(options *application.Options) *quitGate {
-	gate := new(quitGate)
-	gate.approve = options.ShouldQuit
+	gate := newQuitGate(options.ShouldQuit)
 	options.ShouldQuit = func() bool { return gate.shouldQuit(bool(C.ovSystemQuit())) }
 	return gate
 }

@@ -423,6 +423,12 @@ export class VersionInfo {
     "discovery_supported": boolean;
     "artifact_size": number;
     "artifact_checksum": string;
+
+    /**
+     * NoVersionYet is set where the release is of the plugin format before this host's, so that no earlier one fits either: it is what a page says of the
+     * plugin, and CompatibilityReason why.
+     */
+    "no_version_yet"?: string;
     "platform_available"?: boolean | null;
     "registry_source": string;
 

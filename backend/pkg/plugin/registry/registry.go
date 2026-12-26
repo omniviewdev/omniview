@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -80,8 +81,11 @@ type VersionInfo struct {
 	DiscoverySupported  bool      `json:"discovery_supported"`
 	ArtifactSize        int64     `json:"artifact_size"`
 	ArtifactChecksum    string    `json:"artifact_checksum"`
-	PlatformAvailable   *bool     `json:"platform_available,omitempty"`
-	RegistrySource      string    `json:"registry_source"`
+	// NoVersionYet is set where the release is of the plugin format before this host's, so that no earlier one fits either: it is what a page says of the
+	// plugin, and CompatibilityReason why.
+	NoVersionYet      string `json:"no_version_yet,omitempty"`
+	PlatformAvailable *bool  `json:"platform_available,omitempty"`
+	RegistrySource    string `json:"registry_source"`
 }
 
 // Review represents a plugin review for the frontend.
@@ -136,6 +140,16 @@ func NewPrivateClient(baseURL, key string, readToken func(context.Context) (stri
 	c.readToken = readToken
 	c.configureLocked(baseURL, key)
 	return c
+}
+
+// ReadTokenAhead reads the token of a private registry under ctx alone, before a request is made. A keyring may ask a person
+// for it, and the time that a request is given must not be running while they answer. A client with no token reads nothing.
+func (c *Client) ReadTokenAhead(ctx context.Context) error {
+	if c.readToken == nil {
+		return nil
+	}
+	_, err := c.readToken(ctx)
+	return err
 }
 
 // WithHostReleaseChannel records the host release channel for plugin selection.
@@ -628,13 +642,17 @@ func (c *Client) GetPluginVersionsPage(ctx context.Context, pluginID, channel st
 }
 
 func projectVersion(v regclient.PluginVersion, source, platform string, discovered, nightly bool) VersionInfo {
-	reason := ""
+	reason, headline := "", ""
 	compatible := true
 	if !nightly {
 		reason = compatibilityReason(v.MinIDEVersion, v.MaxIDEVersion)
+		if builtForOlder(v) {
+			headline, reason = NoVersionYet, cmp.Or(reason, olderReason(v.MinIDEVersion))
+		}
 		compatible = reason == ""
-		if reason == "" {
-			reason = compatibilityDoubt(v)
+		// What is not known refuses nothing.
+		if compatible && v.MinIDEVersion == "" && v.MaxIDEVersion == "" {
+			reason = "No minimum Omniview declared."
 		}
 	}
 	var platformAvailable *bool
@@ -660,33 +678,39 @@ func projectVersion(v regclient.PluginVersion, source, platform string, discover
 		MinIDEVersion: v.MinIDEVersion, MaxIDEVersion: v.MaxIDEVersion, Capabilities: declarations,
 		CreatedAt: v.CreatedAt.Format("2006-01-02T15:04:05Z"), PublishedAt: published, Compatible: compatible,
 		CompatibilityReason: reason, DiscoverySupported: discovered, ArtifactSize: artifact.Size,
-		PlatformAvailable: platformAvailable, ArtifactChecksum: checksum, RegistrySource: source,
+		PlatformAvailable: platformAvailable, ArtifactChecksum: checksum, RegistrySource: source, NoVersionYet: headline,
 	}
 }
 
-// resourceWireHost is the first Omniview that speaks today's resource wire.
+// resourceWireHost is the first Omniview that speaks today's resource wire and reads today's manifest.
 const resourceWireHost = "v0.37.0"
 
-// runsProcess reports a capability that is more than pages and declarations. A name the SDK no longer has, such as
+// NoVersionYet is what a person is told of a release built for the plugin format before this host's.
+const NoVersionYet = "No version for Omniview 0.37 yet"
+
+// RunsProcess reports a capability that is more than pages and declarations. A name the SDK no longer has, such as
 // Flux's "tools", was served by a process.
-func runsProcess(name string) bool {
+func RunsProcess(name string) bool {
 	return name != string(capability.UI) && !capability.Capability(name).IsData()
 }
 
-// compatibilityDoubt says what is not known of a release whose declared bounds admit this host. It refuses nothing:
-// the registry records no wire version, so only the start of the plugin can. A stable release with a process, published with a
-// minimum before resourceWireHost was likely built for the older wire; unrecorded capabilities are those of an old
-// release. Other channels publish builds of work in progress with older minimums.
-func compatibilityDoubt(v regclient.PluginVersion) string {
-	switch {
-	case v.MinIDEVersion == "" && v.MaxIDEVersion == "":
-		return "No minimum Omniview declared."
-	case (v.Channel == "" || v.Channel == "stable") &&
-		(v.Capabilities == nil || slices.ContainsFunc(v.Capabilities, runsProcess)) &&
-		v.MinIDEVersion != "" && semver.Compare("v"+v.MinIDEVersion, resourceWireHost) < 0:
-		return "Built for an older Omniview. It may not run here."
+// OlderFormat reports a stable release published with no minimum, or with one before resourceWireHost: one that runs a process was built for the older
+// plugin format. Other channels publish builds of work in progress with older minimums.
+func OlderFormat(channel, minimum string) bool {
+	return (channel == "" || channel == "stable") && (minimum == "" || semver.Compare("v"+minimum, resourceWireHost) < 0)
+}
+
+// builtForOlder reports a release with a process of the older format. Unrecorded capabilities are those of an old release.
+func builtForOlder(v regclient.PluginVersion) bool {
+	return OlderFormat(v.Channel, v.MinIDEVersion) && (v.Capabilities == nil || slices.ContainsFunc(v.Capabilities, RunsProcess))
+}
+
+// olderReason says why such a release does not run here, with the minimum that its publisher declared.
+func olderReason(minimum string) string {
+	if minimum == "" {
+		return "Built for an older Omniview (no minimum declared)"
 	}
-	return ""
+	return "Built for an older Omniview (minimum " + minimum + ")"
 }
 
 // IsArtifactChecksum accepts the canonical SHA-256 string used by signed registry downloads.

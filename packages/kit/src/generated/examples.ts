@@ -2,6 +2,7 @@
 //
 // To add examples, add `<Part>.examples.tsx` to the part directory; never edit this file or src/examples.ts.
 import * as accessChipModule from '../components/AccessChip/AccessChip.examples';
+import * as activityTrackModule from '../components/ActivityTrack/ActivityTrack.examples';
 import * as avatarModule from '../components/Avatar/Avatar.examples';
 import * as badgeModule from '../components/Badge/Badge.examples';
 import * as barChartModule from '../components/BarChart/BarChart.examples';
@@ -15,6 +16,7 @@ import * as checkboxModule from '../components/Checkbox/Checkbox.examples';
 import * as chipModule from '../components/Chip/Chip.examples';
 import * as chipRowModule from '../components/ChipRow/ChipRow.examples';
 import * as choiceCardsModule from '../components/ChoiceCards/ChoiceCards.examples';
+import * as chooserPanelModule from '../components/ColumnChooser/ChooserPanel.examples';
 import * as codeEditorModule from '../components/CodeEditor/CodeEditor.examples';
 import * as collectionFooterModule from '../components/CollectionFooter/CollectionFooter.examples';
 import * as columnChooserModule from '../components/ColumnChooser/ColumnChooser.examples';
@@ -140,6 +142,7 @@ import * as workspaceToolbarModule from '../components/WorkspaceToolbar/Workspac
 /** The examples of every part, keyed by the part's public name and sorted by it. */
 export const partExamples = {
   AccessChip: accessChipModule,
+  ActivityTrack: activityTrackModule,
   Avatar: avatarModule,
   Badge: badgeModule,
   BarChart: barChartModule,
@@ -153,6 +156,7 @@ export const partExamples = {
   Chip: chipModule,
   ChipRow: chipRowModule,
   ChoiceCards: choiceCardsModule,
+  ChooserPanel: chooserPanelModule,
   CodeEditor: codeEditorModule,
   CollectionFooter: collectionFooterModule,
   ColumnChooser: columnChooserModule,

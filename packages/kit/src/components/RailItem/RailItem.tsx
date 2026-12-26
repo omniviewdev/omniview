@@ -57,6 +57,7 @@ export function RailItem({ label, icon, visual, brand, image, status, badge, cur
     <button
       {...dataAttributes({ ...rest, ...tip(problem === undefined ? name : `${name}\n${problem}`, { delay: 0 }) })}
       type="button"
+      tabIndex={0}
       className={styles.root}
       aria-label={name}
       aria-current={current === true ? 'true' : undefined}
@@ -70,7 +71,7 @@ export function RailItem({ label, icon, visual, brand, image, status, badge, cur
         ? <PluginIcon src={image} fallback={icon} brand={brand} size={28} glyph={24} tone="inherit" status={status} />
         : (
           <>
-            <ResourceGlyph visual={visual.visual} type={visual.type} fallback={visual.fallback === undefined ? icon : fallbackOf(visual)} size={20} />
+            <ResourceGlyph visual={visual.visual} type={visual.type} fallback={visual.fallback === undefined ? icon : fallbackOf(visual)} marked={visual.marked} size={20} />
             {role === undefined ? null : (
               <span className={statusPaintClass(styles.status, role)} data-ov-role={role} aria-hidden="true">
                 <StatusGlyph role={role} size={12} />

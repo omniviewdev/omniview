@@ -209,6 +209,12 @@ func TestThemeAppearanceUsesResolvedMetadata(t *testing.T) {
 	require.True(t, admitFixedTheme(pm, "plugin:arctic/arctic/day", snapshot.Revision))
 	require.True(t, admitFixedTheme(pm, "plugin:arctic/arctic/default", snapshot.Revision))
 	require.True(t, admitFixedTheme(pm, encodedID, snapshot.Revision))
+	for _, tt := range [][3]string{
+		{themeID, "", "high-contrast-dark"}, {"plugin:arctic/arctic/day", "", "light"}, {"plugin:arctic/arctic/default", "", "void"},
+		{"solarized-light", "", "solarized-light"}, {"carbon", "dark", "carbon"}, {"plugin:gone/a/b", "", "void"}, {"plugin:gone/a/b", "light", "light"}, {"carbon", "light", "light"},
+	} {
+		require.Equal(t, tt[2], pm.BuiltinTheme(tt[0], tt[1]), tt)
+	}
 	for _, tt := range []struct {
 		id, contrast, material string
 	}{

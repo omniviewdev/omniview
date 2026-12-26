@@ -1,6 +1,7 @@
 import { jsonToValue } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
-import { formModelOf, formValueOf, readOnlyChange, type FormModelRead } from './typeSchema';
+import { brokenLimits } from './refused';
+import { formModelOf, formValueOf, placeWords, readOnlyChange, type FormModelRead } from './typeSchema';
 
 const ref = (id: number) => ({ $ref: `#/definitions/n${String(id)}` });
 // The shape the host renders: nodes by number, the whole type at `$ref`, a reference with words of its own as an `allOf`.
@@ -75,9 +76,23 @@ describe('the form of a type', () => {
     expect(held).toMatchObject({ name: 'held', readOnly: true });
     expect(part?.children?.map((field) => [field.name, field.readOnly ?? false, field.writeOnly ?? false])).toEqual([['size', false, true], ['owner', true, false]]);
     // A branch decides no shape: a field with no type of its own takes any value.
-    expect(either).toEqual({ name: 'either' });
+    expect(either).toEqual({ name: 'either', label: 'Either' });
     expect(readOnlyChange(value({ part: { owner: 'a' } }), value({ part: { owner: 'b' } }), [], union)).toBe('/part/owner');
     expect(readOnlyChange(value({ either: { seen: 'a' } }), value({ either: { seen: 'b' } }), [], union)).toBe('/either/seen');
+  });
+
+  it('says the names of a place by the words of the form, and a key of a value as it is written', () => {
+    const document = { type: 'object', properties: { spec: { type: 'object', properties: { dnsNames: { type: 'array', items: { type: 'string' } }, byName: { type: 'object', additionalProperties: { type: 'string' } } } } } };
+    const read = formModelOf(document, [], empty);
+    const say = typeof read === 'object' ? placeWords(read.fields) : undefined;
+    expect(say?.(['spec', 'dnsNames', '1'])).toEqual(['Spec', 'DNS names', 'Item 2']);
+    expect(say?.(['spec', 'byName', 'fooBar'])).toEqual(['Spec', 'By name', 'fooBar']);
+    expect(say?.(['spec', 'unknownThing'])).toEqual(['Spec', 'unknownThing']);
+  });
+
+  it('says a field by the words of the object page, and by its title where the schema gives one', () => {
+    const document = { type: 'object', properties: { dnsNames: { type: 'string' }, hostIPs: { type: 'string' }, size: { type: 'string', title: 'How big' } } };
+    expect(fieldsOf(formModelOf(document, [], empty)).map((field) => field.label)).toEqual(['DNS names', 'Host IPs', 'How big']);
   });
 
   it('is not made of a schema that it cannot read whole', () => {
@@ -168,5 +183,33 @@ describe('a change of what the server owns', () => {
 
   it('holds the paths of the type where there is no schema', () => {
     expect(readOnlyChange(stored, value({ ...base, status: { phase: 'Off' } }), [['status']], undefined)).toBe('/status');
+  });
+});
+
+describe('the limits a changed value breaks', () => {
+  const document = {
+    $ref: '#/definitions/n1',
+    definitions: {
+      n1: { type: 'object', maxProperties: 9, properties: { a: { allOf: [{ $ref: '#/definitions/n2' }, { maximum: 5 }] }, b: { anyOf: [{ maximum: 1 }, {}] }, c: { $ref: '#/definitions/n3' }, d: { exclusiveMinimum: 0 }, e: { pattern: '^x$' } } },
+      n2: { type: 'integer', maximum: 7 }, n3: { type: 'string', maxLength: 1 },
+    },
+  };
+  const broken = (before: unknown, after: unknown) => brokenLimits(document, jsonToValue(before), jsonToValue(after));
+
+  it('says the strictest limit of a place, and none of a way of a union or of a pattern', () => {
+    expect(broken({}, { a: 6, b: 2, e: 'y' })).toEqual({ '/a': 'At most 5.' });
+    expect(broken({}, { d: 0 })).toEqual({ '/d': 'More than 0.' });
+  });
+
+  it('counts characters and not code units, and leaves a value the edit did not change', () => {
+    expect(broken({ a: 9 }, { a: 9, c: '\u{1F600}' })).toEqual({});
+    expect(broken({ a: 9 }, { a: 9, c: 'ab' })).toEqual({ '/c': 'At most 1 character.' });
+  });
+
+  it('marks no row that reads as a stored one, wherever the removal of a row above it left it', () => {
+    const rows = { $ref: '#/definitions/n1', definitions: { n1: { type: 'object', properties: { l: { type: 'array', items: { type: 'object', properties: { word: { type: 'string', maxLength: 2 } } } } } } } };
+    const of = (before: unknown, after: unknown) => brokenLimits(rows, jsonToValue(before), jsonToValue(after));
+    expect(of({ l: [{ word: 'ok' }, { word: 'long' }] }, { l: [{ word: 'long' }] })).toEqual({});
+    expect(of({ l: [{ word: 'ok' }, { word: 'long' }] }, { l: [{ word: 'longer' }] })).toEqual({ '/l/0/word': 'At most 2 characters.' });
   });
 });

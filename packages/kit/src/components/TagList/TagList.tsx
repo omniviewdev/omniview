@@ -122,6 +122,7 @@ export function TagList({ label, items, visible, defaultExpanded, ...rest }: Tag
         <div>
           <button
             type="button"
+            tabIndex={0}
             className={styles.toggle}
             data-ov-part="toggle"
             aria-expanded={open}

@@ -11,8 +11,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -457,6 +459,7 @@ func TestBulkDeclineLeavesNoStartedChildren(t *testing.T) {
 	requirePipelineCode(t, err, "DECLINED")
 	require.Equal(t, string(sdkaction.OutcomeDenied), parent.Task.State)
 	require.Contains(t, parent.Presentation.Message, "3 skipped")
+	require.Equal(t, hostactivity.QuestionDeclined, parent.Presentation.Details)
 	require.Equal(t, map[string]string{"deployment-0": "cancelled", "deployment-1": "cancelled", "deployment-2": "cancelled"}, f.childStates(parent.ID))
 	require.ElementsMatch(t, []string{"deployment-0", "deployment-1", "deployment-2"}, f.skippedChildren(parent.ID))
 	history.requireChildren(t, parent.ID, f.input.Requests[0].Action, map[string]sdkaction.Outcome{
@@ -886,4 +889,108 @@ func TestTrackedActionCannotInjectBatchParent(t *testing.T) {
 	})
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 	require.Empty(t, f.activity.Snapshot().Records)
+}
+
+// What a batch had sent when its window closed runs to its end; the rest of it is not sent.
+func TestABatchSentBeforeItsWindowClosedRunsToItsEnd(t *testing.T) {
+	for _, streaming := range []bool{false, true} {
+		t.Run(fmt.Sprintf("streaming=%t", streaming), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newBulkTestFixture(t, 2, streaming, nil)
+				f.approve()
+				sending, release := make(chan context.Context, 2), make(chan struct{})
+				write := func(ctx context.Context) error {
+					sending <- ctx
+					select {
+					case <-release:
+						return nil
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+				f.provider.unary = func(ctx context.Context, _ resourcev2.ActionRequest) (resourcev2.Value, error) {
+					return resourcev2.Value{Kind: "null"}, write(ctx)
+				}
+				f.provider.stream = func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+					out <- actionStreamEvent{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: nil}
+					if err := write(ctx); err != nil {
+						return err
+					}
+					out <- actionStreamEvent{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
+					return nil
+				}
+				window := &wailsDeleteWindow{id: 1}
+				var register func(application.Window)
+				realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(add func(application.Window)) {
+					register = add
+					add(window)
+				}))
+				ctx := invocation.NewAuthenticatedWindows(realm).Context(
+					invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID()))
+				parent, err := f.hub.RunBulk(ctx, pipelineGuardPlugin, f.input)
+				require.NoError(t, err)
+				sent := <-sending
+
+				register(&wailsDeleteWindow{id: window.ID()})
+				synctest.Wait()
+
+				require.NoError(t, sent.Err(), "the window's close cut what was sent")
+				close(release)
+				f.terminal(t, parent)
+				require.Equal(t, map[string]string{"deployment-0": "succeeded", "deployment-1": "cancelled"}, f.childStates(parent.ID))
+			})
+		})
+	}
+}
+
+// A member that an end's yes refuses just before its send was not sent, and is recorded so.
+func TestABatchMemberRefusedByAnEndAtItsSendIsNotRecordedAsSent(t *testing.T) {
+	f := newBulkTestFixture(t, 2, false, nil)
+	var approved atomic.Bool
+	f.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		approved.Store(true)
+		return true, nil
+	})))
+	base, ok := f.hub.host.(diagnosticHost)
+	require.True(t, ok)
+	// After the yes the host names a connection only as a member is counted among what an end asks about: the end's yes comes there.
+	f.hub.host = countingHost{diagnosticHost: base, named: func() {
+		if approved.Load() {
+			f.hub.runs.holdScope(EndScope{PluginID: "", ConnectionID: ""})
+		}
+	}}
+	history := newTestRunHistory()
+	f.hub.SetRecorder(NewRecorder(f.activity, nil, history))
+	var sent atomic.Int32
+	f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+		sent.Add(1)
+		return resourcev2.Value{Kind: "null"}, nil
+	}
+
+	result := receiveConsentTest(t, f.start(f.ctx))
+	require.NoError(t, result.err)
+	f.terminal(t, result.record)
+
+	require.Zero(t, sent.Load())
+	// The journal is told of every run, and whether it was sent: that is what says "outcome unknown" of one that was, after a revocation.
+	var members int
+	for len(history.starts) > 0 {
+		start := <-history.starts
+		if id := start.Request.Reference.Address.ID; id != "" {
+			members++
+			require.False(t, start.Dispatched(), "%s is recorded as sent", id)
+		}
+	}
+	require.Positive(t, members)
+}
+
+// countingHost is the fixture's host with a list of connection names, which tells the test when it is read.
+type countingHost struct {
+	diagnosticHost
+	named func()
+}
+
+func (h countingHost) ConsentConnectionName(string, string) string {
+	h.named()
+	return ""
 }

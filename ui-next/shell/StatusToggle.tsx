@@ -18,6 +18,7 @@ export function StatusToggle({ platform }: { readonly platform: Platform }) {
   return (
     <button
       type="button"
+      tabIndex={0}
       className={styles.toggle}
       aria-label="Panel"
       aria-pressed={open}

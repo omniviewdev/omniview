@@ -66,9 +66,11 @@ type Catalog struct {
 // metadata aging must not hide an actual terminal result. Invalidate retires
 // the matching route snapshot after the provider rejects its evidence.
 type Plan struct {
-	Context            context.Context
-	Request            resourcev2.ActionRequest
-	Type               resourcev2.ResourceType
+	Context context.Context
+	Request resourcev2.ActionRequest
+	Type    resourcev2.ResourceType
+	// sharedNames are the types of the route's catalog that are shown under the name of another, read once for the catalog and only when asked.
+	sharedNames        func() map[string]bool
 	PreparedActions    bool
 	ActionCancellation bool
 	ActionPreview      bool
@@ -77,6 +79,12 @@ type Plan struct {
 	Verify             func(context.Context) error
 	Invalidate         func()
 	observation        ActionObservation
+}
+
+// TypeNameShared says that another type of the route's catalog is shown under the name of Type. Only a question about a type
+// says its name, so only a type's action looks at the names of the others, and only when the question is made: a lookup does not.
+func (p *Plan) TypeNameShared() bool {
+	return p.Request.TypeTarget != nil && p.sharedNames != nil && p.sharedNames()[p.Type.Type]
 }
 
 func (p *Plan) requireObservation(approved ActionObservation) {
@@ -115,10 +123,12 @@ type registryEntry struct {
 }
 
 type catalogSnapshot struct {
-	value   Catalog
-	byType  map[string]int
-	version uint64
-	expires time.Time
+	value  Catalog
+	byType map[string]int
+	// sharedNames are [SharedTypeNames] of the value's types, which reads every name of the catalog.
+	sharedNames func() map[string]bool
+	version     uint64
+	expires     time.Time
 }
 
 type actionFeatures struct {
@@ -163,6 +173,8 @@ type Registry struct {
 	version      uint64
 	now          func() time.Time
 	previewKey   func() []byte
+	// log is the host's, nil in a registry of its own.
+	log hostLog
 }
 
 func NewRegistry() *Registry {
@@ -176,6 +188,7 @@ func NewRegistry() *Registry {
 		version:      0,
 		now:          time.Now,
 		previewKey:   sync.OnceValue(newPreviewKey),
+		log:          nil,
 	}
 }
 
@@ -374,6 +387,7 @@ func (r *Registry) resolve(ctx context.Context, source Source, provider resource
 		Context:            catalogContext(ctx, input.Route, catalog.value.Resource.Revision),
 		Request:            input,
 		Type:               ownResourceType(descriptor),
+		sharedNames:        catalog.sharedNames,
 		PreparedActions:    entry.features.prepared,
 		ActionCancellation: entry.features.cancellation,
 		ActionPreview:      entry.features.preview,
@@ -879,7 +893,7 @@ func verifyActionCatalog(ctx context.Context, source Source, route resourcev2.Ac
 // askActionDescriptors asks the provider and holds its answer to what an advertisement may be. It says whether the
 // provider answered with a reset. Only that retires cached evidence: a caller with a conflicting retained observation or
 // catalog pin must not evict another caller's catalog.
-func askActionDescriptors(ctx context.Context, provider resourcev2.ActionCatalog, route resourcev2.AccessRoute, typ string, catalog Catalog) ([]sdkaction.Descriptor, bool, error) {
+func askActionDescriptors(ctx context.Context, provider resourcev2.ActionCatalog, route resourcev2.AccessRoute, typ string, catalog Catalog, log hostLog) ([]sdkaction.Descriptor, bool, error) {
 	ctx = catalogContext(ctx, route, catalog.Resource.Revision)
 	list, err := provider.GetActions(ctx, route, typ)
 	if err != nil {
@@ -896,7 +910,7 @@ func askActionDescriptors(ctx context.Context, provider resourcev2.ActionCatalog
 			return nil, false, err
 		}
 	}
-	return list, false, nil
+	return withoutBadQuestions(ctx, list, typ, catalog.Resource.Provider, log), false, nil
 }
 
 func negotiateActionFeatures(ctx context.Context, source Source, route resourcev2.AccessRoute, catalog Catalog) (actionFeatures, error) {
@@ -947,7 +961,9 @@ func ownCatalog(value Catalog, expires time.Time) *catalogSnapshot {
 	}
 	value.Resource.Coverage.Paths = slices.Clone(value.Resource.Coverage.Paths)
 	value.Authorities = maps.Clone(value.Authorities)
-	return &catalogSnapshot{value: value, byType: byType, version: 0, expires: expires}
+	types := value.Resource.Types
+	sharedNames := sync.OnceValue(func() map[string]bool { return SharedTypeNames(types) })
+	return &catalogSnapshot{value: value, byType: byType, sharedNames: sharedNames, version: 0, expires: expires}
 }
 
 func ownDescriptors(descriptors []sdkaction.Descriptor, features actionFeatures, expires time.Time, observation ActionObservation) *descriptorSnapshot {

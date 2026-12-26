@@ -2,7 +2,7 @@ import { ConfirmDialog, Text } from '@omniviewdev/kit';
 import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { TabsStore } from '../core/tabs';
+import type { TabRoute, TabsStore } from '../core/tabs';
 import { usePageLocation } from '../tabs/drawn';
 import { usePageMemory } from '../../plugins/host/pageMemory';
 import type { EventSource } from '../../plugins/host/lifecycle';
@@ -12,7 +12,7 @@ import { useNotices } from '../notices/context';
 import { DEFAULT_REGISTRY_ID, REGISTRIES_CHANGED, REGISTRY_SETTINGS_CATEGORY, REGISTRY_SETTINGS_TARGET, useRegistryDirectory, type ConfiguredRegistry, type RegistryDirectory } from '../registryDirectory';
 import { onHostCategories } from '../settings/changes';
 import { pluginTarget } from '../settings/model/target';
-import { capabilityWord } from './capabilityWords';
+import { capabilityList } from './capabilityWords';
 import { availableRelease, channelOf, isPortableTheme, releaseChangeBlocked, releaseVerb, type RegistryClient, type RegistryRef, type Release, type ReleaseVerb, type Source } from './core/catalog';
 import { createPluginsModel, type PluginActions } from './core/model';
 import type { InventoryEntry, LocalPluginPreview } from './core/types';
@@ -59,6 +59,8 @@ export type PluginsPageDeps = {
     readonly client: (registry: ConfiguredRegistry) => RegistryClient;
   } | undefined;
   readonly readInstalledReadme?: ((id: string, revision: string) => Promise<string>) | undefined;
+  /** The routes of the tabs that are open in the other windows. Absent: the app's windows are asked, where this is one of them. */
+  readonly elsewhere?: (() => Promise<readonly TabRoute[]>) | undefined;
   readonly local?: {
     /** The host shows its own file dialog, asks in its own consent window and installs: the page names no file. */
     readonly installFile: () => Promise<{ readonly id: string; readonly name: string; readonly version: string } | null>;
@@ -95,20 +97,27 @@ const RELEASE_WORK: Readonly<Record<ReleaseVerb, string>> = {
 // An automatic update that would add plugin code to a data-only plugin waits for a person.
 const HELD_BACK_UPDATE: ReleaseFailure = {
   title: 'Automatic update held back',
-  detail: 'An automatic update was held back because the new release adds plugin code. Choose the release to review it.',
+  detail: 'Update held back: the new release adds plugin code. Choose it to review.',
 };
 
 // Show the SDK's line and key path, never arbitrary host or plugin diagnostics.
 function manifestRefusal(problem: AppError, installed: boolean): ReleaseFailure | undefined {
-  if (problem.type !== 'omniview:validation' || problem.code !== 'INVALID_PLUGIN_MANIFEST') {
+  const kept = installed ? 'The installed version was kept.' : 'Nothing was installed.';
+  // A package of an older plugin format says so in the host's words; the line that refused it stays in the host's log.
+  const older = problem.code === 'PLUGIN_BUILT_FOR_OLDER_OMNIVIEW';
+  if (problem.type !== 'omniview:validation' || (!older && problem.code !== 'INVALID_PLUGIN_MANIFEST')) {
     return undefined;
+  }
+
+  if (older) {
+    return { title: problem.title, detail: kept };
   }
 
   const location = /plugin\.yaml: (line \d+): .* \(at ([\w.$[\]…\\-]+)\)$/u.exec(problem.detail);
   const where = location === null ? '' : `plugin.yaml: ${location[1]} (at ${location[2]}). `;
   return {
     title: 'The plugin’s manifest is not valid for this version of Omniview',
-    detail: where + (installed ? 'The installed version was kept.' : 'Nothing was installed.'),
+    detail: where + kept,
   };
 }
 
@@ -151,6 +160,11 @@ function releaseOperations(client: RegistryClient) {
         },
         (error: unknown) => {
           const problem = parseAppError(error);
+          if (problem.code === 'DECLINED') {
+            publish({ running: null, failed: null });
+            return;
+          }
+
           const { type } = problem;
           const refusal = manifestRefusal(problem, change.from !== undefined) ?? releaseRefusal(problem);
           const failure = refusal ?? { title: `${change.verb} failed`, detail: 'The host couldn’t complete the release change. Check the current version before trying again.' };
@@ -293,6 +307,11 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
     const problem = parseAppError(error);
     if (problem.type === 'omniview:cancelled') {
       store.notify({ severity: 'info', title: 'Nothing was added', initiator: 'user' });
+      return;
+    }
+
+    // The person kept what runs, or what is unsaved, in the plugin: their own answer, and nothing to report.
+    if (problem.type === 'omniview:action/declined') {
       return;
     }
 
@@ -494,6 +513,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
             id={target.id}
             tabs={Object.values(tabs.getSnapshot().tabs).filter((tab) => tab.location.route.plugin === target.id).length}
             kept={deps.kept}
+            elsewhere={deps.elsewhere}
             onConfirm={() => {
               setConfirming(null);
               model.uninstall(target.id);
@@ -523,7 +543,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
             <Text tone="muted">{`${requested.from === undefined ? '' : `Current version: ${requested.from} · `}Release channel: ${channelOf(requested.release)}`}</Text>
             {requested.followChannel === undefined ? null : <Text>{`At startup, Omniview will automatically install newer compatible releases from ${requested.followChannel}.`}</Text>}
             {requested.explicitChannel ? <Text>{`This plugin will be pinned to ${channelOf(requested.release)} instead of following the host channel.`}</Text> : null}
-            <Text tone="muted">{`Declared capabilities: ${declarations === undefined || declarations === null ? 'Not recorded' : declarations.length === 0 ? 'None declared' : declarations.map(capabilityWord).join(', ')}. The registry reports these across all platform packages. They are not permission grants.`}</Text>
+            <Text tone="muted">{`Declared capabilities: ${declarations === undefined || declarations === null ? 'Not recorded' : declarations.length === 0 ? 'None declared' : capabilityList(declarations)}. The registry reports these across all platform packages. They are not permission grants.`}</Text>
             <Text>{isPortableTheme(declarations)
               ? 'Data-only theme. Omniview will not install this release if it contains plugin code.'
               : 'This plugin may run code. Install only a plugin you trust.'}</Text>

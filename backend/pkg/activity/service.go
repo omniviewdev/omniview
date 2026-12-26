@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"math"
 	"os"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -39,6 +41,12 @@ const (
 	maxProducerOwners        = 512
 	maxAlertKeyBytes         = 1024
 	recordIDBytes            = 16
+
+	// checkpointInterval is the longest that published progress waits to be written.
+	checkpointInterval = 5 * time.Second
+	// maxUnwrittenRevisions bounds the revisions published after the last write. A page can outlive the host that published them, and
+	// keeps a record only over a lower revision: after a crash the next host starts this far above the history it reads.
+	maxUnwrittenRevisions = 1 << 16
 
 	kindMessage = "message"
 	kindTask    = "task"
@@ -110,7 +118,8 @@ type activityStore interface {
 	Rename(oldpath, newpath string) error
 }
 
-// Service serializes persistence and publication. An event never precedes its durable commit.
+// Service serializes persistence and publication. An event never precedes its durable commit, except the progress of a task that stays
+// in its state: that is published from memory and written within checkpointInterval, or with the next change that is written.
 type Service struct {
 	mu            sync.Mutex
 	root          activityStore
@@ -118,14 +127,33 @@ type Service struct {
 	subscriptions map[string]subscription
 	producers     map[string]bool
 	cancellations map[string]taskCancellation
-	emit          func(string, Change)
-	loadFailure   *LoadFailure
-	stopping      bool
+	// asking holds the tasks whose question is open, each with the id of its question.
+	asking      map[string]string
+	emit        func(string, Change)
+	loadFailure *LoadFailure
+	stopping    bool
+	// writtenRevision is the revision the file holds. roomBytes and roomNodes are what progress may still add to the state before it
+	// could pass the replay limits, and checkpoint is the timer that writes it: nil while nothing is unwritten.
+	writtenRevision      uint64
+	roomBytes, roomNodes int
+	checkpoint           *time.Timer
 	// hostWindows says which viewers are windows the host created itself, which are shown the label of the session of an agent. It is nil for a service that
 	// shows no viewer one.
 	hostWindows invocation.HostWindows
 	// alertsChanged is told of each change of an alert, see [Service.OnAlertsChange]. It is read under mu.
 	alertsChanged func()
+
+	// runs are the details of activities by record ID, held apart from the records: see takeRunLocked. runsWrite orders the writes of
+	// their file and is taken before mu.
+	runs        map[string]heldRun
+	runBytes    int
+	runRevision uint64
+	runsTimer   *time.Timer
+	runsWrite   sync.Mutex
+	runLogs     map[string]runLog
+	runNotices  map[string]runNotice
+	// answered is when the question of each run was answered.
+	answered map[string]string
 
 	actionProgress        map[string]*pendingActionProgress
 	afterActionProgress   func(time.Duration, func()) actionProgressTimer
@@ -171,6 +199,9 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 		subscriptions: map[string]subscription{},
 		producers:     map[string]bool{},
 		cancellations: map[string]taskCancellation{},
+		runs:          map[string]heldRun{},
+		runRevision:   uint64(time.Now().UnixMicro()), // Above that of every earlier host.
+		asking:        map[string]string{},
 		emit:          emit,
 		afterActionProgress: func(delay time.Duration, flush func()) actionProgressTimer {
 			return time.AfterFunc(delay, flush)
@@ -182,8 +213,20 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 	if err := s.restore(root); err != nil {
 		return nil, err
 	}
+	for id, v := range s.state.Records {
+		// An earlier host kept the text of a plugin as it came. What is cleaned here is written below.
+		v.Record.Presentation = storedPresentation(v.Record.Presentation)
+		s.state.Records[id] = v
+	}
 	recoveredAt := time.Now().UTC()
 	recoveredTimestamp := recoveredAt.Format(time.RFC3339Nano)
+	for _, v := range s.state.Records {
+		if active(v.Record) {
+			// The host that wrote this file did not shut down, and may have published progress above its revision.
+			s.state.Revision += min(maxUnwrittenRevisions, math.MaxUint64-uint64(len(s.state.Records))-s.state.Revision)
+			break
+		}
+	}
 	for id, v := range s.state.Records {
 		lostTask := active(v.Record)
 		lostAlert := v.Record.Alert != nil && v.Record.Alert.State == stateFiring
@@ -195,6 +238,7 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 		}
 		if lostTask {
 			markObservationLost(v.Record.Task)
+			v.Record.Presentation = LostPresentation(v.Record.Presentation, HostStopped)
 			v.Record.FinishedAt = v.Record.UpdatedAt
 		}
 		if lostAlert {
@@ -208,6 +252,9 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 	if _, err := s.persistFittedLocked(""); err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadRuns()
 	return s, nil
 }
 
@@ -269,7 +316,81 @@ func (s *Service) persistFittedLocked(keep string) ([]string, error) {
 			return nil, fmt.Errorf("write activities: %w: %w", errStorageLimit, err)
 		}
 	}
-	return removed, s.persistLocked(data)
+	if err = s.persistLocked(data); err != nil {
+		return nil, err
+	}
+	s.writtenRevision = s.state.Revision
+	s.roomBytes = maxActivityFileBytes - len(data) - len(s.state.Records)*taskTerminalBytes - revisionGrowthBytes
+	s.roomNodes = maxActivityJSONNodes - nodes - MaxNonterminalActivities*taskTerminalNodes
+	if s.checkpoint != nil {
+		s.checkpoint.Stop()
+		s.checkpoint = nil
+	}
+	return removed, nil
+}
+
+// commitProgressLocked publishes a task report and leaves its write to a checkpoint. A report that changes the state of the task, or
+// that the file might not have room for, is written first, as every other change is.
+func (s *Service) commitProgressLocked(v storedRecord) (sdk.Record, error) {
+	held := s.state.Records[v.Record.ID]
+	if v.Record.Task.State != held.Record.Task.State || s.state.Revision-s.writtenRevision >= maxUnwrittenRevisions {
+		return s.persistAndPublishLocked(v)
+	}
+	if err := s.prepareCommitLocked(&v, s.state.Revision+1, time.Now().UTC()); err != nil {
+		return sdk.Record{}, err
+	}
+	before, err := json.Marshal(held)
+	if err != nil {
+		return sdk.Record{}, err
+	}
+	after, err := json.Marshal(v)
+	if err != nil {
+		return sdk.Record{}, err
+	}
+	const envelopeDepth = 2 // The state and its records.
+	beforeNodes, _ := activityJSONShape(before)
+	afterNodes, depth := activityJSONShape(after)
+	roomBytes, roomNodes := s.roomBytes-(len(after)-len(before)), s.roomNodes-(afterNodes-beforeNodes)
+	if roomBytes < 0 || roomNodes < 0 || depth+envelopeDepth >= resourcev2.MaxValueDepth {
+		return s.persistAndPublishLocked(v)
+	}
+	s.roomBytes, s.roomNodes = roomBytes, roomNodes
+	s.state.Revision = v.Record.Revision
+	s.state.Records[v.Record.ID] = v
+	s.armCheckpointLocked()
+	s.publishLocked(nil, &v)
+	return v.Record, nil
+}
+
+// armCheckpointLocked runs the interval from the first report that waits; a later one does not move it.
+func (s *Service) armCheckpointLocked() {
+	if s.checkpoint != nil {
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(checkpointInterval, func() { s.writeCheckpoint(&timer) })
+	s.checkpoint = timer
+}
+
+// writeCheckpoint reads the timer it was called by under the lock that armed it.
+func (s *Service) writeCheckpoint(timer **time.Timer) {
+	s.mu.Lock()
+	if s.checkpoint != *timer {
+		s.mu.Unlock()
+		return // Another write took the progress with it.
+	}
+	s.checkpoint = nil
+	removed, err := s.persistFittedLocked("")
+	s.dropRunsLocked(removed)
+	if err != nil {
+		// The progress was published, so nothing is rolled back.
+		s.armCheckpointLocked()
+	}
+	s.mu.Unlock()
+	if err != nil {
+		slog.Warn("Activity progress could not be written; it will be tried again", telemetryutil.LogKeyErrorType, telemetryutil.ErrorType(err))
+		slog.Debug("Activity progress could not be written; it will be tried again", telemetryutil.LogKeyErrorText, err)
+	}
 }
 
 func activityFits(size, nodes int) bool {
@@ -327,12 +448,17 @@ func (s *Service) persistenceUsage(size, nodes int) (int, int) {
 }
 
 func (s *Service) persistLocked(data []byte) error {
+	return replaceFile(s.root, historyFile, data)
+}
+
+// replaceFile puts data in the place of a file of the root, whole or not at all.
+func replaceFile(root activityStore, target string, data []byte) error {
 	name := "activities-" + newID() + ".tmp"
-	f, err := s.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateFileMode)
 	if err != nil {
 		return err
 	}
-	defer s.root.Remove(name)
+	defer func() { _ = root.Remove(name) }()
 	if _, err = f.Write(data); err != nil {
 		f.Close()
 		return err
@@ -344,7 +470,7 @@ func (s *Service) persistLocked(data []byte) error {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return s.root.Rename(name, historyFile)
+	return root.Rename(name, target)
 }
 
 type activityTimeOrder struct {
@@ -402,6 +528,7 @@ func (s *Service) pruneLocked() []string {
 }
 
 func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
+	s.dropRunsLocked(removed)
 	if s.alertsChanged != nil && (len(removed) > 0 || slices.ContainsFunc(records, func(v *storedRecord) bool { return v.Record.Alert != nil })) {
 		s.alertsChanged()
 	}
@@ -423,8 +550,12 @@ func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
 		if checkCaller && sub.current != nil && !sub.current() {
 			principal = invocation.Principal{}
 		}
-		s.emit("activity/change/"+id, s.viewChangeLocked(principal, records, removed))
+		s.emit(changeTopic(id), s.viewChangeLocked(principal, records, removed))
 	}
+}
+
+func changeTopic(subscription string) string {
+	return "activity/change/" + subscription
 }
 
 func (s *Service) commitLocked(v storedRecord) (sdk.Record, error) {
@@ -585,15 +716,17 @@ func (s *Service) attachFor(owner, id string, principal invocation.Principal, cu
 	return s.snapshotLocked(principal), nil
 }
 
-func (s *Service) rebindView(owner, id string, principal invocation.Principal, current func() bool) {
+// rebindView says whether the view changed its principal.
+func (s *Service) rebindView(owner, id string, principal invocation.Principal, current func() bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sub, ok := s.subscriptions[id]
 	if !ok || !sub.armed || sub.owner != owner || sub.principal == principal || !current() {
-		return
+		return false
 	}
 	sub.principal, sub.current = principal, current
 	s.subscriptions[id] = sub
+	return true
 }
 
 func (s *Service) Unsubscribe(owner, id string) error {
@@ -607,7 +740,7 @@ func (s *Service) Unsubscribe(owner, id string) error {
 	return nil
 }
 
-// ownedLocked borrows the last durable record. Mutators must detach it first.
+// ownedLocked borrows the current record. Mutators must detach it first.
 func (s *Service) ownedLocked(owner, id string) (storedRecord, error) {
 	v, ok := s.state.Records[id]
 	if !ok || v.Owner != owner || s.producerUnavailableLocked(owner) {
@@ -616,7 +749,7 @@ func (s *Service) ownedLocked(owner, id string) (storedRecord, error) {
 	return v, nil
 }
 
-// CurrentOwnedTask returns a detached copy of the owner's latest durable task,
+// CurrentOwnedTask returns a detached copy of the owner's latest published task,
 // including terminal tasks and excluding queued progress.
 func (s *Service) CurrentOwnedTask(owner, id string) (sdk.Record, error) {
 	s.mu.Lock()
@@ -631,7 +764,7 @@ func (s *Service) CurrentOwnedTask(owner, id string) (sdk.Record, error) {
 	return cloneRecord(v.Record), nil
 }
 
-// CurrentOwnedTaskOr returns the current durable task or a detached copy of
+// CurrentOwnedTaskOr returns the current published task or a detached copy of
 // the caller's last committed record if the task is no longer available.
 func (s *Service) CurrentOwnedTaskOr(owner, id string, last sdk.Record) sdk.Record {
 	if current, err := s.CurrentOwnedTask(owner, id); err == nil {
@@ -669,7 +802,7 @@ func (s *Service) specLocked(owner string, spec sdk.Spec, createdAt string) (sdk
 	record.Source = source
 	record.Severity = severity
 	record.CreatedAt = createdAt
-	record.Presentation = clonePresentation(spec.Presentation)
+	record.Presentation = storedPresentation(spec.Presentation)
 	record.ParentID = spec.ParentID
 	return record, nil
 }
@@ -712,7 +845,12 @@ func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 	if err != nil {
 		return r, err
 	}
+	id := r.ID
+	s.takeRunLocked(id, owner, &spec.Presentation)
 	r, err = s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: actor, Origin: cloneOrigin(origin), PreImage: nil, NativeAction: nil})
+	if err != nil {
+		s.dropRunLocked(id)
+	}
 	if err == nil && cancel != nil {
 		s.cancellations[r.ID] = taskCancellation{run: cancel, caller: invocation.Principal{}, actionState: ""}
 	}
@@ -720,6 +858,7 @@ func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 }
 
 func (s *Service) taskLocked(owner string, spec sdk.Spec, createdAt string, cancellable bool) (sdk.Record, error) {
+	spec.Presentation = spec.Presentation.WithReceivedRun()
 	r, err := s.specLocked(owner, spec, createdAt)
 	if err != nil {
 		return r, err
@@ -767,6 +906,7 @@ func (s *Service) prepareTaskReportLocked(owner string, req *sdk.ReportTaskReque
 	if req.State != "" && req.State != stateRunning && req.State != statePaused {
 		return storedRecord{}, false, errors.New("invalid task state")
 	}
+	req.Presentation = req.Presentation.WithReceivedRun()
 	if err = validateTaskPresentation(req.Presentation, owner); err != nil {
 		return storedRecord{}, false, err
 	}
@@ -788,7 +928,8 @@ func (s *Service) prepareTaskReportLocked(owner string, req *sdk.ReportTaskReque
 	if req.State == "" {
 		req.State = stateRunning
 	}
-	req.Presentation = clonePresentation(req.Presentation)
+	s.takeRunLocked(req.ID, owner, &req.Presentation)
+	req.Presentation = storedPresentation(req.Presentation)
 	return v, true, nil
 }
 
@@ -813,11 +954,12 @@ func (s *Service) ReportOwnedTask(owner string, req sdk.ReportTaskRequest) (sdk.
 	if !fresh {
 		return cloneRecord(v.Record), nil
 	}
-	r, err := s.commitLocked(applyTaskReport(v, req))
-	if err == nil {
-		s.dropActionProgressLocked(req.ID)
+	r, err := s.commitProgressLocked(applyTaskReport(v, req))
+	if err != nil {
+		return sdk.Record{}, err
 	}
-	return r, err
+	s.dropActionProgressLocked(req.ID)
+	return cloneRecord(r), nil
 }
 
 func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.Record, error) {
@@ -864,19 +1006,27 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	}
 	v = detach(v)
 	if req.Presentation != nil {
-		if err = validateTaskPresentation(*req.Presentation, owner); err != nil {
+		presentation := req.Presentation.WithReceivedRun()
+		if err = validateTaskPresentation(presentation, owner); err != nil {
 			return sdk.Record{}, err
 		}
-		v.Record.Presentation = clonePresentation(*req.Presentation)
+		progress := v.Record.Presentation.Progress
+		s.takeRunLocked(req.ID, owner, &presentation)
+		v.Record.Presentation = storedPresentation(presentation)
+		// How far work was that did not reach its end is what a person asks next, and the last report has it.
+		if v.Record.Presentation.Progress == nil && req.State != stateSucceeded {
+			v.Record.Presentation.Progress = progress
+		}
 	}
 	v.Record.Task.State = req.State
 	switch req.State {
 	case stateCancelled:
 		v.Record.Task.Cancellation = cancellationAcknowledged
 	case stateUnknown:
+		s.dropRunLogLocked(req.ID) // The stream was lost, and its lines go with it.
 		markObservationLost(v.Record.Task)
 	}
-	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil)
+	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil, "")
 	if err != nil {
 		if v.isNativeStreamingAttempt() {
 			durable := s.state.Records[req.ID]
@@ -888,7 +1038,49 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 		return sdk.Record{}, err
 	}
 	delete(s.cancellations, req.ID)
+	delete(s.asking, req.ID)
 	return cloneRecord(r), nil
+}
+
+// questionOf is the question that a task waits for the answer to, or none.
+func (s *Service) questionOf(id string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asking[id]
+}
+
+// askingTask is the task whose question is open, or none. The person is asked one question at a time.
+func (s *Service) askingTask() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id := range s.asking {
+		return id
+	}
+	return ""
+}
+
+// SetOwnedTaskAsking tells the windows that a task waits for the answer to a question, by its id, or with none that it no longer does. No file has it.
+func (s *Service) SetOwnedTaskAsking(owner, id, question string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := s.ownedLocked(owner, id)
+	if err != nil {
+		return err
+	}
+	if !active(v.Record) || s.asking[id] == question {
+		return nil
+	}
+	if question == "" {
+		delete(s.asking, id)
+		if s.answered == nil {
+			s.answered = make(map[string]string)
+		}
+		s.answered[id] = now()
+	} else {
+		s.asking[id] = question
+	}
+	_, err = s.commitProgressLocked(v)
+	return err
 }
 
 func newer(a, b string) bool {

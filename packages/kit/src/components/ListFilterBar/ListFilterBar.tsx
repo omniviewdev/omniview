@@ -198,7 +198,7 @@ function usePanelPlacement(
     const viewport = doc.documentElement;
     const visual = win.visualViewport;
     const pane = row.closest<HTMLElement>('[data-ov-view]');
-    if (element.hasAttribute('popover') && !element.matches(':popover-open')) {
+    if (element.isConnected && element.hasAttribute('popover') && !element.matches(':popover-open')) {
       element.showPopover();
     }
 
@@ -337,6 +337,7 @@ function FacetTrigger({ field, panelId, expanded, pending, refreshSelections, on
     <button
       data-ov-card-binding={card['data-ov-card-binding']}
       type="button"
+      tabIndex={0}
       className={`${commandStyles.root} ${styles.facet}`}
       data-ov-size="compact"
       data-ov-filter-field={id}
@@ -401,6 +402,7 @@ export function FilterSection({ pinTarget = 'toolbar', field, panelId, pinned, e
           data-ov-card-binding={card['data-ov-card-binding']}
           ref={heading}
           type="button"
+          tabIndex={0}
           className={`${commandStyles.root} ${styles.sectionToggle}`}
           data-ov-variant="ghost"
           data-ov-size="row"
@@ -738,6 +740,7 @@ export function ListFilterBar(props: ListFilterBarProps) {
         data-ov-tip={ADD}
         ref={add}
         type="button"
+        tabIndex={0}
         className={`${commandStyles.root} ${styles.add}`}
         data-ov-part="add-filter"
         data-ov-size="compact"

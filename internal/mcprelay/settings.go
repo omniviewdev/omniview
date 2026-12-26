@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -38,6 +39,10 @@ func revoking(ctx context.Context, takesAway bool) context.Context {
 	}
 	return context.WithValue(ctx, revokeKey{}, true)
 }
+
+// explains divides a question of the host's: each line ahead of it is a consequence that stays in the open, and what follows it
+// explains (see [access.Confirmation]).
+const explains = "\n\n"
 
 func settingsConfirmation(operation, title, message, label string, scope Scope, details map[string]string) access.Confirmation {
 	var request access.Confirmation
@@ -170,6 +175,46 @@ func (s *ServiceWrapper) updateSettings(ctx context.Context, change settingsChan
 	return err
 }
 
+// HasConnectionGrants says that saved rules give agents something on a connection. Rules that are not loaded may.
+func (r *Relay) HasConnectionGrants(pluginID, connectionID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.loaded {
+		return true
+	}
+	ended := r.cfg.clone()
+	return ended.endGrants(pluginID, connectionID, r.readTools())
+}
+
+// EndConnectionGrants ends what the rules of a connection give agents (Config.endGrants): it was given for the system that the connection
+// reached before. It asks no one, being a narrowing, and fails where the change could not be saved: a restart would give it back.
+func (r *Relay) EndConnectionGrants(ctx context.Context, pluginID, connectionID string) error {
+	r.mu.Lock()
+	if !r.loaded {
+		r.mu.Unlock()
+		return errSettingsNotLoaded
+	}
+	next := r.cfg.clone()
+	if !next.endGrants(pluginID, connectionID, r.readTools()) && !r.unsaved {
+		r.mu.Unlock()
+		return nil
+	}
+	r.adoptPolicyLocked(next)
+	r.projectPolicyLocked(r.configRevision, false)
+	ready, err := r.inventoryReady, r.save(next)
+	r.unsaved = err != nil
+	r.mu.Unlock()
+	if !ready {
+		r.resync()
+	}
+	r.emit(EventConfigChanged, "")
+	if err != nil {
+		r.log.Errorw(ctx, "mcp relay: a change that takes access away is in force and could not be saved", errorLogFields(err)...)
+		return fmt.Errorf("%w: %w", errNotSaved, err)
+	}
+	return nil
+}
+
 // keyChange describes a change of an agent sharing control to [ServiceWrapper.updateKey].
 type keyChange struct {
 	// operation names the change in the question to the person, in the admission and in the record.
@@ -259,7 +304,10 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 		// One disclosure for every grant, including future tools, saved presets
 		// and connections that inherit the default and are not yet discovered.
 		if next.GraphReads {
-			request.Message += " Graph reads include resources, relationships, the facts recorded of them and counts of them, changes, trimmed action runs and the rows of read-only statements of connections the agent may read."
+			// That they are read is one more line in the open; what a graph read holds explains it.
+			open, why, _ := strings.Cut(request.Message, explains)
+			request.Message = open + "\nGraph reads are on: agents can read what is recorded of the connections they may read." + explains +
+				strings.TrimSpace(why+" Graph reads include resources, relationships, the facts recorded of them and counts of them, changes, trimmed action runs and the rows of read-only statements.")
 		}
 		if err = s.approveSettingsLocked(ctx, request); err != nil {
 			return false, err

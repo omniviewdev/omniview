@@ -3,7 +3,7 @@ import { loadNewer } from '@omniviewdev/runtime/internal/extensions-v2';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../shell';
 import { makeNotices } from '../../shell/core/notices/testing';
-import { createActivityFeed, HOST_SOURCE, type ActivityRecordLike } from '../../shell/panel/activity';
+import { createActivityFeed, HOST_SOURCE, subjectOf, type ActivityRecordLike } from '../../shell/panel/activity';
 import { createOperations, OPERATIONS_TOOL_ID } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL_ID } from '../../shell/panel/problems';
 import { createProblems } from '../../shell/panel/problems/testing';
@@ -74,7 +74,7 @@ const alert = (id: string, state: 'firing' | 'resolved' | 'unknown', extra: Part
 function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')], connections: ConnectionsState['connections'] = [], failure?: string, extensions?: ExtensionAuthority, actions?: PanelToolsDeps['actions']) {
   const plugins = source(entries);
   const store = source(state(connections));
-  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
   const resolve = resolverOf(plugins, store);
   const problems = createProblems();
   const operations = createOperations({ feed: control.feed, resolve });
@@ -131,7 +131,7 @@ describe('fixes offered by firing alerts', () => {
     const alpha = ready('alpha', 'Alpha Cloud');
     const panel = mount(entries ?? [alpha], [connection], undefined, undefined, {
       store: catalog,
-      runner: { runAction, runBulk: vi.fn(), runDelete: vi.fn(), busy: () => false, subscribe: () => () => undefined, getSnapshot: () => null, getPending: () => undefined, pending: () => false, dispose: () => undefined },
+      runner: { runAction, runBulk: vi.fn(), runDelete: vi.fn(), askPage: vi.fn(), busy: () => false, subscribe: () => () => undefined, getSnapshot: () => null, getPending: () => undefined, pending: () => false, dispose: () => undefined },
       connectionReady: link.getSnapshot,
       subscribe(listener) {
         const stopLink = link.subscribe(listener);
@@ -821,6 +821,15 @@ describe('choosing a row', () => {
       await settle();
       expect(store.getSnapshot().recent.reduce((count, record) => count + record.count, 0)).toBe(2);
     });
+  });
+
+  it('names a plugin that is turned off, and offers nothing to open of it', () => {
+    const plugins = { ...source([ready('alpha', 'Alpha Cloud')]), nameOf: (id: string) => ({ alpha: 'Alpha', beta: 'Beta Works' })[id] };
+    const resolve = resolverOf(plugins, undefined);
+    expect(resolve.plugin('beta')).toEqual({ id: 'beta', name: 'Beta Works' });
+    expect(resolve.plugin('alpha').name).toBe('Alpha Cloud');
+    expect(subjectOf({ pluginID: 'beta' }, resolve)).toBeUndefined();
+    expect(subjectOf({ pluginID: 'alpha' }, resolve)).toEqual({ kind: 'plugin', plugin: 'alpha' });
   });
 
   describe('a plugin that cannot be opened', () => {

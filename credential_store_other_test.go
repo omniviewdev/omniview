@@ -1,12 +1,12 @@
-//go:build !darwin || ios || !cgo || server
+//go:build server || ios || android || ((!darwin || !cgo) && !windows && !linux)
 
 package main
 
 import "github.com/omniviewdev/omniview/internal/keycustody"
 
 const (
-	// productionCustodyKind is the kind of the custody that a production instance gets in this build: none. Only a macOS build
-	// that has cgo and is not the server build has a keystore.
+	// productionCustodyKind is the kind of the custody that a production instance gets in this build: none. Only the desktop
+	// builds of macOS (with cgo), Windows and Linux have a keystore.
 	productionCustodyKind = keycustody.KindUnavailable
 	// developmentStoreInProduction is the state of a store file that a development instance keyed, in a production instance of
 	// this build: there is no custody to open it.

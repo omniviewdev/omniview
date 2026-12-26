@@ -78,6 +78,36 @@ func TestSVGRefusesActiveAndExternalContent(t *testing.T) {
 	}
 }
 
+func TestSVGGradientIsKnownWhereverItStands(t *testing.T) {
+	const gradient = `<defs><linearGradient id="g" x1="0" y1="0" x2="24" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient></defs>`
+	const shape = `<g><path d="M0 0h24v24H0z" fill="url(#g)"/></g>`
+	const open, end = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">`, `</svg>`
+	before, err := rasterizeSVG([]byte(open + gradient + shape + end))
+	require.NoError(t, err)
+	after, err := rasterizeSVG([]byte(open + shape + gradient + end))
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}
+
+func TestSVGKeepsNothingOfAPlainDoctype(t *testing.T) {
+	const shape = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24"/></svg>`
+	want, err := sanitizeSVG([]byte(shape))
+	require.NoError(t, err)
+	for _, doctype := range []string{`<!DOCTYPE svg>`, `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">`} {
+		clean, refused := sanitizeSVG([]byte(`<?xml version="1.0" encoding="utf-8"?>` + "\n" + doctype + shape))
+		require.NoError(t, refused, doctype)
+		require.Equal(t, string(want), string(clean))
+	}
+	for _, doctype := range []string{
+		`<!DOCTYPE html>`, `<!DOCTYPE svg SYSTEM "file:///etc/passwd">`,
+		`<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "https://evil.dev/svg11.dtd">`,
+		`<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [<!ENTITY a "b">]>`,
+	} {
+		_, refused := sanitizeSVG([]byte(doctype + shape))
+		require.ErrorIs(t, refused, ErrUnsafe, doctype)
+	}
+}
+
 func TestSVGRefusesStructuralBombsAndNonSVG(t *testing.T) {
 	const open = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">`
 	for name, test := range map[string]struct {

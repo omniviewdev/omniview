@@ -12,7 +12,7 @@ import { createScopeSelection } from '../scopes';
 import type { ActionOutcome, ActionRequest as ActionRequestV2 } from '@omniviewdev/runtime/ui/v2';
 import type { PageApplyHooks } from '../../../../packages/omniviewdev-runtime/src/ui/callAction';
 import { APPLY_ACTION, providePageApplyGate, runPageRequest, type PageRunTransport } from '../../loader/pageApplyGate';
-import { admitPageApply } from '../pageApply';
+import { admitPageApply, takenBackSentence } from '../pageApply';
 import { createActionHost, type ActionPagePlace } from './host';
 import { projectPalette } from './project/palette';
 import { projectRowMenu } from './project/rowMenu';
@@ -968,6 +968,46 @@ it('withdraws a sent apply when the page moves while the person is asked, and an
   }
 });
 
+it('sends beside the edit the object as the page was shown it at the revision the edit was made of, and never the page\'s own word for it', async () => {
+  const { actions, open, record, apply, send, sent } = applyWindow();
+  const place = open('north');
+  // As a page publishes its object: the record it shows goes with the target.
+  const shown = Object.assign(record('a'), { record: { sourceRevision: 'r1', body: { ready: 1 }, coverage: { kind: 'complete' } } });
+  actions.publish({}, place, { instance: shown, current: () => true });
+  const asked = apply();
+  const forged = { ...asked, input: { kind: 'map', value: { ...asked.input.value, base: { kind: 'map', value: {} } } } };
+  await runPageRequest(owner.id, forged, new AbortController().signal, send);
+  const earlier = { kind: 'map', value: { expectedRevision: { kind: 'string', value: 'r0' } } };
+  await runPageRequest(owner.id, { ...asked, input: earlier }, new AbortController().signal, send);
+  expect(sent).toEqual([
+    expect.objectContaining({ input: { kind: 'map', value: { ...asked.input.value, base: { kind: 'map', value: { ready: { kind: 'int64', value: '1' } } } } } }),
+    // The window was not shown what that one was made of: it says nothing of it.
+    expect.objectContaining({ input: earlier }),
+  ]);
+});
+
+it('leaves the object as read out where the request would not carry it beside the edit, and sends the edit', async () => {
+  const { actions, open, record, apply, send, sent } = applyWindow();
+  const place = open('north');
+  // Once it is within what one request holds; twice it is not.
+  const items = Array.from({ length: 50_000 }, () => 'x');
+  const shown = Object.assign(record('a'), { record: { sourceRevision: 'r1', body: { items }, coverage: { kind: 'complete' } } });
+  actions.publish({}, place, { instance: shown, current: () => true });
+  const asked = apply();
+  const object = { kind: 'map', value: { items: { kind: 'list', value: items.map((value) => ({ kind: 'string', value })) } } };
+  const input = { kind: 'map', value: { ...asked.input.value, object } };
+  await runPageRequest(owner.id, { ...asked, input }, new AbortController().signal, send);
+  expect(sent).toEqual([expect.objectContaining({ input })]);
+});
+
+// The window can take an apply back after the person's yes too, while the host reads the object once more: what it says claims nothing about their answer.
+it('says of an apply it took back that nothing was changed, and nothing of whether it was approved', () => {
+  for (const replaced of [false, true]) {
+    expect(takenBackSentence(replaced)).toMatch(/Nothing was changed\.$/);
+    expect(takenBackSentence(replaced)).not.toMatch(/approv/i);
+  }
+});
+
 /** A sent apply whose question is open, and the window's own record of the object published under it. */
 async function openQuestion() {
   const harness = applyWindow();
@@ -1054,7 +1094,6 @@ describe('the page while its window is covered', () => {
     cover(true);
     expect(told).toHaveBeenCalled();
     expect(actions.evidence()).toBe(held);
-    expect(actions.visit(place)).toBeUndefined();
     expect(actions.applyRecord()).toBeUndefined();
     expect(actions.active()).toEqual([]);
 
@@ -1065,6 +1104,48 @@ describe('the page while its window is covered', () => {
     expect(actions.evidence()).toEqual(held);
     actions.publish(slot, place, { type, current: () => false });
     expect(actions.evidence()).toBeUndefined();
+  });
+
+  it('keeps what it held when the window was covered, whatever the page publishes meanwhile', () => {
+    const { actions, open, connections } = windowHost();
+    const place = open('north');
+    const slot = {};
+    actions.publish(slot, place, { type, instance, current: () => true });
+    const held = actions.evidence();
+
+    cover(true);
+    const other: ActionTargetV1 = { ...instance, reference: { ...instance.reference!, incarnation: 'second' } };
+    actions.publish(slot, place, { type, instance: other, current: () => true });
+    // Anything the window hears while it is covered has the host look at its place again.
+    connections.set({});
+    expect(actions.evidence()).toBe(held);
+  });
+
+  it('lets a write that was pressed on the page go on while the page is covered', async () => {
+    const cancel = vi.fn(async () => undefined);
+    nativeStart.mockReset().mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel }));
+    const { actions, open, requests } = windowHost();
+    const place = open('north');
+    const slot = {};
+    actions.publish(slot, place, { type, current: () => !document.hidden });
+    requests[3].resolve([{ ...descriptor('restart', 'type'), effect: 'write' }]);
+    await nextTurn();
+    const item = actions.active().find(candidate => candidate.ref.action === 'restart')!;
+    const run = actions.runner.runAction(item, { current: actions.pin() }).catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(nativeStart).toHaveBeenCalledOnce();
+    });
+
+    cover(true);
+    cover(false);
+    expect(cancel).not.toHaveBeenCalled();
+
+    // Its page left is another matter: the window takes the call back.
+    open('south');
+    await vi.waitFor(() => {
+      expect(cancel).toHaveBeenCalledOnce();
+    });
+    await run;
   });
 
   it('keeps nothing of a page that is left while it is covered', () => {

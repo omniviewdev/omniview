@@ -94,9 +94,10 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
     });
   };
 
+  // One that waits for a person counts: it is gone to as it is, and its page tells them.
   const connected = (plugin: string, key: string) => {
     const list = connections.getSnapshot();
-    return list.loaded && !list.failed && list.connections.some(row => row.plugin === plugin && row.key === key && row.state === 'connected' && row.busy === undefined);
+    return list.loaded && !list.failed && list.connections.some(row => row.plugin === plugin && row.key === key && (row.state === 'connected' && row.busy === undefined || row.moved !== undefined));
   };
 
   const latest = new Map<TabId, symbol>();
@@ -125,7 +126,8 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
         return { ok: true };
       }
 
-      if (outcome.status === 'failed') {
+      // A connection that waits for a person is gone to all the same: its page tells them.
+      if (outcome.status === 'failed' && outcome.moved !== true) {
         return { ok: false, reason: outcome.reason };
       }
 
@@ -186,7 +188,7 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
     }
 
     const outcome = await connections.connect(plugin, key);
-    if (outcome.status === 'failed') {
+    if (outcome.status === 'failed' && outcome.moved !== true) {
       return { ok: false, reason: outcome.reason };
     }
 

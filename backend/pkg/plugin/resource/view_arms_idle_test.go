@@ -16,7 +16,6 @@ import (
 func (r *armsRig) settled(t *testing.T, readers []*armsReader, mix armsMix) {
 	t.Helper()
 	bindings := r.bindings(mix)
-	armed := r.armed.Load()
 	for _, reader := range readers {
 		r.open(reader, bindings)
 	}
@@ -29,7 +28,6 @@ func (r *armsRig) settled(t *testing.T, readers []*armsReader, mix armsMix) {
 		synctest.Wait()
 	}
 	require.True(t, r.allSettled(readers), "every view was told the phase it settles in")
-	assert.Positive(t, r.armed.Load()-armed, "the host's delivery told through timers of its own, which the rig counted")
 }
 
 func TestNoArmSetsATimerForShownBindingsThatNothingChanges(t *testing.T) {
@@ -39,7 +37,10 @@ func TestNoArmSetsATimerForShownBindingsThatNothingChanges(t *testing.T) {
 		for range armsRealmWindows {
 			readers = append(readers, r.window())
 		}
+		opening := r.armed.Load()
 		r.settled(t, readers, idleWindowMix())
+		// Of so many views some are told in a later batch, which a timer starts. A few may all be told in the first one, at once and without a timer.
+		assert.Positive(t, r.armed.Load()-opening, "the host's delivery told through timers of its own, which the rig counted")
 		views := 0
 		for _, reader := range readers {
 			views += len(reader.views)

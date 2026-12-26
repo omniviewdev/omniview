@@ -1,4 +1,5 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
+import { useEffect } from 'react';
 import { waitFor } from '../../../tests/waitFor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as WailsRuntime from '@wailsio/runtime';
@@ -615,5 +616,40 @@ describe('recovery of a page that saw the server fail', () => {
       error: { type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The source is unavailable.', code: 'UNAVAILABLE', recovery: 'reconnect' },
     });
     expect(result.current).toMatchObject({ phase: 'error', message: 'The source is unavailable.' });
+  });
+});
+
+describe('a page that connects what it finds stopped, when its connection is dropped and returns', () => {
+  it('tries nothing while the connection is gone, and connects once per return', async () => {
+    const told = async (value: string) => {
+      emit('connection/status', { pluginID: 'kubernetes', connectionID: 'cluster', status: value });
+      await act(async () => Promise.resolve());
+    };
+    const phases: string[] = [];
+    transport.check.mockResolvedValue(status('CONNECTED'));
+    renderHook(() => {
+      const { phase, connect } = useConnectionReadiness(options);
+      if (phases[phases.length - 1] !== phase) phases.push(phase);
+      useEffect(() => { if (phase === 'disconnected') void connect(); }, [phase, connect]);
+    });
+    await waitFor(() => { expect(phases).toContain('connected'); });
+    phases.splice(0, phases.length - 1);
+
+    await told('NOT_FOUND');
+    await told('NOT_FOUND');
+    expect(transport.start).not.toHaveBeenCalled();
+    expect(phases).toEqual(['connected', 'not-found']);
+
+    await told('DISCONNECTED');
+    await waitFor(() => { expect(phases[phases.length - 1]).toBe('connected'); });
+    expect(transport.start).toHaveBeenCalledTimes(1);
+    expect(phases).toEqual(['connected', 'not-found', 'disconnected', 'connecting', 'connected']);
+
+    // A return whose start fails is not asked for again.
+    transport.start.mockReset().mockRejectedValue(new Error('refused'));
+    await told('NOT_FOUND');
+    await told('DISCONNECTED');
+    await waitFor(() => { expect(phases[phases.length - 1]).toBe('error'); });
+    expect(transport.start).toHaveBeenCalledTimes(1);
   });
 });

@@ -465,6 +465,8 @@ func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintype
 	installMu := pm.installOpsLock(id)
 	installMu.Lock()
 	defer installMu.Unlock()
+	// What runs window code with no backend is noted before it is turned off: its script can stay in a window. It is read in turn with what turns it on.
+	pm.HasUnbackedUI()
 	end := pm.lifecycleOp("plugin.SetEnabled", id, attribute.Bool("enabled", enabled))
 	defer func() { end(resultErr) }()
 

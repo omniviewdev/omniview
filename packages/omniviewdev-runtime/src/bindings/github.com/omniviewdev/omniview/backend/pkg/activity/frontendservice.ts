@@ -63,6 +63,15 @@ export function PublishMessage(sessionID: string, encoded: string): $Cancellable
     });
 }
 
+/**
+ * ReadRun answers the run of one activity to the window that asks, and to no other: a change event can be heard by more than one.
+ */
+export function ReadRun(id: string): $CancellablePromise<$models.RunDetail> {
+    return $Call.ByID(1248744618, id).then(($result: any) => {
+        return $$createType2($result);
+    });
+}
+
 export function ReportTask(sessionID: string, encoded: string): $CancellablePromise<activity$0.Record> {
     return $Call.ByID(1126709754, sessionID, encoded).then(($result: any) => {
         return $$createType1($result);
@@ -71,7 +80,7 @@ export function ReportTask(sessionID: string, encoded: string): $CancellableProm
 
 export function RequestCancellation(id: string): $CancellablePromise<$models.Record> {
     return $Call.ByID(4073304529, id).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
@@ -83,7 +92,17 @@ export function ResolveAlert(sessionID: string, request: activity$0.ResolveAlert
 
 export function SetPresentation(request: activity$0.SetPresentationRequest): $CancellablePromise<$models.Record> {
     return $Call.ByID(1234328115, request).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
+    });
+}
+
+/**
+ * ShowQuestion brings the window that asks about a run to the front, for the person to answer there. It takes no answer, and never brings up the question of
+ * another run in its place.
+ */
+export function ShowQuestion(id: string): $CancellablePromise<$models.QuestionShown> {
+    return $Call.ByID(3905410464, id).then(($result: any) => {
+        return $$createType4($result);
     });
 }
 
@@ -95,7 +114,16 @@ export function Snapshot(): $CancellablePromise<$models.Snapshot> {
 
 export function Subscribe(): $CancellablePromise<$models.Subscription> {
     return $Call.ByID(308133955).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType5($result);
+    });
+}
+
+/**
+ * TakeNotices asks which of these runs the calling window tells the person of: that they ended, or that they wait for an answer.
+ */
+export function TakeNotices(ids: string[], question: boolean, visible: boolean, focused: boolean): $CancellablePromise<$models.NoticeTurns> {
+    return $Call.ByID(2380225135, ids, question, visible, focused).then(($result: any) => {
+        return $$createType6($result);
     });
 }
 
@@ -115,5 +143,8 @@ export function UpsertAlert(sessionID: string, encoded: string): $CancellablePro
 // Private type creation functions
 const $$createType0 = $models.Snapshot.createFrom;
 const $$createType1 = activity$0.Record.createFrom;
-const $$createType2 = $models.Record.createFrom;
-const $$createType3 = $models.Subscription.createFrom;
+const $$createType2 = $models.RunDetail.createFrom;
+const $$createType3 = $models.Record.createFrom;
+const $$createType4 = $models.QuestionShown.createFrom;
+const $$createType5 = $models.Subscription.createFrom;
+const $$createType6 = $models.NoticeTurns.createFrom;

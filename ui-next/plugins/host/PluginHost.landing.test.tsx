@@ -75,6 +75,7 @@ function fakeHost() {
       readiness[key] = 'DISCONNECTED';
       return Promise.resolve(undefined);
     }),
+    accept: async () => undefined,
     remove: vi.fn(async () => Promise.resolve()),
     rename: vi.fn(async () => Promise.resolve()),
     load: vi.fn(async () => Promise.resolve([])),
@@ -545,7 +546,7 @@ describe('the verbs of a landing', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Disconnect' });
 
     expect(within(dialog).getByText('south')).toBeInTheDocument();
-    expect(within(dialog).getByText('1 open tab of south will lose the connection. You can connect again at any time.')).toBeInTheDocument();
+    expect(within(dialog).getByText('1 open tab of south will lose the connection.')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByLabelText('Last answer')).toHaveTextContent('cancelled');

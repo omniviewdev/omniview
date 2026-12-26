@@ -31,7 +31,21 @@ export function instantOf(value: unknown): number | undefined {
   return Number.isFinite(time) && time > 0 ? time : undefined;
 }
 
-/** An instant in words that do not depend on the machine's zone: `2026-11-14 11:03 UTC`. */
+const wallOf = (time: number): string => new Date(time).toLocaleString('sv-SE').slice(0, 16);
+
+/** An instant by the person's own clock, as it is shown: `2026-11-14 12:03`. In the hour that a clock repeats when it goes back, the offset says which of the two it is. */
+export function localOf(time: number): string {
+  const wall = wallOf(time);
+  if (wallOf(time - 3_600_000) !== wall && wallOf(time + 3_600_000) !== wall) {
+    return wall;
+  }
+
+  const offset = -new Date(time).getTimezoneOffset();
+  const two = (part: number): string => String(part).padStart(2, '0');
+  return `${wall} UTC${offset < 0 ? '-' : '+'}${two(Math.trunc(Math.abs(offset) / 60))}:${two(Math.abs(offset) % 60)}`;
+}
+
+/** An instant in UTC, for the tooltip of a time that is shown: `2026-11-14 11:03 UTC`. */
 export const stampOf = (time: number): string => `${new Date(time).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
 /** A canonical key for a plugin's credential: a tuple, so that ids which contain each other never run together. */

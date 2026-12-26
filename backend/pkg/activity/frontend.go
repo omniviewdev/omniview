@@ -28,6 +28,30 @@ type Actor struct {
 	SessionLabel string `json:"sessionLabel,omitempty"`
 }
 
+// QuestionExpired is the detail of a run whose question nobody answered in time.
+const QuestionExpired = "The confirmation expired."
+
+// QuestionDeclined is the detail of a run whose question was not answered with yes.
+const QuestionDeclined = "The request was not approved."
+
+// Why nobody can say how a run ended.
+const (
+	PluginStopped = "The plugin stopped."
+	HostStopped   = "Omniview stopped."
+	ContactLost   = "Contact lost."
+	TimedOut      = "No answer in time."
+)
+
+// LostPresentation says why the run of p was lost. What it said last is no news of it any more, and is kept as that.
+func LostPresentation(p resourcev2.ActivityPresentation, why string) resourcev2.ActivityPresentation {
+	if p.Message == "" {
+		p.Details = why
+		return p
+	}
+	p.Details, p.Message = "Last message: "+p.Message, why
+	return p
+}
+
 // Record is the activity view. Producers only report and receive SDK records.
 type Record struct {
 	sdk.Record
@@ -41,6 +65,15 @@ type Record struct {
 	BatchSize       int                          `json:"batchSize,omitempty"`
 	BatchChild      bool                         `json:"batchChild,omitempty"`
 	BatchSkipped    bool                         `json:"batchSkipped,omitempty"`
+	// Unanswered says that the run never began, because nobody answered its question in time. Its saved state is "failed".
+	Unanswered bool `json:"unanswered,omitempty"`
+	// Declined says that the run never began, because the person who started it said no to its question. Its saved state is "denied".
+	Declined bool        `json:"declined,omitempty"`
+	Run      *RunSummary `json:"run,omitempty"`
+	// Asking says that the run waits for the answer to its question. It is held in memory only.
+	Asking bool `json:"asking,omitempty"`
+	// AnsweredAt is when the question before the run was answered: the work began then. It is held in memory only.
+	AnsweredAt string `json:"answeredAt,omitempty"`
 }
 
 type Snapshot struct {
@@ -75,6 +108,11 @@ type frontendSession struct {
 type FrontendService struct {
 	Service *Service
 	Realm   invocation.ContextScope
+	// Feeds are the ones that the emit of Service delivers to. Without them the emit hears each change by itself.
+	Feeds *WindowFeeds
+	// Front brings the window of a question to the front, by its id, when it is the one that is asked now, and else says whether another is. Without it this build
+	// shows none.
+	Front func(question string) (shown, another bool)
 
 	mu       sync.Mutex
 	sessions map[string]frontendSession
@@ -92,6 +130,8 @@ func (f *FrontendService) ServiceShutdown() error {
 	if f.stop != nil {
 		f.stop()
 	}
+	// The retirement that follows publishes, and the windows are going away.
+	f.Feeds.closeAll()
 	return f.Service.Shutdown()
 }
 
@@ -121,6 +161,7 @@ func (f *FrontendService) expireProducerSessions(at time.Time) {
 			continue
 		}
 		f.Service.DropSubscriptions(session.viewOwner)
+		f.Feeds.close(id)
 		delete(f.sessions, id)
 	}
 }
@@ -198,8 +239,8 @@ func (f *FrontendService) Heartbeat(ctx context.Context, id string) error {
 		return err
 	}
 	windows, principal := f.authenticatedWindow(ctx)
-	if current := currentObserverWindow(ctx, windows, principal); current != nil {
-		f.Service.rebindView(session.viewOwner, id, principal, current)
+	if current := currentObserverWindow(ctx, windows, principal); current != nil && f.Service.rebindView(session.viewOwner, id, principal, current) {
+		f.Feeds.flush(changeTopic(id)) // As in rebindViews.
 	}
 	return nil
 }
@@ -223,8 +264,10 @@ func (f *FrontendService) rebindViews(caller invocation.WindowIdentity, principa
 	defer f.mu.Unlock()
 	at := time.Now()
 	for id, session := range f.sessions {
-		if session.caller == caller && at.Sub(session.lastHeartbeat) <= frontendProducerLease {
-			f.Service.rebindView(session.viewOwner, id, principal, current)
+		if session.caller == caller && at.Sub(session.lastHeartbeat) <= frontendProducerLease &&
+			f.Service.rebindView(session.viewOwner, id, principal, current) {
+			// Views made for the former principal must not join a change that is newer than the snapshot that follows.
+			f.Feeds.flush(changeTopic(id))
 		}
 	}
 }
@@ -269,8 +312,17 @@ func (f *FrontendService) Attach(ctx context.Context, id string) (Snapshot, erro
 	if err != nil {
 		return Snapshot{}, err
 	}
+	window, err := f.caller(ctx)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	f.Feeds.bind(id, window)
 	windows, principal := f.authenticatedWindow(ctx)
-	return f.Service.attachFor(session.viewOwner, id, principal, currentObserverWindow(ctx, windows, principal))
+	snapshot, err := f.Service.attachFor(session.viewOwner, id, principal, currentObserverWindow(ctx, windows, principal))
+	if err != nil {
+		f.Feeds.close(id)
+	}
+	return snapshot, err
 }
 
 // Unsubscribe removes a view, never cancels work or immediately retires producers.
@@ -279,7 +331,11 @@ func (f *FrontendService) Unsubscribe(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return f.Service.Unsubscribe(session.viewOwner, id)
+	if err = f.Service.Unsubscribe(session.viewOwner, id); err != nil {
+		return err
+	}
+	f.Feeds.close(id)
+	return nil
 }
 
 func validateFrontendSource(spec sdk.Spec) error {
@@ -381,6 +437,29 @@ func (f *FrontendService) ClearHistory(ctx context.Context) error {
 		return err
 	}
 	return f.Service.ClearHistory()
+}
+
+// QuestionShown says what became of the wish to see the question of a run.
+type QuestionShown struct {
+	// Shown says that its window is at the front.
+	Shown bool `json:"shown"`
+	// Another says that the question which is asked now is not of this run. Other is the run it is of, where it is of one.
+	Another bool   `json:"another"`
+	Other   string `json:"other,omitempty"`
+}
+
+// ShowQuestion brings the window that asks about a run to the front, for the person to answer there. It takes no answer, and never brings up the question of
+// another run in its place.
+func (f *FrontendService) ShowQuestion(ctx context.Context, id string) (QuestionShown, error) {
+	none := QuestionShown{Shown: false, Another: false, Other: ""}
+	if _, err := f.caller(ctx); err != nil || f.Front == nil {
+		return none, err
+	}
+	shown, another := f.Front(f.Service.questionOf(id))
+	if shown || !another {
+		return QuestionShown{Shown: shown, Another: false, Other: ""}, nil
+	}
+	return QuestionShown{Shown: false, Another: true, Other: f.Service.askingTask()}, nil
 }
 
 func (f *FrontendService) RequestCancellation(ctx context.Context, id string) (Record, error) {

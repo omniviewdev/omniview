@@ -3,15 +3,17 @@
 package terminal
 
 import (
+	"bytes"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
 )
 
 // THE BUSY FACT. A close asks when the terminal holds something it would end, and the producer says what: the foreground group is a program
-// (CauseForeground, the shell itself replaced by `exec` included), the shell said a command runs (CauseCommand, a builtin loop), or the shell has
-// live children in groups of their own (CauseChildren: a job that is stopped, as vim is after `:stop`, or runs in the background). The page words
-// the fact and infers nothing.
+// (CauseForeground, the shell itself replaced by `exec` included), the shell said a command runs (CauseCommand, a builtin loop), or a close would
+// end jobs (CauseChildren: one that is stopped, as vim is after `:stop`, or runs in the background, or has left the shell's tree or session). The
+// page words the fact and infers nothing.
 
 // holding is the fact "what holds the terminal now", read from the system and from what the shell said, outside every lock.
 func (s *session) holding() Foreground {
@@ -69,28 +71,53 @@ func knownShell(name string) bool {
 	return false
 }
 
-// withChildren adds the shell's live children to an answer that says nothing is held: a job below the shell makes the terminal busy, and a table that
-// could not be read makes an idle terminal unknown. The rows are the shell's own tree, read through the process table of the close ladder and the
-// identity checks of its lineage (the shell is the process that has its pid and the start time it had at its spawn, and only while it is not reaped).
+// withChildren adds the jobs a close would end to an answer that says nothing is held: one makes the terminal busy, and a table that could not be
+// read makes an idle terminal unknown. The processes are the list the close ladder signals (members), not the shell's tree alone: what was
+// handed to init or called setsid ends with the terminal too.
 func (s *session) withChildren(fg Foreground) Foreground {
 	if !listingSupported {
 		return fg
 	}
-	l := newLineage(s.cmd.Process.Pid, s.shellStart, nil)
-	l.holders = nil
-	shellLives := true
-	select {
-	case <-s.exited:
-		shellLives = false
-	default:
+	var atStartup map[int]uint64
+	if at := s.startup.Load(); at != nil {
+		atStartup = *at
 	}
-	snap, ok := l.scanWith(shellLives, false, true)
-	return childrenFact(fg, snap, ok, s.cmd.Process.Pid, processName)
+	snap, ok := s.members(true)
+	return childrenFact(fg, snap, ok, s.cmd.Process.Pid, atStartup, processName)
 }
 
-// childrenFact is withChildren for the rows that were read (snap, and ok: whether a table could be read at all) of the shell with the pid, and
-// the system's name of a process group.
-func childrenFact(fg Foreground, snap snapshot, ok bool, shellPid int, nameOf func(pgid int) string) Foreground {
+// members is the terminal's processes as the close ladder finds them; holders says to look for what holds the pts too, the dear half (on Linux
+// a pass over the open files of all the user's processes).
+func (s *session) members(holders bool) (snapshot, bool) {
+	l := newLineage(s.cmd.Process.Pid, s.shellStart, s.master)
+	l.reapedAt = s.reapedAt.Load
+	return l.scanWith(!s.hasExited(), holders, true)
+}
+
+// beforeInput is told what is about to be written to the pty. At the person's first input nothing they typed has run yet, so a process of
+// another session that is under the terminal then is the shell's own (the async worker of a prompt theme): a close ends it and does not ask,
+// as the next terminal starts it again. It is learned once, before the write, and needs no mark of the shell's. A key can run a line without
+// an end of line (Ctrl+O, a binding), so any input counts but what begins with ESC and ends no line: a terminal's replies to the queries a
+// shell makes as it starts, which can come before the worker is there. It is on the typing path, so it reads the shell's own tree and not
+// what holds the pts: such a helper is a child of the shell.
+func (s *session) beforeInput(data []byte) {
+	if s.startup.Load() != nil || len(data) == 0 || (data[0] == '\x1b' && !bytes.ContainsAny(data, "\r\n")) {
+		return
+	}
+	ran := map[int]uint64{}
+	if listingSupported {
+		if snap, ok := s.members(false); ok {
+			for _, p := range snap.members {
+				ran[p.pid] = p.start
+			}
+		}
+	}
+	s.startup.Store(&ran)
+}
+
+// childrenFact is withChildren for the rows that were read (snap, and ok: whether a table could be read at all) of the shell with the pid, what
+// ran at the first input (nil before it), and the system's name of a process.
+func childrenFact(fg Foreground, snap snapshot, ok bool, shellPid int, atStartup map[int]uint64, nameOf func(pid int) string) Foreground {
 	if !ok {
 		return unlessIdle(fg)
 	}
@@ -102,7 +129,7 @@ func childrenFact(fg Foreground, snap snapshot, ok bool, shellPid int, nameOf fu
 		}
 		return unlessIdle(fg)
 	}
-	groups := jobGroups(shell, snap.members)
+	groups := jobGroups(shell, snap.members, atStartup, nameOf)
 	if len(groups) == 0 {
 		if snap.complete {
 			return fg
@@ -116,7 +143,7 @@ func childrenFact(fg Foreground, snap snapshot, ok bool, shellPid int, nameOf fu
 		}
 	}
 	if len(groups) == 1 {
-		out.Name = nameOf(groups[0].pgid)
+		out.Name = nameOf(groups[0].member)
 	}
 	return out
 }
@@ -138,56 +165,92 @@ func shellRow(rows []procInfo, pid int) (procInfo, bool) {
 	return rows[i], true
 }
 
-// jobGroup is a process group below the shell that is not the shell's own.
+// jobGroup is a process group of the terminal that is not the shell's own.
 type jobGroup struct {
-	pgid    int
+	pgid int
+	// member is the process the group is named by: its leader, or, where that has exited, its first.
+	member  int
 	stopped bool
 }
 
 // stoppedState says that the system's letter for a process is a stop: by a signal, or by a tracer.
 func stoppedState(state byte) bool { return state == 'T' || state == 't' }
 
-// jobGroups are the live process groups of the descendants of the shell other than the shell's own, by group number: a job is a process group
-// (a command, a pipeline, a program that was stopped), with every process it started. A process in the shell's own group is no job: it is what the
-// shell forks for a command substitution, a subshell or a prompt hook, and it ends with the line that made it. A process that has exited and is not
-// reaped is not alive. A group is stopped when every live process of it is.
-func jobGroups(shell procInfo, rows []procInfo) []jobGroup {
-	below := descendantsOf(shell.pid, rows)
-	live := map[int]bool{} // group -> every live process of it so far is stopped
+// jobGroups are the jobs a close would end, by group number: the live process groups among the terminal's processes but the shell's own and the
+// shell's helpers (shellsOwn). A job is a process group (a command, a pipeline, a program that was stopped), with every process it started. A
+// process in the shell's own group is no job: it is what the shell forks for a command substitution, a subshell or a prompt hook, and it ends
+// with the line that made it. A process that has exited and is not reaped is not alive. A group is stopped when every live process of it is.
+// What is stopped is no helper: a prompt does not stop its own.
+func jobGroups(shell procInfo, rows []procInfo, atStartup map[int]uint64, nameOf func(pid int) string) []jobGroup {
+	own := shellsOwn(shell, rows, atStartup, nameOf)
+	live := map[int]jobGroup{}
 	for _, p := range rows {
-		if _, isBelow := below[p.pid]; !isBelow || p.pid == shell.pid || p.pgid == shell.pgid || exited(p.state) {
+		if _, helper := own[p.pid]; (helper && !stoppedState(p.state)) || p.pid == shell.pid || p.pgid == shell.pgid || exited(p.state) {
 			continue
 		}
-		// A process in another session is no job of this terminal's shell: a worker that lives in a session of its own (the async worker of a
-		// prompt theme) or a `setsid` child has left the terminal's job control.
-		if shell.session != 0 && p.session != shell.session {
-			continue
+		g, seen := live[p.pgid]
+		if !seen {
+			g = jobGroup{pgid: p.pgid, member: p.pid, stopped: true}
 		}
-		all, seen := live[p.pgid]
-		live[p.pgid] = (all || !seen) && stoppedState(p.state)
+		if p.pid == p.pgid {
+			g.member = p.pid
+		}
+		g.stopped = g.stopped && stoppedState(p.state)
+		live[p.pgid] = g
 	}
-	groups := make([]jobGroup, 0, len(live))
-	for pgid, stopped := range live {
-		groups = append(groups, jobGroup{pgid: pgid, stopped: stopped})
+	return slices.SortedFunc(maps.Values(live), func(a, b jobGroup) int { return a.pgid - b.pgid })
+}
+
+// gitstatusdGroups is the process groups, other than the shell's own, that gitstatusd runs in.
+func gitstatusdGroups(shell procInfo, rows []procInfo, nameOf func(pid int) string) map[int]bool {
+	groups := map[int]bool{}
+	for _, p := range rows {
+		if p.pgid != shell.pgid && strings.HasPrefix(nameOf(p.pid), "gitstatusd") {
+			groups[p.pgid] = true
+		}
 	}
-	slices.SortFunc(groups, func(a, b jobGroup) int { return a.pgid - b.pgid })
 	return groups
 }
 
-// descendantsOf is the pids of the process and everything that descends from it in the rows.
-func descendantsOf(root int, rows []procInfo) map[int]struct{} {
-	below := map[int]struct{}{root: {}}
+// apartAtStartup says that a process is of another session than the shell's and ran at the first input; before it, any such process did.
+func apartAtStartup(shell, p procInfo, atStartup map[int]uint64) bool {
+	if p.session == shell.session || p.session == 0 {
+		return false
+	}
+	start, ran := atStartup[p.pid]
+	return atStartup == nil || (ran && start == p.start)
+}
+
+// shellsOwn is the pids of the shell's helpers: a process of another session than the shell's that ran at the first input (before it, any
+// such process: the async worker of zsh-async), with what descends from it or is in a session it leads; and the group that powerlevel10k's
+// gitstatusd runs in, which on Linux is one of its own in the shell's session, without what is below it in other groups. Anything else that
+// a startup file or a profile's arguments started in the shell's session is the person's, and a close asks about it.
+func shellsOwn(shell procInfo, rows []procInfo, atStartup map[int]uint64, nameOf func(pid int) string) map[int]struct{} {
+	own := map[int]struct{}{}
+	for _, p := range rows {
+		if p.pid != shell.pid && apartAtStartup(shell, p, atStartup) {
+			own[p.pid] = struct{}{}
+		}
+	}
 	for grown := true; grown; {
 		grown = false
 		for _, p := range rows {
-			if _, parent := below[p.ppid]; !parent || p.pid == root {
+			if _, found := own[p.pid]; found || p.pid == shell.pid {
 				continue
 			}
-			if _, seen := below[p.pid]; !seen {
-				below[p.pid] = struct{}{}
+			_, child := own[p.ppid]
+			_, led := own[int(p.session)] //nolint:gosec // a session id is a pid
+			if child || (led && p.session != shell.session) {
+				own[p.pid] = struct{}{}
 				grown = true
 			}
 		}
 	}
-	return below
+	prompts := gitstatusdGroups(shell, rows, nameOf)
+	for _, p := range rows {
+		if p.pid != shell.pid && prompts[p.pgid] {
+			own[p.pid] = struct{}{}
+		}
+	}
+	return own
 }

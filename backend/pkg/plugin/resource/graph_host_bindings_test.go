@@ -48,11 +48,15 @@ func TestAChangedBindingListsTheConnectionOfItsPluginAgain(t *testing.T) {
 		}
 	}
 	rig.connections("p1", types.Connection{ID: "east"}, types.Connection{ID: "unrecorded"})
+	rig.dropFrames()
 	rig.ingest.connectionsListed("p1")
-	rig.settle()
+	rig.listedAgain(t, hostgraph.ConnectionType)
 	source := newFactsSource(facts("crd-one"))
+	rig.dropFrames()
 	rig.ingest.SetCredentialFacts(source)
 	source.passRead(t, rig)
+	// A change wakes the writers once for each of its topics, so the listing of the connections may be of a pass after the one that read the facts.
+	rig.listedAgain(t, hostgraph.ConnectionType)
 	require.Equal(t, []string{"p1/east admin"}, rig.holdersOf(t, "crd-one"), "a connection that is not recorded is not named")
 
 	rig.dropFrames()
@@ -171,8 +175,10 @@ func TestFactsThatComeAndGoDoNotHoldBackTheNextBinding(t *testing.T) {
 	}
 	require.Equal(t, []string{"p1/east admin"}, rig.holdersOf(t, "crd-one"))
 
+	rig.dropFrames()
 	source.changed(bound("crd-two"))
 	source.passRead(t, rig)
+	rig.listedAgain(t, hostgraph.ConnectionType)
 
 	assert.Equal(t, []string{"p1/east admin"}, rig.holdersOf(t, "crd-two"))
 }

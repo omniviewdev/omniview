@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resourceVisualKey, typeVisualKey } from './keys';
+import { describedVisualKey, resourceVisualKey, typeVisualKey } from './keys';
 import { VisualStore, type VisualHost } from './store';
 import type { VisualDelta, VisualSnapshot, VisualStyle } from './types';
 
@@ -321,5 +321,50 @@ describe('the visual store', () => {
     vi.advanceTimersByTime(50);
     expect(fake.host.watch).not.toHaveBeenCalled();
     expect(fake.host.unwatch).not.toHaveBeenCalled();
+  });
+
+  it('watches a described thing, and keeps the last ones that scrolled away', async () => {
+    const { host, paint } = fakeHost();
+    const store = new VisualStore(host);
+    const key = (name: string) => describedVisualKey('kubernetes', 'helm:releases', { chart: name });
+    const logo = style(7, { src: '/_visuals/a.png', mode: 'image' });
+    host.watch.mockResolvedValue({ bindings: [[key('redis'), logo]] });
+    const read = vi.fn();
+    store.subscribe(key('redis'), read);
+    const stop = store.watch(key('redis'));
+    await settle();
+    vi.advanceTimersByTime(50);
+    await settle();
+    paint();
+    expect(host.watch).toHaveBeenCalledExactlyOnceWith([key('redis')]);
+    expect(store.get(key('redis'))).toEqual(logo);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    // Out of the list and back in: nothing is asked, and nothing blinks.
+    stop();
+    vi.advanceTimersByTime(50);
+    await settle();
+    const again = store.watch(key('redis'));
+    vi.advanceTimersByTime(50);
+    await settle();
+    expect(store.get(key('redis'))).toEqual(logo);
+    expect(host.watch).toHaveBeenCalledTimes(1);
+    expect(host.unwatch).not.toHaveBeenCalled();
+    again();
+
+    for (let at = 0; at < 256; at++) {
+      store.watch(key(`chart-${String(at)}`))();
+    }
+
+    vi.advanceTimersByTime(50);
+    await settle();
+    expect(host.unwatch).toHaveBeenCalledExactlyOnceWith([key('redis')]);
+    expect(store.get(key('redis'))).toBeUndefined();
+  });
+
+  it('names a described thing by its facts alone, whatever their order', () => {
+    const key = describedVisualKey('kubernetes', 'helm:releases', { chartIcon: 'https://icons.dev/a.svg', chart: 'redis', chartSources: ['https://a.dev'], chartRepository: undefined });
+    expect(key).toBe('like:kubernetes/helm:releases?{"chart":"redis","chartIcon":"https://icons.dev/a.svg","chartSources":["https://a.dev"]}');
+    expect(describedVisualKey('kubernetes', 'helm:releases', { chartSources: ['https://a.dev'], chart: 'redis', chartIcon: 'https://icons.dev/a.svg', other: '' })).toBe(key);
   });
 });

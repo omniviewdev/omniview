@@ -31,7 +31,7 @@ func (p *pendingActionProgress) stop() {
 }
 
 // ReportActionProgress queues the latest progress for a native-owned active
-// task and returns its current durable record. The first fresh report opens a
+// task and returns its current published record. The first fresh report opens a
 // 250 ms window; subsequent reports replace its payload without moving the
 // deadline. Explicit task reports and terminal outcomes do not wait for it.
 func (s *Service) ReportActionProgress(owner string, req sdk.ReportTaskRequest) (sdk.Record, error) {
@@ -98,7 +98,7 @@ func (s *Service) flushActionProgress(id string, p *pendingActionProgress) {
 	}
 	p.timer = nil
 	v := s.state.Records[id]
-	_, err := s.persistAndPublishLocked(applyTaskReport(v, p.report))
+	_, err := s.commitProgressLocked(applyTaskReport(v, p.report))
 	if err == nil {
 		delete(s.actionProgress, id)
 	}
@@ -119,8 +119,11 @@ func (s *Service) dropActionProgressLocked(id string) {
 // commitObservationEndLocked folds pending progress into the terminal commit.
 // A report that cannot fit the replay budget must not consume space reserved
 // for recording the outcome. Only that pre-I/O failure allows a fallback.
-func (s *Service) commitObservationEndLocked(v storedRecord, explicitPresentation bool) (sdk.Record, error, error) {
+func (s *Service) commitObservationEndLocked(v storedRecord, explicitPresentation bool, lost string) (sdk.Record, error, error) {
 	id := v.Record.ID
+	if lost != "" {
+		v.Record.Presentation = LostPresentation(v.Record.Presentation, lost)
+	}
 	pending := s.actionProgress[id]
 	if pending == nil {
 		committed, err := s.persistAndPublishLocked(v)
@@ -134,6 +137,9 @@ func (s *Service) commitObservationEndLocked(v storedRecord, explicitPresentatio
 	next.Record.ObservedAt = pending.report.ObservedAt
 	if !explicitPresentation {
 		next.Record.Presentation = pending.report.Presentation
+		if lost != "" {
+			next.Record.Presentation = LostPresentation(next.Record.Presentation, lost)
+		}
 	}
 	committed, err := s.persistAndPublishLocked(next)
 	var omitted error

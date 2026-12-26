@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
@@ -794,4 +795,57 @@ func TestOnlyTheMainWindowTakesTheUnreadSetups(t *testing.T) {
 	require.Empty(t, wrapper.TakeUnreadSetups(context.Background()))
 	require.Zero(t, asked, "another caller takes nothing from the main window")
 	require.Len(t, wrapper.TakeUnreadSetups(context.WithValue(context.Background(), mainKey{}, true)), 1)
+}
+
+// Its script can stay in a window that has not reloaded, so turning such a plugin off is itself the sight of it.
+func TestAPluginOfWindowCodeAloneIsRememberedWhenItIsTurnedOff(t *testing.T) {
+	pm := newTestManager(t)
+	pm.recordsMu.Lock()
+	pm.records["script"] = &plugintypes.PluginRecord{ID: "script", Enabled: true, Metadata: config.PluginMeta{ID: "script", Name: "Script", Version: "1.0.0", Capabilities: []string{"ui"}}}
+	pm.recordsMu.Unlock()
+	_, err := pm.SetPluginEnabled("script", false)
+	require.NoError(t, err)
+	require.True(t, pm.HasUnbackedUI())
+}
+
+// An enable that finishes while a disable waits for its turn is seen by it.
+func TestATurnOffThatWaitedForATurnOnStillRemembersIt(t *testing.T) {
+	pm := newTestManager(t)
+	record := &plugintypes.PluginRecord{ID: "script", Enabled: false, Metadata: config.PluginMeta{ID: "script", Name: "Script", Version: "1.0.0", Capabilities: []string{"ui"}}}
+	pm.recordsMu.Lock()
+	pm.records["script"] = record
+	pm.recordsMu.Unlock()
+	turning := pm.installOpsLock("script")
+	turning.Lock()
+	done := make(chan error, 1)
+	go func() {
+		_, err := pm.SetPluginEnabled("script", false)
+		done <- err
+	}()
+	for range 1000 {
+		runtime.Gosched()
+	}
+	pm.recordsMu.Lock()
+	enabled := *record
+	enabled.Enabled = true
+	pm.records["script"] = &enabled
+	pm.recordsMu.Unlock()
+	turning.Unlock()
+	require.NoError(t, <-done)
+	require.True(t, pm.HasUnbackedUI())
+}
+
+// The window loads a plugin whose manifest lists no capability, so its script is there as much as one that declares a UI.
+func TestAPluginThatDeclaresNothingCountsAsCodeInTheWindow(t *testing.T) {
+	for _, tc := range []struct {
+		capabilities []string
+		unbacked     bool
+	}{{nil, true}, {[]string{}, true}, {[]string{"ui"}, true}, {[]string{"resource"}, false}, {[]string{"resource", "ui"}, false}} {
+		pm := newTestManager(t)
+		pm.recordsMu.Lock()
+		pm.records["script"] = &plugintypes.PluginRecord{ID: "script", Enabled: true, Metadata: config.PluginMeta{ID: "script", Name: "Script", Version: "1.0.0", Capabilities: tc.capabilities}}
+		pm.recordsMu.Unlock()
+		require.Equal(t, tc.unbacked, pm.HasUnbackedUI(), "%v", tc.capabilities)
+		require.Equal(t, tc.unbacked || len(tc.capabilities) == 2, ShowsPages(pm, "script"), "%v", tc.capabilities)
+	}
 }

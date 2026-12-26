@@ -1,7 +1,7 @@
 import type { ActionDescriptor } from './types';
 
 const number = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE]([+-]?\d+))?$/;
-const schemaNumberMember = /("(?:[^"\\]|\\[\s\S])*")([\t\n\r ]*:[\t\n\r ]*(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=[\t\n\r ,}]))?/g;
+const schemaScalarMember = /("(?:[^"\\]|\\[\s\S])*")([\t\n\r ]*:[\t\n\r ]*(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|"(?:[^"\\]|\\[\s\S])*"|true|false)(?=[\t\n\r ,}]))?/g;
 const actionCatalogLimit = 32 << 20;
 // The native pin adds at most 91 bytes per descriptor to the admitted array.
 // Even the SDK's 262,144 node budget allows at most 52,428 descriptors.
@@ -22,8 +22,12 @@ function decodeActionJSON<T>(encoded: string, limit = actionCatalogLimit): T {
   if (encoded.length > limit) throw new RangeError('Action catalog JSON byte limit');
   // In the descriptor vocabulary, only schema assertions use these keys with a scalar number.
   // Match whole JSON strings so escaped quotes in names and descriptions cannot hide a member.
-  const projected = encoded.replace(schemaNumberMember, (member: string, key: string, _: string, token?: string) => {
-    if (token !== undefined && (key === '"minimum"' || key === '"maximum"' || key === '"minLength"')) {
+  const projected = encoded.replace(schemaScalarMember, (member: string, key: string, _: string, token?: string) => {
+    // A default is kept as the JSON text the host sent: it is pinned by those bytes.
+    if (token !== undefined && key === '"default"') {
+      return `${key}:${JSON.stringify(token)}`;
+    }
+    if (token !== undefined && !token.startsWith('"') && (key === '"minimum"' || key === '"maximum"' || key === '"minLength"')) {
       return `${key}:"${actionNumberToken(token, key === '"minLength"')}"`;
     }
     return member;

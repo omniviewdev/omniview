@@ -15,7 +15,7 @@ export type FindingsSubject = { readonly plugin: string; readonly connection: st
 
 export type SubjectSnapshot = {
   /** The open findings of the object, in the host's order. */
-  readonly rows: readonly Condition[];
+  readonly rows: ReadonlyArray<Condition & { /** The check that found it. */ readonly check: string }>;
   readonly gap: Uncovered | undefined;
   /** Where it is covered: how many checks are known not to judge it. */
   readonly unjudged: number;
@@ -129,7 +129,7 @@ export async function readSubject(api: FindingApi, { plugin, connection, type, a
 export function createSubjectFindings(host: HostProblems, { plugin, connection, address }: FindingsSubject): Followed<SubjectSnapshot> {
   return followed<SubjectSnapshot>(host, { rows: [], gap: undefined, unjudged: 0, failed: false }, async (api) => {
     const { findings, found, coverage, gap } = await readSubject(api, { plugin, connection, type: address.type, addressKey: addressKey(address) ?? '' }, api.coverage(JSON.stringify({ plugin, connection })));
-    const rows = findings.filter((row) => row.state === 'open').map((row) => conditionOfRow(row, sourceNameOf(host, row), undefined));
+    const rows = findings.filter((row) => row.state === 'open').map((row) => ({ ...conditionOfRow(row, sourceNameOf(host, row), undefined), check: row.labels?.check ?? '' }));
     return { rows, gap, unjudged: gap === undefined ? unjudged(coverage, address.type, found) : 0, failed: false };
   }, (held) => ({ ...held, failed: true }));
 }

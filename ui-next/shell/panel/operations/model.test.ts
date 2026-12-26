@@ -13,6 +13,7 @@ const deferred = () => Promise.withResolvers<unknown>();
 type Options = {
   readonly cancel?: (id: string) => Promise<unknown>;
   readonly markRead?: (id: string) => Promise<unknown>;
+  readonly clear?: (id: string) => Promise<unknown>;
   readonly fail?: (failure: CancelFailure) => void;
   readonly retry?: OperationRetry;
   /** What the feed does instead of the real one's, for the calls that throw before they return a promise. */
@@ -24,7 +25,8 @@ type Options = {
 function setup(options: Options = {}) {
   const cancel = vi.fn<(id: string) => Promise<unknown>>(options.cancel ?? (async () => undefined));
   const markRead = vi.fn<(id: string) => Promise<unknown>>(options.markRead ?? (async () => undefined));
-  const control = createActivityFeed({ cancel, markRead });
+  const clear = vi.fn<(id: string) => Promise<unknown>>(options.clear ?? (async () => undefined));
+  const control = createActivityFeed({ cancel, markRead, clear, restore: async () => undefined });
   const subscriptions = { live: 0, made: 0 };
   const feed: ActivityFeed = {
     ...control.feed,
@@ -53,7 +55,7 @@ function setup(options: Options = {}) {
     return found;
   };
 
-  return { operations, push: control.push, feed, cancel, markRead, fail, known, subscriptions, detach, rows, row, ids: () => rows().map((candidate) => candidate.id), snapshot: (): OperationsSnapshot => operations.getSnapshot() };
+  return { operations, push: control.push, feed, cancel, markRead, clear, fail, known, subscriptions, detach, rows, row, ids: () => rows().map((candidate) => candidate.id), snapshot: (): OperationsSnapshot => operations.getSnapshot() };
 }
 
 beforeEach(() => {
@@ -116,6 +118,16 @@ describe('which records are rows', () => {
 });
 
 describe('linked attempts', () => {
+  it('never lets a run on no single object give way to another by their titles, which name what the person was asked', () => {
+    const { push, row } = setup();
+    const action = { id: 'remove', label: 'Remove source', effect: 'destructive', scope: 'connection', digest: 'd' } as const;
+    const source = { pluginID: 'alpha', connectionID: 'c-1' };
+    for (const later of ['Remove source web', 'Remove source api']) {
+      push([{ ...task('failed', { state: 'failed', at: 1, title: 'Remove source web', source }), action }, { ...task('later', { state: 'succeeded', at: 2, title: later, source }), action }]);
+      expect(row('failed').dealt).toBe(false);
+    }
+  });
+
   it('uses the latest attempt even when an older record updates or the first attempt has expired', async () => {
     const { push, row, ids, snapshot, operations, markRead, cancel } = setup();
     const first = { ...task('first', { state: 'failed', at: 10 }), retryRootId: 'first', attempt: 1 };
@@ -275,17 +287,35 @@ describe('a row', () => {
     expect(row('t1')).toEqual({
       id: 't1',
       title: 'Reindexing the catalogue',
+      own: true,
+      dealt: false,
       state: 'running',
       active: true,
       progress: { text: '6 of 14 files', fraction: expect.closeTo(0.428571, 5) },
       source: { id: 'alpha', name: 'Alpha Cloud' },
       target: 'north',
+      connection: { kind: 'connection', plugin: 'alpha', connection: 'c-1' },
       startedAt: T0 + 5000,
       cancel: 'available',
       unread: undefined,
       subject: { kind: 'connection', plugin: 'alpha', connection: 'c-1' },
       message: 'Scanning the second shard',
     });
+  });
+
+  it('cleans the text of a producer: no terminal code, and nothing that turns the words around', () => {
+    const { push, row } = setup();
+    push([task('t1', { title: 'Copy \u202Elive\u202C', message: '\u001b[31mred\u001b[0m' })]);
+    expect(row('t1')).toMatchObject({ title: 'Copy live', message: 'red' });
+  });
+
+  it('says why nobody knows the outcome of a run that was lost', () => {
+    const { push, row } = setup();
+    const lost = task('t1', { state: 'unknown' });
+    push([{ ...lost, task: { state: 'unknown', cancellation: 'unsupported', unknownReason: 'observation-lost' } }]);
+    expect(row('t1')).toMatchObject({ message: 'Contact lost.' });
+    push([{ ...lost, presentation: { ...lost.presentation, message: 'The plugin stopped.', details: 'Last message: Waiting' }, task: { state: 'unknown', cancellation: 'unsupported', unknownReason: 'observation-lost' } }]);
+    expect(row('t1')).toMatchObject({ message: 'The plugin stopped.', raw: 'Last message: Waiting' });
   });
 
   it('is the host\'s own work when the record names no plugin: the host\'s name, no target and no page to go to', () => {
@@ -353,13 +383,14 @@ describe('the progress of a row', () => {
   it('is steps as "2 of 5"', () => {
     const { push, row } = setup();
     push([task('t1', { progress: { kind: 'steps', current: '2', total: '5', label: 'Compile' } })]);
-    expect(row('t1').progress).toEqual({ text: '2 of 5', fraction: 0.4 });
+    expect(row('t1').progress).toEqual({ text: '2 of 5', fraction: 0.4, step: 'Compile' });
   });
 
-  it.each<TaskState>(['succeeded', 'failed', 'cancelled', 'unknown'])('is none for a task that is %s: the work that finished is not "6 of 14" any more', (state) => {
+  it('is none for a task that succeeded, and how far it was for one that did not', () => {
     const { push, row } = setup();
-    push([task('t1', { state, progress: units('6', '14', 'files') })]);
+    push([task('t1', { state: 'succeeded', progress: units('6', '14', 'files') }), task('t2', { state: 'cancelled', progress: units('6', '14', 'files') })]);
     expect(row('t1').progress).toBeUndefined();
+    expect(row('t2').progress?.text).toBe('6 of 14 files');
   });
 
   it('is none for work that cannot be measured, and for no progress', () => {
@@ -455,7 +486,7 @@ describe('what is unread, and the severity of what finished (S74, S81)', () => {
   it.each<readonly [string, TaskState, ActivitySeverity, boolean, Operation['unread']]>([
     ['a failure nobody read', 'failed', 'info', false, 'error'],
     ['a failure that is read', 'failed', 'info', true, undefined],
-    ['a denial nobody read', 'denied', 'info', false, 'warning'],
+    ['a denial nobody read', 'denied', 'info', false, undefined],
     ['a denial that is read', 'denied', 'info', true, undefined],
     ['an outcome nobody knows, not read', 'unknown', 'info', false, 'warning'],
     ['an outcome nobody knows, read', 'unknown', 'info', true, undefined],
@@ -1128,6 +1159,49 @@ describe('cancelling a task', () => {
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 
+  it('says why the host says a task failed when its producer said nothing', () => {
+    const { push, row } = setup();
+    const failed = task('a', { state: 'failed' });
+    push([{ ...failed, presentation: { ...failed.presentation, details: 'The operation is not permitted.' } }]);
+    expect(row('a').message).toBe('The operation is not permitted.');
+  });
+
+  it('clears records each on its own, and says how many the host did not keep', async () => {
+    const { operations, clear } = setup({
+      clear: async (id) => {
+        if (id === 'b') {
+          throw new Error('no');
+        }
+      },
+    });
+    await expect(operations.clear(['a', 'b', 'c'])).resolves.toEqual(['b']);
+    expect(clear.mock.calls).toEqual([['a'], ['b'], ['c']]);
+  });
+
+  it('deals with the members of a batch when the batch is cleared, and takes that back with it', () => {
+    const { push, snapshot } = setup();
+    const batch = (toastDismissed: boolean) => {
+      const parent = task('p', { state: 'failed', read: true });
+      return [{ ...parent, batchSize: 2, visibility: { read: true, toastDismissed } }, ...(['failed', 'unknown'] as const).map((state) => ({ ...task(state, { state }), parentId: 'p', batchChild: true }))];
+    };
+
+    push(batch(false));
+    expect(snapshot().unread.ids).toHaveLength(2);
+    push(batch(true));
+    expect(snapshot()).toMatchObject({ badge: undefined, unread: { ids: [] } });
+    push(batch(false));
+    expect(snapshot().unread.ids).toHaveLength(2);
+  });
+
+  it('has no unread failure once the same work succeeded: the dot goes with it', () => {
+    const { push, snapshot } = setup();
+    const failed = task('a', { title: 'Sync', state: 'failed', at: 1 });
+    push([failed]);
+    expect(snapshot().badge?.kind).toBe('dot');
+    push([failed, task('b', { title: 'Sync', state: 'succeeded', at: 2 })]);
+    expect(snapshot()).toMatchObject({ badge: undefined, unread: { errors: 0 } });
+  });
+
   it('treats a feed that throws before it returns a promise as a failure like any other', async () => {
     const error = new Error('the bridge is down');
     const { operations, push, row, fail } = setup({
@@ -1235,6 +1309,8 @@ describe('cancelling a task', () => {
         throw new Error('no');
       },
       markRead: async () => undefined,
+      clear: async () => undefined,
+      restore: async () => undefined,
     });
     const operations = createOperations({ feed: control.feed, resolve: names().resolve });
     operations.attach();

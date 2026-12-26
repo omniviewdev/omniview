@@ -1,0 +1,77 @@
+/* The notice of a run, in the toast layer: the box of a toast (notices/Toasts.module.css), one line high, or two in the same height. */
+@layer ov.shell {
+  .notice {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    min-inline-size: 0;
+    block-size: 40px;
+    padding-inline: var(--ov-spacing-4) var(--ov-spacing-8);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-bg-feedback);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+    pointer-events: auto;
+  }
+
+  .notice:focus {
+    outline: 0;
+  }
+
+  .face {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    block-size: 32px;
+    margin: 0;
+    padding: 0 var(--ov-spacing-8);
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: default;
+  }
+
+  .face:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .notice:focus-visible,
+  .face:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .face > svg {
+    flex: 0 0 16px;
+  }
+
+  .notice[data-notices-run='unknown'] .face > svg {
+    color: var(--ov-warning-fg);
+  }
+
+  /* Its parts are cut to two lines of the widest notice already (`fit`). In a narrower one the end goes, which is the cause's. */
+  .line {
+    display: -webkit-box;
+    min-inline-size: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .name {
+    font-weight: 600;
+  }
+
+  .muted {
+    color: var(--ov-fg-muted);
+  }
+}

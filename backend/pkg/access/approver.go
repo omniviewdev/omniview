@@ -30,6 +30,52 @@ type Subject struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	Meta string `json:"meta"`
+	// Scope is where the target is, where the confirmation's target does not say it, by the dimensions of its type. ScopeUnknown says it
+	// has one that the host could not carry.
+	Scope        []SubjectScope `json:"scope,omitempty"`
+	ScopeUnknown bool           `json:"scopeUnknown,omitempty"`
+}
+
+// TitlePart is a part of the title of a question: words, or a value, which is data and is drawn as an element of its own. Name is the
+// parameter of the action that the value is of, empty for the target.
+type TitlePart struct {
+	Text  string `json:"text"`
+	Value bool   `json:"value,omitempty"`
+	Name  string `json:"name,omitempty"`
+}
+
+// Fact is one row of a question of the host's, drawn under its title as the target of an action is: a label that is the host's own, and values, which may be texts of
+// anyone's. A value is drawn as a value, so that none passes for a row.
+type Fact struct {
+	Label  string      `json:"label"`
+	Values []FactValue `json:"values"`
+}
+
+// FactValue is one value of a [Fact].
+type FactValue struct {
+	Text string `json:"text"`
+	// Was is what Text replaces; the window draws the two with its own arrow between them.
+	Was string `json:"was,omitempty"`
+	// Note stands beside it, muted: a type, an id, the setting it is of. Help only explains, behind a glyph. Warn is a mark that a person must see.
+	Note string `json:"note,omitempty"`
+	Help string `json:"help,omitempty"`
+	Warn string `json:"warn,omitempty"`
+	// Address is an address, which is shown whole.
+	Address bool `json:"address,omitempty"`
+}
+
+// TypeTarget names the resource type of an action on a type, for display. IDDimension is the dimension of its scope that selects objects by their id, if one does.
+type TypeTarget struct {
+	Name string `json:"name"`
+	// ID is the type's id, set where another type of the connection is shown under the same name.
+	ID          string `json:"id,omitempty"`
+	IDDimension string `json:"idDimension,omitempty"`
+}
+
+// SubjectScope is one part of a target's scope. The dimension is the label that the plugin's contract gives it.
+type SubjectScope struct {
+	Dimension string `json:"dimension"`
+	Value     string `json:"value"`
 }
 
 // EvidenceRow is one observation behind a finding, not an action argument.
@@ -219,6 +265,9 @@ func (e LinkedEvidence) Consistent() bool {
 // Confirmation describes one host-admitted request awaiting an approver's answer. It is what the consent window shows a person, field for
 // field: its JSON is the prompt the window decodes, so a member is not renamed, retyped or dropped without the window. A question of kind
 // automation is the one that the window is never shown: it is put to the approver of the grant that asks, and the window refuses a kind it does not know.
+//
+// Message is a plugin's words where ProviderDeclared, and the host's otherwise. In the host's, each line ahead of the first empty line is a consequence that the window keeps in the open; what
+// follows that line explains, and the window puts it behind a help glyph.
 type Confirmation struct {
 	ID             string `json:"id"`
 	MCPName        string `json:"mcpName"`
@@ -226,42 +275,86 @@ type Confirmation struct {
 	PluginName     string `json:"pluginName"`
 	ConnectionID   string `json:"connectionID"`
 	ConnectionName string `json:"connectionName"`
+	// TitleParts is the title in its parts, where it has a value. Title is the same as one text, with long values cut.
+	TitleParts []TitlePart `json:"titleParts,omitempty"`
+	// TypeTarget is set where the target is a type and no object of it.
+	TypeTarget *TypeTarget `json:"typeTarget,omitempty"`
+	// ShowConnectionID says that the name of the connection does not say which one it is: the window draws its id beside it.
+	ShowConnectionID bool `json:"showConnectionID,omitempty"`
 	// ArgumentsJSON stays text so JavaScript cannot round numbers before display.
-	ArgumentsJSON    string            `json:"argumentsJSON"`
-	RequestedAt      time.Time         `json:"requestedAt"`
-	Kind             string            `json:"kind"`
-	CredentialID     string            `json:"credentialID"`
-	SessionID        string            `json:"sessionID"`
-	InvocationID     string            `json:"invocationID"`
-	Target           invocation.Target `json:"target"`
-	PolicyRevision   uint64            `json:"policyRevision"`
-	CatalogRevision  uint64            `json:"catalogRevision"`
-	Stage            string            `json:"stage"` // group, exact, settings, credential, plugin-install, command, action-batch or resource-delete
-	Title            string            `json:"title"`
-	Message          string            `json:"message"`
-	Label            string            `json:"label"`
-	Effect           string            `json:"effect"`
-	ProviderDeclared bool              `json:"providerDeclared"`
-	DescriptorDigest string            `json:"descriptorDigest"`
-	Generation       string            `json:"generation"`
-	Incarnation      string            `json:"incarnation"`
+	ArgumentsJSON   string            `json:"argumentsJSON"`
+	RequestedAt     time.Time         `json:"requestedAt"`
+	Kind            string            `json:"kind"`
+	CredentialID    string            `json:"credentialID"`
+	SessionID       string            `json:"sessionID"`
+	InvocationID    string            `json:"invocationID"`
+	Target          invocation.Target `json:"target"`
+	PolicyRevision  uint64            `json:"policyRevision"`
+	CatalogRevision uint64            `json:"catalogRevision"`
+	Stage           string            `json:"stage"` // group, exact, settings, credential, plugin-install, command, action-batch, resource-delete or end-operations
+	Title           string            `json:"title"`
+	Message         string            `json:"message"`
+	Label           string            `json:"label"`
+	// TypedName is what a person types before the yes works, of a deletion that takes much with it; empty where nothing is typed. The host sets it.
+	TypedName        string `json:"typedName,omitempty"`
+	Effect           string `json:"effect"`
+	ProviderDeclared bool   `json:"providerDeclared"`
+	DescriptorDigest string `json:"descriptorDigest"`
+	Generation       string `json:"generation"`
+	Incarnation      string `json:"incarnation"`
 	// GrantID is the id of the grant of the automation that asks. The host sets it from the admitted caller, for a question of kind automation, and it is
 	// absent from every other question, so that the JSON of those is what it always was.
 	GrantID string   `json:"grantID,omitempty"`
 	Subject *Subject `json:"subject,omitempty"`
 	Origin  *Origin  `json:"origin,omitempty"`
-	// PageOf is the plugin whose page asked the question, when a page started the run (a page's apply). The host sets it from the lane the call came
+	// PageOf is the plugin whose page asked the question, when a page started the run (the run lane: an action or an apply). The host sets it from the lane the call came
 	// on, never from the request; empty for every other question.
 	PageOf string `json:"pageOf,omitempty"`
+	// PageName is what that plugin's manifest calls it, where it calls it anything but its id.
+	PageName string `json:"pageName,omitempty"`
 	// Borrowed is set on a question about an action that runs on a connection of another plugin than the one whose action it is.
 	// The host sets it from the manifests, never from the request.
-	Borrowed *Borrowed   `json:"borrowed,omitempty"`
-	Context  *RunContext `json:"context,omitempty"`
+	Borrowed *Borrowed `json:"borrowed,omitempty"`
+	// Parameters is set on a question about an action that takes parameters: everything it runs with, one entry for each parameter sent and each
+	// default, by its path; empty, and there, where it takes some and has none of either. ArgumentsJSON stays what runs. A borrowed question has them
+	// in [Borrowed.Given].
+	Parameters []Given     `json:"parameters,omitzero"`
+	Context    *RunContext `json:"context,omitempty"`
 	// DependentCounts is what the graph counted of what depends on the one target of a destructive action that a window started. The host sets it and no other caller does: a question of an agent, an automation
 	// or a write has none, so that the JSON of those is what it always was. A batch carries its counts for each target with the target, and not here.
 	DependentCounts *DependentCounts `json:"dependentCounts,omitempty"`
 	// LinkedEvidence is the resources that keys link to that one target, set on the same questions as DependentCounts and no others. A batch carries it for each target with the target.
 	LinkedEvidence *LinkedEvidence `json:"linkedEvidence,omitempty"`
+	// Operations is what the end of the host, a plugin or a connection would cut off: the question of the stage end-operations, which has no other fact.
+	// Stopping says that they were asked to stop and that the window shows the wait for them.
+	Operations []EndedOperation `json:"operations,omitempty"`
+	Stopping   bool             `json:"stopping,omitempty"`
+	// AlsoEnds words what else ends with them, as "2 terminals, 1 port forward".
+	AlsoEnds string `json:"alsoEnds,omitempty"`
+	// Unsaved says that a yes loses unsaved changes, which the title says: the safe answer is then to keep editing. Such a question may have no operation.
+	Unsaved bool `json:"unsaved,omitempty"`
+	// Discards is the names of the tabs whose changes a yes loses, where the title only counts them.
+	Discards []string `json:"discards,omitempty"`
+	// Facts are the rows of a question of the host's about data sources or a credential, and Detail the whole of it in lines, for the details.
+	Facts  []Fact `json:"facts,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// EndedOperation is one running operation of a question about an end. The title is a plugin's text, the state the host's word.
+type EndedOperation struct {
+	Title string `json:"title"`
+	State string `json:"state"`
+	// Plugin is what the host's records call the plugin that runs it, and Where the connection.
+	Plugin string `json:"plugin"`
+	Where  string `json:"where,omitempty"`
+}
+
+// EndChange is what is new for the open window of a question about an end: the operations and the title that counts them, and with Raise a
+// person who asked again, for whom the window comes to the front.
+type EndChange struct {
+	Raise      bool             `json:"raise,omitempty"`
+	Title      string           `json:"title"`
+	Operations []EndedOperation `json:"operations"`
 }
 
 // Borrowed names the two plugins of a question about an action on a borrowed connection.
@@ -294,6 +387,12 @@ type Given struct {
 	Value string `json:"value"`
 	// Filled says that the host took the value from [Borrowed.Object].
 	Filled bool `json:"filled,omitempty"`
+	// Default says that nothing was sent for it and the action uses this value, which its schema states.
+	Default bool `json:"default,omitempty"`
+	// Label is the title that the action's schema gives the parameter, where it gives one: what the form called it.
+	Label string `json:"label,omitempty"`
+	// Unset says that nothing was sent for it and its schema states no default: the action picks, and there is no value to show.
+	Unset bool `json:"unset,omitempty"`
 }
 
 // Approver puts one [Confirmation] to whoever may say yes to it, and reports whether they did. On the desktop it is the consent window,

@@ -18,7 +18,7 @@ describe('the pages', () => {
   });
 
   it('say what the host says: its label, its description and its glyph name', () => {
-    expect(model.pages.find((page) => page.id === 'developer')).toMatchObject({ title: 'Advanced', description: 'Settings for developing or writing plugins within Omniview', icon: 'LuBeaker' });
+    expect(model.pages.find((page) => page.id === 'developer')).toMatchObject({ title: 'Advanced', description: '', icon: 'LuBeaker' });
   });
 
   it('sort pages of equal order by label, and carry the parent, keywords and custom page a category declares', () => {
@@ -50,7 +50,7 @@ describe('the pages', () => {
     expect(compiled.ok ? compiled.problems : []).toEqual([]);
     expect(model.schema.sections.map((section) => section.id)).toEqual([
       'appearance/theme', 'appearance/layout-text', 'appearance/window-material', 'appearance/opacity', 'appearance/accessibility',
-      'general/language-region', 'general/startup', 'general/updates',
+      'general/language-region', 'general/startup', 'general/updates', 'general/metrics',
       'editor/appearance', 'editor/font', 'editor/code-editing', 'editor/gutter', 'editor/minimap',
       'terminal/shell', 'terminal/appearance', 'terminal/cursor', 'terminal/behavior', 'terminal/performance',
       'telemetry/sharing', 'telemetry/export',
@@ -142,7 +142,7 @@ describe('what is not drawn, and why', () => {
   const reason = (id: string): string | undefined => model.notDrawn.find((entry) => entry.id === id)?.reason;
 
   it('draws the theme through its declared editor, with its declared condition, and the declared controls', () => {
-    expect(fieldOf('appearance.theme')).toMatchObject({ kind: 'text', editor: 'host:theme-picker', group: 'theme', default: 'void', help: 'The color theme for the application UI', visibleWhen: { field: 'appearance.themeMode', notEquals: 'system' } });
+    expect(fieldOf('appearance.theme')).toMatchObject({ kind: 'text', editor: 'host:theme-picker', group: 'theme', default: 'void', visibleWhen: { field: 'appearance.themeMode', notEquals: 'system' } });
     expect(fieldOf('appearance.theme')?.validate).toBeUndefined();
     expect(fieldOf('appearance.themeDark')).toMatchObject({ editor: 'host:theme-picker', visibleWhen: { field: 'appearance.themeMode', equals: 'system' } });
     expect(fieldOf('appearance.density')).toMatchObject({ kind: 'select', display: 'segmented' });

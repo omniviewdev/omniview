@@ -38,7 +38,8 @@ function lost(property: SchemaProperty, field: SchemaFormItem | undefined, where
         return [`${where}: not text`];
       }
 
-      return property.enum === undefined && field.format !== 'multiline' ? [`${where}: one line only`] : [];
+      // A `line` field keeps a pasted line break and takes one with Shift+Enter, as a `multiline` one does with Enter.
+      return property.enum === undefined && field.format !== 'multiline' && field.format !== 'line' ? [`${where}: line breaks lost`] : [];
     case 'integer':
     case 'number':
       return field.types?.join() === 'string' ? [] : [`${where}: not typed as text`];
@@ -70,7 +71,7 @@ it('maps every property of every action input of a first-party plugin to a field
     const drawn = new Set([...container.querySelectorAll('label, legend')].map((element) => element.textContent.replace(/\s*\*$/, '').trim()));
     for (const field of fields) {
       if (field.readOnly !== true) {
-        expect(drawn, `${id}: ${field.name}`).toContain(field.name);
+        expect(drawn, `${id}: ${field.name}`).toContain(field.label ?? field.name);
       }
     }
 

@@ -444,12 +444,15 @@ func secretMemberName(name string, depth int) bool {
 	return privateMember(name, depth) || agentout.SecretKey(name)
 }
 
+// Building a replacer costs far more than using it: one serves every name.
+var memberNameSeparators = strings.NewReplacer("-", "", "_", "", ".", "") //nolint:gochecknoglobals // A replacer is never changed and is safe for concurrent use.
+
 func normalizedMemberName(name string) string {
-	return strings.ToLower(strings.NewReplacer("-", "", "_", "", ".", "").Replace(name))
+	return strings.ToLower(memberNameSeparators.Replace(name))
 }
 
 // sensitiveMemberWords are the words that make a member name sensitive wherever they appear in it, once normalized.
-const sensitiveMemberWords = "secret password passwd token credential kubeconfig privatekey clientkey authorization cookie"
+const sensitiveMemberWords = "secret password passwd passphrase pwd token credential kubeconfig privatekey clientkey authorization cookie"
 
 func sensitiveMemberName(normalized string) bool {
 	for word := range strings.FieldsSeq(sensitiveMemberWords) {
@@ -476,6 +479,10 @@ func projectObservedScalars(ctx context.Context, schema *resourcecatalog.Schema,
 		}
 		if err := approveObservedSchemaPath(ctx, schema, parts); err != nil {
 			return nil, err
+		}
+		// A mark reaches a member by more rules than the walk of declared fields takes: a pattern, or the additional members of another branch.
+		if schema.Marked(ctx, parts) {
+			return nil, resourcev2.NewError("FORBIDDEN", "Sensitive schema fields cannot be projected.")
 		}
 		leaf := body
 		for _, part := range parts {
@@ -571,6 +578,10 @@ func (w schemaWalk) step(ctx context.Context, segment resourcecatalog.PathSegmen
 	}
 	var next []resourcecatalog.NodeID
 	err := w.scan(func(node *resourcecatalog.Node) error {
+		// An embedded resource may be a Secret, and the payload of one is told by its place at the root of a record: nothing below it is named.
+		if node.Embedded {
+			return resourcev2.NewError("FORBIDDEN", "Embedded resources cannot be projected.")
+		}
 		if segment.Kind == resourcecatalog.SegmentItem {
 			if node.Positional() {
 				return resourcev2.NewError("FORBIDDEN", "Schema does not describe the items of this list alike.")

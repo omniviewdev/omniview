@@ -24,6 +24,26 @@ describe('the subject of a record (what its row goes to)', () => {
     expect(subjectOf({ pluginID: 'alpha', connectionID: 'c-1' }, resolver)).toEqual({ kind: 'connection', plugin: 'alpha', connection: 'c-1' });
   });
 
+  it('is the object when a page shows it, else its connection', () => {
+    const address = { provider: 'p', authority: '', type: 'item', id: 'i-1', scope: [{ dimension: 'zone', value: 'z' }] };
+    const source = { pluginID: 'alpha', connectionID: 'c-1', resource: { route: { connection: 'c-1' }, reference: { address } } };
+    const { provider, type, id, scope } = address;
+    expect(subjectOf(source, { ...resolver, shows: (plugin, connection, shown) => plugin === 'alpha' && connection === 'c-1' && shown.id === 'i-1' })).toEqual({ kind: 'resource', plugin: 'alpha', connection: 'c-1', address: { provider, type, id, scope } });
+    expect(subjectOf(source, resolver)).toEqual({ kind: 'connection', plugin: 'alpha', connection: 'c-1' });
+  });
+
+  it('is what the producer says to go to when the work was on no object, of its own plugin and connection alone', () => {
+    const shows: SourceResolver = { ...resolver, shows: () => true };
+    const address = { provider: 'p', authority: '', type: 'item', id: 'i-2', scope: [] };
+    const go = (pluginID: string, connection: string) => [{ id: 'open', kind: 'navigate-resource', label: 'Look', target: { pluginID, targetId: 'item', route: { connection }, reference: { address }, representation: 'default' } }];
+    const source = { pluginID: 'alpha', connectionID: 'c-1' };
+    const { authority: _authority, ...shown } = address;
+    expect(subjectOf(source, shows, go('alpha', 'c-1'))).toEqual({ kind: 'resource', plugin: 'alpha', connection: 'c-1', address: shown });
+    expect([go('beta', 'c-1'), go('alpha', 'c-2'), [{ kind: 'navigate-resource' }, null]].map((actions) => subjectOf(source, shows, actions)?.kind)).toEqual(['connection', 'connection', 'connection']);
+    const own = { route: { connection: 'c-1' }, reference: { address: { ...address, id: 'i-1' } } };
+    expect(subjectOf({ ...source, resource: own }, shows, go('alpha', 'c-1'))).toMatchObject({ address: { id: 'i-1' } });
+  });
+
   it('is the plugin when the connection is not one the window knows: a row never goes to a key it cannot open', () => {
     expect(subjectOf({ pluginID: 'alpha', connectionID: 'gone' }, resolver)).toEqual({ kind: 'plugin', plugin: 'alpha' });
   });
@@ -40,7 +60,7 @@ describe('the subject of a record (what its row goes to)', () => {
 
 describe('the activity feed', () => {
   it('holds the records the provider pushed, the same array until they change', () => {
-    const { feed, push } = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+    const { feed, push } = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
     expect(feed.getSnapshot()).toEqual([]);
     const first = [record('a')];
     push(first);
@@ -49,7 +69,7 @@ describe('the activity feed', () => {
   });
 
   it('tells its listeners once for each push of another array, and for no push of the one it has', () => {
-    const { feed, push } = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+    const { feed, push } = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
     const listener = vi.fn();
     const stop = feed.subscribe(listener);
     const records = [record('a'), record('b')];
@@ -66,7 +86,7 @@ describe('the activity feed', () => {
   it('asks the host what the tools ask of it, with the id and nothing else', async () => {
     const cancel = vi.fn(async () => 'canceled');
     const markRead = vi.fn(async () => 'read');
-    const { feed } = createActivityFeed({ cancel, markRead });
+    const { feed } = createActivityFeed({ cancel, markRead, clear: async () => undefined, restore: async () => undefined });
     await expect(feed.cancel('t-1')).resolves.toBe('canceled');
     await expect(feed.markRead('t-2')).resolves.toBe('read');
     expect(cancel).toHaveBeenCalledWith('t-1');
@@ -76,7 +96,7 @@ describe('the activity feed', () => {
 
 // A failed observation of the service is not an empty service: with no records the two look the same, so the feed carries the provider's failure beside its records and the tools say which one it is.
 describe('the activity feed: whether the service can be observed', () => {
-  const calls = { cancel: async () => undefined, markRead: async () => undefined };
+  const calls = { cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined };
   const SENTENCE = 'The activity service did not answer.';
 
   it('has no error until a push carries one', () => {

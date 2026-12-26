@@ -152,7 +152,6 @@ func TestPersonsDeleteAsksAgainForWhatTheQuestionDidNotShow(t *testing.T) {
 		name, changed string
 		change        func(w *deleteWorld)
 	}{
-		{"new dependents", "New dependents: 2 more.", func(w *deleteWorld) { w.dependents.Store(2) }},
 		{"a finalizer", "New finalizer: example.org/wait.", func(w *deleteWorld) { w.finalizer.Store(true) }},
 	} {
 		for _, approve := range []bool{true, false} {
@@ -169,7 +168,7 @@ func TestPersonsDeleteAsksAgainForWhatTheQuestionDidNotShow(t *testing.T) {
 
 				require.Len(t, w.asked, 2)
 				require.Equal(t, "Changed since you were asked", w.asked[1].Title)
-				require.Equal(t, tc.changed+" Deleting this resource cannot be undone. Acceptance does not mean removal is complete.", w.asked[1].Message)
+				require.Equal(t, tc.changed+" This cannot be undone.", w.asked[1].Message)
 				require.NotEqual(t, w.asked[0].ArgumentsJSON, w.asked[1].ArgumentsJSON, "the second question shows the new evidence")
 				if approve {
 					require.NoError(t, err)
@@ -266,7 +265,7 @@ func TestPersonsDeleteComparesWhatTheQuestionCouldNotShow(t *testing.T) {
 			func(w *deleteWorld) { w.warnings.Store(append(numbered("Warning ", 19), "Warning more")) }},
 		{"an object that cannot be read again", "The resource could not be read again.",
 			func(*deleteWorld) {}, func(w *deleteWorld) { w.refused.Store(true) }},
-		{"a graph that no longer counts", "The dependents could not be counted again.",
+		{"a graph that no longer counts", "",
 			func(*deleteWorld) {}, func(w *deleteWorld) { w.uncounted.Store(true) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -304,7 +303,7 @@ func TestPersonsDeleteKeepsWhatItFoundReplaced(t *testing.T) {
 		}},
 		{"then is found again", func(w *deleteWorld) {
 			w.replaced.Store("")
-			w.dependents.Store(3)
+			w.finalizer.Store(false)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -312,7 +311,7 @@ func TestPersonsDeleteKeepsWhatItFoundReplaced(t *testing.T) {
 				switch question {
 				case 1:
 					w.replaced.Store("one")
-					w.dependents.Store(2)
+					w.finalizer.Store(true)
 				case 2:
 					tc.later(w)
 				}

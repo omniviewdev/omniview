@@ -7,6 +7,9 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as access$0 from "../access/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as apperror$0 from "../apperror/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -221,6 +224,84 @@ export class DeleteBatchTarget {
 }
 
 /**
+ * Question is what the window asks the person in its own dialog before a change that needs their yes.
+ */
+export class Question {
+    /**
+     * ID is what [Service.RunApproved] is sent back with: the yes is good for what was asked, once.
+     */
+    "id": string;
+    "title": string;
+
+    /**
+     * Message is at most one line.
+     */
+    "message"?: string;
+
+    /**
+     * Label is the verb of the button.
+     */
+    "label": string;
+
+    /**
+     * Destructive says that data is lost: the dialog starts on Cancel.
+     */
+    "destructive"?: boolean;
+
+    /**
+     * TypedName is what the person types before the verb works; empty where nothing is typed.
+     */
+    "typedName"?: string;
+
+    /**
+     * Apart says that the question is asked in a window of the host's and there is nothing here to draw: the caller takes away what it drew itself and sends the yes with [Question.ID] at once.
+     */
+    "apart"?: boolean;
+
+    /**
+     * Dependents is one quiet line of what else it takes with it, where the host knows.
+     */
+    "dependents"?: string;
+
+    /**
+     * Given is what the action is given that the title does not say: quiet rows, for values the person did not enter.
+     */
+    "given"?: access$0.Given[];
+
+    /**
+     * Warning is one line on what is not known of what a yes would do: that an object's record was not read. A yes given before it was shown does not stand.
+     */
+    "warning"?: string;
+
+    /** Creates a new Question instance. */
+    constructor($$source: Partial<Question> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Question instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Question {
+        const $$createField8_0 = $$createType12;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("given" in $$parsedSource) {
+            $$parsedSource["given"] = $$createField8_0($$parsedSource["given"]);
+        }
+        return new Question($$parsedSource as Partial<Question>);
+    }
+}
+
+/**
  * RunResult carries the result of one action lane.
  */
 export class RunResult {
@@ -228,6 +309,16 @@ export class RunResult {
     "handle"?: string;
     "record"?: activity$0.Record | null;
     "delete"?: DeleteBatchResult | null;
+
+    /**
+     * ActivityID is the record of a page's run that was answered while it goes on, and empty for every other run.
+     */
+    "activityId"?: string;
+
+    /**
+     * Question is what the window asks the person before this run: nothing has run and nothing is recorded ([Service.RunApproved]).
+     */
+    "question"?: Question | null;
 
     /** Creates a new RunResult instance. */
     constructor($$source: Partial<RunResult> = {}) {
@@ -239,14 +330,18 @@ export class RunResult {
      * Creates a new RunResult instance from a string or object.
      */
     static createFrom($$source: any = {}): RunResult {
-        const $$createField2_0 = $$createType11;
-        const $$createField3_0 = $$createType13;
+        const $$createField2_0 = $$createType13;
+        const $$createField3_0 = $$createType15;
+        const $$createField5_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
         }
         if ("delete" in $$parsedSource) {
             $$parsedSource["delete"] = $$createField3_0($$parsedSource["delete"]);
+        }
+        if ("question" in $$parsedSource) {
+            $$parsedSource["question"] = $$createField5_0($$parsedSource["question"]);
         }
         return new RunResult($$parsedSource as Partial<RunResult>);
     }
@@ -264,6 +359,10 @@ const $$createType7 = $Create.Nullable($$createType6);
 const $$createType8 = activity$0.Record.createFrom;
 const $$createType9 = DeleteBatchOutcome.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = $Create.Nullable($$createType8);
-const $$createType12 = DeleteBatchResult.createFrom;
-const $$createType13 = $Create.Nullable($$createType12);
+const $$createType11 = access$0.Given.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = $Create.Nullable($$createType8);
+const $$createType14 = DeleteBatchResult.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = Question.createFrom;
+const $$createType17 = $Create.Nullable($$createType16);

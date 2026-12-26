@@ -1,11 +1,11 @@
 import type { CancellablePromise } from '@wailsio/runtime';
-import type { ChosenObject, HostActionRequest } from '../action/hostTypes';
-import { Action, type ActionLane } from '../action/native';
+import type { ActionAnswer, Approval, ChosenObject, HostActionRequest } from '../action/hostTypes';
+import { AnsweredAction, type ActionLane } from '../action/native';
 import { runAction } from '../action/service';
 import { watchActionConnectionReadiness, withActionConnectionReady } from '../connection/connectionReadiness';
 import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes, type AppError } from '../errors/types';
-import type { AccessRoute, ActionRequest, Value } from '../resource/v2/domain';
+import type { AccessRoute, ActionRequest, PluginActionRequest, Value } from '../resource/v2/domain';
 import { encodeResourceActionRequestJSON, ResourceActionTargetError } from '../resource/v2/requestJSON';
 
 export interface CallActionOptions {
@@ -13,9 +13,9 @@ export interface CallActionOptions {
   pluginID: string;
   /**
    * What the host's unary action takes: the connection (`route`), the action's id, its input as a `Value` (`jsonToValue` makes one), and the instance (`reference`, which carries the incarnation the plugin
-   * checks) or the type (`typeTarget`) it runs on. `expectedDescriptor` is optional, as it is for the host.
+   * checks) or the type (`typeTarget`) it runs on. `expectedDescriptor` is optional, as it is for the host. An action of the plugin itself names an empty connection and neither target.
    */
-  request: ActionRequest;
+  request: ActionRequest | PluginActionRequest;
   /** Stops the call: it rejects with the signal's reason at once, cancels the host call when one is in flight, and delivers nothing that arrives afterwards. */
   signal?: AbortSignal;
 }
@@ -28,6 +28,8 @@ export type CallHostActionOptions = Omit<CallActionOptions, 'request'> & {
   authorize?: () => Promise<boolean>;
   /** The object the host fills parameters from, for an action on a borrowed connection. */
   chosen?: ChosenObject;
+  /** The person's yes, where the host asks the window for it. Without it the host asks in its own window, or the lane never asks. */
+  approval?: Approval;
 };
 
 const changed: AppError = {
@@ -86,7 +88,9 @@ function beforeSending(cause: unknown, ready: boolean): AppError {
  * file: Wails writes the arguments and the result of every binding call to its own log at the debug level, and the host never sets that level (`TestWailsApplicationsKeepPrivateDataOutOfLogs`, root package, fails when it
  * does; `credential_service_types.go` gives the reason). Re-check that line of Wails (`messageprocessor_call.go`, "Binding call complete") whenever Wails is upgraded.
  *
- * The connection must be ready. A fresh, event-tracked connected snapshot can avoid a readiness check. The call never starts the connection, sends on a changed connection, or delivers an answer that arrives after it changed. The frontend knows only the
+ * An action of the plugin itself (`PluginActionRequest`) says an empty connection and names no resource and no type. Only a page that declares `scope: 'plugin'` may send one: the window refuses it from any other page with FORBIDDEN. Nothing needs to be connected for it, and the plugin's handler has no client of any connection.
+ *
+ * Otherwise the connection must be ready. A fresh, event-tracked connected snapshot can avoid a readiness check. The call never starts the connection, sends on a changed connection, or delivers an answer that arrives after it changed. The frontend knows only the
  * changes it has heard of; the host fences the rest (the plugin's generation and the source epoch, and a success on a cancelled context is an error).
  *
  * The answer is a `Value`; `valueToJSON` reads it as JSON. A rejection is an `Error` that holds the host's public problem and nothing else (`parseAppError(error)` returns it): not the request, not the answer, not the text of a
@@ -99,10 +103,10 @@ function beforeSending(cause: unknown, ready: boolean): AppError {
  * asked or recorded, with FORBIDDEN and a sentence that says to use `runAction` (an action with no effect, or one this host does not know, is never admitted to the catalog: it answers
  * INVALID_REQUEST). That is a breaking change for a page that ran a write through this call. A read that declares a confirmation still asks the person first, as it did. The host holds the
  * questions that pages' calls put to the person to a share of its queue (at most half of it for one window), and a confirmation that the person declined is answered again as declined,
- * without a question, for a short time.
+ * without a question, for a short time: the problem (`parseAppError`) then has `retryAfterSeconds`, and a page says `Paused`.
  */
 export function callAction(input: CallActionOptions): Promise<Value> {
-  return callOnce(input, 'read', true);
+  return callOnce(input, 'read', true).then(valueOf);
 }
 
 /**
@@ -110,8 +114,8 @@ export function callAction(input: CallActionOptions): Promise<Value> {
  * change, and bounds the runs a window has in flight. A refusal before the action is sent says so (`notDispatched`) and never carries a sentence the connection's provider wrote.
  * Not exported from `ui/v2`: a page gets `runAction`, which answers an outcome and not a rejection.
  */
-export function callPageRun(input: CallActionOptions): Promise<Value> {
-  return callOnce(input, 'run', true);
+export function callPageRun(input: CallActionOptions, approval?: Approval): Promise<ActionAnswer> {
+  return callOnce({ ...input, approval }, approval === undefined ? 'run' : 'front', true);
 }
 
 /** What the window's loader holds a page's apply to on the run lane (`ui-next/plugins/loader/pageApplyGate.ts`). */
@@ -126,8 +130,8 @@ export type PageApplyHooks = {
  * A page's apply of the host's `omniview/resource.apply.v1`, as the window's loader sends it: `callPageRun`, with the window's check of the page on screen immediately before send and word of the send.
  * Not exported from `ui/v2`.
  */
-export function callPageApply(input: CallActionOptions, hooks: PageApplyHooks): Promise<Value> {
-  return callOnce(input, 'run', true, hooks);
+export function callPageApply(input: CallActionOptions, hooks: PageApplyHooks, approval?: Approval): Promise<Value> {
+  return callOnce({ ...input, approval }, approval === undefined ? 'run' : 'front', true, hooks).then(valueOf);
 }
 
 /**
@@ -142,7 +146,7 @@ export async function withdrawPageApply(pluginID: string, request: HostActionReq
 
 /** Run a unary action from the host, including connection and plugin actions. */
 export function callHostAction(options: CallHostActionOptions): Promise<Value> {
-  return callOnce(options, 'unary', false);
+  return callOnce(options, 'unary', false).then(valueOf);
 }
 
 /**
@@ -173,7 +177,9 @@ function requireCurrent(signal: AbortSignal | undefined, current: (() => boolean
   signal?.throwIfAborted();
 }
 
-async function callOnce({ pluginID, request, signal, current, authorize, chosen }: CallHostActionOptions, lane: ActionLane, resourceOnly: boolean, page?: PageApplyHooks): Promise<Value> {
+const valueOf = ({ value }: ActionAnswer): Value => value;
+
+async function callOnce({ pluginID, request, signal, current, authorize, chosen, approval }: CallHostActionOptions, lane: ActionLane, resourceOnly: boolean, page?: PageApplyHooks): Promise<ActionAnswer> {
   if (pluginID === '') {
     throw new Error('callAction needs the plugin whose action it runs.');
   }
@@ -181,9 +187,11 @@ async function callOnce({ pluginID, request, signal, current, authorize, chosen 
   signal?.throwIfAborted();
   // The connection that is checked is the connection that is asked: a caller that changes its object while the check runs changes neither.
   const { connection } = request.route;
-  if (resourceOnly && (typeof connection !== 'string' || connection === '')) throw rejection(forbidden);
   const sent: HostActionRequest = { ...request, route: { connection } };
-  let running: CancellablePromise<Value> | undefined;
+  // A page's request on a resource or a type that lost its connection is not one of the plugin itself, and neither is an apply.
+  const isOfPlugin = connection === '' && page === undefined && sent.reference === undefined && sent.typeTarget === undefined;
+  if (resourceOnly && !isOfPlugin && (typeof connection !== 'string' || connection === '')) throw rejection({ ...forbidden, notDispatched: true });
+  let running: CancellablePromise<ActionAnswer> | undefined;
   let answered = false;
   const currentTarget = resourceOnly ? page?.current : current;
   const beforeDispatch = resourceOnly || authorize === undefined ? undefined : async () => {
@@ -196,25 +204,29 @@ async function callOnce({ pluginID, request, signal, current, authorize, chosen 
   } : undefined;
   let ready = false;
   let sending = false;
-  const dispatch = async (): Promise<Value> => {
+  const dispatch = async (): Promise<ActionAnswer> => {
     ready = true;
     signal?.throwIfAborted();
-    // Untyped callers of the curated entry cannot send a non-resource target.
-    running = Action(pluginID, sent, resourceOnly, beforeSend, lane, chosen);
+    // Untyped callers of the curated entry cannot send an action of a connection.
+    running = AnsweredAction(pluginID, sent, resourceOnly && !isOfPlugin, beforeSend, lane, chosen, approval);
     sending = true;
-    const value = await running;
+    const answer = await running;
     answered = true;
-    return value;
+    if (answer.activityId !== undefined) goesOn = answer;
+    return answer;
   };
-  const work = (async (): Promise<Value> => {
+  let goesOn: ActionAnswer | undefined;
+  const work = (async (): Promise<ActionAnswer> => {
     try {
       // An action that borrows a connection runs on one of its owner's: that is the one to be ready. A page cannot run one.
       const readyIn = (!resourceOnly && sent.expectedDescriptor?.connectionOwner) || pluginID;
       return await withHostActionConnectionReady(readyIn, sent.route, dispatch, beforeDispatch);
     } catch (cause) {
+      // A run that goes on is told whatever became of the connection: a page that read an error would start it again.
+      if (goesOn) return goesOn;
       // Only the fence that follows a finished call can fail after it answered: the answer is dropped with it.
       if (answered) throw rejection(changed);
-      if (lane === 'run' && !sending) throw rejection(beforeSending(cause, ready));
+      if ((lane === 'run' || lane === 'front') && !sending) throw rejection(beforeSending(cause, ready));
       throw rejection(cause instanceof ResourceActionTargetError ? forbidden : parseAppError(cause));
     }
   })();
@@ -222,7 +234,7 @@ async function callOnce({ pluginID, request, signal, current, authorize, chosen 
     return work;
   }
 
-  return new Promise<Value>((resolve, reject) => {
+  return new Promise<ActionAnswer>((resolve, reject) => {
     const stop = () => {
       reject(signal.reason);
       if (running !== undefined) {

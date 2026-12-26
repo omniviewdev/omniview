@@ -62,6 +62,10 @@ type DeleteOrigin = {
 export type ResourceDeletes = {
   readonly subscribeReceipts: (listener: () => void) => () => void;
   readonly wasRequested: (owner: Owner, connection: string, key: string) => boolean;
+  /** Whether a delete of the object is on its way: pressed, and not yet answered. */
+  readonly isRunning: (owner: Owner, connection: string, key: string) => boolean;
+  /** What of the plugin's is on its way: another set each time that it changes. */
+  readonly running: (owner: Owner) => ReadonlySet<string> | undefined;
   readonly ask: (origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) => void;
   readonly unavailable: (detail?: string) => void;
 };
@@ -245,14 +249,36 @@ function snapshotOf(target: ResourceDeleteTargetV1): SnapshotTarget | undefined 
   return exactKey === undefined ? undefined : { reference: exact, addressKey: exactKey, key: JSON.stringify([exactKey, incarnation]), name: shownName, kind: shownKind, expectedRevision };
 }
 
-/** One in-flight request per window. The native lane owns approval and records the result. */
+const receiptKey = (connection: string, key: string) => JSON.stringify([connection, key]);
+
+/** One request in flight per object. The native lane owns approval and records the result. */
 export function createResourceDeletes(notices: NoticesStore, actions: DeleteActionHost): ResourceDeletes {
   const listeners = new Set<() => void>();
   // An acknowledgement belongs to a plugin load, connection and incarnation, never to a name or displayed row key.
   const requested = new WeakMap<Owner, Set<string>>();
-  let submitting = false;
-  const receiptKey = (connection: string, key: string) => JSON.stringify([connection, key]);
+  const sending = new WeakMap<Owner, ReadonlySet<string>>();
   const wasRequested = (owner: Owner, connection: string, key: string) => requested.get(owner)?.has(receiptKey(connection, key)) === true;
+  const running = (owner: Owner) => sending.get(owner);
+  const isRunning = (owner: Owner, connection: string, key: string) => running(owner)?.has(receiptKey(connection, key)) === true;
+  const changed = () => {
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  function mark({ owner, connection }: DeleteOrigin, targets: readonly SnapshotTarget[], on: boolean) {
+    const next = new Set(sending.get(owner));
+    for (const { key } of targets) {
+      if (on) {
+        next.add(receiptKey(connection, key));
+      } else {
+        next.delete(receiptKey(connection, key));
+      }
+    }
+
+    sending.set(owner, next);
+    changed();
+  }
 
   function refuse(detail: string, requestId?: string) {
     const id = line(requestId, 256);
@@ -307,7 +333,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
       let accepted = 0;
       let uncertain = 0;
       let refresh = false;
-      // Why some were left (gone, replaced, or refused as out of date): each reason once, with the objects it holds for.
+      // Why some were left (gone, replaced, refused): each reason once, with the objects it holds for.
       const left = new Map<string, string[]>();
       let acceptedRows: Set<string> | undefined;
       let receipts: Set<string> | undefined;
@@ -318,7 +344,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           }
 
           const changed = outcome.error.status === 404 || outcome.error.status === 409;
-          if (changed && outcome.status !== 'uncertain') {
+          if (outcome.status !== 'uncertain') {
             const why = LOST.get(outcome.error.title) ?? outcome.error.detail;
             left.set(why, [...left.get(why) ?? [], targets[index].name]);
           }
@@ -351,9 +377,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           selection?.clear(acceptedRows);
         }
 
-        for (const listener of listeners) {
-          listener();
-        }
+        changed();
       }
 
       if (refresh) {
@@ -371,8 +395,6 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
         const said = Array.from(left, ([why, names]) => `${names.join(', ')}: ${why}`);
         if (uncertain > 0) {
           said.unshift('Verify unconfirmed outcomes before trying again.');
-        } else if (said.length === 0) {
-          said.push('See Operations for details.');
         }
 
         const detail = `${accepted} of ${total} deletion requests accepted. ${said.join(' ')}`;
@@ -383,12 +405,12 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
         });
       }
     } finally {
-      submitting = false;
+      mark(origin, targets, false);
     }
   }
 
   function ask(origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) {
-    if (submitting || !origin.current() || input.length === 0) {
+    if (!origin.current() || input.length === 0) {
       return;
     }
 
@@ -417,6 +439,11 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           return;
         }
 
+        if (isRunning(origin.owner, origin.connection, target.key)) {
+          refuse('A selected resource is still being deleted.');
+          return;
+        }
+
         addresses.add(target.addressKey);
         targets.push(target);
       }
@@ -430,7 +457,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
       return;
     }
 
-    submitting = true;
+    mark(origin, targets, true);
     void submit(origin, targets);
   }
 
@@ -442,6 +469,8 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
       };
     },
     wasRequested,
+    isRunning,
+    running,
     ask,
     unavailable: (detail = UNAVAILABLE) => {
       refuse(detail);
@@ -543,7 +572,7 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
   return { bind, ask: connection === undefined || connections === undefined || !offered ? undefined : ask };
 }
 
-type ListDeleteOptions<TRow> = Pick<ListSelectionOptions<TRow>, 'rowItems' | 'rowItemsRevision' | 'subscribe' | 'capture'> & {
+type ListDeleteOptions<TRow> = Pick<ListSelectionOptions<TRow>, 'rowItems' | 'rowItemsRevision' | 'rowButtons' | 'subscribe' | 'capture'> & {
   readonly action: ListSelectionAction<TRow>;
 };
 
@@ -552,7 +581,7 @@ type ListDeleteOptions<TRow> = Pick<ListSelectionOptions<TRow>, 'rowItems' | 'ro
  * offers no delete until the host has listed one.
  */
 export function listDeleteActions<TRow>(
-  { entry, deletes, owner, connection, ask, targetOf, ready }: {
+  { entry, deletes, owner, connection, ask, targetOf, ready, running }: {
     readonly entry: ActionDescriptor;
     readonly deletes: ResourceDeletes;
     readonly owner: Owner;
@@ -560,9 +589,10 @@ export function listDeleteActions<TRow>(
     readonly ask: AskPageResourceDelete;
     readonly targetOf: (row: TRow) => ResourceDeleteTargetV1 | undefined;
     readonly ready: boolean;
+    readonly running: ReadonlySet<string> | undefined;
   },
 ): ListDeleteOptions<TRow> {
-  const requested = (key: string) => deletes.wasRequested(owner, connection, key);
+  const requested = (key: string) => deletes.wasRequested(owner, connection, key) || running?.has(receiptKey(connection, key)) === true;
   function targetFor(row: TRow, pinned: unknown) {
     try {
       const target = targetOf(row);
@@ -618,6 +648,8 @@ export function listDeleteActions<TRow>(
     subscribe: deletes.subscribeReceipts,
     // What the row item says of Delete is the entry's: an open menu is dismissed when the host declares it differently.
     rowItemsRevision: JSON.stringify([entry.id, entry.label, entry.icon, entry.effect]),
+    // A person can add it to the rows as a button: pressed, it is the row's own menu item, with the host's question.
+    rowButtons: [{ id: 'host:delete', item: entry.id, label: entry.label, ...(isIconName(entry.icon) ? { icon: entry.icon } : {}), ...(entry.effect === 'destructive' ? { destructive: true as const } : {}) }],
     rowItems(row, { rowKeys, clear, current, witnessFor }) {
       const pinned = witnessFor(rowKeys[0]);
       let target: SnapshotTarget | undefined;

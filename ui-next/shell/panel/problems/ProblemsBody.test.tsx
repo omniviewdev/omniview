@@ -193,7 +193,7 @@ describe('problem fixes', () => {
     act(() => {
       trigger.focus();
     });
-    await userEvent.setup().keyboard('{ArrowDown}');
+    await userEvent.setup().keyboard('{Enter}');
     const menu = within(await screen.findByRole('menu', { name: 'Fix Did not start' }));
     expect(menu.getByRole('menuitem', { name: 'Diagnose device' })).toBeInTheDocument();
 
@@ -217,15 +217,56 @@ describe('problem fixes', () => {
   });
 });
 
+describe('with no row while the checks have not first answered', () => {
+  it('says that it checks, and not that there is nothing', () => {
+    const problems = createProblems();
+    problems.answer({ checking: 'Checking' });
+    mount([], vi.fn(), problems);
+    expect(screen.getByText('Checking')).toBeInTheDocument();
+    expect(screen.queryByText('No problems found')).not.toBeInTheDocument();
+    act(() => {
+      problems.answer({ checking: undefined });
+    });
+    expect(screen.getByText('No problems found')).toBeInTheDocument();
+    expect(screen.queryByText('Checking')).not.toBeInTheDocument();
+  });
+});
+
+describe('a problem of one of several connections', () => {
+  const NAMED = condition('n', { target: 'web-1', connection: 'production', finding: { plugin: 'alpha', connection: 'c-1', id: 'n' } });
+
+  it('names the connection in the row and in what its buttons are called', () => {
+    mount([NAMED]);
+    expect(screen.getByRole('columnheader', { name: 'Connection' })).toBeInTheDocument();
+    const row = screen.getByRole('row', { name: /web-1/ });
+    expect(row).toHaveTextContent('production');
+    expect(within(row).getByRole('button', { name: 'Open web-1 (production)' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Details of Label n (web-1, production)' })).toBeInTheDocument();
+  });
+
+  it('has no column of connections while no row names one, and does not say a name twice where the row is about the connection', () => {
+    mount([WARNING]);
+    expect(screen.queryByRole('columnheader', { name: 'Connection' })).not.toBeInTheDocument();
+    cleanup();
+    mount([condition('c', { target: 'north', connection: 'north' })]);
+    expect(screen.getByRole('button', { name: 'Open north' })).toBeInTheDocument();
+  });
+
+  it('names it for a folded row\'s button too', () => {
+    mount([condition('g', { target: 'web \u00b7 2 Widgets', connection: 'staging', group: { id: 'g1', count: 2, owner: 'web', things: 'Widgets', open: false } })]);
+    expect(screen.getByRole('button', { name: 'List the 2 Widgets of web (staging)' })).toBeInTheDocument();
+  });
+});
+
 describe('with no condition', () => {
   /** The panel's empty state, under the search field, which stays. */
-  const empty = (): HTMLElement => screen.getByText('No problems').closest<HTMLElement>('[role="status"]')!;
+  const empty = (): HTMLElement => screen.getByText('No problems found').closest<HTMLElement>('[role="status"]')!;
 
-  it('says that there is no problem and that plugins and connections are healthy, as the panel\'s polite status', () => {
+  it('says that none was found, as the panel\'s polite status, and claims no health: what no check reports is not known', () => {
     mount();
     const status = empty();
     expect(screen.getByRole('searchbox')).toBeInTheDocument();
-    expect(within(status).getByText('Plugins and connections are healthy.')).toBeInTheDocument();
+    expect(status.textContent).toBe('No problems found');
   });
 
   it('draws the glyph the tool names for it', () => {
@@ -247,12 +288,12 @@ describe('with no condition', () => {
       problems.say('p', [ERROR]);
     });
     expect(rows()).toHaveLength(1);
-    expect(screen.queryByText('No problems')).not.toBeInTheDocument();
+    expect(screen.queryByText('No problems found')).not.toBeInTheDocument();
     act(() => {
       problems.say('p', []);
     });
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.getByText('No problems')).toBeInTheDocument();
+    expect(screen.getByText('No problems found')).toBeInTheDocument();
   });
 });
 
@@ -396,16 +437,15 @@ describe('searching the list', () => {
     act(() => {
       problems.answer({ loaded: false });
     });
-    expect(screen.queryByText('No problems')).not.toBeInTheDocument();
+    expect(screen.queryByText('No problems found')).not.toBeInTheDocument();
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
   });
 
-  it('says nothing matches only where the search matched nothing: what could not be evaluated is counted by its chips', () => {
+  it('says nothing matches only where the search matched nothing, also not evaluated', () => {
     const { problems } = mount([]);
     act(() => {
-      problems.answer({ query: 'severity:info', answered: 'severity:info', unsure: [INFO], unsureTotal: 1, total: 1, severities: [{ value: 'info', count: 1 }] });
+      problems.answer({ query: 'severity:info', answered: 'severity:info', unsure: [INFO], unsureTotal: 1, total: 1 });
     });
-    expect(screen.getByText('info 1')).toBeInTheDocument();
     expect(screen.queryByText('No problem matches')).not.toBeInTheDocument();
   });
 
@@ -422,14 +462,14 @@ describe('searching the list', () => {
     act(() => {
       problems.answer({ query: '', answered: 'zz' });
     });
-    expect(screen.queryByText('No problems')).not.toBeInTheDocument();
+    expect(screen.queryByText('No problems found')).not.toBeInTheDocument();
     expect(screen.queryByText('No problem matches')).not.toBeInTheDocument();
     expect(field).toHaveFocus();
 
     act(() => {
       problems.answer({ answered: '' });
     });
-    expect(screen.getByText('No problems')).toBeInTheDocument();
+    expect(screen.getByText('No problems found')).toBeInTheDocument();
     expect(field).toHaveFocus();
   });
 
@@ -475,7 +515,7 @@ describe('searching the list', () => {
     act(() => {
       problems.answer({ failed: true });
     });
-    expect(screen.queryByText('No problems')).not.toBeInTheDocument();
+    expect(screen.queryByText('No problems found')).not.toBeInTheDocument();
     expect(screen.getByText('Couldn\'t read the list of problems')).toBeInTheDocument();
   });
 
@@ -528,10 +568,15 @@ describe('opening a problem', () => {
     expect(open).toHaveBeenLastCalledWith({ kind: 'plugin', plugin: 'alpha' }, expect.objectContaining({ type: 'click' }));
   });
 
-  it('is a Tab stop in every row, the one that cannot be opened as well: it is there and says why', () => {
+  it('is reached in every row, the one that cannot be opened as well: it is there and says why', async () => {
     mount([INFO, ERROR, WARNING]);
-    for (const button of screen.getAllByRole('button')) {
-      expect(button.tabIndex).toBe(0);
+    const buttons = screen.getByRole('table').querySelectorAll<HTMLElement>('tbody button');
+    act(() => {
+      buttons[0]?.focus();
+    });
+    for (const button of [...buttons].slice(1)) {
+      await userEvent.keyboard('{ArrowDown}');
+      expect(button).toHaveFocus();
     }
   });
 
@@ -702,7 +747,7 @@ describe('what was not evaluated', () => {
     });
 
     expect(await screen.findByText('Couldn\'t evaluate (1)')).toBeInTheDocument();
-    expect(screen.queryByText('No problems')).toBeNull();
+    expect(screen.queryByText('No problems found')).toBeNull();
   });
 });
 
@@ -748,5 +793,23 @@ describe('the focus on a row\'s button when the row goes', () => {
     });
 
     expect(screen.getByRole('searchbox')).toHaveFocus();
+  });
+});
+
+describe('a row that stands for the problems of one owner', () => {
+  const FOLDED = condition('group:g1', {
+    label: 'Cannot start', target: 'web · 3 Widgets', subject: undefined, group: { id: 'g1', count: 3, owner: 'web', things: 'Widgets', open: false },
+  });
+
+  it('is opened by its button and by its row, and by the keyboard, and counts as its problems', async () => {
+    const { user, problems, view } = mount([FOLDED, ERROR]);
+    const button = screen.getByRole('button', { name: 'List the 3 Widgets of web' });
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(footer(view.container)).toContain('4 problems');
+
+    button.focus();
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByText('web · 3 Widgets'));
+    expect(problems.toggled).toEqual(['g1', 'g1']);
   });
 });

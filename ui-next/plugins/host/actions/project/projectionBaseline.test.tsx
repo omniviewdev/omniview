@@ -14,7 +14,8 @@ import type { ConnectionsApi } from '../../connections/api';
 import { pluginSource, unusedVerbs } from '../../homeTesting';
 import { PluginHost } from '../../PluginHost';
 import { fakeProblemsService } from '../../problems/testing';
-// The tool's body is a lazy chunk: loaded here, so that no test waits on the clock for its transform.
+// The tools' bodies are lazy chunks: loaded here, so that no test waits on the clock for their transform.
+import '../../../../shell/panel/operations/OperationsBody';
 import '../../problems/ProblemsTool';
 import type { Row } from '../../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { createActionStore } from '../store';
@@ -241,7 +242,7 @@ async function openWindow() {
     onStatus: () => () => undefined,
     onSync: () => () => undefined,
   };
-  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
   // The host's row of the firing alert: its fix is what the window offers for it.
   const problems = fakeProblemsService();
   problems.holds([{ id: 'relay-alert', source: 'alerts', key: `alert:${firing.id}`, severity: 'warning', label: firing.presentation.title, title: firing.presentation.title, state: 'open', targetName: 'North', firstSeen: '', lastSeen: '', count: 1, subject: { kind: 'connection', plugin: pluginID, connection: route.connection } }]);
@@ -287,8 +288,11 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
 
   workspace.report(0);
   fireEvent.click(screen.getByRole('button', { name: 'Panel' }));
-  fireEvent.click(screen.getByRole('tab', { name: /^Problems/ }));
-  const problemPanel = await screen.findByRole('region', { name: 'Problems' });
+  // A tool's body is lazy: opened inside `act`, it is there when `act` returns. Outside, React holds the reveal for 300 ms and a query of the whole window is asked again and again meanwhile.
+  await act(async () => {
+    fireEvent.click(screen.getByRole('tab', { name: /^Problems/ }));
+  });
+  const problemPanel = screen.getByRole('region', { name: 'Problems' });
   const fix = await within(problemPanel).findByRole('button', { name: restart.label });
   expect(fix).toBeEnabled();
   expect(fix).not.toHaveAttribute('aria-disabled', 'true');
@@ -297,8 +301,10 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
   expect(within(problemPanel).getByRole('button', { name: restart.label })).toBe(fix);
   expect(workspace.listWork()).toEqual(beforeProblemProgress);
 
-  fireEvent.click(screen.getByRole('tab', { name: /^Operations/ }));
-  const retry = await screen.findByRole('button', { name: `Retry ${rebuild.label}` });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('tab', { name: /^Operations/ }));
+  });
+  const retry = screen.getByRole('button', { name: `Retry ${rebuild.label}` });
   expect(retry).toBeEnabled();
   expect(retry).not.toHaveAttribute('aria-disabled', 'true');
   const progress = screen.getByRole('progressbar', { name: 'Synchronizing widgets' });

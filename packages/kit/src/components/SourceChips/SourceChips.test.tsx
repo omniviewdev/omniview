@@ -34,7 +34,7 @@ const total = (names: readonly string[], marked: readonly boolean[] = []) => row
 let boxWidth = 0;
 /** How many times the box's width was asked for: when the page was changed since the last time, each ask makes the engine lay it out. */
 let reads = 0;
-const watchers: Array<{ readonly callback: () => void; readonly observed: Element[] }> = [];
+const watchers: Array<{ readonly callback: (entries: Array<{ readonly target: Element }>) => void; readonly observed: Element[] }> = [];
 const measured: string[] = [];
 
 beforeEach(() => {
@@ -48,7 +48,7 @@ beforeEach(() => {
     class {
       readonly watcher: (typeof watchers)[number];
 
-      constructor(callback: () => void) {
+      constructor(callback: (entries: Array<{ readonly target: Element }>) => void) {
         this.watcher = { callback, observed: [] };
         watchers.push(this.watcher);
       }
@@ -56,6 +56,13 @@ beforeEach(() => {
       observe(element: Element) {
         this.watcher.observed.push(element);
       }
+
+      unobserve(element: Element) {
+
+        this.watcher.observed.splice(this.watcher.observed.indexOf(element), 1);
+
+      }
+
 
       disconnect() {
         this.watcher.observed.length = 0;
@@ -93,7 +100,7 @@ const report = () => {
   act(() => {
     for (const watcher of watchers) {
       if (watcher.observed.length > 0) {
-        watcher.callback();
+        watcher.callback(watcher.observed.map((target) => ({ target })));
       }
     }
   });

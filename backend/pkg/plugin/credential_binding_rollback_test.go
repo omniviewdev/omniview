@@ -106,7 +106,9 @@ func (r *rolledBackBindings) requireNothingLeft(owedUntilReinstalled bool) {
 	requireStartsWithNothingBound(t, h.pm, r.last.Load(), credentialPluginID, "one", "two")
 }
 
-// A write that is under way when the installation rolls back is finished first, and what it wrote is erased with the rest.
+// A write that is under way when the installation rolls back holds the erase up until its record is written, and what it wrote is
+// erased with the rest. It is answered as made, or, when the rollback erased before it had its table, as refused, as for an uninstall
+// (credential_binding_erase_test.go).
 func TestAWriteOfABindingThatIsUnderWayWhenARollbackErasesLandsFirstAndIsErasedWithTheRest(t *testing.T) {
 	for _, kind := range rollbackKinds() {
 		for _, name := range lateBindingNames() {
@@ -122,7 +124,9 @@ func TestAWriteOfABindingThatIsUnderWayWhenARollbackErasesLandsFirstAndIsErasedW
 				waited := waitsAtTheGate(t, "(*CredentialRecords).OnPluginUninstalled", func() bool { return len(r.installed) > 0 })
 				parked.release()
 
-				require.NoError(t, receive(t, written, "the write").err, "the write that was under way is finished, and not refused")
+				if err := receive(t, written, "the write").err; err != nil {
+					require.ErrorIs(t, err, ErrCredentialPluginNotBound)
+				}
 				require.Error(t, receive(t, r.installed, "the installation"), "and the installation is rolled back")
 				require.True(t, waited, "the erase waited for the write that was under way")
 				r.requireNothingLeft(false)

@@ -259,3 +259,32 @@ func TestProcessFailedIsDroppedWhileNoSinkIsSet(t *testing.T) {
 		t.Fatalf("the record was lost: %q", buf.String())
 	}
 }
+
+type boundMethod string
+
+func (m boundMethod) String() string { return string(m) }
+
+// Wails logs a bound method as a value with a String, and its arguments and result as JSON.
+func TestTheContentOfAnActivityCallIsNotLogged(t *testing.T) {
+	for method, logged := range map[string]bool{
+		"github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.ReadRun": false,
+		"github.com/omniviewdev/omniview/backend/pkg/other.Service.Read":               true,
+	} {
+		sent := slog.NewRecord(time.Unix(1, 0), slog.LevelDebug, "Binding call complete:", 0)
+		sent.Add("id", "7", "method", boundMethod(method), "args", `["hunter2"]`, "result", `{"log":["hunter2"]}`)
+		got := map[string]string{}
+		passedOn(t, sent).Attrs(func(attr slog.Attr) bool {
+			got[attr.Key] = attr.Value.String()
+			return true
+		})
+		if got["id"] != "7" || got["method"] != method {
+			t.Errorf("%s: lost what the call was: %v", method, got)
+		}
+		if _, ok := got["args"]; ok != logged {
+			t.Errorf("%s: arguments logged = %v, want %v", method, ok, logged)
+		}
+		if _, ok := got["result"]; ok != logged {
+			t.Errorf("%s: result logged = %v, want %v", method, ok, logged)
+		}
+	}
+}

@@ -11,6 +11,8 @@ import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
 import { recordedConnections } from '../../shell/settings/runtime';
 import { productionApi } from './connections';
+import type { ConnectionsApi } from './connections/api';
+import { windowSeenMoves } from './connections/seenMoves';
 import { productionProblemsApi } from './problems/api';
 import { openExternal } from './openExternal';
 import { appToastDuration } from './notices';
@@ -47,6 +49,7 @@ import type { WindowService } from './windows';
 import { createScopeValues, productionReader, productionWatcher } from './scopes';
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
 import { ServesGate } from './ServesGate';
+import { followSources } from './followSources';
 
 /**
  * Hands what the runtime's activity provider holds to the feed the Problems and Operations tools read (`shell/panel/activity.ts`): its records, and its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -171,11 +174,15 @@ const windowName = async (): Promise<string> => resolveWindowName({ name: async 
 /** The host's window service over the runtime's calls: `WindowClient` and the runtime's events. */
 const windowService: WindowService = {
   name: windowName,
+  states: async () => WindowClient.ListStates(),
+  save: async (name, slot, text) => WindowClient.SaveState(name, slot, text),
   open: async (session, at) => WindowClient.Open({ kind: windowModels.Kind.KindWorkspace, initialState: { session, [SUPPLIED_SLOT]: 'true' }, anchorWindow: at?.window ?? '', clientX: at?.x ?? 0, clientY: at?.y ?? 0, hasPosition: at !== undefined, width: 0, height: 0 }),
   close: async (name) => WindowClient.Close(name),
   focus: async (name) => WindowClient.Focus(name),
   place: async (name, x, y) => WindowClient.MoveToPointer(name, x, y),
   viewport: async (name, width, height) => WindowClient.ReportViewport(name, width, height),
+  unsaved: async (name, tabs) => WindowClient.SetUnsaved(name, [...tabs]),
+  confirmDiscard: async (name, tabs) => WindowClient.ConfirmDiscard(name, [...tabs]),
   beginDrag: async (drag) => WindowClient.BeginDrag(drag),
   moveDrag: async (session, x, y) => WindowClient.MoveDrag(session, x, y),
   endDrag: async (session, x, y) => WindowClient.EndDrag(session, x, y),
@@ -192,10 +199,10 @@ const windowService: WindowService = {
  * This window's saved session, read through the host's window service: the slots the Go side keeps for the window this page is in (`backend/window`, persisted to `windows.json` in the
  * instance's state root). It never rejects: a window that cannot name itself, or whose slots cannot be read, starts empty and saves nothing, with a note on the console (`shell/session`).
  */
-const loadWindowSession = async (storage: WindowStorageOptions): Promise<LoadedSession> => {
+const loadWindowSession = async (storage: WindowStorageOptions): Promise<{ readonly session: LoadedSession; readonly supplied: boolean }> => {
   // The person's "Reopen tabs on launch" is read beside the session, bounded and yes by default (`restoreSession.ts`). It decides what comes back from an earlier run, not the tabs a new window was opened with.
   const [session, reopen, supplied] = await Promise.all([loadSession(windowStorage(storage)), readRestoreSession(), takeSuppliedSession(storage)]);
-  return reopen || supplied ? session : withoutTabs(session);
+  return { session: reopen || supplied ? session : withoutTabs(session), supplied };
 };
 
 // GetState returns all slots together. Share one snapshot across the readers
@@ -284,12 +291,17 @@ export function PluginHostScreen() {
     [arranged, inventory.state, railLayout],
   );
   const link = useHashLink();
-  const [loaded, setLoaded] = useState<{ readonly session: LoadedSession; readonly notices: LoadedNotices; readonly scopes: WindowScopes; readonly terminals: TerminalsOptions; readonly earlierTabs: () => Promise<boolean> } | undefined>(undefined);
+  const [loaded, setLoaded] = useState<{ readonly session: LoadedSession; readonly connections: ConnectionsApi; readonly notices: LoadedNotices; readonly scopes: WindowScopes; readonly terminals: TerminalsOptions; readonly earlierTabs: () => Promise<boolean> } | undefined>(undefined);
   // What the two panel tools ask of the activity service besides reading it: stop a task the producer can stop, and keep that a record was read. The window's calls, through the runtime's client.
   const [activity] = useState(() =>
     createActivityFeed({
       cancel: async (id) => activityClient.requestCancellation(id),
       markRead: async (id) => activityClient.setPresentation({ id, read: true }),
+      clear: async (id) => activityClient.setPresentation({ id, toastDismissed: true }),
+      restore: async (id) => activityClient.setPresentation({ id, toastDismissed: false }),
+      showQuestion: async (id) => activityClient.showQuestion(id),
+      readRun: async (id) => activityClient.readRun(id),
+      takeNotices: async (ids, question, isVisible, isFocused) => activityClient.takeNotices(ids, question, isVisible, isFocused),
     }),
   );
 
@@ -327,11 +339,11 @@ export function PluginHostScreen() {
       loadNotices(noticesStorage(storage)),
       loadScopesWithin(scopesStorage(storage)),
       graphHistoryOffer.settle(),
-    ]).then(([session, notices, savedScopes]) => {
+    ]).then(([{ session, supplied }, notices, savedScopes]) => {
       if (current) {
         // When the window attaches, the Terminal tool asks the host for the terminals this window left (`restoreLocalTerminals`), and a terminal another tab took over is attached again (`attachLocalTerminal`) and an ended one is started again in its tab (`localRestartTarget`), all
         // through the page's channels, which hold the capabilities. A stream that drops is connected again by its own feed, so there is no signal to forward. A link a person follows in a terminal opens in the system browser (`openExternal`).
-        setLoaded({ earlierTabs: async () => (await import('./unreadSetupNotice')).takeEarlierTabs(storage), session, notices, scopes: { saved: savedScopes, values: scopeValues }, terminals: { restore: async () => restoreLocalTerminals(channels), reattach: (id, lost) => {
+        setLoaded({ earlierTabs: async () => (await import('./unreadSetupNotice')).takeEarlierTabs(storage), session, connections: { ...productionApi, seenMoves: windowSeenMoves(storage, supplied) }, notices, scopes: { saved: savedScopes, values: scopeValues }, terminals: { restore: async () => restoreLocalTerminals(channels), reattach: (id, lost) => {
           const launch = lost?.launch?.();
           return launch === undefined ? attachLocalTerminal(id, undefined, channels) : attachLocalTerminal(id, undefined, channels, { launch });
         }, restart: (made, tab) => localRestartTarget(made, tab, channels), openExternal } });
@@ -345,7 +357,7 @@ export function PluginHostScreen() {
   // The plugins are handed to the store before the screen is painted, in the commit the list arrives in: a tab restored from a session names a plugin that the host has not been told of until then,
   // and would be drawn for a frame as a plugin that is not installed. The plugins the host says have no page of their own are taken from it in the same commit: one that was asked for a page before the host knew so (a route-less
   // contributor linked to its source tree, while its dev server was down) is not one that did not load.
-  const { plugins, withoutPage } = inventory;
+  const { plugins, withoutPage, names } = inventory;
   useLayoutEffect(() => {
     for (const id of withoutPage ?? []) {
       store.retract(id);
@@ -354,7 +366,11 @@ export function PluginHostScreen() {
     for (const plugin of plugins) {
       void store.load(plugin);
     }
-  }, [plugins, withoutPage, store]);
+
+    if (names !== undefined) {
+      store.know(names);
+    }
+  }, [plugins, withoutPage, names, store]);
 
   return (
     <ExtensionAuthorityContext.Provider value={authority}>
@@ -385,7 +401,7 @@ export function PluginHostScreen() {
                   savedNotices={loaded.notices}
                   toastDuration={toastDuration}
                   scopes={loaded.scopes}
-                  connections={productionApi}
+                  connections={loaded.connections}
                   problemsService={productionProblemsApi}
                   resourceSearch={observedResourceTransport}
                   terminals={loaded.terminals}
@@ -400,6 +416,7 @@ export function PluginHostScreen() {
                   pageSharing={pageSharing}
                   rail={rail}
                   updates={hostUpdateClient}
+                  sourceNeeds={followSources}
                 />
               </PluginRoleProvider>
             )}

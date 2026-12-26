@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { memoryBindings } from '../../shell/chords/testing';
 import { provideKeymapBindings } from '../../shell/chords/windowBindings';
 import { GetActions } from '../../../packages/omniviewdev-runtime/src/action/host';
+import '../../shell/panel/operations/OperationsBody';
 import * as resourceService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
 import { ConnectionStatusCode } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import {
@@ -29,6 +30,8 @@ import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/se
 import { memoryStorage } from '../../shell/session/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { neighbourhood, node } from '../../graph/testing';
+import { ColumnLayoutsContext, createColumnLayouts, type ColumnLayouts } from '../../page/columnLayout';
+import { fakeBackend } from '../../page/columnLayout/testing';
 import { acme } from '../testing';
 import { createSourceDouble } from './relationships/testing';
 import { projectHeader } from './actions/project/header';
@@ -193,11 +196,21 @@ function expectWarmRowCatalog() {
   ]);
 }
 
+/** The authority the host gives the types of a connection: a new one at every connect, so what is read after a reconnect names its objects anew. */
+let named = itemType;
+const connectAnew = () => {
+  named = { ...itemType, authority: `local:${crypto.randomUUID()}` };
+};
+
+afterEach(() => {
+  named = itemType;
+});
+
 function observedRow(
   row: Row, incarnation = `observed-${row.key}`, connection = 'west', sourceRevision = '1',
   scope: HostRecord['record']['reference']['address']['scope'] = [],
 ): Row {
-  const { provider, authority, type } = itemType;
+  const { provider, authority, type } = named;
   return { ...row, record: {
     key: row.key, addressKey: row.key, targetId: 'items-receipt', route: { connection },
     record: { reference: { address: { provider, authority, type, scope, id: row.name }, incarnation },
@@ -347,6 +360,8 @@ const baselineCounts = (): BaselineCounts => ({ windowCommits: 0, listCellRender
 const listRenders = (baseline: BaselineCounts) => ({ listCellRenders: baseline.listCellRenders, listDataRenders: counts.usePage });
 
 type Options = {
+  /** The window's store of chosen columns and row buttons; a list without one offers neither. */
+  readonly layouts?: ColumnLayouts;
   /** The route of the tab names no connection. */
   readonly unnamed?: boolean;
   readonly contributing?: ExtensionSource;
@@ -383,7 +398,7 @@ function change(next: Partial<LiveItem> = {}) {
   });
 }
 
-async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initialRows = ROWS, record, typeTarget = itemType, activity, baseline, header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false, contributing, unnamed = false, graph = false }: Options = {}) {
+async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initialRows = ROWS, record, typeTarget = itemType, activity, baseline, header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false, contributing, unnamed = false, graph = false, layouts }: Options = {}) {
   const sources = graph ? createSourceDouble(neighbourhood([node('item', 'alpha', 0)], [])) : undefined;
   hub.use = sources?.double.use as typeof hub.use;
   const authority = new ExtensionAuthority();
@@ -416,7 +431,7 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
     return {
       frame: { tab: { title: 'Items', icon: 'box' }, path: ['Owner', 'Items'] }, source,
       ...(header ? { headerMenuOutlet: HEADER_OUTLET } : {}),
-      ...(record === undefined ? {} : { record, typeTarget }),
+      ...(record === undefined ? {} : { record, typeTarget: typeTarget === itemType ? named : typeTarget }),
     };
   };
 
@@ -524,25 +539,66 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
 
   const states = async () => {
     reads += 1;
-    return { owner: [listed, ...also].map((id) => ({ connection: { id, name: id }, readiness: connected ? 'CONNECTED' : 'DISCONNECTED' })) };
+    return { owner: [listed, ...also].map((id) => ({ connection: { id, name: id }, readiness: connected && !held ? 'CONNECTED' : 'DISCONNECTED', held, ...move })) };
+  };
+
+  // The host's word that a connection came to reach another system: waiting for a person, or answered by one in another window.
+  let move: { readonly moveID?: string; readonly moved?: boolean } = {};
+  const moveConnection = async (waiting: boolean) => {
+    move = { moveID: 'move-1', moved: waiting };
+    await relisted(listed);
+  };
+
+  // A person disconnected the connection, in another window, or connected it again.
+  let held = false;
+  const holding = new Set<(plugin: string, key: string, held: boolean) => void>();
+  /** The host's word of a hold, or of its end: the word of a hold comes before its list says anything else, and before this window hears of the connection. */
+  const hold = async (next: boolean) => {
+    held = next;
+    act(() => {
+      for (const listener of holding) {
+        listener('owner', 'west', next);
+      }
+    });
+    if (!next) {
+      await relisted(listed);
+    }
+  };
+
+  /** The plugin's process ends and is started again: a new load of it, under a new generation. */
+  const restart = async () => {
+    const [first, ...rest] = plugins.getSnapshot();
+    act(() => {
+      plugins.set([{ id: first.id, name: first.name, phase: 'loading' }, ...rest]);
+    });
+    await act(async () => authority.replaceSources([peer, { ...owner, generation: 'owner-again' }]));
+    act(() => {
+      plugins.set([{ ...first, generation: 'owner-again' }, ...rest]);
+    });
+    await act(async () => undefined);
   };
 
   const tree = <MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()}
     terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} session={captured} activity={activity}
     graph={sources ? { ...sources.source, recorded: { getSnapshot: () => recorded, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => false } : undefined}
     connections={{ ...unusedVerbs, states,
-      start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: (notify) => {
+      start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onHeld: (listener) => {
+        holding.add(listener);
+        return () => {
+          holding.delete(listener);
+        };
+      }, onStatus: (notify) => {
         statuses.add(notify);
         return () => {
           statuses.delete(notify);
         };
       } }} /></ExtensionAuthorityContext.Provider></MenuHost>;
-  const root = graph ? <QueryClientProvider client={new QueryClient()}>{tree}</QueryClientProvider> : tree;
+  const root = <ColumnLayoutsContext.Provider value={layouts}><QueryClientProvider client={new QueryClient()}>{tree}</QueryClientProvider></ColumnLayoutsContext.Provider>;
   render(baseline === undefined ? root : <Profiler id="page-menus" onRender={() => {
     baseline.windowCommits += 1;
   }}>{root}</Profiler>);
   await (kind === 'list' ? screen.findByRole('button', { name: 'alpha' }) : screen.findByRole('button', { name: kind === 'item' ? 'Attach' : 'Card a' }));
-  return { authority, set, relist, relisted, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
+  return { authority, set, relist, relisted, hold, moveConnection, restart, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
 }
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
@@ -762,7 +818,7 @@ it('combines local and contributed items with ordered row actions, and keeps des
   openRow('alpha');
   expect(screen.getByRole('menuitem', { name: 'Check item' })).not.toHaveAttribute('aria-disabled', 'true');
   await user.click(screen.getByRole('menuitem', { name: 'Check item' }));
-  expect(await screen.findByRole('dialog', { name: 'Action result' })).toBeVisible();
+  expect(await screen.findByRole('dialog', { name: /^(Report|Inspect|Check|Share)[^:]*$/ })).toBeVisible();
   expect(nativeActions.callHostAction).toHaveBeenCalledWith(expect.objectContaining({
     pluginID: 'owner',
     request: expect.objectContaining({ action: 'check', route: { connection: 'west' },
@@ -885,7 +941,7 @@ it('runs a chosen row action on the version of the object that the list has at t
   await waitFor(() => {
     expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
   });
-  expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull();
+  expect(screen.queryByRole('dialog', { name: / failed$/ })).toBeNull();
 });
 
 it.each([false, true])('admits the first tracked row action on cold readiness and cancels pending consent for a replaced object (%s)', async replaced => {
@@ -918,7 +974,7 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
   expect(cancel).not.toHaveBeenCalled();
   if (replaced) {
     set([observedRow(ROWS[0], 'new-incarnation', 'west', '3')]);
-    expect(await screen.findByRole('dialog', { name: 'Action failed' })).toHaveTextContent(
+    expect(await screen.findByRole('dialog', { name: / failed$/ })).toHaveTextContent(
       'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.',
     );
     expect(cancel).toHaveBeenCalledOnce();
@@ -929,6 +985,137 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(cancel).not.toHaveBeenCalled();
   }
+});
+
+it.each([
+  ['the action is on its way', 'running'],
+  ['its form is open', 'form'],
+] as const)('takes a window out of sight for no change of place, while %s', async (_case, at) => {
+  const form = at === 'form' ? { paramsSchema: { type: 'object' as const } } : {};
+  serveRowActions([{ ...actionBase, id: 'restart', label: 'Restart item', effect: 'write', ...form } satisfies ActionDescriptor]);
+  const admission = Promise.withResolvers<{ task: { state: string } }>();
+  const cancel = vi.fn(async () => undefined);
+  nativeActions.startResourceAction.mockReturnValue(Object.assign(admission.promise, { cancel }));
+  await mount('list', { rows: [observedRow(ROWS[0])], record: row => row.record, menu: false, outlet: false });
+  await act(async () => undefined);
+  openRow('alpha');
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('menuitem', { name: 'Restart item' }));
+  if (at === 'running') {
+    await waitFor(() => {
+      expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
+    });
+  } else {
+    await screen.findByRole('dialog', { name: /^Restart item/ });
+  }
+
+  // Minimised, asleep or wholly covered: the engine hides the document, and shows it again.
+  const cover = async (hidden: boolean) => {
+    await act(async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  try {
+    await cover(true);
+    await cover(false);
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+  }
+
+  expect(cancel).not.toHaveBeenCalled();
+  if (at === 'form') {
+    const open = screen.getByRole('dialog', { name: /^Restart item/ });
+    await user.click(within(open).getByRole('button', { name: /^(Restart item|Run)$/ }));
+    await waitFor(() => {
+      expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
+    });
+  }
+
+  await act(async () => {
+    admission.resolve({ task: { state: 'running' } });
+  });
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it.each([false, true])('sends nothing that is not sent yet from a window out of sight, and judges it when the window shows (row replaced: %s)', async replaced => {
+  serveRowActions([{ ...actionBase, id: 'restart', label: 'Restart item', effect: 'write' } satisfies ActionDescriptor]);
+  const connected = Promise.withResolvers<{ status: ConnectionStatusCode; connection: null; error: string; details: string }>();
+  vi.spyOn(resourceService, 'CheckConnection').mockReturnValue(Object.assign(connected.promise, { cancel: vi.fn() }) as never);
+  nativeActions.withHostActionConnectionReady.mockImplementation(async (plugin, route, run) => {
+    await requireConnectionReady(plugin, route.connection);
+    return run();
+  });
+  nativeActions.startResourceAction.mockReturnValue(Object.assign(Promise.resolve({ task: { state: 'running' } }), { cancel: vi.fn() }));
+  const { set } = await mount('list', { rows: [observedRow(ROWS[0])], record: row => row.record, menu: false, outlet: false });
+  await act(async () => undefined);
+  openRow('alpha');
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Restart item' }));
+
+  const cover = async (hidden: boolean) => {
+    await act(async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  try {
+    // The connection answers only after the window is out of sight, and by then the list may hold another object under the name.
+    await cover(true);
+    if (replaced) {
+      set([observedRow(ROWS[0], 'new-incarnation', 'west', '3')]);
+    }
+
+    await act(async () => {
+      connected.resolve({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+    });
+    expect(nativeActions.startResourceAction).not.toHaveBeenCalled();
+    await cover(false);
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+  }
+
+  if (replaced) {
+    expect(nativeActions.startResourceAction).not.toHaveBeenCalled();
+    expect(await screen.findByRole('dialog', { name: / failed$/ })).toBeVisible();
+  } else {
+    await waitFor(() => {
+      expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  }
+});
+
+it('judges what changed while the window was out of sight when it shows again', async () => {
+  serveRowActions([{ ...actionBase, id: 'restart', label: 'Restart item', effect: 'write' } satisfies ActionDescriptor]);
+  const cancel = vi.fn(async () => undefined);
+  nativeActions.startResourceAction.mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel }));
+  const { set } = await mount('list', { rows: [observedRow(ROWS[0])], record: row => row.record, menu: false, outlet: false });
+  await act(async () => undefined);
+  openRow('alpha');
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Restart item' }));
+  await waitFor(() => {
+    expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
+  });
+
+  const cover = async (hidden: boolean) => {
+    await act(async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  try {
+    await cover(true);
+    set([observedRow(ROWS[0], 'new-incarnation', 'west', '3')]);
+    expect(cancel).not.toHaveBeenCalled();
+    await cover(false);
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+  }
+
+  expect(cancel).toHaveBeenCalledOnce();
 });
 
 it.each([false, true])('keeps idle readiness through the row popup and draft, but still rejects revocation (%s)', async revoke => {
@@ -953,24 +1140,24 @@ it.each([false, true])('keeps idle readiness through the row popup and draft, bu
   await act(async () => {
     await vi.dynamicImportSettled();
   });
-  expect(screen.getByRole('dialog', { name: 'Report item' })).toBeVisible();
+  expect(screen.getByRole('dialog', { name: /^Report item/ })).toBeVisible();
 
   act(() => {
     vi.advanceTimersByTime(READINESS_LINGER_MS);
   });
-  const draft = screen.getByRole('dialog', { name: 'Report item' });
+  const draft = screen.getByRole('dialog', { name: /^Report item/ });
   if (revoke) {
     await act(async () => {
       invalidateConnectionReadiness('owner', 'west', true);
     });
     expect(draft).not.toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: 'Action failed' })).toHaveTextContent('This action is no longer available for the current target.');
+    expect(screen.getByRole('dialog', { name: / failed$/ })).toHaveTextContent('This action is no longer available for the current target.');
     expect(nativeActions.callHostAction).not.toHaveBeenCalled();
   } else {
     await act(async () => {
-      fireEvent.click(within(draft).getByRole('button', { name: 'Continue' }));
+      fireEvent.click(within(draft).getByRole('button', { name: 'Report item' }));
     });
-    const result = screen.getByRole('dialog', { name: 'Action result' });
+    const result = screen.getByRole('dialog', { name: /^(Report|Inspect|Check|Share)[^:]*$/ });
     fireEvent.click(within(result).getByRole('button', { name: 'Done' }));
     expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
   }
@@ -995,8 +1182,8 @@ it.each(['revised in place', 'redrawn with a new row'] as const)(
     openRow('alpha');
     const user = userEvent.setup();
     await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
-    const form = screen.getByRole('dialog', { name: 'Report item' });
-    await user.type(within(form).getByRole('textbox', { name: 'note' }), 'kept');
+    const form = screen.getByRole('dialog', { name: /^Report item/ });
+    await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
     for (let version = 2; version < 6; version++) {
       const next = observedRow(ROWS[0], 'observed-a', 'west', String(version));
       if (change === 'revised in place') {
@@ -1007,9 +1194,9 @@ it.each(['revised in place', 'redrawn with a new row'] as const)(
       }
     }
 
-    expect(within(form).getByRole('textbox', { name: 'note' })).toHaveValue('kept');
-    await user.click(within(form).getByRole('button', { name: 'Continue' }));
-    await screen.findByRole('dialog', { name: 'Action result' });
+    expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+    await user.click(within(form).getByRole('button', { name: 'Report item' }));
+    await screen.findByRole('dialog', { name: /^(Report|Inspect|Check|Share)[^:]*$/ });
     expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
     expect(nativeActions.callHostAction.mock.calls[0]?.[0]).toMatchObject({
       request: { action: 'report', reference: { incarnation: 'observed-a' }, input: { value: { note: { value: 'kept' } } } },
@@ -1021,7 +1208,7 @@ it.each([
   ['replaced', 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.'],
   ['removed', 'This resource is no longer here. It was deleted, or it left this view.'],
   ['recreated under another row key', 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.'],
-] as const)('keeps the typed text readable and Continue off when the object of a row action form is %s', async (change, message) => {
+] as const)('keeps the typed text readable and the command off when the object of a row action form is %s', async (change, message) => {
   const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
   serveRowActions([descriptor]);
   const { set } = await mount('list', { rows: [observedRow(ROWS[0]), observedRow(ROWS[1])], record: row => row.record, menu: false, outlet: false });
@@ -1029,15 +1216,232 @@ it.each([
   openRow('alpha');
   const user = userEvent.setup();
   await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
-  const form = screen.getByRole('dialog', { name: 'Report item' });
-  await user.type(within(form).getByRole('textbox', { name: 'note' }), 'kept');
+  const form = screen.getByRole('dialog', { name: /^Report item/ });
+  await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
   const again = observedRow(ROWS[0], 'new-incarnation');
   const rekeyed = { ...again, key: 'alpha-again', record: { ...again.record!, key: 'alpha-again' } };
   set(change === 'replaced' ? [again, observedRow(ROWS[1])] : change === 'removed' ? [observedRow(ROWS[1])] : [rekeyed, observedRow(ROWS[1])]);
   expect(await within(form).findByRole('alert')).toHaveTextContent(message);
-  expect(within(form).getByRole('textbox', { name: 'note' })).toHaveValue('kept');
-  await user.click(within(form).getByRole('button', { name: 'Continue' }));
+  expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+  await user.click(within(form).getByRole('button', { name: 'Report item' }));
   expect(nativeActions.callHostAction).not.toHaveBeenCalled();
+});
+
+it('opens a row action form again with what was typed once its connection is there again', async () => {
+  const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
+  serveRowActions([descriptor]);
+  const original = observedRow(ROWS[0]);
+  const { set, hold } = await mount('list', { rows: [original], record: row => row.record, menu: false, outlet: false });
+  await act(async () => undefined);
+  vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+  await act(async () => {
+    await requireConnectionReady('owner', 'west');
+  });
+  openRow('alpha');
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
+  const form = await screen.findByRole('dialog', { name: /^Report item/ });
+  await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
+
+  // Another window disconnects the connection and connects it again: what the form was opened in is over.
+  await hold(true);
+  await act(async () => {
+    invalidateConnectionReadiness('owner', 'west');
+    await requireConnectionReady('owner', 'west');
+  });
+  await hold(false);
+  // The list reads the object again after it: the same object with the same incarnation, under the authority of the new connection and another row key.
+  connectAnew();
+  const reread = observedRow(ROWS[0]);
+  set([]);
+  set([{ ...reread, key: 'alpha-reread', record: { ...reread.record!, key: 'alpha-reread' } }]);
+
+  expect(within(form).getByRole('alert')).toHaveTextContent('The connection changed. Open the action again.');
+  await user.click(within(form).getByRole('button', { name: 'Open again' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: /^Report item/ })).toBeVisible();
+  });
+  const again = screen.getByRole('dialog', { name: /^Report item/ });
+  expect(within(again).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+  await user.click(within(again).getByRole('button', { name: 'Report item' }));
+  expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
+});
+
+/** A form of an object, opened from its row or from its own page, whose connection another window then disconnected and connected again. */
+async function lapsedForm(kind: 'list' | 'item', options: Options = {}) {
+  const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
+  serveRowActions([descriptor]);
+  const mounted = await mount(kind, { ...options, ...(kind === 'list' ? { rows: [observedRow(ROWS[0])], record: (row: Row) => row.record, menu: false, outlet: false } : {}) });
+  await act(async () => undefined);
+  vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+  await act(async () => {
+    await requireConnectionReady('owner', 'west');
+  });
+  const user = userEvent.setup();
+  if (kind === 'list') {
+    openRow('alpha');
+  } else {
+    await user.click(await screen.findByRole('button', { name: 'More actions for alpha' }));
+  }
+
+  await user.click(await screen.findByRole('menuitem', { name: 'Report item' }));
+  const form = await screen.findByRole('dialog', { name: /^Report item/ });
+  await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
+  await mounted.hold(true);
+  await act(async () => {
+    invalidateConnectionReadiness('owner', 'west');
+    await requireConnectionReady('owner', 'west');
+  });
+  await mounted.hold(false);
+  connectAnew();
+  if (kind === 'list') {
+    mounted.set([observedRow(ROWS[0])]);
+  } else {
+    change();
+  }
+
+  await waitFor(() => {
+    expect(within(form).getByRole('button', { name: 'Open again' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+  return { ...mounted, form };
+}
+
+it.each(['list', 'item'] as const)('still offers to open a lapsed form of a %s page once the person has been on another tab and come back', async (kind) => {
+  const { tabs, form } = await lapsedForm(kind, { two: true });
+
+  act(() => {
+    tabs().activate('U');
+  });
+  act(() => {
+    tabs().activate('T');
+  });
+
+  await waitFor(() => {
+    expect(within(form).getByRole('button', { name: 'Open again' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
+it.each(['list', 'item'] as const)('says that the object of a lapsed form of a %s page is gone, where the page can tell', async (kind) => {
+  const { set, form } = await lapsedForm(kind);
+
+  // Somebody deletes the object meanwhile.
+  if (kind === 'list') {
+    set([]);
+  } else {
+    change({ gone: true });
+  }
+
+  await waitFor(() => {
+    expect(within(form).getByRole('alert')).toHaveTextContent('This resource is no longer here. It was deleted, or it left this view.');
+  });
+  expect(within(form).queryByRole('button', { name: 'Open again' })).toBeNull();
+  expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+});
+
+// Another cluster may hold objects under the same names and identities, as a copy of one does: what was typed was for the system the form was opened on.
+it.each([['list', false], ['item', false], ['list', true], ['item', true]] as const)('ends a lapsed form of a %s page whose connection came to reach another system (waiting for a person: %s)', async (kind, waiting) => {
+  const { moveConnection } = await lapsedForm(kind);
+
+  await moveConnection(waiting);
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: /^Report item/ })).toBeNull();
+  });
+  expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull();
+  expect(screen.queryByRole('dialog', { name: / failed$/ })).toBeNull();
+  expect(nativeActions.callHostAction).not.toHaveBeenCalled();
+});
+
+// A plugin whose process ends is loaded anew: its pages are new ones, and the form has to find the object on the one that is on screen then.
+it.each(['list', 'item'] as const)('opens a form of a %s page again with what was typed after its plugin was started again', async (kind) => {
+  const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
+  serveRowActions([descriptor]);
+  const { restart, set } = await mount(kind, kind === 'list' ? { rows: [observedRow(ROWS[0])], record: row => row.record, menu: false, outlet: false } : {});
+  await act(async () => undefined);
+  vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+  await act(async () => {
+    await requireConnectionReady('owner', 'west');
+  });
+  const user = userEvent.setup();
+  if (kind === 'list') {
+    openRow('alpha');
+  } else {
+    await user.click(await screen.findByRole('button', { name: 'More actions for alpha' }));
+  }
+
+  await user.click(await screen.findByRole('menuitem', { name: 'Report item' }));
+  const form = await screen.findByRole('dialog', { name: /^Report item/ });
+  await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
+
+  // The process connects anew, and what its pages read names the object under the new connection's authority.
+  connectAnew();
+  if (kind === 'list') {
+    set([observedRow(ROWS[0])]);
+  } else {
+    change();
+  }
+
+  await restart();
+  expect(screen.queryByRole('dialog', { name: / failed$/ })).toBeNull();
+  expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+
+  await waitFor(() => {
+    expect(within(form).getByRole('button', { name: 'Open again' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+  await user.click(within(form).getByRole('button', { name: 'Open again' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: /^Report item/ })).toBeVisible();
+  });
+  const again = screen.getByRole('dialog', { name: /^Report item/ });
+  expect(within(again).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+  await user.click(within(again).getByRole('button', { name: 'Report item' }));
+  expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
+});
+
+// The object's own page is not run while its connection is held, and its form has to outlast that.
+it('keeps a detail page’s form through a disconnect, and opens it again with what was typed once the connection is back', async () => {
+  const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
+  serveRowActions([descriptor]);
+  const { hold } = await mount('item');
+  await act(async () => undefined);
+  vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+  await act(async () => {
+    await requireConnectionReady('owner', 'west');
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'More actions for alpha' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Report item' }));
+  const form = await screen.findByRole('dialog', { name: /^Report item/ });
+  await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
+
+  await hold(true);
+  // The page is not run while the connection is held.
+  expect(screen.queryByRole('button', { name: 'More actions for alpha' })).toBeNull();
+  await act(async () => {
+    invalidateConnectionReadiness('owner', 'west');
+    await requireConnectionReady('owner', 'west');
+  });
+  expect(screen.queryByRole('dialog', { name: / failed$/ })).toBeNull();
+  expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+
+  await hold(false);
+  // The page reads the object again, under the authority of the new connection.
+  connectAnew();
+  change();
+  await waitFor(() => {
+    expect(within(form).getByRole('button', { name: 'Open again' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+  await user.click(within(form).getByRole('button', { name: 'Open again' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: /^Report item/ })).toBeVisible();
+  });
+  const again = screen.getByRole('dialog', { name: /^Report item/ });
+  expect(within(again).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+  await user.click(within(again).getByRole('button', { name: 'Report item' }));
+  expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
 });
 
 it('closes an opened action form on a retired visit', async () => {
@@ -1051,7 +1455,7 @@ it('closes an opened action form on a retired visit', async () => {
     tabs().activate('U');
     tabs().activate('T');
   });
-  expect(await screen.findByRole('dialog', { name: 'Action failed' })).toHaveTextContent(
+  expect(await screen.findByRole('dialog', { name: / failed$/ })).toHaveTextContent(
     'This action is no longer available for the current target.',
   );
   expect(nativeActions.callHostAction).not.toHaveBeenCalled();
@@ -1094,7 +1498,7 @@ it('MNR-T6: opens one row popup and resolves no action targets on list render or
   expect(counts.usePage).toBe(renders);
 });
 
-it.each(['row', 'header'] as const)('opens 100 warm %s menus without Wails calls or list renders', async (surface) => {
+it.each(['row', 'header'] as const)('opens warm %s menus again and again without Wails calls or list renders', async (surface) => {
   serveRowActions(rowActions);
   const baseline = baselineCounts();
   const readRow = vi.fn((row: Row) => row.record);
@@ -1112,7 +1516,8 @@ it.each(['row', 'header'] as const)('opens 100 warm %s menus without Wails calls
   const beforeCalls = wailsCallCounts();
   const beforeRenders = listRenders(baseline);
   const beforeConnections = connectionReads();
-  const openings = 100;
+  // Each row twice: what an opening that is not the first of its row costs.
+  const openings = 2 * rows.length;
   for (let index = 0; index < openings; index += 1) {
     const row = index % rows.length;
     if (surface === 'row') {
@@ -1154,7 +1559,7 @@ function performanceRows(observe?: (row: Row) => Row): Row[] {
 }
 
 function progressFixture() {
-  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
   return {
     feed: activity.feed,
     report(current: number) {
@@ -1174,7 +1579,7 @@ async function showOperations(report: (current: number) => void) {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Panel' }));
   await user.click(screen.getByRole('tab', { name: 'Operations' }));
-  const progress = screen.getByRole('progressbar', { name: 'Restart' });
+  const progress = await screen.findByRole('progressbar', { name: 'Restart' });
   expect(progress).toHaveAttribute('aria-valuetext', '0 of 100 items');
   return progress;
 }
@@ -2376,7 +2781,7 @@ it('redraws in place an item that a newer version does not allow, and allows aga
   await act(async () => {
     fireEvent.click(check());
   });
-  await screen.findByRole('dialog', { name: 'Action result' });
+  await screen.findByRole('dialog', { name: /^(Report|Inspect|Check|Share)[^:]*$/ });
   expect(nativeActions.callHostAction.mock.calls[0]?.[0]).toMatchObject({ request: { action: 'check', reference: { incarnation: 'observed-a' } } });
 });
 
@@ -2469,3 +2874,22 @@ it('says that nothing was done for an action chosen while the page reads its obj
   expect(nativeActions.callHostAction).not.toHaveBeenCalled();
   expect(told(notices())).toEqual([['host', 'Still reading. Nothing was done.', '', 'info']]);
 });
+
+it('lists what other plugins offer at the point of the list\'s rows when the Columns command opens, and keeps the chosen one on every row', async () => {
+  const backend = fakeBackend();
+  const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+  layouts.activate();
+  backend.answer();
+  const { notices } = await mount('list', { layouts });
+  expect(rowOutlet).not.toHaveBeenCalled();
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Columns' }));
+  await userEvent.click(await screen.findByRole('checkbox', { name: /^Always item · / }));
+  await userEvent.keyboard('{Escape}');
+  await userEvent.click(await screen.findByRole('button', { name: /^Always item · .* for alpha$/ }));
+
+  await waitFor(() => {
+    expect(told(notices())).toHaveLength(1);
+  });
+});
+

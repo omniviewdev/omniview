@@ -81,6 +81,7 @@ export function Attachments({ attachments, codec, locked }: AttachmentsProps) {
               <li key={picture.id} className={styles.picture} data-report-part="picture">
                 <button
                   type="button"
+                  tabIndex={0}
                   className={styles.thumb}
                   aria-label={`Zoom image ${index + 1}`}
                   onClick={() => {

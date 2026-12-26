@@ -82,6 +82,7 @@ function Lines({ node, depth, shared }: LinesProps) {
             {hasChildren || hasDetails ? (
               <button
                 type="button"
+                tabIndex={0}
                 id={`${id}-toggle`}
                 className={styles.toggle}
                 data-ov-part="toggle"

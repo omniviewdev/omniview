@@ -61,11 +61,12 @@
     padding-inline-start: var(--ov-spacing-8);
   }
 
-  /* The mark: an 8 px square swatch with the corners of a mark, in the colour of its tone. */
+  /* The mark: an 8 px square swatch with the corners of a mark, in the colour of its tone. It keeps the tone under forced colours, as the plot it explains does. */
   .mark {
     --_tone: var(--ov-fg-muted);
 
     flex: none;
+    forced-color-adjust: none;
     box-sizing: border-box;
     inline-size: 8px;
     block-size: 8px;

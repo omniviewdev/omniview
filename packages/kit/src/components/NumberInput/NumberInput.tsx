@@ -17,6 +17,10 @@ export type NumberInputProps = {
   readonly onValueChange: (value: string) => void;
   /** Enter, or a step by the arrows, Page Up, Page Down or a stepper: apply the text (design S125). Called with the text it applies. */
   readonly onCommit?: ((value: string) => void) | undefined;
+  /** The number a step begins at while the field is empty, where one is known (what the server uses). Without it the steps are off while the field is empty: a step never invents where it starts. */
+  readonly start?: string | undefined;
+  /** Enter was pressed in the field: what a form does with Enter in a field. A step is not this. */
+  readonly onEnter?: (() => void) | undefined;
   /** Focus left the control (not for another part of it), and no composition is open. */
   readonly onBlur?: (() => void) | undefined;
   /** Escape while the field has a draft: put the applied value back. With no draft Escape goes on to the dialog or page. */
@@ -60,6 +64,8 @@ export function NumberInput({
   value,
   onValueChange,
   onCommit,
+  onEnter,
+  start,
   onBlur,
   onRevert,
   dirty,
@@ -82,9 +88,12 @@ export function NumberInput({
   const lo = min === undefined ? null : fromNumber(min);
   const hi = max === undefined ? null : fromNumber(max);
   const number = parseDecimal(value);
+  // What a step goes from: the number in the field, or the known one while the field is empty. None: there is no step.
+  const base = number ?? (value.trim() === '' && start !== undefined ? parseDecimal(start) : null);
   // Not a number the field can hold: outside the bounds, or between two steps of the grid (it starts at the minimum, else 0).
   const offGrid = number !== null && ((lo !== null && compare(number, lo) < 0) || (hi !== null && compare(number, hi) > 0) || !isOnGrid(number, lo ?? ZERO, stepBy));
-  const written = number !== null && !offGrid ? formatDecimal(number) : undefined;
+  // What assistive technology is told: the number the field holds, also one the bounds or the grid refuse; without it a reader is told 0.
+  const written = number !== null ? formatDecimal(number) : undefined;
   const shown = written === undefined || !Number.isFinite(Number(written)) ? undefined : Number(written);
   const pageSteps = min !== undefined && max !== undefined ? Math.max(1, Math.round((max - min) / by / 10)) : 10;
 
@@ -102,16 +111,24 @@ export function NumberInput({
       return 'Read-only';
     }
 
-    if (number !== null && direction < 0 && lo !== null && compare(number, lo) <= 0) {
+    if (base === null) {
+      return 'Type a number first';
+    }
+
+    if (direction < 0 && lo !== null && compare(base, lo) <= 0) {
       return `Minimum is ${formatDecimal(lo)}`;
     }
 
-    return number !== null && direction > 0 && hi !== null && compare(number, hi) >= 0 ? `Maximum is ${formatDecimal(hi)}` : undefined;
+    return direction > 0 && hi !== null && compare(base, hi) >= 0 ? `Maximum is ${formatDecimal(hi)}` : undefined;
   };
 
-  /** The next number of a stepper: from the number, or from the minimum when the text is not one, kept inside the bounds. */
+  /** The next number of a stepper, kept inside the bounds. A step that is off has nowhere to go from and changes nothing. */
   const stepped = (direction: 1 | -1): string => {
-    const next = add(number ?? lo ?? ZERO, times(stepBy, direction));
+    if (base === null) {
+      return value;
+    }
+
+    const next = add(base, times(stepBy, direction));
     if (hi !== null && compare(next, hi) > 0) {
       return formatDecimal(hi);
     }
@@ -127,11 +144,11 @@ export function NumberInput({
     const { key } = event;
     if (key === 'ArrowUp' || key === 'ArrowDown' || key === 'PageUp' || key === 'PageDown') {
       event.preventDefault();
-      if (control.locked || number === null || offGrid) {
+      if (control.locked || base === null || offGrid) {
         return;
       }
 
-      const next = add(number, times(stepBy, (key === 'ArrowUp' || key === 'PageUp' ? 1 : -1) * (key.startsWith('Page') ? pageSteps : 1)));
+      const next = add(base, times(stepBy, (key === 'ArrowUp' || key === 'PageUp' ? 1 : -1) * (key.startsWith('Page') ? pageSteps : 1)));
       // A step past a bound does nothing: the number is never corrected for the user.
       if ((lo === null || compare(next, lo) >= 0) && (hi === null || compare(next, hi) <= 0)) {
         apply(formatDecimal(next));
@@ -141,6 +158,7 @@ export function NumberInput({
     } else if (key === 'Enter') {
       event.preventDefault();
       onCommit?.(value);
+      onEnter?.();
     } else if (key === 'Escape' && dirty === true) {
       event.preventDefault();
       event.stopPropagation();
@@ -191,6 +209,8 @@ export function NumberInput({
         role="spinbutton"
         value={value}
         placeholder={placeholder}
+        // A placeholder is read whole: the field is as wide as it where it is longer than the 6 characters.
+        data-ov-wide={placeholder !== undefined && placeholder.length > 6 ? 'true' : undefined}
         readOnly={control.locked}
         required={control.required}
         autoComplete="off"
