@@ -526,8 +526,6 @@ func (c *controller) StartResourcePortForwardingSession(
 }
 
 // startForward starts a forward and files it. attempt is the start again it is part of, or nil.
-//
-//nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) startForward(
 	ctx context.Context,
 	pluginID, connectionID string,
@@ -554,28 +552,9 @@ func (c *controller) startForward(
 	)
 	// Read before anything is looked up: what is admitted or found from here on may be of the connection as it was before a move.
 	closes := c.closesOf(pluginID, connectionID)
-	var reference *resourcev2.ResourceReference
-	var route *resourcev2.AccessRoute
-	switch connection := opts.Connection.(type) {
-	case networker.PortForwardResourceConnection:
-		reference, route = connection.Reference, connection.Route
-	case *networker.PortForwardResourceConnection:
-		if connection != nil {
-			reference, route = connection.Reference, connection.Route
-		}
-	}
-	if reference != nil {
-		if c.referenceAdmitter == nil {
-			return nil, resourcev2.NewError("UNSUPPORTED", "Resource reference admission is unavailable.")
-		}
-		if route == nil || route.Connection != connectionID {
-			return nil, resourcev2.NewError("INVALID_REQUEST", "Resource route does not match the selected connection.")
-		}
-		admitted, err := c.referenceAdmitter(ctx, "networker.StartResourcePortForwardingSession", pluginID, *route, *reference)
-		if err != nil {
-			return nil, err
-		}
-		ctx = admitted
+	ctx, err := c.admitted(ctx, pluginID, connectionID, opts)
+	if err != nil {
+		return nil, err
 	}
 
 	c.logger.Infow(ctx, "StartResourcePortForwardingSession: request received",
@@ -639,40 +618,82 @@ func (c *controller) startForward(
 	)
 
 	span.SetAttributes(attribute.String("session_id", session.ID))
+	if err = c.file(pctx, provider, sessionIndex{pluginID: pluginID, connectionID: connectionID}, session, opts, closes, attempt); err != nil {
+		return nil, err
+	}
+
+	c.tell(PortForwardSessionCreated, session)
+
+	return session, nil
+}
+
+// admitted is ctx with what the resource that is forwarded was admitted for, where the start names one by its reference.
+func (c *controller) admitted(
+	ctx context.Context,
+	pluginID, connectionID string,
+	opts networker.PortForwardSessionOptions,
+) (context.Context, error) {
+	var reference *resourcev2.ResourceReference
+	var route *resourcev2.AccessRoute
+	switch connection := opts.Connection.(type) {
+	case networker.PortForwardResourceConnection:
+		reference, route = connection.Reference, connection.Route
+	case *networker.PortForwardResourceConnection:
+		if connection != nil {
+			reference, route = connection.Reference, connection.Route
+		}
+	}
+	if reference == nil {
+		return ctx, nil
+	}
+	if c.referenceAdmitter == nil {
+		return nil, resourcev2.NewError("UNSUPPORTED", "Resource reference admission is unavailable.")
+	}
+	if route == nil || route.Connection != connectionID {
+		return nil, resourcev2.NewError("INVALID_REQUEST", "Resource route does not match the selected connection.")
+	}
+	return c.referenceAdmitter(ctx, "networker.StartResourcePortForwardingSession", pluginID, *route, *reference)
+}
+
+// file keeps a forward that the plugin made. One that is not wanted any more is closed instead, before a window hears of it: its connection moved (closes counts
+// the closes of the connection when the start began), or it was stopped while it started.
+func (c *controller) file(
+	pctx *sdktypes.PluginContext,
+	provider Provider,
+	of sessionIndex,
+	session *networker.PortForwardSession,
+	opts networker.PortForwardSessionOptions,
+	closes uint64,
+	attempt *restart,
+) error {
 	c.mu.Lock()
-	if c.closes[sessionIndex{pluginID: pluginID, connectionID: connectionID}] != closes {
+	if c.closes[of] != closes {
 		// The connection was found to reach another system while the plugin made this one: it forwards to the old address.
 		c.mu.Unlock()
 		if _, closeErr := provider.ClosePortForwardSession(pctx, session.ID); closeErr != nil {
-			c.logger.Errorw(ctx, "a port forward made for a moved connection could not be closed",
-				"pluginID", pluginID, "sessionID", session.ID, "errorClass", telemetryutil.ErrorClass(closeErr))
+			c.logger.Errorw(pctx.Context, "a port forward made for a moved connection could not be closed",
+				"pluginID", of.pluginID, "sessionID", session.ID, "errorClass", telemetryutil.ErrorClass(closeErr))
 		}
-		return nil, resourcev2.NewError("CONFLICT", "This connection now points at another cluster.")
+		return resourcev2.NewError("CONFLICT", "This connection now points at another cluster.")
 	}
 	if attempt != nil && attempt.withdrawn {
 		c.mu.Unlock()
 		_, closeErr := provider.ClosePortForwardSession(pctx, session.ID)
 		if closeErr == nil {
-			return nil, conflict("Forward was stopped", "The forward was stopped while it started.")
+			return conflict("Forward was stopped", "The forward was stopped while it started.")
 		}
 		// It runs all the same, so it is listed: a person can see it and stop it.
-		c.logger.Errorw(ctx, "a port forward that was stopped while it started could not be closed",
-			"pluginID", pluginID, "sessionID", session.ID, "errorClass", telemetryutil.ErrorClass(closeErr))
+		c.logger.Errorw(pctx.Context, "a port forward that was stopped while it started could not be closed",
+			"pluginID", of.pluginID, "sessionID", session.ID, "errorClass", telemetryutil.ErrorClass(closeErr))
 		c.mu.Lock()
 	}
-	c.sessionIndex[session.ID] = sessionIndex{
-		pluginID:     pluginID,
-		connectionID: connectionID,
-	}
+	c.sessionIndex[session.ID] = of
 	if attempt != nil {
 		attempt.started = session.ID
 	}
-	c.keepLocked(pluginID, *session, opts)
+	c.keepLocked(of.pluginID, *session, opts)
 	c.mu.Unlock()
-
-	c.tell(PortForwardSessionCreated, session)
-
-	return session, nil
+	return nil
 }
 
 // ClosePortForwardSession closes a port forward session.

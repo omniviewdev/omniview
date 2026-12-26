@@ -18,6 +18,7 @@ import (
 // with how it ended as its state. It stays listed until it is closed.
 const PortForwardSessionEnded = "core/networker/portforward/ended"
 
+//nolint:gochecknoinits // Wails discovers event types only from direct RegisterEvent calls, which it asks to be made in init functions.
 func init() {
 	application.RegisterEvent[*networker.PortForwardSession](PortForwardSessionEnded)
 }
