@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 35,
+  "revision": 36,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:34d0d759bdc0d9ea362d9255803c9772cf788a3dc60a54291b267b7f6d24bd38",
+  "digest": "sha256:b642f249b62fd4730f0c57ae78b06f12890bbbe0ec03d8e5807ba2b16855b391",
   "items": [
     {
       "key": "export:AccessChip",
@@ -11802,6 +11802,10 @@
       "since": 15
     },
     {
+      "key": "member:PageHeaderProps.tile.marked",
+      "since": 36
+    },
+    {
       "key": "member:PageHeaderProps.tile.tone",
       "since": 0
     },
@@ -11940,6 +11944,10 @@
     {
       "key": "member:PageTileProvider.(0).tile.image",
       "since": 15
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile.marked",
+      "since": 36
     },
     {
       "key": "member:PageTileProvider.(0).tile.tone",
@@ -13156,6 +13164,10 @@
     {
       "key": "member:ResourceGlyphProps.label",
       "since": 0
+    },
+    {
+      "key": "member:ResourceGlyphProps.marked",
+      "since": 36
     },
     {
       "key": "member:ResourceGlyphProps.size",
@@ -16900,6 +16912,10 @@
     {
       "key": "member:VisualRef.fallback",
       "since": 0
+    },
+    {
+      "key": "member:VisualRef.marked",
+      "since": 36
     },
     {
       "key": "member:VisualRef.type",

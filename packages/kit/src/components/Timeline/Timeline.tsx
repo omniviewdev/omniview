@@ -258,7 +258,7 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
     >
       {row.visual === undefined ? text : (
         <span className={styles.identity}>
-          <ResourceGlyph data-ov-part="visual" visual={row.visual.visual} type={row.visual.type} fallback={fallbackOf(row.visual)} size={16} label={row.label} />
+          <ResourceGlyph data-ov-part="visual" visual={row.visual.visual} type={row.visual.type} fallback={fallbackOf(row.visual)} marked={row.visual.marked} size={16} label={row.label} />
           {text}
         </span>
       )}

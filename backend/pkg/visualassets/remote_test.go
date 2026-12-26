@@ -627,9 +627,9 @@ func TestAFullTableLetsGoOfWhatNobodyLooksAt(t *testing.T) {
 	for i := range remoteEntries {
 		r.entries[fmt.Sprintf("https://host%d.dev/a.svg", i)] = remoteEntry{Used: now}
 	}
-	require.False(t, r.roomLocked(now))
+	require.False(t, r.roomLocked(now, false))
 	r.entries["https://host0.dev/a.svg"] = remoteEntry{Used: now.Add(-2 * time.Hour)}
-	require.True(t, r.roomLocked(now))
+	require.True(t, r.roomLocked(now, false))
 	require.NotContains(t, r.entries, "https://host0.dev/a.svg")
 	require.Len(t, r.entries, remoteEntries-1)
 }
@@ -772,4 +772,56 @@ func TestAHostThatEndsTheConnectionHasFailed(t *testing.T) {
 			require.Equal(t, 16*time.Hour, remote.dueIn(entry, false, entry.Checked))
 		})
 	}
+}
+
+func TestBorrowedURLsHaveAPartOfTheTable(t *testing.T) {
+	assets, err := Open(t.TempDir())
+	require.NoError(t, err)
+	defer assets.Close()
+	var calls atomic.Int32
+	client := newArtworkClient(nil)
+	client.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+	})
+	dir := t.TempDir()
+	var enabled atomic.Bool
+	enabled.Store(true)
+	remote, err := NewRemote(RemoteOptions{Store: assets, Dir: dir, Enabled: enabled.Load, Client: client})
+	require.NoError(t, err)
+	at := func(i int) string { return fmt.Sprintf("https://host%d.dev/a.svg", i) }
+	held := func(r *Remote) (int, int) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		borrowed := 0
+		for _, entry := range r.entries {
+			if entry.Borrowed {
+				borrowed++
+			}
+		}
+		return len(r.entries), borrowed
+	}
+	for i := range remoteEntries + 100 {
+		remote.Borrow(t.Context(), at(i))
+	}
+	all, borrowed := held(remote)
+	require.Equal(t, [2]int{remoteBorrowed, remoteBorrowed}, [2]int{all, borrowed})
+	remote.Resolve(t.Context(), at(0)) // one is installed: it no longer counts
+	remote.Return(at(0))
+	_, borrowed = held(remote)
+	require.Equal(t, remoteBorrowed-1, borrowed)
+	require.Eventually(t, func() bool { return calls.Load() == remoteBorrowed }, 30*time.Second, time.Millisecond)
+	remote.Return(at(1))
+	remote.mu.Lock()
+	require.True(t, remote.entries[at(1)].returned)
+	require.False(t, remote.entries[at(0)].returned, "a release still shows it")
+	remote.mu.Unlock()
+	remote.Close()
+
+	// The part is the same after a restart.
+	remote, err = NewRemote(RemoteOptions{Store: assets, Dir: dir, Enabled: enabled.Load, Client: client})
+	require.NoError(t, err)
+	defer remote.Close()
+	_, borrowed = held(remote)
+	require.Equal(t, remoteBorrowed-1, borrowed)
 }

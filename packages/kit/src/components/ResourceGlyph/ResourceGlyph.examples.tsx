@@ -35,3 +35,13 @@ export const Badged = () => (
     </Stack>
   </VisualSourceProvider>
 );
+
+/** What the glyph says (an upgrade) stays as a mark once the object's own visual takes its place. Until then it is drawn alone. */
+export const Marked = () => (
+  <VisualSourceProvider source={source}>
+    <Stack direction="row" gap={8}>
+      <ResourceGlyph visual="res:unmatched" fallback="arrow-up" marked size={32} />
+      <ResourceGlyph visual="res:checkout" fallback="arrow-up" marked size={32} />
+    </Stack>
+  </VisualSourceProvider>
+);

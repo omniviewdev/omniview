@@ -53,7 +53,7 @@ export const keyFits = (text: string): boolean => withinBytes(text, SUBJECT_LIMI
 const nameFits = (text: string): boolean => text.length <= SUBJECT_LIMITS.fallback;
 
 /**
- * A subject as the model keeps it: only `visual`, `type` and `fallback`, each a non-empty line within its bound (a member that is not one is dropped alone), frozen, in that order. `undefined` for what is not an object and for
+ * A subject as the model keeps it: only `visual`, `type` and `fallback`, each a non-empty line within its bound (a member that is not one is dropped alone), and `marked` when it is true, frozen, in that order. `undefined` for what is not an object and for
  * a subject that holds nothing.
  */
 export function normaliseSubject(input: unknown): VisualSubject | undefined {
@@ -72,8 +72,9 @@ export function normaliseSubject(input: unknown): VisualSubject | undefined {
     ...(visual === undefined ? {} : { visual }),
     ...(type === undefined ? {} : { type }),
     ...(fallback === undefined ? {} : { fallback }),
+    ...(input.marked === true ? { marked: true } : {}),
   });
 }
 
 /** Whether two subjects say the same: a selector that compares them keeps its old answer, so what draws the glyph renders only when the glyph's identity changed. */
-export const sameSubject = (a: VisualSubject | undefined, b: VisualSubject | undefined): boolean => a === b || (a?.visual === b?.visual && a?.type === b?.type && a?.fallback === b?.fallback);
+export const sameSubject = (a: VisualSubject | undefined, b: VisualSubject | undefined): boolean => a === b || (a?.visual === b?.visual && a?.type === b?.type && a?.fallback === b?.fallback && a?.marked === b?.marked);

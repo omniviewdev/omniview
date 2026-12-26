@@ -48,6 +48,11 @@ export type ResourceGlyphProps = {
   readonly label?: string | undefined;
   /** The glyph only decorates the words beside it: no resolved identity is announced. */
   readonly decorative?: boolean | undefined;
+  /**
+   * The glyph (the default of `type`, else `fallback`) stays as a mark in the corner once the object's own visual takes its place. Give it where the glyph says what the words beside it do not: an upgrade, the type of a thing among others. A
+   * `badge` is drawn in its place.
+   */
+  readonly marked?: boolean | undefined;
   /** Another object's visual in the corner: the resource a tool's session belongs to. */
   readonly badge?: ResourceGlyphBadge | undefined;
 } & DataAttributes;
@@ -85,6 +90,10 @@ export function useVisualSource(): VisualSource | undefined {
   return useContext(VisualSourceContext);
 }
 
+/** Whether `own` draws something else than `kind`, the default of the type: a visual that only sets a colour or an identity leaves the glyph where it is. */
+const replaces = (own: TileVisual | undefined, kind: TileVisual | undefined): boolean =>
+  own !== undefined && own !== kind && (own.src !== undefined || own.icon !== undefined) && (own.src !== kind?.src || own.icon !== kind?.icon);
+
 /** Words for comparison: lower case, every run of what is not a letter or a digit one space, padded so a match is whole words. */
 const words = (text: string): string => ` ${text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
 
@@ -102,9 +111,10 @@ function Badged({ source, badge, ...tile }: Omit<KindTileProps, 'badge'> & { rea
   return <KindTile {...dataAttributes(tile)} icon={tile.icon} tone={tile.tone} size={tile.size} visual={tile.visual} visualLabel={tile.visualLabel} badge={{ ...resolved, fallback: badge.fallback }} />;
 }
 
-function Glyph({ visual, type, fallback, brand, tone, size, label, decorative, badge, ...rest }: ResourceGlyphProps) {
+function Glyph({ visual, type, fallback, brand, tone, size, label, decorative, marked, badge: given, ...rest }: ResourceGlyphProps) {
   const source = useContext(VisualSourceContext);
   const resolved = useResolved(source, visual, type);
+  const badge = given ?? (marked && visual && replaces(resolved, type ? source?.get(type) : undefined) ? { type, fallback } : undefined);
   const visualLabel = decorative ? undefined : spoken(resolved?.identity, label);
   if (resolved === undefined && badge === undefined && size !== 32 && isBrandMarkId(brand)) {
     return <BrandMark {...dataAttributes(rest)} brand={brand} icon={fallback} tone={tone} size={size} />;
@@ -136,7 +146,7 @@ function sameProps(previous: ResourceGlyphProps, next: ResourceGlyphProps): bool
 
 /**
  * A resource's glyph: the visual the host resolved for `visual`, else the default of `type`, else the mark of `brand`, else `fallback`, in a `KindTile`, with another
- * resource's glyph as a corner badge when `badge` is given. It subscribes to its keys alone, through the nearest `VisualSourceProvider`, and
+ * resource's glyph as a corner badge when `badge` is given, or what it would draw itself without the object's own visual when it is `marked`. It subscribes to its keys alone, through the nearest `VisualSourceProvider`, and
  * re-renders only when one of them changes or a prop does (a badge given inline compares by its members). Props are closed; `data-*` passes through.
  * @category Icons & identity
  * @icon package

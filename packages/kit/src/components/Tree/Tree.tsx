@@ -167,7 +167,7 @@ const Row = memo(function Row({ node, index, level, expandable, expanded, setSiz
       </span>
       {glyphs ? (
         <span className={styles.glyph} data-ov-part="glyph" aria-hidden="true">
-          {node.visual === undefined ? null : <ResourceGlyph visual={node.visual.visual} type={node.visual.type} fallback={fallbackOf(node.visual)} size={16} />}
+          {node.visual === undefined ? null : <ResourceGlyph visual={node.visual.visual} type={node.visual.type} fallback={fallbackOf(node.visual)} marked={node.visual.marked} size={16} />}
         </span>
       ) : null}
       <span className={styles.label} data-ov-part="label" data-ov-clip="">

@@ -247,6 +247,12 @@ func (a *askedArtwork) Resolve(_ context.Context, url string) (visualassets.Asse
 	return visualassets.Asset{}, false
 }
 
+func (a *askedArtwork) Borrow(ctx context.Context, url string) (visualassets.Asset, bool) {
+	return a.Resolve(ctx, url)
+}
+
+func (*askedArtwork) Return(string) {}
+
 func (*askedArtwork) Subscribe(func(string, visualassets.Asset)) func() { return func() {} }
 
 // The artwork forgives its failures when it is on again, so it has to know that it was off.
