@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 19,
+  "revision": 20,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:991fa66224d3eff0d6a5d3eb35803f030c73ab279c4945b31a1aa65116acf894",
+  "digest": "sha256:f9a44af34a97afa01fc920624bc441166e14e634939da918ff0f7cd4c47540e4",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -487,6 +487,10 @@
     {
       "key": "export:PanelV1",
       "since": 0
+    },
+    {
+      "key": "export:PickFolderResultV1",
+      "since": 20
     },
     {
       "key": "export:PortForwardEndReasonV1",
@@ -1191,6 +1195,10 @@
     {
       "key": "member:CustomPageContextV1.settings.open",
       "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.settings.pickFolder",
+      "since": 20
     },
     {
       "key": "member:CustomPageV1.Body",
