@@ -34,12 +34,6 @@ const (
 	actionEntry    = "alpha/action/opaque/items/calculate"
 )
 
-func serveDescribe(h *harness) {
-	h.relay.mu.Lock()
-	defer h.relay.mu.Unlock()
-	h.relay.listing.AddTool(describeCatalogTool(), h.relay.describeCatalog)
-}
-
 // twoRoutes is the lazy provider with a second connection that nothing has started.
 type twoRoutes struct{ *lazyCatalogProvider }
 
@@ -63,7 +57,6 @@ func entriesRig(t *testing.T, source *generatedNativeSource, wrap func(*lazyCata
 	h.relay.resync()
 	t.Cleanup(h.relay.Catalog().HoldResources())
 	h.relay.Catalog().Wait()
-	serveDescribe(h)
 	return h, provider
 }
 
@@ -115,7 +108,7 @@ func accepts(t *testing.T, schema any, arguments map[string]any) {
 func catalogReadsOf(provider *lazyCatalogProvider) int {
 	provider.catalogMu.Lock()
 	defer provider.catalogMu.Unlock()
-	return provider.catalogCalls
+	return int(provider.catalogCalls.Load())
 }
 
 func TestADescriptionOfAResourceEntryIsWhatItsCallTakes(t *testing.T) {
@@ -355,7 +348,8 @@ func TestADescriptionAsksWhereTheCatalogOperationAsks(t *testing.T) {
 	for _, entry := range out.Entries {
 		assert.Equal(t, codeForbidden, entry.Error)
 		assert.Equal(t, noteNeedsYes, entry.Note)
-		assert.NotEmpty(t, entry.Title, "what a search shows stays")
+		assert.Empty(t, entry.Title+entry.Kind+entry.Summary, "nothing of what the discover tool gives")
+		assert.Empty(t, entry.Connections)
 		assert.Nil(t, entry.InputSchema)
 		assert.Empty(t, entry.Digest+entry.Call+entry.Connection)
 		assert.Nil(t, entry.AsksPerson)
@@ -455,7 +449,6 @@ func TestADescriptionNamesTheConnectionThatItDescribes(t *testing.T) {
 	assert.Equal(t, "route-a", describeOne(t, h.connect(t, nil), enumerateEntry).Connection)
 
 	hub := catalogHarness(t, 0)
-	serveDescribe(hub)
 	session := hub.connect(t, nil)
 	assert.Equal(t, "test", describeOne(t, session, "kubernetes/connection-action/list_namespaces", "test").Connection)
 	assert.Empty(t, describeOne(t, session, "alpha/plugin-action/ping").Connection)
@@ -640,7 +633,6 @@ func TestHostileDescriptionArgumentsAreRefusedBeforeAnythingIsRead(t *testing.T)
 // The schemas of hub actions and host tools are the published ones, without the connection, and are read of no plugin.
 func TestADescriptionOfAHubActionAndAHostTool(t *testing.T) {
 	h := catalogHarness(t, 0)
-	serveDescribe(h)
 	session := h.connect(t, nil)
 	entries, _ := describeEntries(t, session, map[string]any{argIDs: []string{
 		"kubernetes/connection-action/list_namespaces", "alpha/plugin-action/ping", "kubernetes/connection-action/delete_resource",
@@ -679,7 +671,6 @@ func TestADescriptionHidesACredentialAndKeepsItsDigest(t *testing.T) {
 	publishPolicy(h.relay, func(c *Config) {
 		c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
 	})
-	serveDescribe(h)
 	session := h.connect(t, nil)
 	const id = "kubernetes/connection-action/rotate"
 	entries, text := describeEntries(t, session, map[string]any{argIDs: []string{id}})
@@ -708,7 +699,6 @@ func TestADescriptionThatDoesNotFitSaysSo(t *testing.T) {
 		c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
 		c.Response.Bytes = agentout.MinPersonBytes
 	})
-	serveDescribe(h)
 	session := h.connect(t, nil)
 	const wide, small = "kubernetes/connection-action/wide", "kubernetes/connection-action/list_namespaces"
 

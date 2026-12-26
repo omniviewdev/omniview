@@ -60,7 +60,7 @@ func TestNamesOnTheWireOfTheFixtureEstateAreStable(t *testing.T) {
 
 	longest := strings.Repeat("p", 63)
 	longTool := strings.Repeat("t", 64)
-	var wantTools []string
+	wantTools := catalogToolNames()
 	for _, id := range []string{"acme-widgets.v2", "aws", "containers", "gadget-9", "kubernetes", longest, "vault"} {
 		for _, tool := range []string{"list_connections", "list_things", longTool, "ping", "resource_action", "resource_discover", "resource_read", "resource_telemetry", "resource_write", "sync_all_2"} {
 			wantTools = append(wantTools, id+"_"+tool)

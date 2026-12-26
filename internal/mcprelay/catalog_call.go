@@ -26,6 +26,7 @@ const (
 
 	catalogNoEntry          = codeNotFound + ": " + noteNoEntry
 	catalogNoConnection     = codeNotFound + ": " + noteNoConnection
+	catalogNotAllowed       = codeForbidden + ": " + noteNotAllowed
 	catalogDescribeAgain    = codeDescriptorChanged + ": The entry changed since it was described. Describe it again."
 	catalogUseCall          = codeUseCall + ": This entry is not a read. Call it with " + callToolName + "."
 	catalogNeedsConnection  = actions.MCPConnectionID + " is required; call " + connectionsToolName
@@ -40,15 +41,13 @@ const (
 // callCatalogTool is the listing of the call of any entry.
 func callCatalogTool() *mcp.Tool {
 	return entryCallTool(callToolName, "Call tool", false,
-		"Run one entry that a search found. Describe it first: give its id, its digest and arguments that fit its "+
-			"input schema. It may change or delete things.")
+		"Run one entry that a search found; describe it first. It may change or delete things.")
 }
 
 // callReadCatalogTool is the listing of the call of an entry that only reads.
 func callReadCatalogTool() *mcp.Tool {
 	return entryCallTool(callReadToolName, "Call read tool", true,
-		"Run one read that a search found. Describe it first: give its id, its digest and arguments that fit its "+
-			"input schema.")
+		"Run one read that a search found. Describe it first.")
 }
 
 func entryCallTool(name, title string, reads bool, description string) *mcp.Tool {
@@ -63,12 +62,12 @@ func entryCallTool(name, title string, reads bool, description string) *mcp.Tool
 		InputSchema: map[string]any{
 			actions.SchemaKeyType: actions.SchemaTypeObject,
 			actions.SchemaKeyProperties: map[string]any{
-				argEntryID:              text("The id of the entry, as a search gave it."),
-				argDigest:               text("The digest of the entry, as its description gave it."),
-				actions.MCPConnectionID: text("The connection to run on. Leave it out where the entry has only one, or none."),
+				argEntryID:              text("From the search."),
+				argDigest:               text("From its description."),
+				actions.MCPConnectionID: text("Leave out if the entry has one connection, or none."),
 				argArguments: map[string]any{
 					actions.SchemaKeyType:        actions.SchemaTypeObject,
-					actions.SchemaKeyDescription: "What the input schema of the entry takes.",
+					actions.SchemaKeyDescription: "Fits its input schema.",
 				},
 			},
 			actions.SchemaKeyRequired:             []string{argEntryID, argDigest, argArguments},
@@ -130,6 +129,9 @@ func resolveCall(
 	}
 	connection, known := entryConnection(snapshot.Inventory, access, found, asked.ConnectionID)
 	if !known {
+		if view.notAllowed(snapshot.Inventory, found.Entry, asked.ConnectionID) {
+			return out, catalogNotAllowed
+		}
 		// A connection that the agent may not use and one that is not there are one answer.
 		return out, catalogNoConnection
 	}
@@ -202,7 +204,21 @@ func (r *Relay) callEntry(requestCtx context.Context, req *mcp.CallToolRequest, 
 	if !ok {
 		return r.refusalResult(callArgsRefused), nil
 	}
-	call, refusal := resolveCall(r.builder.Snapshot(), r.catalogAccess(), &asked, readsOnly)
+	view := r.catalogAccess()
+	code, note := "", ""
+	if asked.ConnectionID != "" {
+		code, note = r.connect(requestCtx, ctx, req, view, pluginOf(asked.ID), asked.ConnectionID)
+	}
+	call, refusal := resolveCall(r.builder.Snapshot(), view, &asked, readsOnly)
+	if refusal == catalogNoEntry {
+		named, more := view.unconnected(r.builder.Snapshot().Inventory, pluginOf(asked.ID))
+		switch {
+		case code != "":
+			refusal = code + ": " + note
+		case asked.ConnectionID == "" && (more || len(named) > 0):
+			refusal += " " + unconnectedNote(named, more)
+		}
+	}
 	if refusal != "" {
 		if call.subject != nil {
 			r.authority.refuseTool(context.WithValue(ctx, calledAsKey{}, calledAs{

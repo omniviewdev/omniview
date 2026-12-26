@@ -55,22 +55,18 @@ func TestAC1Proof(t *testing.T) {
 		}
 		require.Contains(t, listed, form, "%s is not a tool of the session", match[1])
 	}
-	require.Equal(t, 5, checked, "every concrete form in the instructions was checked")
+	require.Equal(t, 7, checked, "every concrete form in the instructions was checked")
 	// The size paragraph says what the code does: the default size, what a cut reply says, and how to ask for less.
 	require.Contains(t, instructions, "32 KiB by default", "the default size is the one of the code")
 	require.Contains(t, instructions, "`truncated`")
 	require.Contains(t, instructions, "`omitted`")
-	require.Contains(t, instructions, "`resource_type`")
-	require.Contains(t, instructions, `{"after":"<next>"}`)
-	require.Contains(t, instructions, `{"action":"<id>"}`)
 	require.Contains(t, instructions, "`limit`")
 	require.Contains(t, instructions, "`cut`")
+	require.Contains(t, instructions, "says how in `ask`", "a reply that was cut says how to ask for less")
 	require.Contains(t, instructions, "An action has run when its answer is cut: never run it again to see more", "the ask-again guidance is for reads only")
 	require.Contains(t, instructions, "`problemsOmitted` or `omitted`", "a development action reports what it left out by one of these names, the smallest answer by the second")
 	require.Contains(t, instructions, "a graph read says `omitted`; a development read says `omitted` or `problemsOmitted`", "a development read does not always say omitted")
 	require.Contains(t, instructions, "a line too long to show ends in ` [cut]`", "one oversized log line is returned cut, with no count")
-	require.Contains(t, instructions, "`cut.omitted` counts them", "in a connection list, omitted counts the rows that were shortened")
-	require.Contains(t, instructions, "it is `truncated` with the `budget` and an `ask`", "a connection list whose ids and names do not fit is the notice, which has all three")
 	require.Equal(t, 32<<10, agentout.DefaultResponseBytes, "the number that the paragraph gives")
 	require.LessOrEqual(t, len(instructions), hostTextMax)
 

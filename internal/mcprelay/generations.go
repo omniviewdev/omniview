@@ -772,6 +772,7 @@ func (r *Relay) newGeneration(text string) *generation {
 		sessions: map[*mcp.ServerSession]*genSession{},
 		leases:   0,
 	}
+	r.addCatalogTools(server)
 	server.AddReceivingMiddleware(r.gens.tracking(g))
 	server.AddSendingMiddleware(r.gens.pingWhenIdle(r.keepAlive))
 	server.AddReceivingMiddleware(r.observeMiddleware())

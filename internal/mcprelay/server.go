@@ -1120,7 +1120,7 @@ func finalizeToolName(entries []ToolInfo) {
 	for i := range entries {
 		tool := &entries[i]
 		if tool.Host {
-			if tool.Status == StatusOK && hostClaims > 1 {
+			if tool.Status == StatusOK && (hostClaims > 1 || isCatalogTool(tool.MCPName)) {
 				tool.Status = StatusConflict
 			}
 			continue
