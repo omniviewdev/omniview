@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
@@ -103,6 +104,12 @@ func (r *Relay) callHost(ctx context.Context, t ToolInfo, argsJSON []byte) (tool
 	}
 	if !validHostToolJSON(call.input, argsJSON) {
 		return hostSchemaFailure("arguments do not match the tool's schema", sdkaction.OutcomeFailed), nil
+	}
+	if !t.ReadOnly {
+		// A family writes in one step: from here its agent ends it no more.
+		if err := actions.KeepRunning(ctx); err != nil {
+			return toolcatalog.HostResult{Reply: nil, Outcome: sdkaction.OutcomeCancelled}, err
+		}
 	}
 	reply, err := call.handler(ctx, argsJSON)
 	if err == nil && reply.Reply != nil && !reply.IsError && call.output != nil &&

@@ -125,6 +125,8 @@ const errWindowsAddressInUse = syscall.Errno(10048)
 
 // Relay owns the MCP server, the policy document and the HTTP listener.
 type Relay struct {
+	// progressEvery is progressInterval, which a test shortens.
+	progressEvery time.Duration
 	// after runs a function once a duration has passed, and answers what calls it off.
 	after func(time.Duration, func()) (stop func())
 	// stopCopied calls off the wait for the copied credential's removal, and removeCopied removes it now.
@@ -132,19 +134,17 @@ type Relay struct {
 	// copied is the last credential that was put on the clipboard.
 	copied string
 	// unsaved says that a change in force could not be saved, so the stored document is behind.
-	unsaved     bool
-	log         logging.Logger
-	store       ConfigStore
-	connections resource.Service
-	version     string
-	gens        *generations // the servers that sessions are served by, newest last (generations.go)
-	listing     toolListing  // the tools that the live generations list: one change is made to each, which a test may look at
-	notifier    Notifier
-	authority   *Authority
-	broker      *actions.Broker
-	// asking are the questions that wait for a person, by what ends each, with the connection it is about (confirm.go).
-	askingMu             sync.Mutex
-	asking               map[*context.CancelCauseFunc]reached
+	unsaved              bool
+	log                  logging.Logger
+	store                ConfigStore
+	connections          resource.Service
+	version              string
+	gens                 *generations // the servers that sessions are served by, newest last (generations.go)
+	listing              toolListing  // the tools that the live generations list: one change is made to each, which a test may look at
+	notifier             Notifier
+	authority            *Authority
+	broker               *actions.Broker
+	requests             requests
 	recorder             *actions.AgentRecorder
 	logs                 ResourceLogsReader
 	logsV2               ResourceLogsV2Reader
@@ -231,6 +231,7 @@ func New(o Options) *Relay {
 		drain:            drainHTTPServer,
 		readTimeout:      defaultReadTimeout,
 		discoveryTimeout: discoveryTimeout,
+		progressEvery:    progressInterval,
 		after: func(wait time.Duration, run func()) func() {
 			timer := time.AfterFunc(wait, run)
 			return func() { timer.Stop() }
@@ -1202,6 +1203,7 @@ func errorResult(message string) *mcp.CallToolResult {
 
 func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 	return func(requestCtx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		defer r.tellProgress(requestCtx, req)()
 		ctx, err := r.authority.Session(requestCtx, req.Session)
 		if err != nil {
 			return errorResult("authenticated session is unavailable"), nil
@@ -1231,6 +1233,12 @@ func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 			}
 			ctx = context.WithValue(ctx, hubPinKey{}, pin)
 		}
+		listens, leave := r.gens.whileItListens(ctx, req.Extra)
+		defer leave()
+		// A write that is sent goes on without its agent, as one of a window does without its window.
+		ctx, end := actions.FollowCaller(listens)
+		defer end()
+		ctx = context.WithValue(ctx, callerKey{}, listens)
 		ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)
 		if err != nil {
 			return toolResponse(requestCtx, nil, errAuthority)
@@ -1370,8 +1378,8 @@ type writeOnlyMarks interface {
 }
 
 func (r *Relay) dispatchTool(ctx context.Context, tool ToolInfo, attempt *agentAttempt, args []byte) (*mcp.CallToolResult, error) {
-	ctx, cancel := context.WithTimeoutCause(ctx, toolCallTimeout, errToolCallTimedOut)
-	defer cancel()
+	ctx, end := attempt.limited(ctx)
+	defer end()
 	var result *mcp.CallToolResult
 	err := r.authority.Dispatch(ctx, func(callCtx context.Context) error {
 		var dispatchErr error

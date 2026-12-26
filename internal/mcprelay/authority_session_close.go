@@ -87,8 +87,9 @@ func (a *Authority) CloseSession(ctx context.Context, server *mcp.ServerSession)
 	session.cancel()
 	// AfterFunc propagation is asynchronous. Cancel matching calls directly so
 	// approval/dispatch cannot win after this method's close-start boundary.
+	// A call that follows its agent ends with the scope of the session, and one whose write was sent goes on.
 	for _, call := range a.calls {
-		if call.session == session.id {
+		if call.session == session.id && call.caller == nil {
 			call.cancel()
 		}
 	}

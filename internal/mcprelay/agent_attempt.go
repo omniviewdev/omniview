@@ -2,8 +2,10 @@ package mcprelay
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -29,6 +31,9 @@ type agentAttemptKey struct{}
 // agentAttempt stays with the bound call across group and exact admission.
 // Starting a connection or reading its catalog does not dispatch the change.
 type agentAttempt struct {
+	// limit ends the work of the call; nil before it begins.
+	limit       *time.Timer
+	call        *agentCall
 	connection  *sdktypes.Connection
 	run         *actions.AgentRun
 	hostOutcome sdkaction.Outcome
@@ -36,6 +41,13 @@ type agentAttempt struct {
 	dispatched  bool
 	// written are the arguments of an action that is not yet known to read or to write.
 	written []byte
+}
+
+// limited is ctx for the work of the call, which ends after toolCallTimeout.
+func (a *agentAttempt) limited(ctx context.Context) (context.Context, func()) {
+	ctx, end := context.WithCancelCause(ctx)
+	a.limit = time.AfterFunc(toolCallTimeout, func() { end(errToolCallTimedOut) })
+	return ctx, func() { a.limit.Stop(); end(nil) }
 }
 
 // connectionID is the id of the connection the call acts on, or "" for a call that acts on none.
@@ -49,7 +61,9 @@ func (a *agentAttempt) connectionID() string {
 func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktypes.Connection, args []byte) (*mcp.CallToolResult, error) {
 	call, _ := ctx.Value(authorityContextKey{}).(*authorityCall) // Bind succeeded before the handler entered.
 	defer call.cancel()
-	attempt := &agentAttempt{connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, written: args}
+	asks := r.requests.enter(request{session: call.session, tool: tool.MCPName, connection: call.connection, arguments: sha256.Sum256(args)})
+	defer r.requests.leave(asks)
+	attempt := &agentAttempt{limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, written: args}
 	if tool.Group != "" {
 		ctx = context.WithValue(ctx, agentAttemptKey{}, attempt)
 	}
@@ -79,6 +93,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	}
 	if err == nil {
 		result, err = r.dispatchTool(ctx, tool, attempt, args)
+		err = r.explained(ctx, attempt, err)
 	}
 
 	if attempt.unresolved {
@@ -158,19 +173,51 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 		}
 	}
 	if !confirm {
-		return ctx, nil
+		return ctx, r.explained(ctx, attempt, r.beginWrite(ctx, attempt, tool, exact))
 	}
 	// Without a name for the connection the question says its id.
 	req.ShowConnectionID = req.ConnectionID != ""
 	if attempt.connection != nil {
 		req.ConnectionName, req.ShowConnectionID = r.askedName(ctx, tool, *attempt.connection)
 	}
-	err := r.askConsent(ctx, req, approve)
-	var moved movedQuestionError
-	if attempt.run != nil && errors.As(err, &moved) {
-		attempt.run.Explain(moved.why)
+	if err := r.askConsent(ctx, attempt.call, req, approve); err != nil {
+		return ctx, r.explained(ctx, attempt, err)
 	}
-	return ctx, err
+	return ctx, r.explained(ctx, attempt, r.beginWrite(ctx, attempt, tool, exact))
+}
+
+// beginWrite has the call run what it asked for. A group of tools is still to find that, and a read changes nothing when it is done twice.
+func (r *Relay) beginWrite(ctx context.Context, attempt *agentAttempt, tool ToolInfo, exact *resourceInvocation) error {
+	if tool.ReadOnly || exact == nil && tool.Group != "" {
+		return nil
+	}
+	if !r.authority.starts(ctx) {
+		return r.withdrawn(ctx)
+	}
+	if err := r.requests.begin(attempt.call); err != nil {
+		return err
+	}
+	if attempt.limit != nil {
+		// What was spent on finding the change and asking about it is not the write's.
+		attempt.limit.Reset(toolCallTimeout)
+	}
+	return nil
+}
+
+// explained has the activity of an attempt say why it did not begin.
+func (r *Relay) explained(ctx context.Context, attempt *agentAttempt, err error) error {
+	if attempt.run == nil || err == nil {
+		return err
+	}
+	why := whyConsentEnded(err)
+	ended := !attempt.dispatched && (errors.Is(err, errAuthority) || errors.Is(err, errResultRetired) || errors.Is(err, context.Canceled))
+	if outcome, known := attempt.run.Outcome(); why == "" && ended && (!known || outcome == sdkaction.OutcomeCancelled) && r.authority.left(ctx) {
+		why = agentLeft
+	}
+	if why != "" {
+		attempt.run.Explain(why)
+	}
+	return err
 }
 
 func (r *Relay) beginAgentAttempt(ctx context.Context, attempt *agentAttempt, req access.Confirmation) (context.Context, error) {

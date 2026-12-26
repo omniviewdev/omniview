@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -13,6 +14,12 @@ import (
 )
 
 const toolAuthorizationExpired = "tool authorization expired"
+
+// A question waits for the place of the one it replaces for replacedPlaceWait, longer than a window takes to close, and looks every replacedPlaceLook.
+const (
+	replacedPlaceWait = 3 * time.Second
+	replacedPlaceLook = 10 * time.Millisecond
+)
 
 var errToolCallTimedOut = errors.New("MCP tool call timed out")
 
@@ -26,6 +33,9 @@ const (
 	errConsentBusy        consentError = "busy"
 	errConsentUnseen      consentError = "unseen"
 	errConsentChanged     consentError = "changed"
+	errConsentLeft        consentError = "left"
+	errConsentRepeated    consentError = "repeated"
+	errConsentRunning     consentError = "running"
 )
 
 func (failure consentError) Error() string { return failure.message() }
@@ -46,6 +56,12 @@ func (failure consentError) message() string {
 		return "the confirmation was not shown in time; nobody was asked"
 	case errConsentChanged:
 		return "what the confirmation was about has changed; ask again"
+	case errConsentLeft:
+		return "the agent left before the answer"
+	case errConsentRepeated:
+		return "the same request was asked again, and only the later one waits for an answer"
+	case errConsentRunning:
+		return "the same request is already running; nothing was started, and nobody was asked. When it is over, check the result before you ask again"
 	default:
 		return "the user denied this call"
 	}
@@ -53,7 +69,7 @@ func (failure consentError) message() string {
 
 func (failure consentError) outcome() sdkaction.Outcome {
 	// Nobody said no: the call was withdrawn, or no person was asked.
-	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged}, failure) {
+	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning}, failure) {
 		return sdkaction.OutcomeCancelled
 	}
 	return sdkaction.OutcomeDenied
@@ -61,15 +77,27 @@ func (failure consentError) outcome() sdkaction.Outcome {
 
 // askConsent applies the private broker decision to this admission only. The
 // authority checks the current stage, lifetime and policy again on approval.
-func (r *Relay) askConsent(ctx context.Context, req access.Confirmation, approve func(context.Context) error) error {
+func (r *Relay) askConsent(ctx context.Context, call *agentCall, req access.Confirmation, approve func(context.Context) error) error {
 	r.authority.Record(ctx, "consent-requested")
-	asked, done := r.whileNotMoved(ctx, r.authority.reaches(ctx))
-	defer done()
+	if !r.authority.starts(ctx) {
+		return r.endConsent(ctx, r.withdrawn(ctx))
+	}
+	asked, end := context.WithCancelCause(ctx)
+	defer end(nil)
+	plugin, connection := r.authority.reaches(ctx)
+	replaces, err := r.requests.ask(call, plugin, connection, end)
+	if err != nil {
+		return r.endConsent(ctx, err)
+	}
 	approved, reason := r.broker.Ask(asked, req)
-	var moved movedQuestionError
-	if errors.As(context.Cause(asked), &moved) {
-		r.authority.Record(ctx, "consent-"+string(errConsentMoved))
-		return moved
+	// The question that this one replaces may have had the agent's last place, which is free once the window has let go of it.
+	for since := time.Now(); replaces && reason == string(errConsentBusy) && asked.Err() == nil && time.Since(since) < replacedPlaceWait; {
+		time.Sleep(replacedPlaceLook)
+		approved, reason = r.broker.Ask(asked, req)
+	}
+	var ended consentError
+	if cause := r.requests.answered(asked, call); errors.As(cause, &ended) {
+		return r.endConsent(ctx, cause)
 	}
 	if approved {
 		if err := approve(ctx); err == nil {
@@ -78,11 +106,30 @@ func (r *Relay) askConsent(ctx context.Context, req access.Confirmation, approve
 		}
 		reason = string(errConsentCancelled)
 	}
-	if reason == string(errConsentCancelled) && errors.Is(context.Cause(ctx), errToolCallTimedOut) {
-		reason = string(errConsentTimedOut)
+	if reason == string(errConsentCancelled) {
+		return r.endConsent(ctx, r.withdrawn(ctx))
 	}
-	r.authority.Record(ctx, "consent-"+reason)
-	return consentError(reason)
+	return r.endConsent(ctx, consentError(reason))
+}
+
+// withdrawn is why a call may not go on that nobody said no to.
+func (r *Relay) withdrawn(ctx context.Context) consentError {
+	switch {
+	case errors.Is(context.Cause(ctx), errToolCallTimedOut):
+		return errConsentTimedOut
+	case r.authority.left(ctx):
+		return errConsentLeft
+	default:
+		return errConsentCancelled
+	}
+}
+
+// endConsent has the audit say why a question ended without a yes.
+func (r *Relay) endConsent(ctx context.Context, err error) error {
+	var ended consentError
+	errors.As(err, &ended)
+	r.authority.Record(ctx, "consent-"+string(ended))
+	return err
 }
 
 func consentEffect(tool ToolInfo) string {
@@ -129,27 +176,24 @@ type movedQuestionError struct{ why string }
 func (q movedQuestionError) Error() string { return q.why + " A yes can no longer work." }
 func (q movedQuestionError) Unwrap() error { return errConsentMoved }
 
-// reached is a connection that a question is about.
-type reached struct{ plugin, connection string }
+// agentLeft is what the activity says of a run whose agent did not wait for it to begin.
+const agentLeft = "Agent left before the answer"
 
-// whileNotMoved is ctx for one question about a connection: ConnectionMoved ends it.
-func (r *Relay) whileNotMoved(ctx context.Context, about reached) (context.Context, func()) {
-	asked, cancel := context.WithCancelCause(ctx)
-	if about.connection == "" {
-		return asked, func() { cancel(nil) }
+// whyConsentEnded is what the activity of a run says of a question that ended with no answer; empty where its state says enough.
+func whyConsentEnded(err error) string {
+	var moved movedQuestionError
+	if errors.As(err, &moved) {
+		return moved.why
 	}
-	question := &cancel
-	r.askingMu.Lock()
-	if r.asking == nil {
-		r.asking = map[*context.CancelCauseFunc]reached{}
-	}
-	r.asking[question] = about
-	r.askingMu.Unlock()
-	return asked, func() {
-		r.askingMu.Lock()
-		delete(r.asking, question)
-		r.askingMu.Unlock()
-		cancel(nil)
+	switch {
+	case errors.Is(err, errConsentLeft):
+		return agentLeft
+	case errors.Is(err, errConsentRepeated):
+		return "Agent asked again"
+	case errors.Is(err, errConsentRunning):
+		return "Already running"
+	default:
+		return ""
 	}
 }
 
@@ -160,11 +204,5 @@ func (r *Relay) ConnectionMoved(pluginID, connectionID, why string) {
 	if why == "" {
 		return
 	}
-	r.askingMu.Lock()
-	defer r.askingMu.Unlock()
-	for cancel, about := range r.asking {
-		if about.plugin == pluginID && about.connection == connectionID {
-			(*cancel)(movedQuestionError{why: why})
-		}
-	}
+	r.requests.moved(pluginID, connectionID, movedQuestionError{why: why})
 }

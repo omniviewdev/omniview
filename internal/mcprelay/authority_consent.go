@@ -33,7 +33,7 @@ func (a *Authority) Approve(ctx context.Context) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !c.bound || c.dispatched || c.approved || ctx.Err() != nil || !a.allowedLocked(c) {
+	if !c.bound || c.dispatched || c.approved || !a.startsLocked(ctx, c) {
 		return errAuthority
 	}
 	c.approved = true
@@ -134,11 +134,11 @@ func (a *Authority) Policy(ctx context.Context) (Config, error) {
 	return c.config.clone(), nil
 }
 
-// reaches is the connection that the admitted call is about, of the plugin that owns it.
-func (a *Authority) reaches(ctx context.Context) reached {
+// reaches is the connection that the admitted call is about, and the plugin that owns it.
+func (a *Authority) reaches(ctx context.Context) (string, string) {
 	c, _ := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if c == nil {
-		return reached{plugin: "", connection: ""}
+		return "", ""
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -147,7 +147,7 @@ func (a *Authority) reaches(ctx context.Context) reached {
 		tool = *c.resolved
 	}
 	if tool.ConnectionOwner != "" {
-		return reached{plugin: tool.ConnectionOwner, connection: c.connection}
+		return tool.ConnectionOwner, c.connection
 	}
-	return reached{plugin: tool.PluginID, connection: c.connection}
+	return tool.PluginID, c.connection
 }

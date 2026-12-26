@@ -1,0 +1,114 @@
+package mcprelay
+
+import (
+	"context"
+	"errors"
+	"math/rand/v2"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestAnEqualRequestIsOneQuestionAndOneRun(t *testing.T) {
+	var calls requests
+	same := request{session: "agent", tool: "change"}
+	ask := func(call *agentCall) (context.Context, bool, error) {
+		asked, end := context.WithCancelCause(context.Background())
+		t.Cleanup(func() { end(nil) })
+		ended, err := calls.ask(call, "plugin", "north", end)
+		return asked, ended, err
+	}
+	older, newer := calls.enter(same), calls.enter(same)
+
+	first, _, err := ask(older)
+	require.NoError(t, err)
+	require.NoError(t, calls.answered(first, older), "a yes to Continue")
+	exact, _, err := ask(older)
+	require.NoError(t, err)
+	_, ended, err := ask(newer)
+	require.NoError(t, err)
+	require.True(t, ended, "at its second question too")
+	require.ErrorIs(t, calls.answered(exact, older), errConsentRepeated)
+	require.ErrorIs(t, calls.begin(older), errConsentRepeated, "a yes in that moment")
+	require.NoError(t, calls.begin(newer))
+
+	last := calls.enter(same)
+	_, _, err = ask(last)
+	require.ErrorIs(t, err, errConsentRunning)
+	calls.leave(newer)
+	_, _, err = ask(older)
+	require.ErrorIs(t, err, errConsentRepeated, "an older one that comes late ends itself, though the newer is over")
+	_, _, err = ask(last)
+	require.NoError(t, err, "after the end it is a request like any other")
+}
+
+// Calls of one request, each with one or two questions, in any order of asking, yes, no, leaving and asking again.
+//
+//nolint:gocognit // The steps of one call are read in the order they run.
+func TestNoOrderOfEqualRequestsRunsTwoAtOnceOrTwiceForOneYes(t *testing.T) {
+	seed := rand.Uint64()
+	t.Logf("seed %d", seed)
+	for round := range uint64(300) {
+		var calls requests
+		var mu sync.Mutex
+		running, yeses, runs := 0, 0, 0
+		var all sync.WaitGroup
+		for number := range uint64(6) {
+			random := rand.New(rand.NewPCG(seed, round*10+number))
+			all.Go(func() {
+				call := calls.enter(request{session: "agent", tool: "change"})
+				defer calls.leave(call)
+				yes := true
+				for range 1 + random.IntN(2) {
+					asked, end := context.WithCancelCause(context.Background())
+					if _, err := calls.ask(call, "plugin", "north", end); err != nil {
+						end(nil)
+						return
+					}
+					for range random.IntN(50) {
+						if asked.Err() != nil {
+							break
+						}
+					}
+					switch random.IntN(4) {
+					case 0:
+						end(errConsentLeft)
+					case 1:
+						yes = false
+					}
+					ended := calls.answered(asked, call)
+					end(nil)
+					if ended != nil || !yes {
+						return
+					}
+				}
+				mu.Lock()
+				yeses++
+				mu.Unlock()
+				if err := calls.begin(call); err != nil {
+					if !errors.Is(err, errConsentRepeated) && !errors.Is(err, errConsentRunning) {
+						t.Errorf("a call that may not begin says why: %v", err)
+					}
+					return
+				}
+				mu.Lock()
+				running++
+				runs++
+				if running > 1 {
+					t.Errorf("two at once, seed %d", seed)
+				}
+				mu.Unlock()
+				for range random.IntN(50) {
+					_ = random.Uint64()
+				}
+				mu.Lock()
+				running--
+				mu.Unlock()
+			})
+		}
+		all.Wait()
+		require.LessOrEqual(t, runs, yeses)
+		require.Empty(t, calls.calls)
+	}
+}

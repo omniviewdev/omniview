@@ -461,8 +461,10 @@ type lazyCatalogProvider struct {
 	*generatedNativeSource
 	catalogMu sync.Mutex
 	actionErr error
-	started   atomic.Bool
-	starts    atomic.Int32
+	// actionHook runs in an action, outside the lock.
+	actionHook func(context.Context, resourcev2.ActionRequest) error
+	started    atomic.Bool
+	starts     atomic.Int32
 }
 
 func (p *lazyCatalogProvider) Catalog(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -527,6 +529,11 @@ func (p *lazyCatalogProvider) GetActions(ctx context.Context, route resourcev2.A
 }
 
 func (p *lazyCatalogProvider) Action(ctx context.Context, req resourcev2.ActionRequest) (resourcev2.Value, error) {
+	if p.actionHook != nil {
+		if err := p.actionHook(ctx, req); err != nil {
+			return resourcev2.Value{}, err
+		}
+	}
 	p.catalogMu.Lock()
 	defer p.catalogMu.Unlock()
 	if p.actionErr != nil {
