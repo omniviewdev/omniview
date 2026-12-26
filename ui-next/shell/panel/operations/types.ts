@@ -23,6 +23,8 @@ export type BatchParent = {
   readonly states: Readonly<Record<OperationState | 'skipped', number>>;
   /** How many of its members are stalled, where any is. The batch does not wait for them. */
   readonly stalled?: number;
+  /** How many of its members are only watched no longer, where any is: `cancelled` counts them too, and their work goes on. */
+  readonly unfollowed?: number;
 };
 
 export type Operation = {
@@ -42,9 +44,9 @@ export type Operation = {
   readonly ofAction?: boolean;
   /** Where the yes of a run that did not succeed came from, as the host kept it: a fact beside its cause, never the cause. */
   readonly note?: string;
-  /** A person stopped following it, and its work goes on. */
+  /** A person stopped watching it, and its work goes on. */
   readonly unfollowed?: boolean;
-  /** A stop ends only the following of its work, which goes on. */
+  /** A stop ends only the watching of what it has begun, which goes on. */
   readonly leavesWork?: boolean;
   /** It is what a plugin, or Omniview, told, and not a run: how bad it says it is, and how often it was told. Its `state` is `failed` for an error and `unknown` for a warning, as what needs a look. */
   readonly told?: { readonly severity: ActivitySeverity; readonly times: number; /** Nobody has seen it, whether or not that counts. */ readonly isNew: boolean; /** What it may share a line with (`foldsOf`): whoever told it, how bad it is, and by which way, for what a page says proves nothing. */ readonly pile?: string };
@@ -165,7 +167,7 @@ export type Operations = {
   readonly attach: () => () => void;
   /** The names or connections the window knows changed: every row is made again from the records; a row that comes out the same keeps its object. */
   readonly refresh: () => void;
-  /** Has the host ready its question for a stop, whose yes is `cancel`. `true`: a window of the host's asks it, and nothing is drawn here. Never rejects. */
+  /** Has the host ready its question for a stop, whose yes is `cancel`. `true`: nothing is drawn here, as a window of the host's asks it or there is nothing to ask. Never rejects. */
   readonly askStop: (id: string, attemptId?: string) => Promise<boolean>;
   /** Asks the host to stop this attempt. Never rejects: a failure goes to `fail`, with a way to ask again. */
   readonly cancel: (id: string, attemptId?: string) => Promise<void>;

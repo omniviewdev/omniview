@@ -426,11 +426,15 @@ export class StopAnswer {
 
 /**
  * StopQuestion is what the window puts to the person before a run is stopped, in its own words. ID is for the yes, which is good once. Apart says that the
- * question is asked in a window of the host's: the window draws none and answers with ID at once.
+ * question is asked in a window of the host's: the window draws none and answers with ID at once. None says that there is nothing to ask, as the stop ends only
+ * the watching of work that goes on: ID is empty, and the window stops the run at once.
+ * The host cannot tell the press of a person from a call of other code in the window, so such code can end the watching too, of the run of any window. The row says
+ * so, and no work is interrupted.
  */
 export class StopQuestion {
     "id": string;
     "apart"?: boolean;
+    "none"?: boolean;
 
     /** Creates a new StopQuestion instance. */
     constructor($$source: Partial<StopQuestion> = {}) {

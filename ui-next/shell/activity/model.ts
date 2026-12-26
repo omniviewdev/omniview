@@ -306,6 +306,10 @@ export function segmentsOf(all: Tally, told: ReadonlySet<string> = NONE_TOLD): r
   });
 }
 
+/** Whether what it was not seen to finish goes on by itself: of a batch, every member that is not done. */
+const isUnfollowed = ({ unfollowed = false, state, batch }: Operation): boolean =>
+  unfollowed || (state === 'cancelled' && isParent(batch) && batch.unfollowed !== undefined && batch.states.succeeded + batch.unfollowed === batch.total);
+
 /** The state of an activity: the tool's own words, and how many of a batch failed. A failure that was dealt with keeps its word without its colour. */
 export function faceOf(row: Operation): StateFace {
   if (row.told !== undefined) {
@@ -329,7 +333,7 @@ export function faceOf(row: Operation): StateFace {
     return DECLINED_FACE;
   }
 
-  if (row.unfollowed) {
+  if (isUnfollowed(row)) {
     return UNFOLLOWED_FACE;
   }
 
@@ -388,15 +392,16 @@ export function reachedOf(row: Operation): string | undefined {
     return row.run !== undefined || (row.progress?.fraction ?? 1) >= 1 ? undefined : row.progress?.text;
   }
 
-  const { total, states } = row.batch;
+  const { total, states, unfollowed = 0 } = row.batch;
+  const goesOn = unfollowed === 0 ? [] : [`${String(unfollowed)} ${unfollowed === 1 ? 'goes' : 'go'} on`];
   if (row.state === 'cancelled') {
     const active = states.running + states.starting + states.paused;
-    return `${String(states.succeeded)} of ${String(total)} done${active > 0 ? `, ${String(active)} running` : ''}`;
+    return [`${String(states.succeeded)} of ${String(total)} done`, ...(active > 0 ? [`${String(active)} running`] : []), ...goesOn].join(', ');
   }
 
   const told = (['failed', 'unknown', 'succeeded'] as const).filter((state) => states[state] > 0);
-  const rest = total - told.reduce((sum, state) => sum + states[state], 0);
-  return [...told.map((state) => `${String(states[state])} ${state}`), ...(rest > 0 ? [`${String(rest)} left`] : [])].join(', ');
+  const rest = total - unfollowed - told.reduce((sum, state) => sum + states[state], 0);
+  return [...told.map((state) => `${String(states[state])} ${state}`), ...goesOn, ...(rest > 0 ? [`${String(rest)} left`] : [])].join(', ');
 }
 
 /** What a row says of how its run stands or ended. */

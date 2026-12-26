@@ -116,6 +116,20 @@ describe('a batch', () => {
     expect(whyOf(all.ended.find((row) => row.batch?.kind === 'parent') ?? all.ended[0])).toBe('1 of 9 done, 2 running');
   });
 
+  it('whose members are only watched no longer says that they go on, and not that it was stopped', () => {
+    const left = (index: number) => ({ ...member(index, 'cancelled'), unfollowed: true });
+    const said = (state: TaskState, ...members: ActivityRecordLike[]) => {
+      const all = read([{ ...parent(state), batchSize: 3 }, ...members]);
+      const row = [...all.ended, ...all.failed].find((one) => one.batch?.kind === 'parent');
+      return row === undefined ? [] : [faceOf(row).word, reachedOf(row)];
+    };
+
+    expect(said('cancelled', left(1), left(2), left(3))).toEqual(['Not watched any more', '0 of 3 done, 3 go on']);
+    expect(said('cancelled', member(1, 'succeeded'), member(2, 'succeeded'), left(3))).toEqual(['Not watched any more', '2 of 3 done, 1 goes on']);
+    expect(said('cancelled', left(1), { ...member(2, 'cancelled'), batchSkipped: true }), 'one was not sent').toEqual(['Stopped', '0 of 3 done, 1 goes on']);
+    expect(said('failed', member(1, 'failed'), left(2), left(3))).toEqual(['Failed', '1 failed, 2 go on']);
+  });
+
   it('that failed says first how many of it did', () => {
     const all = read([{ ...parent('failed'), batchSize: 9 }, member(1, 'succeeded'), member(2, 'failed'), member(3, 'failed')]);
     expect(reachedOf(all.failed[0])).toBe('2 failed, 1 succeeded, 6 left');

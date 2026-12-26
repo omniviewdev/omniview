@@ -107,7 +107,7 @@ export type QuestionShown = { readonly shown: boolean; readonly another: boolean
 export type NoticeTurns = { readonly mine: readonly string[]; readonly later: readonly string[] };
 
 /** What the host asks before a task is stopped. */
-export type StopAsked = { readonly id: string; readonly apart?: boolean };
+export type StopAsked = { readonly id: string; readonly apart?: boolean; readonly none?: boolean };
 
 /** The records as the window holds them, what a failed observation of the service says, and the two things a tool asks of the service. `getSnapshot` answers the same array until the records change. */
 export type ActivityFeed = {

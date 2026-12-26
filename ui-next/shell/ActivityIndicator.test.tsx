@@ -99,18 +99,36 @@ describe('Stop', () => {
     expect(list().getByRole('button', { name: 'Stop Restart web' })).toHaveAccessibleDescription('Stopping…');
   });
 
-  it('says what goes on where only the following ends', async () => {
+  it('is one press and no question where it only ends the watching, and the row says what goes on', async () => {
     const user = userEvent.setup();
-    const leaves = { state: 'running' as const, cancellation: 'available' as const, cancelEffect: 'detach' as const };
-    mount([record('web', 'running', { task: leaves }), record('all', 'running', { task: leaves, batchSize: 2 })]);
+    const task = { state: 'running' as const, cancellation: 'available' as const, cancelEffect: 'detach' as const };
+    const cancel = vi.fn(async (): Promise<unknown> => undefined);
+    const { push } = mount([record('web', 'running', { task })], true, cancel, async () => ({ id: '', none: true }));
     await user.click(trigger());
-    await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
-    const single = within(screen.getByRole('dialog', { name: 'Stop following Restart web?' }));
-    expect(single.getByText('What it started goes on.')).toBeInTheDocument();
-    await user.click(single.getByRole('button', { name: 'Cancel' }));
+    await user.click(list().getByRole('button', { name: 'Stop watching Restart web' }));
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('web', '');
+    expect(screen.queryByRole('dialog', { name: /^Stop/ })).not.toBeInTheDocument();
+    act(() => {
+      push([record('web', 'cancelled', { unfollowed: true, presentation: { title: 'Restart web', message: 'What it started goes on.' } })]);
+    });
+    expect(list().getByRole('listitem')).toHaveTextContent('Not watched any more');
+    expect(list().getByRole('listitem')).toHaveTextContent('Goes on in north');
+  });
+
+  it('asks where the host asks, whatever the row says', async () => {
+    const user = userEvent.setup();
+    const task = { state: 'running' as const, cancellation: 'available' as const, cancelEffect: 'detach' as const };
+    const cancel = vi.fn(async (): Promise<unknown> => undefined);
+    mount([record('web', 'running', { task }), record('all', 'running', { task, batchSize: 2 })], true, cancel);
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop Restart all' }));
-    expect(within(screen.getByRole('dialog', { name: 'Stop Restart all?' })).getByText('What has begun goes on.')).toBeInTheDocument();
+    const batch = within(screen.getByRole('dialog', { name: 'Stop Restart all?' }));
+    expect(batch.getByText('What has begun goes on.')).toBeInTheDocument();
+    await user.click(batch.getByRole('button', { name: 'Cancel' }));
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop watching Restart web' }));
+    expect(screen.getByRole('dialog', { name: 'Stop watching Restart web?' })).toBeInTheDocument();
+    expect(cancel).not.toHaveBeenCalled();
   });
 
   it('leaves the question to the host where that asks in a window of its own, and says so until it is answered', async () => {

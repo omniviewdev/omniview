@@ -515,6 +515,20 @@ describe('a press', () => {
     expect(region.getByText('Stop…').closest('[aria-hidden="true"]')).not.toBeNull();
     expect(region.getByRole('button', { name: 'Retry' })).toHaveAccessibleDescription('a');
   });
+
+  it('that only ends the watching says so, in the row and beside it, and is one press', async () => {
+    const run: ActivityRecordLike = { ...stoppable('a', 'running', 1), task: { state: 'running', cancellation: 'available', cancelEffect: 'detach' } };
+    const { push, operations, cancel, user } = mount([run]);
+    vi.spyOn(operations, 'askStop').mockResolvedValue(true);
+    expect(screen.getByRole('button', { name: 'Stop watching a' })).toBeInTheDocument();
+    await user.click(press('a'));
+    const region = within(screen.getByRole('region', { name: 'a' }));
+    await user.click(region.getByRole('button', { name: 'Stop watching' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(cancel).toHaveBeenCalledOnce();
+    push([{ ...run, unfollowed: true, finishedAt: run.createdAt, task: { state: 'cancelled', cancellation: 'acknowledged' } }]);
+    expect(region.getByText('Stop watching').closest('[aria-hidden="true"]'), 'its place is kept as wide').not.toBeNull();
+  });
 });
 
 describe('the count of a run that ended', () => {

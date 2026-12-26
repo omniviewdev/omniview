@@ -10,7 +10,7 @@ import { useMaybeNotices } from './notices/context';
 import { useMaybePanel } from './panel/context';
 import type { Operation, Operations, OperationsSnapshot } from './panel/operations/types';
 import { OPERATIONS_ICON, OPERATIONS_TOOL_ID, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './panel/operations/tool';
-import { stopHeld } from './panel/operations/words';
+import { onlyWatches, stopHeld, stopLabel } from './panel/operations/words';
 import type { OpenSubject } from './panel/subject';
 import styles from './StatusBar.module.css';
 
@@ -93,7 +93,7 @@ function Row({ row, now, lost, undo, onOpen, onStop, onClear, onUndo }: RowProps
           }
         }} />
       ) : row.cancel === 'none' ? null : (
-        <IconButton icon="octagon-x" variant="ghost" size="row" label={`Stop ${name}`} disabledReason={stopHeld(row.cancel)} {...tip(stopHeld(row.cancel) ?? `Stop ${name}…`)} onClick={() => {
+        <IconButton icon="octagon-x" variant="ghost" size="row" label={`${stopLabel(row)} ${name}`} disabledReason={stopHeld(row.cancel)} {...tip(stopHeld(row.cancel) ?? `${stopLabel(row)} ${name}${onlyWatches(row) ? '' : '…'}`)} onClick={() => {
           onStop(row);
         }} />
       )}
@@ -354,7 +354,8 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
             binding.open(row.subject, event);
           }
         }} onStop={(row) => {
-          setOpen(false);
+          // A question takes the place of the popover. Where none comes, the row shows what became of it.
+          setOpen(onlyWatches(row));
           setStopping(row);
         }} onClear={(rows) => {
           deal(rows, true);
