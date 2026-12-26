@@ -453,6 +453,23 @@ func TestAYesToStopOperationsCoversNoMoreOfTheRest(t *testing.T) {
 	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, done).err))
 }
 
+// A question that closes because its operations ended was not answered. What else would end is asked about by itself.
+func TestOperationsThatEndAreNoYesToTheRest(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window, ends := newEndWindow(), &countedEnds{}
+	endings := NewEndings(f.hub, window)
+	endings.AlsoEnds = ends.now
+	ends.terminals.Store(2)
+	done := restarted(t, endings, f.request.Request.Route.Connection)
+	require.Len(t, receiveConsentTest(t, window.shown).Operations, 1)
+	close(f.finish)
+	question := receiveConsentTest(t, window.shown)
+	require.Empty(t, question.Operations)
+	require.Equal(t, "2 terminals", question.AlsoEnds)
+	window.reply(t, false)
+	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, done).err))
+}
+
 // endOf is the end of the fixture's connection, or without one of its whole plugin.
 func (f *trackedStopFixture) endOf(connection bool, verb, do string) Ending {
 	ending := Ending{Scope: EndScope{PluginID: pipelineGuardPlugin, ConnectionID: ""}, Verb: verb, Do: do, Certain: false}

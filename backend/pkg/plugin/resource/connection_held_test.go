@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -186,6 +188,91 @@ func TestAStartAfterARefusedLoginBeginsAnew(t *testing.T) {
 		require.Empty(t, did)
 		answer = nil
 		require.NoError(t, start(wrapper))
-		require.Equal(t, []string{"stop", "release", "start"}, did)
+		require.Equal(t, []string{"stop", "start", "release"}, did)
 	}
+}
+
+// refusedLogin is a started connection whose login is refused. Its plugin answers the next checks once so many wait for them.
+func refusedLogin(t *testing.T, checks int) (*ServiceWrapper, *mockProvider, *atomic.Int32, *atomic.Int32) {
+	t.Helper()
+	ctrl, _, provider := lifecycleCallFixture(t)
+	stops, starts := &atomic.Int32{}, &atomic.Int32{}
+	provider.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) {
+		stops.Add(1)
+		return types.Connection{ID: id}, nil
+	}
+	provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		starts.Add(1)
+		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+	}
+	var asked sync.WaitGroup
+	asked.Add(checks)
+	provider.CheckConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		refused := stops.Load() == 0
+		asked.Done()
+		asked.Wait()
+		state := types.ConnectionStatusConnected
+		if refused {
+			state = types.ConnectionStatusUnauthorized
+		}
+		return types.ConnectionStatus{Status: state, Connection: &types.Connection{ID: id}}, nil
+	}
+	return &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}, provider, stops, starts
+}
+
+// Two windows can press at the same moment, and both hear that the login is refused. The good client of the one is not stopped for the other.
+func TestTwoSignInsAreOne(t *testing.T) {
+	wrapper, _, stops, _ := refusedLogin(t, 2)
+	said := make(chan types.ConnectionStatus, 2)
+	for range 2 {
+		go func() {
+			status, _ := wrapper.StartConnection(context.Background(), "p1", "p1-native")
+			said <- status
+		}()
+	}
+	for range 2 {
+		require.Equal(t, types.ConnectionStatusConnected, (<-said).Status)
+	}
+	require.EqualValues(t, 1, stops.Load())
+}
+
+// A window that closes takes its question with it. Once the person said yes, the connection does not stay stopped.
+func TestAClosingWindowEndsTheQuestionAndNotTheStart(t *testing.T) {
+	wrapper, _, stops, _ := refusedLogin(t, 1)
+	asked, answered := make(chan struct{}), make(chan error, 1)
+	wrapper.PrepareRestart = func(ctx context.Context, _, _, _, _ string) (func(), error) {
+		close(asked)
+		<-ctx.Done()
+		answered <- ctx.Err()
+		return nil, ctx.Err()
+	}
+	ctx, closes := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	press := func(ctx context.Context) {
+		_, err := wrapper.StartConnection(ctx, "p1", "p1-native")
+		ended <- err
+	}
+	go press(ctx)
+	<-asked
+	closes()
+	require.ErrorIs(t, <-ended, context.Canceled)
+	require.ErrorIs(t, <-answered, context.Canceled)
+	require.Zero(t, stops.Load())
+
+	wrapper, provider, stops, starts := refusedLogin(t, 1)
+	stopping, goOn := make(chan struct{}), make(chan struct{})
+	stop := provider.StopConnectionFunc
+	provider.StopConnectionFunc = func(ctx context.Context, id string) (types.Connection, error) {
+		close(stopping)
+		<-goOn
+		return stop(ctx, id)
+	}
+	ctx, closes = context.WithCancel(context.Background())
+	go press(ctx)
+	<-stopping
+	closes()
+	require.ErrorIs(t, <-ended, context.Canceled)
+	close(goOn)
+	require.Eventually(t, func() bool { return starts.Load() == 1 }, 10*time.Second, time.Millisecond)
+	require.EqualValues(t, 1, stops.Load())
 }
