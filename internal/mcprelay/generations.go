@@ -83,6 +83,9 @@ type genSession struct {
 	calls         int           // the session's requests of kind requestCall that have not returned
 	closeWhenIdle bool          // the generation was retired: take no new work, and close the session when it is idle
 	closing       bool          // the relay started to close it
+	open          int           // the requests of the session that the relay is serving, a stream that it listens to among them
+	quietSince    time.Time     // when the last of them returned
+	expiry        *time.Timer   // ends the session once nothing has been open for idleFor; nil where no HTTP request made it
 }
 
 func (s *genSession) idle() bool { return s.calls == 0 }
@@ -111,6 +114,8 @@ type generations struct {
 	byID     map[string]*genSession // the sessions of every generation that a client names with Mcp-Session-Id
 	made     uint64
 	closer   func(*mcp.ServerSession) // closes a session; a field so that a test can look at what is closed
+	idleFor  time.Duration            // sessionIdle, which a test shortens
+	most     int                      // maxSessions, which a test lowers
 	// connections are the contexts of the requests that are being answered, by the id that connectionHeader carries (caller.go).
 	connections sync.Map
 }
@@ -124,6 +129,8 @@ func newGenerations() *generations {
 		byID:        map[string]*genSession{},
 		made:        0,
 		closer:      closeSession,
+		idleFor:     sessionIdle,
+		most:        maxSessions,
 		connections: sync.Map{},
 	}
 }
@@ -444,9 +451,7 @@ func (gs *generations) serving(gate *listenerGate, next http.Handler) http.Handl
 				refuse(bounded, status)
 				return
 			}
-			if kind == requestCall {
-				defer gs.endCall(held)
-			}
+			defer gs.leave(held, kind)
 		}
 		next.ServeHTTP(bounded, req)
 	})
@@ -467,8 +472,12 @@ func kindOf(w http.ResponseWriter, req *http.Request, id string) (requestKind, s
 }
 
 func refuse(w http.ResponseWriter, status int) {
-	if status == http.StatusNotFound {
+	switch status {
+	case http.StatusNotFound:
 		http.Error(w, "session not found", status)
+		return
+	case http.StatusTooManyRequests:
+		http.Error(w, "the relay holds as many sessions as it may, and all are in use", status)
 		return
 	}
 	http.Error(w, "the relay is stopping", status)
@@ -481,13 +490,16 @@ func (gs *generations) admitNew(gate *listenerGate) (*generation, int) {
 	if gate.fenced {
 		return nil, http.StatusServiceUnavailable
 	}
+	if len(gs.byID) >= gs.most && gs.idlestLocked(nil) == "" {
+		return nil, http.StatusTooManyRequests
+	}
 	gs.newest.leases++
 	gate.leases++
 	return gs.newest, 0
 }
 
-// admitExisting takes a request of kind that names a session, or answers the status that refuses it. A call is recorded on
-// the session until [generations.endCall].
+// admitExisting takes a request of kind that names a session, or answers the status that refuses it. The request is open on
+// the session until [generations.leave].
 func (gs *generations) admitExisting(gate *listenerGate, id string, kind requestKind) (*genSession, int) {
 	gs.mu.Lock()
 	defer gs.mu.Unlock()
@@ -498,52 +510,79 @@ func (gs *generations) admitExisting(gate *listenerGate, id string, kind request
 	if held == nil || (kind != requestPassive && held.refusing()) {
 		return nil, http.StatusNotFound
 	}
+	held.open++
+	if held.expiry != nil {
+		held.expiry.Stop()
+	}
 	if kind == requestCall {
 		held.calls++
 	}
 	return held, 0
 }
 
-// endCall ends the record of a call, and closes the session if the relay decided to and nothing else holds it busy.
-func (gs *generations) endCall(held *genSession) {
+// leave ends a request of kind that [generations.admitExisting] took. It starts the idle time of a session that has nothing
+// else open, and closes the session if the relay decided to and no call holds it busy.
+func (gs *generations) leave(held *genSession, kind requestKind) {
 	gs.mu.Lock()
-	held.calls--
-	closeNow := gs.closeLocked(held)
+	held.open--
+	if held.open == 0 && held.expiry != nil {
+		held.quietSince = time.Now()
+		held.expiry.Reset(gs.idleFor)
+	}
+	closeNow := false
+	if kind == requestCall {
+		held.calls--
+		closeNow = gs.closeLocked(held)
+	}
 	gs.mu.Unlock()
 	if closeNow {
 		go gs.closer(held.session)
 	}
 }
 
-// inCall says that the session has a call whose request is open.
-func (gs *generations) inCall(session *mcp.ServerSession) bool {
+// expire closes a session that nothing was open of for idleFor. A client that only asks, and listens to no stream, is there
+// as long as it asks; one that listens is there as long as its stream is open, which ends with its connection.
+func (gs *generations) expire(held *genSession) {
 	gs.mu.Lock()
-	defer gs.mu.Unlock()
-	held := gs.byID[session.ID()]
-	return held != nil && held.session == session && !held.idle()
+	// A timer that fired as a request arrived finds the session in use, or used since.
+	if held.expiry == nil || held.open > 0 || held.closing || time.Since(held.quietSince) < gs.idleFor {
+		gs.mu.Unlock()
+		return
+	}
+	held.closing = true
+	gs.mu.Unlock()
+	gs.closer(held.session)
 }
 
-// methodPing is how the SDK looks whether a client is there.
-const methodPing = "ping"
-
-// pingWhenIdle holds the SDK's ping of a session back while a call of it is open. The SDK closes a session at the first ping that fails, a client that listens to no
-// stream answers none, and the answer of its call would be lost with the session. The open request says that the client is there, and a client that has gone closes it.
-func (gs *generations) pingWhenIdle(every time.Duration) mcp.Middleware {
-	return func(next mcp.MethodHandler) mcp.MethodHandler {
-		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-			session, ok := req.GetSession().(*mcp.ServerSession)
-			if method != methodPing || !ok || !gs.inCall(session) {
-				return next(ctx, method, req)
-			}
-			for gs.inCall(session) {
-				time.Sleep(min(every, time.Second)) // the session or the relay may end meanwhile
-			}
-			// The time of this ping went by meanwhile.
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), every)
-			defer cancel()
-			return next(ctx, method, req)
+// idlestLocked is the id of the session, other than kept, that has been idle longest, and "" when a request or a stream of
+// every one is open.
+func (gs *generations) idlestLocked(kept *genSession) string {
+	idlest, since := "", time.Time{}
+	for id, held := range gs.byID {
+		if held == kept || held.expiry == nil || held.open > 0 || held.closing {
+			continue
+		}
+		if idlest == "" || held.quietSince.Before(since) {
+			idlest, since = id, held.quietSince
 		}
 	}
+	return idlest
+}
+
+// evictLocked takes away the sessions that are one too many for kept, which is new: the ones that have been idle longest, and
+// none that is in use. The caller closes them.
+func (gs *generations) evictLocked(kept *genSession) []*mcp.ServerSession {
+	var evicted []*mcp.ServerSession
+	for len(gs.byID) > gs.most {
+		id := gs.idlestLocked(kept)
+		if id == "" {
+			break
+		}
+		gs.byID[id].closing = true
+		evicted = append(evicted, gs.byID[id].session)
+		delete(gs.byID, id)
+	}
+	return evicted
 }
 
 // closeLocked says whether the relay is to close the session now, and records that it does. A POST that named no session
@@ -630,13 +669,20 @@ func (gs *generations) register(ctx context.Context, g *generation, session *mcp
 		gs.mu.Unlock()
 		return closing
 	}
-	held := &genSession{gen: g, session: session, gate: nil, calls: 0, closeWhenIdle: false, closing: false}
+	held := &genSession{
+		gen: g, session: session, gate: nil, calls: 0, closeWhenIdle: false, closing: false,
+		open: 0, quietSince: time.Time{}, expiry: nil,
+	}
 	if created, ok := ctx.Value(leaseKey{}).(lease); ok {
 		held.gate = created.gate
+		held.quietSince = time.Now()
+		held.expiry = time.AfterFunc(gs.idleFor, func() { gs.expire(held) })
 	}
 	g.sessions[session] = held
+	var evicted []*mcp.ServerSession
 	if id := session.ID(); id != "" {
 		gs.byID[id] = held
+		evicted = gs.evictLocked(held)
 	}
 	if g.state != genLive {
 		// A session reached a generation that was retired before it did: it will not be kept. The request that creates it
@@ -648,6 +694,7 @@ func (gs *generations) register(ctx context.Context, g *generation, session *mcp
 		}
 	}
 	gs.mu.Unlock()
+	gs.closeAll(evicted)
 	go gs.await(g, session)
 	return false // its first request: the request that creates it, which a lease holds
 }
@@ -679,8 +726,14 @@ func (gs *generations) await(g *generation, session *mcp.ServerSession) {
 	_ = session.Wait()
 	gs.mu.Lock()
 	defer gs.mu.Unlock()
-	if held := g.sessions[session]; held != nil && gs.byID[session.ID()] == held {
-		delete(gs.byID, session.ID())
+	if held := g.sessions[session]; held != nil {
+		if held.expiry != nil {
+			held.expiry.Stop()
+			held.expiry = nil
+		}
+		if gs.byID[session.ID()] == held {
+			delete(gs.byID, session.ID())
+		}
 	}
 	delete(g.sessions, session)
 	gs.settleLocked(g)
@@ -757,7 +810,6 @@ func (r *Relay) newGeneration(text string) *generation {
 	//nolint:exhaustruct // Unset SDK options intentionally use their defaults.
 	options := &mcp.ServerOptions{
 		Instructions:       text,
-		KeepAlive:          r.keepAlive,
 		InitializedHandler: r.onInitialized,
 	}
 	r.advertise(options)
@@ -774,7 +826,6 @@ func (r *Relay) newGeneration(text string) *generation {
 	}
 	r.addCatalogTools(server)
 	server.AddReceivingMiddleware(r.gens.tracking(g))
-	server.AddSendingMiddleware(r.gens.pingWhenIdle(r.keepAlive))
 	server.AddReceivingMiddleware(r.observeMiddleware())
 	server.AddReceivingMiddleware(r.askWhenAged())
 	if r.hasProviders() {
