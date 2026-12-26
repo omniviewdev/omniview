@@ -517,9 +517,9 @@ func BenchmarkCatalogDescribe(b *testing.B) {
 	ctx := invocation.HostContext(b.Context())
 	b.ReportAllocs()
 	for b.Loop() {
-		catalog, err := relay.readLiveCatalog(ctx, key, false)
-		if err != nil {
-			b.Fatal(err)
+		catalog, readErr := relay.readLiveCatalog(ctx, key, false)
+		if readErr != nil {
+			b.Fatal(readErr)
 		}
 		var out describedEntry
 		relay.describeBinding(ctx, view, key, liveEntry{at: 0, entry: entry, tool: ToolInfo{}}, catalog, &out)
