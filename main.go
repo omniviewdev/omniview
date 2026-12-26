@@ -1719,11 +1719,23 @@ func main() {
 	if desktopQuit != nil {
 		desktopQuit.guard(endings)
 		desktopQuit.declined = updateService.abandonRestart
-		// The shell of this build keeps its web views working through the drain; AppKit needs it.
-		if themeBootEnabled && runtime.GOOS == "darwin" {
+		// The shell of this build keeps its web views working through the drain. Left to the services' shutdown, it would run on the main
+		// thread, which the answers to the web views need.
+		if themeBootEnabled {
 			desktopQuit.drain = func() {
-				bootstrap.DrainPlugins(bootstrapSvc, relayService.ServiceShutdown)
+				desktopQuit.at("stopping the MCP server")
+				bootstrap.DrainPlugins(bootstrapSvc, func() error {
+					stopped := relayService.ServiceShutdown()
+					desktopQuit.at("stopping the plugins")
+					return stopped
+				})
 			}
+		}
+		desktopQuit.abandon = func(during string) {
+			log.Errorw(context.Background(), "the quit that a signal asked for did not end in time; the process ends now",
+				"heldBy", during, "limit", signalQuitLimit.String())
+			pluginManager.KillProcesses()
+			os.Exit(1)
 		}
 		desktopQuit.resume = app.Quit
 		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { desktopQuit.listen() })

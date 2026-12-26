@@ -7,6 +7,7 @@ import (
 	"syscall"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -121,6 +122,68 @@ func TestASignalWinsOverTheQuestionWheneverItComes(t *testing.T) {
 			close(q.signals)
 		}
 	})
+}
+
+// A signal quit ends the process even when a part of it never ends, and the line it leaves names that part.
+func TestASignalQuitThatIsHeldEndsTheProcess(t *testing.T) {
+	for name, held := range map[string]struct {
+		hold func(q *quitGate, release <-chan struct{})
+		ask  bool
+		want string
+	}{
+		"a plugin that never ends its drain": {
+			hold: func(q *quitGate, release <-chan struct{}) {
+				q.drain = func() {
+					q.at("stopping the plugins")
+					<-release
+				}
+			},
+			ask:  false,
+			want: "stopping the plugins",
+		},
+		"a signal while a quit question that does not close is open": {
+			hold: func(q *quitGate, release <-chan struct{}) {
+				q.prepare = func(context.Context, <-chan struct{}) bool {
+					<-release
+					return false
+				}
+			},
+			ask:  true,
+			want: "asking about the running operations",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				q, _, _, _, resumed := endingGate()
+				release := make(chan struct{})
+				held.hold(q, release)
+				abandoned := make(chan string, 2)
+				q.abandon = func(during string) { abandoned <- during }
+				go q.hear()
+				if held.ask {
+					require.False(t, q.shouldQuit(false))
+					synctest.Wait()
+				}
+
+				q.signals <- syscall.SIGTERM
+				time.Sleep(signalQuitLimit / 2)
+				// A second signal neither puts the end off nor adds one.
+				q.signals <- syscall.SIGTERM
+				time.Sleep(signalQuitLimit/2 - time.Nanosecond)
+				synctest.Wait()
+				require.Empty(t, abandoned)
+
+				time.Sleep(time.Nanosecond)
+				synctest.Wait()
+				require.Len(t, abandoned, 1)
+				require.Equal(t, held.want, <-abandoned)
+
+				close(release)
+				<-resumed
+				close(q.signals)
+			})
+		})
+	}
 }
 
 func TestAQuitWithNothingToStopNeedsNoSecondRequest(t *testing.T) {

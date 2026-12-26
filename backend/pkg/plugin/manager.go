@@ -92,6 +92,8 @@ type Manager interface {
 	Initialize(ctx context.Context) error
 	Run(ctx context.Context)
 	Shutdown()
+	// KillProcesses ends every plugin process of this host at once, for a quit that is abandoned: none of them outlives the app.
+	KillProcesses()
 
 	InstallInDevMode() (*config.PluginMeta, error)
 	InstallDevPluginFromPath(path string) (plugintypes.PluginInfo, error)
@@ -713,6 +715,8 @@ func (pm *pluginManager) registerStateObserver(pluginID string, sm *lifecycle.Pl
 }
 
 // Shutdown stops all plugins and persists state.
+func (pm *pluginManager) KillProcesses() { pm.pidTracker.KillOwn() }
+
 func (pm *pluginManager) Shutdown() {
 	pm.quit.begin()
 	defer pm.quit.finish()

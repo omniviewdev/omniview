@@ -101,3 +101,25 @@ func TestPIDTrackerRejectsForeignWorkspaceAndMalformedOwnership(t *testing.T) {
 	require.JSONEq(t, string(b), string(after))
 	require.Error(t, tracker.RecordOwned("bad", os.Getpid(), devsession.ProcessOwner{}))
 }
+
+// A quit that is abandoned leaves no plugin of this host running, and touches no process of an earlier one.
+func TestPIDTrackerKillsOnlyTheProcessesOfThisHost(t *testing.T) {
+	tracker := NewPIDTracker(appstate.NewTestService(t).RootDir())
+	own, earlier := exec.Command("sleep", "300"), exec.Command("sleep", "300")
+	for _, child := range []*exec.Cmd{own, earlier} {
+		require.NoError(t, child.Start())
+		defer func() { _ = child.Process.Kill(); _ = child.Wait() }()
+	}
+	require.NoError(t, tracker.RecordOwned("fixture", own.Process.Pid, trackerOwner()))
+	record, err := devsession.CaptureProcess(earlier.Process.Pid, trackerOwner())
+	require.NoError(t, err)
+	tracker.pids["fixture"+earlierProcess+record.StartIdentity] = record
+
+	tracker.KillOwn()
+
+	require.ErrorContains(t, own.Wait(), "killed")
+	require.NoError(t, earlier.Process.Signal(syscall.Signal(0)))
+	live, err := devsession.ProcessRecordLive(record)
+	require.NoError(t, err)
+	require.True(t, live)
+}

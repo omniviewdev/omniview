@@ -85,6 +85,24 @@ func (t *PIDTracker) RecordOwned(id string, pid int, owner devsession.ProcessOwn
 	return nil
 }
 
+// KillOwn ends at once every process that this host started and still has a record of; an earlier host's is not its to end. The records
+// stay, and the next start drops those of processes that are gone.
+func (t *PIDTracker) KillOwn() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for id, record := range t.pids {
+		if strings.Contains(id, earlierProcess) {
+			continue
+		}
+		if live, err := devsession.ProcessRecordLive(record); !live || err != nil {
+			continue
+		}
+		if process, err := os.FindProcess(record.PID); err == nil {
+			_ = process.Kill()
+		}
+	}
+}
+
 // earlierProcess joins a plugin's id, which cannot hold it, to what tells apart a process of the plugin that another one took the entry of.
 const earlierProcess = "/"
 

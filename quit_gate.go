@@ -30,9 +30,13 @@ type quitGate struct {
 	// signals hears what Wails turns into a quit of its own.
 	signals chan os.Signal
 	again   chan struct{}
+	// abandon ends the process of a quit that a signal asked for and that did not end by itself. It hears what held it.
+	abandon func(during string)
 
 	mu    sync.Mutex
 	state quitState
+	// doing is what the quit is at, for the line of a quit that is abandoned.
+	doing string
 	// hurry ends the question or the wait that is open: the system will not wait for a person.
 	hurry context.CancelFunc
 }
@@ -45,6 +49,17 @@ const (
 	quitDraining
 	quitReady
 )
+
+// signalQuitLimit is how long the quit that a signal asks for may take in all. What that quit runs has bounds of its own below this one,
+// and the process ends here when one of them did not hold.
+const signalQuitLimit = 20 * time.Second
+
+// at says what the quit is doing now.
+func (q *quitGate) at(doing string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.doing = doing
+}
 
 func newQuitGate(approve func() bool) *quitGate {
 	q := new(quitGate)
@@ -115,6 +130,7 @@ func (q *quitGate) begin(urgent bool) {
 }
 
 func (q *quitGate) quit(ctx context.Context) {
+	q.at("asking about the running operations")
 	allowed := q.prepare == nil || ctx.Err() == nil && q.prepare(ctx, q.again)
 	q.mu.Lock()
 	urgent := ctx.Err() != nil
@@ -133,6 +149,7 @@ func (q *quitGate) quit(ctx context.Context) {
 		return
 	}
 	if urgent && q.stopNow != nil {
+		q.at("stopping the running operations")
 		q.stopNow()
 	}
 	if q.drain != nil {
@@ -140,6 +157,7 @@ func (q *quitGate) quit(ctx context.Context) {
 	}
 	q.mu.Lock()
 	q.state = quitReady
+	q.doing = "closing the application"
 	q.mu.Unlock()
 	q.resume()
 }
@@ -175,7 +193,20 @@ func (q *quitGate) listen() {
 }
 
 func (q *quitGate) hear() {
+	var bound sync.Once
 	for range q.signals {
+		// From the first signal on: a signal asks for an end, whatever holds the ordered way to it.
+		bound.Do(func() {
+			time.AfterFunc(signalQuitLimit, func() {
+				if q.abandon == nil {
+					return
+				}
+				q.mu.Lock()
+				doing := q.doing
+				q.mu.Unlock()
+				q.abandon(doing)
+			})
+		})
 		q.begin(true)
 	}
 }
