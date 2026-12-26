@@ -429,9 +429,6 @@ func TestReplyWithNoEntryThatFitsIsTheRefusal(t *testing.T) {
 		"an event": func() (*mcp.CallToolResult, error) {
 			return resourceReply(ctx, replyTool(opGetResourceEvents), ResourceEventsResult{Reference: fixtureReference(), Events: []resourcev2.ResourceEvent{{Message: huge}}})
 		},
-		"a record": func() (*mcp.CallToolResult, error) {
-			return resourceReply(ctx, replyTool("resource.Enumerate"), ResourceCollection{Records: someRecords(2, 20<<10, "x"), Target: fixtureTarget()})
-		},
 	} {
 		result, err := build()
 		require.NoError(t, err, name)

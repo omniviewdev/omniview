@@ -130,7 +130,7 @@ func TestEveryLimitTheRelayAppliesIsTheNumberItWasBeforeTheTable(t *testing.T) {
 		{"events, no limit (eventLimitDefault)", 50, func(t *testing.T) int {
 			service.eventLimit = 0
 			require.NoError(t, eventsWith(map[string]any{}))
-			return int(service.eventLimit)
+			return int(service.eventLimit) - 1 // one more than is given is asked of the plugin
 		}},
 		{"events, the most (eventLimitMax), at the call", 256, func(t *testing.T) int {
 			return acceptedUpTo(t, 256, eventsRefusal(), func(n int) error { return eventsWith(map[string]any{"limit": n}) })

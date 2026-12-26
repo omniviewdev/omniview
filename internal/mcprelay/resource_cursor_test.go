@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -159,7 +160,7 @@ type refusesToGoOn struct {
 }
 
 func (p refusesToGoOn) Enumerate(ctx context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
-	if request.Cursor != nil {
+	if request.Cursor != nil && *p.code != "" {
 		return resourcev2.SourcePage{}, resourcev2.NewError(*p.code, "the token of the source ran out")
 	}
 	return p.lazyCatalogProvider.Enumerate(ctx, request)
@@ -216,4 +217,132 @@ func TestThePagesOfAnEndedSessionAreDropped(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, token)
 	assert.Equal(t, 1, count())
+}
+
+// A read that could not fetch the next page of the source gave out nothing: the same continuation reads from the same place.
+func TestAContinuationWhoseFetchFailedIsKept(t *testing.T) {
+	code := codeUnavailable
+	h, _, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{}, nil, func(p *lazyCatalogProvider) any {
+		return refusesToGoOn{lazyCatalogProvider: p, code: &code}
+	})
+	session := h.connect(t, nil)
+	cursor := readListPage(t, session, "").continuation
+	arguments := map[string]any{"connection_id": "route-a", "operation": "enumerate", "resource_type": "opaque/items",
+		"arguments": map[string]any{"limit": 500, "cursor": cursor}}
+	text, failed := callText(t, session, "alpha_resource_read", arguments)
+	require.True(t, failed, text)
+	require.NotEqual(t, continuationGone, text)
+
+	code = ""
+	next := readListPage(t, session, cursor)
+	require.Empty(t, next.refused)
+	require.Equal(t, []string{"2", "3"}, next.ids)
+	assert.Equal(t, continuationGone, readListPage(t, session, cursor).refused, "a page that was given is not given again")
+}
+
+// largeObjects is the provider whose objects of some ids are large.
+type largeObjects struct {
+	*lazyCatalogProvider
+	sizes map[string]int
+}
+
+func (p largeObjects) Enumerate(ctx context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+	page, err := p.lazyCatalogProvider.Enumerate(ctx, request)
+	for i := range page.Records {
+		if size := p.sizes[page.Records[i].Reference.Address.ID]; size > 0 {
+			page.Records[i].Body = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+				"data": {Kind: "string", String: strings.Repeat("a few words ", size/12)},
+			}}
+		}
+	}
+	return page, err
+}
+
+// An object that no reply holds is named and left out, wherever it stands in its page, and the list goes on.
+func TestAnObjectTooLargeForAReplyDoesNotEndTheList(t *testing.T) {
+	// 16 KiB is just over what a reply of 32 KiB holds, as it holds a record twice; 300 KiB is over every reply.
+	sizes := map[string]int{"1": 16 << 10, "3": 300 << 10, "8": 16 << 10, "9": 300 << 10}
+	h, _, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{}, nil, func(p *lazyCatalogProvider) any {
+		return largeObjects{lazyCatalogProvider: p, sizes: sizes}
+	})
+	session := h.connect(t, nil)
+	type record struct {
+		Record struct {
+			Reference struct {
+				Address struct {
+					ID string `json:"id"`
+				} `json:"address"`
+			} `json:"reference"`
+		} `json:"record"`
+		LeftOut string `json:"leftOut"`
+	}
+	said := map[string]string{}
+	var ids []string
+	cursor := ""
+	// Pages of three: an object stands in the middle, first and last of one, and one alone.
+	for _, limit := range []int{3, 3, 3, 1, 3} {
+		arguments := map[string]any{"limit": limit}
+		if cursor != "" {
+			arguments["cursor"] = cursor
+		}
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "alpha_resource_read", Arguments: map[string]any{
+			"connection_id": "route-a", "operation": "enumerate", "resource_type": "opaque/items", "arguments": arguments,
+		}})
+		require.NoError(t, err)
+		require.False(t, result.IsError, blockText(t, result.Content[0]))
+		payload, err := json.Marshal(result.StructuredContent)
+		require.NoError(t, err)
+		var page struct {
+			Records      []record `json:"records"`
+			Continuation string   `json:"continuation"`
+		}
+		require.NoError(t, json.Unmarshal(payload, &page))
+		require.Len(t, page.Records, limit, string(payload))
+		require.NotEmpty(t, page.Continuation, "the list goes on after %v", ids)
+		require.LessOrEqual(t, len(blockText(t, result.Content[0])), agentout.DefaultResponseBytes)
+		cursor = page.Continuation
+		for _, one := range page.Records {
+			ids = append(ids, one.Record.Reference.Address.ID)
+			if one.LeftOut != "" {
+				said[one.Record.Reference.Address.ID] = one.LeftOut
+			}
+		}
+	}
+	require.Equal(t, []string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"}, ids)
+	assert.Equal(t, map[string]string{"1": leftOutForNow, "3": leftOutAlways, "8": leftOutForNow, "9": leftOutAlways}, said)
+}
+
+// manyEvents is the service whose object has some events.
+type manyEvents struct {
+	resource.Service
+	held int
+}
+
+func (s manyEvents) GetResourceEvents(_ context.Context, _ string, _ resourcev2.GetRequest, limit uint32) ([]resourcev2.ResourceEvent, error) {
+	return make([]resourcev2.ResourceEvent, min(s.held, int(limit))), nil
+}
+
+// A read of events that does not give them all says so.
+func TestEventsSayThatThereAreMore(t *testing.T) {
+	tool := ToolInfo{Resource: &ResourceBinding{Operation: opGetResourceEvents}}
+	for name, c := range map[string]struct {
+		held  int
+		limit uint32
+		given int
+		more  string
+	}{
+		"more than the limit":    {held: 300, limit: 100, given: 100, more: moreEvents},
+		"as many as the limit":   {held: 100, limit: 100, given: 100},
+		"fewer":                  {held: 40, given: 40},
+		"more than the default":  {held: 300, given: agentout.EventsDefault, more: moreEvents},
+		"more than a read gives": {held: 300, limit: agentout.EventsMax, given: agentout.EventsMax, more: mostEvents},
+	} {
+		value, err := dispatchRouteLane(t.Context(), manyEvents{held: c.held}, tool,
+			resourceArguments{Reference: &resourcev2.ResourceReference{}, Limit: c.limit}, resourcev2.ReadTarget{})
+		require.NoError(t, err, name)
+		result, ok := value.(ResourceEventsResult)
+		require.True(t, ok, name)
+		assert.Len(t, result.Events, c.given, name)
+		assert.Equal(t, c.more, result.More, name)
+	}
 }
