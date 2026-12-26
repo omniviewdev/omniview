@@ -289,37 +289,36 @@ describe('the one-step relationship graph', () => {
   });
 
   it('draws the relationships of the object, and none between two of its neighbours, so that no line goes round the outside', async () => {
-    // A class that eight volumes and eight claims use, each claim using a volume.
-    const pairs = Array.from({ length: 8 }, (_, index) => index);
-    const answer = neighbourhood([alpha, ...gadgets(16)], [
-      ...pairs.flatMap((index) => [link(index + 1, 0, 'uses'), link(index + 9, 0, 'uses')]),
-      ...pairs.map((index) => link(index + 9, index + 1, 'uses')),
+    // Three of each of two kinds use the object, and each of the one kind uses one of the other: too few of a kind to stack.
+    const pairs = [0, 1, 2];
+    const answer = neighbourhood([alpha, ...gadgets(3), ...pairs.map((index) => node('widgets', `w${String(index)}`, 1))], [
+      ...pairs.flatMap((index) => [link(index + 1, 0, 'uses'), link(index + 4, 0, 'uses')]),
+      ...pairs.map((index) => link(index + 4, index + 1, 'uses')),
     ]);
     const { user } = await open(answer);
     await user.click(showGraph());
-    expect(graph()).toHaveAccessibleName(/17 resources and 16 relationships/);
+    expect(graph()).toHaveAccessibleName(/7 resources and 6 relationships/);
     const lines = [...graph().querySelectorAll('[data-ov-part="line"]')].map((line) => line.getAttribute('d')!);
-    expect(lines).toHaveLength(16);
+    expect(lines).toHaveLength(6);
     const ys = lines.flatMap((line) => [...line.matchAll(/,(-?[\d.]+)/g)].map(([, y]) => Number(y)));
     // The first card begins at 0, and a line keeps 8 from a card.
     expect(Math.min(...ys)).toBeGreaterThanOrEqual(-8);
   });
 
-  it('stacks the resources of one kind that a neighbour owns, once there are enough of them', async () => {
-    // An owner and what it owns all use the object.
-    const owned = (count: number) => neighbourhood([alpha, node('widgets', 'owner', 1), ...gadgets(count)], [
-      link(1, 0, 'uses'), ...Array.from({ length: count }, (_, index) => link(index + 2, 0, 'uses')), ...Array.from({ length: count }, (_, index) => link(1, index + 2, 'owns')),
+  it.each([['is there too', true], ['is not in the answer', false]])('stacks four or more of one kind by the object where their owner %s, and draws no line of the owner to them', async (_, isOwned) => {
+    const answer = (count: number) => neighbourhood([alpha, node('widgets', 'owner', 1), ...gadgets(count)], [
+      link(1, 0, 'uses'), ...Array.from({ length: count }, (_none, index) => link(index + 2, 0, 'uses')),
+      ...(isOwned ? Array.from({ length: count }, (_none, index) => link(1, index + 2, 'owns')) : []),
     ]);
-    const { user, binding } = await open(owned(20));
+    const { user, binding } = await open(answer(20));
     await user.click(showGraph());
-    const cards = () => graph().querySelectorAll('[data-ov-form][data-ov-id]').length;
-    expect(cards()).toBe(3);
+    const drawn = () => ({ cards: graph().querySelectorAll('[data-ov-form][data-ov-id]').length, lines: graph().querySelectorAll('[data-ov-part="line"]').length });
+    expect(drawn()).toEqual({ cards: 3, lines: 2 });
 
     act(() => {
-      binding.say(owned(3));
+      binding.say(answer(3));
     });
-    expect(cards()).toBe(5);
-    expect(graph()).toHaveAccessibleName(/5 resources and 4 relationships/);
+    expect(drawn()).toEqual({ cards: 5, lines: 4 });
   });
 
   it('selects and opens only the exact live row, retaining its actions and marks across observations', async () => {
