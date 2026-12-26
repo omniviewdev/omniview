@@ -149,6 +149,10 @@ type Service struct {
 	hostWindows invocation.HostWindows
 	// alertsChanged is told of each change of an alert, see [Service.OnAlertsChange]. It is read under mu.
 	alertsChanged func()
+	// runsChanged is told of each change of a run that [Service.AwayRuns] may show, see [Service.OnRunsChange], and awaySince is from when on
+	// the system tells of those, see [Service.HoldNotices].
+	runsChanged func()
+	awaySince   time.Time
 
 	// runs are the details of activities by record ID, held apart from the records: see takeRunLocked. runsWrite orders the writes of
 	// their file and is taken before mu.
@@ -456,6 +460,9 @@ func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
 	s.endStopWaitsLocked()
 	if s.alertsChanged != nil && (len(removed) > 0 || slices.ContainsFunc(records, func(v *storedRecord) bool { return v.Record.Alert != nil })) {
 		s.alertsChanged()
+	}
+	if len(removed) > 0 || slices.ContainsFunc(records, func(v *storedRecord) bool { return v.Record.Task != nil && !active(v.Record) }) {
+		s.tellRunsChangedLocked()
 	}
 	if s.emit == nil {
 		return
@@ -1072,6 +1079,7 @@ func (s *Service) SetOwnedTaskAsking(owner, id, question string) error {
 	} else {
 		s.asking[id] = question
 	}
+	s.tellRunsChangedLocked()
 	_, err = s.commitProgressLocked(v)
 	return err
 }
