@@ -21,6 +21,7 @@ func TestTheHashOfFactsIsOfWhatTheyHold(t *testing.T) {
 		set.Hash(&h)
 		return h.Sum64()
 	}
-	assert.Equal(t, sum("Running"), sum("Running"))
+	one, other := sum("Running"), sum("Running")
+	assert.Equal(t, one, other)
 	assert.NotEqual(t, sum("Running"), sum("Failed"))
 }

@@ -88,41 +88,48 @@ func (r *Registry) Watching(plugin, connection string, missing Why, asked time.T
 			return false
 		}
 		of := Connection{plugin, connection}
-		w := r.watches[of]
-		if w == nil {
-			// Of a connection that was removed only a read of it begins anew: what still says that it is not there, as of
-			// a plugin that was uninstalled, adds nothing.
-			if missing != Watched && r.gone[removal{plugin, connection}]+r.gone[removal{plugin, ""}] != 0 {
-				return false
-			}
-			first := Gap{From: time.Time{}, To: time.Time{}, Why: NotStarted}
-			if missing == Watched {
-				first.To = now
-			}
-			r.watches[of] = &watch{gaps: []Gap{first}, unread: false}
-			r.changed = true
-			return false
-		}
-		was := w.unread || w.open()
-		if missing != NotReadable {
-			w.unread = false
-		}
-		defer func() {
-			// Only what ends a gap or a wait can prove something.
-			if was && (!w.unread && !w.open()) {
-				r.release(now)
-			}
-		}()
-		switch {
-		case missing != Watched:
-			r.changed = w.lose(missing, now) || r.changed
-		case w.open():
-			w.gaps[len(w.gaps)-1].To = now
-			w.trim(now)
-			r.changed = true
+		if w := r.watches[of]; w != nil {
+			r.read(w, missing, now)
+		} else {
+			r.begin(of, missing, now)
 		}
 		return false
 	})
+}
+
+// begin takes the first word of a connection. mu is held.
+func (r *Registry) begin(of Connection, missing Why, now time.Time) {
+	// Of a connection that was removed only a read of it begins anew: what still says that it is not there, as of
+	// a plugin that was uninstalled, adds nothing.
+	if missing != Watched && r.gone[removal{of.Plugin, of.ID}]+r.gone[removal{of.Plugin, ""}] != 0 {
+		return
+	}
+	first := Gap{From: time.Time{}, To: time.Time{}, Why: NotStarted}
+	if missing == Watched {
+		first.To = now
+	}
+	r.watches[of] = &watch{gaps: []Gap{first}, unread: false}
+	r.changed = true
+}
+
+// read takes what a read found of a connection that is watched already. mu is held.
+func (r *Registry) read(w *watch, missing Why, now time.Time) {
+	was := w.unread || w.open()
+	if missing != NotReadable {
+		w.unread = false
+	}
+	switch {
+	case missing != Watched:
+		r.changed = w.lose(missing, now) || r.changed
+	case w.open():
+		w.gaps[len(w.gaps)-1].To = now
+		w.trim(now)
+		r.changed = true
+	}
+	// Only what ends a gap or a wait can prove something.
+	if was && !w.unread && !w.open() {
+		r.release(now)
+	}
 }
 
 // Slept says that the machine goes to sleep: nothing is read until each connection is read again.

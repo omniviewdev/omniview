@@ -105,15 +105,16 @@ func TestWhatResolvedIsServedAsTheOpenListServesIt(t *testing.T) {
 		}
 		time.Sleep(time.Hour)
 		synctest.Wait()
-		served := func() (titles []string, total int) {
+		served := func() ([]string, int) {
+			var titles []string
 			cursor := ""
 			for {
 				page := r.resolved(t, `{"limit":1,"cursor":"`+cursor+`"}`)
 				for _, one := range page.Rows {
 					titles = append(titles, one.Row.Title)
 				}
-				if cursor, total = page.Cursor, page.Total; cursor == "" {
-					return titles, total
+				if cursor = page.Cursor; cursor == "" {
+					return titles, page.Total
 				}
 			}
 		}
