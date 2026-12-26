@@ -511,6 +511,10 @@ func (c *checkConnection) retableLocked(connection checks.Connection, catalog *r
 		if w.reason == "" {
 			entry.follower, entry.reason = newCheckFollower(c, connection, typ, w.spec), CheckCoverageWaiting
 			entry.follower.decided = decided
+			if held != nil && held.follower == nil && held.reason == CheckCoverageDenied {
+				// Asked again after a refusal: it stays refused until the source says otherwise.
+				entry.follower.reason = CheckCoverageDenied
+			}
 			entry.follower.readsBodies(w, catalog.Revision)
 			change.start = append(change.start, entry.follower)
 			c.known[typ] = w.spec

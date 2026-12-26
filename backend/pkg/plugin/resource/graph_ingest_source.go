@@ -1253,6 +1253,9 @@ func (s *ingestSource) status() GraphHistoryTypeState {
 		}
 
 		return GraphHistoryTypeRecording
+	case s.refused.Load():
+		// Also while it is asked again (askRefused): it is stopped until it is followed.
+		return GraphHistoryTypeStopped
 	case s.retrying.Load():
 		return GraphHistoryTypeInterrupted
 	}

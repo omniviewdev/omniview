@@ -237,7 +237,9 @@ type pluginState struct {
 	toldConnected map[string]bool
 	// clientConfigs is, by connection, what the plugin answered when it was last taken to have made a client
 	// (clientReplaced). Guarded by pluginsMu.
-	clientConfigs            map[string]types.Connection
+	clientConfigs map[string]types.Connection
+	// refused is, by connection, when what it refused was last asked (askRefused). Guarded by pluginsMu.
+	refused                  map[string]refusedAsking
 	catalogBindings          map[string]catalogBindingState
 	catalogEpochReservations int
 	crashOnce                sync.Once
@@ -1144,7 +1146,9 @@ func (c *controller) startConnection(
 	}
 	if conn.Status == types.ConnectionStatusConnected {
 		c.keepFirstTarget(pluginID, connectionID, reached)
-		if !joins {
+		if joins {
+			c.askRefused(pluginID, connectionID, false)
+		} else {
 			c.newClientReady(pluginID, connectionID, startGeneration)
 		}
 	}
@@ -1186,6 +1190,9 @@ func (c *controller) forgetRunningClient(pluginID, connectionID string) {
 
 // newClientReady opens for a connection's new client what waited for one.
 func (c *controller) newClientReady(pluginID, connectionID string, generation *pluginState) {
+	// A new client is asked for everything: what it refuses is asked again from now.
+	c.forgetRefusedAsking(pluginID, connectionID)
+	c.refusedDue(pluginID, connectionID, false)
 	c.startConnectionUpdatesAfterReady(pluginID, resource.AccessRoute{Connection: connectionID})
 	// A scope watch the plugin refused for want of a started connection opens again now.
 	c.scopeWatches.connectionReady(pluginID, connectionID)

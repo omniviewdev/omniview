@@ -310,6 +310,51 @@ func (h *CheckHost) connectionReady(pluginID, connection string, generation *plu
 	held.wake()
 }
 
+// askRefused has the checks of a connection ask again what was refused to them: the types whose sources were refused, its
+// catalog and its signal sources. It says whether anything was. What is said of each stays until the answer says another.
+func (h *CheckHost) askRefused(pluginID, connection string) bool {
+	if h == nil {
+		return false
+	}
+	key := ingestConnectionKey{pluginID: pluginID, connection: connection}
+	h.mu.Lock()
+	held := h.liveLocked(key)
+	if held == nil {
+		h.mu.Unlock()
+		return false
+	}
+	refused := held.state.denied
+	for _, entry := range held.table {
+		follower := entry.follower
+		if follower == nil || !follower.parked() {
+			continue
+		}
+		follower.mu.Lock()
+		denied := follower.reason == CheckCoverageDenied
+		follower.mu.Unlock()
+		if denied {
+			// The next table gives the type another follower (retableLocked).
+			follower.cancel()
+			entry.follower, entry.reason = nil, CheckCoverageDenied
+			refused = true
+		}
+	}
+	observed := held.observed
+	h.mu.Unlock()
+	if observed != nil && slices.ContainsFunc(h.sourcesOf(observed.ID), func(source CheckSourceCoverage) bool { return source.Reason == CheckCoverageDenied }) {
+		refused = true
+	}
+	if !refused {
+		return false
+	}
+	// Read again as for a connection that is connected again: the signal sources are asked too.
+	h.mu.Lock()
+	held.stale = true
+	h.mu.Unlock()
+	held.wake()
+	return true
+}
+
 // retireLocked takes a connection out: nothing is read or served of it from here on. h.mu is held.
 func (h *CheckHost) retireLocked(c *checkConnection) {
 	delete(h.connections, c.key)

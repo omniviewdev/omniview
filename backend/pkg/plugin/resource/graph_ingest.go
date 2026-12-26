@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -205,6 +206,22 @@ func (g *GraphIngest) capped() []graphhistory.Environment {
 		environments = append(environments, held.environmentHandles()...)
 	}
 	return environments
+}
+
+// askRefused has the recording of a connection ask again for the types it was refused, and says whether there is any.
+func (g *GraphIngest) askRefused(pluginID, connection string) bool {
+	if g == nil || g.ctrl == nil {
+		return false
+	}
+	g.mu.Lock()
+	held := g.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
+	g.mu.Unlock()
+	if held == nil || !slices.ContainsFunc(held.running(), func(source *ingestSource) bool { return !source.alive() && source.refused.Load() }) {
+		return false
+	}
+	// The next sync begins another source for each that has ended.
+	held.wake()
+	return true
 }
 
 // connectionReady says that a connection is connected: what is recorded of it is decided from now on.
