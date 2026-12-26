@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"maps"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -18,6 +19,12 @@ const openedEvent = "activity/opened"
 
 // systemNoticesSetting is the switch, as a commit names it.
 const systemNoticesSetting = "notifications." + coresettings.SettingSystemNotifications
+
+const (
+	// arrival is how long the system may take to bring the application to the front after a press.
+	arrival     = time.Second
+	arriveCheck = 20 * time.Millisecond
+)
 
 var (
 	errNoticesOff = apperror.Forbidden("Notifications are off", "Notifications are off for Omniview in System Settings.")
@@ -141,12 +148,21 @@ func workspaceOf(starter string, windows []window.Info) string {
 	return window.MainWindowName
 }
 
+// arrive waits for the application to be in front. The system tells of a press before it brings the application there, and would take the front
+// from the window of a question, which is a process of its own.
+func (o *osNotices) arrive() {
+	for until := time.Now().Add(arrival); !o.center.Front() && time.Now().Before(until); {
+		time.Sleep(arriveCheck)
+	}
+}
+
 // press leads to what a notice was of, and does nothing else.
 func (o *osNotices) press(id string) {
 	<-o.ready
 	run, asks := osnotice.Pressed(id)
 	if asks && o.host.question != nil {
 		if question := o.host.runs.QuestionOf(run); question != "" {
+			o.arrive()
 			if shown, _ := o.host.question(question); shown {
 				return
 			}
