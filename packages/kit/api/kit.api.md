@@ -3996,6 +3996,7 @@ export type PageHeaderProps = {
         readonly tone?: KindTileTone | undefined;
         readonly visual?: string | undefined;
         readonly type?: string | undefined;
+        readonly marked?: boolean | undefined;
         readonly brand?: string | undefined;
         readonly image?: string | undefined;
     } | undefined;
@@ -4584,6 +4585,7 @@ export type ResourceGlyphProps = {
     readonly size?: KindTileSize | undefined;
     readonly label?: string | undefined;
     readonly decorative?: boolean | undefined;
+    readonly marked?: boolean | undefined;
     readonly badge?: ResourceGlyphBadge | undefined;
 } & DataAttributes;
 
@@ -6483,6 +6485,7 @@ export type VisualRef = {
     readonly visual?: string | undefined;
     readonly type?: string | undefined;
     readonly fallback?: IconName | undefined;
+    readonly marked?: boolean | undefined;
 };
 
 // @public

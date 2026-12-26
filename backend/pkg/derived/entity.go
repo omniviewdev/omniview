@@ -56,6 +56,8 @@ type entity struct {
 
 	// layers caches this release's membership styles by supplying chart.
 	layers map[layerKey]*releaseLayer
+	// described: no session holds it, a window's words are all there is of it (described.go).
+	described bool
 }
 
 type partState struct {
@@ -72,6 +74,12 @@ const (
 	nameFact   = "name"
 	typeFact   = "type"
 	labelsFact = "labels"
+)
+
+// The facts of a chart that the store reads itself: its name, and the address of its logo.
+const (
+	chartFact     = "chart"
+	chartIconFact = "chartIcon"
 )
 
 // Lookup reads an entity fact: the host-derived name, type, labels and scope
@@ -94,6 +102,9 @@ type view struct {
 }
 
 func (v *view) Lookup(name string) (Value, bool) {
+	if v.entity.described && name != typeFact {
+		return v.facts.Lookup(name)
+	}
 	switch name {
 	case nameFact:
 		return stringValue(v.name), true
@@ -176,6 +187,10 @@ func (e *Engine) observeChange(n *entity, o Observed) uint8 {
 			flags |= flagParts
 		}
 		e.updateLinks(n, oldFacts)
+		e.followLogo(n)
+		if was, _ := oldFacts.Lookup(chartIconFact); was.text != textOr(n, chartIconFact) {
+			flags |= flagDirty
+		}
 	}
 	return flags
 }
@@ -420,11 +435,11 @@ func (e *Engine) invalidateRelease(r *entity) {
 }
 
 func (n *entity) usesArtwork(url string) bool {
-	if icon, ok := text(n, "chartIcon"); ok && icon == url {
+	if icon, ok := text(n, chartIconFact); ok && icon == url {
 		return true
 	}
 	for i := range n.facts.Links() {
-		if icon, ok := text(&n.facts.links[i], "chartIcon"); ok && icon == url {
+		if icon, ok := text(&n.facts.links[i], chartIconFact); ok && icon == url {
 			return true
 		}
 	}
@@ -442,11 +457,11 @@ func (e *Engine) releaseOf(n *entity) *releaseLayer {
 }
 
 func (e *Engine) layerFor(r *entity, link *Link) *releaseLayer {
-	chart, ok := text(link, "chart")
+	chart, ok := text(link, chartFact)
 	if !ok {
 		return blockedLayer
 	}
-	icon, _ := text(link, "chartIcon")
+	icon, _ := text(link, chartIconFact)
 	key := layerKey{chart: chart, icon: icon}
 	if layer := r.layers[key]; layer != nil {
 		return layer
@@ -456,11 +471,11 @@ func (e *Engine) layerFor(r *entity, link *Link) *releaseLayer {
 	if supply.identity == "" {
 		supply.identity = chart
 	}
-	if art := e.artwork(icon); art != nil {
+	if art := e.artwork(icon); art != nil && yields(supply.iconRule) {
 		supply.glyph, supply.asset, supply.iconRule = "", art, nil
 	}
 	root := fromPicks(directOf(r.user), directOf(r.pack))
-	if art := e.artwork(textOr(r, "chartIcon")); art != nil {
+	if art := e.artwork(textOr(r, chartIconFact)); art != nil && yields(root.iconRule) {
 		root.glyph, root.asset, root.iconRule = "", art, nil
 	}
 	iconSide, toneSide := root, root
@@ -537,7 +552,7 @@ func (e *Engine) resolve(n *entity) {
 			}
 		}
 	}
-	value := resolveEntity(n.user, n.pack, release, parent, e.defaultFor(n.provider, n.typ))
+	value := resolveEntity(n.user, n.pack, e.logoOf(n, n.user, n.pack, parent), release, parent, e.defaultFor(n.provider, n.typ))
 	self := e.styles.swap(&n.style, value, value.above)
 	if self {
 		e.emit(n, n.visualKey, n.style)

@@ -44,6 +44,9 @@ func (e *Engine) bindingLocked(key string) *VisualStyle {
 		}
 		return n.style
 	}
+	if n := e.entities[key]; n != nil && n.described {
+		return n.style
+	}
 	if named := e.named[key]; named != nil {
 		return named.style
 	}
@@ -345,7 +348,9 @@ func (e *Engine) Preview(draft visuals.Rule) PreviewResult {
 			continue
 		}
 		for n := range members {
-			matched = append(matched, n)
+			if !n.described {
+				matched = append(matched, n)
+			}
 		}
 	}
 	e.mu.RUnlock()
@@ -396,7 +401,7 @@ func (p *previewer) entity(n *entity, category string) {
 		}
 		rules := e.rulesFor(n.typeOf())
 		user := p.classify(rules.user, n, n)
-		value := resolveEntity(user, n.pack, e.releaseOf(n), n.parentInherited(), e.defaultFor(n.provider, n.typ))
+		value := resolveEntity(user, n.pack, e.logoOf(n, user, n.pack, n.parentInherited()), e.releaseOf(n), n.parentInherited(), e.defaultFor(n.provider, n.typ))
 		p.matched(n.visualKey, entityLabel(n), value)
 		return
 	}

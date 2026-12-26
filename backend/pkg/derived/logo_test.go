@@ -1,0 +1,191 @@
+package derived
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
+)
+
+const logoURL = "https://icons.dev/redis.svg"
+
+func logoAsset(letter string) visualassets.Asset {
+	id := strings.Repeat(letter, 64)
+	return visualassets.Asset{ID: id, URL: visualassets.URLPrefix + id + ".png"}
+}
+
+func chartFacts(name, icon string) map[string]resourcev2.FactValue {
+	return map[string]resourcev2.FactValue{"chart": str(name), "chartIcon": str(icon)}
+}
+
+// started is a harness whose engine follows the artwork that arrives.
+func started(t *testing.T, packRules ...visuals.Rule) *harness {
+	t.Helper()
+	h := newHarness(t, packRules...)
+	h.engine.Start()
+	t.Cleanup(h.engine.Stop)
+	return h
+}
+
+func TestReleaseShowsTheLogoOfItsChart(t *testing.T) {
+	h := started(t)
+	h.upsert(nil, item{typ: "release", id: "cache", facts: chartFacts("redis", logoURL)})
+	expectDefault(t, h.style("release", "cache"))
+
+	first, second := logoAsset("a"), logoAsset("b")
+	h.art.deliver(logoURL, first)
+	h.settle()
+	expectStyle(t, h.style("release", "cache"), VisualStyle{Src: first.URL, Mode: visuals.ModeImage})
+
+	// An upgrade can bring another logo, although no rule reads its address.
+	h.art.deliver("https://icons.dev/valkey.svg", second)
+	h.upsert(nil, item{typ: "release", id: "cache", facts: chartFacts("redis", "https://icons.dev/valkey.svg")})
+	expectStyle(t, h.style("release", "cache"), VisualStyle{Src: second.URL, Mode: visuals.ModeImage})
+	h.upsert(nil, item{typ: "release", id: "cache", facts: map[string]resourcev2.FactValue{"chart": str("redis")}})
+	expectDefault(t, h.style("release", "cache"))
+}
+
+// The one order: the person's rule, a pack's rule, the chart's own logo, a pack's product icon for the name, the generic one.
+func TestWhichIconAChartShows(t *testing.T) {
+	proven := visuals.Rule{ID: "proven", Target: target("release"), When: []visuals.Selector{eq("chart", visuals.StringScalar("redis")), in("chartSources", "https://github.com/redis/redis")}, Style: visuals.Style{Icon: "verified"}}
+	named := visuals.Rule{ID: "named", Target: target("release"), When: []visuals.Selector{eq("chart", visuals.StringScalar("redis"))}, Style: visuals.Style{Icon: "product"}, Order: 1}
+	own := visuals.Rule{ID: "own", Target: target("release"), When: []visuals.Selector{eq("chart", visuals.StringScalar("redis"))}, Style: visuals.Style{Icon: "mine"}}
+	art := logoAsset("a")
+	logo := VisualStyle{Src: art.URL, Mode: visuals.ModeImage}
+	fromSource := chartFacts("redis", logoURL)
+	fromSource["chartSources"] = resourcev2.StringsFact([]string{"https://github.com/redis/redis"})
+	for name, test := range map[string]struct {
+		facts   map[string]resourcev2.FactValue
+		user    []visuals.Rule
+		arrived bool
+		want    VisualStyle
+	}{
+		"the person's rule":               {fromSource, []visuals.Rule{own}, true, VisualStyle{Icon: "mine"}},
+		"a pack's rule":                   {fromSource, nil, true, VisualStyle{Icon: "verified"}},
+		"the chart's own":                 {chartFacts("redis", logoURL), nil, true, logo},
+		"the product until the logo came": {chartFacts("redis", logoURL), nil, false, VisualStyle{Icon: "product"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := started(t, proven, named)
+			if test.user != nil {
+				h.userRules(test.user...)
+			}
+			// A chart in a catalog and a release of it look the same, and so does what the release made.
+			h.upsert(nil, item{typ: "deployment", id: "pods"}, item{typ: "release", id: "cache", facts: test.facts,
+				links: []resourcev2.DerivedLink{member("deployment", "pods", test.facts)}})
+			key := likeKey(t, "release", test.facts)
+			h.engine.Pin([]string{key})
+			if test.arrived {
+				h.art.deliver(logoURL, art)
+				h.settle()
+			}
+			expectStyle(t, h.style("release", "cache"), test.want)
+			expectStyle(t, h.engine.Visual(key), test.want)
+			made := test.want
+			made.Identity = "redis"
+			expectStyle(t, h.style("deployment", "pods"), made)
+		})
+	}
+}
+
+func TestNothingIsAskedForWhatIsNotShown(t *testing.T) {
+	h := started(t, visuals.Rule{ID: "proven", Target: target("release"), When: []visuals.Selector{{Field: "chartSources", Op: visuals.OpPresent}}, Style: visuals.Style{Icon: "verified"}})
+	facts := chartFacts("redis", logoURL)
+	facts["chartSources"] = resourcev2.StringsFact([]string{"https://github.com/redis/redis"})
+	h.upsert(nil, item{typ: "release", id: "cache", facts: facts})
+	h.engine.Pin([]string{likeKey(t, "release", facts)})
+	if h.art.asked != 0 {
+		t.Fatalf("asked for %d logos that no one sees", h.art.asked)
+	}
+}
+
+func likeKey(t *testing.T, typ string, facts map[string]resourcev2.FactValue) string {
+	t.Helper()
+	encoded, err := marshalJSON(facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return DescribedKeyPrefix + fixtureProvider + "/" + typ + "?" + string(encoded)
+}
+
+func TestDescribedThingFollowsRulesWhileWatched(t *testing.T) {
+	h := started(t)
+	h.packs(visuals.Pack{ID: "fixture/kinds", Plugin: fixtureProvider, Types: []visuals.TypeStyle{{Target: target("release"), Style: visuals.Style{Icon: "box"}}}})
+	key := likeKey(t, "release", chartFacts("redis", logoURL))
+	h.engine.Pin([]string{key, key})
+	bindings := h.engine.Bindings([]string{key})
+	if len(bindings) != 1 || bindings[0].Key != key || bindings[0].Style != nil {
+		t.Fatalf("bindings %+v", bindings)
+	}
+	if h.sink.keyed(key) != 0 {
+		t.Fatal("the answer of the watch says it already")
+	}
+	h.userRules(visuals.Rule{ID: "mine", Target: target("release"), When: []visuals.Selector{eq("chart", visuals.StringScalar("redis"))}, Style: visuals.Style{Icon: "star"}})
+	expectStyle(t, h.engine.Visual(key), VisualStyle{Icon: "star"})
+	if h.sink.keyed(key) != 1 {
+		t.Fatal("a watched key is told of its change")
+	}
+
+	// A rule that asks for a name or labels meets a thing that has none, and the editor counts resources alone.
+	draft := visuals.Rule{ID: "user/any", Target: target("release"), Style: visuals.Style{Icon: "star"}}
+	if got := h.engine.Preview(draft).Matches; got != 0 {
+		t.Fatalf("the preview counts %d described things", got)
+	}
+	h.userRules(visuals.Rule{ID: "named", Target: target("release"), When: []visuals.Selector{{Field: "name", Op: visuals.OpPresent}}, Style: visuals.Style{Icon: "star"}})
+	expectDefault(t, h.engine.Visual(key))
+
+	h.engine.Unpin([]string{key})
+	if h.engine.entities[key] == nil {
+		t.Fatal("another window still watches it")
+	}
+	h.engine.Unpin([]string{key})
+	if len(h.engine.entities) != 0 || len(h.engine.logos) != 0 || len(h.engine.byType) != 0 || len(h.engine.pins) != 0 {
+		t.Fatal("something is left of a thing that nobody watches")
+	}
+}
+
+func TestDescribedThingOfAnUnknownProviderAsksForNoArtwork(t *testing.T) {
+	h := started(t)
+	key := likeKey(t, "release", chartFacts("redis", logoURL))
+	art := logoAsset("a")
+	h.art.deliver(logoURL, art)
+	h.engine.Pin([]string{key})
+	expectDefault(t, h.engine.Visual(key))
+	if h.art.asked != 0 {
+		t.Fatal("no plugin brought the provider")
+	}
+	// The plugin's packs can load after its first page asked.
+	h.packs(visuals.Pack{ID: "fixture/kinds", Plugin: fixtureProvider, Types: []visuals.TypeStyle{{Target: target("release"), Style: visuals.Style{Icon: "box"}}}})
+	expectStyle(t, h.engine.Visual(key), VisualStyle{Src: art.URL, Mode: visuals.ModeImage})
+}
+
+func TestDescribedKeysThatSayTooMuchAreHeldAsNothing(t *testing.T) {
+	h := started(t)
+	long := strings.Repeat("a", resourcev2.MaxFactTextBytes+1)
+	for name, key := range map[string]string{
+		"no facts":         "like:kubernetes/release",
+		"empty facts":      "like:kubernetes/release?{}",
+		"no type":          `like:kubernetes?{"chart":"a"}`,
+		"no JSON":          "like:kubernetes/release?chart=a",
+		"a number":         `like:kubernetes/release?{"chart":1}`,
+		"nothing":          `like:kubernetes/release?{"chart":null}`,
+		"an object":        `like:kubernetes/release?{"chart":{"a":"b"}}`,
+		"a long text":      `like:kubernetes/release?{"chart":"` + long + `"}`,
+		"a long item":      `like:kubernetes/release?{"chartSources":["` + long + `"]}`,
+		"many items":       `like:kubernetes/release?{"chartSources":["a"` + strings.Repeat(`,"a"`, maxDescribedItems) + `]}`,
+		"many facts":       `like:kubernetes/release?{"a":"","b":"","c":"","d":"","e":"","f":"","g":"","h":"","i":""}`,
+		"a nameless fact":  `like:kubernetes/release?{"":"a"}`,
+		"a long fact name": `like:kubernetes/release?{"` + strings.Repeat("a", maxDescribedName+1) + `":"a"}`,
+	} {
+		h.engine.Pin([]string{key})
+		if len(h.engine.entities) != 0 {
+			t.Errorf("%s: held", name)
+		}
+		h.engine.Unpin([]string{key})
+	}
+	if len(h.engine.pins) != 0 {
+		t.Fatal("pins are left")
+	}
+}

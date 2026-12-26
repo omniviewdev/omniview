@@ -168,7 +168,7 @@ function RowName({ header }: { readonly header: MatrixHeader }) {
   return (
     <span className={styles.rowName} data-ov-part="row-name">
       {header.hue === undefined ? null : <span className={styles.swatch} aria-hidden="true" data-ov-part="swatch" data-ov-tone={header.hue} />}
-      {header.visual === undefined ? null : <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} size={16} />}
+      {header.visual === undefined ? null : <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} marked={header.visual.marked} size={16} />}
       {header.to === undefined ? name : <Link to={header.to}>{name}</Link>}
     </span>
   );
@@ -182,7 +182,7 @@ function ColumnName({ header, upright }: { readonly header: MatrixHeader; readon
       {header.visual === undefined && header.hue === undefined ? null : (
         <span className={styles.glyph} data-ov-part="glyph">
           {header.hue === undefined ? null : <span className={styles.swatch} aria-hidden="true" data-ov-part="swatch" data-ov-tone={header.hue} />}
-          {header.visual === undefined ? null : <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} size={16} />}
+          {header.visual === undefined ? null : <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} marked={header.visual.marked} size={16} />}
         </span>
       )}
       <span className={styles.headingText} data-ov-part="heading-text">

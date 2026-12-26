@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 49,
+      "revision": 50,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:7ec9021a792f6e23b7b73725aad1e8965e83e49870ea118b83d512ccd9822d81",
+      "digest": "sha256:ea6702e364ec0f2bd9d0b464a001dee6b49d3549bb21903ecd49fb45c66fdd4c",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -243,6 +243,10 @@
         {
           "key": "export:DataTruncation",
           "since": 0
+        },
+        {
+          "key": "export:DescribedFacts",
+          "since": 50
         },
         {
           "key": "export:Dimension",
@@ -1389,6 +1393,10 @@
           "since": 0
         },
         {
+          "key": "export:describedVisualKey",
+          "since": 50
+        },
+        {
           "key": "export:detailStateOf",
           "since": 0
         },
@@ -2458,13 +2466,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 35,
+      "revision": 36,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:34d0d759bdc0d9ea362d9255803c9772cf788a3dc60a54291b267b7f6d24bd38",
+      "digest": "sha256:b642f249b62fd4730f0c57ae78b06f12890bbbe0ec03d8e5807ba2b16855b391",
       "items": [
         {
           "key": "export:AccessChip",

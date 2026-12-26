@@ -40,7 +40,7 @@ export type KindTileProps = {
   readonly visual?: TileVisual | undefined;
   /** A screen-reader equivalent for a resolved identity not already named by adjacent text. */
   readonly visualLabel?: string | undefined;
-  /** 10 px in the bottom-right corner, ringed by the surface colour. It covers the glyph's corner and changes nothing of the tile's box. */
+  /** In the bottom-right corner, ringed by the surface colour: 10 px, and 14 px on a tile of 24 or 32. It covers the glyph's corner and changes nothing of the tile's box. */
   readonly badge?: TileBadge | undefined;
 } & DataAttributes;
 

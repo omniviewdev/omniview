@@ -92,11 +92,13 @@ type fakeArtwork struct {
 	mu        sync.Mutex
 	assets    map[string]visualassets.Asset
 	listeners []func(string, visualassets.Asset)
+	asked     int
 }
 
 func (f *fakeArtwork) Resolve(_ context.Context, url string) (visualassets.Asset, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.asked++
 	asset, ok := f.assets[url]
 	return asset, ok
 }

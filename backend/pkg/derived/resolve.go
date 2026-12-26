@@ -6,6 +6,10 @@ package derived
 //	pack rule → pack rule inherited from a controller ancestor →
 //	release membership → type default → the caller's fallback
 //
+// The logo that an entity's own chart brings stands between the packs' rules
+// and release membership for its icon, and before a pack's rule that goes by
+// the chart's name alone (logoOf).
+//
 // This is the runtime resolver's semantics (resourceVisuals/resolve.ts) moved
 // to the host, with type defaults added below release membership.
 
@@ -232,7 +236,7 @@ type resolved struct {
 	icon, toneFrom, identityFrom pick
 }
 
-func resolveEntity(user, pack *classified, release *releaseLayer, parent *inherited, defaults *typeDefault) resolved {
+func resolveEntity(user, pack *classified, logo *assetRef, release *releaseLayer, parent *inherited, defaults *typeDefault) resolved {
 	parentUser, parentPack, parentRelease := parent.parts()
 	chart := release
 	if chart == nil {
@@ -240,7 +244,9 @@ func resolveEntity(user, pack *classified, release *releaseLayer, parent *inheri
 	}
 	ownUser, ownPack := directOf(user), directOf(pack)
 	var out resolved
-	if icon := firstPick(ownUser.icon, parentUser.icon, ownPack.icon, parentPack.icon); icon.set() {
+	if logo != nil {
+		out.asset, out.above = logo, true
+	} else if icon := iconOf(user, pack, parent); icon.set() {
 		out.glyph, out.asset, out.icon, out.above = icon.rule.icon, icon.rule.asset, icon, true
 	} else if chart.hasIcon() {
 		out.glyph, out.asset, out.above = chart.glyph, chart.asset, true
@@ -266,6 +272,15 @@ func resolveEntity(user, pack *classified, release *releaseLayer, parent *inheri
 	}
 	return out
 }
+
+// iconOf is the rule that gives an entity its icon, its own or a controller's.
+func iconOf(user, pack *classified, parent *inherited) pick {
+	parentUser, parentPack, _ := parent.parts()
+	return firstPick(directOf(user).icon, parentUser.icon, directOf(pack).icon, parentPack.icon)
+}
+
+// yields reports whether a rule's icon gives way to the logo that the chart itself brings; so does no rule at all.
+func yields(rule *crule) bool { return rule == nil || rule.byChartName }
 
 // resolveDirect is the style of something without lineage or type defaults:
 // a part, a connection, a folder.

@@ -103,6 +103,8 @@ export type PageHeaderProps = {
     readonly tone?: KindTileTone | undefined;
     readonly visual?: string | undefined;
     readonly type?: string | undefined;
+    /** The glyph stays as a mark in the corner once the object's own visual takes its place (`ResourceGlyph`): for a page whose glyph says what is done with the object, as an upgrade. */
+    readonly marked?: boolean | undefined;
     /** The id of the brand the page's object is the product of (`BRAND_MARK_IDS`): its mark is drawn in the tile's place. An id the kit has no mark for is no brand. */
     readonly brand?: string | undefined;
     /** A mark the kit does not hold, as a path on the window's own origin: drawn in the tile's place, before `brand`. An image that cannot be loaded leaves the glyph. */
@@ -422,7 +424,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
           // The mark as a plugin's is drawn: the image, else the brand's mark. It is centred in the tile's width. A brand with no mark is the plain tile.
           <PluginIcon data-ov-header-tile="" src={tile.image} brand={tile.brand} fallback={tile.icon} tone={tile.tone} size={tall ? 24 : 16} />
         ) : (
-          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} size={tall ? 32 : 20} decorative={!named}
+          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} marked={tile.marked} size={tall ? 32 : 20} decorative={!named}
             label={[title, subtitle, ...shownFacts.map(({ text }) => text)].join(' ')} />
         )}
         <Heading className={styles.title} tabIndex={level === 1 ? -1 : undefined} data-ov-clip="">

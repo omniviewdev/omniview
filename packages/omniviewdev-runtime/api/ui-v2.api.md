@@ -688,6 +688,12 @@ export type DataTruncation = 'limit' | 'budget' | 'reach' | 'time';
 export function defaultVersionRow(rows: VersionRows, versions: readonly ReadVersion[], at: string | undefined, kit: Pick<GraphKit, 'parseInstant'>): string | undefined;
 
 // @public
+export type DescribedFacts = Readonly<Record<string, string | readonly string[] | undefined>>;
+
+// @public
+export function describedVisualKey(provider: string, type: string, facts: DescribedFacts): VisualKey;
+
+// @public
 export function detailStateOf(state: DataState, retry?: () => void): BindingDetailState;
 
 // @public (undocumented)

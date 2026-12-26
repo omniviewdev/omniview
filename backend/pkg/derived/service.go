@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -83,6 +84,8 @@ type visualWindow struct {
 	// pins orders the window's engine pins and unpins with its retirement:
 	// it is held from changing keys until the engine applied the change.
 	pins sync.Mutex
+	// described counts the keys of described things (DescribedKeyPrefix) among keys.
+	described int
 }
 
 // NewResourceVisuals binds engine to windows of realm; it becomes the engine's sink.
@@ -126,7 +129,7 @@ func (s *ResourceVisuals) window(ctx context.Context) (*visualWindow, error) {
 	held := s.windows[identity]
 	if held == nil {
 		held = &visualWindow{identity: identity, window: window, owner: scope.Principal().Owner(), keys: map[string]struct{}{},
-			pending: map[string]*VisualStyle{}, timer: nil, emit: sync.Mutex{}, pins: sync.Mutex{}}
+			pending: map[string]*VisualStyle{}, timer: nil, emit: sync.Mutex{}, pins: sync.Mutex{}, described: 0}
 		s.windows[identity] = held
 		s.owners[held.owner] = held
 	}
@@ -171,7 +174,8 @@ func (s *ResourceVisuals) Types(ctx context.Context) (TypesSnapshot, error) {
 // WatchAnswer is Watch's answer: the current binding of each key it follows
 // (null: the default; a resource key also answers each part its entity has),
 // and the keys it did not follow: empty, longer than 4096 bytes, past the
-// first 1024 of the call or past the window's 8192 watched keys. A skipped
+// first 1024 of the call, or past the window's 8192 watched keys or its 1024
+// described ones (DescribedKeyPrefix). A skipped
 // key is not watched; the window sends it again later.
 type WatchAnswer struct {
 	Bindings []Binding `json:"bindings"`
@@ -202,11 +206,15 @@ func (s *ResourceVisuals) Watch(ctx context.Context, keys []string) (WatchAnswer
 			continue
 		}
 		if _, ok := held.keys[key]; !ok {
-			if len(held.keys) >= maxWatchedKeys {
+			like := strings.HasPrefix(key, DescribedKeyPrefix)
+			if len(held.keys) >= maxWatchedKeys || (like && held.described >= maxDescribedKeys) {
 				answer.Skipped = append(answer.Skipped, key)
 				continue
 			}
 			held.keys[key] = struct{}{}
+			if like {
+				held.described++
+			}
 			watchers := s.watched[key]
 			if watchers == nil {
 				watchers = map[*visualWindow]struct{}{}
@@ -246,6 +254,9 @@ func (s *ResourceVisuals) Unwatch(ctx context.Context, keys []string) error {
 
 func (s *ResourceVisuals) unwatchLocked(held *visualWindow, key string) {
 	delete(held.keys, key)
+	if strings.HasPrefix(key, DescribedKeyPrefix) {
+		held.described--
+	}
 	if watchers := s.watched[key]; watchers != nil {
 		delete(watchers, held)
 		if len(watchers) == 0 {

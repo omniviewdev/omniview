@@ -62,7 +62,7 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
         </span>
       )) : (
         <span className={styles.icon} data-ov-menu-icon="">
-          <ResourceGlyph visual={entry.visual.visual} type={entry.visual.type} fallback={entry.icon ?? fallbackOf(entry.visual)} size={16} />
+          <ResourceGlyph visual={entry.visual.visual} type={entry.visual.type} fallback={entry.icon ?? fallbackOf(entry.visual)} marked={entry.visual.marked} size={16} />
         </span>
       )}
       <span className={styles.label} data-ov-menu-clip="">{entry.label}</span>
