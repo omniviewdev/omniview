@@ -505,7 +505,7 @@ func TestReplyCatalogAnswersByTypeAndPages(t *testing.T) {
 		require.NoError(t, err)
 		require.LessOrEqual(t, wireSize(t, result), agentout.MinPersonBytes)
 		answer = catalogAnswerOf(t, result)
-		require.Equal(t, askOneAction, answer.Compact)
+		require.Equal(t, askOneTool, answer.Compact)
 		require.Empty(t, answer.Types, "a call that names a type has no list of types")
 		require.NotEmpty(t, answer.Tools)
 		for _, tool := range answer.Tools {

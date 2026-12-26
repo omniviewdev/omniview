@@ -5,7 +5,7 @@ package mcprelay
 // names only forms of tool names that the catalog can hold, and a test (TestHostTextNamesOnlyToolsOfTheCatalog) checks each
 // against a loaded catalog. A line for a new family of tools is added here and shares the hostTextMax bytes.
 // The Size paragraph says what the reply path does: each clause is true of the code (the default of agentout.DefaultResponseBytes, the member
-// "cut", the sentences of askSmallerLimit, askFewerLines, askResourceType and askOneAction, the "problemsOmitted" (and, in the smallest answer, "omitted")
+// "cut", the sentences of askSmallerLimit, askFewerLines, askResourceType and askOneTool, the "problemsOmitted" (and, in the smallest answer, "omitted")
 // of the development actions, what connectionsResult shortens and the notice that it gives when even ids and names do not fit), and TestAC1Proof
 // checks the text of a live session for them. It names no tool, so that no name has to be checked against a catalog.
 func hostText() string {
