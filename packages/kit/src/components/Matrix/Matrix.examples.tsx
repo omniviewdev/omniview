@@ -294,8 +294,9 @@ function running(row: string, column: string): readonly MatrixMark[] | null {
     return null;
   }
 
+  const details = { label: 'Installed in', values: [column] };
   const behind = column.startsWith('prod') && Number(row) % 3 === 0;
-  return [n % 13 === 0 ? BROKEN : WELL, behind ? { label: 'Version 2.3.1, behind 2.4.0', icon: 'arrow-down', text: '2.3.1', tone: 'warning' } : { label: 'Version 2.4.0', text: '2.4.0' }];
+  return [n % 13 === 0 ? BROKEN : WELL, behind ? { label: 'Version 2.3.1, behind 2.4.0', icon: 'arrow-down', text: '2.3.1', tone: 'warning', details } : { label: 'Version 2.4.0', text: '2.4.0', details }];
 }
 
 /** Columns that belong together share a heading. With the marks at the start, health, sign and version each keep one line. */
@@ -305,7 +306,7 @@ export const ColumnGroups = () => (
   </div>
 );
 
-/** The name of a group stays beside the pinned names until the last of its columns has passed. */
+/** The name of a group stays beside the pinned names until the last of its columns has passed. The marks are one Tab stop, and the arrows move between them. */
 export const ManyColumnGroups = () => (
   <div className={styles.fluid}>
     <Matrix layout="expanded" columnSizing="content" markAlign="start" label="Versions in forty clusters" corner="App" rows={APPS} columns={FORTY} viewport={{ maxRows: 10 }} cell={running} />

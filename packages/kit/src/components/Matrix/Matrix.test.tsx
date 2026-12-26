@@ -485,6 +485,110 @@ describe('Matrix headers', () => {
     expect(document.activeElement).toBe(control);
   });
 
+  it('is one Tab stop whose marks the arrows move between, also across the groups of rows', () => {
+    const grouped = [['api', 'a'], ['worker', 'a'], ['cache', 'b'], ['queue', 'b']].map(([id, group]) => ({ id: id!, label: id!, group: { id: group!, label: group! } }));
+    const holes = new Set(['worker tls', 'cache config', 'cache tls', 'cache queue']);
+    render(matrix({ rows: grouped, cell: (row, column) => holes.has(`${row} ${column}`) ? null : { label: `${row} ${column}`, icon: 'check', details: { label: 'Used by', values: [row] } } }));
+    const stops = () => screen.getAllByRole('button').filter((button) => button.tabIndex === 0).map((button) => button.getAttribute('aria-label'));
+    const press = (key: string, more = {}) => {
+      fireEvent.keyDown(document.activeElement!, { key, ...more });
+      return document.activeElement?.getAttribute('aria-label');
+    };
+
+    expect(stops()).toEqual(['api config']);
+    act(() => {
+      screen.getByRole('button', { name: 'api config' }).focus();
+    });
+    expect(press('ArrowRight')).toBe('api tls');
+    expect(stops()).toEqual(['api tls']);
+    // The next row has nothing there, and the first of the other group nothing at all. The column is kept.
+    expect(press('ArrowDown')).toBe('worker config');
+    expect(press('ArrowDown')).toBe('queue tls');
+    expect(press('ArrowDown')).toBe('queue tls');
+    expect(press('End')).toBe('queue queue');
+    expect(press('Home')).toBe('queue config');
+    expect(press('ArrowRight', { metaKey: true })).toBe('queue config');
+    expect(stops()).toEqual(['queue config']);
+  });
+
+  it('leaves alone what a table in open details holds, and keeps the focus when their row goes', async () => {
+    const mark: MatrixMark = { label: 'Grant', detailContent: { label: 'Grant details', render: () => <table><tbody><tr><td><button type="button">First</button></td><td><button type="button">Second</button></td></tr></tbody></table> } };
+    const cell: Cell = (row) => row === 'worker' ? mark : null;
+    const { rerender } = render(matrix({ rows: ROWS, columns: [COLUMNS[0]!], cell }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
+    });
+    const [first, second] = ['First', 'Second'].map((name) => screen.getByRole('button', { name }));
+    expect([first!.tabIndex, second!.tabIndex]).toEqual([0, 0]);
+    act(() => {
+      first!.focus();
+    });
+    fireEvent.keyDown(first!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(first);
+    await act(async () => {
+      rerender(matrix({ rows: [ROWS[0]!], columns: [COLUMNS[0]!], cell }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole('region'));
+  });
+
+  it('is done with details that closed, and takes no focus when their row goes later', async () => {
+    const shown = (content: boolean): Cell => (row) => row === 'worker' ? { label: 'Grant', detailContent: { label: 'Grant details', render: () => content ? <button type="button">Inner</button> : null } } : null;
+    const { rerender } = render(matrix({ rows: ROWS, columns: [COLUMNS[0]!], cell: shown(true) }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
+    });
+    act(() => {
+      screen.getByRole('button', { name: 'Inner' }).focus();
+    });
+    await act(async () => {
+      rerender(matrix({ rows: ROWS, columns: [COLUMNS[0]!], cell: shown(false) }));
+    });
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => {
+      rerender(matrix({ rows: [ROWS[0]!], columns: [COLUMNS[0]!], cell: shown(false) }));
+    });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('goes from the name of a folded group to the first column', () => {
+    const rows = [['api', 'a'], ['worker', 'b']].map(([id, group]) => ({ id: id!, label: id!, group: { id: group!, label: group! } }));
+    render(matrix({ rows, groupDisclosure: { collapsed: new Set(['a']), onToggle: vi.fn() }, cell: (row, column) => ({ label: `${row} ${column}`, icon: 'check', details: { label: 'Used by', values: [row] } }) }));
+    const [name] = grid().querySelectorAll<HTMLElement>('tbody button');
+    act(() => {
+      name!.focus();
+    });
+    fireEvent.keyDown(name!, { key: 'ArrowDown' });
+    const next = document.activeElement!;
+    if (next.closest('th') !== null) {
+      fireEvent.keyDown(next, { key: 'ArrowRight' });
+    }
+
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('worker config');
+  });
+
+  it('keeps the focus when the row that has it goes, and takes none that was elsewhere', async () => {
+    const cell: Cell = (row) => ({ label: `mark ${row}`, icon: 'check', details: { label: 'Used by', values: [row] } });
+    const { rerender } = render(matrix({ rows: ROWS, columns: [COLUMNS[0]!], cell }));
+    act(() => {
+      screen.getByRole('button', { name: 'mark worker' }).focus();
+    });
+    await act(async () => {
+      // Chromium says so before it takes the element out.
+      fireEvent.focusOut(screen.getByRole('button', { name: 'mark worker' }));
+      rerender(matrix({ rows: [ROWS[0]!], columns: [COLUMNS[0]!], cell }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole('region'));
+    expect(screen.getByRole('button', { name: 'mark api' }).tabIndex).toBe(0);
+    act(() => {
+      screen.getByRole('button', { name: 'mark api' }).focus();
+      screen.getByRole('button', { name: 'mark api' }).blur();
+    });
+    await act(async () => {
+      rerender(matrix({ rows: [ROWS[1]!], columns: [COLUMNS[0]!], cell }));
+    });
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('previews only the selected relation without taking focus; a press opens its scrollable dialog and Escape returns to the same mark', () => {
     expectTypeOf<NonNullable<MatrixMark['details']>['values']>().toEqualTypeOf<readonly string[]>();
     const names = ['nightly-reporting', 'on-demand'];

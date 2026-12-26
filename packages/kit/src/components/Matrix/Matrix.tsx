@@ -13,6 +13,7 @@ import { ResourceGlyph } from '../ResourceGlyph';
 import { tip } from '../TooltipHost';
 import { MarkDetails } from './MarkDetails';
 import { MatrixWindow } from './MatrixWindow';
+import { useMatrixKeys } from './useMatrixKeys';
 import { planRows, runAt, type RowPlan } from './rowGroups';
 import styles from './Matrix.module.css';
 
@@ -352,9 +353,11 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
   const [region, setRegion] = useState<HTMLDivElement | null>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const pinned = useRef<HTMLTableCellElement>(null);
+  const table = useRef<HTMLTableElement>(null);
   const skeleton = pending === true && rows.length === 0;
   const showRows = rows.length > 0 && (viewport !== undefined || columns.length > 0);
   const hasControl = Boolean(cornerControl);
+  useMatrixKeys(table, showRows);
   if (!showRows && !hasControl && !skeleton && viewport?.height !== 'fill') {
     return null;
   }
@@ -383,7 +386,7 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
       {viewport === undefined ? null : <span ref={probe} className={styles.probe} aria-hidden="true" />}
       {skeleton ? <span role="status" className={styles.visuallyHidden} aria-label={`Loading ${label}`}>Loading {label}</span> : null}
       {!skeleton && activity?.placement === 'header' ? <ActivityCue status={activity} /> : null}
-      <table className={styles.table} aria-label={label} aria-busy={skeleton || undefined} aria-rowcount={viewport === undefined || skeleton ? undefined : plan.count + headRows}
+      <table ref={table} className={styles.table} aria-label={label} aria-busy={skeleton || undefined} aria-rowcount={viewport === undefined || skeleton ? undefined : plan.count + headRows}
         data-ov-vertical={upright ? 'true' : undefined}>
         {runs.length > 0 ? <><colgroup span={grouped ? 2 : 1} />{runs.map(({ start, span }) => <colgroup key={start} span={span} />)}</> : null}
         <thead>
@@ -414,6 +417,7 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
  * A table of relations: each cell holds one or more named marks, or a dash for none. Row names stay in view in a keyboard-scrollable region. The default layout fits its
  * content; a column name longer than twelve characters turns the column names upright and cuts them in the middle at 160 px, with a tip for the full name. The expanded
  * layout fills the available width and keeps the full column names horizontal, with stretched or content-sized columns. Headers may have links and glyphs. Rows may share a group, and so may columns; a mark may open a preview of its own values.
+ * What the rows hold to focus is one Tab stop: the arrows move between the marks, Home and End go to the ends of a row.
  * `viewport` bounds the mounted rows and `groupDisclosure` folds named groups by id. `pending` can show a quiet placeholder under the real controls. An empty view otherwise keeps only its scope control, if any. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Tables & lists
  * @icon grid-2x2
