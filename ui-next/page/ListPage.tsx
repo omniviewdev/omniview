@@ -1078,7 +1078,8 @@ function ListCollection<TRow>({
       }}
       footer={{
         ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,
-        status: footer?.status ?? (selectionStatus === undefined ? undefined : {
+        // Rows that are kept beside a refused login are read again only after a sign-in.
+        status: signIn !== undefined && stale !== undefined ? { text: 'Load failed', action: { label: 'Sign in', onSelect: signIn } } : footer?.status ?? (selectionStatus === undefined ? undefined : {
           text: selectionStatus,
           // One press drops the search and the filters that keep selected rows out of sight.
           action: selectionStatus !== hiddenReason || (appliedText === '' && appliedFilter === null) || onShowAll === undefined ? undefined : { label: 'Show', onSelect: (event: MouseEvent<HTMLElement>) => {

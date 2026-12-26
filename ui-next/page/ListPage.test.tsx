@@ -346,6 +346,22 @@ describe('ListPage: the states of the body', () => {
     expect(retry).not.toHaveBeenCalled();
   });
 
+  it('offers the sign-in beside rows that are kept, where the login of their connection is refused since', () => {
+    const signIn = vi.fn();
+    const { container, rerender } = render(<SignInContext value={undefined}>{page()}</SignInContext>);
+    const names = rowNames();
+    rerender(<SignInContext value={signIn}>{page({ state: { kind: 'failed', message: 'The connection needs you to sign in.', retry: vi.fn() } })}</SignInContext>);
+    expect(rowNames()).toEqual(names);
+    act(() => {
+      vi.advanceTimersByTime(STALE_GRACE_MS);
+    });
+    expect(screen.getByRole('img', { name: /out of date/ })).toBeVisible();
+    expect(footer(container)).toContain('Load failed');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(signIn).toHaveBeenCalledOnce();
+  });
+
   it('keeps the rows when a failure came after them, says so beside them and marks them as old', () => {
     const { container, rerender } = render(page());
     const names = rowNames();
