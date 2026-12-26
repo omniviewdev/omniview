@@ -112,9 +112,9 @@ func (a *catalogAccess) connectionRoutes(only string) map[connectionTools][]*Too
 	return routes
 }
 
-// grouped says whether plugin has a published tool that acts on a resource type.
+// grouped says whether plugin has a published tool that acts on a resource type and the discover tool that it needs.
 func (a *catalogAccess) grouped(plugin string) bool {
-	return slices.ContainsFunc([]string{resourceReadGroup, resourceWriteGroup, resourceActionGroup, resourceTelemetryGroup}, func(group string) bool {
+	return a.groups[subjectKey{plugin: plugin, name: discoverGroup, owner: ""}] != nil && slices.ContainsFunc([]string{resourceReadGroup, resourceWriteGroup, resourceActionGroup, resourceTelemetryGroup}, func(group string) bool {
 		return a.groups[subjectKey{plugin: plugin, name: group, owner: ""}] != nil
 	})
 }
@@ -248,7 +248,7 @@ func connectionsReply(frame replyFrame, rows []catalogConnection, notOffered int
 	return answer.result, err
 }
 
-const askConnectionsCut = "What each connection allows was left out of some to fit the size; every connection is listed by id and name. Name a plugin to see them."
+const askConnectionsCut = "What each connection allows was left out of some to fit the size; every connection that allows something is listed by id and name. Name a plugin to see what."
 
 // connectionIdentifier says whether a string of the list is one that a caller sends back.
 func connectionIdentifier(member, value string) bool {

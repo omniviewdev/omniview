@@ -459,8 +459,10 @@ func TestHostTextNamesOnlyToolsOfTheCatalog(t *testing.T) {
 	}
 	require.Contains(t, pluginNames, fixture+"_list_connections")
 
-	withDev := append(names(graph, linked), pluginNames...)
-	withoutDev := append(names(graph, unlinked), pluginNames...)
+	// Every generation lists the tools of the catalog, whatever is loaded.
+	catalogNames := []string{searchToolName, describeToolName, callReadToolName, callToolName, connectionsToolName}
+	withDev := slices.Concat(names(graph, linked), pluginNames, catalogNames)
+	withoutDev := slices.Concat(names(graph, unlinked), pluginNames, catalogNames)
 	graphNames := 0
 	for _, name := range withDev {
 		if strings.HasPrefix(name, "omniview_graph_") {
@@ -487,7 +489,7 @@ func TestHostTextNamesOnlyToolsOfTheCatalog(t *testing.T) {
 		}
 		require.Contains(t, withDev, form, "%s is not a tool of the loaded catalog", match[1])
 	}
-	require.Equal(t, 5, checked, "omniview_graph_*, omniview_dev_*, list_connections, resource_*, resource_discover")
+	require.Equal(t, 7, checked, "omniview_graph_*, omniview_dev_* and the five tools of the catalog")
 }
 
 // liveDevPlugins is a plugin manager whose plugins the test links after the service was built.

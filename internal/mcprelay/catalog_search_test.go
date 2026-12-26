@@ -31,8 +31,7 @@ func publishPolicy(r *Relay, edit func(*Config)) {
 	r.projectPolicyLocked(r.configRevision, true)
 }
 
-// catalogHarness is a harness whose kubernetes declares checks more actions, that serves the tools of the catalog, and
-// whose policy allows everything.
+// catalogHarness is a harness whose kubernetes declares checks more actions, and whose policy allows everything.
 func catalogHarness(t *testing.T, checks int) *harness {
 	t.Helper()
 	h := newHarnessWith(t, func(o *Options) {
@@ -49,9 +48,6 @@ func catalogHarness(t *testing.T, checks int) *harness {
 	publishPolicy(h.relay, func(c *Config) {
 		c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
 	})
-	h.relay.mu.Lock()
-	h.relay.listing.AddTool(searchCatalogTool(), h.relay.searchCatalog)
-	h.relay.mu.Unlock()
 	return h
 }
 

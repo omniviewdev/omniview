@@ -116,7 +116,6 @@ func TestAHostileTitleOfAnEntryIsCleanedAndCapped(t *testing.T) {
 			publishPolicy(h.relay, func(c *Config) {
 				c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
 			})
-			serveCall(h)
 			session := h.connect(t, nil)
 			asked, result := answeredCall(t, h,
 				entryParams(t, h, callToolName, "kubernetes/connection-action/wipe", "test", map[string]any{"name": "a"}), session, true)

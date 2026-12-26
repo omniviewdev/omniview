@@ -34,12 +34,6 @@ const (
 	actionEntry    = "alpha/action/opaque/items/calculate"
 )
 
-func serveDescribe(h *harness) {
-	h.relay.mu.Lock()
-	defer h.relay.mu.Unlock()
-	h.relay.listing.AddTool(describeCatalogTool(), h.relay.describeCatalog)
-}
-
 // twoRoutes is the lazy provider with a second connection that nothing has started.
 type twoRoutes struct{ *lazyCatalogProvider }
 
@@ -63,7 +57,6 @@ func entriesRig(t *testing.T, source *generatedNativeSource, wrap func(*lazyCata
 	h.relay.resync()
 	t.Cleanup(h.relay.Catalog().HoldResources())
 	h.relay.Catalog().Wait()
-	serveDescribe(h)
 	return h, provider
 }
 
@@ -640,7 +633,6 @@ func TestHostileDescriptionArgumentsAreRefusedBeforeAnythingIsRead(t *testing.T)
 // The schemas of hub actions and host tools are the published ones, without the connection, and are read of no plugin.
 func TestADescriptionOfAHubActionAndAHostTool(t *testing.T) {
 	h := catalogHarness(t, 0)
-	serveDescribe(h)
 	session := h.connect(t, nil)
 	entries, _ := describeEntries(t, session, map[string]any{argIDs: []string{
 		"kubernetes/connection-action/list_namespaces", "alpha/plugin-action/ping", "kubernetes/connection-action/delete_resource",
@@ -679,7 +671,6 @@ func TestADescriptionHidesACredentialAndKeepsItsDigest(t *testing.T) {
 	publishPolicy(h.relay, func(c *Config) {
 		c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
 	})
-	serveDescribe(h)
 	session := h.connect(t, nil)
 	const id = "kubernetes/connection-action/rotate"
 	entries, text := describeEntries(t, session, map[string]any{argIDs: []string{id}})
@@ -708,7 +699,6 @@ func TestADescriptionThatDoesNotFitSaysSo(t *testing.T) {
 		c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
 		c.Response.Bytes = agentout.MinPersonBytes
 	})
-	serveDescribe(h)
 	session := h.connect(t, nil)
 	const wide, small = "kubernetes/connection-action/wide", "kubernetes/connection-action/list_namespaces"
 

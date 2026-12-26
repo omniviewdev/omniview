@@ -1120,7 +1120,7 @@ func finalizeToolName(entries []ToolInfo) {
 	for i := range entries {
 		tool := &entries[i]
 		if tool.Host {
-			if tool.Status == StatusOK && hostClaims > 1 {
+			if tool.Status == StatusOK && (hostClaims > 1 || isCatalogTool(tool.MCPName)) {
 				tool.Status = StatusConflict
 			}
 			continue
@@ -1128,7 +1128,7 @@ func finalizeToolName(entries []ToolInfo) {
 		if tool.Status != StatusOK {
 			continue
 		}
-		if reserved || tool.PluginID == ident.HostPlugin || (claims > 1 && !tool.BuiltIn && tool.Group == "") {
+		if reserved || isCatalogTool(tool.MCPName) || tool.PluginID == ident.HostPlugin || (claims > 1 && !tool.BuiltIn && tool.Group == "") {
 			tool.Status = StatusConflict
 		}
 	}

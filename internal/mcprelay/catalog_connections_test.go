@@ -97,12 +97,6 @@ func rowsOfPlugin(answer connectionsAnswer, plugin string) []string {
 	return rows
 }
 
-func serveConnections(relay *Relay) {
-	relay.mu.Lock()
-	defer relay.mu.Unlock()
-	relay.listing.AddTool(connectionsCatalogTool(), relay.listCatalogConnections)
-}
-
 // lendingHarness is a harness in which flux borrows the connections of kubernetes, which a person named.
 func lendingHarness(t *testing.T) *harness {
 	t.Helper()
@@ -123,7 +117,6 @@ func lendingHarness(t *testing.T) *harness {
 		c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
 		require.NoError(t, c.SetConnectionAccess(Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "prod"}, actions.AccessAllowed))
 	})
-	serveConnections(h.relay)
 	return h
 }
 
@@ -284,7 +277,6 @@ func TestTheConnectionsAreReadUnderTheSessionOverTheController(t *testing.T) {
 	require.NoError(t, relay.loadConfig())
 	require.NoError(t, service.SetEnabled(settingsCtx, true))
 	cleanupRelayListener(t, relay)
-	serveConnections(relay)
 	h := &harness{relay: relay, url: service.statusView().Endpoint, token: relayToken(relay)}
 	session := h.connect(t, nil)
 	started := provider.starts.Load()

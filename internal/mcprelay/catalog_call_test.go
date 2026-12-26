@@ -33,14 +33,6 @@ const (
 	pingEntry           = "alpha/plugin-action/ping"
 )
 
-// serveCall serves the tools of the catalog that run an entry, and the ones that find and describe it.
-func serveCall(h *harness) {
-	h.relay.mu.Lock()
-	defer h.relay.mu.Unlock()
-	h.relay.listing.AddTool(callCatalogTool(), h.relay.callAnyEntry)
-	h.relay.listing.AddTool(callReadCatalogTool(), h.relay.callEntryRead)
-}
-
 // entryDigest is the digest of the entry that the catalog holds under id, whatever the policy says of it.
 func entryDigest(t *testing.T, h *harness, id string) string {
 	t.Helper()
@@ -89,14 +81,12 @@ func cleanRig(t *testing.T, source *generatedNativeSource) (*harness, *lazyCatal
 		source = &generatedNativeSource{gets: true, writes: true, actions: true, actionDescriptors: []sdkaction.Descriptor{groupChangeDescriptor()}}
 	}
 	h, provider := entriesRig(t, source, nil)
-	serveCall(h)
 	return h, provider
 }
 
 func hubRig(t *testing.T) *harness {
 	t.Helper()
 	h := catalogHarness(t, 0)
-	serveCall(h)
 	return h
 }
 
@@ -240,7 +230,6 @@ func TestACatalogCallOfAHostToolRunsIt(t *testing.T) {
 	publishPolicy(h.relay, func(c *Config) {
 		c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
 	})
-	serveCall(h)
 	session := h.connect(t, nil)
 	const id = "omniview/dev.status.v1"
 	text, failed := callNow(t, session, entryParams(t, h, callReadToolName, id, "", map[string]any{}))
@@ -467,7 +456,6 @@ func TestACatalogCallOfABorrowedConnectionWithoutAllowanceIsOfAMissingOne(t *tes
 	lent := map[string][]sdktypes.Connection{"gadgets/widgets": {{ID: "c1", Name: "Widgets one"}, {ID: "c2", Name: "Widgets two"}}}
 	h, hub := newHubHarnessLending(t, hubDeclared(), lent)
 	enableTools(t, h, "gadgets_borrow")
-	serveCall(h)
 	session := h.connect(t, nil)
 	const id = "gadgets/connection-action/borrow"
 	digest := entryDigest(t, h, id)
