@@ -39,9 +39,14 @@ func newChangeHarness(t *testing.T) *harness {
 
 func (h *harness) rawConnect(t *testing.T) *rawClient {
 	t.Helper()
+	return h.rawConnectAs(t, "raw")
+}
+
+func (h *harness) rawConnectAs(t *testing.T, name string) *rawClient {
+	t.Helper()
 	c := &rawClient{h: h}
 	t.Cleanup(http.DefaultClient.CloseIdleConnections)
-	response, err := c.post(context.Background(), `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"raw","version":"1"}}}`)
+	response, err := c.post(context.Background(), `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"`+name+`","version":"1"}}}`)
 	require.NoError(t, err)
 	c.session = response.Header.Get(sessionHeader)
 	require.NoError(t, response.Body.Close())
@@ -693,6 +698,9 @@ func TestAnAgentThatIsRefusedThreeTimesAsksNobodyForAWhile(t *testing.T) {
 	require.Empty(t, h.presenter.shown)
 	h.endedRecords(t, 4)
 	require.Zero(t, h.hub.callCount())
-	_, _ = h.rawConnect(t).remove(t, 7, "object-3")
+	_, replied = h.rawConnect(t).remove(t, 7, "object-3")
+	require.Contains(t, receiveRelay(t, replied), "10 minutes", "it began anew, and its first session is still there")
+	require.Empty(t, h.presenter.shown)
+	_, _ = h.rawConnectAs(t, "another").remove(t, 7, "object-3")
 	h.presenter.next(t)
 }

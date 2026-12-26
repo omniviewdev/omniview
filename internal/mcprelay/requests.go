@@ -69,16 +69,26 @@ const (
 	refusalPause = 10 * time.Minute
 )
 
-// refusedLocked is what a person said to the agent of a call, in its session or in one of the same client that ended a short time ago: a
-// client that listens to nothing has a new session every few seconds, and any can begin one.
+// refusedLocked is what a person said to the agent of a call: in its session, or in one of the same client that ended a short time ago or that
+// is paused. A client that listens to nothing has a new session every few seconds, any can begin one, and one that was killed leaves its own
+// open for a while.
 func (r *requests) refusedLocked(call *agentCall) refusals {
 	if held, ok := r.refused[call.request.session]; ok {
 		return held
 	}
-	if held, ok := r.left[call.client]; ok && time.Since(held.ended) < refusalPause {
+	held := refusals{count: 0, until: time.Time{}, client: call.client, ended: time.Time{}}
+	if call.client == "" {
 		return held
 	}
-	return refusals{count: 0, until: time.Time{}, client: call.client, ended: time.Time{}}
+	if left, ok := r.left[call.client]; ok && time.Since(left.ended) < refusalPause {
+		held = left
+	}
+	for _, other := range r.refused {
+		if other.client == call.client && other.until.After(held.until) && time.Now().Before(other.until) {
+			held = other
+		}
+	}
+	return held
 }
 
 // said counts the answer of a person to an agent.
@@ -116,6 +126,9 @@ func (r *requests) sessionEnded(session string) {
 	delete(r.refused, session)
 	if !ok || held.client == "" {
 		return
+	}
+	if running := r.left[held.client].until; time.Now().Before(running) && !held.until.After(running) {
+		return // A pause runs out by itself.
 	}
 	held.ended = time.Now()
 	if r.left == nil {

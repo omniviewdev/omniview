@@ -188,6 +188,8 @@ func TestThePauseOfAnAgentOutlivesItsSession(t *testing.T) {
 			_, err := calls.ask(call, "plugin", "north", func(error) {})
 			return err
 		}
+		beside := of("beside", "client")
+		calls.said(beside, false)
 		for _, session := range []string{"one", "two", "three"} {
 			call := of(session, "client")
 			require.NoError(t, asks(call), "a client whose session ends after each call")
@@ -195,7 +197,8 @@ func TestThePauseOfAnAgentOutlivesItsSession(t *testing.T) {
 			calls.leave(call)
 			calls.sessionEnded(session)
 		}
-		require.ErrorIs(t, asks(of("four", "client")), errConsentPaused)
+		calls.sessionEnded("beside")
+		require.ErrorIs(t, asks(of("four", "client")), errConsentPaused, "one no in a session beside it ends no pause")
 		require.NoError(t, asks(of("five", "another")))
 		time.Sleep(refusalPause + time.Second)
 		require.NoError(t, asks(of("six", "client")))
