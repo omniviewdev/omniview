@@ -192,7 +192,8 @@ describe('the row the window draws of a forward', () => {
   });
 
   it.each([
-    ['failed', undefined, 'The tunnel broke.'],
+    ['failed', undefined, undefined],
+    ['failed', false, undefined],
     ['stopped', false, 'Its connection is not connected.'],
     ['stopped', true, undefined],
     ['stopped', undefined, undefined],
@@ -217,10 +218,10 @@ describe('the row the window draws of a forward', () => {
       expect(PLUGIN_STOPPED).toBe('Its plugin stopped.');
     });
 
-    it('says that the tunnel broke for a forward the host had said failed: the producer\'s word is the more exact', () => {
+    it('says that its plugin stopped for a forward the host had said failed too: why it failed is not known', () => {
       const row = rowOf(forward({ state: 'failed' }), facts({ pluginStopped: true }));
       expect(row.state).toBe('failed');
-      expect(row.reason).toBe('The tunnel broke.');
+      expect(row.reason).toBe(PLUGIN_STOPPED);
       expect(row.pluginStopped).toBe(true);
     });
 
@@ -472,7 +473,7 @@ describe('where a forward listens', () => {
 
     it('gives way to the plugin that stopped, and to a Stop that could not end the forward', () => {
       expect(exposed({}, { pluginStopped: true }).reason).toBe(PLUGIN_STOPPED);
-      expect(exposed({ state: 'failed' }, { pluginStopped: true }).reason).toBe('The tunnel broke.');
+      expect(exposed({ state: 'failed' }, { pluginStopped: true }).reason).toBe(PLUGIN_STOPPED);
       expect(exposed({}, { failure: 'Couldn\'t stop it. The plugin is busy.' }).reason).toBe('Couldn\'t stop it. The plugin is busy.');
     });
 
