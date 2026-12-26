@@ -212,11 +212,11 @@ const control = createActivityFeed({
   cancel: async (id) => {
     cancelled.push(id);
   },
-  markRead: async (id) => {
-    read.push(id);
+  markRead: async (ids) => {
+    read.push(...ids);
     if (APPLY_READ) {
       // The host's answer: the record comes back read, through the feed.
-      control.push(control.feed.getSnapshot().map((record) => (record.id === id ? { ...record, visibility: { read: true } } : record)));
+      control.push(control.feed.getSnapshot().map((record) => (ids.includes(record.id) ? { ...record, visibility: { read: true } } : record)));
     }
   },
   clear: async (id) => {

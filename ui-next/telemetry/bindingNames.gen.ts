@@ -221,6 +221,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   1775572154: '_resource_servicewrapper.ListConnections',
   1778408459: '_resource_graphqueryservice.Explain',
   1779192716: '_exec_servicewrapper.GetHandler',
+  1789148148: '_activity_frontendservice.MarkRead',
   1791811765: '_plugin_registryservice.GetRegistryThemeImage',
   1807395792: '_desktop_service.Suppressions',
   1815388456: '_metric_servicewrapper.HasPlugin',

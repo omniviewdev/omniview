@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -214,6 +215,17 @@ func (r *Runs) reserveAccess(ctx context.Context) (func(), bool) {
 
 func tooManyActions() error {
 	return apperror.New(apperror.TypeResourceLimit, http.StatusTooManyRequests, "Resource limit", "Too many active actions.")
+}
+
+// notBegun is the error of a run that its record refused. The limit is what the plugin, or all of them, still have open, and nothing that the provider did.
+func notBegun(err error) error {
+	if errors.Is(err, hostactivity.ErrHostLimit) {
+		return apperror.New(apperror.TypeResourceLimit, http.StatusTooManyRequests, "Resource limit", "Too much is still running.")
+	}
+	if errors.Is(err, hostactivity.ErrLimit) {
+		return apperror.New(apperror.TypeResourceLimit, http.StatusTooManyRequests, "Resource limit", "Too much is still running for this plugin.")
+	}
+	return err
 }
 
 // reserveGrant counts one run of the grant of an automation as in flight, and returns what gives the run back, or refuses it with the limit error when the grant

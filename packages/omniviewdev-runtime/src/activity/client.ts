@@ -120,7 +120,10 @@ export type ActivityClient = typeof activityClient;
 export type StopQuestion = { readonly id: string; readonly apart?: boolean };
 type StopAnswer = { readonly record?: ActivityRecord; readonly question?: StopQuestion };
 
-/** Asks the host what comes before a stop. Nothing is stopped. Neither this nor `stopRun` is a member of `activityClient`, which a plugin can hold. */
+/** Keeps that a person has seen these records, with one write, for every window. */
+export const markRead = async (ids: readonly string[]): Promise<void> => invoke<void>('MarkRead', ids);
+
+/** Asks the host what comes before a stop. Nothing is stopped. None of these is a member of `activityClient`, which a plugin can hold. */
 export const askStop = (id: string) => invoke<StopQuestion>('AskStop', id);
 
 /**

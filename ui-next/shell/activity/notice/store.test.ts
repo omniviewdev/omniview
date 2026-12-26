@@ -196,7 +196,7 @@ describe('the notice of a window', () => {
     await wait(2000);
     f.runs.close(f.runs.getSnapshot()!);
     await wait(10);
-    expect(f.markRead).toHaveBeenCalledWith('one');
+    expect(f.markRead).toHaveBeenCalledWith(['one']);
     expect(f.said).toEqual(['one failed', '']);
   });
 
@@ -278,7 +278,7 @@ describe('the notice of a window', () => {
     await wait(2000);
     const bars: string[][] = [];
     f.runs.subscribe(() => bars.push([...f.bar()]));
-    f.markRead.mockImplementationOnce(async (id) => {
+    f.markRead.mockImplementationOnce(async ([id]) => {
       await wait(20);
       f.put({ id, visibility: { read: true } });
     });

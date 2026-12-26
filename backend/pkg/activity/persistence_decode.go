@@ -123,9 +123,6 @@ func (entry *savedActivityRecord) decodePin(legacy bool) error {
 func decodeSavedActivityRecords(decoder *json.Decoder) (map[string]savedActivityRecord, error) {
 	records := make(map[string]savedActivityRecord)
 	err := decodeActivityObject(decoder, "activity records", func(id string) error {
-		if len(records) == maxPersistedActivities {
-			return fmt.Errorf("persisted activity count exceeds %d", maxPersistedActivities)
-		}
 		var entry savedActivityRecord
 		err := decodeActivityObject(decoder, "stored activity", func(key string) error {
 			switch key {

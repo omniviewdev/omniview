@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -684,4 +685,33 @@ func TestARunThatLostItsPluginSaysSoAndKeepsItsLastMessage(t *testing.T) {
 			require.Equal(t, "Last message: Waiting for 4 objects.", finished.Presentation.Details)
 		})
 	}
+}
+
+func TestARunThatFindsTooMuchOpenSaysSo(t *testing.T) {
+	request := recorderInstanceRequest(newRegistryFixture(t, 1, 1), "object", nil)
+	ctx := batchRecorderTestContext(t, request)
+	service := newRecorderTestService(t)
+	recorder := newNativeRecorderForTest(t, service, nil)
+	for {
+		if _, err := service.BeginOwnedTask(nativeActionOwnerPrefix+pipelineGuardPlugin, sdkactivity.Spec{
+			Presentation: resourcev2.ActivityPresentation{Title: "Open"},
+		}, nil); err != nil {
+			require.ErrorIs(t, err, hostactivity.ErrLimit)
+			break
+		}
+	}
+	_, one := recorder.Begin(ctx, pipelineGuardPlugin, request, nil, "")
+	_, _, many := recorder.beginBatch(ctx, pipelineGuardPlugin, "Change", []resourcev2.ActionRequest{request}, nil)
+	for _, err := range []error{one, many} {
+		var refused *apperror.AppError
+		require.ErrorAs(t, err, &refused)
+		require.Equal(t, apperror.TypeResourceLimit, refused.Type)
+		require.Equal(t, "Too much is still running for this plugin.", refused.Detail)
+	}
+}
+
+func TestTheLimitOfAllIsNotBlamedOnOnePlugin(t *testing.T) {
+	var refused *apperror.AppError
+	require.ErrorAs(t, notBegun(fmt.Errorf("begin: %w", hostactivity.ErrHostLimit)), &refused)
+	require.Equal(t, "Too much is still running.", refused.Detail)
 }

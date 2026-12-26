@@ -107,6 +107,8 @@ type Record struct {
 	Asking bool `json:"asking,omitempty"`
 	// AnsweredAt is when the question before the run was answered: the work began then. It is held in memory only.
 	AnsweredAt string `json:"answeredAt,omitempty"`
+	// Count is how often a message was told within a minute of the time before, where that is more than once. It is held in memory only.
+	Count int `json:"count,omitempty"`
 }
 
 type Snapshot struct {
@@ -465,6 +467,14 @@ func (f *FrontendService) SetPresentation(ctx context.Context, request sdk.SetPr
 		return Record{}, err
 	}
 	return f.Service.setPresentationFor(request, f.viewPrincipal(ctx))
+}
+
+// MarkRead keeps that a person has seen records, for every window.
+func (f *FrontendService) MarkRead(ctx context.Context, ids []string) error {
+	if _, err := f.caller(ctx); err != nil {
+		return err
+	}
+	return f.Service.markRead(ids)
 }
 
 func (f *FrontendService) ClearHistory(ctx context.Context) error {

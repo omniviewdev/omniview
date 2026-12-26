@@ -5515,7 +5515,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   const told = () => frames.filter((frame) => frame.name === 'plugin/unloaded').map((frame) => frame.data);
   // The calls the page makes of the host that this scenario counts, with the status the host answered each: a call is `POST /wails/runtime` with the id of the method (a binding) or its name (the runtime's own client).
   const counted = new Map();
-  for (const [service, method] of [[RESOURCE_SERVICE, 'ConnectConnection'], [PLUGIN_SERVICE, 'RetryFailedPlugin'], [ACTIVITY_SERVICE, 'SetPresentation']]) {
+  for (const [service, method] of [[RESOURCE_SERVICE, 'ConnectConnection'], [PLUGIN_SERVICE, 'RetryFailedPlugin'], [ACTIVITY_SERVICE, 'MarkRead']]) {
     counted.set(methodIdOf(service, method), method);
     counted.set(`${service}.${method}`, method);
   }
@@ -5812,7 +5812,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         async () => {
           assert.deepEqual(await tabSays('operations'), { name: 'Operations, 1 unread failure', text: 'Operations', badge: 'dot error' }, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (the tab)`);
           assert.equal((await recordOf('Rolling out the release'))?.visibility.read, false, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (the host holds the record unread)`);
-          assert.equal(called('SetPresentation').length, 0, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (and nothing marked it read while the tool was not shown)`);
+          assert.equal(called('MarkRead').length, 0, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (and nothing marked it read while the tool was not shown)`);
         },
       ],
     );
@@ -5827,7 +5827,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
           const failed = await recordOf('Rolling out the release');
           assert.deepEqual(await tabSays('operations'), nothing, `${engine}: the Operations tool clears the dot once it has shown the failure (the tab)`);
           assert.equal(failed?.visibility.read, true, `${engine}: the Operations tool clears the dot once it has shown the failure (the host holds the record read)`);
-          assert.deepEqual(called('SetPresentation').map((call) => call.args), [[{ id: failed?.id, read: true }]], `${engine}: the Operations tool clears the dot once it has shown the failure (one call to the host, for that record)`);
+          assert.deepEqual(called('MarkRead').map((call) => call.args), [[[failed?.id]]], `${engine}: the Operations tool clears the dot once it has shown the failure (one call to the host, for that record)`);
           assert.deepEqual((await operationRows()).map((row) => [row.title, row.state]), [['Rolling out the release', 'Failed'], ['Reindexing the catalogue', 'Succeeded']], `${engine}: the Operations tool clears the dot once it has shown the failure (and the rows stay)`);
         },
       ],

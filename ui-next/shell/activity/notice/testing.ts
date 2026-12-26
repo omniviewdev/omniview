@@ -18,8 +18,10 @@ export const all: Take = async (ids) => ({ mine: ids, later: [] });
 export function follow({ take = vi.fn(all), sight = new Set<string>() }: { readonly take?: ReturnType<typeof vi.fn<Take>>; readonly sight?: Set<string> } = {}) {
   let records: readonly ActivityRecordLike[] = [];
   const nothing = async () => undefined;
-  const markRead = vi.fn(async (id: string) => {
-    put({ id, visibility: { read: true } });
+  const markRead = vi.fn(async (ids: readonly string[]) => {
+    ids.forEach((id) => {
+      put({ id, visibility: { read: true } });
+    });
   });
   const control = createActivityFeed({ cancel: nothing, markRead, clear: nothing, restore: nothing });
   const operations = createOperations({ feed: control.feed, resolve: names().resolve });
