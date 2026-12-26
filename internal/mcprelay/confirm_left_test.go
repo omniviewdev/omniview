@@ -241,8 +241,9 @@ func TestAnEqualRequestTakesThePlaceOfTheOneThatWaits(t *testing.T) {
 	require.Contains(t, receiveRelay(t, first), "asked again")
 	require.Equal(t, "Agent asked again", h.endedRecords(t, 1)[0].Presentation.Details)
 
-	for range 3 {
+	for ended := range 3 {
 		h.presenter.next(t).decide <- true
+		h.endedRecords(t, ended+2) // the same change of another agent is refused while it runs
 	}
 	require.Contains(t, receiveRelay(t, second), "done delete_resource")
 	h.endedRecords(t, 4)
