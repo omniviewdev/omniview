@@ -202,8 +202,10 @@ func ResourceSentence(code string) string {
 
 // Why a change was not made, where the class says more of a change than of any operation. A person, an agent, a notice and a record read the same sentence.
 const (
-	ChangeLimited     = "A limit was reached."
-	ChangeNotValid    = "The change is not valid."
+	ChangeLimited  = "A limit was reached."
+	ChangeNotValid = "The change is not valid."
+	// ChangeRefused is said of a change refused as not valid where no field of it is named: a provider answers a quota or a rule of its own so too.
+	ChangeRefused     = "The server refused this change."
 	ChangeConflicts   = "The resource changed since it was read."
 	ChangeExists      = "The resource already exists."
 	ChangeGone        = "The resource was not found."
@@ -217,7 +219,7 @@ func ChangeSentence(code string) string {
 	case "RESOURCE_LIMIT":
 		return ChangeLimited
 	case "INVALID_REQUEST", "INVALID_INPUT", "FILTER_UNKNOWN_FIELD", "FILTER_INVALID_OPERATOR":
-		return ChangeNotValid
+		return ChangeRefused
 	case "CONFLICT":
 		return ChangeConflicts
 	case "ALREADY_EXISTS":

@@ -51,6 +51,8 @@ type agentAttempt struct {
 	up bool
 	// written are the arguments of an action that is not yet known to read or to write.
 	written []byte
+	// verb is the write of a resource that the call makes, empty for every other call.
+	verb string
 }
 
 type agentClientKey struct{}
@@ -113,7 +115,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	defer r.requests.leave(asks)
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	attempt := &agentAttempt{stop: func() { r.requests.stop(asks); stop(errStoppedByPerson) }, begun: false, limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, up: false, title: saidTitle(ctx, tool, nil), written: args}
+	attempt := &agentAttempt{stop: func() { r.requests.stop(asks); stop(errStoppedByPerson) }, begun: false, limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, up: false, title: saidTitle(ctx, tool, nil), written: args, verb: writeVerb(tool, args)}
 	if tool.Group != "" {
 		ctx = context.WithValue(ctx, agentAttemptKey{}, attempt)
 	}
@@ -199,7 +201,19 @@ func (r *Relay) finishAgentAttempt(ctx context.Context, attempt *agentAttempt, e
 	}
 	if attempt.run != nil {
 		if said := new(consentError); err != nil && outcome != sdkaction.OutcomeCancelled && !errors.As(err, said) && !errors.As(err, new(stoppedWriteError)) {
-			attempt.run.Failed(agentReplyCode(err))
+			switch {
+			// A class's title alone would say that a write of which nobody knows the end failed.
+			case outcome == sdkaction.OutcomeUnknown && (attempt.verb == verbCreate || attempt.verb == verbUpdate):
+				attempt.run.Untold(actions.UntoldChange(apperror.ChangeSentence(agentReplyCode(err))))
+			case outcome == sdkaction.OutcomeUnknown && attempt.verb == verbDelete:
+				problem := apperror.ForResource(err, "")
+				// An agent's row holds no word of a plugin.
+				problem.Detail = apperror.ResourceSentence(problem.Code)
+				actions.UntoldDeletion(problem, err)
+				attempt.run.Untold(problem.Detail)
+			default:
+				attempt.run.Failed(agentReplyCode(err))
+			}
 		}
 		finishErr := attempt.run.Finish(outcome)
 		// A precise native terminal may already have won. Audit it rather than

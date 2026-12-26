@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { uniqueKeys } from '../../shared/uniqueKeys';
 import { Link, type LinkTarget } from '../Link';
 import { PopoverPanel } from '../Popover/Popover';
 import { RovingGroup } from '../RovingGroup';
@@ -89,6 +90,7 @@ export function ListRows({ label, rows, ...rest }: ListRowsProps) {
     return null;
   }
 
+  const keyOf = uniqueKeys();
   const list = (
     <ul
       {...dataAttributes(rest)}
@@ -101,7 +103,7 @@ export function ListRows({ label, rows, ...rest }: ListRowsProps) {
       data-ov-aside={rows.some((row) => drawn(row.aside)) ? 'true' : undefined}
     >
       {rows.map((row) => (
-        <Item key={row.id} row={row} />
+        <Item key={keyOf(row.id)} row={row} />
       ))}
     </ul>
   );

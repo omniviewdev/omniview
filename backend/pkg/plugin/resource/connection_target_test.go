@@ -582,4 +582,14 @@ func TestAnActionOnAConnectionThatMovedSaysSo(t *testing.T) {
 	require.NoError(t, acquire())
 	r.says(t, "two", "two")
 	require.Equal(t, connectionMoved(), acquire())
+	request := resourcev2.MutationRequest{
+		Route: resourcev2.AccessRoute{Connection: "route"}, Operation: string(resourcev2.OperationDelete),
+		Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "plugin", Type: "example::v1::Widget", Authority: "authority", ID: "one"}},
+		Input:     resourcev2.Value{Kind: "null"},
+	}
+	window := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+	_, err := ctrl.Mutate(window, "plugin", request)
+	require.ErrorContains(t, err, movedSentence)
+	_, err = ctrl.prepareDeleteBatch(window, "plugin", []resourcev2.MutationRequest{request})
+	require.ErrorContains(t, err, movedSentence)
 }
