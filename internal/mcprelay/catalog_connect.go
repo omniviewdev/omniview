@@ -2,6 +2,7 @@ package mcprelay
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // The catalog holds what the resources of a connection are only while it is connected. A tool of the catalog that names a
@@ -24,6 +26,8 @@ const (
 	// maxNamedUnconnected is how many connections a note names.
 	maxNamedUnconnected = 5
 )
+
+var errNotStarted = errors.New("the plugin answered that the connection is not up")
 
 // pluginOf is the plugin that the id of an entry is of.
 func pluginOf(entryID string) string {
@@ -61,9 +65,12 @@ func (r *Relay) connect(
 	// As long as a direct call may take: a login that is left open ends with it.
 	limited, end := context.WithTimeout(bound, toolCallTimeout)
 	defer end()
-	_, err = r.connections.StartConnection(limited, plugin, connection)
-	if resourcev2.ErrorCode(err) == codeUnsupported {
+	status, err := r.connections.StartConnection(limited, plugin, connection)
+	switch {
+	case resourcev2.ErrorCode(err) == codeUnsupported:
 		err = nil
+	case err == nil && status.Status != "" && status.Status != sdktypes.ConnectionStatusConnected:
+		err = errNotStarted // A plugin answers for a connection that it cannot reach with its status.
 	}
 	if r.authority.EndRead(bound, err) != nil {
 		return codeNotConnected, noteStartFailed

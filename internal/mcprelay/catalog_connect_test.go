@@ -1,6 +1,7 @@
 package mcprelay
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -39,6 +41,9 @@ func TestASearchThatNamesNoConnectionConnectsNone(t *testing.T) {
 	for _, args := range []map[string]any{{}, {"query": "enumerate"}, {argPlugin: "alpha"}} {
 		answer, text, _ := search(t, session, args)
 		assert.False(t, answer.Complete, text)
+		if answer.Overview != nil {
+			assert.False(t, answer.Overview.Complete, "the overview says no more than the reply")
+		}
 		assert.Equal(t, noteUnconnected+"route-a, route-b. "+noteNameToConnect, answer.Note)
 		assert.Empty(t, answer.Rows)
 	}
@@ -157,11 +162,10 @@ func TestASearchAsksNothingOfAPluginThatItRulesOut(t *testing.T) {
 // A person who asks to be asked about a second connection while the question about a first is open is not passed over: a
 // search does not connect it.
 func TestAChoiceThatMovesWhileASearchAsksConnectsNothingUnasked(t *testing.T) {
-	h, provider := coldRig(t)
+	h, _ := coldRig(t)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{PluginID: "alpha", ConnectionID: "route-a"}, "alpha_resource_discover",
 		ToolOverride{Confirm: new(true)}))
 	session := h.connect(t, nil)
-	starts := provider.starts.Load()
 	done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: searchToolName, Arguments: map[string]any{"query": "conn:route-a conn:route-b"}})
 	shown := h.presenter.next(t)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{PluginID: "alpha", ConnectionID: "route-b"}, "alpha_resource_discover",
@@ -170,7 +174,58 @@ func TestAChoiceThatMovesWhileASearchAsksConnectsNothingUnasked(t *testing.T) {
 	receiveRelay(t, done)
 	h.relay.resync()
 	h.relay.Catalog().Wait()
-	t.Log("starts", provider.starts.Load()-starts)
 	require.NotContains(t, h.relay.Catalog().Snapshot().Inventory.Connected["alpha"], "route-b")
 	silent(t, h)
+}
+
+func onRouteB(args map[string]any) map[string]any {
+	args[actions.MCPConnectionID] = "route-b"
+	return args
+}
+
+// unreachableB is the two routes of which the second cannot be reached.
+type unreachableB struct{ twoRoutes }
+
+func (p unreachableB) StartConnection(ctx context.Context, id string) (sdktypes.ConnectionStatus, error) {
+	if id == "route-b" {
+		return sdktypes.ConnectionStatus{Status: sdktypes.ConnectionStatusError}, nil
+	}
+	return p.twoRoutes.StartConnection(ctx, id)
+}
+
+// Every tool of the catalog says the same of a connection that cannot be started.
+func TestAnUnreachableConnectionIsSaidByEveryTool(t *testing.T) {
+	h, _, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{actions: true}, nil,
+		func(p *lazyCatalogProvider) any { return unreachableB{twoRoutes{p}} })
+	publishPolicy(h.relay, func(c *Config) {
+		c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
+	})
+	// The other connection is up, so that the entries are there to be described and called.
+	_, err := h.relay.connections.StartConnection(invocation.HostContext(t.Context()), "alpha", "route-a")
+	require.NoError(t, err)
+	h.relay.resync()
+	t.Cleanup(h.relay.Catalog().HoldResources())
+	h.relay.Catalog().Wait()
+	session := h.connect(t, nil)
+
+	answer, text, _ := search(t, session, onRouteB(map[string]any{"query": "enumerate"}))
+	assert.Equal(t, noteStartFailed, answer.Note, text)
+	entries, described := describeEntries(t, session, onRouteB(map[string]any{argIDs: []string{enumerateEntry}}))
+	assert.Equal(t, noteStartFailed, entries[0].Note, described)
+	reply, failed := callNow(t, session, &mcp.CallToolParams{Name: callReadToolName, Arguments: onRouteB(map[string]any{
+		argEntryID: enumerateEntry, argDigest: entries[0].Digest, argArguments: map[string]any{},
+	})})
+	require.True(t, failed)
+	assert.Equal(t, codeNotConnected+": "+noteStartFailed, reply)
+}
+
+func (p unreachableB) GetConnectionStatus(ctx context.Context, id string) (sdktypes.ConnectionStatus, error) {
+	if id == "route-b" {
+		return sdktypes.ConnectionStatus{Status: sdktypes.ConnectionStatusDisconnected}, nil
+	}
+	return p.twoRoutes.GetConnectionStatus(ctx, id)
+}
+
+func (p unreachableB) CheckConnection(ctx context.Context, id string) (sdktypes.ConnectionStatus, error) {
+	return p.GetConnectionStatus(ctx, id)
 }

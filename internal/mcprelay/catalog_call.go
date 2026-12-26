@@ -210,12 +210,12 @@ func (r *Relay) callEntry(requestCtx context.Context, req *mcp.CallToolRequest, 
 		code, note = r.connect(requestCtx, ctx, req, view, pluginOf(asked.ID), asked.ConnectionID)
 	}
 	call, refusal := resolveCall(r.builder.Snapshot(), view, &asked, readsOnly)
-	if refusal == catalogNoEntry {
-		named, more := view.unconnected(r.builder.Snapshot().Inventory, pluginOf(asked.ID))
-		switch {
-		case code != "":
-			refusal = code + ": " + note
-		case asked.ConnectionID == "" && (more || len(named) > 0):
+	switch {
+	// A connection that was to be connected and is not ends the call, with the words of a search of it.
+	case code != "" && (refusal == "" || refusal == catalogNoEntry):
+		refusal = code + ": " + note
+	case refusal == catalogNoEntry && asked.ConnectionID == "":
+		if named, more := view.unconnected(r.builder.Snapshot().Inventory, pluginOf(asked.ID)); more || len(named) > 0 {
 			refusal += " " + unconnectedNote(named, more)
 		}
 	}
