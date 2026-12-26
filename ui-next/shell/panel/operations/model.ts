@@ -170,6 +170,9 @@ function scopeOf({ source: { resource }, typeTarget }: TaskRecord): string | und
   return values.length === 0 ? undefined : values.join(' / ');
 }
 
+/** What the host writes of where a yes came from (`saidYes`). Records that were kept before the cause took its place hold it as the message of a failure. */
+const YES_NOTES: ReadonlySet<string | undefined> = new Set(['Confirmed in the window', 'Started from a form', 'Confirmed on the page\'s sheet', 'Started from the page']);
+
 function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operation['retry'], parent: BatchParent | undefined, dealt: boolean, resolve: SourceResolver): Operation {
   const { task } = record;
   const batch: Operation['batch'] = record.batchChild && record.parentId !== undefined
@@ -181,7 +184,11 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
   // Nothing was run, so nothing failed.
   const state = record.unanswered ? 'denied' : task.state;
   const active = ACTIVE[state];
-  const { title, message, details } = record.presentation;
+  const { title } = record.presentation;
+  const failed = !active && state !== 'succeeded';
+  const note = failed ? [record.presentation.message, record.presentation.details].find((text) => YES_NOTES.has(text) && text !== undefined) : undefined;
+  const message = note !== undefined && record.presentation.message === note ? undefined : record.presentation.message;
+  const details = note !== undefined && record.presentation.details === note ? undefined : record.presentation.details;
   const said = message ?? (active ? undefined : (details ?? (task.unknownReason ? CONTACT_LOST : undefined)));
   const cause = said === undefined ? undefined : failureText(cleanText(said, MESSAGE));
   // What it said last, where nobody knows how it ended.
@@ -199,7 +206,8 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     ...(scope === undefined ? {} : { scope }),
     ...(record.unanswered ? { unanswered: true } : {}),
     ...(record.declined ? { declined: true } : {}),
-    ...(record.action === undefined ? {} : { ofAction: true }),
+    ...(record.action === undefined && record.batchSize === undefined ? {} : { ofAction: true }),
+    ...(note === undefined ? {} : { note }),
     ...(active && record.asking ? { asks: true } : {}),
     ...(record.run === undefined ? {} : { run: record.run }),
     ...(retry === undefined ? {} : { retry }),

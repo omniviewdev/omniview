@@ -44,7 +44,10 @@ export function classOf(row: Operation): NoticeClass | undefined {
   }
 
   const took = row.endedAt === undefined ? 0 : row.endedAt - workedSince(row);
-  if (isOpenFailure(row) && (row.state === 'failed' || row.state === 'unknown')) {
+  // A batch that nothing of was run has failed at nothing: who stopped it was told why where that happened.
+  const states = row.batch?.kind === 'parent' ? row.batch.states : undefined;
+  const ran = states === undefined || states.failed + states.denied + states.unknown > 0;
+  if (ran && isOpenFailure(row) && (row.state === 'failed' || row.state === 'unknown')) {
     return took >= NOTICE_TIMES.failure || (isPerson(row) && row.ofAction) ? row.state : undefined;
   }
 
@@ -103,8 +106,11 @@ export function noticeOf(rows: readonly Operation[]): RunNotice | undefined {
   });
   // One plugin's own work names it once.
   const plugin = shown.every(({ row }) => row.own && row.source.id === first.row.source.id) ? first.row.source.name : undefined;
-  const names = shown.slice(0, NAMED).map(({ row }) => (row.own && plugin === undefined ? `${nameOf(row)} (${row.source.name})` : nameOf(row))).join(', ');
-  return { ...base, title: counts.join(', '), plugin, cause: shown.length > NAMED ? `${names} and ${String(shown.length - NAMED)} more` : names };
+  const all = [...new Set(shown.map(({ row }) => (row.own && plugin === undefined ? `${nameOf(row)} (${row.source.name})` : nameOf(row))))];
+  const names = `${all.slice(0, NAMED).join(', ')}${all.length > NAMED ? ` and ${String(all.length - NAMED)} more` : ''}`;
+  // A reason that all of them share is said once, before the names.
+  const reason = first.kind !== 'asks' && first.kind !== 'ended' && shown.every(({ row }) => row.message === first.row.message) ? first.row.message : undefined;
+  return { ...base, title: counts.join(', '), plugin, cause: reason === undefined ? names : `${reason.replace(/[\s.]+$/u, '')} · ${names}` };
 }
 
 const placeOf = (plugin = '', place = ''): string => [plugin, place].filter((part) => part !== '').join(' · ');

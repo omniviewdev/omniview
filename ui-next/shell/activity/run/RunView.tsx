@@ -164,7 +164,7 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
   const raw = [row.raw, ...(run?.items ?? []).map((item) => (item.raw === undefined ? undefined : `${item.title}: ${item.raw}`))].filter((text) => text !== undefined).join('\n');
   const took = row.active ? elapsed : row.endedAt === undefined ? '' : clock(row.endedAt - workedSince(row));
   const track = row.asks === true || (run !== undefined && row.batch?.kind !== 'parent') ? undefined : trackOf(row);
-  const facts = [placeOf(row), row.source.name, row.actorLabel ?? '', row.attempt !== undefined && row.attempt.number > 1 ? `Attempt ${String(row.attempt.number)}` : ''].filter((fact) => fact !== '');
+  const facts = [placeOf(row), row.source.name, row.actorLabel ?? '', row.note ?? '', row.attempt !== undefined && row.attempt.number > 1 ? `Attempt ${String(row.attempt.number)}` : ''].filter((fact) => fact !== '');
   const stopping = row.cancel === 'requested' ? CANCELING : undefined;
   const isStopGone = row.cancel === 'none';
   const opening = row.retry === 'requested' ? OPENING_RETRY : undefined;

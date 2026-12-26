@@ -1047,6 +1047,9 @@ func recordPredispatchSnapshot(recording Recording, snapshot ActionSnapshot) {
 			}
 			said.Details = hostactivity.QuestionDeclined
 			presentation = &said
+		} else if said := recording.Current().Presentation; presentation == nil && isSaidYes(said.Message) {
+			said.Message, said.Details = snapshot.Event.Error.Detail, said.Message
+			presentation = &said
 		}
 		denyRecording(recording, presentation)
 		return
