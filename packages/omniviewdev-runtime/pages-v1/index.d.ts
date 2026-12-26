@@ -830,7 +830,7 @@ export type CustomPageContextV1 = ContextV1 & {
    * Opens an address outside the app, in the system's browser. Use the kit's `ExternalLink` where a link can stand: it calls the same, always shows the host that opens, says a refusal beside itself and has Copy address. The call is for a button that
    * does more than open, and such a page shows the address and the refusal itself. The host checks the address: `http` and `https` only, no user name or password in it, none of the host's own servers, at most 2,083 bytes.
    *
-   * It is taken from a person's press in the window that has the focus, one at a time, and at most 8 in any second. That is a guard against mistakes, such as a call from an effect. It does not hold off script: the code of a plugin shares the window.
+   * It is taken from a person's press in the window that has the focus, and a press opens one address. That is a guard against mistakes, such as a call from an effect or a loop. It does not hold off script: the code of a plugin shares the window.
    *
    * It never rejects: a refusal is an answer (`OpenExternalRefusalV1`). No agent is offered it. Absent on a host that predates it: a plugin tests for it, and offers Copy.
    */
@@ -921,15 +921,13 @@ export type OpenExternalRefusalV1 =
   /** Not an address, or one with a space, a control character or a character the system's opener does not take. */
   | 'malformed'
   | 'too-long'
-  /** No press of a person is under way. */
+  /** No press of a person is under way, or an address was opened for it already. */
   | 'no-press'
   /** The window has not the focus, or the page is not on screen. */
   | 'not-in-front'
   /** Another address is being opened. */
   | 'busy'
-  /** More than 8 in a second. */
-  | 'too-many'
-  /** The host did not answer within 5 seconds. The browser may still open. */
+  /** The host did not answer within 10 seconds. The browser may still open. */
   | 'timeout'
   /** The browser could not be started. */
   | 'failed';
@@ -1629,7 +1627,7 @@ export type PortForwardEndReasonV1 =
   | 'connection'
   /** Its plugin stopped, crashed or was unloaded. */
   | 'plugin'
-  /** It no longer runs, and nothing says why. */
+  /** It no longer runs and nothing says why, or the host could not be asked several times in a row. */
   | 'unknown';
 
 /**

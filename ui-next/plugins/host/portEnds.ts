@@ -7,6 +7,12 @@ import type { PortForwardEndReasonV1 } from '@omniviewdev/runtime/ui/pages/v1';
 /** How often the host's list is read while a page waits for the end of a forward. */
 export const CHECK_MS = 5000;
 
+/** How long one read may take. */
+export const READ_TIMEOUT_MS = 10_000;
+
+/** After so many reads in a row that failed, a forward counts as one that nobody can say anything of. */
+export const MAX_FAILED_READS = 3;
+
 /** The host's list of a plugin's forwards in a connection, and whether that connection is connected. */
 export type TunnelFeed = {
   readonly list: (plugin: string, connection: string) => PromiseLike<ReadonlyArray<{ readonly id: string; readonly state: string } | null> | null>;
@@ -23,10 +29,24 @@ export type EndWatch = {
   readonly watch: (plugin: string, connection: string, session: string, ended: (reason: PortForwardEndReasonV1) => void) => () => void;
 };
 
-type Watched = { readonly session: string; readonly ended: (reason: PortForwardEndReasonV1) => void; missing: boolean };
+type Watched = { readonly session: string; readonly ended: (reason: PortForwardEndReasonV1) => void; missing: boolean; failed: number };
 type Group = { readonly plugin: string; readonly connection: string; readonly watched: Set<Watched>; connected: boolean | undefined; reading: boolean; again: boolean };
 
 const RUNS = new Set(['ACTIVE', 'PAUSED']);
+
+/** The answer, or a rejection when there is none in time. */
+async function inTime<T>(answer: PromiseLike<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([answer, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error('The host did not answer in time.'));
+      }, READ_TIMEOUT_MS);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function createEndWatch(feed: TunnelFeed): EndWatch {
   const groups = new Map<string, Group>();
@@ -46,6 +66,13 @@ export function createEndWatch(feed: TunnelFeed): EndWatch {
     }
   };
 
+  const end = (key: string, group: Group, watched: Watched, state: string | undefined): void => {
+    if (group.watched.has(watched)) {
+      drop(key, group, watched);
+      watched.ended(state === 'FAILED' ? 'failed' : feed.connected(group.plugin, group.connection) === false ? 'connection' : 'unknown');
+    }
+  };
+
   const read = async (key: string, group: Group): Promise<void> => {
     if (group.reading) {
       group.again = true;
@@ -57,21 +84,27 @@ export function createEndWatch(feed: TunnelFeed): EndWatch {
     await Promise.resolve();
     const asked = [...group.watched];
     try {
-      const states = new Map((await feed.list(group.plugin, group.connection) ?? []).flatMap((session) => (session === null ? [] : [[session.id, session.state] as const])));
+      const states = new Map((await inTime(feed.list(group.plugin, group.connection)) ?? []).flatMap((session) => (session === null ? [] : [[session.id, session.state] as const])));
       for (const watched of asked) {
+        watched.failed = 0;
         const state = states.get(watched.session);
         if (state !== undefined && RUNS.has(state)) {
           watched.missing = false;
         } else if (state === undefined && !watched.missing) {
           // Its close may be on its way to the window, and says more.
           watched.missing = true;
-        } else if (group.watched.has(watched)) {
-          drop(key, group, watched);
-          watched.ended(state === 'FAILED' ? 'failed' : feed.connected(group.plugin, group.connection) === false ? 'connection' : 'unknown');
+        } else {
+          end(key, group, watched, state);
         }
       }
     } catch {
-      // A list that cannot be read says nothing of a forward. It is read again.
+      // A list that cannot be read says nothing of a forward, so it is read again, a few times.
+      for (const watched of asked) {
+        watched.failed += 1;
+        if (watched.failed >= MAX_FAILED_READS) {
+          end(key, group, watched, undefined);
+        }
+      }
     } finally {
       group.reading = false;
     }
@@ -106,7 +139,7 @@ export function createEndWatch(feed: TunnelFeed): EndWatch {
     watch: (plugin, connection, session, ended) => {
       const key = JSON.stringify([plugin, connection]);
       const group = groups.get(key) ?? { plugin, connection, watched: new Set(), connected: feed.connected(plugin, connection), reading: false, again: false };
-      const watched: Watched = { session, ended, missing: false };
+      const watched: Watched = { session, ended, missing: false, failed: 0 };
       group.watched.add(watched);
       groups.set(key, group);
       timer ??= setInterval(check, CHECK_MS);

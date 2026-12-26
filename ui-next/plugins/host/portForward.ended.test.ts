@@ -1,7 +1,7 @@
 import type { PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPageLife, type PageLife } from './pageLife';
-import { CHECK_MS } from './portEnds';
+import { CHECK_MS, MAX_FAILED_READS, READ_TIMEOUT_MS } from './portEnds';
 import { portsOf, type PortForwardStart } from './portForward';
 import { createForwardLedger } from './portLedger';
 import { ledgerWorld } from './portTesting';
@@ -142,6 +142,29 @@ describe('ended', () => {
     expect(heard).toEqual([]);
     await vi.advanceTimersByTimeAsync(CHECK_MS);
     expect(heard).toEqual(['unknown']);
+  });
+
+  it('goes on after a read that is never answered, and hears of the end from the next', async () => {
+    const world = setup();
+    world.list.mockImplementationOnce(async () => new Promise(() => undefined));
+    const heard = hear(await world.forward());
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+    world.states.set('forward-1', 'FAILED');
+    await vi.advanceTimersByTimeAsync(CHECK_MS);
+    expect(heard).toEqual(['failed']);
+  });
+
+  it('gives up on a list that cannot be read only after several failures in a row', async () => {
+    const world = setup();
+    const heard = hear(await world.forward());
+    await flush();
+    world.list.mockRejectedValueOnce(new Error('no answer'));
+    await vi.advanceTimersByTimeAsync(CHECK_MS * 2);
+    expect(heard).toEqual([]);
+    world.list.mockImplementation(async () => new Promise(() => undefined));
+    await vi.advanceTimersByTimeAsync((READ_TIMEOUT_MS + CHECK_MS) * MAX_FAILED_READS);
+    expect(heard).toEqual(['unknown']);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('looks for nothing while nobody waits, and not while the window is hidden', async () => {

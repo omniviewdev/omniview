@@ -174,6 +174,7 @@ import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, qu
 import { createExternalOpener, ExternalOpenContext, type ExternalOpen } from './externalOpener';
 import { openExternal } from './openExternal';
 import { portNamesOf } from './portNames';
+import { countPresses, lastPress } from './presses';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
 import { useGuardedHeader } from './pageFailures';
 import { linkedPageOf, useDetailCommands, useHostDeleteEntry } from './detailResource';
@@ -776,7 +777,8 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
           visible: () => document.visibilityState !== 'hidden',
         },
       };
-  const external = createExternalOpener({ open: portsOptions?.openExternal ?? openExternal, userActivation: userActivation ?? windowActivation, focused: () => document.hasFocus() });
+  countPresses();
+  const external = createExternalOpener({ open: portsOptions?.openExternal ?? openExternal, lastPress, userActivation: userActivation ?? windowActivation, focused: () => document.hasFocus() });
   const connections = makeConnections(connectionsApi, tabs, plugins, route => {
     const owner = ownerOf(route.plugin);
     return owner?.phase === 'ready' && sidebarScope(owner, route, known.current?.store.getSnapshot()) !== undefined

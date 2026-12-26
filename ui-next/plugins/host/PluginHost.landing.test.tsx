@@ -13,6 +13,15 @@ import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, type HostRoute } from './route';
 
+// jsdom makes no press that is a person's: each look is at a new one.
+vi.mock('./presses', () => {
+  let presses = 0;
+  return { countPresses: () => undefined, lastPress: () => {
+    presses += 1;
+    return presses;
+  } };
+});
+
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
   return this.getAttribute('role') === 'region' ? 600 : 0;
 } });

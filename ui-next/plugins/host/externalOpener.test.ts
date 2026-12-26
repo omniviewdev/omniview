@@ -1,13 +1,18 @@
 import { ExternalURLRefusedError } from '@omniviewdev/runtime/api';
 import { describe, expect, it, vi } from 'vitest';
 import { createExternalOpener, OPEN_TIMEOUT_MS } from './externalOpener';
-import { MAX_NEW_TABS } from './openLimits';
 
 // The host's opener is a fake here. What it refuses is tested where it is (`backend/pkg/opener`).
 
-function setup(over: { readonly acting?: boolean | undefined; readonly focused?: boolean; readonly open?: (address: string) => Promise<void> } = {}) {
+function setup(over: { readonly acting?: boolean | undefined; readonly focused?: boolean; readonly open?: (address: string) => Promise<void>; readonly lastPress?: () => number } = {}) {
   const open = vi.fn(over.open ?? (async () => undefined));
-  const external = createExternalOpener({ open, userActivation: () => ('acting' in over ? over.acting : true), focused: () => over.focused ?? true });
+  // Each call is of a press of its own, unless a test says otherwise.
+  let presses = 0;
+  const lastPress = over.lastPress ?? (() => {
+    presses += 1;
+    return presses;
+  });
+  const external = createExternalOpener({ open, lastPress, userActivation: () => ('acting' in over ? over.acting : true), focused: () => over.focused ?? true });
   return { open, external };
 }
 
@@ -70,14 +75,24 @@ describe('an address a page opens', () => {
     }
   });
 
-  it('is a handful in a second: 100 presses one after the other', async () => {
-    const { open, external } = setup();
+  it('is one for each press: 100 calls after one press open one, and the next press opens the next', async () => {
+    let press = 1;
+    const { open, external } = setup({ lastPress: () => press });
     const said = [];
-    for (let press = 0; press < 100; press += 1) {
+    for (let call = 0; call < 100; call += 1) {
       said.push(await external('https://example.com/'));
     }
 
-    expect(open).toHaveBeenCalledTimes(MAX_NEW_TABS);
-    expect(said.at(-1)).toEqual({ ok: false, reason: 'too-many' });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(said.at(-1)).toEqual({ ok: false, reason: 'no-press' });
+    press = 2;
+    expect(await external('https://example.com/')).toEqual({ ok: true });
+  });
+
+  it('leaves the press for another try where the host refused', async () => {
+    const { open, external } = setup({ lastPress: () => 1 });
+    open.mockRejectedValueOnce(new ExternalURLRefusedError('malformed'));
+    expect(await external('https://example.com/;')).toEqual({ ok: false, reason: 'malformed' });
+    expect(await external('https://example.com/')).toEqual({ ok: true });
   });
 });

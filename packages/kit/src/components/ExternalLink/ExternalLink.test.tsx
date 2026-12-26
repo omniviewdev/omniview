@@ -27,6 +27,26 @@ describe('ExternalLink', () => {
     expect(document.querySelector('a')).toBeNull();
   });
 
+  it('opens once for a key that is held and for a double click', () => {
+    const external = draw(<ExternalLink address="https://example.com/">Guide</ExternalLink>);
+    // A button clicks for a keydown of Enter that nobody prevents, and again for each repeat.
+    const enter = (repeat: boolean) => fireEvent.keyDown(link(), { key: 'Enter', repeat }) && fireEvent.click(link(), { detail: 0 });
+    enter(false);
+    enter(true);
+    enter(true);
+    expect(external).toHaveBeenCalledTimes(1);
+    fireEvent.click(link(), { detail: 1 });
+    fireEvent.click(link(), { detail: 2 });
+    expect(external).toHaveBeenCalledTimes(2);
+  });
+
+  it('writes the characters that no opener takes as a browser may, in what it shows and in what it opens', () => {
+    const external = draw(<ExternalLink address="https://example.com/a;b|c?d=$1`" />);
+    expect(link().textContent).toBe('https://example.com/a%3Bb%7Cc?d=%241%60');
+    fireEvent.click(link());
+    expect(external).toHaveBeenCalledExactlyOnceWith('https://example.com/a%3Bb%7Cc?d=%241%60');
+  });
+
   it('is the address where it has no words, and does not repeat a host that is its words', () => {
     draw(<><ExternalLink address="https://example.com/a" /><ExternalLink address="https://example.com/b">example.com</ExternalLink></>);
     expect(screen.getAllByRole('link').map((each) => each.textContent)).toEqual(['https://example.com/a', 'example.com']);

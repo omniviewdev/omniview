@@ -828,15 +828,13 @@ export type OpenExternalRefusalV1 =
 /** Not an address, or one with a space, a control character or a character the system's opener does not take. */
 | 'malformed'
 | 'too-long'
-/** No press of a person is under way. */
+/** No press of a person is under way, or an address was opened for it already. */
 | 'no-press'
 /** The window has not the focus, or the page is not on screen. */
 | 'not-in-front'
 /** Another address is being opened. */
 | 'busy'
-/** More than 8 in a second. */
-| 'too-many'
-/** The host did not answer within 5 seconds. The browser may still open. */
+/** The host did not answer within 10 seconds. The browser may still open. */
 | 'timeout'
 /** The browser could not be started. */
 | 'failed';
@@ -1051,7 +1049,7 @@ export type PortForwardEndReasonV1 =
 | 'connection'
 /** Its plugin stopped, crashed or was unloaded. */
 | 'plugin'
-/** It no longer runs, and nothing says why. */
+/** It no longer runs and nothing says why, or the host could not be asked several times in a row. */
 | 'unknown';
 
 // @public

@@ -1,4 +1,4 @@
-import { useState, type MouseEvent, type ReactNode } from 'react';
+import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { externalURL } from '../../shared/externalURL';
 import { Icon } from '../Icon';
@@ -17,12 +17,11 @@ const REFUSED: Readonly<Record<string, string>> = {
   'scheme': 'Not a web address',
   'userinfo': 'The address has a login in it',
   'own-server': 'The address is this app',
-  'malformed': 'Not a valid address',
+  'malformed': 'This address cannot be opened',
   'too-long': 'The address is too long',
   'no-press': 'Press again to open',
   'not-in-front': 'Press again to open',
   'busy': 'Opening another address',
-  'too-many': 'Too many at once',
   'timeout': 'The browser did not answer',
 };
 
@@ -70,12 +69,20 @@ export function ExternalLink({ address, children, ...rest }: ExternalLinkProps) 
   // The words are the address already: its host stands in them whole.
   const named = words === href || words === host;
   const press = (event: MouseEvent<HTMLElement>) => {
-    if (event.defaultPrevented || event.button !== (event.type === 'auxclick' ? 1 : 0)) {
+    // The second click of a double click is no second wish.
+    if (event.defaultPrevented || event.detail > 1 || event.button !== (event.type === 'auxclick' ? 1 : 0)) {
       return;
     }
 
     event.preventDefault();
     go();
+  };
+
+  // A button clicks again for each repeat of a key that is held.
+  const hold = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Enter' && event.repeat) {
+      event.preventDefault();
+    }
   };
 
   // No anchor: the browser's own link menu, a drag or a middle click would go around the host.
@@ -85,7 +92,7 @@ export function ExternalLink({ address, children, ...rest }: ExternalLinkProps) 
     <>
       {open === undefined
         ? <span {...dataAttributes(rest)} {...menuTrigger(menu, undefined, 'context')} data-ov-tip={href} data-ov-part="external-link" className={styles.text}>{content}</span>
-        : <button {...dataAttributes(rest)} {...menuTrigger(menu, undefined, 'context')} data-ov-tip={href} data-ov-part="external-link" type="button" role="link" tabIndex={0} className={styles.root} onClick={press} onAuxClick={press}>{content}</button>}
+        : <button {...dataAttributes(rest)} {...menuTrigger(menu, undefined, 'context')} data-ov-tip={href} data-ov-part="external-link" type="button" role="link" tabIndex={0} className={styles.root} onKeyDown={hold} onClick={press} onAuxClick={press}>{content}</button>}
       <span role="status" className={styles.said} data-ov-failed={said?.failed === true ? '' : undefined}>{said === undefined ? null : ` ${said.text}`}</span>
     </>
   );
