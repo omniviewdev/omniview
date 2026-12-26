@@ -320,7 +320,7 @@ describe('ListPage: selection and row actions', () => {
     expect(within(toolbarBlocks[0] as HTMLElement).queryByRole('button', { name: /Clear selection|Inspect selected/ })).not.toBeInTheDocument();
   });
 
-  it('clears selection on applied facets and search, while the header selects only matching rows and sort stays in force', () => {
+  it('keeps what applied facets and search hide, while the header selects only matching rows and sort stays in force', () => {
     vi.useFakeTimers();
     const inspect = vi.fn<(batch: ListSelectionBatch<Item>) => void>();
     render(scopedPage({ actions: [{ id: 'inspect', label: 'Inspect selected', onSelect: inspect }] }));
@@ -343,9 +343,9 @@ describe('ListPage: selection and row actions', () => {
     fireEvent.click(panel.getByRole('button', { name: 'Close filter fields' }));
 
     expect(screen.queryByRole('checkbox', { name: 'Select beta' })).toBeNull();
-    expect(checkbox('alpha')).not.toBeChecked();
-    expect(headerCheckbox()).not.toBePartiallyChecked();
-    expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
+    expect(checkbox('alpha')).toBeChecked();
+    expect(screen.getByText('2 selected')).toBeVisible();
+    expect(inspectButton()).toHaveAttribute('aria-disabled', 'true');
     expect(nameHeader()).toHaveAttribute('aria-sort', 'descending');
     fireEvent.click(headerCheckbox());
     fireEvent.click(inspectButton());
@@ -356,14 +356,16 @@ describe('ListPage: selection and row actions', () => {
     fireEvent.change(search, { target: { value: 'gamma' } });
     expect(checkbox('gamma')).toBeChecked();
     fireEvent.keyDown(search, { key: 'Enter' });
-    expect(checkbox('gamma')).not.toBeChecked();
+    expect(checkbox('gamma')).toBeChecked();
+    expect(screen.getByText('2 selected')).toBeVisible();
     expect(inspect.mock.calls[0][0].current()).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
     fireEvent.click(headerCheckbox());
     fireEvent.click(inspectButton());
     expect(inspect).toHaveBeenNthCalledWith(2, expect.objectContaining({ rows: [ITEMS[2]], rowKeys: ['c'] }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
-    expect(headerCheckbox()).not.toBeChecked();
+    expect(headerCheckbox()).toBePartiallyChecked();
     expect(nameHeader()).toHaveAttribute('aria-sort', 'descending');
     fireEvent.click(headerCheckbox());
     fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
@@ -414,7 +416,7 @@ describe('ListPage: selection and row actions', () => {
     expect(screen.getByRole('button', { name: 'Remove unavailable key from Labels' })).toBeVisible();
   });
 
-  it.each(['stale', 'denied'] as const)('retires selection and row actions while %s, even if the same scope returns', (access) => {
+  it.each(['stale', 'denied'] as const)('retires row actions while %s, even if the same scope returns, and the selection only where access is denied', (access) => {
     const inspect = vi.fn<(batch: ListSelectionBatch<Item>) => void>();
     const captureRow = vi.fn<(batch: ListSelectionBatch<Item>) => void>();
     const selection: Selection = {
@@ -434,25 +436,17 @@ describe('ListPage: selection and row actions', () => {
     rerender(scopedPage(selection, { access }));
     expect(screen.queryByRole('menu')).toBeNull();
     if (access === 'stale') {
-      // The rows stay with their column, unavailable, and what was selected is gone: the footer has no selection to offer commands for.
+      // The rows stay with their column and what was selected, all unavailable.
       expect(checkbox('alpha')).toHaveAttribute('aria-disabled', 'true');
-      expect(checkbox('alpha')).not.toBeChecked();
-      expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
-      expect(screen.queryByText('1 selected')).toBeNull();
+      expect(checkbox('alpha')).toBeChecked();
+      expect(inspectButton()).toHaveAttribute('aria-disabled', 'true');
     } else {
       expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
     }
 
     rerender(scopedPage(selection));
-    expect(checkbox('alpha')).not.toBeChecked();
-    expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
+    expect((checkbox('alpha') as HTMLInputElement).checked).toBe(access === 'stale');
     expect(inspect.mock.calls[0][0].current()).toBeUndefined();
     expect(captureRow.mock.calls[0][0].current()).toBeUndefined();
-
-    fireEvent.click(checkbox('alpha'));
-    rerender(scopedPage(selection, { contextKey: 'west' }));
-    expect(checkbox('alpha')).not.toBeChecked();
-    expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
   });
 });

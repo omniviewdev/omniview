@@ -310,10 +310,11 @@ function bulkRetry<TRow>(latest: RefObject<CommittedSelection<TRow> | undefined>
  * A selection lasts as long as its rows: a sort, a search, a filter, a reading again and a reload leave it, and rows that are not shown stay counted and keep every command off. A row that is gone leaves it, and another
  * object of the same name is not selected. It ends with its owner. The header replaces the selection with exactly the present match set, or clears it when checked.
  */
-export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyFilter?: () => boolean, owner?: string): ListSelectionState<TRow> {
+export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyFilter?: () => boolean, owner?: string | null): ListSelectionState<TRow> {
   const [saved, setSaved] = useState<Snapshot<TRow>>();
   const aligned = useMemo(() => {
-    if (saved === undefined || (owner !== undefined && saved.owner !== undefined && saved.owner !== owner)) {
+    // `null`: the person may no longer read these rows, so they are no one's.
+    if (saved === undefined || owner === null || (owner !== undefined && saved.owner !== undefined && saved.owner !== owner)) {
       return undefined;
     }
 

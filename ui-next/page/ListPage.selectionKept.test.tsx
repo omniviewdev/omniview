@@ -46,6 +46,7 @@ const type = (text: string) => {
     vi.advanceTimersByTime(SEARCH_DELAY_MS);
   });
 };
+
 const later = () => {
   act(() => {
     vi.advanceTimersByTime(2000);

@@ -535,6 +535,8 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly rows: readonly TRow[];
   readonly actionRows?: readonly TRow[] | undefined;
   readonly scope?: string | undefined;
+  /** Access to the rows is refused: what was selected of them ends. */
+  readonly revoked?: boolean;
   readonly selection?: ListSelectionOptions<TRow> | undefined;
   readonly appliedText?: string;
   readonly appliedFilter?: string | null;
@@ -556,7 +558,7 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly toolbar?: ReactNode;
   /**
    * The rows on screen may be out of date: the header says so with the kit's indicator once that has lasted `STALE_GRACE_MS`, and the rows stay. From the first moment nothing may be done to them, and nothing the page drew for them leaves: the selection column,
-   * the header's commands and the page's own row menu stay where they are, unavailable for the label, which says what to do. The selection is cleared, as it is for any rows that are not vouched for.
+   * the header's commands and the page's own row menu stay where they are, unavailable for the label, which says what to do. The selection stays, counted, until the rows are current again.
    */
   readonly stale?: PageHeaderProps['stale'];
   readonly footer?: Footer | undefined;
@@ -674,6 +676,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
       scope={scope}
       ready={visibleRows !== undefined && !firstPage}
       settled={settled}
+      revoked={refreshAvailability === 'denied'}
       verifyFilter={verifyFilter}
       commands={{
         ...(actionRows === undefined ? (kept ? definition.commands : undefined) : menus === undefined ? definition.commands : menus.commands),
@@ -703,7 +706,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
 }
 
 function ListCollection<TRow>({
-  definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
+  definition, rows, actionRows, scope, revoked, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
   state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
@@ -713,7 +716,7 @@ function ListCollection<TRow>({
   // Rows that stay on screen because they may be out of date have no authority: nothing may be done to them, and nothing drawn for them leaves, so that the page does not move when authority goes and comes back. What the person could do stays
   // where it was, unavailable for the mark's label, which says what to do; what the host and the extensions would add is made from rows that may be acted on, and these may not.
   const heldReason = actionRows === undefined ? stale?.label : undefined;
-  const owner = options?.owner;
+  const owner = revoked === true ? null : options?.owner;
   const hostScope = options?.scope;
   const getRowIdentity = options?.getRowIdentity;
   const capture = options?.capture;
@@ -728,9 +731,9 @@ function ListCollection<TRow>({
   const selectionRows = useMemo(() => hasOptions ? { rows, rowsKey: Symbol() } : undefined, [hasOptions, rows]);
   const view = useMemo(() => JSON.stringify([hostScope, appliedText, appliedFilter]), [hostScope, appliedText, appliedFilter]);
   const live = useMemo(() => selectionRows === undefined || selectionScope === undefined ? undefined : {
-    ...selectionRows, scope: selectionScope, text: selectionScope.text, filter: selectionScope.filter, owner, view,
+    ...selectionRows, scope: selectionScope, text: selectionScope.text, filter: selectionScope.filter, owner: options?.owner, view,
     enabled, ready, settled: ready && settled, getRowKey, getRowIdentity, capture,
-  }, [selectionRows, selectionScope, owner, view, enabled, ready, settled, getRowKey, getRowIdentity, capture]);
+  }, [selectionRows, selectionScope, options?.owner, view, enabled, ready, settled, getRowKey, getRowIdentity, capture]);
   const selected = useListSelection(live, verifyFilter, owner);
   // What is selected keeps its bar while the rows are read again.
   const drawn = options !== undefined && options.actions.length !== 0 && (hasOptions || heldReason !== undefined || selected.count > 0);
