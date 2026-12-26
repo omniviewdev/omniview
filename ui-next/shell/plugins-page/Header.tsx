@@ -268,7 +268,7 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         if (item?.kind === 'action') {
-          items[i] = { ...item, disabled: 'Wait for the current plugin operation to finish.' };
+          items[i] = { ...item, disabled: 'Wait for the current plugin activity to finish.' };
         }
       }
     }

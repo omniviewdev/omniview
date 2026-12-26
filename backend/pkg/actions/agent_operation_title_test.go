@@ -9,7 +9,7 @@ import (
 
 // The title of an agent's operation is the name the agent called, when that is a name an MCP client may see, and a fixed label for anything else.
 func TestAgentOperationTitleKeepsOnlyAValidMCPName(t *testing.T) {
-	const fallback = "Agent operation"
+	const fallback = "Agent activity"
 	for name, want := range map[string]string{
 		"acme-widgets.v2_sync_all":    "acme-widgets.v2_sync_all",
 		"omniview_graph_find":         "omniview_graph_find",

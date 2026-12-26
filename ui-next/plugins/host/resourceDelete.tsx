@@ -321,7 +321,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           origin.refresh();
           notices.notify({
             title: 'Deletion outcome unverified', severity: 'warning', initiator: 'user', source: origin.owner.id,
-            detail: 'Check Operations and refresh the affected resources before trying again.',
+            detail: 'Check Activity and refresh the affected resources before trying again.',
           });
         }
 

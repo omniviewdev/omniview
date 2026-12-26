@@ -95,7 +95,7 @@ function mount(records: readonly ActivityRecordLike[] = [], options: { readonly 
 const COLUMNS = ['operation', 'state', 'progress', 'target', 'source', 'started', 'actions'] as const;
 type Column = (typeof COLUMNS)[number];
 
-const region = (): HTMLElement => screen.getByRole('region', { name: 'Operations' });
+const region = (): HTMLElement => screen.getByRole('region', { name: 'Activity' });
 
 /** The rows of the list, its header and its headings left out, as the names they show. */
 const titles = (): Array<string | null | undefined> => [...region().querySelectorAll('[data-run] > :first-child')].map((name) => name.textContent);
@@ -139,11 +139,11 @@ afterEach(() => {
 describe('with no operation', () => {
   it('says so, and lists the first one when it comes', () => {
     const { push } = mount();
-    expect(screen.getByText('No operations')).toBeInTheDocument();
+    expect(screen.getByText('No activity')).toBeInTheDocument();
     push([other('a', 'alert')]);
-    expect(screen.getByText('No operations')).toBeInTheDocument();
+    expect(screen.getByText('No activity')).toBeInTheDocument();
     push([task('t', { title: 'First' })]);
-    expect(screen.queryByText('No operations')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activity')).not.toBeInTheDocument();
     expect(titles()).toEqual(['First']);
   });
 });
@@ -154,9 +154,9 @@ describe('when the activity service cannot be observed', () => {
   it('says so in place of "No operations" when the tool holds no row: its title and the feed\'s sentence, as an alert, and no table', () => {
     mount([], { error: SENTENCE });
     const alert = screen.getByRole('alert');
-    expect(within(alert).getByText('Couldn\'t read operations')).toBeInTheDocument();
+    expect(within(alert).getByText('Couldn\'t read activity')).toBeInTheDocument();
     expect(within(alert).getByText(SENTENCE)).toBeInTheDocument();
-    expect(screen.queryByText('No operations')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activity')).not.toBeInTheDocument();
     expect(screen.queryByText('Operations you start and background work from plugins appear here.')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -164,7 +164,7 @@ describe('when the activity service cannot be observed', () => {
   it('is not an alert while the service can be observed: the empty state is a status', () => {
     mount([]);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('No operations');
+    expect(screen.getByRole('status')).toHaveTextContent('No activity');
   });
 
   it('says what the feed says, whatever the sentence is: nothing of it is the tool\'s', () => {
@@ -174,13 +174,13 @@ describe('when the activity service cannot be observed', () => {
 
   it('comes in place of the empty state when the service fails with no row, and goes back to it when the service can be observed again', () => {
     const { push } = mount([]);
-    expect(screen.getByText('No operations')).toBeInTheDocument();
+    expect(screen.getByText('No activity')).toBeInTheDocument();
     push([], SENTENCE);
-    expect(screen.queryByText('No operations')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activity')).not.toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent(SENTENCE);
     push([]);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('No operations')).toBeInTheDocument();
+    expect(screen.getByText('No activity')).toBeInTheDocument();
   });
 
   it('keeps the rows listed when the service fails after it worked: a failed read is not the end of what the window saw', () => {
@@ -188,7 +188,7 @@ describe('when the activity service cannot be observed', () => {
     const { push } = mount(records);
     push(records, SENTENCE);
     expect(titles()).toEqual(['Reindexing the catalogue', 'Exporting the report']);
-    expect(screen.queryByText('No operations')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activity')).not.toBeInTheDocument();
   });
 
   it('lists the rows of a window that mounted after the service failed, when the feed holds some', () => {
@@ -388,7 +388,7 @@ describe('what a person asks for', () => {
 
   it('is every word of the search, in the name, the place or the cause', async () => {
     const { user } = mount(some());
-    const field = screen.getByRole('searchbox', { name: 'Search operations' });
+    const field = screen.getByRole('searchbox', { name: 'Search activity' });
     await user.type(field, 'north ANSWER');
     expect(titles()).toEqual(['Restart web']);
     await user.type(field, ' zebra');

@@ -72,6 +72,8 @@ export type HostPageDefinition = {
   /** What the tab and the palette call it. */
   readonly title: string;
   readonly icon: IconName;
+  /** Other words the palette finds the page by, such as a name it had. */
+  readonly keywords?: string | undefined;
   /** The page, drawn in the tab. */
   readonly Page: (props: HostPageProps) => ReactNode;
   /**

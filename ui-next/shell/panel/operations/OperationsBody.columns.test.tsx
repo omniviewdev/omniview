@@ -86,7 +86,7 @@ function mount(feed: readonly ActivityRecordLike[], { document, answered = true,
 }
 
 const headers = () => screen.getAllByRole('columnheader').map((header) => header.textContent);
-const tools = () => screen.getByRole('toolbar', { name: 'Operations tools' });
+const tools = () => screen.getByRole('toolbar', { name: 'Activity tools' });
 const trigger = () => within(tools()).getByRole('button', { name: 'Columns' });
 const dialog = () => screen.getByRole('dialog', { name: 'Columns' });
 const box = (name: string) => within(dialog()).getByRole<HTMLInputElement>('checkbox', { name });
@@ -136,19 +136,19 @@ describe('the Columns command of the Operations tool', () => {
   it('stays in every state of the body: when no operation is listed, and when the activity service could not be read', () => {
     const { view } = mount([], { document: stored(HIDING) });
     expect(trigger()).toBeInTheDocument();
-    expect(screen.getByText('No operations')).toBeInTheDocument();
+    expect(screen.getByText('No activity')).toBeInTheDocument();
     view.unmount();
 
     mount([], { document: stored(HIDING), error: 'The activity service did not answer.' });
     expect(trigger()).toBeInTheDocument();
-    expect(screen.getByText('Couldn\'t read operations')).toBeInTheDocument();
+    expect(screen.getByText('Couldn\'t read activity')).toBeInTheDocument();
   });
 
   it('is not drawn in a window that keeps no choices of columns, and the body is as it was: the declared columns, no handle', () => {
     mount(records(2), { provided: false });
-    expect(screen.queryByRole('toolbar', { name: 'Operations tools' })).toBeNull();
+    expect(screen.queryByRole('toolbar', { name: 'Activity tools' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Columns' })).toBeNull();
-    expect(headers()).toEqual(['Operation', 'State', 'Progress', 'Connection', 'Plugin', 'Time', 'Actions']);
+    expect(headers()).toEqual(['Activity', 'State', 'Progress', 'Connection', 'Plugin', 'Time', 'Actions']);
     expect(document.querySelector('[data-ov-resize]')).toBeNull();
   });
 
@@ -168,7 +168,7 @@ describe('the columns the host holds for the Operations tool', () => {
   it('draws them from the first frame, and calls the cell of a column that is hidden for no row: not at the mount, and not for the rows that arrive after', () => {
     mount(records(3), { document: stored(HIDING) });
 
-    expect(headers()).toEqual(['Operation', 'Connection', 'State', 'Progress', 'Actions']);
+    expect(headers()).toEqual(['Activity', 'Connection', 'State', 'Progress', 'Actions']);
     expect(held.tables).toHaveLength(1);
     expect(lastTable()?.layout).toEqual({ order: ['operation', 'source', 'target', 'state', 'progress', 'started'], hidden: ['source', 'started'] });
     // Three runs and the heading over them.
@@ -195,7 +195,7 @@ describe('the columns the host holds for the Operations tool', () => {
 
   it('holds the drawing while the first read of the host is out, then draws the layout it answers with and never the declared columns first', () => {
     mount(records(3), { document: stored(HIDING), answered: false });
-    expect(screen.queryByRole('region', { name: 'Operations' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Activity' })).toBeNull();
     expect(held.tables).toHaveLength(0);
   });
 
@@ -204,14 +204,14 @@ describe('the columns the host holds for the Operations tool', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(FIRST_READ_MS);
     });
-    expect(headers()).toEqual(['Operation', 'State', 'Progress', 'Connection', 'Plugin', 'Time', 'Actions']);
+    expect(headers()).toEqual(['Activity', 'State', 'Progress', 'Connection', 'Plugin', 'Time', 'Actions']);
     expect(lastTable()?.onLayoutChange).toBeUndefined();
     expect(document.querySelector('[data-ov-resize]')).toBeNull();
 
     act(() => {
       backend.answer();
     });
-    expect(headers()).toEqual(['Operation', 'Connection', 'State', 'Progress', 'Actions']);
+    expect(headers()).toEqual(['Activity', 'Connection', 'State', 'Progress', 'Actions']);
     expect(lastTable()?.onLayoutChange).toBeTypeOf('function');
   });
 });
@@ -226,7 +226,7 @@ describe('what a choice costs the Operations tool', () => {
     fireEvent.click(box('Progress'));
 
     expect(commits).toEqual(['update']);
-    expect(headers()).toEqual(['Operation', 'Connection', 'State', 'Actions']);
+    expect(headers()).toEqual(['Activity', 'Connection', 'State', 'Actions']);
     // Three runs and the heading over them.
     expect(held.cells.get('operation')).toBe(4);
     expect(held.cells.get('progress')).toBeUndefined();
@@ -290,7 +290,7 @@ describe('the choices persist', () => {
     // The next start: a new window, a new store, over what the host holds.
     mount(records(2), { document: kept });
 
-    expect(headers()).toEqual(['Operation', 'Connection', 'State', 'Progress', 'Actions']);
+    expect(headers()).toEqual(['Activity', 'Connection', 'State', 'Progress', 'Actions']);
     expect(held.tables).toHaveLength(1);
     expect(lastTable()?.layout?.widths?.target).toBeGreaterThan(160);
   });

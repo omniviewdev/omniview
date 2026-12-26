@@ -15,7 +15,7 @@ const AUXILIARY_REPLY_MS = 3_000;
 const RECEIPT_WAIT_MS = 1_240_000;
 const RECEIPT_TIMEOUT: AppError = {
   type: ErrorTypes.RESOURCE_TIMEOUT, code: 'TIMEOUT', status: 408, title: 'Deletion outcome unknown',
-  detail: 'The host did not return a deletion receipt. Check Operations and refresh the affected resources before trying again.',
+  detail: 'The host did not return a deletion receipt. Check Activity and refresh the affected resources before trying again.',
   recovery: 'none',
 };
 const STALE: AppError = {

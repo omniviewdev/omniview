@@ -117,7 +117,7 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 // can itself look like a host tool name. Never use it or consent text here.
 func agentOperationTitle(mcpName string) string {
 	if !ident.ValidMCPName(mcpName) {
-		return "Agent operation"
+		return "Agent activity"
 	}
 	return mcpName
 }
@@ -141,7 +141,7 @@ const maxRecordedName = 128
 // connection. The connection is the person's name for it, held as plain text: a name with a control character or past the bound is
 // left out.
 func agentOperationTitleVia(title string, lent recordedOwner) string {
-	if lent.owner == "" || len(lent.owner) > 128 || agentOperationTitle(lent.owner) == "Agent operation" {
+	if lent.owner == "" || len(lent.owner) > 128 || agentOperationTitle(lent.owner) == "Agent activity" {
 		return title
 	}
 	title += " via " + lent.owner

@@ -9,7 +9,7 @@ import { OPEN_ICON } from './words';
 
 describe('the Operations tool', () => {
   it('is the host\'s tool, with the mock\'s label: a host tool\'s id has no colon (a plugin\'s is <plugin>:<tool>)', () => {
-    expect(OPERATIONS_TOOL).toMatchObject({ id: OPERATIONS_TOOL_ID, label: 'Operations' });
+    expect(OPERATIONS_TOOL).toMatchObject({ id: OPERATIONS_TOOL_ID, label: 'Activity' });
     expect(OPERATIONS_TOOL_ID).toBe('operations');
     expect(OPERATIONS_TOOL_ID).not.toContain(':');
   });
@@ -45,6 +45,6 @@ describe('the Operations tool', () => {
   });
 
   it('says in the host\'s words that the service could not be read: a title, and the detail is the feed\'s sentence', () => {
-    expect(OPERATIONS_UNAVAILABLE).toEqual({ title: 'Couldn\'t read operations' });
+    expect(OPERATIONS_UNAVAILABLE).toEqual({ title: 'Couldn\'t read activity' });
   });
 });

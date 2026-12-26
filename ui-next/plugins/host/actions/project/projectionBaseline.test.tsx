@@ -302,7 +302,7 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
   expect(workspace.listWork()).toEqual(beforeProblemProgress);
 
   await act(async () => {
-    fireEvent.click(screen.getByRole('tab', { name: /^Operations/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Activity/ }));
   });
   const retry = screen.getByRole('button', { name: `Retry ${rebuild.label}` });
   expect(retry).toBeEnabled();

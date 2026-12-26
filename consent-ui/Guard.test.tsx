@@ -87,7 +87,7 @@ it.each(ways)('takes no answer by %s again until the guard is over when the wind
 
 it('keeps the question, and what changed of it, when the host takes no answer yet', async () => {
   const operation = (title: string) => ({ title, state: 'Running', plugin: 'Tools', where: '' });
-  const end = { ...request, stage: 'end-operations', effect: 'destructive', providerDeclared: false, title: 'Quit and stop 2 running operations?', message: '', label: 'Stop and quit', operations: [operation('Upgrade web'), operation('Upgrade db')], alsoEnds: '', stopping: undefined };
+  const end = { ...request, stage: 'end-operations', effect: 'destructive', providerDeclared: false, title: 'Quit and stop 2 running activities?', message: '', label: 'Stop and quit', operations: [operation('Upgrade web'), operation('Upgrade db')], alsoEnds: '', stopping: undefined };
   const alive: Array<(response: Response) => void> = [], taken: Array<(response: Response) => void> = [];
   const waits = async (to: typeof alive) => new Promise<Response>((resolve) => {
     to.push(resolve);
@@ -110,12 +110,12 @@ it('keeps the question, and what changed of it, when the host takes no answer ye
   fireEvent.click(stop);
   expect(taken, 'one answer at a time').toHaveLength(1);
   await act(async () => {
-    alive[0](Response.json({ title: 'Quit and stop 3 running operations?', operations: [operation('Upgrade web'), operation('Upgrade db'), operation('Drain node')] }));
+    alive[0](Response.json({ title: 'Quit and stop 3 running activities?', operations: [operation('Upgrade web'), operation('Upgrade db'), operation('Drain node')] }));
   });
   await act(async () => {
     taken[0](new Response(null, { status: 425 }));
   });
-  expect(screen.getByRole('heading', { name: 'Quit and stop 3 running operations?' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Quit and stop 3 running activities?' })).toBeVisible();
   expect(screen.getByText('Drain node')).toBeVisible();
   fireEvent.click(stop);
   await waitFor(() => {

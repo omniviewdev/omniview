@@ -44,7 +44,7 @@ describe('Reload', () => {
 
     expect(actions.reload).toHaveBeenCalledExactlyOnceWith('alpha');
     expect(model.row('alpha')?.op).toBe('reload');
-    expect(model.row('alpha')?.actions.reload).toEqual({ available: false, reason: 'Wait for the running operation to finish.' });
+    expect(model.row('alpha')?.actions.reload).toEqual({ available: false, reason: 'Wait for the running activity to finish.' });
 
     call.end();
     await settle();

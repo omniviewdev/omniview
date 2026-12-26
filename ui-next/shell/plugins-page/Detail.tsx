@@ -26,7 +26,7 @@ const SECTIONS = [
   { id: 'status', label: 'Status' },
 ] as const;
 const NO_RELEASES: readonly Release[] = [];
-const WAIT = 'Wait for the current plugin operation to finish.';
+const WAIT = 'Wait for the current plugin activity to finish.';
 // Both are chunks of their own. One that cannot be loaded leaves what the pane draws without it, and not the page's failure.
 const OutdatedLane = lazy(async () => import('./OutdatedLane').catch(() => ({ default: ({ plain }: ComponentProps<typeof OutdatedLaneView>) => <>{plain}</> })));
 const ThemeRegistryGallery = lazy(async () => import('./ThemeRegistryGallery').then((module) => ({ default: module.ThemeRegistryGallery }))

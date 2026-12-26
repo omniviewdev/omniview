@@ -55,7 +55,7 @@ func TestAnEditTypedWhileTheQuitIsAskedAboutIsAskedAboutToo(t *testing.T) {
 		endings := NewEndings(f.hub, window)
 		held := holding(endings)
 		done := prepareEnd(t, endings, quitting(), nil)
-		require.Equal(t, "Quit and stop 1 running operation?", receiveConsentTest(t, window.shown).Title)
+		require.Equal(t, "Quit and stop 1 running activity?", receiveConsentTest(t, window.shown).Title)
 
 		held.hold("web")
 		if answered {
@@ -152,7 +152,7 @@ func TestAQuitSaysTheOperationsAndTheUnsavedChangesInOneQuestion(t *testing.T) {
 	holding(endings, "web", "api")
 	done := prepareEnd(t, endings, quitting(), nil)
 	question := receiveConsentTest(t, window.shown)
-	require.Equal(t, "Quit, stop 1 running operation and discard the changes in 2 tabs?", question.Title)
+	require.Equal(t, "Quit, stop 1 running activity and discard the changes in 2 tabs?", question.Title)
 	require.Equal(t, []string{"web", "api"}, question.Discards, "the names are listed, not cut off with the title")
 	require.Equal(t, "Stop, discard and quit", question.Label)
 	require.Len(t, question.Operations, 1)

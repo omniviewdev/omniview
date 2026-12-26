@@ -133,7 +133,7 @@ describe('a plugin the host or this page is working on', () => {
   });
 
   it.each<Operation>(['reload', 'enable', 'disable', 'uninstall'])('cannot be changed while this page is running %s on it', (op) => {
-    const reason = 'Wait for the running operation to finish.';
+    const reason = 'Wait for the running activity to finish.';
     const result = actions(plugin({ enabled: op !== 'disable' }), op);
 
     expect(result.reload).toEqual({ available: false, reason });

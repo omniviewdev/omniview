@@ -892,7 +892,7 @@ func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan stru
 		return restate
 	}, func(c *access.Confirmation, running []RunningOperation) {
 		c.AlsoEnds, c.Unsaved, c.Discards = also, len(named) != 0, listedNames(named)
-		stops := "stop " + countOf(running, "running operation")
+		stops := "stop " + countOf(running, "running activity", "running activities")
 		switch loses := "discard " + discards(named, wholesale); {
 		case len(named) == 0:
 			c.Title, c.Label = verb+" and "+stops+"?", "Stop and "+ending.Do
@@ -982,7 +982,7 @@ func (e *Endings) stop(ctx context.Context, open *openEnd, again <-chan struct{}
 		return
 	}
 	if e.ask != nil && e.present(ctx, open, again, func() bool { return true }, func(c *access.Confirmation, running []RunningOperation) {
-		c.Title = "Stopping " + countOf(running, "operation")
+		c.Title = "Stopping " + countOf(running, "activity", "activities")
 		c.Label = ending.Verb + " now"
 		c.Stopping = true
 		for i := range c.Operations {
@@ -994,11 +994,11 @@ func (e *Endings) stop(ctx context.Context, open *openEnd, again <-chan struct{}
 	_ = e.runs.awaitStopped(ctx, ending.Scope) // The window is gone; the wait is not.
 }
 
-func countOf(operations []RunningOperation, noun string) string {
+func countOf(operations []RunningOperation, one, many string) string {
 	if len(operations) == 1 {
-		return "1 " + noun
+		return "1 " + one
 	}
-	return fmt.Sprintf("%d %ss", len(operations), noun)
+	return fmt.Sprintf("%d %s", len(operations), many)
 }
 
 // pluginNameRunes keeps the name of a plugin on one line of a question.

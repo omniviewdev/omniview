@@ -114,7 +114,7 @@ func TestKeepRunningEndsNothingAndAdmitsRunsAgain(t *testing.T) {
 	endings := NewEndings(f.hub, window)
 	done := prepareEnd(t, endings, quitting(), nil)
 	question := receiveConsentTest(t, window.shown)
-	require.Equal(t, "Quit and stop 1 running operation?", question.Title)
+	require.Equal(t, "Quit and stop 1 running activity?", question.Title)
 	require.Equal(t, "Stop and quit", question.Label)
 	require.Equal(t, []access.EndedOperation{{Title: "Run native stream", State: "Running", Plugin: pipelineGuardPlugin, Where: ""}}, question.Operations)
 	require.False(t, question.Stopping)
@@ -136,7 +136,7 @@ func TestStopAndQuitAsksThePluginToStopAndWaitsForTheEnd(t *testing.T) {
 
 	waiting := receiveConsentTest(t, window.shown)
 	require.True(t, waiting.Stopping)
-	require.Equal(t, "Stopping 1 operation", waiting.Title)
+	require.Equal(t, "Stopping 1 activity", waiting.Title)
 	require.Equal(t, "Quit now", waiting.Label)
 	require.Equal(t, "Stopping", waiting.Operations[0].State)
 	require.Empty(t, done, "the run has not ended")
@@ -262,10 +262,10 @@ func TestOneYesIsAboutEveryRunThatStartedDuringTheQuestion(t *testing.T) {
 	var ends []func()
 	for count := 2; count < 12; count++ {
 		ends = append(ends, addEndRun(t, f.hub.runs, "Upgrade"))
-		require.Contains(t, receiveConsentTest(t, window.changes).Title, " running operations?")
+		require.Contains(t, receiveConsentTest(t, window.changes).Title, " running activities?")
 	}
 	ends[0]()
-	require.Equal(t, "Quit and stop 10 running operations?", receiveConsentTest(t, window.changes).Title, "the count follows a run that ends")
+	require.Equal(t, "Quit and stop 10 running activities?", receiveConsentTest(t, window.changes).Title, "the count follows a run that ends")
 
 	window.answer <- true
 	require.True(t, receiveConsentTest(t, window.shown).Stopping, "asked a second time")
@@ -475,6 +475,6 @@ func TestAQuestionNamesThePluginsFromTheHostsRecords(t *testing.T) {
 	encoded, err := json.Marshal(question.Operations)
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), `"plugin":`+strconv.Quote("Named "+pipelineGuardPlugin))
-	require.Equal(t, "Disable plugin “Named "+pipelineGuardPlugin+"” and stop 1 running operation?", question.Title)
+	require.Equal(t, "Disable plugin “Named "+pipelineGuardPlugin+"” and stop 1 running activity?", question.Title)
 	window.answer <- false
 }

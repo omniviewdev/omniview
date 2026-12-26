@@ -297,7 +297,7 @@ function inBatchOrder(a: Operation, b: Operation, entries: ReadonlyMap<string, E
   return Number(b === bRoot) - Number(a === aRoot) || byRecency(a, b);
 }
 
-/** S114: a dot while a failure is unread, else a dot while a warning is, never a count (running work is counted by the status bar). The words are the tab's accessible name: "Operations, 2 unread failures". */
+/** S114: a dot while a failure is unread, else a dot while a warning is, never a count (running work is counted by the status bar). The words are the tab's accessible name: "Activity, 2 unread failures". */
 function badgeOf({ errors, warnings, questions }: Unseen, isTold: boolean): ToolBadge | undefined {
   if (errors > 0) {
     const noun = isTold ? 'error' : 'failure';

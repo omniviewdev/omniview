@@ -43,8 +43,8 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
       <header ref={header} className={styles.header}>
         <div id={titleId} className={styles.title}><Text as="h1" variant="heading">{visibleText(title)}</Text></div>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" aria-label="Operations" data-ov-scroll-region="" tabIndex={0}>
-        {operations.length > 0 && <ListRows label="Running operations" rows={operations.map((operation, index) => {
+      <div ref={scroller} className={styles.scroll} role="region" aria-label="Activity" data-ov-scroll-region="" tabIndex={0}>
+        {operations.length > 0 && <ListRows label="Running activity" rows={operations.map((operation, index) => {
           const name = visibleText(operation.title);
           const source = sourceOf(operation);
           return { id: String(index), title: <bdi>{name}</bdi>, detail: <bdi>{source}</bdi>, tip: `${name}, ${source}`, meta: <Status role="progress">{operation.state}</Status> };
