@@ -413,8 +413,12 @@ func TestNativeDeleteWithdrawalRacesPendingAdmission(t *testing.T) {
 }
 
 func TestNativeDeleteBatchShutdownDoesNotAwaitProvider(t *testing.T) {
-	t.Run("before dispatch", func(t *testing.T) { testNativeDeleteBatchShutdown(t, false) })
-	t.Run("after dispatch", func(t *testing.T) { testNativeDeleteBatchShutdown(t, true) })
+	t.Run("before dispatch", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { testNativeDeleteBatchShutdown(t, false) })
+	})
+	t.Run("after dispatch", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { testNativeDeleteBatchShutdown(t, true) })
+	})
 }
 
 func testNativeDeleteBatchShutdown(t *testing.T, blockedAfterDispatch bool) {
@@ -471,6 +475,8 @@ func testNativeDeleteBatchShutdown(t *testing.T, blockedAfterDispatch bool) {
 	} else {
 		waitForDeleteConsent(t, first)
 	}
+	// The first reply is taken before the host stops: the targets go at once, so the provider having it is not yet the host having heard it.
+	synctest.Wait()
 
 	stopped := make(chan struct{})
 	go func() {
