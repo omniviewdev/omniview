@@ -177,6 +177,18 @@
     min-height: 0;
   }
 
+  /* The view in the panel stands where the frame's own child did, and needs what the frame gave it: it fills, as a column, and what it holds does not shrink. A view's own class says otherwise where it does. */
+  :where(.tabBody > div > *) {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  :where(.tabBody > div > * > *) {
+    flex-shrink: 0;
+  }
+
   .waiting {
     position: absolute;
     inset-block-start: var(--ov-spacing-4);
