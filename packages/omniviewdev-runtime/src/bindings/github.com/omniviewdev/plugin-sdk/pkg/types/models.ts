@@ -349,6 +349,11 @@ export class ConnectionStatus {
      */
     "details": string;
 
+    /**
+     * WaitsFor is what a PENDING status waits for, if the plugin says so. Empty is not said.
+     */
+    "waitsFor"?: ConnectionWait;
+
     /** Creates a new ConnectionStatus instance. */
     constructor($$source: Partial<ConnectionStatus> = {}) {
         if (!("connection" in $$source)) {
@@ -453,6 +458,24 @@ export enum ConnectionStatusCode {
      * ConnectionStatusRequestEntityTooLarge indicates that the request exceeded the target limit.
      */
     ConnectionStatusRequestEntityTooLarge = "REQUEST_ENTITY_TOO_LARGE",
+};
+
+/**
+ * ConnectionWait is what a connection that is PENDING waits for: a code, and never words. The
+ * set is closed for a plugin and open for a reader: a later release may add one, and what is
+ * no code of the set is not sent, and read as not said.
+ */
+export enum ConnectionWait {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * ConnectionWaitsForLogin is a login that is under way: a program that signs in runs, runs
+     * again in a while, or waits for a person, as in a browser.
+     */
+    ConnectionWaitsForLogin = "LOGIN",
 };
 
 /**
