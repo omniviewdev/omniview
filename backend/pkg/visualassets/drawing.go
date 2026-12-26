@@ -31,8 +31,12 @@ const (
 	exitLimit   = 3
 )
 
-//nolint:gochecknoglobals // It guards the processors and the memory of the computer.
-var drawings = make(chan struct{}, drawingPlaces)
+//nolint:gochecknoglobals // The first guards the processors and the memory of the computer; a test adds to the second.
+var (
+	drawings = make(chan struct{}, drawingPlaces)
+	// The process needs nothing of this one.
+	drawingEnvironment = []string{}
+)
 
 // DrawChild draws the image on in when the program was started for that, and answers with which code it ends. The program
 // asks it before it starts anything else.
@@ -93,7 +97,7 @@ func drawApart(ctx context.Context, data []byte) ([]byte, error) {
 	ctx, stop := context.WithTimeout(ctx, drawingTime)
 	defer stop()
 	child := exec.CommandContext(ctx, program, drawingArgument)
-	child.Env = []string{} // It needs nothing of this process.
+	child.Env = drawingEnvironment
 	child.WaitDelay = time.Second
 	child.Stdin = bytes.NewReader(data)
 	var out limitedBuffer

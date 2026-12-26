@@ -25,6 +25,8 @@ func TestMain(m *testing.M) {
 	if handled, exit := DrawChild(os.Args[1:], os.Stdin, os.Stdout); handled {
 		os.Exit(exit)
 	}
+	// With the race detector a process sleeps for a second before it ends.
+	drawingEnvironment = append(drawingEnvironment, "GORACE=atexit_sleep_ms=0")
 	os.Exit(m.Run())
 }
 
@@ -218,8 +220,7 @@ func TestAWrittenNameIsNoIcon(t *testing.T) {
 }
 
 func TestALargeBitmapIsDecodedApart(t *testing.T) {
-	// The size of the logo of cert-manager.
-	large := solidPNG(t, 3063, 3063)
+	large := solidPNG(t, maxBitmapSide+1, 1000)
 	_, err := normalize("", large)
 	require.ErrorIs(t, err, ErrTooLarge)
 	drawn, err := Untrusted(t.Context(), "", large)
