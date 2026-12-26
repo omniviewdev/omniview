@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -527,6 +528,36 @@ func TestNativeDeleteBatchShutdownCancelsInitialEvidenceRead(t *testing.T) {
 	err := waitForDeleteConsent(t, done)
 	require.Equal(t, "CANCELLED", requireAppError(t, err).Code)
 	require.Empty(t, presented)
+}
+
+// Between the yes and the DELETE no read waits long: one with no answer ends the delete with nothing sent.
+func TestNativeDeleteSendsNothingWhenTheReadAfterTheYesDoesNotAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		newTestActionRecorder(t, ctrl)
+		provider := finiteTestProvider("native")
+		provider.GetFunc = func(ctx context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+			if actions.AfterYes(ctx) {
+				<-ctx.Done()
+				return resourcev2.Record{}, ctx.Err()
+			}
+			return batchDeleteRecord(req), nil
+		}
+		var sent atomic.Int32
+		provider.MutateFunc = func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error) {
+			sent.Add(1)
+			return resourcev2.Record{}, nil
+		}
+		registerMockPlugin(ctrl, "p1", provider)
+		input := nativeDeleteBatchRequest(t, ctrl, "one")
+		ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+		began := time.Now()
+		_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
+		require.Equal(t, "No answer. Nothing was sent.", requireAppError(t, err).Detail)
+		require.Equal(t, 10*time.Second, time.Since(began))
+		require.Zero(t, sent.Load())
+		ctrl.StopConsent()
+	})
 }
 
 func TestNativeDeleteBatchFencesEpochAfterFinalAuthorization(t *testing.T) {

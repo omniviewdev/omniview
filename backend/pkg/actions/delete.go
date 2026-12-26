@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -331,6 +332,14 @@ func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.
 	if err := invocation.Recheck(ctx); err != nil {
 		return DeleteBatchResult{}, err
 	}
+	// A yes to the window's dialog came with this call. It is given: a window that leaves no longer takes the delete back, and the read that follows is the one before the DELETE.
+	yes := time.Now()
+	if shown, _ := ctx.Value(shownEvidenceKey{}).([]*DeleteEvidence); shown != nil && approved(ctx) {
+		if err := h.deletions.approve(key); err != nil {
+			return DeleteBatchResult{}, err
+		}
+		ctx = afterYes(ctx, yes)
+	}
 	plan, err := observeDeleteCall(ctx, h.runs, cancel, func(*actionReservation) (NativeDeletePlan, error) {
 		return prepare(ctx, requests)
 	}, func(unclaimed NativeDeletePlan) { unclaimed.Release() })
@@ -360,6 +369,12 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 			return result, errAsked
 		}
 		ctx = context.WithValue(ctx, approvedKey{}, false)
+		// The host's window has not been asked yet: until it is answered the delete is taken back as any question is.
+		if AfterYes(ctx) {
+			if err = h.deletions.reopen(key); err != nil {
+				return result, err
+			}
+		}
 	} else if hasDialog(ctx) {
 		// The yes of a delete is to its question, and to what that showed: a form's button is none, and what has changed since is asked again.
 		shown, _ := ctx.Value(shownEvidenceKey{}).([]*DeleteEvidence)
@@ -382,8 +397,14 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 				slot.shown = plan.Evidence
 			}
 			err = putToWindow(ctx, &confirmation, len(requests), plan.TypeName)
+			if errors.Is(err, errAsked) && AfterYes(ctx) {
+				// Something is new, so the yes was not to this: the delete waits for another.
+				if reopenErr := h.deletions.reopen(key); reopenErr != nil {
+					return result, reopenErr
+				}
+			}
 			if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
-				slot.question.Warning = keptBy(plan.Evidence)
+				slot.question.Warning = unreadRecords(plan.Evidence)
 			}
 			return result, err
 		}
@@ -404,7 +425,13 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 		return result, err
 	}
 	defer approval.end()
-	lost, err := h.settleDelete(approval, plan, requests, key, cancel)
+	// Where the yes came with this call, the targets were read after it and hold nothing it did not show. A yes given in the host's window came after the read, so they are read again.
+	var lost map[int]error
+	if given, dialog := ctx.Value(afterYesKey{}).(time.Time); dialog && approved(ctx) {
+		err = stillYes(given)
+	} else {
+		lost, err = h.settleDelete(approval, plan, requests, key, cancel)
+	}
 	var runCtx context.Context
 	if err == nil {
 		runCtx, err = approval.commit()
@@ -430,9 +457,14 @@ func (h *Hub) settleDelete(
 	for {
 		// The read is the whole review again: it is not charged the time the person took to answer.
 		approval.renew()
-		now, err := observeDeleteCall(approval.ctx, h.runs, cancel, func(*actionReservation) (DeleteRecheck, error) {
-			return plan.Recheck(approval.ctx)
+		yes := time.Now()
+		checking := afterYes(approval.ctx, yes)
+		now, err := observeDeleteCall(checking, h.runs, cancel, func(*actionReservation) (DeleteRecheck, error) {
+			return plan.Recheck(checking)
 		}, nil)
+		if late := stillYes(yes); late != nil || errors.Is(err, context.DeadlineExceeded) {
+			return nil, ErrNoAnswer()
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -460,6 +492,14 @@ func (h *Hub) settleDelete(
 			return nil, err
 		}
 	}
+}
+
+// stillYes refuses a delete whose yes is older than a delete may be sent after.
+func stillYes(yes time.Time) error {
+	if time.Since(yes) > deleteYesLife {
+		return ErrNoAnswer()
+	}
+	return nil
 }
 
 // askDeleteAgain asks about what changed since the yes. Until this question is answered the window takes it back as it takes the first one back.
@@ -768,6 +808,9 @@ func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApprov
 			} else {
 				tally.failed++
 			}
+		}
+		if outcome.Status == deleteFailed && tally.reason == "" {
+			tally.reason = outcome.Error.Detail
 		}
 		recordDeleteChild(children[i], outcome, snapshot)
 	}

@@ -124,7 +124,7 @@ type Question struct {
 	Dependents string `json:"dependents,omitempty"`
 	// Given is what the action is given that the title does not say: quiet rows, for values the person did not enter.
 	Given []access.Given `json:"given,omitempty"`
-	// Warning is one line on what a yes would not do as it reads: what keeps a deleted object from going. A yes given before it was shown does not stand.
+	// Warning is one line on what is not known of what a yes would do: that an object's record was not read. A yes given before it was shown does not stand.
 	Warning string `json:"warning,omitempty"`
 }
 
