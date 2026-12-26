@@ -1248,10 +1248,8 @@ func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 		ctx, end := actions.FollowCaller(listens)
 		defer end()
 		ctx = context.WithValue(ctx, callerKey{}, listens)
-		if req.Params.GetProgressToken() != nil {
-			// Its client hears that the call goes on, and a client that has gone ends the question.
-			ctx = actions.WithLongQuestion(ctx)
-		}
+		// A client that hears that the call goes on stays, and one that has gone ends the question.
+		ctx = context.WithValue(ctx, agentClientKey{}, agentClient{name: clientName(req.Session), stays: req.Params.GetProgressToken() != nil})
 		ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)
 		if err != nil {
 			return toolResponse(requestCtx, nil, errAuthority)

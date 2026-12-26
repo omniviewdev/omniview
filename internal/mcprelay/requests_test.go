@@ -21,7 +21,7 @@ func TestAnEqualRequestIsOneQuestionAndOneRun(t *testing.T) {
 		ended, err := calls.ask(call, "plugin", "north", end)
 		return asked, ended, err
 	}
-	older, newer := calls.enter(same), calls.enter(same)
+	older, newer := calls.enter(same, ""), calls.enter(same, "")
 
 	first, _, err := ask(older)
 	require.NoError(t, err)
@@ -35,7 +35,7 @@ func TestAnEqualRequestIsOneQuestionAndOneRun(t *testing.T) {
 	require.ErrorIs(t, calls.begin(older), errConsentRepeated, "a yes in that moment")
 	require.NoError(t, calls.begin(newer))
 
-	last := calls.enter(same)
+	last := calls.enter(same, "")
 	_, _, err = ask(last)
 	require.ErrorIs(t, err, errConsentRunning)
 	calls.leave(newer)
@@ -59,7 +59,7 @@ func TestNoOrderOfEqualRequestsRunsTwoAtOnceOrTwiceForOneYes(t *testing.T) {
 		for number := range uint64(6) {
 			random := rand.New(rand.NewPCG(seed, round*10+number))
 			all.Go(func() {
-				call := calls.enter(request{session: "agent", tool: "change"})
+				call := calls.enter(request{session: "agent", tool: "change"}, "")
 				defer calls.leave(call)
 				yes := true
 				for range 1 + random.IntN(2) {
@@ -119,9 +119,9 @@ func TestAStopIsANoForTenMinutes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var calls requests
 		change := request{session: "agent", tool: "change"}
-		first := calls.enter(change)
+		first := calls.enter(change, "")
 		require.NoError(t, calls.begin(first))
-		late := calls.enter(change) // it came while the first ran, before anybody stopped that
+		late := calls.enter(change, "") // it came while the first ran, before anybody stopped that
 		calls.stop(first)
 		calls.leave(first)
 		require.ErrorIs(t, calls.begin(late), errConsentStopped)
@@ -133,12 +133,12 @@ func TestAStopIsANoForTenMinutes(t *testing.T) {
 		calls.leave(late)
 		require.True(t, calls.stoppedAt(late).IsZero(), "and it is dealt with")
 
-		again := calls.enter(change)
+		again := calls.enter(change, "")
 		require.NoError(t, calls.begin(again))
 		calls.stop(again)
 		calls.leave(again)
 		time.Sleep(stoppedFor + time.Second)
-		require.NoError(t, calls.begin(calls.enter(change)))
+		require.NoError(t, calls.begin(calls.enter(change, "")))
 	})
 }
 
@@ -146,12 +146,13 @@ func TestThreeNosInARowPauseAnAgent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var calls requests
 		asks := func(session string) error {
-			call := calls.enter(request{session: session, tool: "change"})
+			call := calls.enter(request{session: session, tool: "change"}, "")
 			defer calls.leave(call)
 			_, err := calls.ask(call, "plugin", "north", func(error) {})
 			return err
 		}
-		no, yes := func() { calls.said("agent", false) }, func() { calls.said("agent", true) }
+		agent := calls.enter(request{session: "agent"}, "client")
+		no, yes := func() { calls.said(agent, false) }, func() { calls.said(agent, true) }
 
 		no()
 		no()
@@ -175,4 +176,42 @@ func TestThreeNosInARowPauseAnAgent(t *testing.T) {
 		calls.sessionEnded("agent")
 		require.Empty(t, calls.refused)
 	})
+}
+
+func TestThePauseOfAnAgentOutlivesItsSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls requests
+		of := func(session, client string) *agentCall {
+			return calls.enter(request{session: session, tool: "change"}, client)
+		}
+		asks := func(call *agentCall) error {
+			_, err := calls.ask(call, "plugin", "north", func(error) {})
+			return err
+		}
+		for _, session := range []string{"one", "two", "three"} {
+			call := of(session, "client")
+			require.NoError(t, asks(call), "a client whose session ends after each call")
+			calls.said(call, false)
+			calls.leave(call)
+			calls.sessionEnded(session)
+		}
+		require.ErrorIs(t, asks(of("four", "client")), errConsentPaused)
+		require.NoError(t, asks(of("five", "another")))
+		time.Sleep(refusalPause + time.Second)
+		require.NoError(t, asks(of("six", "client")))
+		calls.said(of("seven", "another"), false)
+		calls.sessionEnded("seven")
+		require.Len(t, calls.left, 1, "what is over is forgotten")
+	})
+}
+
+func TestAnAgentHasOneLongQuestion(t *testing.T) {
+	var calls requests
+	first, second := calls.enter(request{session: "agent", tool: "one"}, ""), calls.enter(request{session: "agent", tool: "two"}, "")
+	require.True(t, calls.waitsLong(first))
+	require.False(t, calls.waitsLong(second))
+	require.True(t, calls.waitsLong(calls.enter(request{session: "another"}, "")))
+	require.NoError(t, calls.answered(t.Context(), first))
+	require.True(t, calls.waitsLong(second))
+	require.False(t, calls.waitsLong(first))
 }

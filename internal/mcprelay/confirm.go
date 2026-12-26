@@ -104,7 +104,7 @@ func (failure consentError) message() string {
 	case errConsentRestless:
 		return "the object is written to all the time, so the update could not be done and nothing was changed. Try again later"
 	case errConsentPaused:
-		return "the person said no three times in a row, so nobody is asked for the next 10 minutes; do not repeat the request"
+		return "the person said no three times in a row, so nobody is asked for up to 10 minutes; do not repeat the request"
 	default:
 		return "the user denied this call"
 	}
@@ -150,7 +150,7 @@ func (r *Relay) askConsent(ctx context.Context, call *agentCall, req access.Conf
 	}
 	if answered := approved && req.Stage == stageExact; answered || reason == string(errConsentDenied) {
 		// A yes to go on is not yet one to what the agent wants.
-		r.requests.said(call.request.session, answered)
+		r.requests.said(call, answered)
 	}
 	if approved {
 		if err := approve(ctx); err == nil {

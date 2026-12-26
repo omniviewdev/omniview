@@ -16,7 +16,7 @@ func TestAWriteHasTheWholeTimeOfACallAfterALateYes(t *testing.T) {
 		bound, err := a.Bind(ctx, tool, "north", []byte(`{}`))
 		require.NoError(t, err)
 		relay := &Relay{authority: a}
-		attempt := &agentAttempt{call: relay.requests.enter(request{})}
+		attempt := &agentAttempt{call: relay.requests.enter(request{}, "")}
 		tool.ReadOnly = false
 		call, end := attempt.limited(bound)
 		defer end()
@@ -35,7 +35,7 @@ func TestACallThatMayNotBeginEndsNoOther(t *testing.T) {
 	bound, err := a.Bind(ctx, tool, "north", []byte(`{}`))
 	require.NoError(t, err)
 	relay := &Relay{authority: a}
-	older, newer := relay.requests.enter(request{tool: "change"}), &agentAttempt{call: relay.requests.enter(request{tool: "change"})}
+	older, newer := relay.requests.enter(request{tool: "change"}, ""), &agentAttempt{call: relay.requests.enter(request{tool: "change"}, "")}
 	asked, stop := context.WithCancelCause(context.Background())
 	defer stop(nil)
 	_, err = relay.requests.ask(older, "plugin", "north", stop)

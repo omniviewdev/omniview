@@ -53,6 +53,34 @@ type agentAttempt struct {
 	written []byte
 }
 
+type agentClientKey struct{}
+
+// agentClient is the program that sent a call.
+type agentClient struct {
+	// name is what it calls itself, which proves nothing.
+	name  string
+	stays bool
+}
+
+func clientName(session *mcp.ServerSession) string {
+	if session == nil {
+		return ""
+	}
+	if params := session.InitializeParams(); params != nil && params.ClientInfo != nil {
+		return params.ClientInfo.Name
+	}
+	return ""
+}
+
+// waitsLong says that a yes much later means the same as one now: the object of the change is held to the one that was shown, or there is
+// none yet, or the yes only lets the agent go on to the question about it.
+func waitsLong(tool ToolInfo, exact *resourceInvocation) bool {
+	if exact == nil {
+		return tool.Group != ""
+	}
+	return exact.observed != nil || tool.Resource.Operation == opResourceMutate && tool.Resource.Verb == string(resourcev2.OperationCreate)
+}
+
 // limited is ctx for the work of the call, which ends after toolCallTimeout.
 func (a *agentAttempt) limited(ctx context.Context) (context.Context, func()) {
 	ctx, end := context.WithCancelCause(ctx)
@@ -79,8 +107,9 @@ func (a *agentAttempt) connectionID() string {
 
 func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktypes.Connection, args []byte) (*mcp.CallToolResult, error) {
 	call, _ := ctx.Value(authorityContextKey{}).(*authorityCall) // Bind succeeded before the handler entered.
+	client, _ := ctx.Value(agentClientKey{}).(agentClient)
 	defer call.cancel()
-	asks := r.requests.enter(request{session: call.session, tool: tool.MCPName, connection: call.connection, arguments: sha256.Sum256(args)})
+	asks := r.requests.enter(request{session: call.session, tool: tool.MCPName, connection: call.connection, arguments: sha256.Sum256(args)}, client.name)
 	defer r.requests.leave(asks)
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
@@ -224,7 +253,11 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 		req.StoppedAt = &at
 	}
 	limit := attempt.unlimited()
-	err := r.askConsent(ctx, attempt.call, req, approve)
+	asked := ctx
+	if client, _ := ctx.Value(agentClientKey{}).(agentClient); client.stays && waitsLong(tool, exact) && r.requests.waitsLong(attempt.call) {
+		asked = actions.WithLongQuestion(ctx)
+	}
+	err := r.askConsent(asked, attempt.call, req, approve)
 	limit()
 	if err != nil {
 		return ctx, r.explained(ctx, attempt, err)
