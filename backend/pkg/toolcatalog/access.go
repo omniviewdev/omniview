@@ -16,7 +16,8 @@ type Access struct {
 	// Runs says whether the caller may use entry on connection, which is one that the entry is of.
 	Runs func(entry *Entry, connection string) bool
 	// Named says whether an answer may name a connection that an entry runs on: its id is in no row, filter or Found
-	// otherwise. The entry is still listed, and its row says that there are connections it does not count.
+	// otherwise. The entry is still listed, and its row says that there are connections it does not count. What is not
+	// named is not hidden altogether: Complete and "at least" still move with such a connection, one bit and no name.
 	Named func(plugin, owner, connection string) bool
 	// Connection says whether the caller may be told of a connection of plugin, or, where owner is set, of one that owner
 	// lends it. It decides what is said to be missing, and nothing of an entry. What is of a plugin and of no connection

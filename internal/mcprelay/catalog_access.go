@@ -22,7 +22,8 @@ const discoverGroup = "discover"
 // id and the owner it borrows from.
 type subjectKey struct{ plugin, name, owner string }
 
-// catalogAccess is the policy and the published tools of one moment. One answer is made under one of them.
+// catalogAccess is the policy and the published tools of one moment. One answer is made under one of them, on one
+// goroutine: it keeps what it has judged.
 type catalogAccess struct {
 	cfg     Config
 	groups  map[subjectKey]*ToolInfo
@@ -35,7 +36,27 @@ type catalogAccess struct {
 	opGroups map[string]string
 	// projected says that the relay has published what it read of the host.
 	projected bool
+	// runs is what the policy says of a tool on a connection, and named of a connection of a plugin: the entries of one
+	// tool share their connections, and a policy is not asked twice.
+	runs  map[toolOn]bool
+	named map[connectionOf]connectionName
+	// lastEntry is the entry that was asked about last, and lastTool and lastDiscover its tools: a search asks about each
+	// connection of an entry in turn.
+	lastEntry              *toolcatalog.Entry
+	lastTool, lastDiscover *ToolInfo
 }
+
+// toolOn is a connection that a tool is judged on, with the discover tool that it needs besides, or nil.
+type toolOn struct {
+	tool, discover *ToolInfo
+	connection     string
+}
+
+// connectionOf is a connection of a plugin, or one that owner lends it.
+type connectionOf struct{ plugin, owner, connection string }
+
+// connectionName says whether a connection may be told of, and named.
+type connectionName struct{ told, named bool }
 
 // catalogAccess copies what an answer is judged by, under one hold of r.mu.
 func (r *Relay) catalogAccess() *catalogAccess {
@@ -51,6 +72,8 @@ func (r *Relay) catalogAccess() *catalogAccess {
 		cfg: r.cfg, groups: map[subjectKey]*ToolInfo{}, actions: map[subjectKey]*ToolInfo{}, hosts: map[string]*ToolInfo{},
 		lists:    map[string]*ToolInfo{},
 		opGroups: opGroups, projected: r.inventoryReady,
+		runs: map[toolOn]bool{}, named: map[connectionOf]connectionName{},
+		lastEntry: nil, lastTool: nil, lastDiscover: nil,
 	}
 	for _, tool := range r.published {
 		switch {
@@ -113,37 +136,64 @@ func (a *catalogAccess) listed(plugin string) bool {
 	return tool != nil && a.cfg.offered(*tool)
 }
 
+// runsOn says whether tool, and discover where one is needed, may be called on connection.
+func (a *catalogAccess) runsOn(tool, discover *ToolInfo, connection string) bool {
+	on := toolOn{tool: tool, discover: discover, connection: connection}
+	runs, judged := a.runs[on]
+	if !judged {
+		runs = agentout.ShownAsIs(connection, agentout.IdentifierBytes) &&
+			a.cfg.ConnectionEnabled(tool.PluginID, connection, *tool) &&
+			(discover == nil || a.cfg.ConnectionEnabled(tool.PluginID, connection, *discover))
+		a.runs[on] = runs
+	}
+	return runs
+}
+
+// tools are the subject of entry and the discover tool that it needs besides, or nil and nil where it cannot run.
+func (a *catalogAccess) tools(entry *toolcatalog.Entry) (*ToolInfo, *ToolInfo) {
+	if a.lastEntry != entry {
+		a.lastEntry, a.lastTool, a.lastDiscover = entry, a.subject(entry), nil
+		if a.lastTool != nil {
+			discover, discovered := a.discovery(entry)
+			if !discovered {
+				a.lastTool = nil
+			}
+			a.lastDiscover = discover
+		}
+	}
+	return a.lastTool, a.lastDiscover
+}
+
+// name is what a connection of plugin may be told of.
+func (a *catalogAccess) name(plugin, owner, connection string) connectionName {
+	of := connectionOf{plugin: plugin, owner: owner, connection: connection}
+	name, judged := a.named[of]
+	if !judged {
+		name.told = a.cfg.PluginOn(plugin) && agentout.ShownAsIs(connection, agentout.IdentifierBytes) &&
+			a.cfg.connectionAllowed(Scope{PluginID: plugin, OwnerID: owner, ConnectionID: connection})
+		name.named = name.told && a.listed(plugin)
+		a.named[of] = name
+	}
+	return name
+}
+
 // access is the rule as the catalog asks it.
 func (a *catalogAccess) access() toolcatalog.Access {
-	// told says whether a connection may be told of at all.
-	told := func(plugin, owner, connection string) bool {
-		return a.cfg.PluginOn(plugin) && agentout.ShownAsIs(connection, agentout.IdentifierBytes) &&
-			a.cfg.connectionAllowed(Scope{PluginID: plugin, OwnerID: owner, ConnectionID: connection})
-	}
 	return toolcatalog.Access{
 		Entry: func(entry *toolcatalog.Entry) bool {
-			tool := a.subject(entry)
-			if tool == nil {
-				return false
-			}
-			if _, discovered := a.discovery(entry); !discovered {
-				return false
-			}
+			tool, _ := a.tools(entry)
 			// A tool of no connection is judged here alone: the policy may have moved since it was published.
-			return tool.Scope == ScopeConnection || a.cfg.offered(*tool)
+			return tool != nil && (tool.Scope == ScopeConnection || a.cfg.offered(*tool))
 		},
 		Runs: func(entry *toolcatalog.Entry, connection string) bool {
-			tool := a.subject(entry)
-			if tool == nil || !agentout.ShownAsIs(connection, agentout.IdentifierBytes) ||
-				!a.cfg.ConnectionEnabled(entry.Plugin, connection, *tool) {
-				return false
-			}
-			discover, discovered := a.discovery(entry)
-			return discovered && (discover == nil || a.cfg.ConnectionEnabled(entry.Plugin, connection, *discover))
+			tool, discover := a.tools(entry)
+			return tool != nil && a.runsOn(tool, discover, connection)
 		},
 		Named: func(plugin, owner, connection string) bool {
-			return a.listed(plugin) && told(plugin, owner, connection)
+			return a.name(plugin, owner, connection).named
 		},
-		Connection: told,
+		Connection: func(plugin, owner, connection string) bool {
+			return a.name(plugin, owner, connection).told
+		},
 	}
 }

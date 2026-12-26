@@ -212,12 +212,19 @@ func TestASearchPagesEveryHitUnderTheSmallestReplySize(t *testing.T) {
 func TestASearchReadsNoProviderAndKeepsNoCall(t *testing.T) {
 	h := catalogHarness(t, 0)
 	session := h.connect(t, nil)
-	calls := func() int {
+	// The reads that are held: a session's own call ends when its request does, which is after the answer.
+	held := func() int {
 		h.relay.authority.mu.Lock()
 		defer h.relay.authority.mu.Unlock()
-		return len(h.relay.authority.calls)
+		held := 0
+		for _, call := range h.relay.authority.calls {
+			if call.read != nil {
+				held++
+			}
+		}
+		return held
 	}
-	before, routes, reads := calls(), h.hub.observedRoutes(), len(h.hub.catalogReadsOf())
+	routes, reads := h.hub.observedRoutes(), len(h.hub.catalogReadsOf())
 	h.hub.listHook = func() { t.Error("a search listed connections") }
 	h.hub.stateHook = func() { t.Error("a search read connection states") }
 	t.Cleanup(func() { h.hub.listHook, h.hub.stateHook = nil, nil })
@@ -230,7 +237,7 @@ func TestASearchReadsNoProviderAndKeepsNoCall(t *testing.T) {
 
 	assert.Equal(t, routes, h.hub.observedRoutes())
 	assert.Len(t, h.hub.catalogReadsOf(), reads)
-	assert.Equal(t, before, calls(), "every bound read ended")
+	assert.Zero(t, held(), "every bound read ended")
 	assert.Zero(t, h.hub.callCount())
 }
 
