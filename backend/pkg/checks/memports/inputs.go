@@ -32,6 +32,9 @@ type Object struct {
 	Facts map[string]resourcev2.FactValue
 	// Body is the body of the object, or nil for none.
 	Body *resourcev2.Value
+	// Revision is the provider's version of the object, empty for one that has none, and Read when it was taken in.
+	Revision string
+	Read     time.Time
 	// BodyRevision changes when the body does.
 	BodyRevision string
 	// Sensitive says the type of the object may hold secrets.
@@ -422,6 +425,8 @@ func (*Inputs) subject(pop *population, held *stored, copied *Object) checks.Sub
 			Incarnation: nil,
 		},
 		Version:      held.version,
+		Revision:     copied.Revision,
+		Read:         copied.Read,
 		BodyRevision: copied.BodyRevision,
 		Sensitive:    copied.Sensitive,
 		Created:      copied.Created,

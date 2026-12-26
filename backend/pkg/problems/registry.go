@@ -63,11 +63,17 @@ type Registry struct {
 	resolved map[identity]*Resolved
 	// watches are the readings of the connections. asleep is set from a sleep of the machine to its wake, which
 	// sleptAt and wokeAt are the latest of.
-	watches         map[Connection]*watch
-	asleep          bool
-	sleptAt, wokeAt time.Time
-	lost            map[Source]int
-	snoozes         map[identity]snooze
+	watches map[Connection]*watch
+	asleep  bool
+	wokeAt  time.Time
+	// mono is the monotonic clock, and lastWall and lastMono what both clocks said at the last change.
+	mono     func() time.Duration
+	lastWall time.Time
+	lastMono time.Duration
+	// held are the records that have left and whose clear proves nothing yet.
+	held    map[identity]*item
+	lost    map[Source]int
+	snoozes map[identity]snooze
 	// gone counts the removals of connections and of plugins, for [Registry.Seen].
 	gone map[removal]uint64
 	// cooling and flaps are the records that time alone changes: those that leave, and those whose flapping ends.
@@ -103,12 +109,14 @@ func New(db Database) *Registry {
 	r := &Registry{ //nolint:exhaustruct // The zero values are those of an empty list.
 		db: db, room: maxRecords, kept: maxSnoozes, past: maxResolved, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
 		snoozes: map[identity]snooze{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
-		moved: map[identity]bool{}, resolved: map[identity]*Resolved{}, watches: map[Connection]*watch{}, seed: maphash.MakeSeed(),
+		moved: map[identity]bool{}, resolved: map[identity]*Resolved{}, watches: map[Connection]*watch{}, held: map[identity]*item{}, seed: maphash.MakeSeed(),
 		// As the window orders names: numbers by value, and neither case nor accents count.
 		collator: collate.New(language.Und, collate.Numeric, collate.Loose),
 	}
 	// The wall clock and not the monotonic one, which stands still while the machine sleeps.
 	r.now = func() time.Time { return time.Now().Round(0) }
+	started := time.Now()
+	r.mono = func() time.Duration { return time.Since(started) }
 	r.load()
 	return r
 }
@@ -136,6 +144,7 @@ func (r *Registry) apply(change func(now time.Time) bool) bool {
 	}
 	now := r.now()
 	lost := maps.Clone(r.lost)
+	r.notice(now)
 	save := r.settle(now)
 	save = change(now) || save
 	r.show(now, !maps.Equal(lost, r.lost))
@@ -347,6 +356,7 @@ func (r *Registry) publish(source Source, records []Record, gone []string, now t
 		ended = r.upsert(held, record, &records[i], now) || ended
 	}
 	for _, key := range gone {
+		delete(r.held, identity{source, key})
 		if it, ok := held[key]; ok && it.published != r.published {
 			r.remove(identity{source, key})
 			delete(r.history, identity{source, key})
@@ -391,6 +401,8 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 	opens := 0
 	switch {
 	case it == nil:
+		// The problem is back.
+		delete(r.held, id)
 		it = &item{first: now} //nolint:exhaustruct // The rest is set below.
 		held[record.Key] = it
 		r.count++
@@ -452,7 +464,9 @@ func (r *Registry) clear(id identity, it *item, now time.Time) {
 	it.coolUntil = now.Add(lasting(len(recent(clears, now))))
 	it.clearedAt = now
 	it.open += now.Sub(it.openedAt)
-	r.judge(id, it, now)
+	it.fresh = false
+	r.judge(id, it)
+	it.blind = r.blocked(id, it)
 	r.cooling[id] = it.coolUntil
 	r.moved[id] = true
 }

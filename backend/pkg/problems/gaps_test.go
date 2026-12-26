@@ -104,9 +104,15 @@ func TestAClearSaidInAGapProvesNothing(t *testing.T) {
 				r.Publish(alerting, []Record{record("a")}, nil)
 				gap(r)
 				r.Publish(alerting, nil, nil)
-				found(r, Watched)
 				cool()
-				assert.Empty(t, resolved(r))
+				assert.Empty(t, resolved(r), "nothing was read")
+				r.Woke()
+				read := time.Now()
+				found(r, Watched)
+				got := resolved(r)
+				require.Len(t, got, 1, "the read does not find it")
+				assert.True(t, got[0].At.Equal(read))
+				assert.False(t, got[0].After.IsZero())
 			})
 		})
 	}
@@ -164,6 +170,8 @@ func TestACheckThatClearsAfterASleepWhatWasOpenBeforeItIsNotResolved(t *testing.
 		r.Publish(checks, []Record{record("stale"), record("new")}, nil)
 		time.Sleep(time.Minute)
 		r.Publish(checks, nil, nil)
+		r.Proof(checks, "stale", false, time.Time{})
+		r.Proof(checks, "new", false, time.Now())
 		cool()
 		assert.Equal(t, []string{"new"}, resolvedKeys(r))
 	})
@@ -181,5 +189,48 @@ func TestSinceIsOfWhenAnEntryWasListed(t *testing.T) {
 		require.Len(t, entries, 1)
 		assert.True(t, entries[0].At.Before(looked))
 		assert.True(t, entries[0].ListedAt.Equal(looked.Add(cooldown/2)))
+	})
+}
+
+func TestAHeldClearIsDroppedWithTheProblemBackTheConnectionOrTime(t *testing.T) {
+	for name, drop := range map[string]func(*Registry){
+		"back":    func(r *Registry) { r.Publish(alerting, []Record{record("a")}, nil) },
+		"removed": func(r *Registry) { _ = r.Forget("fixture-plugin", "c1") },
+		"old":     func(*Registry) { time.Sleep(resolvedKept) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := registry(t, nil)
+				found(r, Watched)
+				r.Publish(alerting, []Record{record("a")}, nil)
+				found(r, NotReadable)
+				r.Publish(alerting, nil, nil)
+				cool()
+				drop(r)
+				found(r, Watched)
+				assert.Empty(t, resolved(r))
+			})
+		})
+	}
+}
+
+func TestASleepThatNothingToldOfIsSeenByTheClocks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		var slept time.Duration
+		r.now = func() time.Time { return time.Now().Add(slept) }
+		found(r, Watched)
+		r.Publish(alerting, []Record{record("a")}, nil)
+		last := r.now()
+		slept = 8 * time.Hour
+		r.Publish(alerting, nil, nil)
+		cool()
+		assert.Empty(t, resolved(r), "nothing was read since")
+		require.Len(t, gaps(r), 2)
+		assert.Equal(t, Gap{From: last, Why: Asleep}, gaps(r)[1])
+		r.Watching("fixture-plugin", "c1", Watched, r.now())
+		got := resolved(r)
+		require.Len(t, got, 1)
+		assert.True(t, got[0].After.Equal(last))
 	})
 }

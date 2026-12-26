@@ -216,7 +216,10 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 	row.subject = checks.Subject{
 		Connection: f.connection.ID, Provider: f.connection.Provider, Type: f.typ, Key: key, Durable: durable,
 		Reference: h.reference, Version: version, Facts: facts, Sensitive: f.spec.sensitive(), Body: body, BodyRevision: "",
-		Created: made,
+		Created: made, Read: f.conn.host.clock.Now(),
+	}
+	if h.sourceRevision != nil {
+		row.subject.Revision = *h.sourceRevision
 	}
 	if body != nil {
 		m.retain()

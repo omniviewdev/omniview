@@ -46,6 +46,7 @@ type Host interface {
 type Registry interface {
 	Publish(source problems.Source, records []problems.Record, gone []string)
 	Keys(source problems.Source) []string
+	Proof(source problems.Source, key string, fresh bool, readAt time.Time)
 }
 
 // Config is what the source stands on. Every member is required.
@@ -83,12 +84,15 @@ type Source struct {
 	// flushing is held by the one rebuild that runs, and guards said.
 	flushing sync.Mutex
 	said     map[connection]map[string]held
+	// unread are, by the key of its record, the findings that were cleared by nothing the list takes as read.
+	unread map[connection]map[string]string
 }
 
 // New returns a source over the ports of config. It says nothing until it is told of a change.
 func New(config Config) *Source {
 	return &Source{ //nolint:exhaustruct // The zero values are those of nothing said.
 		config: config, dirty: map[connection]bool{}, said: map[connection]map[string]held{},
+		unread: map[connection]map[string]string{},
 	}
 }
 
@@ -199,7 +203,7 @@ func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.L
 	}
 	slices.SortFunc(records, func(a, b problems.Record) int { return strings.Compare(a.Key, b.Key) })
 	source := problems.Source{Name: Name, Plugin: of.plugin, Connection: of.id, Window: ""}
-	gone := s.leaving(of, source, before, next, kept)
+	gone, cleared := s.leaving(of, source, before, next, kept)
 	if len(next) == 0 {
 		delete(s.said, of)
 	} else {
@@ -208,14 +212,51 @@ func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.L
 	if len(records) != 0 || len(before) != 0 || len(gone) != 0 {
 		s.config.Registry.Publish(source, records, gone)
 	}
+	s.prove(of, source, next, kept, cleared)
 }
 
-// leaving are the keys that leave the list at once.
-func (s *Source) leaving(of connection, source problems.Source, before, next map[string]held, kept bool) []string {
-	var gone []string
-	for key, was := range before {
-		if _, still := next[key]; still || kept && was.finding != nil && s.cleared(of, was.finding.ID) {
+// prove tells the list what the clears stand on: those of now, and those before that nothing was read for.
+func (s *Source) prove(of connection, source problems.Source, next map[string]held, kept bool, cleared map[string]*checks.Finding) {
+	for key, id := range s.unread[of] {
+		if _, back := next[key]; back || !kept {
+			delete(s.unread[of], key)
+		} else if f := s.cleared(of, id); f == nil {
+			delete(s.unread[of], key)
+		} else if f.Reread {
+			cleared[key] = f
+		}
+	}
+	for key, f := range cleared {
+		s.config.Registry.Proof(source, key, f.Reread, f.ReadAt())
+		if f.Reread {
+			delete(s.unread[of], key)
 			continue
+		}
+		if s.unread[of] == nil {
+			s.unread[of] = map[string]string{}
+		}
+		s.unread[of][key] = f.ID
+	}
+	if len(s.unread[of]) == 0 {
+		delete(s.unread, of)
+	}
+}
+
+// leaving are the keys that leave the list at once, and the findings that were cleared, by the key of their record.
+func (s *Source) leaving(
+	of connection, source problems.Source, before, next map[string]held, kept bool,
+) ([]string, map[string]*checks.Finding) {
+	var gone []string
+	cleared := map[string]*checks.Finding{}
+	for key, was := range before {
+		if _, still := next[key]; still {
+			continue
+		}
+		if kept && was.finding != nil {
+			if f := s.cleared(of, was.finding.ID); f != nil {
+				cleared[key] = f
+				continue
+			}
 		}
 		gone = append(gone, key)
 	}
@@ -229,19 +270,22 @@ func (s *Source) leaving(of connection, source problems.Source, before, next map
 			}
 		}
 	}
-	return gone
+	return gone, cleared
 }
 
-// cleared says a finding that is live no longer was cleared, as against withdrawn or its subject gone.
-func (s *Source) cleared(of connection, id string) bool {
+// cleared is a finding that is live no longer because it was cleared, as against withdrawn or its subject gone, or nil.
+func (s *Source) cleared(of connection, id string) *checks.Finding {
 	var query checks.Query
 	query.ID, query.State = id, checks.StateResolved
 	found := s.config.Host.Findings(of.plugin, of.id, query)
 	if found.Len() == 0 {
-		return false
+		return nil
 	}
-	steps := found.At(0).Transitions
-	return len(steps) != 0 && steps[len(steps)-1].Kind == checks.TransitionCleared
+	f := found.At(0)
+	if steps := f.Transitions; len(steps) == 0 || steps[len(steps)-1].Kind != checks.TransitionCleared {
+		return nil
+	}
+	return f
 }
 
 // connectionRows puts what is said of a connected connection, and says whether it is checked.

@@ -101,6 +101,7 @@ func (r *Registry) Watching(plugin, connection string, missing Why, asked time.T
 		if missing != NotReadable {
 			w.unread = false
 		}
+		defer r.release(now)
 		switch {
 		case missing != Watched:
 			r.changed = w.lose(missing, now) || r.changed
@@ -121,16 +122,19 @@ func (r *Registry) Slept() {
 	})
 }
 
-// sleep begins the gaps of a sleep. mu is held.
-func (r *Registry) sleep(now time.Time) {
-	r.asleep, r.sleptAt = true, now
+// sleep begins the gaps of a sleep that began at from. mu is held.
+func (r *Registry) sleep(from time.Time) {
+	r.asleep = true
 	// The connection with no name holds the sleeps alone.
 	if r.watches[Connection{}] == nil { //nolint:exhaustruct // Of no connection.
 		r.watches[Connection{}] = &watch{} //nolint:exhaustruct // Of no connection.
 	}
-	for _, w := range r.watches {
+	for of, w := range r.watches {
 		w.unread = true
-		r.changed = w.lose(Asleep, now) || r.changed
+		// The sleeps alone are told to nobody.
+		if w.lose(Asleep, from) && of.ID != "" {
+			r.changed = true
+		}
 	}
 }
 
@@ -138,18 +142,38 @@ func (r *Registry) sleep(now time.Time) {
 // read.
 func (r *Registry) Woke() {
 	_ = r.mutate(func(now time.Time) bool {
-		// A sleep that nothing told of is one all the same.
-		if !r.asleep {
-			r.sleep(now)
-		}
-		r.asleep, r.wokeAt = false, now
-		if host := r.watches[Connection{}]; host.open() { //nolint:exhaustruct // Of no connection.
-			host.gaps[len(host.gaps)-1].To = now
-			host.unread = false
-			r.changed = true
-		}
+		r.wake(now)
+		r.release(now)
 		return false
 	})
+}
+
+// wake ends a sleep at at. mu is held.
+func (r *Registry) wake(at time.Time) {
+	r.asleep, r.wokeAt = false, at
+	if host := r.watches[Connection{}]; host.open() { //nolint:exhaustruct // Of no connection.
+		host.gaps[len(host.gaps)-1].To = at
+		host.unread = false
+	}
+}
+
+// sleepJump is how far the wall clock runs ahead of the monotonic one, between two changes, for a sleep that nothing
+// told of.
+const sleepJump = 10 * time.Second
+
+// notice takes a sleep that nothing told of from the clocks: the monotonic one stands still while the machine sleeps.
+// mu is held.
+func (r *Registry) notice(now time.Time) {
+	mono := r.mono()
+	if !r.lastWall.IsZero() {
+		if slept := now.Sub(r.lastWall) - (mono - r.lastMono); slept > sleepJump {
+			if !r.asleep {
+				r.sleep(r.lastWall)
+			}
+			r.wake(r.lastWall.Add(slept))
+		}
+	}
+	r.lastWall, r.lastMono = now, mono
 }
 
 // Gaps are, by connection, the times in which it was not read that lasted until since or later, the oldest first.
@@ -187,32 +211,121 @@ func (r *Registry) sees(id identity, record *Record) bool {
 	return !r.asleep && (w == nil || !w.unread && (id.source.Name == connectionsName || !w.open()))
 }
 
-// judge says of a record that its source stops saying now whether that proves anything, and what is known of its
-// times. mu is held.
-func (r *Registry) judge(id identity, it *item, now time.Time) {
+// gapsOf are the gaps that hide when a record resolved. The states of a connection are read while it is not
+// connected: only a sleep hides them. mu is held.
+func (r *Registry) gapsOf(id identity, it *item) []Gap {
 	w := r.watchOf(id, &it.said)
-	it.blind = r.asleep || w != nil && (w.unread || id.source.Name != connectionsName && w.open()) ||
-		id.source.Name == checksName && !r.sleptAt.IsZero() && !it.openedAt.After(r.sleptAt)
-	// The states of a connection are read while it is not connected: only a sleep hides them.
 	if w == nil || id.source.Name == connectionsName {
 		w = r.watches[Connection{}] //nolint:exhaustruct // Of no connection.
 	}
-	it.after = time.Time{}
 	if w == nil {
-		return
+		return nil
 	}
-	for _, g := range w.gaps {
-		if g.Why == NotStarted {
+	return w.gaps
+}
+
+// lastGap is the latest gap that began before the record was cleared, or false. mu is held.
+func (r *Registry) lastGap(id identity, it *item) (Gap, bool) {
+	gaps := r.gapsOf(id, it)
+	for i := len(gaps) - 1; i >= 0; i-- {
+		if gaps[i].Why != NotStarted && !gaps[i].From.After(it.clearedAt) {
+			return gaps[i], true
+		}
+	}
+	return Gap{}, false //nolint:exhaustruct // Of no gap.
+}
+
+// judge says what is known of the times of a record that was cleared at clearedAt. mu is held.
+func (r *Registry) judge(id identity, it *item) {
+	it.after = time.Time{}
+	checked := id.source.Name == checksName
+	// A check's objects are known to be as it says when they were last read anew, whatever its source says after.
+	seen := it.seenAt
+	if checked {
+		seen = later(it.openedAt, it.readAt)
+	}
+	for _, g := range r.gapsOf(id, it) {
+		if g.Why == NotStarted || g.From.After(it.clearedAt) {
 			continue
 		}
 		if g.To.IsZero() || g.To.After(it.openedAt) {
 			it.openUnknown = true
-		}
-		if it.after.IsZero() && (g.To.IsZero() || g.To.After(it.seenAt)) {
-			it.after = g.From
-			if it.seenAt.After(g.From) {
-				it.after = it.seenAt
+			if checked {
+				it.after = later(g.From, seen)
+				continue
 			}
 		}
+		if it.after.IsZero() && (g.To.IsZero() || g.To.After(seen)) {
+			it.after = later(g.From, seen)
+		}
 	}
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+// blocked says that the clear of a record proves nothing yet: its connection is not read, or it is a check's and its
+// objects were not read anew after the last gap. mu is held.
+func (r *Registry) blocked(id identity, it *item) bool {
+	w := r.watchOf(id, &it.said)
+	if r.asleep || w != nil && (w.unread || id.source.Name != connectionsName && w.open()) {
+		return true
+	}
+	if id.source.Name != checksName || it.fresh {
+		return false
+	}
+	g, gapped := r.lastGap(id, it)
+	return gapped && (g.To.IsZero() || !it.readAt.After(g.To))
+}
+
+// release takes the clears that now prove something: they resolved, as far as is known, now. mu is held.
+func (r *Registry) release(now time.Time) {
+	proved := func(id identity, it *item) bool {
+		if !it.blind || r.blocked(id, it) {
+			return false
+		}
+		if g, gapped := r.lastGap(id, it); gapped && it.after.IsZero() {
+			it.after = g.From
+		}
+		it.blind, it.clearedAt = false, now
+		return true
+	}
+	for id := range r.cooling {
+		proved(id, r.sources[id.source][id.key])
+	}
+	for id, it := range r.held {
+		if proved(id, it) {
+			delete(r.held, id)
+			r.keepResolved(id, it, now)
+			r.changed = true
+		}
+	}
+}
+
+// Proof says what a check's clear of one record stands on: fresh that the object it judged is a version which the
+// provider gave since the finding last fired, and readAt when the latest version that the finding fired on was read. A
+// provider without versions proves nothing. A check reads its subject alone. A source says this after it stops saying a
+// record, and again when it learns more.
+func (r *Registry) Proof(source Source, key string, fresh bool, readAt time.Time) {
+	_ = r.mutate(func(now time.Time) bool {
+		id := identity{source, key}
+		it := r.held[id]
+		if live := r.sources[source][key]; live != nil {
+			if live.coolUntil.IsZero() {
+				return false
+			}
+			it = live
+		}
+		if it == nil {
+			return false
+		}
+		it.fresh, it.readAt = fresh, readAt
+		r.judge(id, it)
+		r.release(now)
+		return false
+	})
 }
