@@ -2242,6 +2242,7 @@ export interface LogSelectionResult {
 // @public
 export interface LogSession {
     readonly close: () => Promise<void>;
+    readonly continuation?: (() => LogSessionOpenRequest | undefined) | undefined;
     readonly getSnapshot: () => LogSessionSnapshot;
     readonly id: string;
     readonly pause: () => void;

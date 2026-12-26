@@ -129,12 +129,33 @@ const forbidden = (): Error => new Error(JSON.stringify({ type: 'omniview:resour
 describe('the entry', () => {
   it('hands back the store, the reader, the controls and the catalog calls, and starts as starting', () => {
     const { session } = open();
-    expect(Object.keys(session).sort()).toEqual(['close', 'getSnapshot', 'id', 'pause', 'read', 'resume', 'sources', 'stats', 'subscribe']);
+    expect(Object.keys(session).sort()).toEqual(['close', 'continuation', 'getSnapshot', 'id', 'pause', 'read', 'resume', 'sources', 'stats', 'subscribe']);
     expect(session.id).toMatch(UUID);
     expect(session.getSnapshot()).toEqual({ id: session.id, state: 'starting', paused: false, cause: undefined, endMessage: undefined, stalled: undefined, sources: [], dimensions: undefined, summary: undefined, options: {} });
     expect(session.stats()).toEqual({ received: 0, dropped: 0, held: 0, live: undefined });
     expect(Object.keys(session.sources).sort()).toEqual(['facetValues', 'list', 'select']);
     void session.close();
+  });
+
+  it('says how to read on from its latest line, as plain data without the record or a function, and reads its own tail where the resource knows no Since', async () => {
+    const reference = { address: { provider: 'k8s', authority: 'a', type: 'k8s:/pods', scope: [], id: 'web-0' } };
+    const route = { connection: 'conn-1' };
+    const origins = [{ resourceKey: 'k8s:/pods', resourceId: 'web-0', resourceData: { kind: 'string', value: 'a password' } as const, reference, route }];
+    const kept = [{ resourceKey: 'k8s:/pods', resourceId: 'web-0', reference, route }];
+    transport.supported.mockResolvedValue([{ resource: 'k8s:/pods', dimensions: [], limit_ceiling: 10, options: [{ kind: 'since', label: 'Since' }] }]);
+    const { session, created } = open({ origins, tailBudget: 1000, sinceSeconds: 60, limit: 5, sourceVisual: () => undefined });
+    await created();
+    expect(session.continuation?.()).toEqual({ plugin: expect.any(String) as string, connection: 'conn-1', origins: kept, limit: 5, tailBudget: 1000 });
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x'), line(1, 'older', { ts: 1_763_000_000_000_000 }), line(1, 'no time', { ts: 0 })]));
+    expect(session.continuation?.()).toEqual({ plugin: expect.any(String) as string, connection: 'conn-1', origins: kept, limit: 5, sinceTime: new Date(1_764_000_000_123) });
+    expect(JSON.stringify(session.continuation?.())).not.toContain('a password');
+
+    transport.supported.mockResolvedValue([]);
+    const other = open({ origins });
+    await other.created();
+    emit(other.session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')]));
+    expect(other.session.continuation?.()).not.toHaveProperty('sinceTime');
+    expect(open().session.continuation?.(), 'an origin with no reference').toBeUndefined();
   });
 
   it('works with every member taken off the object, as useSyncExternalStore takes them', async () => {

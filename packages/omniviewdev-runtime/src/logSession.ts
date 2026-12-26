@@ -230,6 +230,8 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   let changed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The latest time a line was written at, in microseconds since the Unix epoch; 0 for none. */
+  let latest = 0;
   const listeners = new Set<() => void>();
   let isReadableNotified = false;
   let topics: SessionTopics | undefined;
@@ -698,6 +700,9 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
         }
         const text = typeof raw.text === 'string' ? raw.text : '';
         const replay = raw.replay === true;
+        if (typeof raw.ts === 'number' && raw.ts > latest) {
+          latest = raw.ts;
+        }
         // A flagged line is a replay on its way, and starts the wait for the `caught_up` that follows it, however the source stood before (a restart replays again).
         if (replay && lastRecord !== undefined && lastRecord.replay !== 'replaying') {
           setReplay(lastRecord, 'replaying');
@@ -968,5 +973,17 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     resume,
     close,
     sources: catalog,
+    continuation: () => {
+      if (!request.origins.every((origin) => origin.reference !== undefined && origin.route !== undefined)) {
+        return undefined;
+      }
+      const { tailBudget, sinceSeconds: _seconds, sinceTime: _time, sourceVisual: _visual, origins, ...rest } = request;
+      const from = latest > 0 && supportedOptions.since !== undefined ? new Date(Math.floor(latest / 1000)) : undefined;
+      return {
+        ...rest,
+        origins: origins.map(({ resourceKey: key, resourceId, reference, route }) => ({ resourceKey: key, resourceId, reference, route })),
+        ...(from === undefined ? { tailBudget } : { sinceTime: from }),
+      };
+    },
   };
 }

@@ -413,4 +413,9 @@ export interface LogSession {
   readonly close: () => Promise<void>;
   /** The catalog of the session and its selection. */
   readonly sources: LogSessionCatalog;
+  /**
+   * The request that reads the session on from the time of its latest line, as plain data that can be kept over a reload of the window. The record of a resource is not in it (it can hold what must not be kept), so there is none for a session with an origin that
+   * has no reference to read it by. A resource that knows no Since is read from its own tail. Absent: the session cannot be read on.
+   */
+  readonly continuation?: (() => LogSessionOpenRequest | undefined) | undefined;
 }

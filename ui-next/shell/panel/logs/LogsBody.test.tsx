@@ -1,5 +1,5 @@
 import { ThemeProvider } from '@omniviewdev/kit';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Profiler, type ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore, type Session } from '../../core/panel';
@@ -162,6 +162,25 @@ describe('the body of a Logs session', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('grid')).toBeNull();
     expect(screen.queryByRole('group', { name: /^Log,/ })).toBeNull();
+  });
+});
+
+describe('a log that was open when the window loaded again', () => {
+  it('says so in two words, and follows the log again in its tab when the person presses the one button', () => {
+    const store = createPanelStore();
+    store.registerTool(LOGS_TOOL);
+    store.syncPlugins([{ id: 'acme', tools: [] }]);
+    store.openSession({ id: 'a', tool: 'logs', plugin: 'acme', title: 'orders-api/app', scope: 'north', state: 'ended' });
+    const feed = fakeFeed({ state: 'streaming' });
+    const open = vi.fn(() => feed);
+    const streams = createLogStreams(store, { keep: { read: () => ({ a: { target: 'item/orders-api/app', request: { plugin: 'acme', connection: 'c', origins: [] } } }), write: () => undefined, open } });
+    streams.attach();
+    render(<ThemeProvider><LogsBody streams={streams} session={store.getSnapshot().sessions.a} visible /></ThemeProvider>);
+    expect(screen.getByRole('status')).toHaveTextContent(/^Window reloadedFollow again$/);
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Follow again' }));
+    expect(open).toHaveBeenCalledOnce();
+    expect(screen.getByRole('grid', { name: 'Log lines, orders-api/app · north' })).toBeInTheDocument();
   });
 });
 

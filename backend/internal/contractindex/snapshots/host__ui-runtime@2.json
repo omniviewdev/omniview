@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 51,
+  "revision": 52,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:62d0819b242822ddc3aaafb106b6a345b08953e9111b42fe7c9d6f9bace8a9ed",
+  "digest": "sha256:b76a8f35cae5653835943d229ed0f0ef74dbbd20057885710bc596c122696613",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -6112,6 +6112,10 @@
     {
       "key": "member:LogSession.close",
       "since": 0
+    },
+    {
+      "key": "member:LogSession.continuation",
+      "since": 52
     },
     {
       "key": "member:LogSession.getSnapshot",

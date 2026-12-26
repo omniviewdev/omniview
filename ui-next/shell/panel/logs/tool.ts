@@ -21,3 +21,6 @@ export const LOGS_EMPTY = { title: 'No log sessions', hint: 'Open the logs of a 
  * policy of row P1c; the sessions of a plugin that unloads are kept with their lines, whatever their state, A21), and the way to get logs again is the one that started it (decision A20).
  */
 export const LOGS_GONE = { title: 'The earlier lines are gone', hint: 'Open logs from the resource to follow them again.' } as const;
+
+/** What the body of a log says that was open when the window loaded again, and its one action: the same log in the same tab, from its latest line on. It is the person's to press (decision A20). */
+export const LOGS_RELOADED = { title: 'Window reloaded', action: 'Follow again' } as const;
