@@ -12,6 +12,7 @@ import { installPopover, teardown } from '../notices/testing';
 import type { ShellRegistration } from '../registration';
 import { StaticShell } from '../testing';
 import type { SessionMarks } from './host';
+import { SessionRename } from './SessionRename';
 import { staticPanel, type StaticSession } from './testing';
 
 // The face of a session tab. jsdom lays nothing out, so what is asserted here is what the markup and the stylesheet carry: the tail of a name (a twin's ordinal) is an element of its own that never
@@ -267,6 +268,24 @@ describe('the menu of a session tab', () => {
         vi.advanceTimersByTime(1);
       });
       expect(names()).toEqual(['build', 'b']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the name when the field is taken away before the task after the blur', () => {
+    vi.useFakeTimers();
+    try {
+      const onDone = vi.fn();
+      const { unmount } = render(<SessionRename title="a" onDone={onDone} />);
+      const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Session name' });
+      fireEvent.change(field, { target: { value: 'build' } });
+      act(() => {
+        field.blur();
+      });
+      unmount();
+      vi.runAllTimers();
+      expect(onDone).toHaveBeenCalledExactlyOnceWith('build', false);
     } finally {
       vi.useRealTimers();
     }

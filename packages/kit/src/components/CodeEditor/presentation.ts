@@ -3,6 +3,7 @@ import { StableEditorScrollState } from 'monaco-editor/esm/vs/editor/browser/sta
 import { CommonFindController } from 'monaco-editor/esm/vs/editor/contrib/find/browser/findController.js';
 import { FoldingController, type FoldingModel, type FoldingRegion } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js';
 import { FoldingRegions } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/foldingRanges.js';
+import { closeAfterBlur } from '../../shared/closeAfterBlur';
 import type { CodeEditorInitialFold, CodeEditorPresentation } from './editorState';
 import type { ModelLease } from './models';
 import styles from './Presentation.module.css';
@@ -376,13 +377,7 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
 
       overlay = shownNow;
       node.addEventListener('blur', () => {
-        // One task later, and not when the focus is back: the page crashes when the node is removed while assistive software focuses it again (the menu, `panelBlur`).
-        const windowLeft = document.activeElement === node;
-        setTimeout(() => {
-          if (overlay === shownNow && (windowLeft || document.activeElement !== node)) {
-            closeDetails();
-          }
-        });
+        closeAfterBlur({ holdsFocus: () => document.activeElement === node, isOpen: () => overlay === shownNow, close: closeDetails });
       });
       node.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && !event.isComposing) {

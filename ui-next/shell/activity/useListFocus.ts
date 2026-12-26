@@ -1,3 +1,4 @@
+import { closeAfterBlur } from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from 'react';
 
 /** How many frames a row that was scrolled to may take to be drawn. */
@@ -146,7 +147,16 @@ export function useListFocus(view: HTMLElement | null, listed: ReadonlySet<strin
       onBlur: ({ currentTarget, relatedTarget }) => {
         // The way to put the list right is outside it: on it, the list still waits.
         if (!(relatedTarget instanceof Element && (currentTarget.contains(relatedTarget) || relatedTarget.closest('[data-fresh]') !== null))) {
-          setKeyed(false);
+          const letGo = () => {
+            setKeyed(false);
+          };
+
+          // A row that has left the list is drawn only while the keys are on the list.
+          if (relatedTarget === null) {
+            closeAfterBlur({ holdsFocus: () => currentTarget.contains(document.activeElement), isOpen: () => currentTarget.isConnected, close: letGo });
+          } else {
+            letGo();
+          }
         }
       },
     },

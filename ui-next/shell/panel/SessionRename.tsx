@@ -1,4 +1,4 @@
-import { TextInput } from '@omniviewdev/kit';
+import { closeAfterBlur, TextInput } from '@omniviewdev/kit';
 import { useEffect, useRef, useState } from 'react';
 import styles from './Header.module.css';
 
@@ -7,7 +7,9 @@ export function SessionRename({ title, onDone }: { readonly title: string; reado
   const [draft, setDraft] = useState(title);
   // The title the field started with: a field left as it was reports nothing, whatever the session's title has become since (a program may have set one).
   const [initial] = useState(title);
+  const isDone = useRef(false);
   const finish = (value: string, refocus: boolean): void => {
+    isDone.current = true;
     onDone(value === initial ? null : value, refocus);
   };
 
@@ -28,18 +30,17 @@ export function SessionRename({ title, onDone }: { readonly title: string; reado
           finish(value, true);
         }}
         onBlur={() => {
-          // One task later, and not when the focus is back: the page crashes when the field is removed while assistive software focuses it again (the kit's menu, `panelBlur`).
-          const inside = () => ref.current?.contains(document.activeElement) === true;
-          // Where the window loses the focus, the field stays the active element.
-          const windowLeft = inside();
-          setTimeout(() => {
-            if (ref.current !== null && (windowLeft || !inside())) {
+          // A field that something else takes away in the meantime was left all the same: its name is kept.
+          closeAfterBlur({
+            holdsFocus: () => ref.current?.contains(document.activeElement) === true,
+            isOpen: () => !isDone.current,
+            close: () => {
               finish(draft, false);
-            }
+            },
           });
         }}
         onRevert={() => {
-          onDone(null, true);
+          finish(initial, true);
         }}
         dirty
       />

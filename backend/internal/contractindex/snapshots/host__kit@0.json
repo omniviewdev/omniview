@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 38,
+  "revision": 39,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:8e260aa70870aa57ef20d3a71945518af8246318aa90346c05e1066d0e201f3f",
+  "digest": "sha256:b98e9fa173b9bea456b8a0e5929e24b5e9212a150ff5c7af58b5072ff2d4b2a2",
   "items": [
     {
       "key": "export:AccessChip",
@@ -304,6 +304,10 @@
     {
       "key": "export:ChooserPanelProps",
       "since": 0
+    },
+    {
+      "key": "export:ClosesAfterBlur",
+      "since": 39
     },
     {
       "key": "export:CodeEditor",
@@ -3486,6 +3490,10 @@
       "since": 0
     },
     {
+      "key": "export:closeAfterBlur",
+      "since": 39
+    },
+    {
       "key": "export:compactAge",
       "since": 0
     },
@@ -4916,6 +4924,18 @@
     {
       "key": "member:ChooserPanelProps.widthReset.unchanged",
       "since": 0
+    },
+    {
+      "key": "member:ClosesAfterBlur.close",
+      "since": 39
+    },
+    {
+      "key": "member:ClosesAfterBlur.holdsFocus",
+      "since": 39
+    },
+    {
+      "key": "member:ClosesAfterBlur.isOpen",
+      "since": 39
     },
     {
       "key": "member:CodeEditor.preload",

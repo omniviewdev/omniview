@@ -1,3 +1,4 @@
+import { closeAfterBlur } from '../../shared/closeAfterBlur';
 import { CARD_ANCHOR_ATTRIBUTE, CARD_ARROW_ATTRIBUTE, CARD_ATTRIBUTE, CARD_BINDING_ATTRIBUTE, CARD_ENTER_ATTRIBUTE } from './card';
 import { place } from './placement';
 
@@ -579,7 +580,8 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
       const target = elementOf(event);
       const next = nodeOf(event.relatedTarget);
       // Focus that leaves for anything but the card leaves the trigger's control behind (the control the focus arrives in, if it is in a trigger, is remembered by its own focusin).
-      if (next === null || !host.contains(next)) {
+      // A control of the card that is blurred to nothing leaves it too: the focus may come straight back, and the card needs it when it ends.
+      if (next === null ? !host.contains(target) : !host.contains(next)) {
         returnTo = null;
       }
 
@@ -600,9 +602,21 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
         return;
       }
 
-      if (!matches(showing, ':hover') && !matches(host, ':hover')) {
-        end();
+      const hovered = () => matches(showing, ':hover') || matches(host, ':hover');
+      if (hovered()) {
+        return;
       }
+
+      if (next !== null) {
+        end();
+        return;
+      }
+
+      closeAfterBlur({
+        holdsFocus: () => showing.contains(doc.activeElement) || host.contains(doc.activeElement),
+        isOpen: () => state?.trigger === showing && !hovered(),
+        close: end,
+      });
     };
 
     /** A press anywhere but the card ends it; a press on the trigger ends it for the episode too: the user acts, the card steps aside. */

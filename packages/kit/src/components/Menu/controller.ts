@@ -1,3 +1,4 @@
+import { closeAfterBlur } from '../../shared/closeAfterBlur';
 import { menuHosts, type MenuTriggerMode } from './menuTrigger';
 import { type MenuSubmenu, buildMenu, type MenuDefinition, type MenuItem, type MenuModel, type MenuRegistry, type MenuRow, type MenuSource } from './items';
 
@@ -1235,19 +1236,15 @@ export function createMenuController(rootId: string): MenuController {
     },
     panelReady,
     panelBlur({ depth, epoch: at }: MenuLevel) {
-      // One task later, and not when the focus is back. Assistive software that focuses the row that has the focus makes WebKit blur it to nothing and focus it again, all inside
-      // AccessibilityNodeObject::setFocused (`_accessibilitySetValue:forAttribute:`), and the page's process crashes (EXC_BREAKPOINT, macOS 27.0) when the row is removed in between.
-      const inside = () => {
-        const active = session?.trigger.element.ownerDocument.activeElement;
-        return session !== undefined && active != null && inMenu(session, active);
-      };
-
-      // Where the window loses the focus, the row stays the active element.
-      const windowLeft = inside();
-      setTimeout(() => {
-        if (session?.view.levels[depth]?.epoch === at && (windowLeft || !inside())) {
+      closeAfterBlur({
+        holdsFocus: () => {
+          const active = session?.trigger.element.ownerDocument.activeElement;
+          return session !== undefined && active != null && inMenu(session, active);
+        },
+        isOpen: () => session?.view.levels[depth]?.epoch === at,
+        close: () => {
           close(false);
-        }
+        },
       });
     },
     keyDown,
