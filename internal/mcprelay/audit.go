@@ -26,8 +26,8 @@ type AuditEvent struct {
 	PluginID     string    `json:"PluginID"`
 	ConnectionID string    `json:"ConnectionID,omitempty"`
 	// Owner is the plugin whose connection a borrowing tool ran on. PluginID is the plugin that ran it.
-	Owner           string `json:"Owner,omitempty"`
-	Tool            string `json:"Tool"`
+	Owner string `json:"Owner,omitempty"`
+	Tool  string `json:"Tool"`
 	// Entry is the id of the catalog entry that was called, and empty for a direct call.
 	Entry           string `json:"Entry,omitempty"`
 	Operation       string `json:"Operation"`
@@ -60,7 +60,7 @@ func (a *Authority) refuseTool(ctx context.Context, tool ToolInfo) {
 	sink := a.audit
 	event := AuditEvent{At: time.Now(), InvocationID: call.id, CredentialID: call.credential,
 		SessionID: call.session, PluginID: tool.PluginID, ConnectionID: "", Owner: tool.ConnectionOwner, Tool: tool.MCPName,
-		Entry: calledFrom(ctx).entry,
+		Entry:     calledFrom(ctx).entry,
 		Operation: toolCallOperation, PolicyRevision: a.policy, CatalogRevision: a.catalog, Outcome: auditRefused}
 	a.mu.Unlock()
 	if sink != nil {
@@ -75,7 +75,7 @@ func (a *Authority) record(c *authorityCall, outcome string) {
 	sink := a.audit
 	event := AuditEvent{At: time.Now(), InvocationID: c.id, CredentialID: c.credential,
 		SessionID: c.session, PluginID: c.tool.PluginID, ConnectionID: c.connection, Owner: c.tool.ConnectionOwner, Tool: c.tool.MCPName,
-		Entry: c.entry,
+		Entry:     c.entry,
 		Operation: c.operation, PolicyRevision: c.policy, CatalogRevision: c.catalog, Outcome: outcome}
 	if c.read != nil {
 		event.PluginID, event.Tool = c.read.plugin, c.read.subject

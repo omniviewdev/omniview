@@ -23,7 +23,8 @@ func titlesOf(h *harness) []string {
 }
 
 // entriesOf are the entry and the tool that each audit event names.
-func entriesOf(events <-chan AuditEvent) (entries, tools []string) {
+func entriesOf(events <-chan AuditEvent) ([]string, []string) {
+	var entries, tools []string
 	for len(events) > 0 {
 		event := <-events
 		entries, tools = append(entries, event.Entry), append(tools, event.Tool)
