@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -77,11 +78,11 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 	for _, group := range resourceGroups() {
 		properties := map[string]any{
 			actions.MCPConnectionID: map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1},
-			groupOperationArg:       map[string]any{actions.SchemaKeyType: actions.SchemaTypeString},
 			"resource_type":         map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1, actions.SchemaKeyDescription: "Exact resource type from the " + pluginID + " resource catalog."},
 			"arguments":             map[string]any{actions.SchemaKeyType: actions.SchemaTypeObject, actions.SchemaKeyDescription: "Arguments for the selected live resource tool, excluding connection_id."},
 		}
-		var alternatives []any
+		var names []string
+		var needs [][]string
 		readOnly := true
 		for _, op := range operations {
 			if op.group != group {
@@ -89,19 +90,17 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 			}
 			// In particular, action effects are unknown until exact resolution.
 			readOnly = readOnly && op.readOnly
-			required := []string{groupOperationArg}
-			if op.operation != "resource.ScopeValues" && op.operation != "resource.Catalog" {
-				required = append(required, "resource_type")
-			}
+			names, needs = append(names, op.name), append(needs, op.needs())
 			if op.selector != "" {
 				properties[op.selector] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1}
-				required = append(required, op.selector)
 			}
-			alternatives = append(alternatives, map[string]any{
-				actions.SchemaKeyProperties: map[string]any{groupOperationArg: map[string]any{actions.SchemaKeyConst: op.name}},
-				actions.SchemaKeyRequired:   required,
-			})
 		}
+		required, alsoNeeds := groupNeeds(names, needs)
+		operation := map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: names}
+		if alsoNeeds != "" {
+			operation[actions.SchemaKeyDescription] = alsoNeeds
+		}
+		properties[groupOperationArg] = operation
 		description := "Call " + ident.MCPName(pluginID, "resource_discover") + " with operation catalog to discover live types, operations and argument schemas. " +
 			"Start the selected connection if needed, then invoke the matching advertised operation. Resource references retain their catalog authority."
 		if group == resourceWriteGroup {
@@ -116,13 +115,43 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 			InputSchema: map[string]any{
 				actions.SchemaKeyType:                 actions.SchemaTypeObject,
 				actions.SchemaKeyProperties:           properties,
-				actions.SchemaKeyRequired:             []string{actions.MCPConnectionID, groupOperationArg, "arguments"},
-				actions.SchemaKeyOneOf:                alternatives,
+				actions.SchemaKeyRequired:             append([]string{actions.MCPConnectionID, groupOperationArg, "arguments"}, required...),
 				actions.SchemaKeyAdditionalProperties: false,
 			},
 		})
 	}
 	return out
+}
+
+// needs is what an operation is told besides its connection and its arguments.
+func (op *resourceGroupOperation) needs() []string {
+	var needs []string
+	if op.operation != "resource.ScopeValues" && op.operation != "resource.Catalog" {
+		needs = append(needs, "resource_type")
+	}
+	if op.selector != "" {
+		needs = append(needs, op.selector)
+	}
+	return needs
+}
+
+// groupNeeds is what every operation of a group needs, which its schema requires, and in words what one of them needs besides. The schema of a tool states no
+// alternatives ([refuseUnlistable]); [parseResourceGroupArguments] checks them.
+func groupNeeds(names []string, needs [][]string) ([]string, string) {
+	inAll := func(need string) bool {
+		return !slices.ContainsFunc(needs, func(of []string) bool { return !slices.Contains(of, need) })
+	}
+	var required []string
+	var words []string
+	for i, of := range needs {
+		if i == 0 {
+			required = slices.DeleteFunc(slices.Clone(of), func(need string) bool { return !inAll(need) })
+		}
+		if only := slices.DeleteFunc(slices.Clone(of), inAll); len(only) != 0 {
+			words = append(words, names[i]+" also needs "+strings.Join(only, " and ")+".")
+		}
+	}
+	return required, strings.Join(words, " ")
 }
 
 func resourceGroupSelectedOperation(group string, raw []byte) (resourceGroupOperation, error) {
@@ -132,12 +161,17 @@ func resourceGroupSelectedOperation(group string, raw []byte) (resourceGroupOper
 	if err := json.Unmarshal(raw, &selection); err != nil {
 		return resourceGroupOperation{}, err
 	}
+	var names []string
 	for _, candidate := range resourceGroupOperations() {
-		if candidate.group == group && candidate.name == selection.Operation {
+		if candidate.group != group {
+			continue
+		}
+		if candidate.name == selection.Operation {
 			return candidate, nil
 		}
+		names = append(names, candidate.name)
 	}
-	return resourceGroupOperation{}, errors.New("invalid operation")
+	return resourceGroupOperation{}, errors.New("operation must be one of: " + strings.Join(names, ", "))
 }
 
 type resourceGroupArguments struct {
@@ -170,8 +204,10 @@ func parseResourceGroupArguments(op resourceGroupOperation, raw []byte) (resourc
 	if (op.selector == "language" && request.Language == "") || (op.selector == "action" && request.Action == "") {
 		return request, fmt.Errorf("%s is required", op.selector)
 	}
-	if (op.selector != "language" && request.Language != "") || (op.selector != "action" && request.Action != "") {
-		return request, errors.New("unexpected operation selector")
+	for _, given := range [...]struct{ name, value string }{{"language", request.Language}, {"action", request.Action}} {
+		if given.value != "" && op.selector != given.name {
+			return request, fmt.Errorf("%s is not an argument of operation %s", given.name, op.name)
+		}
 	}
 	return request, nil
 }

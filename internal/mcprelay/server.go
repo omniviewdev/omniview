@@ -839,6 +839,7 @@ func (r *Relay) project() {
 	refused, refusedErr := r.refusedIDs()
 	catalog := slices.Concat(hosted, r.resourceGroupCatalog(snapshot.Inventory.Configured), r.agentActionCatalog(snapshot.Actions))
 	catalog = withListConnections(catalog)
+	unlistable := refuseUnlistable(catalog)
 	finalizeCatalog(catalog)
 	refuseHostCalls(catalog, hostCalls)
 
@@ -857,6 +858,9 @@ func (r *Relay) project() {
 	r.catalog = catalog
 	r.hostCalls = hostCalls
 	if catalogChanged {
+		for _, name := range slices.Sorted(maps.Keys(unlistable)) {
+			r.log.Warnw(r.lifecycleCtx, "mcp relay: a tool is not offered", "tool", name, "reason", unlistable[name])
+		}
 		r.authority.UpdateCatalog(catalog)
 	}
 	if read {
