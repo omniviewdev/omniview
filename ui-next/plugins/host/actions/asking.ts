@@ -24,6 +24,8 @@ export type QuestionSeat = {
   readonly ready: () => boolean;
   /** Says that the connection changed. */
   readonly lose: () => void;
+  /** Takes the run back from the host, where the person left before it asked or it did not ask in time. */
+  readonly withdraw: (why: 'left' | 'unanswered') => void;
 };
 
 /** What the dialog shows of a question, beside what it is about. */
@@ -53,10 +55,9 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
   let asked = false;
   /** Ends the wait of an early yes for a host that does not answer, as one does that still shows a connection to a cluster that stopped. */
   let deadline: ReturnType<typeof setTimeout> | undefined;
-  let unanswered = false;
   /** Whether the person left before the question came. */
   const closed = () => early === 'no';
-  const reason = () => why?.() ?? (unanswered ? 'No answer. Nothing was sent.' : seat.ready() ? (stands() ? undefined : changedPage) : lost);
+  const reason = () => why?.() ?? (seat.ready() ? (stands() ? undefined : changedPage) : lost);
   const draw = (next: Drawn) => {
     drawn = next;
     show({ ...next, id, about, kind: 'question', blocked: reason(), answer, dismiss });
@@ -130,13 +131,13 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
         if (yes && drawn !== undefined) {
           early = { typed };
           deadline = setTimeout(() => {
-            unanswered = true;
-            recheck();
+            seat.withdraw('unanswered');
           }, QUESTION_LIFE_MS);
           draw({ ...drawn, pressed: true });
         } else {
           early = 'no';
           leave();
+          seat.withdraw('left');
         }
       };
 
@@ -148,6 +149,12 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
       clearTimeout(deadline);
       if (signal.aborted || early === 'no') {
         return false;
+      }
+
+      // One question at a time: where the host asks in its own window, this one draws none and sends at once.
+      if (question.apart) {
+        leave();
+        return true;
       }
 
       if (!first || (drawn === undefined && early === undefined)) {

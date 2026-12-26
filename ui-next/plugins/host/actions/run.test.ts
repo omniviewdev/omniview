@@ -1620,15 +1620,27 @@ describe('the delete dialog of the app, open before the host has read what goes 
       lost = invalidated;
       return () => undefined;
     });
-    const read = Promise.withResolvers<typeof question & { dependents?: string; typedName?: string; warning?: string }>();
+    const read = Promise.withResolvers<typeof question & { dependents?: string; typedName?: string; warning?: string; apart?: boolean }>();
     const yes = vi.fn();
     const { runner } = setup(true);
     const run = runner.runDelete(deletion, {
       request: { route, targets: [{ reference }] }, current: () => true,
-      execute: async ({ approval }) => {
-        const answered = await approval.ask(await read.promise);
-        yes(answered);
-        return receipt;
+      execute: async ({ approval, current, watch }) => {
+        // As the delete on the wire: withdrawn while the host has it, its receipt says that nothing was sent.
+        const withdrawn = Promise.withResolvers<never>();
+        const unwatch = watch?.(() => {
+          if (!current()) {
+            withdrawn.reject(Object.assign(new Error('Closed'), {
+              type: 'omniview:resource/reset-required', code: 'RESET_REQUIRED', status: 409, title: 'Delete question closed', detail: 'Closed.', recovery: 'restartQuery', notDispatched: true,
+            }));
+          }
+        });
+        try {
+          yes(await Promise.race([withdrawn.promise, read.promise.then(async asked => approval.ask(asked))]));
+          return receipt;
+        } finally {
+          unwatch?.();
+        }
       },
     });
     const open = () => {
@@ -1722,8 +1734,9 @@ describe('the delete dialog of the app, open before the host has read what goes 
     runner.dispose();
   });
 
-  it('waits for the host no longer than a question lives, then says that nothing was sent and never sends it', async () => {
+  it('waits for the host no longer than a question lives, withdraws the delete and says that nothing was sent', async () => {
     const { runner, run, read, yes, open, shown } = started();
+    const ended = expect(run).rejects.toMatchObject({ detail: 'No answer. Nothing was sent.', notDispatched: true });
     await shown();
     vi.useFakeTimers();
     try {
@@ -1731,19 +1744,14 @@ describe('the delete dialog of the app, open before the host has read what goes 
       await vi.advanceTimersByTimeAsync(119_999);
       expect(open()).toMatchObject({ pressed: true, blocked: undefined });
       await vi.advanceTimersByTimeAsync(1);
-      expect(open()).toMatchObject({ pressed: false, blocked: 'No answer. Nothing was sent.' });
-      read.resolve(question);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(open()).toMatchObject({ question, blocked: 'No answer. Nothing was sent.' });
-      open().answer(true);
-      expect(yes).not.toHaveBeenCalled();
-      open().dismiss();
-      await run;
-      expect(yes).toHaveBeenCalledExactlyOnceWith(false);
+      await ended;
     } finally {
       vi.useRealTimers();
     }
 
+    read.resolve(question);
+    expect(yes).not.toHaveBeenCalled();
+    expect(runner.getSnapshot()).toBeNull();
     runner.dispose();
   });
 
@@ -1764,13 +1772,50 @@ describe('the delete dialog of the app, open before the host has read what goes 
     runner.dispose();
   });
 
-  it('is a no once the person cancels, whenever the question comes', async () => {
+  it.each([['before', false], ['after', true]])('withdraws the delete when the person cancels %s a yes, before the host asks', async (_name, pressed) => {
     const { runner, run, read, yes, shown } = started();
-    (await shown()).dismiss();
+    const ended = expect(run).rejects.toMatchObject({ code: 'DECLINED', notDispatched: true });
+    const dialog = await shown();
+    if (pressed) {
+      dialog.answer(true);
+    }
+
+    dialog.dismiss();
     expect(runner.getSnapshot()).toBeNull();
+    await ended;
     read.resolve(question);
-    await run;
-    expect(yes).toHaveBeenCalledExactlyOnceWith(false);
+    expect(yes).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it.each([['nobody pressed', false], ['pressed early', true]])('takes its dialog away where the host asks in its own window (%s), and sends at once', async (_name, pressed) => {
+    const { runner, run, read, yes, shown } = started();
+    const dialog = await shown();
+    if (pressed) {
+      dialog.answer(true);
+    }
+
+    read.resolve({ ...question, apart: true });
+    await expect(run).resolves.toBe(receipt);
+    expect(yes).toHaveBeenCalledExactlyOnceWith(true);
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('says what the receipt says when a yes given elsewhere crossed the cancel', async () => {
+    const { runner } = setup(true);
+    const ends = Promise.withResolvers<DeleteBatchResult>();
+    const run = runner.runDelete(deletion, { request: { route, targets: [{ reference }] }, current: () => true, execute: async () => ends.promise });
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'question' });
+    });
+    const dialog = runner.getSnapshot();
+    if (dialog?.kind === 'question') {
+      dialog.dismiss();
+    }
+
+    ends.resolve(receipt);
+    await expect(run).resolves.toBe(receipt);
     runner.dispose();
   });
 

@@ -194,6 +194,21 @@ class BusyIssue extends RunIssue {
   }
 }
 
+/**
+ * What the dialog of the app's own window withdraws a delete for: the person left it, or the host did not ask in time.
+ * It is said only where the delete's receipt says that nothing was sent; what the receipt says otherwise stands.
+ */
+export const WITHDRAWN = {
+  left: {
+    type: ErrorTypes.ACTION_DECLINED, code: 'DECLINED', status: 499, title: 'Declined',
+    detail: 'The request was not approved.', recovery: 'none', notDispatched: true,
+  },
+  unanswered: {
+    type: ErrorTypes.RESOURCE_TIMEOUT, code: 'TIMEOUT', status: 408, title: 'No answer',
+    detail: 'No answer. Nothing was sent.', recovery: 'none', notDispatched: true,
+  },
+} as const;
+
 /** The person declined in the native confirmation. That is their choice, not a failure to report. */
 class DeniedIssue extends RunIssue {
   constructor() {
@@ -927,6 +942,9 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       let standing: Promise<Standing> | undefined;
       const stand = async () => (standing ??= loadAsking().then(({ standQuestion }) => standQuestion({
         id, signal, show, shown: () => dialog, ready: () => ready,
+        withdraw: why => {
+          abort.abort(WITHDRAWN[why]);
+        },
         hold: next => {
           recheck = next;
         },
@@ -1444,7 +1462,14 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           };
         },
       });
-      return question === undefined ? work : work.finally(question.close);
+      if (question === undefined) {
+        return work;
+      }
+
+      return work.catch((error: unknown) => {
+        const why: unknown = signal.reason;
+        throw (why === WITHDRAWN.left || why === WITHDRAWN.unanswered) && parseAppError(error).notDispatched ? why : error;
+      }).finally(question.close);
     }, { showErrors: false }).catch((error: unknown) => {
       if (delegated) {
         throw error;
