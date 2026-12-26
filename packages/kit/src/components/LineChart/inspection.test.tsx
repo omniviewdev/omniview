@@ -41,13 +41,38 @@ it('accepts exactly 32 marks, rejecting overflow and malformed sets without losi
   const good = Array.from({ length: 32 }, (_, i) => ({ ...point, id: String(i) }));
   const draw = (marks: NonNullable<LineChartProps['annotations']>['items']) => chart({ annotations: { items: marks, selectedId: null, onSelect: vi.fn() } });
   const view = render(draw(good));
-  expect(screen.getAllByRole('button')).toHaveLength(32);
+  expect(document.querySelectorAll('[data-ov-part="annotations"] line')).toHaveLength(32);
   for (const bad of [[...good, point], [point, point], [{ ...point, id: ' ' }], [{ ...point, startMs: NaN }], [{ ...point, endMs: Infinity }], [{ ...point, endMs: 130 }], [{ ...point, endMs: 99 }]]) {
     view.rerender(draw(bad));
     expect(screen.getByText(/Events are not shown/)).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByRole('img')).toBeTruthy();
   }
+});
+
+it('keeps the labels of many events to the latest three and the chosen one, with the others behind a button', () => {
+  const many = Array.from({ length: 6 }, (_, i) => ({ ...point, id: String(i), startMs: 110 + i, label: `Event ${String(i)}` })).reverse();
+  const onSelect = vi.fn();
+  const draw = (count: number, selectedId: string | null = null) => chart({ annotations: { items: many.slice(-count), selectedId, onSelect } });
+  const names = () => screen.getAllByRole('button').map(button => button.textContent);
+  const view = render(draw(4));
+  expect(names()).toEqual(['Event 3', 'Event 2', 'Event 1', 'Event 0']);
+
+  view.rerender(draw(6));
+  expect(names()).toEqual(['Event 5', 'Event 4', 'Event 3', '3 more']);
+  // Every line is drawn: only the words are folded.
+  expect(document.querySelectorAll('[data-ov-part="annotations"] line')).toHaveLength(6);
+  view.rerender(draw(6, '0'));
+  expect(names()).toEqual(['Event 5', 'Event 4', 'Event 3', 'Event 0', '2 more']);
+
+  const more = screen.getByRole('button', { name: '2 more', expanded: false });
+  fireEvent.click(more);
+  expect(names()).toEqual(['Event 5', 'Event 4', 'Event 3', 'Event 2', 'Event 1', 'Event 0', 'Show fewer']);
+  expect(more).toHaveAttribute('aria-expanded', 'true');
+  expect(onSelect).not.toHaveBeenCalled();
+  // New data leaves the set open.
+  view.rerender(draw(5));
+  expect(names()).toHaveLength(6);
 });
 
 const stops = [{ timeMs: 100, text: 'Zero' }, { timeMs: 130, text: 'Missing' }, { timeMs: 200, text: 'Reported' }];
