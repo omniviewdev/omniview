@@ -364,7 +364,7 @@ func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, ask
 	result, err := s.dispatch(context.WithValue(ctx, questionSlotKey{}, slot), scope, pluginID, lane, encoded)
 	if slot.question != nil {
 		if before != nil && (before.digest != slot.digest || before.stamp != slot.stamp) {
-			slot.question.Warning = strings.TrimSuffix(askedAnew+". "+slot.question.Warning, ". ")
+			slot.question.Warning = strings.TrimSuffix(whyAskedAgain(before.digest == slot.digest, before.stamp, slot.stamp)+". "+slot.question.Warning, ". ")
 		}
 		slot.question.ID = s.asked.add(scope.Principal(), pluginID, lane, encoded, slot)
 		return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: slot.question}, nil

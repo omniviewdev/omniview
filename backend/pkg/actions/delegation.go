@@ -97,6 +97,12 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 	if chosen := chosenOf(ctx); chosen != nil {
 		reference = &chosen.Reference
 	}
+	// Its owner would say only that the connection is not started.
+	if host, ok := h.host.(interface{ ConnectionMoved(string, string) error }); ok {
+		if err := host.ConnectionMoved(descriptor.ConnectionOwner, connection); err != nil {
+			return ctx, err
+		}
+	}
 	loan, err := h.borrowing.Borrow(ctx, consumer, descriptor, connection, reference)
 	if err != nil {
 		return ctx, err

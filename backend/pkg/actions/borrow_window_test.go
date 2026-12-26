@@ -320,3 +320,21 @@ func TestTheLogOfABorrowedRunEndsWithTheLendersConnection(t *testing.T) {
 		require.Empty(t, run.Run.Log)
 	}
 }
+
+type movedOwnerHost struct{ Host }
+
+func (movedOwnerHost) ConnectionMoved(plugin, connection string) error {
+	if plugin == borrowOwner && connection == borrowedRoute1 {
+		return resourcev2.NewError("CONFLICT", "It points at another cluster.")
+	}
+	return nil
+}
+
+// The connection is the owner's, so what is said of it is said of the owner's.
+func TestABorrowedConnectionThatMovedSaysSo(t *testing.T) {
+	r := newWindowBorrowRig(t)
+	r.hub.host = movedOwnerHost{r.hub.host}
+	require.ErrorContains(t, <-r.press(t, "borrow"), "It points at another cluster.")
+	require.Empty(t, r.lending.made())
+	r.ranNothing(t)
+}
