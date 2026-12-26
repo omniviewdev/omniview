@@ -58,6 +58,13 @@
     }
   }
 
+  /* The filters take the whole line there, and what waits its own. */
+  @container (max-width: 820px) {
+    .line {
+      flex-wrap: wrap;
+    }
+  }
+
   .split {
     display: grid;
     flex: 1 1 auto;
@@ -126,6 +133,15 @@
     min-block-size: 0;
     overflow-y: auto;
     border-inline-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .name[data-member] {
+    padding-inline-start: var(--ov-spacing-24);
+  }
+
+  /* A count that is cut says another number. */
+  .name > [data-times] {
+    flex: none;
   }
 
   .section {

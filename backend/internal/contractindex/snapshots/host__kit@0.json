@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 42,
+  "revision": 43,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:ee6a0b2fecbeffdcbff2e4b39d65eb558db354fb29d9fda1b35cce0d8de133fa",
+  "digest": "sha256:80bfe5be2e162ef7334c9f601b59f8ed58c5d7f98104905b566293c8823c354e",
   "items": [
     {
       "key": "export:AccessChip",
@@ -10522,6 +10522,10 @@
       "since": 0
     },
     {
+      "key": "member:Matrix.supportsColumnGroups",
+      "since": 43
+    },
+    {
       "key": "member:Matrix.supportsFillViewport",
       "since": 0
     },
@@ -10672,6 +10676,10 @@
     {
       "key": "member:MatrixProps.layout",
       "since": 0
+    },
+    {
+      "key": "member:MatrixProps.markAlign",
+      "since": 43
     },
     {
       "key": "member:MatrixProps.pending",
@@ -16354,6 +16362,10 @@
       "since": 0
     },
     {
+      "key": "member:TimelineMark.id",
+      "since": 43
+    },
+    {
       "key": "member:TimelineMark.label",
       "since": 0
     },
@@ -16418,6 +16430,10 @@
       "since": 0
     },
     {
+      "key": "member:TimelineProps.selectedItem",
+      "since": 43
+    },
+    {
       "key": "member:TimelineProps.unit",
       "since": 0
     },
@@ -16472,6 +16488,10 @@
     {
       "key": "member:TimelineSpan.from",
       "since": 0
+    },
+    {
+      "key": "member:TimelineSpan.id",
+      "since": 43
     },
     {
       "key": "member:TimelineSpan.label",

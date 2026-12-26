@@ -16,10 +16,10 @@ import styles from './OperationsPage.module.css';
 import { runOf } from './route';
 
 function RunPage({ id, operations, open }: { readonly id: string; readonly operations: Operations; readonly open: OpenSubject }) {
-  const { rows } = useSyncExternalStore(operations.subscribe, operations.getSnapshot);
+  const { rows, messages } = useSyncExternalStore(operations.subscribe, operations.getSnapshot);
   const [stopping, setStopping] = useState<Operation>();
   const commands = useRunCommands(operations, open, setStopping);
-  const row = rows.find((one) => one.id === id);
+  const row = [...rows, ...messages].find((one) => one.id === id);
   const [page, setPage] = useState<HTMLDivElement | null>(null);
   useSeen(operations, page);
   const told = useRun(operations, row);

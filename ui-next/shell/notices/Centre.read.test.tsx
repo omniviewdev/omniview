@@ -63,6 +63,36 @@ describe('what the centre reads', () => {
     expect(left(m)).toEqual(['Notice 0']);
   });
 
+  it('is not what many messages in one line hold, until that line is open and they are in sight', async () => {
+    const scroll = layOut();
+    const m = mountWindow({ timers: true });
+    const read = vi.fn();
+    const told = (id: string, at: number, pile?: string) => ({
+      id, pile, source: 'acme', from: { id: 'acme', name: 'Acme' }, title: id, detail: '', severity: 'error' as const, at: Date.now() - 10_000 + at, read: false, asks: false, rank: 4 as const, toastOnly: false, actions: [],
+    });
+    act(() => {
+      m.f.store.drawRuns({ rows: () => [told('single', 9), ...Array.from({ length: 5 }, (_, index) => told(`m${String(index)}`, index, 'acme|error|process'))], subscribe: () => () => undefined, read, clear: vi.fn(), restore: vi.fn() });
+    });
+    await m.flush();
+    await m.user.click(bell());
+    expect(rows()).toHaveLength(2);
+    await m.pass(5000);
+    expect(read.mock.calls).toEqual([[['single']]]);
+    expect(rows()[1]).toHaveAttribute('data-unread');
+    await m.user.click(within(rows()[1]).getByRole('button', { expanded: false }));
+    await m.pass(5000);
+    // Two rows are in view: the single one and the line. What it holds is under them.
+    expect(read).toHaveBeenCalledOnce();
+    scroll(80);
+    await m.pass(1100);
+    expect(read.mock.calls.slice(1)).toEqual([[['m4', 'm3']]]);
+    act(() => {
+      m.centre.close();
+    });
+    await m.flush();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it('is nothing that was in sight for less, or while the window is not in front', async () => {
     const scroll = layOut();
     const front = vi.spyOn(document, 'hasFocus').mockReturnValue(false);

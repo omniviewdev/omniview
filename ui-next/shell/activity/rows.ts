@@ -1,9 +1,12 @@
 import type { WindowActivity } from '../activity';
+import { byNeed, type Folds, type Needs } from '../core/notices';
 import type { Operation, OperationsSnapshot } from '../panel/operations/types';
+import { rankOf } from './order';
+import { piled } from './piles';
 import { isOpenFailure, listed, nameOf, tally, windowWorkOf } from './model';
 
 /** The kinds of run a person can ask for. */
-export type Kind = 'all' | 'asks' | 'running' | 'failed' | 'unknown' | 'ended' | 'background';
+export type Kind = 'all' | 'asks' | 'running' | 'failed' | 'unknown' | 'ended' | 'messages' | 'background';
 export type Filters = { readonly kind: Kind; readonly plugin: string; readonly target: string; readonly words: string };
 export const NO_FILTERS: Filters = { kind: 'all', plugin: '', target: '', words: '' };
 
@@ -14,8 +17,9 @@ export const isSection = (row: Row): row is Section => 'section' in row;
 export const keyOf = (row: Row): string => (isSection(row) ? `section:${row.section}` : row.id);
 
 const NOBODY: ReadonlySet<string> = new Set();
+const NONE: Folds = new Map();
 
-const TITLES: Readonly<Record<Section['section'], string>> = { asks: 'Needs an answer', running: 'Running', look: 'Needs a look', today: 'Ended today', earlier: 'Earlier' };
+const TITLES: Readonly<Record<Section['section'], string>> = { asks: 'Needs an answer', running: 'Running', look: 'Needs a look', today: 'Today', earlier: 'Earlier' };
 
 /** A heading that says the same is the same row. */
 const headings = new Map<Section['section'], Section>();
@@ -39,7 +43,13 @@ const isKind = (row: Operation, kind: Kind): boolean => {
     return false;
   }
 
+  // A message is no run that failed or ended.
+  if (row.told !== undefined) {
+    return kind === 'all' || kind === 'messages';
+  }
+
   switch (kind) {
+    case 'messages': return false;
     case 'background': return isBackground(row);
     case 'all': return true;
     case 'asks': return row.active && row.asks === true;
@@ -61,8 +71,8 @@ function wordsOf(row: Operation): string {
   return text;
 }
 
-/** Every run, in the order of the list. A member of a batch is in the batch. */
-export const runsOf = (snapshot: Pick<OperationsSnapshot, 'rows' | 'unavailable'>, work: WindowActivity): readonly Operation[] => listed(tally(snapshot, work));
+/** Every run and every message, in the order of the list. A member of a batch is in the batch. */
+export const runsOf = (snapshot: Pick<OperationsSnapshot, 'rows' | 'messages' | 'unavailable'>, work: WindowActivity): readonly Operation[] => listed(tally(snapshot, work), snapshot.messages);
 
 /** The words of each batch's members, which a search finds the batch by. */
 function memberWords(rows: readonly Operation[]): ReadonlyMap<string, string> {
@@ -86,8 +96,11 @@ export function narrowed(runs: readonly Operation[], rows: readonly Operation[],
 
 export const countKind = (runs: readonly Operation[], kind: Kind): number => runs.reduce((sum, row) => sum + Number(isKind(row, kind)), 0);
 
-/** The list in its parts. `midnight` is the start of today, and `fresh` the runs that nobody had looked at: those that ended badly stand above what ended later. */
-export function rowsOf(runs: readonly Operation[], kind: Kind, midnight: number, fresh: ReadonlySet<string> = NOBODY): readonly Row[] {
+/** Nobody had looked at any of what needs a look when the list was opened, and to be read there moves no row. */
+const needsOf = (row: Operation): Needs => ({ asks: row.asks === true, unread: true, rank: rankOf(row), time: row.endedAt ?? row.startedAt });
+
+/** The list in its parts. `midnight` is the start of today, and `fresh` the runs that nobody had looked at: those that ended badly stand above what ended later, a person's own first. `folds` says which messages take one line, and `open` which of those lines are open. */
+export function rowsOf(runs: readonly Operation[], kind: Kind, midnight: number, fresh: ReadonlySet<string> = NOBODY, folds: Folds = NONE, open: ReadonlySet<string> = NOBODY): readonly Row[] {
   const parts: Record<Section['section'], Operation[]> = { asks: [], running: [], look: [], today: [], earlier: [] };
   for (const row of runs) {
     if (isKind(row, kind)) {
@@ -95,7 +108,10 @@ export function rowsOf(runs: readonly Operation[], kind: Kind, midnight: number,
     }
   }
 
-  return (['asks', 'running', 'look', 'today', 'earlier'] as const).flatMap((section): readonly Row[] => (parts[section].length === 0 ? [] : [headingOf(section, parts[section].length), ...parts[section]]));
+  return (['asks', 'running', 'look', 'today', 'earlier'] as const).flatMap((section): readonly Row[] => {
+    const own = section === 'look' ? parts.look.sort((a, b) => byNeed(needsOf(a), needsOf(b))) : parts[section];
+    return own.length === 0 ? [] : [headingOf(section, own.length), ...piled(own, folds, section, open)];
+  });
 }
 
 /** What a filter offers: the names the runs have, in order. */

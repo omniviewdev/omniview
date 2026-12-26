@@ -95,7 +95,7 @@ describe('which records are rows', () => {
     expect(snapshot().active).toBe(1);
     push([]);
     expect(ids()).toEqual([]);
-    expect(snapshot()).toEqual({ rows: [], active: 0, unread: { ids: [], errors: 0, warnings: 0 }, badge: undefined });
+    expect(snapshot()).toEqual({ rows: [], messages: [], active: 0, unread: { ids: [], errors: 0, warnings: 0, questions: 0 }, muted: new Set(), badge: undefined });
   });
 
   it('never changes the feed\'s records or the array it holds: they are the provider\'s, and the other tool reads them too', () => {
@@ -546,7 +546,7 @@ describe('what is unread, and the severity of what finished (S74, S81)', () => {
     const { push, row, snapshot } = setup();
     push([task('t1', { state, severity: 'error', read: false })]);
     expect(row('t1').unread).toBeUndefined();
-    expect(snapshot().unread).toEqual({ ids: [], errors: 0, warnings: 0 });
+    expect(snapshot().unread).toEqual({ ids: [], errors: 0, warnings: 0, questions: 0 });
   });
 
   it('counts what is unread, in the order of the rows, and names the ids to mark', () => {
@@ -559,7 +559,7 @@ describe('what is unread, and the severity of what finished (S74, S81)', () => {
       task('failed-old', { at: 5, state: 'failed' }),
       task('fine', { at: 4, state: 'succeeded' }),
     ]);
-    expect(snapshot().unread).toEqual({ ids: ['failed-new', 'unknown', 'failed-old'], errors: 2, warnings: 1 });
+    expect(snapshot().unread).toEqual({ ids: ['failed-new', 'unknown', 'failed-old'], errors: 2, warnings: 1, questions: 0 });
   });
 });
 
@@ -780,7 +780,7 @@ describe('identity: a change of one record makes no new object for the others', 
     push([a, { ...b, visibility: { read: true } }, c]);
     const after = snapshot();
     expect(after.unread).not.toBe(before.unread);
-    expect(after.unread).toEqual({ ids: [], errors: 0, warnings: 0 });
+    expect(after.unread).toEqual({ ids: [], errors: 0, warnings: 0, questions: 0 });
     expect(after.badge).toBeUndefined();
     expect(byId(rows()).a).toBe(rowsBefore.a);
     expect(byId(rows()).c).toBe(rowsBefore.c);
@@ -799,11 +799,11 @@ describe('identity: a change of one record makes no new object for the others', 
     const odd = task('odd', { state: 'unknown', at: 5 });
     push([a, odd]);
     const before = snapshot().unread;
-    expect(before).toEqual({ ids: ['odd'], errors: 0, warnings: 1 });
+    expect(before).toEqual({ ids: ['odd'], errors: 0, warnings: 1, questions: 0 });
     // The same record, now said to be an error: the counts are others and the one id is the same.
     push([a, { ...odd, severity: 'error' }]);
     expect(snapshot().unread).not.toBe(before);
-    expect(snapshot().unread).toEqual({ ids: ['odd'], errors: 1, warnings: 0 });
+    expect(snapshot().unread).toEqual({ ids: ['odd'], errors: 1, warnings: 0, questions: 0 });
     expect(snapshot().unread.ids).toBe(before.ids);
   });
 });

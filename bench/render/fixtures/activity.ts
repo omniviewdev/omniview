@@ -55,7 +55,7 @@ export function installActivityFixture(): ActivityFixture {
   /** Producer sessions: valid for the document, renewed by Heartbeat, never expired here. */
   const sessions = new Set<string>();
   /** View subscriptions: removed by Unsubscribe, armed by Attach. */
-  const subscriptions = new Map<string, { armed: boolean }>();
+  const subscriptions = new Map<string, { armed: boolean; withText: boolean }>();
   const callCounts: Record<string, number> = {};
   const counted = <A extends unknown[], R>(name: string, fn: (...args: A) => R) => (...args: A): R => {
     callCounts[name] = (callCounts[name] ?? 0) + 1;
@@ -68,7 +68,7 @@ export function installActivityFixture(): ActivityFixture {
   });
   const publish = (change: Json) => {
     for (const [id, subscription] of subscriptions) {
-      if (subscription.armed) emit(`activity/change/${id}`, change);
+      if (subscription.armed) emit(`activity/${subscription.withText ? 'text' : 'change'}/${id}`, change);
     }
   };
   const commit = (record: Json): Json => {
@@ -110,20 +110,28 @@ export function installActivityFixture(): ActivityFixture {
     return { ...record, task: record.task && { ...record.task }, alert: record.alert && { ...record.alert }, visibility: { ...record.visibility } };
   };
 
+  const subscribe = () => {
+    const id = `bench-activity-subscription-${++nextSubscription}`;
+    sessions.add(id);
+    subscriptions.set(id, { armed: false, withText: false });
+    return { id, snapshot: snapshot() };
+  };
+  const attach = (withText: boolean) => (id: string) => {
+    session(id);
+    const subscription = subscriptions.get(id);
+    if (!subscription) throw new Error('subscription unavailable');
+    subscription.armed = true;
+    subscription.withText = withText;
+    return snapshot();
+  };
+
+  // The pages ask with the texts of messages.
   handleAll({
-    'activity.FrontendService.Subscribe': counted('Subscribe', () => {
-      const id = `bench-activity-subscription-${++nextSubscription}`;
-      sessions.add(id);
-      subscriptions.set(id, { armed: false });
-      return { id, snapshot: snapshot() };
-    }),
-    'activity.FrontendService.Attach': counted('Attach', (id: string) => {
-      session(id);
-      const subscription = subscriptions.get(id);
-      if (!subscription) throw new Error('subscription unavailable');
-      subscription.armed = true;
-      return snapshot();
-    }),
+    'activity.FrontendService.SubscribeWithText': counted('Subscribe', subscribe),
+    'activity.FrontendService.Subscribe': counted('Subscribe', subscribe),
+    'activity.FrontendService.AttachWithText': counted('Attach', attach(true)),
+    'activity.FrontendService.Attach': counted('Attach', attach(false)),
+    'activity.FrontendService.SnapshotWithText': counted('Snapshot', () => snapshot()),
     'activity.FrontendService.Snapshot': counted('Snapshot', () => snapshot()),
     'activity.FrontendService.Heartbeat': counted('Heartbeat', (id: string) => { session(id); }),
     'activity.FrontendService.Unsubscribe': counted('Unsubscribe', (id: string) => { session(id); subscriptions.delete(id); }),

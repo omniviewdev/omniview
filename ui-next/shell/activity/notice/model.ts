@@ -1,8 +1,8 @@
 import type { RunRow, Severity } from '../../core/notices';
-import { HOST_SOURCE } from '../../panel/activity';
 import type { Operation } from '../../panel/operations/types';
-import { hasRun, isOpenFailure, nameOf, troubleOf, workedSince } from '../model';
+import { isOpenFailure, nameOf, troubleOf, workedSince } from '../model';
 import { rankOf } from '../order';
+import { hasRun, isUnseen, sourceOf } from '../unseen';
 
 // Which runs are worth a notice while a person looks elsewhere, and what is said of one. Facts in, a decision out.
 
@@ -66,14 +66,31 @@ export function classOf(row: Operation): NoticeClass | undefined {
 const WORDS = { failed: 'Failed', unknown: 'Outcome unknown', asks: 'Needs an answer', look: 'Stalled', ended: 'Succeeded' } as const satisfies Record<NoticeClass, string>;
 const SEVERITIES = { failed: 'error', unknown: 'warning', asks: 'warning', look: 'warning', ended: 'success' } as const satisfies Record<NoticeClass, Severity>;
 
-/** Whose it is. A person waits for what they started, so muting a plugin says nothing of that. */
-export const sourceOf = (row: Operation): string => (row.own ? row.source.id : HOST_SOURCE);
+/** What a message that needs a look is in the bell's list. */
+export function saidOf(row: Operation): Omit<RunRow, 'actions'> {
+  return {
+    id: row.id,
+    source: sourceOf(row),
+    from: row.source,
+    pile: row.told?.pile,
+    title: nameOf(row),
+    detail: [row.target, row.message].filter((part) => part !== undefined && part !== '').join(': '),
+    details: row.raw,
+    severity: row.told?.severity,
+    initiator: 'system',
+    at: row.endedAt ?? row.startedAt,
+    read: !isUnseen(row),
+    asks: false,
+    rank: rankOf(row),
+    toastOnly: false,
+  };
+}
 
 /** What a toast and the list say of a run: its name, how it stands, whose and where it is, and the cause in the words of its producer. */
 export function said(row: Operation, kind: NoticeClass): Omit<RunRow, 'actions'> {
   const { batch } = row;
   const word = batch?.kind === 'parent' && batch.states.failed > 0 ? `${String(batch.states.failed)} of ${String(batch.total)} failed` : WORDS[kind];
-  const stands = [word, row.source.id === HOST_SOURCE ? '' : row.source.name, row.target ?? ''].filter((part) => part !== '').join(' · ');
+  const stands = [word, row.source.isHost ? '' : row.source.name, row.target ?? ''].filter((part) => part !== '').join(' · ');
   return {
     id: row.attempt?.id ?? row.id,
     source: sourceOf(row),
@@ -83,7 +100,7 @@ export function said(row: Operation, kind: NoticeClass): Omit<RunRow, 'actions'>
     severity: SEVERITIES[kind],
     initiator: isPerson(row) ? 'user' : 'system',
     at: row.active ? row.startedAt : (row.endedAt ?? row.startedAt),
-    read: (kind === 'failed' || kind === 'unknown') && row.unread === undefined,
+    read: kind !== 'look' && kind !== 'ended' && !isUnseen(row),
     asks: kind === 'asks',
     rank: rankOf(row),
     toastOnly: kind === 'look' || kind === 'ended',
