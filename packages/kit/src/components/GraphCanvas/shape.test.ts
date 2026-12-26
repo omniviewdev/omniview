@@ -244,7 +244,7 @@ describe('flow shaping', () => {
       expect(shaped.members.get(onlyForm(shaped, 'stack').id)).toEqual(['a', 'b', 'c', 'd']);
       expect(ids(shaped.nodes.filter(({ form }) => form !== 'stack'))).toEqual(['else', 'kind', 'object', 'silent', 'two']);
 
-      const few = shapeGraph({ nodes: [node('object'), ...users.slice(1), ...others], edges });
+      const few = shapeGraph({ nodes: [node('object'), node('else', { fold: { dock: false } }), ...users.slice(1), ...others], edges: [...edges, uses('two', 'else')] });
       expect(few.nodes.filter(({ form }) => form === 'stack')).toEqual([]);
     });
 
