@@ -26,9 +26,14 @@ import (
 const accessGroup = "access"
 
 // handsOut reports an action whose yes no form, sheet or dialog of the window stands for: a read, which gives something out, and an action of the access group
-// that declares no parameters, as a token request. One with parameters, as running a command, is asked once, by its form's button.
+// that declares no parameters or is closed to agents, as a token request. Another of the group, as running a command, is asked once, by its form's button.
 func handsOut(descriptor *sdkaction.Descriptor) bool {
-	return descriptor.Effect == sdkaction.EffectRead || descriptor.Group == accessGroup && !hasParameters(descriptor)
+	return descriptor.Effect == sdkaction.EffectRead || descriptor.Group == accessGroup && (!hasParameters(descriptor) || closedToAgents(descriptor))
+}
+
+// closedToAgents reports a declaration that says no agent may run the action. One that says nothing is not taken to say it.
+func closedToAgents(descriptor *sdkaction.Descriptor) bool {
+	return descriptor.Presentation != nil && descriptor.Presentation.Agent != nil && !*descriptor.Presentation.Agent
 }
 
 func hasParameters(descriptor *sdkaction.Descriptor) bool {

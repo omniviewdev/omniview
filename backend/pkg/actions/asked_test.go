@@ -857,7 +857,7 @@ func TestAnAccessActionWithAFormIsAskedOnce(t *testing.T) {
 	for _, lane := range []string{laneUnary, laneRun, laneFront} {
 		t.Run(lane, func(t *testing.T) {
 			rig := newAskedRig(t, sdkaction.EffectDestructive, true)
-			rig.fixture.list[0].Group = "access"
+			rig.fixture.list[0].Group, rig.fixture.list[0].Presentation = "access", nil
 
 			_, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, lane, rig.encoded(t), "")
 
@@ -882,4 +882,19 @@ func TestABatchOfAnAccessActionIsAskedApart(t *testing.T) {
 	_, err = rig.service.RunApproved(rig.window, pipelineGuardPlugin, laneBulk, body, "")
 	require.NoError(t, err)
 	require.Equal(t, 2, rig.apart)
+}
+
+// An access action closed to agents is asked apart though it takes parameters: a schema a later plugin gives the token request does not take its question away.
+func TestAnAccessActionClosedToAgentsIsAskedThoughItHasAForm(t *testing.T) {
+	for _, lane := range []string{laneUnary, laneRun, laneFront} {
+		t.Run(lane, func(t *testing.T) {
+			rig := newAskedRig(t, sdkaction.EffectWrite, true)
+			rig.fixture.list[0].Group, rig.fixture.list[0].Presentation = "access", &sdkaction.Presentation{Agent: new(false)}
+
+			_, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, lane, rig.encoded(t), "")
+
+			require.NoError(t, err)
+			require.Equal(t, 1, rig.apart)
+		})
+	}
 }
