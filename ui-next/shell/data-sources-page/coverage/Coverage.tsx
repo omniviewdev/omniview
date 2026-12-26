@@ -10,7 +10,7 @@ import { SourceMark } from '../parts/SourceMark';
 import type { UsedByActions } from '../parts/UsedBy';
 import type { Target } from '../types';
 import styles from './Coverage.module.css';
-import { cellOf, groupsOf, kindsOf, settled, type Cell, type Kind, type Row } from './model';
+import { cellOf, groupsOf, KINDS, kindsOf, settled, type Cell, type Group, type Kind, type Row } from './model';
 
 // The Coverage tab: a row for each connection, a column for each kind of data. It answers another question than the list of sources does, so it is a tab and not a layout.
 
@@ -68,9 +68,18 @@ type Props = {
   /** Adds a source that this connection will read. */
   readonly onAdd: (about: Target) => void;
   readonly late: boolean;
+  /** How often the person has asked for everything again. */
+  readonly turn: number;
 };
 
-type PanelProps = Omit<Props, 'late'> & { readonly cell: Cell; readonly row: Row; readonly kind: Kind; readonly plugin: string; readonly onClose: () => void; readonly onUse: (source: string) => void };
+/** What the table showed: kept while a plugin is away, until the person asks for everything again. */
+type Drawn = { readonly turn: number; readonly idle: Page['snapshot']['idle']; readonly groups: readonly Group[]; readonly kinds: readonly Kind[] };
+
+const NOTHING_DRAWN: Drawn = { turn: -1, idle: [], groups: [], kinds: [] };
+
+const markOf = ({ turn, groups, kinds }: Drawn): string => JSON.stringify([turn, kinds.map(({ label }) => label), groups.map(({ plugin, name, away, rows }) => [plugin, name, away, rows.map((row) => [row.key, row.name, row.why])])]);
+
+type PanelProps = Omit<Props, 'late' | 'turn'> & { readonly cell: Cell; readonly row: Row; readonly kind: Kind; readonly plugin: string; readonly onClose: () => void; readonly onUse: (source: string) => void };
 
 function CellPanel({ page, actionsFor, onAdd, onUse, cell, row, kind, plugin, onClose }: PanelProps) {
   const title = `${kind.label} for ${row.name}`;
@@ -139,11 +148,21 @@ function CellPanel({ page, actionsFor, onAdd, onUse, cell, row, kind, plugin, on
   );
 }
 
-export function Coverage({ page, actionsFor, onAdd, late }: Props) {
+export function Coverage({ page, actionsFor, onAdd, late, turn }: Props) {
   const { state, store, snapshot, products } = page;
   const { ref, narrow } = useNarrow();
-  const groups = groupsOf(snapshot, page.connections);
-  const kinds = kindsOf(snapshot, groups, products);
+  const [drawn, setDrawn] = useState(NOTHING_DRAWN);
+  const before = drawn.turn === turn ? drawn : NOTHING_DRAWN;
+  // Each read of the host answers which plugins are idle anew.
+  const groups = groupsOf(snapshot, page.connections, before.groups, before.idle === snapshot.idle);
+  // A column that only an absent plugin's connections have stays with their rows.
+  const now = kindsOf(snapshot, groups, products);
+  const kinds = groups.some(({ away }) => away) ? KINDS.filter((each) => now.includes(each) || before.kinds.includes(each)) : now;
+  const next = { turn, idle: snapshot.idle, groups, kinds };
+  if (next.idle !== drawn.idle || markOf(next) !== markOf(drawn)) {
+    setDrawn(next);
+  }
+
   const count = groups.reduce((sum, group) => sum + group.rows.length, 0);
   const needle = count < SEARCH_FROM ? '' : state.find.trim().toLocaleLowerCase();
   const shown = needle === '' ? groups : groups.flatMap((group) => {

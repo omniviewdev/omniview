@@ -381,7 +381,7 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
   } else if (layout === undefined || loading && !waited && !adding) {
     body = document_('loading', <LoadingBody label="Loading data sources" columns={1} />);
   } else if (covering) {
-    body = <Coverage page={page} actionsFor={actionsFor} onAdd={addFor} late={waited} />;
+    body = <Coverage page={page} actionsFor={actionsFor} onAdd={addFor} late={waited} turn={turn} />;
   } else if (beside) {
     body = <Workbench page={page} actionsFor={actionsFor} onAdd={add} onSaved={onSaved} late={waited} />;
   } else if (adding) {

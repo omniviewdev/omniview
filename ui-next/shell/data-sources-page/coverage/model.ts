@@ -12,23 +12,38 @@ export type Row = {
   readonly key: string;
   readonly target: Target;
   readonly name: string;
-  /** Why nothing can be asked of the connection now. */
-  readonly why: 'disconnected' | 'unready' | undefined;
+  /** Why nothing can be asked of the connection now. `checking`: the window has not listed it again since its plugin came back. */
+  readonly why: 'disconnected' | 'unready' | 'checking' | undefined;
 };
-export type Group = { readonly plugin: string; readonly name: string; readonly rows: readonly Row[] };
+/** `away`: the plugin does not run, or has not had its connections listed again since it did not. */
+export type Group = { readonly plugin: string; readonly name: string; readonly rows: readonly Row[]; readonly away: boolean };
 
-/** Every connection of a plugin that serves signals, by its plugin: of those that do not run too, of which nothing is known. */
-export function groupsOf(snapshot: Snapshot, connections: readonly HostConnection[]): readonly Group[] {
+/**
+ * Every connection of a plugin that serves signals, by its plugin: of those that do not run too, of which nothing is known. The window drops the connections of a plugin that goes and lists them a moment after it is back, so those that were drawn
+ * `before` stay until they are listed: an empty list then says nothing. `unanswered`: the host has not been asked again since they were drawn, so whether their plugin went is not known yet.
+ */
+export function groupsOf(snapshot: Snapshot, connections: readonly HostConnection[], before: readonly Group[] = [], unanswered = false): readonly Group[] {
   const plugins = [
     ...snapshot.providers.map((provider) => ({ plugin: provider.pluginId, name: nameOf(provider.name), runs: true })),
     ...snapshot.idle.map(({ plugin, name }) => ({ plugin, name, runs: false })),
   ];
-  return plugins.flatMap(({ plugin, name, runs }) => {
+  // Between the two answers of the host one that is coming back may be in neither.
+  const between = before.filter((group) => group.away && !plugins.some(({ plugin }) => plugin === group.plugin)).map(({ plugin, name }) => ({ plugin, name, runs: true }));
+  return [...plugins, ...between].flatMap(({ plugin, name, runs }) => {
     const rows = connections.filter((each) => each.plugin === plugin).map((each): Row => {
       const target = { plugin, connection: each.key };
       return { key: keyOf(target), target, name: nameOf(each.name), why: runs ? (each.state === 'connected' ? undefined : 'disconnected') : 'unready' };
     });
-    return rows.length === 0 ? [] : [{ plugin, name, rows }];
+    if (rows.length > 0) {
+      return [{ plugin, name, rows, away: !runs }];
+    }
+
+    const drawn = before.find((group) => group.plugin === plugin);
+    if (drawn === undefined || runs && !drawn.away) {
+      return drawn !== undefined && unanswered ? [drawn] : [];
+    }
+
+    return [{ plugin, name, rows: drawn.rows.map((row): Row => ({ ...row, why: runs ? 'checking' : 'unready' })), away: true }];
   });
 }
 
@@ -123,9 +138,9 @@ export function cellOf(snapshot: Snapshot, products: readonly Product[], row: Ro
     return { ...cell, level: 'unknown', why: row.why ?? (routes?.read === true || routes?.unread !== undefined ? 'unread' : 'checking') };
   }
 
-  // What the connection gives itself is known whatever else is not; that it lacks history is not, while something shared cannot be looked at.
+  // What the connection gives itself is known whatever else is not, and so is that no history comes with it: nothing shared gives one now.
   if (own !== undefined) {
-    return { ...cell, level: own === 'current' && offers && !unseen ? 'current' : 'own' };
+    return { ...cell, level: own === 'current' ? 'current' : 'own' };
   }
 
   if (unseen) {

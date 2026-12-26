@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { connection, createTwin, fakeConnections, filled } from '../../credentials-page/testing';
 import { createDataSourcesPage } from '../DataSourcesPage';
 import { FIXED, source, tabStrip, world, type World } from '../testing';
@@ -226,5 +226,70 @@ describe('the Coverage tab', () => {
     });
     await flush();
     expect(said()).toEqual(['Metrics for East: Not known']);
+  });
+
+  it('keeps the table while a plugin goes and comes back, and never says there is no connection before the window lists them again', async () => {
+    let entries = [{ id: 'beta', phase: 'ready' }];
+    const listening = new Set<() => void>();
+    const plugins = { getSnapshot: () => entries, subscribe: (listener: () => void) => {
+      listening.add(listener);
+      return () => {
+        listening.delete(listener);
+      };
+    } };
+    const over: World = {};
+    const { connections } = await open(over, [EAST, WEST], plugins);
+    await toCoverage();
+    const turns = async (next: typeof entries, answer: World, listed: Array<typeof EAST>) => {
+      Object.assign(over, answer);
+      await act(async () => {
+        entries = next;
+        for (const listener of listening) {
+          listener();
+        }
+
+        connections.set(listed);
+      });
+      await flush();
+    };
+
+    // Switched off: the window drops its connections.
+    await turns([], { providers: [FIXED], notRunning: [{ plugin: 'beta', name: 'Beta' }] }, []);
+    expect(said()).toEqual(['Metrics for East: Not known', 'Metrics for West: Not known']);
+    expect(screen.getByText('Beta is not running')).toBeTruthy();
+    // It runs again, and the window has not listed them yet.
+    await turns([{ id: 'beta', phase: 'ready' }], { providers: undefined, notRunning: [] }, []);
+    expect(screen.queryByText('No connections')).toBeNull();
+    expect(said()).toEqual(['Metrics for East: Checking', 'Metrics for West: Checking']);
+    await turns(entries, {}, [EAST]);
+    // What was listed again is what there is.
+    expect(said()).toEqual(['Metrics for East: Main']);
+  });
+
+  it('drops what it kept of a plugin\'s connections when the person asks for everything again', async () => {
+    const over: World = {};
+    const { connections } = await open(over, [EAST]);
+    await toCoverage();
+    Object.assign(over, { providers: [FIXED], notRunning: [{ plugin: 'beta', name: 'Beta' }] });
+    await act(async () => {
+      connections.set([]);
+    });
+    await flush();
+    expect(said()).toHaveLength(1);
+    await press(screen.getByRole('button', { name: 'Refresh' }));
+    expect(screen.queryAllByRole('button', { name: /^Metrics for / })).toHaveLength(0);
+    expect(screen.getByText('Beta is not running')).toBeTruthy();
+  });
+
+  it('asks nothing again of a connection that is not connected when the window is looked at', async () => {
+    const { client } = await open({}, [EAST, connection('beta', 'b-2', 'West', 'disconnected')]);
+    const settings = vi.spyOn(client, 'settings');
+    const catalogue = vi.spyOn(client, 'catalogue');
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await flush();
+    const asked = [...settings.mock.calls, ...catalogue.mock.calls].map(([target]) => target.connection);
+    expect(asked).not.toContain('b-2');
   });
 });
