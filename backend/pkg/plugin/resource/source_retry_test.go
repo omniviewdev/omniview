@@ -677,6 +677,7 @@ func TestAStartOpensWhatFailedWhileTheConnectionWasStopped(t *testing.T) {
 		r.ctrl.healthUntrack("p1", "conn-1")
 		fails(open, "INTERNAL")
 		require.Empty(t, r.after(time.Hour))
+		r.ctrl.forgetRunningClient("p1", "conn-1")
 		_, err := r.ctrl.StartConnection(testInvocationContext(), "p1", "conn-1")
 		require.NoError(t, err)
 		require.Len(t, r.after(3*time.Second), 1)

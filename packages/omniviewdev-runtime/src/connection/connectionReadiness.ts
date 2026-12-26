@@ -22,6 +22,9 @@ export const READINESS_LINGER_MS = VIEW_LINGER_MS;
 /** How long a check, start or lifecycle event can stand in for a new check while lifecycle events remain observed. */
 export const READINESS_FRESH_MS = 30_000;
 
+/** A held error checks at the host's words at most this often: every call of an agent's tells one. */
+const HEAL_EVERY_MS = 5_000;
+
 type ReadinessTransition = 'check' | 'start' | 'retry' | 'invalidate';
 
 function recordReadinessInvalidation(pluginID: string) {
@@ -56,6 +59,9 @@ type Entry = {
   operation?: Operation;
   starts: Set<number>;
   stop?: Promise<Connection>;
+  /** When a held error last checked at a word of the host (`heal`), and the check that a word it was too soon for owes. */
+  healedAt?: number;
+  healLater?: ReturnType<typeof setTimeout>;
   /** Set while nobody observes the entry: it lingers until this timer forgets it. */
   idle?: ReturnType<typeof setTimeout>;
   /** When a check or a start last answered, or a lifecycle event last said, what the connection is. */
@@ -113,7 +119,9 @@ function publish(entry: Entry, found: Snapshot) {
   }
   if (entry.snapshot.phase === 'connected' && snapshot.phase !== 'connected') entry.generation = ++generation;
   if (snapshot.phase === 'disconnected' || (snapshot.phase === 'connected' && !snapshot.silent)) entry.silentSince = undefined;
-  if (snapshot.phase !== 'connecting') {
+  // An entry that holds an error reads again at the host's next word: a start that joins a running client tells the list and no status.
+  if (snapshot.phase === 'error') awaitPending(entry);
+  else if (snapshot.phase !== 'connecting' || entry.snapshot.phase === 'error') {
     entry.pending?.();
     entry.pending = undefined;
   }
@@ -128,11 +136,39 @@ function invalidate(entry: Entry, snapshot: Snapshot, preserveOperation = false)
   publish(entry, snapshot);
 }
 
-/** Asks again whenever the host tells the list of the plugin, until the entry waits no more. */
+/** Asks again whenever the host tells the list of the plugin, until the entry waits and errs no more. */
 function awaitPending(entry: Entry) {
   entry.pending ??= Events.On(`${entry.pluginID}/connection/sync`, ({ sender }) => {
-    if (fromHost(sender) && entry.users && !unavailablePlugins.has(entry.pluginID)) void run(entry, 'check', 'resume').catch(() => {});
+    if (!fromHost(sender) || !entry.users || unavailablePlugins.has(entry.pluginID)) return;
+    if (entry.snapshot.phase === 'error') heal(entry);
+    else void run(entry, 'check', 'resume').catch(() => {});
   });
+}
+
+/**
+ * What a held error takes of the host's next word: a connection that is connected again, and nothing else. A page connects when it is told "disconnected", and a start that
+ * fails tells another word, so any other answer would go round for ever. A word that comes too soon after a check is read once, when the next check is due.
+ */
+function heal(entry: Entry) {
+  if (entry.operation || entry.healLater !== undefined) return;
+  const wait = entry.healedAt === undefined ? 0 : entry.healedAt + HEAL_EVERY_MS - Date.now();
+  if (wait > 0) {
+    entry.healLater = setTimeout(() => {
+      entry.healLater = undefined;
+      // The entry may have been let go, or hold no error any more.
+      if (entries.get(entry.key) === entry && entry.users && entry.snapshot.phase === 'error' && !unavailablePlugins.has(entry.pluginID)) heal(entry);
+    }, wait);
+    return;
+  }
+  entry.healedAt = Date.now();
+  const { version } = entry;
+  const startedEventsEpoch = actionEventsEpoch;
+  void CheckConnection(entry.pluginID, entry.connectionID).then((status) => {
+    if (entry.version !== version || status.status !== 'CONNECTED') return;
+    entry.heardAt = Date.now();
+    entry.actionEventsEpoch = startedEventsEpoch;
+    publish(entry, statusSnapshot(status, status.connection ?? entry.snapshot.connection, entry.silentSince));
+  }, () => {});
 }
 
 function phaseForStatus(status: string): ConnectionReadinessPhase {

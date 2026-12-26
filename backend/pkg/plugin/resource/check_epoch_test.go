@@ -219,7 +219,7 @@ func TestARetryOfAFailedReadEndsWithTheRecovery(t *testing.T) {
 		rig.judge()
 		require.NotEmpty(t, rig.host.Coverage("p1", checkRigConnection).Unread)
 		gate.refuse(nil)
-		rig.start(t, "p1", checkRigConnection)
+		rig.again(t, "p1", checkRigConnection)
 		rig.list(t, "pods", resourcev2.EnumerationExhausted)
 		gate.ownReads = false
 		before := gate.calls.Load()
@@ -549,7 +549,7 @@ func TestAWakeThatCrossesARefusalOpensNothingAgain(t *testing.T) {
 		require.Equal(t, []CheckTypeCoverage{{Type: "pods", Reason: CheckCoverageDenied}}, rig.coverage())
 
 		// A reconnect is one.
-		rig.start(t, "p1", checkRigConnection)
+		rig.again(t, "p1", checkRigConnection)
 		rig.judge()
 		require.EqualValues(t, 2, opens.Load())
 	})

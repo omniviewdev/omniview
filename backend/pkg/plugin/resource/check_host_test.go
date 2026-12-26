@@ -149,7 +149,7 @@ func TestAStopWithdrawsAndTheNextConnectionFindsTheSameFinding(t *testing.T) {
 		rig.judge()
 		require.Zero(t, rig.findings().Len())
 
-		rig.start(t, "p1", checkRigConnection)
+		rig.again(t, "p1", checkRigConnection)
 		rig.list(t, "pods", resourcev2.EnumerationExhausted)
 		require.Equal(t, 1, rig.findings().Len())
 		require.Equal(t, id, rig.findings().At(0).ID)

@@ -225,7 +225,7 @@ func TestAReplacementOfTheSourcesOfARunningConnectionStopsItFirstAndAttachesUnde
 	for _, event := range h.statusEvents() {
 		told = append(told, event.Status)
 	}
-	require.Equal(t, []string{"CONNECTED", "CONNECTED", "DISCONNECTED", "CONNECTED"}, told,
+	require.Equal(t, []string{"CONNECTED", "DISCONNECTED", "CONNECTED"}, told,
 		"the windows are told what the stop told them for any other stop")
 	requireNoStartFailures(t, h.ctrl, "after a start that stopped the connection first")
 	state := h.binds.CredentialSourcesAttachment(failurePlugin, "c1", h.lifecycleEpoch("c1"))
