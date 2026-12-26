@@ -161,11 +161,13 @@ export type PageHeaderProps = {
 const MAX_SECONDARY = 2;
 const MAX_FACTS = 4;
 
+type OnPageVisual = (visual: string | undefined, before: string | undefined) => void;
 const PageTile = createContext<PageHeaderProps['tile']>(undefined);
+const PageVisual = createContext<OnPageVisual | undefined>(undefined);
 
-/** Gives a page's header the tile of the page it is drawn on, for a header that names none: the host gives the glyph of the page's tab. */
-export function PageTileProvider({ tile, children }: { readonly tile: PageHeaderProps['tile']; readonly children?: ReactNode }) {
-  return <PageTile value={tile}>{children}</PageTile>;
+/** Gives a page's header the tile of the page it is drawn on, for a header that names none: the host gives the glyph of the page's tab. `onVisual` is told the visual of the tile that a page's header (level 1) names itself, so that the tab can draw it too, with the one that this header named before. A header that never named one says nothing, and one that goes takes nothing back: a page is hidden while its tab is not on screen. */
+export function PageTileProvider({ tile, onVisual, children }: { readonly tile: PageHeaderProps['tile']; readonly onVisual?: OnPageVisual | undefined; readonly children?: ReactNode }) {
+  return <PageTile value={tile}><PageVisual value={onVisual}>{children}</PageVisual></PageTile>;
 }
 
 /** The person's choice of how live what a page shows is, as a header offers it: one control before Refresh, which opens the choices. */
@@ -338,6 +340,15 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
   const offered = useContext(PageLive);
   const live = level === 1 ? offered : undefined;
   const tile = named ?? (level === 1 ? inherited : undefined);
+  const onVisual = useContext(PageVisual);
+  const said = level === 1 && named !== undefined ? named.visual : undefined;
+  const before = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (said !== undefined || before.current !== undefined) {
+      onVisual?.(said, before.current);
+      before.current = said;
+    }
+  }, [onVisual, said]);
   if (title.trim() === '') {
     throw new TypeError('PageHeader needs a title: a page with no h1 is a defect');
   }

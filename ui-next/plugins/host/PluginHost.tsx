@@ -1,4 +1,4 @@
-import { ErrorBody, LinkProvider, LoadingRegion, PageTileProvider, ViewFrame } from '@omniviewdev/kit';
+import { ErrorBody, LinkProvider, LoadingRegion, PageTileProvider, ViewFrame, isIconName } from '@omniviewdev/kit';
 import { ResourcePrefetchScope } from '@omniviewdev/runtime';
 import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileContent } from '@omniviewdev/runtime/api';
 import type { ActivityBinding } from '../../shell/ActivityIndicator';
@@ -1782,7 +1782,8 @@ function ConnectionFace({ pluginId, pluginName, route, page, frames, names, conn
       scope.push({ label: followed.label, icon: followed.icon, text: followed.words.all, dimension: followed.dimension });
     }
 
-    frames.publish(routeKey(route), { tab: { title: face.title, icon: page.icon }, path, scope: scope.length === 0 ? undefined : scope });
+    // The visual of the page's header is its header's to say (`RouteTile`).
+    frames.publish(routeKey(route), { tab: { title: face.title, icon: page.icon }, drawn: frames.get(routeKey(route))?.drawn, path, scope: scope.length === 0 ? undefined : scope });
   }, [frames, route, face.title, page.icon, path, name, followed, generation]);
 
   return null;
@@ -2129,16 +2130,29 @@ function useMovedPage(store: ConnectionsStore | undefined, entries: readonly Plu
 /**
  * Gives the header of a tab's page the glyph of its tab, where the page names none: a list, a page the plugin draws itself, a state the host draws for it, a page of the host's own.
  * `face` is given for the page the tab is at: a page the tab left and holds while the next one loads is given none, and keeps the one it had.
+ * The tab in turn takes the visual that the header names itself, as the logo of a chart, until that header names another one or none: for a page that the plugin draws whole. A list and an object say the visual of their tab themselves, which this never touches.
  */
-function RouteTile({ store, route, entries, plugin, face, children }: { readonly store: ConnectionsStore | undefined; readonly route: TabRoute; readonly entries: readonly PluginEntry[]; readonly plugin: string; readonly face: Face | undefined; readonly children: ReactNode }) {
+function RouteTile({ store, frames, route, entries, plugin, face, children }: { readonly store: ConnectionsStore | undefined; readonly frames: PageFrames; readonly route: TabRoute; readonly entries: readonly PluginEntry[]; readonly plugin: string; readonly face: Face | undefined; readonly children: ReactNode }) {
   const moved = useMovedPage(store, entries, route);
   const [had, setHad] = useState(face);
   if (face !== undefined && had !== face) {
     setHad(face);
   }
 
+  const drawn = face ?? had;
+  const title = drawn?.title ?? '';
+  const icon = drawn?.icon;
+  const generation = useRouteGeneration(frames, route);
+  const onVisual = useCallback((visual: string | undefined, before: string | undefined) => {
+    const key = routeKey(route);
+    const held = frames.get(key);
+    if (generation !== 0 && (visual !== undefined || held?.drawn === before)) {
+      frames.publish(key, { path: [], tab: { title, icon: icon !== undefined && isIconName(icon) ? icon : 'box' }, ...held, drawn: visual });
+    }
+  }, [frames, route, title, icon, generation]);
+
   return (
-    <PageTileProvider tile={pageTile(entries, plugin, face ?? had)}>
+    <PageTileProvider tile={pageTile(entries, plugin, drawn)} onVisual={onVisual}>
       <PageLiveMetrics>{moved ?? children}</PageLiveMetrics>
     </PageTileProvider>
   );
@@ -3303,7 +3317,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           tabs={userTabs}
           pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
           renderPage={(tab: PageTab) => (
-            <RouteTile store={host.connections?.store} route={tab.location.route} entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>
+            <RouteTile store={host.connections?.store} frames={frames} route={tab.location.route} entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>
               {tab.location.route.kind === 'extension-view'
                 ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
                   inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
