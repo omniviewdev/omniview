@@ -125,9 +125,14 @@ func newPinnedHarness(t *testing.T) (*harness, *oneObject, func(operation string
 			}
 			arguments[name] = value
 		}
-		return asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: pinnedGroup, Arguments: map[string]any{
+		params := &mcp.CallToolParams{Name: pinnedGroup, Arguments: map[string]any{
 			"connection_id": route.Connection, "operation": operation, "resource_type": mutation.Resource.Type, "arguments": arguments,
-		}})
+		}}
+		if progress, ok := change["progress"]; ok {
+			delete(arguments, "progress")
+			params.SetProgressToken(progress)
+		}
+		return asyncRelayTool(t.Context(), session, params)
 	}
 }
 
@@ -385,4 +390,44 @@ func TestATitleNeverPassesForAnother(t *testing.T) {
 		require.Equal(t, tc.want, runTitle(tool, exact))
 	}
 	require.Empty(t, runTitle(ToolInfo{MCPName: "acme_sync", Title: "omniview_graph_find"}, nil), "the name that the agent called stands there")
+}
+
+// Only a client that asked to hear that its call goes on is one that waits for long, and only a yes that means the same later is waited for.
+func TestAQuestionWaitsLongForWhatIsHeldToItsObject(t *testing.T) {
+	for _, tc := range []struct {
+		name, operation, uid string
+		stays                bool
+		minutes              float64
+	}{
+		{name: "the object is known", operation: "delete", uid: "one", stays: true, minutes: 15},
+		{name: "the client hears nothing", operation: "delete", uid: "one", minutes: 2},
+		{name: "the plugin gives no identity", operation: "delete", stays: true, minutes: 2},
+		{name: "there is none yet", operation: "create", stays: true, minutes: 15},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, object, write := newPinnedHarness(t)
+			object.set(tc.uid, "7", nil)
+			change := map[string]any{"input": resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}}
+			if tc.stays {
+				change["progress"] = "p"
+			}
+			done := write(tc.operation, change)
+			left := func(shown shownConsent) float64 {
+				end, ok := shown.ctx.Deadline()
+				require.True(t, ok)
+				return time.Until(end).Minutes()
+			}
+			shown := h.presenter.nextForCall(t.Context(), t, done)
+			if shown.request.Stage == "group" {
+				if tc.stays {
+					require.InDelta(t, 15, left(shown), 0.5, "a yes to go on")
+				}
+				shown.decide <- true
+				shown = h.presenter.nextForCall(t.Context(), t, done)
+			}
+			require.InDelta(t, tc.minutes, left(shown), 0.5)
+			shown.decide <- false
+			receiveRelay(t, done)
+		})
+	}
 }

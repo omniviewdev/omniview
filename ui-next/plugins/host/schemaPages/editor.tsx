@@ -3,7 +3,8 @@ import { FormActions, LoadingRegion, Notice, Sheet } from '@omniviewdev/kit';
 import { createContext, lazy, Suspense, useContext, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
 import { useMaybeNotices } from '../../../shell/notices/context';
-import { lazyPart } from '../lazyPart';
+import { componentOf, lazyPart } from '../lazyPart';
+import type * as EditModule from './edit';
 import type { EditSheetProps } from './edit';
 
 // The edit of the object of one page, held above everything that the page is drawn through: the plugin's state, its catalog, the connection's target and the object's own read. A plugin that recovers or a connection that drops takes the page away
@@ -81,8 +82,13 @@ function Coming({ onClose }: { readonly onClose: () => void }) {
 
 // The editor, its draft and its form load with the first edit: nothing of a dialog is in the entry but what opens it.
 const loadEditor = lazyPart(async () => import('./edit'));
-const editPart = () => lazy<ComponentType<PartProps>>(async () => loadEditor().then((module) => ({ default: module.EditSheet })).catch(() => ({ default: Unloaded })));
+const editPart = () => lazy(componentOf<typeof EditModule, ComponentType<PartProps>>(loadEditor, module => module.EditSheet, Unloaded));
 let shared = editPart();
+
+/** Asked where Edit is offered, so that the editor is there when it is chosen. A load that failed is asked for anew by the next. */
+export async function preloadEditor(): Promise<void> {
+  await loadEditor().catch(() => undefined);
+}
 
 export function ObjectEditorHold({ children }: { readonly children: ReactNode }) {
   const [live, setLive] = useState<LiveObject>();

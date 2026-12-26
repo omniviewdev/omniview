@@ -22,6 +22,9 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// accessGroup is the declared group of the actions that hand out access (`sdkaction.Descriptor.Group`).
+const accessGroup = "access"
+
 // Who is asked before an admitted action runs is decided here and nowhere else.
 type asked uint8
 
@@ -56,6 +59,12 @@ func (h *Hub) whoIsAsked(ctx context.Context, descriptor *sdkaction.Descriptor) 
 	// The rails hold on every lane, as script in the window can call any of them: a burst is asked apart, and so is what needs a yes while a plugin with no process of its own runs code in the window.
 	// Where a rail holds, the person is asked once, apart: no dialog first. A change counts when it runs, not when it is only asked about.
 	if needsYes && h.unbacked() {
+		return askApart
+	}
+	// A read that needs a yes hands something out, and so does an action of the access group, which gives a credential or widens who holds one: the yes is given
+	// in the host's own window, which script in the window cannot press. No form, sheet or dialog of the window stands for it, so a call that says it was
+	// approved is asked as any other.
+	if needsYes && (descriptor.Effect == sdkaction.EffectRead || descriptor.Group == accessGroup) {
 		return askApart
 	}
 	if descriptor.Effect != sdkaction.EffectRead {

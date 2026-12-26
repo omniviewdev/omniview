@@ -1210,55 +1210,79 @@ func errorResult(message string) *mcp.CallToolResult {
 
 // ---- tool calls ----
 
+// calledAs is what the refusals of a call name: what the agent called, and the tool that lists the connections it may name.
+type calledAs struct {
+	name string
+	// connections is empty for the plugin's own list of connections.
+	connections string
+}
+
+func (c calledAs) connectionsTool(tool ToolInfo) string {
+	if c.connections != "" {
+		return c.connections
+	}
+	return tool.PluginID + "_" + listConnectionsTool
+}
+
 func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 	return func(requestCtx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		defer r.tellProgress(requestCtx, req)()
-		ctx, err := r.authority.Session(requestCtx, req.Session)
-		if err != nil {
-			return errorResult("authenticated session is unavailable"), nil
-		}
-		args, err := parseToolArguments(tool, req.Params.Arguments)
-		if err != nil {
-			r.authority.refuseTool(ctx, tool)
-			return nil, err
-		}
-		id, connection, refusal := r.selectToolConnection(ctx, tool, args)
-		if refusal != "" {
-			r.authority.refuseTool(ctx, tool)
-			return r.refusalResult(refusal), nil
-		}
-		argsJSON, err := json.Marshal(args)
-		if err != nil {
-			r.authority.refuseTool(ctx, tool)
-			return nil, err
-		}
-		var pin *hubPin
-		if tool.actionPin != nil {
-			// What the person is asked about is pinned before the question: the plugin instance, the descriptor and the owner's connection.
-			var pinRefusal string
-			if pin, pinRefusal = r.pinHubAction(ctx, tool, connection); pinRefusal != "" {
-				r.authority.refuseTool(ctx, tool)
-				return r.refusalResult(pinRefusal), nil
-			}
-			ctx = context.WithValue(ctx, hubPinKey{}, pin)
-		}
-		listens, leave := r.gens.whileItListens(ctx, req.Extra)
-		defer leave()
-		// A write that is sent goes on without its agent, as one of a window does without its window.
-		ctx, end := actions.FollowCaller(listens)
-		defer end()
-		ctx = context.WithValue(ctx, callerKey{}, listens)
-		ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)
-		if err != nil {
-			return toolResponse(requestCtx, nil, errAuthority)
-		}
-		if pin != nil {
-			r.authority.WatchLifetimes(ctx, pin.lifetimes...)
-		}
-
-		result, err := r.runToolAttempt(ctx, tool, connection, argsJSON)
-		return toolResponse(requestCtx, result, err)
+		return r.callTool(requestCtx, req, tool, req.Params.Arguments, calledAs{name: tool.MCPName, connections: ""})
 	}
+}
+
+// callTool runs one call of a tool with the arguments raw, for the session of req. It is the one way to a tool: every
+// refusal, question, record and audit event of a call is made on it.
+func (r *Relay) callTool(
+	requestCtx context.Context, req *mcp.CallToolRequest, tool ToolInfo, raw json.RawMessage, as calledAs,
+) (*mcp.CallToolResult, error) {
+	defer r.tellProgress(requestCtx, req)()
+	ctx, err := r.authority.Session(requestCtx, req.Session)
+	if err != nil {
+		return errorResult("authenticated session is unavailable"), nil
+	}
+	args, err := parseToolArguments(tool, raw)
+	if err != nil {
+		r.authority.refuseTool(ctx, tool)
+		return nil, err
+	}
+	id, connection, refusal := r.selectToolConnection(ctx, tool, args, as)
+	if refusal != "" {
+		r.authority.refuseTool(ctx, tool)
+		return r.refusalResult(refusal), nil
+	}
+	argsJSON, err := json.Marshal(args)
+	if err != nil {
+		r.authority.refuseTool(ctx, tool)
+		return nil, err
+	}
+	var pin *hubPin
+	if tool.actionPin != nil {
+		// What the person is asked about is pinned before the question: the plugin instance, the descriptor and the owner's connection.
+		var pinRefusal string
+		if pin, pinRefusal = r.pinHubAction(ctx, tool, connection); pinRefusal != "" {
+			r.authority.refuseTool(ctx, tool)
+			return r.refusalResult(pinRefusal), nil
+		}
+		ctx = context.WithValue(ctx, hubPinKey{}, pin)
+	}
+	listens, leave := r.gens.whileItListens(ctx, req.Extra)
+	defer leave()
+	// A write that is sent goes on without its agent, as one of a window does without its window.
+	ctx, end := actions.FollowCaller(listens)
+	defer end()
+	ctx = context.WithValue(ctx, callerKey{}, listens)
+	// A client that hears that the call goes on stays, and one that has gone ends the question.
+	ctx = context.WithValue(ctx, agentClientKey{}, agentClient{name: clientName(req.Session), stays: req.Params.GetProgressToken() != nil})
+	ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)
+	if err != nil {
+		return toolResponse(requestCtx, nil, errAuthority)
+	}
+	if pin != nil {
+		r.authority.WatchLifetimes(ctx, pin.lifetimes...)
+	}
+
+	result, err := r.runToolAttempt(ctx, tool, connection, argsJSON)
+	return toolResponse(requestCtx, result, err)
 }
 
 func parseToolArguments(tool ToolInfo, raw json.RawMessage) (map[string]any, error) {
@@ -1285,7 +1309,7 @@ func parseToolArguments(tool ToolInfo, raw json.RawMessage) (map[string]any, err
 	return args, nil
 }
 
-func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args map[string]any) (string, *sdktypes.Connection, string) {
+func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args map[string]any, as calledAs) (string, *sdktypes.Connection, string) {
 	r.mu.Lock()
 	cfg := r.cfg
 	var allowed []string
@@ -1301,13 +1325,13 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 		}
 	}
 	if !cfg.Listed(tool, r.listedConnections(ctx, &cfg, tool, allowed)) {
-		return "", nil, disabledTool(tool.MCPName)
+		return "", nil, disabledTool(as.name)
 	}
 	if tool.Scope != ScopeConnection {
 		return "", nil, ""
 	}
 	if id == "" {
-		return "", nil, fmt.Sprintf("%s is required; call %s_%s", actions.MCPConnectionID, tool.PluginID, listConnectionsTool)
+		return "", nil, fmt.Sprintf("%s is required; call %s", actions.MCPConnectionID, as.connectionsTool(tool))
 	}
 	// A connection whose id cannot be shown as it is was never offered, and is not one to call.
 	if !agentout.ShownAsIs(id, agentout.IdentifierBytes) {
@@ -1330,7 +1354,7 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 		if cfg.connectionAllowed(Scope{PluginID: tool.PluginID, OwnerID: tool.ConnectionOwner, ConnectionID: id}) {
 			subject = echoed(tool.PluginID, fmt.Sprintf("%s (%s)", r.shownName(ctx, tool, connection), id))
 		}
-		return "", nil, fmt.Sprintf("tool %s is not permitted on connection %s by the Omniview AI Tools policy", tool.MCPName, subject)
+		return "", nil, fmt.Sprintf("tool %s is not permitted on connection %s by the Omniview AI Tools policy", as.name, subject)
 	}
 	delete(args, actions.MCPConnectionID)
 	return id, &connection, ""

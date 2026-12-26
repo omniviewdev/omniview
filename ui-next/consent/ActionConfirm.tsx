@@ -1,6 +1,6 @@
 import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, stoppedText, Titled, visibleText, whichText, type Fact } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, stoppedText, Titled, useAskedText, visibleText, whichText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
@@ -28,7 +28,7 @@ const ID_ENDS = { head: 28, tail: 40 } as const;
 // A name over this many characters may not fit two lines. Its start then gives way on the first, and its end, these many characters, stands below it and is never cut.
 const NAME_ENDS = { whole: 40, tail: 20 } as const;
 // The labels that are the host's own. A plugin's label that reads as one of them says that it is a scope's.
-const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why']);
+const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why', 'stopped', 'asked']);
 // What a person types when the page has no name to ask for that can be typed. It is the host's own word, by the effect, and never one that a plugin wrote.
 const hostVerb = (effect: string) => (effect === 'destructive' ? 'delete' : 'confirm');
 
@@ -483,6 +483,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   const messageId = useId();
   const factsId = useId();
   const which = whichText(request);
+  const askedText = useAskedText(request);
   const reachId = useId();
   const wholeId = useId();
   const [open, setOpen] = useState(false);
@@ -589,6 +590,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
         </div>
         <dl id={factsId} className={styles.rows}>
           {request.stoppedAt !== undefined && <Row icon="circle-help" label="Stopped">{stoppedText(request.stoppedAt)}</Row>}
+          {askedText !== undefined && <Row icon="clock" label="Asked">{askedText}</Row>}
           {borrowed !== undefined ? <>
             <Row icon="blocks" label="Plugin"><Plugin name={borrowed.asks} id={borrowed.asksID} /></Row>
             {borrowed.object !== undefined && (

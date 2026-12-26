@@ -38,6 +38,14 @@ const (
 	actionUnauthorizedCode = "UNAUTHORIZED"
 )
 
+// refusalClass is the class of an error of a write, where the class can say that nothing was written. An error marked as of an unknown outcome says nothing of that, whatever its class: the mark wins.
+func refusalClass(err error) string {
+	if OutcomeUnknown(err) {
+		return ""
+	}
+	return resourcev2.ErrorCode(err)
+}
+
 // refused reports whether the provider answered that it did not make the write. Its refusals are outcomes; a timeout, a lost transport or an internal failure says nothing of the write. Neither does
 // INVALID_REQUEST or UNSUPPORTED: the host's own reading of a reply says those too, of a write that was made.
 func refused(err error) bool {
@@ -45,7 +53,7 @@ func refused(err error) bool {
 	if !errors.As(err, &answer) {
 		return false
 	}
-	switch resourcev2.ErrorCode(answer.error) {
+	switch refusalClass(answer.error) {
 	// Not RESOURCE_LIMIT, though a server's rate limit (429) answers with it: the SDK says the same of a reply that is too large, which a delete that happened can have.
 	case actionForbiddenCode, "PERMISSION_DENIED", actionUnauthorizedCode, "INVALID_INPUT", applyConflictCode, "NOT_FOUND":
 		return true

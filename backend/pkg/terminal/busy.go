@@ -17,11 +17,24 @@ import (
 
 // holding is the fact "what holds the terminal now", read from the system and from what the shell said, outside every lock.
 func (s *session) holding() Foreground {
-	fg := s.withMarks(s.pulled())
+	return childrenUnlessForeground(s.withMarks(s.pulled()), s.withChildren, s.pulled)
+}
+
+// childrenUnlessForeground adds the jobs under the shell to an answer that says nothing is held, unless one of them holds the terminal by then. The
+// foreground and the processes are two reads: a command that starts between them is under the shell, in a group of its own, and was not in the
+// foreground yet. So where the processes say a job, the foreground is asked again.
+func childrenUnlessForeground(fg Foreground, withChildren func(Foreground) Foreground, pulled func() Foreground) Foreground {
 	if fg.State == StateBusy {
 		return fg
 	}
-	return s.withChildren(fg)
+	with := withChildren(fg)
+	if with.Cause != CauseChildren {
+		return with
+	}
+	if again := pulled(); again.Cause == CauseForeground {
+		return again
+	}
+	return with
 }
 
 // pulled is what the system says holds the terminal: the foreground group against the shell's own, and whether the process at the shell's pid is

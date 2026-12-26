@@ -72,6 +72,8 @@ export type LogViewProps = {
    * what the state of the feed says.
    */
   readonly emptyNotice?: string | undefined;
+  /** A button beside `emptyNotice` while the list says it: the way to what the notice is about. */
+  readonly noticeAction?: { readonly label: string; readonly onSelect: () => void } | undefined;
   /**
    * A sentence the host adds to the status strip, after the state: how the session ended ("The read ended: 3 sources were not read."), or what a change the reader asked for could not do. It is a polite status, so it is said
    * when it comes, in a region that is always in the strip, empty at rest; the strip stays one line, and a note it cuts has its whole text as its tip. Absent, or only white space: the strip says what it says, and that is, in this order,
@@ -110,7 +112,7 @@ const OPENING_SAID_MS = 1000;
  * takes Enter and Shift+Enter for the next and previous match. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Logs & history
  */
-export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, readOptions, sources, emptyNotice, statusNote, wrap = false, excerpt, ...rest }: LogViewProps) {
+export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, readOptions, sources, emptyNotice, statusNote, wrap = false, excerpt, noticeAction, ...rest }: LogViewProps) {
   const whole = excerpt === undefined;
   // The view of a feed is made once for it: the feed gives each line once, so a view made again would have lost every line it had already given. The cap is told to the view that
   // exists in the layout phase of the commit that changes it, which no animation frame comes between: a frame that read in the gap between that commit and its passive effects would
@@ -317,6 +319,11 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
                     }}
                   >
                     Clear filters
+                  </Button>
+                ) : null}
+                {noticeAction !== undefined && empty.text === emptyNotice ? (
+                  <Button size="compact" onClick={noticeAction.onSelect}>
+                    {noticeAction.label}
                   </Button>
                 ) : null}
                 {empty.choose === true && onSourcesChange !== undefined ? (

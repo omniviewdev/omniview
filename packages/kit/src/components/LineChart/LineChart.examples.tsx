@@ -16,9 +16,9 @@ const windowMs = { startMs: END - HOUR, endMs: END };
 const OBJECTIVE = [{ value: 200, label: 'p99 objective 200 ms', tone: 'error' }] as const;
 const BUDGET = [{ value: 1500, label: 'Budget $1,500', tone: 'warning' }] as const;
 const events: readonly ChartAnnotation[] = [
-  { id: 'maint', startMs: END - 65 * MINUTE, endMs: END - 50 * MINUTE, label: '10:55–11:10 Maintenance', tone: 'info' },
-  { id: 'roll', startMs: END - 24 * MINUTE, label: '11:36 Rollout', tone: 'warning' },
-  { id: 'alert', startMs: END - 24 * MINUTE, label: '11:36 Latency alert', tone: 'error' },
+  { id: 'maint', startMs: END - 65 * MINUTE, endMs: END - 50 * MINUTE, label: 'Maintenance', tone: 'info' },
+  { id: 'roll', startMs: END - 24 * MINUTE, label: 'Rollout', tone: 'warning' },
+  { id: 'alert', startMs: END - 24 * MINUTE, label: 'Latency alert', tone: 'error' },
 ];
 const requests = [{ id: 'api', label: 'Requests', tone: 'cyan', area: true, points: samples(61, MINUTE, i => i >= 21 && i < 25 ? null : wave(i, i < 36 ? 128 : 88, 12, 15)) }] as const;
 const latency = [{ id: 'p95', label: 'p95', tone: 'purple', area: true, points: samples(61, MINUTE, i => wave(i, i < 36 ? 48 : i < 46 ? 155 : 70, 8, 11)) }] as const;

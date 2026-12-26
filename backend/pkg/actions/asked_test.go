@@ -379,6 +379,23 @@ func TestAServersRefusalOfADeleteIsAnOutcome(t *testing.T) {
 	}
 }
 
+// A plugin that says that the outcome is not known is believed, whatever class its error names.
+func TestAnUnknownOutcomeIsNoRefusalWhateverItsClass(t *testing.T) {
+	for _, code := range []string{"FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "INVALID_INPUT", "CONFLICT", "NOT_FOUND"} {
+		marked := MarkRefused(MarkOutcomeUnknown(resourcev2.NewError(code, "namespace default may not be deleted")))
+		require.False(t, refused(apperror.ForResource(marked, "r")), code)
+		require.Empty(t, refusalReason(marked), code)
+		f := newWailsDeleteFixture(t)
+		f.reply = marked
+		done := f.start(wailsTestDeleteToken())
+		receiveConsentTest(t, f.prompt)
+		f.decision <- true
+		reply := receiveConsentTest(t, done)
+		require.NoError(t, reply.err)
+		require.Equal(t, deleteUncertain, reply.result.Delete.Outcomes[0].Status, code)
+	}
+}
+
 // A rail holds a delete: the window that asks is told so, with nothing else asked yet, so that it takes its own early dialog away before the host's window asks.
 func TestADeleteUnderARailIsSaidToTheWindowFirstAndThenAskedApart(t *testing.T) {
 	f := newWailsDeleteFixture(t)
@@ -819,4 +836,35 @@ func TestACountThatDidNotComeIsSaidNotToBeKnown(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Dependents not known.", asked.Question.Dependents)
 	require.Empty(t, asked.Question.Warning, "it is no warning")
+}
+
+// A read's yes hands something out, and no form and no sheet stands for it: a call that says "yes" with no question behind it is asked, on every lane.
+func TestAReadThatNeedsAYesIsAskedThoughTheCallSaysYes(t *testing.T) {
+	for _, lane := range []string{laneUnary, laneRead, laneRun, laneFront} {
+		t.Run(lane, func(t *testing.T) {
+			rig := newAskedRig(t, sdkaction.EffectRead, true)
+
+			_, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, lane, rig.encoded(t), "")
+
+			require.NoError(t, err)
+			require.Equal(t, 1, rig.apart)
+		})
+	}
+}
+
+// An action of the access group hands out a credential or widens who holds one, as the token request does: a write with no form, which a page's "yes" with no
+// question behind it ran unasked.
+func TestAnAccessActionThatNeedsAYesIsAskedThoughTheCallSaysYes(t *testing.T) {
+	for _, lane := range []string{laneUnary, laneRun, laneFront} {
+		t.Run(lane, func(t *testing.T) {
+			rig := newAskedRig(t, sdkaction.EffectWrite, true)
+			rig.fixture.list[0].Group, rig.fixture.list[0].ParamsSchema = "access", nil
+			rig.request.Input = resourcev2.Value{Kind: "null"}
+
+			_, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, lane, rig.encoded(t), "")
+
+			require.NoError(t, err)
+			require.Equal(t, 1, rig.apart)
+		})
+	}
 }

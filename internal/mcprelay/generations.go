@@ -40,7 +40,7 @@ import (
 // of a closed session, and what is already running finishes. A generation is therefore retained after it is retired only by
 // requests that entered before: at most one retired generation for each session that had a call when its generation was
 // retired, and for each request that was creating a session then, and each of those ends when those requests return: when
-// their calls end (each bounded by the call timeout) and the writes of their answers end (each write is bounded by
+// their calls end (each bounded by the time of a question and the call timeout) and the writes of their answers end (each write is bounded by
 // [writeStallTimeout]), whatever the client does. A notification, an answer to the server and a stream hold nothing. A text
 // that a live generation has already is that generation again, and an unused newest generation is dropped before the bound is
 // counted, so a text that flaps between a few values makes no new generation and closes no session.
