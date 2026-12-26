@@ -1,6 +1,8 @@
 package mcprelay
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"unicode"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // titlesOf are the titles of the records of Activity.
@@ -45,7 +48,7 @@ func TestACatalogCallsQuestionRecordAndAuditNameTheEntry(t *testing.T) {
 		assert.Equal(t, "Items delete (alpha)", question.Title)
 		assert.Equal(t, "alpha_resource_write", question.MCPName, "the tool that is asked about is the one that runs")
 	}
-	assert.Equal(t, []string{"Items delete (alpha)"}, titlesOf(h))
+	assert.Equal(t, []string{"Delete an Items (alpha)"}, titlesOf(h), "the record says what the host knows of the object")
 	entries, tools := entriesOf(events)
 	require.NotEmpty(t, entries)
 	for i := range entries {
@@ -57,7 +60,7 @@ func TestACatalogCallsQuestionRecordAndAuditNameTheEntry(t *testing.T) {
 	asked, result = answeredCall(t, h, entryParams(t, h, callToolName, cleanEntry, "route-a", cleanArguments()), session, true)
 	require.False(t, result.IsError, blockText(t, result.Content[0]))
 	assert.Equal(t, "Clean resources", asked[len(asked)-1].Title)
-	assert.Contains(t, titlesOf(h), "Clean (alpha)")
+	assert.Contains(t, titlesOf(h), "Clean Items (alpha)")
 }
 
 func TestADirectCallIsTitledAndAuditedAsItWas(t *testing.T) {
@@ -129,4 +132,42 @@ func TestAHostileTitleOfAnEntryIsCleanedAndCapped(t *testing.T) {
 			}
 		})
 	}
+}
+
+// incarnated is the lazy provider whose objects say which one of their name they are, so that the host can read the one
+// that a delete names.
+type incarnated struct{ *lazyCatalogProvider }
+
+func (p incarnated) Get(ctx context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+	record, err := p.lazyCatalogProvider.Get(ctx, request)
+	uid := "uid-" + request.Reference.Address.ID
+	record.Reference.Incarnation = &uid
+	return record, err
+}
+
+func (p incarnated) Mutate(ctx context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+	record, err := p.lazyCatalogProvider.Mutate(ctx, request)
+	uid := "uid-" + request.Reference.Address.ID
+	record.Reference.Incarnation = &uid
+	return record, err
+}
+
+// Ten deletes through the catalog are ten records that name ten objects: the Stop question of each is made from its own.
+func TestTheRecordOfACatalogCallNamesItsObject(t *testing.T) {
+	h, _ := entriesRig(t, &generatedNativeSource{gets: true, writes: true}, func(p *lazyCatalogProvider) any { return incarnated{p} })
+	serveCall(h)
+	session := h.connect(t, nil)
+	var want []string
+	for i := range 10 {
+		id := fmt.Sprintf("item-%d", i)
+		arguments := removalOf(t, h)
+		reference, ok := arguments["reference"].(resourcev2.ResourceReference)
+		require.True(t, ok)
+		reference.Address.ID = id
+		arguments["reference"] = reference
+		_, result := answeredCall(t, h, entryParams(t, h, callToolName, deleteEntry, "route-a", arguments), session, true)
+		require.False(t, result.IsError, blockText(t, result.Content[0]))
+		want = append(want, "Delete Items "+id+" (alpha)")
+	}
+	assert.ElementsMatch(t, want, titlesOf(h))
 }

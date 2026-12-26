@@ -352,7 +352,7 @@ func TestACallIsAskedRecordedAndAuditedTheSameThroughTheCatalog(t *testing.T) {
 		p.name, p.allow = name, allow
 		return p
 	}
-	titles := map[string]string{deleteResourceEntry: "delete_resource (Kubernetes)", cleanEntry: "Clean (alpha)"}
+	titles := map[string]string{deleteResourceEntry: "delete_resource (Kubernetes)", cleanEntry: "Clean Items (alpha)"}
 	t.Run("hub action", func(t *testing.T) {
 		for _, p := range []pair{named(remove("test"), "allowed", true), named(remove("test"), "denied", false)} {
 			t.Run(p.name, func(t *testing.T) {

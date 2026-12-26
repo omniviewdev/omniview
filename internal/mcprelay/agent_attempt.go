@@ -320,6 +320,8 @@ func (r *Relay) explained(ctx context.Context, attempt *agentAttempt, err error)
 const (
 	maxTitleRunes      = 100
 	maxTitleOwnerRunes = 24
+	// maxTitleBytes is the most that a record takes of a title.
+	maxTitleBytes = 512
 )
 
 // entryTitle is what the question and the record of a call of the catalog say it does: the title of the entry with the
@@ -329,21 +331,29 @@ func entryTitle(title, plugin string) string {
 	if does == "" {
 		return ""
 	}
-	// A name that cannot be shown is left out.
+	return withPlugin(does, plugin)
+}
+
+// withPlugin is a title with the name of the plugin beside it, where the name can be shown and both fit a record.
+func withPlugin(does, plugin string) string {
 	name, _ := apperror.PublicText(plugin, maxTitleOwnerRunes)
-	if name == "" {
+	if name == "" || len(does)+len(" ()")+len(name) > maxTitleBytes {
 		return does
 	}
 	return does + " (" + name + ")"
 }
 
-// saidTitle is what the record of the call of ctx says it does: the words of the entry for a call of the catalog, else
-// those of [runTitle].
+// saidTitle is what the record of the call of ctx says it does: the words of [runTitle]. A call of the catalog says those
+// of its entry until the object of the call is known, and from then on names it, with the plugin.
 func saidTitle(ctx context.Context, tool ToolInfo, exact *resourceInvocation) string {
-	if title := calledFrom(ctx).title; title != "" {
-		return title
+	said := calledFrom(ctx)
+	switch {
+	case said.digest == "":
+		return runTitle(tool, exact)
+	case exact == nil:
+		return cmp.Or(said.title, runTitle(tool, exact))
 	}
-	return runTitle(tool, exact)
+	return withPlugin(runTitle(tool, exact), tool.PluginName)
 }
 
 // titleWord is a word of a plugin as a title has it, or "" for one that is left out: it may hold a secret, or reads as a tool of the host.
