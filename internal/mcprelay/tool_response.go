@@ -7,6 +7,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -22,6 +23,7 @@ const (
 	codeConflict         = "CONFLICT"
 	codeUnauthorized     = "UNAUTHORIZED"
 	codeUnavailable      = "UNAVAILABLE"
+	codeCancelled        = "CANCELLED"
 	ownerUnavailable     = codeOwnerUnavailable + ": The connection owner is unavailable."
 	grantDenied          = "GRANT_DENIED: Cross-plugin connection access is not permitted."
 	toolFailed           = "tool invocation failed"
@@ -33,7 +35,9 @@ const (
 	writeNotBegun   = "The person stopped this before anything was sent."
 	writeStopped    = "The person stopped this after it began, so its outcome is not known. Check the result before you ask again."
 	mayBeDone       = "This may have been done. Check before you retry."
-	callTimedOut    = "The call did not finish in time. If it changes something, check the result before you retry."
+	// refusedNothingWritten follows why a write was refused, where the plugin proved that nothing was written.
+	refusedNothingWritten = " Refused. Nothing was written."
+	callTimedOut          = "The call did not finish in time. If it changes something, check the result before you retry."
 )
 
 var errMissingToolResult = errors.New("tool returned no result")
@@ -102,6 +106,14 @@ func toolResponse(ctx context.Context, result *mcp.CallToolResult, err error) (*
 	default:
 		// Only the closed error code selects a host-owned reply.
 		code := resourcev2.ErrorCode(err)
+		switch {
+		// Only the proof says that nothing was written.
+		case resourcev2.IsWriteRefused(err) && code != codeCancelled:
+			return errorResult(apperror.ChangeSentence(code) + refusedNothingWritten), nil
+		// A write that the plugin answered says why it was not made.
+		case actions.PluginAnswered(err) && safeToolFailure(code) == toolFailed:
+			return errorResult(apperror.ChangeSentence(code)), nil
+		}
 		return errorResult(safeToolFailure(code)), nil
 	}
 }

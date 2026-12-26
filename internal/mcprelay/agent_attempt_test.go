@@ -130,7 +130,9 @@ func TestGroupedActionConsentRecordsOneOperationAndAuditsDenial(t *testing.T) {
 		{name: "deny exact action", stage: "exact", outcome: sdkaction.OutcomeDenied},
 		{name: "approve both gates", outcome: sdkaction.OutcomeSucceeded, calls: 1},
 		{name: "native acknowledged cancellation", outcome: sdkaction.OutcomeCancelled, calls: 1,
-			nativeErr: &resourcev2.ResourceOperationError{Code: "CANCELLED", Err: context.Canceled}},
+			nativeErr: resourcev2.WriteRefused(&resourcev2.ResourceOperationError{Code: "CANCELLED", Err: context.Canceled})},
+		{name: "native proven timeout", outcome: sdkaction.OutcomeFailed, calls: 1,
+			nativeErr: resourcev2.WriteRefused(&resourcev2.ResourceOperationError{Code: "TIMEOUT"})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			descriptor := groupChangeDescriptor()

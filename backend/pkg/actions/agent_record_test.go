@@ -30,7 +30,7 @@ func TestAgentActivityKeepsPreciseHubOutcomeInOneRow(t *testing.T) {
 		unknown string
 	}{
 		{"completed", nil, sdkaction.OutcomeSucceeded, sdkaction.OutcomeUnknown, ""},
-		{"cancelled", resourcev2.NewError("CANCELLED", ""), sdkaction.OutcomeCancelled, sdkaction.OutcomeUnknown, ""},
+		{"cancelled", resourcev2.WriteRefused(resourcev2.NewError("CANCELLED", "")), sdkaction.OutcomeCancelled, sdkaction.OutcomeUnknown, ""},
 		{"lost observation", errors.New("provider response lost"), sdkaction.OutcomeUnknown, sdkaction.OutcomeFailed, "observation-lost"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

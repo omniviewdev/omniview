@@ -200,6 +200,38 @@ func ResourceSentence(code string) string {
 	return class.detail
 }
 
+// Why a change was not made, where the class says more of a change than of any operation. A person, an agent, a notice and a record read the same sentence.
+const (
+	ChangeLimited     = "A limit was reached."
+	ChangeNotValid    = "The change is not valid."
+	ChangeConflicts   = "The resource changed since it was read."
+	ChangeExists      = "The resource already exists."
+	ChangeGone        = "The resource no longer exists."
+	ChangeReplaced    = "The resource was replaced since it was read."
+	ChangeUnsupported = "This change is not supported."
+)
+
+// ChangeSentence is the host's one sentence for a change that failed with the class.
+func ChangeSentence(code string) string {
+	switch code {
+	case "RESOURCE_LIMIT":
+		return ChangeLimited
+	case "INVALID_REQUEST", "INVALID_INPUT", "FILTER_UNKNOWN_FIELD", "FILTER_INVALID_OPERATOR":
+		return ChangeNotValid
+	case "CONFLICT":
+		return ChangeConflicts
+	case "ALREADY_EXISTS":
+		return ChangeExists
+	case "NOT_FOUND":
+		return ChangeGone
+	case "RESET_REQUIRED":
+		return ChangeReplaced
+	case "UNSUPPORTED":
+		return ChangeUnsupported
+	}
+	return ResourceSentence(code)
+}
+
 func codeFromType(e *AppError) string {
 	if e.Code != "" {
 		return e.Code

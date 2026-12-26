@@ -512,6 +512,16 @@ describe('window action runner', () => {
     runner.dispose();
   });
 
+  it('says that the source is unavailable where it did not answer, with none of its words', async () => {
+    const { runner } = setup();
+    for (const code of ['UNAVAILABLE', 'CONNECTION_ERROR']) {
+      native.callHostAction.mockRejectedValueOnce(JSON.stringify({ type: 'omniview:connection/failed', title: 'x', status: 503, detail: 'dial tcp 10.0.0.1:443', code }));
+      await expect(runner.runAction(item())).rejects.toThrow('The action could not be completed. The source is unavailable.');
+    }
+
+    runner.dispose();
+  });
+
   it('says why the host refused an object that changed, in the window’s own words', async () => {
     // What the host answers on the tracked lane, which its Go test holds it to.
     const refused = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../backend/pkg/plugin/testdata/object_changed_refusal.json'), 'utf8');

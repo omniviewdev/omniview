@@ -1216,10 +1216,21 @@ func (c *DeleteConsent) Finish(err error, sent bool) {
 	}
 	event := ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
 	if err != nil {
-		// Mutate does not distinguish a provider failure from a lost reply or
-		// from a catalog fence that failed after the native change.
+		// A refusal of the provider's is the outcome, as for a delete of the host's own. Anything else may be a lost reply,
+		// or a catalog fence that failed after the native change.
 		request, _ := invocation.FromContext(ctx)
 		event = unobservedActionEvent(err, request.ID())
+		var problem *apperror.AppError
+		switch {
+		case refused(err):
+			event = failedActionEvent(err, request.ID())
+			event.refused = true
+		case errors.As(err, &problem):
+			// The record says what the call answers of a delete that nobody knows of, as a member of a batch does.
+			said := c.recording.Current().Presentation
+			said.Message = problem.Detail
+			event.Activity, event.Error = &said, nil
+		}
 	}
 	recordActionSnapshot(c.recording, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false})
 }

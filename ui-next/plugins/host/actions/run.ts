@@ -188,6 +188,7 @@ function asksFirst({ confirmation, effect, connectionOwner }: ActionItemV1['desc
 
 const catalogChanged = 'The available actions changed. Select the action again.';
 const failed = 'The action could not be completed.';
+const unavailable = 'The source is unavailable.';
 const unknown = 'The action outcome is unknown.';
 const cancelled = 'The action was cancelled.';
 const invalidBatch = 'This set of targets cannot run the action together.';
@@ -318,6 +319,11 @@ function publicIssue(error: unknown, plugin = 'The plugin'): RunIssue {
 
   if (code === 'FORBIDDEN' && providerAccess !== undefined) {
     return new RunIssue(deniedByPlugin(plugin, providerAccess));
+  }
+
+  // A source that did not answer is said in the host's own sentence: the fixed words alone name nothing a person can do. No word of a provider's is in it.
+  if (code === 'UNAVAILABLE' || code === 'CONNECTION_ERROR') {
+    return new RunIssue(`${failed} ${unavailable}`);
   }
 
   return code === 'RESET_REQUIRED' ? new CatalogResetIssue() : new RunIssue(failed);

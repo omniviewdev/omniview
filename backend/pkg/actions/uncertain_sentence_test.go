@@ -56,7 +56,7 @@ func TestAnUncertainDeleteKeepsWhyAfterTheSentence(t *testing.T) {
 
 // A person who pressed Stop is told that it stopped, and that the write may have been made.
 func TestAStoppedActionOfAnUnknownOutcomeSaysThatItWasStopped(t *testing.T) {
-	event := nativeActionFailureEvent(MarkOutcomeUnknown(resourcev2.NewError("CANCELLED", "The action was cancelled.")), "request")
+	event := nativeActionFailureEvent(MarkOutcomeUnknown(resourcev2.NewError("CANCELLED", "The action was cancelled.")), "request", true)
 
 	require.Equal(t, sdkaction.EventUnknown, event.Type)
 	require.Equal(t, "Stopped. It may have been done.", event.Error.Detail)
