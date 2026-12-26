@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -29,6 +30,7 @@ type askedRig struct {
 	provider *pipelineGuardProvider
 	request  resourcev2.ActionRequest
 	apart    int
+	last     access.Confirmation
 	records  *hostactivity.Service
 	hub      *Hub
 	fixture  *registryFixture
@@ -44,8 +46,8 @@ func newAskedRig(t *testing.T, effect sdkaction.Effect, confirms bool) *askedRig
 	}
 	hub, provider, _ := newPipelineGuardHub(t, fixture, nil)
 	rig := &askedRig{provider: provider, request: pipelineGuardRequest(fixture), records: usePipelineGuardRecorder(t, hub), hub: hub, fixture: fixture}
-	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
-		rig.apart++
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, asked access.Confirmation) (bool, error) {
+		rig.apart, rig.last = rig.apart+1, asked
 		return true, nil
 	})))
 	first := &wailsDeleteWindow{id: 1}
@@ -445,6 +447,44 @@ func newBulkAskedRig(t *testing.T) *askedRig {
 	rig.request.TypeTarget = nil
 	rig.request.ExpectedDescriptor = &rig.fixture.list[0]
 	return rig
+}
+
+// A plugin's destructive action on more than twenty takes the count, in the window's dialog and in the host's own window. testdata/bulk
+// holds what the host's window is sent, which the test of the consent page draws. BULK_UPDATE_GOLDEN=1 writes it again.
+func TestAPluginsDestructiveBatchOfManyTakesItsCount(t *testing.T) {
+	for count, typed := range map[int]string{manyTargets: "", manyTargets + 1: "21"} {
+		rig := newBulkAskedRig(t)
+		requests := make([]resourcev2.ActionRequest, count)
+		for i := range requests {
+			requests[i] = rig.request
+			requests[i].Reference.Address.ID = "deployment-" + strconv.Itoa(i+1)
+		}
+		body, err := json.Marshal(map[string]any{"requests": requests})
+		require.NoError(t, err)
+		answer, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneBulk, string(body))
+		require.NoError(t, err)
+		require.NotNil(t, answer.Question)
+		require.Equal(t, typed, answer.Question.TypedName)
+
+		// The caller that asks no question of its own, as the old shell does, has the host's window ask.
+		_, err = rig.service.Run(rig.window, pipelineGuardPlugin, laneBulk, string(body))
+		require.NoError(t, err)
+		require.Equal(t, 1, rig.apart)
+		require.Equal(t, typed, rig.last.TypedName)
+
+		asked := rig.last
+		asked.ID, asked.SessionID, asked.InvocationID, asked.RequestedAt = "question", "window", "call", time.Time{}
+		sent, err := json.MarshalIndent(asked, "", "  ")
+		require.NoError(t, err)
+		file := "testdata/bulk/consent-" + strconv.Itoa(count) + ".json"
+		if os.Getenv("BULK_UPDATE_GOLDEN") != "" {
+			require.NoError(t, os.MkdirAll("testdata/bulk", 0o755))
+			require.NoError(t, os.WriteFile(file, append(sent, '\n'), 0o600))
+		}
+		held, err := os.ReadFile(file)
+		require.NoError(t, err)
+		require.JSONEq(t, string(held), string(sent))
+	}
 }
 
 // A batch whose values the small dialog cannot list whole is asked apart, as a single run is.

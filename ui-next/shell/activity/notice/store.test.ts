@@ -93,6 +93,84 @@ describe('the notice of a window', () => {
     expect(f.said).toEqual(['one needs an answer', '']);
   });
 
+  describe('of a run that stalls', () => {
+    const stands = (f: ReturnType<typeof follow>, stalls: boolean) => {
+      f.put({ id: 'one', run: { revision: 1, stalled: stalls } });
+    };
+
+    const stalled = async () => {
+      const f = follow();
+      f.runs.attach();
+      f.begin('one');
+      stands(f, true);
+      await wait(29_000);
+      expect(f.line()).toBeUndefined();
+      await wait(2000);
+      expect(f.line()).toBe('one stalled');
+      return f;
+    };
+
+    it('comes after half a minute, goes when the run goes on, and does not come again', async () => {
+      const f = await stalled();
+      stands(f, false);
+      expect(f.line()).toBeUndefined();
+      stands(f, true);
+      await wait(60_000);
+      stands(f, false);
+      await wait(1000);
+      f.end('one', 'succeeded');
+      await wait(5000);
+      expect(f.said).toEqual(['one stalled', '']);
+      expect(f.take).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays closed, and leaves the end to a notice of its own', async () => {
+      const f = await stalled();
+      f.runs.close(f.runs.getSnapshot()!);
+      stands(f, false);
+      stands(f, true);
+      await wait(60_000);
+      expect(f.line()).toBeUndefined();
+      f.end('one', 'unknown');
+      await wait(2000);
+      expect(f.said).toEqual(['one stalled', '', 'one outcome unknown']);
+    });
+
+    it('comes for a member of a batch once the batch goes on without it, and for its end', async () => {
+      const f = follow();
+      f.runs.attach();
+      f.begin('all', { batchSize: 2 });
+      f.begin('one', { batchChild: true, parentId: 'all' });
+      stands(f, true);
+      await wait(60_000);
+      expect(f.line()).toBeUndefined();
+      f.end('all', 'succeeded');
+      await wait(31_000);
+      expect(f.line()).toBe('one stalled');
+      f.end('one');
+      await wait(2000);
+      expect(f.line()).toBe('one failed');
+    });
+
+    it('does not come for one that goes on by itself soon, nor for an agent', async () => {
+      const f = follow();
+      f.runs.attach();
+      f.begin('one');
+      f.begin('two', { actor: { kind: 'agent' }, run: { revision: 1, stalled: true } });
+      for (let turn = 0; turn < 5; turn += 1) {
+        stands(f, true);
+        await wait(20_000);
+        stands(f, false);
+        await wait(1000);
+      }
+
+      expect(f.take).not.toHaveBeenCalled();
+      stands(f, true);
+      await wait(31_000);
+      expect(f.line()).toBe('one stalled');
+    });
+  });
+
   it('has the bar only count what it names, from the end on', async () => {
     const f = follow();
     f.runs.attach();

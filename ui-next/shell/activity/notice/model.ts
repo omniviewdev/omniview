@@ -1,5 +1,5 @@
 import type { Operation } from '../../panel/operations/types';
-import { faceOf, isOpenFailure, middle, nameOf, workedSince } from '../model';
+import { faceOf, isOpenFailure, middle, nameOf, troubleOf, workedSince } from '../model';
 
 // Which runs are worth a notice while a person looks elsewhere, and what the one notice of a window says. Facts in, a decision out.
 
@@ -8,6 +8,8 @@ export const NOTICE_TIMES = {
   failure: 5000,
   /** A question has a window of its own: the notice is for the one that was left. */
   asks: 30_000,
+  /** Work that stalls may go on by itself soon. */
+  stalled: 30_000,
   /** A success is told by the bar alone, unless it took so long that the person went on to something else. */
   success: 3 * 60_000,
   /** How long a success stays. */
@@ -23,15 +25,15 @@ export const NOTICE_TIMES = {
 /** How many of several runs are named. */
 const NAMED = 5;
 
-export type NoticeClass = 'failed' | 'unknown' | 'asks' | 'ended';
-const WORST_FIRST = ['failed', 'unknown', 'asks', 'ended'] as const satisfies readonly NoticeClass[];
+export type NoticeClass = 'failed' | 'unknown' | 'asks' | 'look' | 'ended';
+const WORST_FIRST = ['failed', 'unknown', 'asks', 'look', 'ended'] as const satisfies readonly NoticeClass[];
 
 const isPerson = ({ actorLabel }: Operation): boolean => actorLabel === 'You';
 const isAgent = ({ actorLabel }: Operation): boolean => actorLabel?.startsWith('Agent') === true;
 
-/** What a run is told as, or `undefined` for one that only the bar tells of. A member of a batch is told by its batch. */
+/** What a run is told as, or `undefined` for one that only the bar tells of. A member of a batch is told by its batch, unless it went on after it. */
 export function classOf(row: Operation): NoticeClass | undefined {
-  if (row.batch?.kind === 'child') {
+  if (row.batch?.kind === 'child' && !row.batch.outlived) {
     return undefined;
   }
 
@@ -39,8 +41,12 @@ export function classOf(row: Operation): NoticeClass | undefined {
     return 'asks';
   }
 
-  if (row.active || isAgent(row)) {
+  if (isAgent(row)) {
     return undefined;
+  }
+
+  if (row.active) {
+    return troubleOf(row) === 'stalled' ? 'look' : undefined;
   }
 
   const took = row.endedAt === undefined ? 0 : row.endedAt - workedSince(row);
@@ -74,7 +80,7 @@ export type RunNotice = {
   readonly stays: boolean;
 };
 
-const COUNT_WORDS = { failed: 'failed', unknown: 'unknown', asks: 'need an answer', ended: 'succeeded' } as const;
+const COUNT_WORDS = { failed: 'failed', unknown: 'unknown', asks: 'need an answer', look: 'stalled', ended: 'succeeded' } as const;
 
 function stateOf(row: Operation): string {
   const { batch } = row;

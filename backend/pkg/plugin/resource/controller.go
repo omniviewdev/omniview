@@ -346,7 +346,9 @@ type controller struct {
 	onCrashCallback  func(pluginID string, backend plugintypes.PluginBackend)
 	onFatalTransport func(string, plugintypes.PluginBackend, func(func()) bool)
 	// targets is what the connections reach (connection_target.go).
-	targets       connectionTargets
+	targets connectionTargets
+	// background is what the host started by itself (background.go).
+	background    ownedWork
 	pluginStoreFn func(pluginID string) (*appstate.ScopedRoot, error)
 	// lastKnown is the host's copy of what each plugin's connections last answered as metadata, kept across restarts. Its mutex is a
 	// leaf lock: take it after pluginsMu and profilesMu, never before them, and never call into the controller while holding it.
@@ -476,6 +478,8 @@ func (c *controller) ServiceShutdown() error {
 	if c.unobserveSources != nil {
 		c.unobserveSources()
 	}
+	// Nothing is started by the host itself from here on, and what it did start is ended.
+	c.background.close()
 	c.estateNotices.close()
 	c.searchObservations.stopNotices()
 	c.estateInventory.Load().Close()
@@ -483,6 +487,8 @@ func (c *controller) ServiceShutdown() error {
 	// The checks' followers and engine end before what they read through does.
 	err := errors.Join(c.ShutdownActions(ctx), c.checkHost.Load().Close())
 	c.catalogRetired.close(ctx)
+	// Before the state directory closes, which follows the services.
+	c.background.wait(ctx)
 	cancel()
 	c.Registry().Clear()
 	c.scopeWatches.stopAll()
@@ -1621,21 +1627,24 @@ func (c *controller) scheduleAutoConnect(
 			continue
 		}
 
-		go func() {
-			c.logger.Infow(context.Background(), "auto-connect attempt starting",
+		c.background.start(func(quit context.Context) {
+			c.logger.Infow(quit, "auto-connect attempt starting",
 				"pluginID", pluginID,
 				"connectionID", conn.ID,
 				"trigger", string(trigger),
 			)
 
-			status, err := c.StartConnection(invocation.HostContext(context.Background()), pluginID, conn.ID)
+			status, err := c.StartConnection(invocation.HostContext(quit), pluginID, conn.ID)
+			if quit.Err() != nil {
+				return // The quit ended it: nothing to tell of.
+			}
 			if err != nil {
 				telemetryutil.LogError(context.Background(), c.logger, logging.LevelWarn, "auto-connect attempt failed", err,
 					"pluginID", pluginID, "connection_id", conn.ID, "trigger", string(trigger))
 				return
 			}
 			if status.Status != types.ConnectionStatusConnected {
-				c.logger.Warnw(context.Background(), "auto-connect attempt did not connect",
+				c.logger.Warnw(quit, "auto-connect attempt did not connect",
 					"pluginID", pluginID,
 					"connection_id", conn.ID,
 					"trigger", string(trigger),
@@ -1645,13 +1654,12 @@ func (c *controller) scheduleAutoConnect(
 				)
 				return
 			}
-			c.logger.Infow(context.Background(), "auto-connect attempt succeeded",
+			c.logger.Infow(quit, "auto-connect attempt succeeded",
 				"pluginID", pluginID,
 				"connectionID", conn.ID,
 				"trigger", string(trigger),
 			)
-
-		}()
+		})
 	}
 }
 

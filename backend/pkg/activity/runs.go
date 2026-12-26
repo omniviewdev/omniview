@@ -37,6 +37,8 @@ type RunSummary struct {
 	Failed int `json:"failed,omitempty"`
 	// Blocked says that a part of the run waits for something that does not come by itself.
 	Blocked bool `json:"blocked,omitempty"`
+	// Stalled says that a part of the run is held up and may go on by itself: see [Stalled].
+	Stalled bool `json:"stalled,omitempty"`
 	// Unknown says that a part of the run got no answer.
 	Unknown bool `json:"unknown,omitempty"`
 }
@@ -92,8 +94,36 @@ func (s *Service) holdRunLocked(id, owner string, run *resourcev2.ActivityRun) {
 	s.runs[id] = heldRun{run: run, summary: summaryOf(run, s.runRevision), size: len(data)}
 }
 
+// reasonStalled is the reason of a blocked part that nothing in particular holds, such as a rollout past its deadline. What waits for
+// something that has a name says that instead.
+const reasonStalled = "Stalled"
+
+// reasonPaused is the reason of a part that a person has paused.
+const reasonPaused = "Paused"
+
+// Stalled says whether a producer calls a part of its run stalled.
+func Stalled(run *resourcev2.ActivityRun) bool {
+	return hasPart(run, func(state resourcev2.ActivityState, reason string) bool {
+		return state == resourcev2.ActivityBlocked && reason == reasonStalled
+	})
+}
+
+// Held says whether a run may stand still for as long as nobody does anything: a part of it is stalled or paused.
+func Held(run *resourcev2.ActivityRun) bool {
+	return Stalled(run) || hasPart(run, func(state resourcev2.ActivityState, reason string) bool {
+		return (state == resourcev2.ActivityWaiting || state == resourcev2.ActivityBlocked) && reason == reasonPaused
+	})
+}
+
+func hasPart(run *resourcev2.ActivityRun, is func(resourcev2.ActivityState, string) bool) bool {
+	return run != nil &&
+		(slices.ContainsFunc(run.Phases, func(v resourcev2.ActivityPhase) bool { return is(v.State, v.Reason) }) ||
+			slices.ContainsFunc(run.Groups, func(v resourcev2.ActivityGroup) bool { return is(v.State, v.Reason) }) ||
+			slices.ContainsFunc(run.Items, func(v resourcev2.ActivityItem) bool { return is(v.State, v.Reason) }))
+}
+
 func summaryOf(run *resourcev2.ActivityRun, revision uint64) RunSummary {
-	summary := RunSummary{Revision: revision, Phase: "", Failed: 0, Blocked: false, Unknown: false}
+	summary := RunSummary{Revision: revision, Phase: "", Failed: 0, Blocked: false, Stalled: Stalled(run), Unknown: false}
 	// The phase that has the work now comes before one that failed: a rollback runs after the upgrade failed.
 	now := slices.IndexFunc(run.Phases, func(v resourcev2.ActivityPhase) bool {
 		return v.State == resourcev2.ActivityRunning || v.State == resourcev2.ActivityBlocked
@@ -174,6 +204,7 @@ func (s *Service) dropRunsLocked(removed []string) {
 		s.dropRunLocked(id)
 		delete(s.runLogs, id)
 		delete(s.runNotices, id)
+		delete(s.leaves, id)
 		delete(s.answered, id)
 	}
 	if len(s.runs) != before {

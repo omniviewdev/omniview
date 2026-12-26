@@ -3,7 +3,7 @@ import { failureText } from '../core/failure';
 import type { RecentActivity, RunningActivity, WindowActivity } from '../activity';
 import { HOST_SOURCE } from '../panel/activity';
 import type { BatchParent, Operation, OperationsSnapshot } from '../panel/operations/types';
-import { ASKS_FACE, BATCH_WORDS, DECLINED_FACE, PARTIAL_FACE, STATE_FACES, UNANSWERED_FACE, type StateFace } from '../panel/operations/words';
+import { ASKS_FACE, BATCH_WORDS, DECLINED_FACE, PARTIAL_FACE, STATE_FACES, UNANSWERED_FACE, UNFOLLOWED_FACE, type StateFace } from '../panel/operations/words';
 
 // The one place that counts and words the activities of the status bar: the operations of the host's activity service and this window's own short work, as rows of one kind. Each is in exactly one class.
 
@@ -65,8 +65,8 @@ const rowsOfWork = ({ running, recent }: WindowActivity): readonly Operation[] =
 const isParent = (batch: Operation['batch']): batch is BatchParent => batch?.kind === 'parent';
 
 /** What is wrong in a run that goes on, by its producer's own word of it. */
-function troubleOf({ active, run }: Operation): 'failing' | 'outcome unknown' | 'blocked' | undefined {
-  return !active || run === undefined ? undefined : (run.failed ?? 0) > 0 ? 'failing' : run.unknown ? 'outcome unknown' : run.blocked ? 'blocked' : undefined;
+export function troubleOf({ active, run }: Operation): 'failing' | 'outcome unknown' | 'stalled' | 'blocked' | undefined {
+  return !active || run === undefined ? undefined : (run.failed ?? 0) > 0 ? 'failing' : run.unknown ? 'outcome unknown' : run.stalled ? 'stalled' : run.blocked ? 'blocked' : undefined;
 }
 
 function classOf(row: Operation, lost: boolean): ActivityClass {
@@ -82,7 +82,7 @@ function classOf(row: Operation, lost: boolean): ActivityClass {
     return 'asks';
   }
 
-  if ((isParent(row.batch) && row.batch.states.failed + row.batch.states.unknown > 0) || troubleOf(row) !== undefined) {
+  if ((isParent(row.batch) && row.batch.states.failed + row.batch.states.unknown + (row.batch.stalled ?? 0) > 0) || troubleOf(row) !== undefined) {
     return 'look';
   }
 
@@ -94,7 +94,7 @@ export type Tally = Readonly<Record<ActivityClass, readonly Operation[]>> & {
   readonly unlisted: number;
 };
 
-/** Every activity in its class, newest first. A member of a listed batch is not an activity of its own: the batch counts it. */
+/** Every activity in its class, newest first. A member of a listed batch is not an activity of its own, but for one that went on after it: the batch counts it. */
 export function tally({ rows, unavailable }: Pick<OperationsSnapshot, 'rows' | 'unavailable'>, work: WindowActivity): Tally {
   const made: Record<ActivityClass, Operation[]> = { asks: [], failed: [], unknown: [], look: [], lost: [], running: [], plugin: [], ended: [] };
   const batches = new Set<string>();
@@ -105,7 +105,7 @@ export function tally({ rows, unavailable }: Pick<OperationsSnapshot, 'rows' | '
   }
 
   for (const row of [...rowsOfWork(work), ...rows]) {
-    if (row.batch?.kind !== 'child' || !batches.has(row.batch.parentId)) {
+    if (row.batch?.kind !== 'child' || row.batch.outlived === true || !batches.has(row.batch.parentId)) {
       made[classOf(row, unavailable !== undefined)].push(row);
     }
   }
@@ -188,7 +188,7 @@ function countWord(all: Tally, kind: (typeof WORST_FIRST)[number]): string {
     case 'look': {
       const [only] = all.look;
       // Of one operation the word may count its parts; of several it would count the operations.
-      return count > 1 || only === undefined ? `${String(count)} need a look` : `${String(count)} ${troubleOf(only) ?? 'failing'}`;
+      return count > 1 || only === undefined ? `${String(count)} ${all.look.every((row) => troubleOf(row) === 'stalled') ? 'stalled' : 'need a look'}` : `${String(count)} ${troubleOf(only) ?? 'failing'}`;
     }
 
     case 'lost':
@@ -308,12 +308,24 @@ export function faceOf(row: Operation): StateFace {
     return DECLINED_FACE;
   }
 
+  if (row.unfollowed) {
+    return UNFOLLOWED_FACE;
+  }
+
   if (row.dealt) {
     return { role: 'stopped', word: STATE_FACES[row.state].word };
   }
 
   if (isParent(row.batch) && row.batch.states.failed > 0) {
     return row.active ? { role: 'attention', word: `${String(row.batch.states.failed)} failed` } : row.state === 'failed' && row.batch.states.succeeded > 0 ? PARTIAL_FACE : STATE_FACES[row.state];
+  }
+
+  if (isParent(row.batch) && row.batch.stalled !== undefined) {
+    return { role: 'attention', word: `${String(row.batch.stalled)} stalled` };
+  }
+
+  if (isParent(row.batch) && row.state === 'succeeded' && row.batch.states.running + row.batch.states.starting > 0) {
+    return { role: 'progress', queued: false, word: `${String(row.batch.states.running + row.batch.states.starting)} running` };
   }
 
   return STATE_FACES[row.state];

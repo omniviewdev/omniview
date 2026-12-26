@@ -293,7 +293,7 @@ type Confirmation struct {
 	Title           string            `json:"title"`
 	Message         string            `json:"message"`
 	Label           string            `json:"label"`
-	// TypedName is what a person types before the yes works, of a deletion that takes much with it; empty where nothing is typed. The host sets it.
+	// TypedName is what a person types before the yes works, of a deletion that takes much with it, and of a plugin's destructive action on many; empty where nothing is typed. The host sets it.
 	TypedName        string `json:"typedName,omitempty"`
 	Effect           string `json:"effect"`
 	ProviderDeclared bool   `json:"providerDeclared"`

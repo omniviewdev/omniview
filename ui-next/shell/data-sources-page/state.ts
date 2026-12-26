@@ -38,7 +38,13 @@ export const NEW_DRAFT: Draft = { product: '', step: 'type', name: '', values: n
 /** A change of a saved source that is not saved yet. */
 export type Edit = { readonly key: string; readonly name: string; readonly values: ReadonlyMap<string, string>; readonly slot: string; readonly tried?: Tried | undefined; readonly precheck?: Refused | undefined };
 
+export type Tab = 'sources' | 'coverage';
+
 export type PageState = {
+  readonly tab: Tab;
+  /** The cell of Coverage that is open, by its connection's key and its kind; and what its search holds. */
+  readonly cell: { readonly about: string; readonly kind: string } | undefined;
+  readonly find: string;
   readonly view: View;
   readonly draft: Draft | undefined;
   /** The changes of saved sources that are not saved, by their keys: each stays until it is saved or given up. */
@@ -63,7 +69,7 @@ export type PageStore = {
 };
 
 export function createPageStore(): PageStore {
-  let state: PageState = { view: { kind: 'overview' }, draft: undefined, edits: new Map(), tests: new Map(), untested: new Set(), search: '' };
+  let state: PageState = { tab: 'sources', cell: undefined, find: '', view: { kind: 'overview' }, draft: undefined, edits: new Map(), tests: new Map(), untested: new Set(), search: '' };
   const listeners = new Set<() => void>();
   const set: PageStore['set'] = (next) => {
     state = { ...state, ...next(state) };

@@ -142,7 +142,7 @@ export function Subscribe(): $CancellablePromise<$models.Subscription> {
 }
 
 /**
- * TakeNotices asks which of these runs the calling window tells the person of: that they ended, or that they wait for an answer.
+ * TakeNotices asks which of these runs the calling window tells the person of: that they ended or stalled, or that they wait for an answer.
  */
 export function TakeNotices(ids: string[], question: boolean, visible: boolean, focused: boolean): $CancellablePromise<$models.NoticeTurns> {
     return $Call.ByID(2380225135, ids, question, visible, focused).then(($result: any) => {

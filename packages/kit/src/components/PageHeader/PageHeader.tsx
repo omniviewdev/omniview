@@ -31,6 +31,8 @@ export type PageHeaderCommand = {
   readonly icon?: IconName | undefined;
   /** Why the command cannot be used now. The button stays focusable and does nothing; the first reason of a labelled command is also written in the identity line (design 14 P2). */
   readonly disabledReason?: string | undefined;
+  /** The reason of a labelled command is its tip and is not written in the identity line: for one that holds for the whole visit and is not what the page is about. */
+  readonly tipReason?: boolean | undefined;
   /** The command's own request is in flight: `aria-busy` at once, and the loader after a second. */
   readonly busy?: boolean | undefined;
   /** The danger command alone: it keeps its place and is not there, so that what it was offered for can end and nothing comes under the pointer. */
@@ -114,8 +116,6 @@ export type PageHeaderProps = {
   readonly state?: PageHeaderState | undefined;
   /** At most four facts after the state (an id, a kind, a group, an age); more are not drawn. */
   readonly facts?: readonly PageHeaderFact[] | undefined;
-  /** The page's layout switch (`LayoutSwitch`), first in the commands lane. The lane's width counts it, so that the title is cut and not the switch; the header is the size container that draws it as glyphs when narrow. */
-  readonly layout?: ReactNode;
   /** One plain muted line instead of facts (a flow's "Name and group · step 1 of 3"). */
   readonly note?: string | undefined;
   readonly commands?: PageHeaderCommands | undefined;
@@ -300,6 +300,7 @@ function Labelled({ command, variant, tone, menuRevision, onRefused }: {
       busy={command.busy}
       // The window's menu host ends a menu whose trigger cannot be used.
       disabledReason={open ? undefined : command.disabledReason}
+      data-ov-tip={command.tipReason === true ? reason : undefined}
       aria-haspopup={opens ? 'menu' : undefined}
       onClick={opens ? undefined : command.onSelect}
     >
@@ -311,7 +312,7 @@ function Labelled({ command, variant, tone, menuRevision, onRefused }: {
 /** The first reason a labelled command cannot be used: it is written in the identity line. The utility's is not: it would add a line when it comes and goes. */
 function firstReason(commands: ReadonlyArray<PageHeaderCommand | undefined>): string | undefined {
   for (const command of commands) {
-    const reason = command?.disabledReason?.trim();
+    const reason = command?.tipReason === true ? undefined : command?.disabledReason?.trim();
     if (reason !== undefined && reason !== '') {
       return reason;
     }
@@ -335,7 +336,7 @@ function ReadMark({ at }: { readonly at: number }) {
   return <span className={styles.read} data-ov-part="read">{`Read ${useAge(at, compactAge)} ago`}</span>;
 }
 
-export function PageHeader({ title, subtitle, level = 1, path, tile: named, state, facts, note, layout, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, readAt, label, ...rest }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, level = 1, path, tile: named, state, facts, note, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, readAt, label, ...rest }: PageHeaderProps) {
   const inherited = useContext(PageTile);
   const offered = useContext(PageLive);
   const live = level === 1 ? offered : undefined;
@@ -376,16 +377,15 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
   const labelled = [primary, ...drawn, danger].flatMap((command) => (command === undefined ? [] : [command]));
   const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0);
   // The mark is not counted in the mode (see `stale`); a lane that holds it alone is still a lane.
-  const hasLane = labelled.length + icons > 0 || readAt !== undefined || stale !== undefined || layout !== undefined || live !== undefined;
+  const hasLane = labelled.length + icons > 0 || readAt !== undefined || stale !== undefined || live !== undefined;
   const liveFace = live?.options.find((option) => option.id === live.value)?.face;
   // The choice is a short word: with Refresh alone it stays on the title's row.
-  const mode = labelled.length === 0 && icons === 1 && layout === undefined ? 'icon-only' : laneMode({
+  const mode = labelled.length === 0 && icons === 1 ? 'icon-only' : laneMode({
     labels: [...labelled.map((command) => command.label), ...(liveFace === undefined ? [] : [liveFace])],
     chevrons: labelled.filter(hasTargets).length,
     icons,
     titleLength: title.length + (subtitle === undefined ? 0 : subtitle.length + 1),
     hasTile: tile !== undefined,
-    layout: layout !== undefined,
   });
 
   const reason = firstReason([primary, ...drawn, danger?.gone === true ? undefined : danger]);
@@ -487,7 +487,6 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
           <div className={styles.commands} role="group" aria-label={label ?? `${title} commands`}>
             {/* First in a lane that lies at the trailing edge: its coming and its words move no command. */}
             {readAt === undefined ? null : <ReadMark at={readAt} />}
-            {layout}
             {primary === undefined ? null : <Labelled command={holding(primary)} variant="primary" menuRevision={menuRevision} onRefused={onMenuRefused} />}
             {drawn.map((command) => (
               <Labelled key={command.id} command={holding(command)} variant="secondary" menuRevision={menuRevision} onRefused={onMenuRefused} />

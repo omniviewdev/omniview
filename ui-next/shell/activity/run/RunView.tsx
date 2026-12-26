@@ -147,7 +147,7 @@ export type RunViewProps = {
 
 /** One run, whole: beside the list, or as a page. What is not known is absent. */
 export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
-  const run = useMemo(() => (told === undefined || row.active ? told : endedAs(told, row.state)), [told, row.active, row.state]);
+  const run = useMemo(() => (told === undefined || row.active ? told : endedAs(told, row.unfollowed ? 'unknown' : row.state)), [told, row.active, row.state, row.unfollowed]);
   const name = nameOf(row);
   const state = stateOf(row);
   const view = useMemo(() => (run === undefined ? undefined : viewOf(run, told)), [run, told]);

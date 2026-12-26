@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { Binding, CatalogSignal, Datasource, DatasourcesClient, Form, Health, Preference, Provider, SignIn, Target, TestResult } from './types';
+import type { Binding, CatalogSignal, Catalogue, Datasource, DatasourcesClient, Form, Health, Idle, Preference, Provider, SignIn, Target, TestResult } from './types';
 
 // The host's signals service kept in memory, for the page's tests and its browser checks: invented plugins and sources.
 
@@ -41,14 +41,16 @@ export type World = {
   formOf?: Record<string, Form>;
   saved?: Datasource[];
   providers?: Provider[];
-  notRunning?: string[];
+  notRunning?: Idle[];
+  /** The kinds a further source could answer for every connection. */
+  fills?: string[];
   health?: Health[];
   droppedValues?: number;
   bindings?: Record<string, Binding[]>;
   preferences?: Record<string, Preference[]>;
   signals?: CatalogSignal[];
   /** The catalogue of one connection, where it takes its time or fails. */
-  catalogue?: (about: Target) => Promise<readonly CatalogSignal[]>;
+  catalogue?: (about: Target) => Promise<readonly CatalogSignal[] | Catalogue>;
   refusal?: (datasource: Datasource) => TestResult | null;
   tried?: (datasource: Datasource, signIn: SignIn | null) => Promise<TestResult>;
   setUp?: (datasource: Datasource, signal?: AbortSignal) => Promise<void>;
@@ -115,7 +117,10 @@ export function world(over: World = {}) {
     }),
     refusal: async (_target: Target, datasource: Datasource) => over.refusal?.(datasource) ?? null,
     setPreference: vi.fn(async () => undefined),
-    signals: async (about: Target) => (over.catalogue === undefined ? over.signals ?? [] : over.catalogue(about)),
+    catalogue: async (about: Target): Promise<Catalogue> => {
+      const answer = over.catalogue === undefined ? over.signals ?? [] : await over.catalogue(about);
+      return 'signals' in answer ? answer : { signals: answer, fills: over.fills ?? [], failures: [] };
+    },
     health: async () => health,
     onQuestion: (listener: (open: boolean) => void) => {
       questioned.add(listener);

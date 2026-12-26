@@ -625,7 +625,7 @@ describe('the Logs sessions of a plugin whose reload failed', () => {
   });
 });
 
-describe('a plugin that fails and is retried twenty times', () => {
+describe('a plugin that fails and is retried again and again', () => {
   it('leaves one of everything at the end: one entry, one tab, one page, one tool, the listeners the window started with, and a stopped session that stays as it was', async () => {
     const world = await mount();
     const { unloaded, user, store } = world;
@@ -649,8 +649,10 @@ describe('a plugin that fails and is retried twenty times', () => {
     unloaded('acme', 'reloaded');
     unloaded('acme', 'failed');
 
-    for (let cycle = 0; cycle < 20; cycle += 1) {
-      outcome = outcomes[cycle % outcomes.length] ?? 'failed';
+    // Every outcome, and the first once more: what a retry leaves behind is there to count in the next one.
+    const retries = [...outcomes, outcomes[0]];
+    for (const next of retries) {
+      outcome = next;
       await user.click(screen.getByRole('button', { name: 'Retry' }));
       await waitFor(() => {
         expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
@@ -673,7 +675,7 @@ describe('a plugin that fails and is retried twenty times', () => {
     expect(screen.getAllByRole('heading', { name: 'Widgets' })).toHaveLength(1);
     expect(screen.getAllByRole('navigation', { name: 'Acme navigation' })).toHaveLength(1);
     expect(world.events.held()).toBe(held);
-    expect(world.retries).toHaveLength(21);
+    expect(world.retries).toHaveLength(retries.length + 1);
     // The plugin's interface was read when the window opened and once more when the plugin ran: a plugin that did not start has nothing to read.
     expect(world.imported.get('acme')).toBe(2);
     expect(world.imported.get('beta')).toBe(1);
