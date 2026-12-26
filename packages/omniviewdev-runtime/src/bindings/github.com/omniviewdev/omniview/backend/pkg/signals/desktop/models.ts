@@ -619,12 +619,14 @@ export class FixedConnection {
 }
 
 /**
- * FoundAnswer is what was found in a connection. More says that it holds more than are said, and Hidden is how many of them a person hid.
+ * FoundAnswer is what was found in a connection. More says that it holds more than are said, Hidden is how many of them a person hid, and ReadKinds are the
+ * kinds of object that were read for it: none says nothing of kinds.
  */
 export class FoundAnswer {
     "sources": FoundSource[];
     "more": boolean;
     "hidden": number;
+    "readKinds"?: string[];
 
     /** Creates a new FoundAnswer instance. */
     constructor($$source: Partial<FoundAnswer> = {}) {
@@ -646,9 +648,13 @@ export class FoundAnswer {
      */
     static createFrom($$source: any = {}): FoundAnswer {
         const $$createField0_0 = $$createType22;
+        const $$createField3_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sources" in $$parsedSource) {
             $$parsedSource["sources"] = $$createField0_0($$parsedSource["sources"]);
+        }
+        if ("readKinds" in $$parsedSource) {
+            $$parsedSource["readKinds"] = $$createField3_0($$parsedSource["readKinds"]);
         }
         return new FoundAnswer($$parsedSource as Partial<FoundAnswer>);
     }
@@ -656,7 +662,8 @@ export class FoundAnswer {
 
 /**
  * FoundSource is something in a connection that looks like a data source. Address is empty where a person has to type it, and Inside then says that it is
- * reached only inside the cluster; else it is not known.
+ * reached only inside the cluster; else it is not known. ID is what its plugin knows it by, sent back to hide it, and ObjectKind the kind of object that it was
+ * found as; each is absent where the plugin says none.
  */
 export class FoundSource {
     "type": string;
@@ -664,6 +671,8 @@ export class FoundSource {
     "where": string;
     "address": string;
     "inside": boolean;
+    "id"?: string;
+    "objectKind"?: string;
 
     /** Creates a new FoundSource instance. */
     constructor($$source: Partial<FoundSource> = {}) {

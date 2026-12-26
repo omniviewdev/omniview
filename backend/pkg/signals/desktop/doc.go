@@ -39,7 +39,7 @@
 //
 //	SourceHealth()            -> SourceHealthAnswer
 //	FoundSources(request)     -> FoundAnswer (request: the connection)
-//	HideFound(request)        -> nothing (request: the connection and found: [{type, where}])
+//	HideFound(request)        -> nothing (request: the connection and found: [{type, where, id}], id where the source was said with one)
 //	ShowFound(request)        -> nothing (request: the connection): brings back what was hidden
 //
 // The calls after ListSessions are the settings of a connection's datasources (see "Datasources" below), what a person saved about a connection's signals (see
