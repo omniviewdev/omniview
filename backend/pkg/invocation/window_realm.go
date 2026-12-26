@@ -212,8 +212,8 @@ func (r *WindowRealm) EndPage(window application.Window) {
 	}
 }
 
-// StartPage says that the top document of a native window has begun and has asked for nothing yet, so that the page before it is over. began is the mark of the document, the time it began: the word of a page that
-// a later one has followed, and a second word of the same page, end nothing, for the page that is there lives.
+// StartPage says that the top document of a native window has begun and has asked for nothing yet, so that the page before it is over. began is the mark of the document, the time it began in milliseconds: the word of a page that
+// a later one has followed, and a second word of the same page, end nothing, for the page that is there lives. A mark that is more than a minute older is no late word: the clock of the machine was set back.
 func (r *WindowRealm) StartPage(window application.Window, began float64) {
 	if r == nil || window == nil || IsBrowserPage(window) {
 		return
@@ -229,15 +229,20 @@ func (r *WindowRealm) StartPage(window application.Window, began float64) {
 	}
 }
 
+// lateWordMillis is how much older than the last mark the mark of a late word can be.
+const lateWordMillis = 60_000
+
 func (r *WindowRealm) endPage(key WindowIdentity, entry *windowEntry, began *float64) {
 	entry.ending.Lock()
 	defer entry.ending.Unlock()
 	r.mu.Lock()
-	if began != nil {
-		if *began <= entry.began {
-			r.mu.Unlock()
-			return
-		}
+	switch {
+	case began == nil:
+		entry.began = 0 // Whatever page comes next is a new one.
+	case *began <= entry.began && entry.began-*began <= lateWordMillis:
+		r.mu.Unlock()
+		return
+	default:
 		entry.began = *began
 	}
 	subscribers := slices.Clone(r.pageEnds)

@@ -48,8 +48,26 @@ func TestThePageThatBeganLastIsNeverEndedByTheWordOfAnother(t *testing.T) {
 
 	realm.EndPage(window)
 	require.Equal(t, 3, ends, "its process ended")
-	realm.StartPage(window, 300)
-	require.Equal(t, 4, ends)
+	realm.StartPage(window, 150)
+	require.Equal(t, 4, ends, "after that every page is a new one")
+}
+
+func TestAPageIsANewOneThoughTheClockWasSetBack(t *testing.T) {
+	realm := NewWindowRealm(nil)
+	window := &realmWindow{id: 1}
+	ends := 0
+	realm.OnPageEnd(func(WindowIdentity, *Scope) { ends++ })
+	const hour = 3_600_000
+
+	realm.StartPage(window, 2*hour)
+	realm.StartPage(window, 2*hour-lateWordMillis)
+	require.Equal(t, 1, ends, "a late word")
+	realm.StartPage(window, hour)
+	require.Equal(t, 2, ends)
+	realm.StartPage(window, hour)
+	require.Equal(t, 2, ends, "a second word of the page that is there")
+	realm.StartPage(window, hour+1)
+	require.Equal(t, 3, ends)
 }
 
 func TestTheEndsOfTheSameWindowComeOneAfterTheOther(t *testing.T) {
