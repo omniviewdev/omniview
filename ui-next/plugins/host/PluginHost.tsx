@@ -1202,6 +1202,8 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
     /** The window's plugin store and what it knows of the connections of its plugins (HM1, HM2): the empty window is Home, which reads them itself, as the Home tab does. Absent connections: the window has no connection API, and Home lists none. */
     readonly plugins: PluginSource;
     readonly connections: HostConnections | undefined;
+    /** The window's problems, of which Home shows what resolved. */
+    readonly findings: Omit<FindingsSlotProps, 'subject'>;
     /** Opens the Plugins page: what an installation with no plugin offers. */
     readonly onBrowse: () => void;
   };
@@ -1213,7 +1215,7 @@ function emptyTileOf(entries: readonly PluginEntry[], coming: boolean) {
 }
 
 /** What the island shows while there is no tab: the plugins' own states, in the host's words; and once they have settled, the empty window (decision A17). */
-function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, onBrowse, plugins, connections }: EmptyInputs): ReactNode {
+function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, onBrowse, plugins, connections, findings }: EmptyInputs): ReactNode {
   // A state that is not loading is the window's first meaningful state when no tab is open (`useReportSettled`): no tab waits for it, but the window's startup marks do.
   if (entries.length === 0) {
     if (inventory === 'failed') {
@@ -1251,7 +1253,7 @@ function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, onBrows
 
   return (
     <>
-      <NoTabs plugins={plugins} connections={connections} onOpen={onOpen} />
+      <NoTabs plugins={plugins} connections={connections} onOpen={onOpen} problems={findings} />
       <Settled />
     </>
   );
@@ -2317,7 +2319,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
       <PlacementBoundary placement={`host page ${hosted.id}`} resetKey={hosted.id} fallback={(retry) => <PlaceholderPage title={hosted.title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />}>
         {/* The links of a page of the host open as those of a plugin's page do: through the tab model, with the address they show. They name a page of the host (`host`) and its parameters. */}
         <LinkProvider handler={handler}>
-          <hosted.Page tabs={tabs} tabId={tabId} plugins={source} onRetry={onRetry} connections={connections} openPlugin={openPlugin} canOpenPlugin={canOpenPlugin} slots={slots} runs={operations} openSettings={settings.open} />
+          <hosted.Page tabs={tabs} tabId={tabId} plugins={source} onRetry={onRetry} connections={connections} openPlugin={openPlugin} canOpenPlugin={canOpenPlugin} slots={slots} runs={operations} openSettings={settings.open} problems={findings} />
         </LinkProvider>
       </PlacementBoundary>
     );
@@ -3442,6 +3444,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                       operations={host.operationsPage}
                       intent={host.warmup.intent}
                       findings={host.findings}
+                     
                     />
                   </ObjectEditorHold></FolderPickerContext.Provider></ExternalOpenContext.Provider>
                 )}
@@ -3451,7 +3454,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
             <PageTileProvider tile={emptyTileOf(entries, coming)}>
               {emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, onBrowse: () => {
                 userTabs.open({ route: { ...PLUGINS_ROUTE, params: { source: 'registry' } } }, { how: 'smart', source: 'home' });
-              }, plugins, connections: hostConnections })}
+              }, plugins, connections: hostConnections, findings: host.findings })}
             </PageTileProvider>
           )}
           onChoose={choose}

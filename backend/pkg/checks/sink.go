@@ -22,6 +22,9 @@ const (
 	TransitionStale TransitionKind = "stale"
 	// TransitionConfirmed says a check fired again on a stale finding: the mark is gone.
 	TransitionConfirmed TransitionKind = "confirmed"
+	// TransitionReread says a check evaluated clear again on a new version of the subject of a finding that it had
+	// cleared. It is no step of the finding's history.
+	TransitionReread TransitionKind = "reread"
 	// TransitionSuppressed says a suppression now covers a live finding. It is told again if another suppression takes
 	// the place of the one that covered it.
 	TransitionSuppressed TransitionKind = "suppressed"
