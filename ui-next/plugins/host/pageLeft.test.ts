@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { TabsStore } from '../../shell/core/tabs/store';
 import { objectReads } from '../loader/objectReads';
 import { forgetReadsOfPagesLeft } from './pageLeft';
 
@@ -7,12 +8,22 @@ const tab = (id: string, key: string, generation = 0) => ({ id, location: { key,
 describe('a page that was left', () => {
   it('ends the yeses of its reads when a tab closes or moves, and not when another is shown', () => {
     let tabs: Record<string, ReturnType<typeof tab>> = { a: tab('a', 'p:c:orders'), b: tab('b', 'p:c:list') };
-    let changed = () => {};
-    const forget = vi.fn(async () => {});
-    forgetReadsOfPagesLeft({ getSnapshot: () => ({ tabs }) as never, subscribe: (listener) => {
-      changed = listener;
-      return () => {};
-    } }, forget);
+    const listeners: Array<() => void> = [];
+    const changed = () => {
+      for (const listener of listeners) {
+        listener();
+      }
+    };
+
+    const forget = vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined);
+    const store: Pick<TabsStore, 'getSnapshot' | 'subscribe'> = {
+      getSnapshot: () => ({ tabs }) as unknown as ReturnType<TabsStore['getSnapshot']>,
+      subscribe: (listener) => {
+        listeners.push(listener);
+        return () => listeners.splice(listeners.indexOf(listener), 1);
+      },
+    };
+    forgetReadsOfPagesLeft(store, forget);
     const set = (next: typeof tabs) => {
       tabs = next;
       changed();
