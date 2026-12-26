@@ -1,4 +1,4 @@
-import { Fragment, memo, useMemo } from 'react';
+import { Fragment, memo, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import type { DataColor } from '../../theme/dataColor';
@@ -14,6 +14,8 @@ import type { PlaybackStep } from './usePlaybackStep';
 import { useTimelineTravel } from './useTimelineTravel';
 
 export type TimelineSpan = {
+  /** Names it to `onSelect`, unique in its row: with `onSelect` it is a button of its own. Without an id it is a part of the row. */
+  readonly id?: string | undefined;
   /** The start and the end, in the unit of the domain. Either may be given first, and a span that leaves the domain is cut to it. */
   readonly from: number;
   readonly to: number;
@@ -28,6 +30,8 @@ export type TimelineSpan = {
 };
 
 export type TimelineMark = {
+  /** Names it to `onSelect`, unique in its row: with `onSelect` it is a button of its own. Without an id it is a part of the row. */
+  readonly id?: string | undefined;
   /** Where the mark stands, in the unit of the domain. A mark outside it stands on the nearest end. */
   readonly at: number;
   /** What the mark is, in words: a part of the row's name and the mark's tip. */
@@ -95,8 +99,10 @@ export type TimelineProps = {
   readonly playback?: { readonly clock: PlaybackStep; readonly to: number } | undefined;
   /** The highlighted row, controlled by the caller. */
   readonly selectedId?: string | undefined;
-  /** Makes every row one button. Called with the activated row's id. */
-  readonly onSelect?: ((id: string) => void) | undefined;
+  /** The span or mark of the highlighted row that is selected, by its id. */
+  readonly selectedItem?: string | undefined;
+  /** Makes every row one button. Called with the activated row's id, and with the id of the span or mark when one was activated. */
+  readonly onSelect?: ((id: string, item?: string) => void) | undefined;
   /** The width of the label column, in px. Default 130. */
   readonly labelWidth?: 96 | 130 | 160 | 200 | undefined;
   /** The width of the chip column, in px, when some row has a chip. It does not follow the chips, so that timelines stacked with the same widths have lanes of the same length. Default 160. */
@@ -222,6 +228,51 @@ function nameOf(row: TimelineRow, status: string | undefined): string {
   return words.length === 0 ? head : `${head}: ${words.join('; ')}`;
 }
 
+/** Whether something on the row can be chosen by itself. */
+const hasItems = (row: TimelineRow) => row.spans?.some(({ id }) => id !== undefined) === true || row.marks?.some(({ id }) => id !== undefined) === true;
+
+type Reach = { readonly before?: number | undefined; readonly after?: number | undefined };
+type Placed = { readonly index: number; readonly from: number; readonly to: number };
+
+/** How far each item may be pressed to either side of its middle, in percent of the axis: half the way to the next one, so that two that stand close share what is between them. One that lies inside another is on top of it and needs no share. */
+function reachesOf(items: ReadonlyArray<{ readonly id?: string | undefined; readonly from: number; readonly to: number }>): ReadonlyMap<number, Reach> {
+  const middle = (item: Placed) => (item.from + item.to) / 2;
+  const inside = (a: Placed, b: Placed) => a.to - a.from !== b.to - b.from && ((a.from <= b.from && a.to >= b.to) || (b.from <= a.from && b.to >= a.to));
+  const sorted = items.flatMap((item, index): Placed[] => (item.id === undefined ? [] : [{ index, from: item.from, to: item.to }])).sort((a, b) => middle(a) - middle(b));
+  const next = (at: number, step: 1 | -1) => {
+    const item = sorted[at]!;
+    for (let other = at + step; other >= 0 && other < sorted.length; other += step) {
+      if (!inside(item, sorted[other]!)) {
+        return round(Math.abs(middle(sorted[other]!) - middle(item)) / 2);
+      }
+    }
+
+    return undefined;
+  };
+
+  return new Map(sorted.map((item, at) => [item.index, { before: next(at, -1), after: next(at, 1) }]));
+}
+
+/** Left and Right go through a row: from the row itself to each thing on it, in the order of time. Home is the row, End the last thing. */
+function onRowKey(event: KeyboardEvent<HTMLElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !(event.target instanceof HTMLElement)) {
+    return;
+  }
+
+  const at = (item: HTMLElement) => Number(item.style.getPropertyValue('--_from') || item.style.getPropertyValue('--_at'));
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('button[data-ov-item]')].sort((a, b) => at(a) - at(b));
+  const stops = [event.currentTarget.querySelector<HTMLElement>('button[data-ov-part="pick"]'), ...items];
+  const from = stops.indexOf(event.target), ahead = getComputedStyle(event.currentTarget).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+  const to = event.key === 'Home' ? 0 : event.key === 'End' ? stops.length - 1
+    : event.key === ahead ? from + 1 : event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? from - 1 : undefined;
+  if (from < 0 || to === undefined) {
+    return;
+  }
+
+  event.preventDefault();
+  stops[to]?.focus();
+}
+
 type LaneProps = {
   readonly row: TimelineRow;
   readonly axis: Axis;
@@ -229,41 +280,78 @@ type LaneProps = {
   readonly hasValue: boolean;
   readonly interactive: boolean;
   readonly selected: boolean;
+  readonly selectedItem: string | undefined;
   readonly moving: boolean;
   readonly cursor: number | undefined;
   readonly distance: number;
 };
 
 // A new list can reuse all but one row. Selection and motion reach only the rows that gain or lose them.
-const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, selected, moving, cursor, distance }: LaneProps) {
+const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, selected, selectedItem, moving, cursor, distance }: LaneProps) {
   const { scale } = axis;
   const cadence = row.cadence === undefined ? undefined : cadenceOf(row.cadence, axis);
   const ends = endsOf(row, scale);
   const status = row.status === undefined ? undefined : row.status === 'progress' && row.queued ? 'Queued' : STATUS_WORDS[row.status];
   const text = <span className={styles.label} data-ov-part="label" data-ov-clip="">{row.label}</span>;
-  const Row = interactive ? 'button' : 'div';
+  const items = interactive && hasItems(row);
+  const Row = interactive && !items ? 'button' : 'div';
+  const name = nameOf(row, status);
+  const identity = row.visual === undefined ? text : (
+    <span className={styles.identity}>
+      <ResourceGlyph data-ov-part="visual" visual={row.visual.visual} type={row.visual.type} fallback={fallbackOf(row.visual)} marked={row.visual.marked} size={16} label={row.label} />
+      {text}
+    </span>
+  );
+  const own = (id: string | undefined) => items && id !== undefined;
+  const spans = row.spans?.map((span) => ({ id: span.id, from: scale(Math.min(span.from, span.to)), to: scale(Math.max(span.from, span.to)) })) ?? [];
+  const spanReach = items ? reachesOf(spans) : undefined;
+  const markReach = items ? reachesOf(row.marks?.map((mark) => ({ id: mark.id, from: scale(mark.at), to: scale(mark.at) })) ?? []) : undefined;
+  // The shorter one lies on top, whichever is given first.
+  const long = items ? spans.map((_, index) => index).sort((a, b) => (spans[b]!.to - spans[b]!.from) - (spans[a]!.to - spans[a]!.from)) : [];
+  const layerOf = (index: number) => (items ? long.indexOf(index) + 1 : undefined);
+
+  // An item that goes while it has the focus gives it to its row, so that nobody is thrown out of the timeline.
+  const line = useRef<HTMLElement | null>(null);
+  const focused = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (focused.current === null || focused.current.isConnected) {
+      return;
+    }
+
+    focused.current = null;
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      (line.current?.querySelector<HTMLElement>('button[data-ov-part="pick"]') ?? line.current)?.focus();
+    }
+  });
   return (
     <Row
+      ref={(element: HTMLElement | null) => {
+        line.current = element;
+      }}
+      onFocus={interactive ? (event) => {
+        focused.current = event.target;
+      } : undefined}
+      onBlur={interactive ? () => {
+        focused.current = null;
+      } : undefined}
       className={styles.row}
-      role={interactive ? undefined : 'img'}
-      type={interactive ? 'button' : undefined}
-      tabIndex={interactive ? 0 : undefined}
-      aria-label={nameOf(row, status)}
+      role={items ? 'group' : interactive ? undefined : 'img'}
+      type={interactive && !items ? 'button' : undefined}
+      tabIndex={interactive && !items ? 0 : undefined}
+      aria-label={items ? row.label : name}
       aria-current={!interactive && selected ? 'true' : undefined}
-      aria-pressed={interactive ? selected : undefined}
+      aria-pressed={interactive && !items ? selected : undefined}
+      onKeyDown={items ? onRowKey : undefined}
+      data-ov-items={items ? 'true' : undefined}
       data-ov-part="row"
       data-ov-row={row.id}
       data-ov-selected={selected ? 'true' : undefined}
       data-ov-depth={row.depth !== undefined && row.depth >= 1 ? (row.depth >= 2 ? 2 : 1) : undefined}
     >
-      {row.visual === undefined ? text : (
-        <span className={styles.identity}>
-          <ResourceGlyph data-ov-part="visual" visual={row.visual.visual} type={row.visual.type} fallback={fallbackOf(row.visual)} marked={row.visual.marked} size={16} label={row.label} />
-          {text}
-        </span>
-      )}
+      {items ? <button type="button" tabIndex={0} className={styles.pick} aria-label={name} aria-pressed={selected && selectedItem === undefined} data-ov-part="pick">{identity}</button> : identity}
       {hasMeta ? (
-        <span className={styles.meta}>
+        <span className={styles.meta} aria-hidden={items || undefined}>
           {row.meta === undefined ? null : (
             <Chip size="small" mono tip={row.meta} data-ov-part="meta">
               {row.meta}
@@ -283,12 +371,17 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
             />
           )}
           {row.spans?.map((span, index) => {
-            const start = scale(Math.min(span.from, span.to));
-            const end = scale(Math.max(span.from, span.to));
+            const { from: start, to: end } = spans[index]!;
             const travel = distance > 0 && span.open && (span.shape ?? 'bar') === 'bar' && Math.max(span.from, span.to) === cursor;
+            const chosen = own(span.id), Span = chosen ? 'button' : 'span';
             return (
-              <Fragment key={index}>
-                <span
+              <Fragment key={span.id === undefined ? index : `id:${span.id}`}>
+                <Span
+                  type={chosen ? 'button' : undefined}
+                  tabIndex={chosen ? -1 : undefined}
+                  aria-label={chosen ? span.label : undefined}
+                  aria-pressed={chosen ? span.id === selectedItem : undefined}
+                  data-ov-item={chosen ? span.id : undefined}
                   {...dataAttributes(tip(span.label))}
                   className={styles.span}
                   data-ov-part="span"
@@ -301,27 +394,46 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
                     '--_from': round(start),
                     '--_size': round(end - start + (travel ? distance : 0)),
                     '--_ratio': travel ? (end - start) / (end - start + distance) : undefined,
+                    '--_layer': layerOf(index),
+                    '--_before': spanReach?.get(index)?.before,
+                    '--_after': spanReach?.get(index)?.after,
                   }}
                 />
                 {span.open === true && end < 100 ? (
                   <span
                     className={styles.tail} data-ov-part="tail" data-ov-tone={span.tone}
                     data-ov-travel={travel ? 'tail' : undefined}
-                    style={{ '--_from': round(end), '--_size': round(100 - end), '--_ratio': travel ? (100 - end - distance) / (100 - end) : undefined }}
+                    style={{ '--_from': round(end), '--_size': round(100 - end), '--_ratio': travel ? (100 - end - distance) / (100 - end) : undefined, '--_layer': layerOf(index) }}
                   />
                 ) : null}
               </Fragment>
             );
           })}
-          {row.marks?.map((mark, index) => (
-            <span key={index} {...dataAttributes(tip(mark.label))} className={styles.mark} data-ov-part="mark" data-ov-tone={mark.tone} data-ov-edge={ends?.edges[index] ? 'end' : undefined} style={{ '--_at': round(scale(mark.at)) }}>
-              {mark.icon === undefined ? null : <Icon name={mark.icon} size={12} />}
-            </span>
-          ))}
+          {row.marks?.map((mark, index) => {
+            const chosen = own(mark.id), Mark = chosen ? 'button' : 'span';
+            return (
+              <Mark
+                key={mark.id === undefined ? index : `id:${mark.id}`}
+                type={chosen ? 'button' : undefined}
+                tabIndex={chosen ? -1 : undefined}
+                aria-label={chosen ? mark.label : undefined}
+                aria-pressed={chosen ? mark.id === selectedItem : undefined}
+                data-ov-item={chosen ? mark.id : undefined}
+                {...dataAttributes(tip(mark.label))}
+                className={styles.mark}
+                data-ov-part="mark"
+                data-ov-tone={mark.tone}
+                data-ov-edge={ends?.edges[index] ? 'end' : undefined}
+                style={{ '--_at': round(scale(mark.at)), '--_layer': items ? spans.length + 1 : undefined, '--_before': markReach?.get(index)?.before, '--_after': markReach?.get(index)?.after }}
+              >
+                {mark.icon === undefined ? null : <Icon name={mark.icon} size={12} />}
+              </Mark>
+            );
+          })}
         </span>
       </span>
       {hasValue ? (
-        <span className={styles.valueCell}>
+        <span className={styles.valueCell} aria-hidden={items || undefined}>
           {row.value === undefined ? null : (
             <span className={styles.value} data-ov-part="value" data-ov-clip="">
               {row.value}
@@ -335,7 +447,7 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
         </span>
       ) : null}
       {row.duration === undefined ? null : (
-        <span className={styles.duration} data-ov-part="duration" data-ov-clip="">
+        <span className={styles.duration} aria-hidden={items || undefined} data-ov-part="duration" data-ov-clip="">
           {row.duration}
         </span>
       )}
@@ -345,13 +457,13 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
 
 /**
  * Rows of spans, ticks at a cadence and marks on one axis: a duration drawn as a bar, a wait as stripes, a window as a line with a wall at each end, a repeating check as a line of ticks. The axis is the domain's, with three to five ticks on 1, 2 and 5 times a power of ten,
- * the caller's number for each and the unit once, after the last; every row shares it, and the columns of the labels, the chips and the values. A row is an image, or one button with `onSelect`, named by its label and everything it draws. Nothing outside the domain is
+ * the caller's number for each and the unit once, after the last; every row shares it, and the columns of the labels, the chips and the values. A row is an image, or one button with `onSelect`, named by its label and everything it draws. A span or mark with an `id` is a button of its own then: the row stays one Tab stop, and Left and Right go through what is on it in the order of time. Nothing outside the domain is
  * drawn outside the lane. A `now` line crosses every row. A window is on the line of the ticks and the marks of its row, and a mark that stands at its end caps it: the line ends in the glyph. A `caption` is the name of the group, in the empty cell of the axis row. Props are
  * closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
  * @icon calendar-clock
  */
-export function Timeline({ label, caption, domain, format, unit, rows, now, live = false, playback, selectedId, onSelect, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
+export function Timeline({ label, caption, domain, format, unit, rows, now, live = false, playback, selectedId, selectedItem, onSelect, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
   const [start, end] = domain;
   const axis = useMemo(() => axisOf(start, end), [start, end]);
   const { scale, ticks } = axis;
@@ -384,9 +496,16 @@ export function Timeline({ label, caption, domain, format, unit, rows, now, live
       data-ov-interactive={interactive ? 'true' : undefined}
       data-ov-live={live ? 'true' : undefined}
       onClick={onSelect === undefined ? undefined : (event) => {
-        const button = event.target instanceof Element ? event.target.closest('button[data-ov-row]') : null;
-        if (button?.parentElement === event.currentTarget) {
-          onSelect(button.getAttribute('data-ov-row')!);
+        const target = event.target instanceof Element ? event.target : null, row = target?.closest('[data-ov-row]');
+        if (row?.parentElement !== event.currentTarget) {
+          return;
+        }
+
+        const id = row.getAttribute('data-ov-row')!, item = target?.closest('button[data-ov-item]')?.getAttribute('data-ov-item');
+        if (item == null) {
+          onSelect(id);
+        } else {
+          onSelect(id, item);
         }
       }}
     >
@@ -423,6 +542,7 @@ export function Timeline({ label, caption, domain, format, unit, rows, now, live
           hasValue={hasValue}
           interactive={interactive}
           selected={row.id === selectedId}
+          selectedItem={row.id === selectedId ? selectedItem : undefined}
           moving={row.id === movingId}
           cursor={distance ? now?.at : undefined}
           distance={distance}

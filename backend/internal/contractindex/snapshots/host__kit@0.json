@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 43,
+  "revision": 44,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:cb980f2a4851053b418a628b1d90545320ac004cf6b87681b41650df77ffb002",
+  "digest": "sha256:835e3cc62e009361aaccb251e182d081adc8f9897a198edde3b187d03134921a",
   "items": [
     {
       "key": "export:AccessChip",
@@ -363,7 +363,7 @@
     },
     {
       "key": "export:CollectionFooterStatusAction",
-      "since": 43
+      "since": 44
     },
     {
       "key": "export:CollectionNumber",
@@ -5239,7 +5239,7 @@
     },
     {
       "key": "member:CollectionFooterProps.status.action",
-      "since": 43
+      "since": 44
     },
     {
       "key": "member:CollectionFooterProps.status.busy",
@@ -5287,11 +5287,11 @@
     },
     {
       "key": "member:CollectionFooterStatusAction.label",
-      "since": 43
+      "since": 44
     },
     {
       "key": "member:CollectionFooterStatusAction.onSelect",
-      "since": 43
+      "since": 44
     },
     {
       "key": "member:CollectionTotal.kind",
@@ -10538,6 +10538,10 @@
       "since": 0
     },
     {
+      "key": "member:Matrix.supportsColumnGroups",
+      "since": 43
+    },
+    {
       "key": "member:Matrix.supportsFillViewport",
       "since": 0
     },
@@ -10688,6 +10692,10 @@
     {
       "key": "member:MatrixProps.layout",
       "since": 0
+    },
+    {
+      "key": "member:MatrixProps.markAlign",
+      "since": 43
     },
     {
       "key": "member:MatrixProps.pending",
@@ -16370,6 +16378,10 @@
       "since": 0
     },
     {
+      "key": "member:TimelineMark.id",
+      "since": 43
+    },
+    {
       "key": "member:TimelineMark.label",
       "since": 0
     },
@@ -16434,6 +16446,10 @@
       "since": 0
     },
     {
+      "key": "member:TimelineProps.selectedItem",
+      "since": 43
+    },
+    {
       "key": "member:TimelineProps.unit",
       "since": 0
     },
@@ -16488,6 +16504,10 @@
     {
       "key": "member:TimelineSpan.from",
       "since": 0
+    },
+    {
+      "key": "member:TimelineSpan.id",
+      "since": 43
     },
     {
       "key": "member:TimelineSpan.label",

@@ -281,6 +281,58 @@ export function FillViewport() {
   </div>;
 }
 
+const PLACES: ReadonlyArray<readonly [group: string, names: readonly string[]]> = [['Development', ['dev']], ['Acceptance and load tests', ['qa']], ['Staging', ['stg-eu', 'stg-us']], ['Production', ['prod-eu', 'prod-us', 'prod-ap', 'prod-ca']]];
+const placed = (places: typeof PLACES): readonly MatrixHeader[] => places.flatMap(([label, names]) => names.map((name) => ({ id: name, label: name, group: { id: label, label: `${label} ${String(names.length)}` }, markSample: [{}, { icon: true, text: '2.4.0' }] })));
+const CLUSTERS = placed(PLACES);
+const FORTY = placed(['Development', 'Testing', 'Staging', 'Production'].map((label, i) => [label, Array.from({ length: [4, 6, 10, 20][i]! }, (_, n) => `${label.slice(0, 4).toLowerCase()}-${String(n + 1)}`)]));
+const APPS: readonly MatrixHeader[] = Array.from({ length: 60 }, (_, i) => ({ id: String(i), label: `team-${String(i % 7)}/service-${String(i + 1)}` }));
+const WELL: MatrixMark = { label: 'Ready', icon: 'dot', tone: 'muted' };
+const BROKEN: MatrixMark = { label: 'Degraded', icon: 'status-error', tone: 'error' };
+function running(row: string, column: string): readonly MatrixMark[] | null {
+  const n = Number(row) + column.length;
+  if (n % 11 === 0) {
+    return null;
+  }
+
+  const behind = column.startsWith('prod') && Number(row) % 3 === 0;
+  return [n % 13 === 0 ? BROKEN : WELL, behind ? { label: 'Version 2.3.1, behind 2.4.0', icon: 'arrow-down', text: '2.3.1', tone: 'warning' } : { label: 'Version 2.4.0', text: '2.4.0' }];
+}
+
+/** Columns that belong together share a heading. With the marks at the start, health, sign and version each keep one line. */
+export const ColumnGroups = () => (
+  <div className={styles.fluid}>
+    <Matrix layout="expanded" columnSizing="content" markAlign="start" label="Versions by cluster" corner="App" rows={APPS} columns={CLUSTERS} viewport={{ maxRows: 10 }} cell={running} />
+  </div>
+);
+
+/** The name of a group stays beside the pinned names until the last of its columns has passed. */
+export const ManyColumnGroups = () => (
+  <div className={styles.fluid}>
+    <Matrix layout="expanded" columnSizing="content" markAlign="start" label="Versions in forty clusters" corner="App" rows={APPS} columns={FORTY} viewport={{ maxRows: 10 }} cell={running} />
+  </div>
+);
+
+/** Without a viewport every row is there, and the pinned names are as wide as the longest of them. */
+export const ColumnGroupsWholeTable = () => (
+  <div className={styles.fluid}>
+    <Matrix label="Versions of six apps" corner="App" markAlign="start" rows={APPS.slice(0, 6)} columns={FORTY} cell={running} />
+  </div>
+);
+
+/** Controls in the corner make the pinned names wider. The headings stop beside them. */
+export function ColumnGroupsWithControls() {
+  const [behind, setBehind] = useState(false);
+  const [health, setHealth] = useState(true);
+  return (
+    <div className={styles.fluid}>
+      <Matrix layout="expanded" columnSizing="content" markAlign="start" label="Versions of the apps that are behind" corner="App"
+        cornerControl={<><Checkbox label="Only what is behind" checked={behind} onCheckedChange={setBehind} /><Checkbox label="With what is not healthy" checked={health} onCheckedChange={setHealth} /></>}
+        rows={behind ? APPS.filter(({ id }) => Number(id) % 3 === 0) : APPS} columns={FORTY} viewport={{ maxRows: 10 }}
+        cell={(row, column) => running(row, column)?.slice(health ? 0 : 1) ?? null} />
+    </div>
+  );
+}
+
 /** The quiet first-load state keeps the actual headings in place, without inventing rows or marks. */
 export const Pending = () => (
   <div className={styles.frame}>
