@@ -18,6 +18,7 @@ const (
 	aliasPrefix   = levelPrefix * titleWeight
 	typoScore     = 40 * keywordWeight
 	phraseBonus   = 120
+	samePercent   = 75
 	// A word shorter than this has no typo: one edit of it names too much.
 	minTypoRunes = 5
 	// A shorter word than this matches only where it stands whole, or as the start of a name of the type.
@@ -97,13 +98,15 @@ func literalScore(word string, w *entryWords) (int, bool) {
 type queryWord struct {
 	text    string
 	letters uint64
+	// also are the words that say the same ([sameAs]).
+	also []string
 }
 
 func newQueryWord(text string) queryWord {
 	if utf8.RuneCountInString(text) < minTypoRunes || !strings.ContainsFunc(text, unicode.IsLetter) {
-		return queryWord{text: text, letters: 0}
+		return queryWord{text: text, letters: 0, also: sameAs(text)}
 	}
-	return queryWord{text: text, letters: letters(text)}
+	return queryWord{text: text, letters: letters(text), also: sameAs(text)}
 }
 
 // near says that the runes of two words leave one edit between them possible: one edit brings at most one rune that the
@@ -171,6 +174,11 @@ func scoreWords(words []queryWord, phrase string, w *entryWords, left *int) (mat
 	var loose, strict matches
 	for i, word := range words {
 		best, named := literalScore(word.text, w)
+		// A word that says the same counts for less than the word itself, and names no kind.
+		for _, same := range word.also {
+			score, _ := literalScore(same, w)
+			best = max(best, score*samePercent/percent)
+		}
 		strict.add(i, best, named)
 		if best == 0 && typo(word, w, left) {
 			best = typoScore

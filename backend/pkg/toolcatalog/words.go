@@ -269,7 +269,8 @@ func wordsOfEntry(e *Entry) entryWords {
 // stopWords are the words of a sentence that name nothing.
 func stopWord(word string) bool {
 	switch word {
-	case "the", "a", "an", "to", "of", "in", "on", "for", "my", "all", "and", "with", "from", "this", "that":
+	case "the", "a", "an", "to", "of", "in", "on", "for", "my", "all", "and", "with", "from", "this", "that",
+		"what", "why", "did", "does":
 		return true
 	}
 	return false
