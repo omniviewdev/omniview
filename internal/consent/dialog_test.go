@@ -707,3 +707,31 @@ func TestAPageThatIsNotFollowedHasNoSignsOfLife(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
 	require.Equal(t, http.StatusGone, call(d, http.MethodPost, alivePath, allowedWindowStamp, "").Code)
 }
+
+// A raise puts the window under whatever the person was pressing: what they press then was not meant for it.
+func TestARaiseHoldsBackEveryAnswerForTheGuard(t *testing.T) {
+	const guard = 700 * time.Millisecond
+	for _, answer := range []string{validAnswer, `{"challenge":"private-nonce","approved":false}`} {
+		synctest.Test(t, func(t *testing.T) {
+			input, parent := io.Pipe()
+			defer func() { _ = input.Close() }()
+			d := newWarmTestDialog(t.Context())
+			d.onRaise = func() {}
+			go d.receive(input)
+			body, err := encodePayload(testFrame(), maxPromptBytes)
+			require.NoError(t, err)
+			require.NoError(t, writePacket(parent, body))
+			synctest.Wait()
+			issueTestPrompt(t, d)
+			time.Sleep(time.Second)
+			_, err = parent.Write(raiseOf(testFrame().Request.ID))
+			require.NoError(t, err)
+			synctest.Wait()
+
+			time.Sleep(guard - time.Millisecond)
+			require.NotEqual(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, answer).Code)
+			time.Sleep(time.Millisecond)
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, answer).Code, "the question still stands")
+		})
+	}
+}

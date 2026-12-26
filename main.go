@@ -74,6 +74,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	"github.com/omniviewdev/omniview/backend/window"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	"github.com/omniviewdev/omniview/internal/atscreen"
 	"github.com/omniviewdev/omniview/internal/auditgate"
 	"github.com/omniviewdev/omniview/internal/bootstrap"
 	"github.com/omniviewdev/omniview/internal/builtinplugins/grafana"
@@ -927,7 +928,7 @@ func main() {
 	broker := actions.NewBroker(presenter, actions.WithPluginNames(func(id string) string {
 		meta, _ := pluginManager.GetPluginMeta(id)
 		return meta.Name
-	}))
+	}), actions.WithPresence(atscreen.Here))
 	endings := resourceController.Endings(presenter)
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)

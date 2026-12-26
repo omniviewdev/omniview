@@ -303,7 +303,7 @@ func markAsking(ctx context.Context, question string) func() {
 	return func() { recording.setAsking("") }
 }
 
-// openQuestion says in the record of a run that its question is before the person. The asker ends it when it has its answer or gives up, and the window may let go
+// openQuestion says in the record of a run that it asks, in the line and before the person. The asker ends it when it has its answer or gives up, and the window may let go
 // of the question later than that, or only then get to it.
 type openQuestion struct {
 	mu       sync.Mutex
@@ -331,7 +331,7 @@ func (q *openQuestion) end() {
 // reserveQuestion takes the place of the caller's question before the work it is about is prepared, or says why none can be asked.
 func (h *Hub) reserveQuestion(ctx context.Context) (*seat, error) {
 	request, _ := invocation.FromContext(ctx)
-	place, reason := h.broker.reserve(ctx, string(request.Principal().Kind()))
+	place, reason := h.broker.reserve(ctx, string(request.Principal().Kind()), request.Principal().Holder())
 	if reason != "" {
 		return nil, consentRefusal(reason)
 	}
@@ -340,13 +340,7 @@ func (h *Hub) reserveQuestion(ctx context.Context) (*seat, error) {
 
 // askSeated is askApprover in a place already held for the question; nil takes one now.
 func (h *Hub) askSeated(ctx context.Context, place *seat, confirmation access.Confirmation) error {
-	request, _ := invocation.FromContext(ctx)
-	principal := request.Principal()
-	confirmation.Kind = string(principal.Kind())
-	confirmation.SessionID = principal.Owner()
-	confirmation.InvocationID = request.ID()
-	confirmation.GrantID, _, _ = principal.Grant()
-	if err := h.cleanSubject(&confirmation); err != nil {
+	if err := h.completeQuestion(ctx, &confirmation); err != nil {
 		return err
 	}
 
@@ -364,6 +358,17 @@ func (h *Hub) askSeated(ctx context.Context, place *seat, confirmation access.Co
 		return heedCall(ctx)
 	}
 	return consentRefusal(reason)
+}
+
+// completeQuestion says in a question whose it is, and cleans what it names.
+func (h *Hub) completeQuestion(ctx context.Context, confirmation *access.Confirmation) error {
+	request, _ := invocation.FromContext(ctx)
+	principal := request.Principal()
+	confirmation.Kind = string(principal.Kind())
+	confirmation.SessionID = principal.Owner()
+	confirmation.InvocationID = request.ID()
+	confirmation.GrantID, _, _ = principal.Grant()
+	return h.cleanSubject(confirmation)
 }
 
 // expiredConfirmationError is the error of a question that nobody answered in time. It is a TIMEOUT to every caller that reads only the class; a page's run tells it
@@ -389,6 +394,8 @@ func consentRefusal(reason string) error {
 		return context.Canceled
 	case confirmationTimedOut:
 		return expiredConfirmationError{resourcev2.NewError("TIMEOUT", hostactivity.QuestionExpired)}
+	case confirmationUnseen:
+		return resourcev2.NewError("RESOURCE_LIMIT", "The confirmation was never shown: others came first.")
 	case confirmationBusy:
 		return resourcev2.NewError("RESOURCE_LIMIT", "Too many confirmations are waiting.")
 	case confirmationInternal:
@@ -712,28 +719,19 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	return recording, err
 }
 
-func (h *Hub) approveAction(ctx context.Context, plugin string, action *preparedAction, fix *fixRun) error {
-	stamp, err := sourceStamp(ctx, action.source)
-	if err != nil {
-		return err
-	}
-	if err = h.checkStart(ctx, plugin, *action); err != nil {
-		return err
-	}
-	if err = action.observation.checkAgainst(action.observation, action.Request.Action); err != nil {
-		return err
-	}
+// actionQuestion is what the person is asked about an action, as it is now.
+func (h *Hub) actionQuestion(ctx context.Context, plugin string, action *preparedAction, fix *fixRun, stamp Stamp) (access.Confirmation, error) {
 	request, _ := invocation.FromContext(ctx)
 	confirmation, err := actionConfirmation(action, request.Target(), stamp.Changes)
 	if err != nil {
-		return err
+		return access.Confirmation{}, err
 	}
 	confirmation.PageOf = pageOf(ctx, request.Target())
 	if lent := loanOf(ctx); lent != nil {
 		confirmation.Borrowed = new(lent.plugins)
 		if confirmation.Borrowed.Given = confirmation.Parameters; confirmation.Borrowed.Given == nil {
 			if confirmation.Borrowed.Given, err = givenParameters(action.Request.Input); err != nil {
-				return err
+				return access.Confirmation{}, err
 			}
 		}
 		confirmation.Parameters = nil
@@ -750,6 +748,31 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 		evidence := h.Evidence(ctx, plugin, action.Request.Route, action.Request.Reference)
 		confirmation.DependentCounts, confirmation.LinkedEvidence = &evidence.Counts, evidence.Linked
 	}
+	return confirmation, nil
+}
+
+func (h *Hub) approveAction(ctx context.Context, plugin string, action *preparedAction, fix *fixRun) error {
+	stamp, err := sourceStamp(ctx, action.source)
+	if err != nil {
+		return err
+	}
+	if err = h.checkStart(ctx, plugin, *action); err != nil {
+		return err
+	}
+	if err = action.observation.checkAgainst(action.observation, action.Request.Action); err != nil {
+		return err
+	}
+	confirmation, err := h.actionQuestion(ctx, plugin, action, fix, stamp)
+	if err != nil {
+		return err
+	}
+	ctx = withFreshQuestion(ctx, func(ctx context.Context) (access.Confirmation, error) {
+		fresh, readErr := h.actionQuestion(ctx, plugin, action, fix, stamp)
+		if readErr == nil {
+			readErr = h.completeQuestion(ctx, &fresh)
+		}
+		return fresh, readErr
+	})
 	if err = h.askApprover(ctx, confirmation); err != nil {
 		return err
 	}

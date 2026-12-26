@@ -122,8 +122,8 @@ func (d *dialog) receive(parent io.Reader) {
 			return
 		}
 		// The window comes to the front for its own question alone.
-		if isMeant && d.onRaise != nil {
-			d.onRaise()
+		if isMeant {
+			d.toFront()
 		}
 	}
 }

@@ -34,6 +34,9 @@ const QuestionExpired = "The confirmation expired."
 // QuestionDeclined is the detail of a run whose question was not answered with yes.
 const QuestionDeclined = "The request was not approved."
 
+// QuestionInLine stands for the id of a question that waits for its turn: no window shows it.
+const QuestionInLine = "in line"
+
 // StoppedByPerson is why a run ended that a person stopped.
 const StoppedByPerson = "Stopped by you."
 

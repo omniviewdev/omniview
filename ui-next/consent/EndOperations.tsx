@@ -26,7 +26,9 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
-        onDecision(false);
+        if (isArmed) {
+          onDecision(false);
+        }
       }
     };
 
@@ -34,7 +36,7 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [stopping, onDecision]);
+  }, [stopping, isArmed, onDecision]);
 
   return (
     <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId}>
@@ -53,7 +55,9 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
       <footer className={styles.footer}>
         <FormActions
           cancel={stopping ? undefined : { label: unsaved ? KEEP_EDITING : KEEP_RUNNING, onSelect: () => {
-            onDecision(false);
+            if (isArmed) {
+              onDecision(false);
+            }
           } }}
           primary={{
             label,

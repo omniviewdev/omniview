@@ -43,6 +43,10 @@ const renderGrace = 250 * time.Millisecond
 // that nobody sees run late, and its requests do not.
 const aliveInterval = time.Second
 
+// raiseGuard is how long no answer counts after the window was brought to the front: what the person was pressing then was not meant for it. The page holds back
+// its answers for as long when it gets the focus, and does not hear of a raise where it had it.
+const raiseGuard = 700 * time.Millisecond
+
 type decision uint8
 
 const (
@@ -86,6 +90,8 @@ type dialog struct {
 	changed chan struct{}
 	// lost says that the page is gone, which is no answer of the person.
 	lost bool
+	// raised is when the window was last brought to the front.
+	raised time.Time
 }
 
 func newDialog(parent context.Context, assets fs.FS) *dialog {
@@ -95,7 +101,7 @@ func newDialog(parent context.Context, assets fs.FS) *dialog {
 		ctx: ctx, stop: stop, assets: assets, chosen: make(chan struct{}), ready: make(chan struct{}),
 		rendered: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, onRaise: nil, beat: nil, mu: sync.Mutex{},
 		prompt: unarmed, anchor: nil, height: 0, decision: pending, document: false, issued: false, drawn: false,
-		followed: false, change: nil, changed: make(chan struct{}), lost: false,
+		followed: false, change: nil, changed: make(chan struct{}), lost: false, raised: time.Time{},
 	}
 }
 
@@ -188,9 +194,25 @@ func (d *dialog) follow(change access.EndChange) {
 	close(d.changed)
 	d.changed = make(chan struct{})
 	d.mu.Unlock()
-	if change.Raise && d.onRaise != nil {
+	if change.Raise {
+		d.toFront()
+	}
+}
+
+// toFront brings the window to the front, and holds back every answer for a moment.
+func (d *dialog) toFront() {
+	d.mu.Lock()
+	d.raised = time.Now()
+	d.mu.Unlock()
+	if d.onRaise != nil {
 		d.onRaise()
 	}
+}
+
+func (d *dialog) isGuarded() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return time.Since(d.raised) < raiseGuard
 }
 
 func (d *dialog) canShow() bool {
@@ -491,6 +513,10 @@ func (d *dialog) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	if !answer.authentic(challenge) {
 		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if d.isGuarded() {
+		w.WriteHeader(http.StatusTooEarly)
 		return
 	}
 	if !d.choose(*answer.Approved) {
