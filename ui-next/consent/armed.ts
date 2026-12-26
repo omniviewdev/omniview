@@ -8,9 +8,25 @@ const ARMING_MS = 700;
  * while that moment runs (`isHeld`): a page without the focus gets no key and no click that was on its way elsewhere, and may never get it (a window that was not made key,
  * a press by an assistive technology), so a no held back there would leave a person who could not say no. Each time the page loses the focus the moment begins anew.
  * A page may have the focus and never be told: a press that finds it so begins the moment.
+ *
+ * `refusedNos` counts the noes that the host took none of yet, as its window had only just appeared: each holds the answers back for the moment too, so that the press
+ * does not look taken.
  */
-export function useArmed(): { readonly isArmed: boolean; readonly isHeld: boolean } {
+export function useArmed(refusedNos = 0): { readonly isArmed: boolean; readonly isHeld: boolean } {
   const [guard, setGuard] = useState<'away' | 'held' | 'armed'>('away');
+  const [waitedOut, setWaitedOut] = useState(0);
+  useEffect(() => {
+    if (refusedNos === 0) {
+      return undefined;
+    }
+
+    const timer = setTimeout(() => {
+      setWaitedOut(refusedNos);
+    }, ARMING_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [refusedNos]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
@@ -44,5 +60,6 @@ export function useArmed(): { readonly isArmed: boolean; readonly isHeld: boolea
     };
   }, []);
 
-  return { isArmed: guard === 'armed', isHeld: guard === 'held' };
+  const isRefused = refusedNos > waitedOut;
+  return { isArmed: guard === 'armed' && !isRefused, isHeld: guard === 'held' || isRefused };
 }

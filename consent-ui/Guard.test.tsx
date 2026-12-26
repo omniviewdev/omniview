@@ -31,6 +31,7 @@ async function show(isFocused: boolean) {
   return {
     prompt,
     focus,
+    fetch,
     pass: async (ms: number) => act(async () => {
       vi.advanceTimersByTime(ms);
     }),
@@ -118,6 +119,26 @@ it('says beside Cancel to wait, as it does beside the command, while the guard r
   expect(cancel).toHaveAccessibleDescription('Wait a moment to enable Cancel');
   await shown.pass(GUARD_MS);
   expect(cancel).not.toHaveAttribute('aria-disabled');
+});
+
+// The host takes no answer as its window appears. A no it refused says so, as one the page holds back does, and the next press after that counts.
+it('says to wait beside Cancel when the host took no answer yet, and takes the press after', async () => {
+  const shown = await show(false);
+  shown.fetch.mockResolvedValueOnce(new Response(null, { status: 425 }));
+  const cancel = shown.prompt.getByRole('button', { name: 'Cancel' });
+  fireEvent.click(cancel);
+  await shown.pass(0);
+  expect(cancel).toHaveAttribute('aria-disabled', 'true');
+  expect(cancel).toHaveAccessibleDescription('Wait a moment to enable Cancel');
+  await shown.pass(GUARD_MS - 1);
+  fireEvent.click(cancel);
+  await shown.pass(0);
+  expect(shown.answers()).toEqual([false]);
+  await shown.pass(1);
+  expect(cancel).not.toHaveAttribute('aria-disabled');
+  fireEvent.click(cancel);
+  await shown.pass(0);
+  expect(shown.answers()).toEqual([false, false]);
 });
 
 it('takes no yes on a page that never got the focus', async () => {

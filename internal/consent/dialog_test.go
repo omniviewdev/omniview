@@ -544,6 +544,19 @@ func TestWindowWaitsForTheRenderedSignalOnlyBriefly(t *testing.T) {
 			require.Equal(t, started, time.Now(), "a page that says so must not wait out the grace")
 		})
 	})
+	// A busy machine draws late: a window shown ahead of it stands empty and then changes its size.
+	t.Run("page draws late", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			d := newWarmTestDialog(t.Context())
+			shown := waiting(d)
+			serve(t, d)
+			time.Sleep(time.Second)
+			synctest.Wait()
+			require.Empty(t, shown, "the window waits for the first content")
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+			require.True(t, <-shown)
+		})
+	})
 	t.Run("page never says so", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			d := newWarmTestDialog(t.Context())
@@ -737,6 +750,26 @@ func TestARaiseHoldsBackEveryAnswerForTheGuard(t *testing.T) {
 
 			time.Sleep(guard - time.Millisecond)
 			require.NotEqual(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, answer).Code)
+			time.Sleep(time.Millisecond)
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, answer).Code, "the question still stands")
+		})
+	}
+}
+
+// A key that was typed for another window reaches the page as the question appears, before the page is told that it has the focus: the host takes no answer then.
+func TestNoAnswerCountsAsTheWindowAppears(t *testing.T) {
+	for _, answer := range []string{validAnswer, `{"challenge":"private-nonce","approved":false}`} {
+		synctest.Test(t, func(t *testing.T) {
+			d := newTestDialog(t.Context())
+			issueTestPrompt(t, d)
+			time.Sleep(time.Second)
+			shown := false
+
+			d.show(func() { shown = true })
+
+			require.True(t, shown)
+			time.Sleep(raiseGuard - time.Millisecond)
+			require.Equal(t, http.StatusTooEarly, call(d, http.MethodPost, answerPath, allowedWindowStamp, answer).Code)
 			time.Sleep(time.Millisecond)
 			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, answer).Code, "the question still stands")
 		})

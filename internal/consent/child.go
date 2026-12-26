@@ -276,8 +276,10 @@ func showConsentWhenReady(app *application.App, view *application.WebviewWindow,
 			placeWindow(app, view, d.placement(), d.contentHeight())
 			// No smaller than it is shown: its facts and its commands stay in view together.
 			view.SetMinSize(windowMinWidth, view.Bounds().Height)
-			view.Show()
-			view.Focus()
+			d.show(func() {
+				view.Show()
+				view.Focus()
+			})
 		}
 	})
 }

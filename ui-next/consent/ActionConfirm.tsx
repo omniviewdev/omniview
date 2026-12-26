@@ -478,7 +478,7 @@ export function ActionConfirm({ request, ...rest }: ActionConfirmProps) {
   return request.stage === 'end-operations' ? <EndOperations request={request} {...rest} /> : <Question request={request} {...rest} />;
 }
 
-function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) {
+function Question({ request, onDecision, refusedNos, onContentHeight }: ActionConfirmProps) {
   const titleId = useId();
   const messageId = useId();
   const factsId = useId();
@@ -494,7 +494,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  const { isArmed, isHeld } = useArmed();
+  const { isArmed, isHeld } = useArmed(refusedNos);
   useContentHeight({ root, header, scroller }, `${String(open)} ${String(isMore)}`, onContentHeight);
 
   useEffect(() => {

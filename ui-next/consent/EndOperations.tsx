@@ -9,13 +9,13 @@ import { useContentHeight } from './contentHeight';
 type Props = Omit<ActionConfirmProps, 'request'> & { readonly request: Extract<ActionConfirmProps['request'], { readonly stage: 'end-operations' }> };
 
 /** The question before an end of the app, a plugin or a connection cuts off running operations, and then the wait for them to stop. */
-export function EndOperations({ request: { title, label = '', operations, stopping, alsoEnds, unsaved, discards }, onDecision, onContentHeight }: Props) {
+export function EndOperations({ request: { title, label = '', operations, stopping, alsoEnds, unsaved, discards }, onDecision, refusedNos, onContentHeight }: Props) {
   const titleId = useId();
   const root = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   useContentHeight({ root, header, scroller }, `${title} ${String(operations.length)}`, onContentHeight);
-  const { isArmed, isHeld } = useArmed();
+  const { isArmed, isHeld } = useArmed(refusedNos);
   const keep = unsaved ? KEEP_EDITING : KEEP_RUNNING;
 
   // The wait has no answer that takes it back.

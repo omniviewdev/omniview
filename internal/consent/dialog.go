@@ -36,15 +36,16 @@ const (
 )
 
 // renderGrace is how long the window stays hidden for a page that has its
-// prompt but has not said it drew it. A page that says so shows at once.
-const renderGrace = 250 * time.Millisecond
+// prompt but has not said it drew it. A page that says so shows at once, and a
+// busy machine draws late: this is for a page that never says it.
+const renderGrace = 2 * time.Second
 
 // aliveInterval is how long the answer to a page that says it lives is held back: the page says it again on the answer. Timers of a page
 // that nobody sees run late, and its requests do not.
 const aliveInterval = time.Second
 
-// raiseGuard is how long no answer counts after the window was brought to the front: what the person was pressing then was not meant for it. The page holds back
-// its answers for as long when it gets the focus, and does not hear of a raise where it had it.
+// raiseGuard is how long no answer counts after the window appeared or was brought to the front: what the person was pressing then was not meant for it. The page
+// holds back its answers for as long when it is told that it got the focus, but keys reach it before that, and it does not hear of a raise where it had it.
 const raiseGuard = 700 * time.Millisecond
 
 type decision uint8
@@ -90,7 +91,7 @@ type dialog struct {
 	changed chan struct{}
 	// lost says that the page is gone, which is no answer of the person.
 	lost bool
-	// raised is when the window was last brought to the front.
+	// raised is when the window last appeared or was brought to the front.
 	raised time.Time
 }
 
@@ -199,11 +200,22 @@ func (d *dialog) follow(change access.EndChange) {
 	}
 }
 
+// show puts the window on the screen for the first time, and holds back every answer for a moment.
+func (d *dialog) show(present func()) {
+	d.holdBack()
+	present()
+}
+
+// holdBack refuses every answer for raiseGuard from now.
+func (d *dialog) holdBack() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.raised = time.Now()
+}
+
 // toFront brings the window to the front, and holds back every answer for a moment.
 func (d *dialog) toFront() {
-	d.mu.Lock()
-	d.raised = time.Now()
-	d.mu.Unlock()
+	d.holdBack()
 	if d.onRaise != nil {
 		d.onRaise()
 	}

@@ -171,6 +171,8 @@ type OnTheme = (theme: unknown) => void;
 export type ActionConfirmProps = {
   readonly request: Confirmation;
   readonly onDecision: (isApproved: boolean) => void;
+  /** How often the host took no answer yet to a no: each time the question holds its Cancel back for a moment, and says so. */
+  readonly refusedNos?: number;
   /**
    * Say, in CSS pixels, the height at which the page shows all of its content, whatever height the window has now.
    * Say it after each commit that can change it. The host sizes the window to it. A page that never says it keeps
@@ -523,6 +525,7 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
   const [state, setState] = useState<PageState>({ phase: 'loading' });
   const [signals] = useState(windowSignals);
   const answered = useRef(false);
+  const [refusedNos, setRefusedNos] = useState(0);
 
   useEffect(() => {
     const lifetime = new AbortController();
@@ -570,7 +573,7 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
     return <p role={hasError ? 'alert' : 'status'}>{statusText[state.phase]}</p>;
   }
 
-  return <Confirm request={state.prompt.request} onContentHeight={signals.height} onDecision={isApproved => {
+  return <Confirm request={state.prompt.request} refusedNos={refusedNos} onContentHeight={signals.height} onDecision={isApproved => {
     // One answer at a time, and never again a decision the host may have received. The question stays until the host has taken the answer: it may still change.
     if (answered.current) {
       return;
@@ -583,6 +586,9 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
           setState({ phase: 'sent' });
         } else {
           answered.current = false;
+          if (!isApproved) {
+            setRefusedNos(count => count + 1);
+          }
         }
       },
       () => {
