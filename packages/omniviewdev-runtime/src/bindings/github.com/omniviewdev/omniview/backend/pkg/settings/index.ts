@@ -14,6 +14,7 @@ export {
     CommitResult,
     ConnectionResult,
     ConnectionSetting,
+    PickOutcome,
     Scope,
     Snapshot,
     ThemeSelection

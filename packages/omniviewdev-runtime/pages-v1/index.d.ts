@@ -288,6 +288,9 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // It is the OWNER's: a detail page and a custom page have it, and a contributor, a list page, an overview and a sidebar never do (decision A29). The host binds it to the plugin whose page it is, so a page names a connection of its own plugin and of no other (a key that is not one of its connections in this window is answered `failed`). A refusal is an answer and never a rejection: `invalid` has the plugin's own words for each setting it refused (at most 16, each cut to 256 characters) and changes nothing; `corrupt` is stored values the host cannot read, which only `resetAll` clears, and it empties EVERY connection's values of the plugin, which a page says where it asks. `write` with `clearAll: true` clears every value ONE connection holds, those the plugin no longer uses too, which `clear` cannot name.
 // A plugin that ran in this session and has stopped answers from the host's store with `running: false`, and one that has not run in it is `notRunning`; a `value` is in effect only while `running` and `inSync`. An integer or a float is its DIGITS, a string (`'9007199254740993'`), because a page's JSON.parse rounds it. `subscribe` takes no key, for the events are the plugin's: it calls its listener in every window after a change of the plugin's settings, of either level, when the plugin starts, stops or falls out of or into step with its stored values, and when the window's connection to the host's events comes back (a change may have gone by while it was down), and tells nothing of what changed; a listener that throws does not stop the others. What it reads is the person's own and goes nowhere else: not to another plugin, a contributor's facts, the console or a log.
 //
+// Asking the person for a folder is minor, on the terms of the open verbs (LH1): a custom page's `settings` gains ONE NEW optional member that the HOST fills in, `pickFolder`. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and drawn as before. (3) A host that predates it leaves
+// the member absent, which a plugin that uses it tests for. It names a setting of the page's own plugin and of no other, and it answers what came of it, never a path.
+//
 // Confirmed resource deletion adds optional members only. An older host leaves `context.deleteResources` absent and ignores list and detail answers about deletion. The host binds the action to the owner's current page and connection, asks before sending any mutation, and reports each outcome. Acceptance does not mean the resource disappeared.
 //
 // The log feed of a set of sources (LOGS-MS S4b) is minor, on the terms of the panel handle: what a plugin hands over to `ctx.panel.logs.open` says more, and every member it says it with is NEW and optional. `LogFeedSourceV1` gains `label`, `state`, `message`, `replay`, `selected`, `pinned`, `waitingReason` and `code`;
@@ -775,6 +778,9 @@ export type ConnectionSettingsResultV1 =
 
 export type ConnectionSettingsResetV1 = { readonly ok: true } | { readonly ok: false; readonly reason: 'invalid' | 'notRunning' | 'unsupported' | 'corrupt' | 'failed' };
 
+/** What came of `settings.pickFolder`: the folder is in the setting now, it is saved there and in effect only after a restart (the plugin did not take it, or may not have: the page says so), it was there already, the person chose none, it could not be added, or the window has no dialog for it. */
+export type PickFolderResultV1 = 'added' | 'saved' | 'there' | 'cancelled' | 'failed' | 'unavailable';
+
 /** The settings of each connection of this plugin (LH5), for a person's action or a read; `key` is `ConnectionV1.key`. `write` sets the values of `set` and clears the settings of `clear`, or with `clearAll` clears everything the connection holds and does nothing else. `resetAll` empties EVERY connection's values of the plugin and never refuses as `invalid`. `subscribe` takes no key: its listener is called after any change of the plugin's connection settings. */
 export type ConnectionSettingsV1 = {
   readonly read: (key: string) => Promise<ConnectionSettingsResultV1>;
@@ -844,7 +850,15 @@ export type CustomPageContextV1 = ContextV1 & {
    * What the page asks of the window's Settings (LH1). `open` shows Settings on THIS plugin's own page and no other: in the desktop app the Settings window, on that page, and in a browser the Settings sheet, which it opens on that page. The plugin is not in the call: the host binds it to the plugin whose page makes it. A plugin
    * that declares no settings has no page there, and Settings opens on its first page. For a person's action; a call is held to the page that made it, as `setParams` is. Absent on a host that predates it: a plugin tests for it.
    */
-  readonly settings?: { readonly open: () => void } | undefined;
+  readonly settings?: {
+    readonly open: () => void;
+    /**
+     * Asks the person, in the native dialog of this window, for a folder to add to the setting `setting` of THIS plugin, which must be declared as a list with `AllowFolders`. The host adds the folder; the page is told what came of it and never
+     * the path, so it asks its own plugin for what it may show. It opens for a person's press, once for each, and one dialog is open at a time. It never rejects. `unavailable`: the window has no such dialog, as in a browser; `open` shows the
+     * setting, where a path is typed. No agent is offered it. Absent on a host that predates it: a plugin tests for it.
+     */
+    readonly pickFolder?: ((setting: string) => Promise<PickFolderResultV1>) | undefined;
+  } | undefined;
   /**
    * The quick view of one thing the page shows (LH4c): `show(record)` draws it in the window's right region beside the page, `show(null)` drops it, and a new record replaces the old in place. Its admission, its lifecycle (what drops it, and that the host does not call `onClose` for that), its callbacks and its bounds are written once, in the paragraph at the head of this file and in `InspectRecordV1`. Call it from a
    * person's action or from `useEffect`, never while rendering. A page that keeps something open mirrors its own state, which brings the view back after the host dropped it with the page: `useEffect(() => { inspector?.show(open === undefined ? null : { ...recordOf(open), onClose: () => { setOpen(undefined); } }); }, [inspector, open]);` where `onClose` only means "the person closed it". A call is held to

@@ -1,7 +1,7 @@
-import { screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setting } from '../model/testing';
-import type { HostSetting } from '../model/types';
+import type { HostSetting, PickOutcome, SettingsClient } from '../model/types';
 import { mount, settle, teardown } from '../testing';
 
 afterEach(teardown);
@@ -102,5 +102,79 @@ describe('a row', () => {
     await m.user.click(screen.getByRole('switch', { name: 'Gate' }));
     await settle(m.clock);
     expect(screen.queryByText('Turn on Gate first.')).toBeNull();
+  });
+});
+
+const RESTART = 'Restart required to apply.';
+
+describe('a list of files or folders', () => {
+  const files = { enabled: true, multiple: true, allowFolders: false, relative: false };
+  const lists = [
+    setting('files', 'text', 'Config files', '', ['/a'], { fileSelection: files }),
+    setting('folders', 'text', 'App folders', '', [], { fileSelection: { ...files, allowFolders: true } }),
+    setting('relative', 'text', 'Relative files', '', [], { fileSelection: { ...files, relative: true } }),
+    setting('words', 'text', 'Words', '', ['x']),
+  ];
+
+  async function openLists(browse: SettingsClient['browse']) {
+    const m = await mount({ prepare: host => {
+      host.plugin({ id: 'example', name: 'Example', description: '', icon: '' }, lists);
+      Object.assign(host.client, { browse });
+    } });
+    await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'Config files{Enter}');
+    return m;
+  }
+
+  it('is browsed for in the window that has a dialog, and in no other', async () => {
+    await openLists(undefined);
+    expect(screen.queryByRole('button', { name: 'Browse…' })).toBeNull();
+    teardown();
+    await openLists(async () => 'cancelled');
+    expect(screen.getAllByRole('button', { name: 'Browse…' })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Browse…', description: 'Add a file to Config files' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Browse…', description: 'Add a folder to App folders' })).toBeInTheDocument();
+  });
+
+  it('shows what the host added, and says why nothing was', async () => {
+    let answer: (outcome: PickOutcome) => void = () => undefined;
+    const browse = vi.fn<NonNullable<SettingsClient['browse']>>(async () => new Promise((resolve) => {
+      answer = resolve;
+    }));
+    const m = await openLists(browse);
+    const button = screen.getByRole('button', { name: 'Browse…', description: 'Add a file to Config files' });
+    const press = async (outcome: PickOutcome) => {
+      await m.user.click(button);
+      await act(async () => {
+        answer(outcome);
+        await Promise.resolve();
+      });
+      await settle(m.clock);
+    };
+
+    await press('there');
+    expect(browse).toHaveBeenCalledExactlyOnceWith({ kind: 'plugin', pluginId: 'example' }, 'files');
+    expect(screen.getByText('It is in the list already.')).toBeInTheDocument();
+    await press('cancelled');
+    expect(screen.queryByText('It is in the list already.')).toBeNull();
+    await press('failed');
+    expect(screen.getByText('Couldn’t add it.')).toBeInTheDocument();
+    await press('busy');
+    expect(screen.getByText('Another dialog is open.')).toBeInTheDocument();
+    await m.user.click(button);
+    await m.user.click(button);
+    expect(browse).toHaveBeenCalledTimes(5);
+    await act(async () => {
+      await m.host.client.commit({ kind: 'plugin', pluginId: 'example' }, { files: ['/a', '/b'] });
+      answer('added');
+    });
+    await settle(m.clock);
+    expect(screen.getByRole('textbox', { name: 'Config files, path 2' })).toHaveValue('/b');
+    expect(screen.queryByText('Another dialog is open.')).toBeNull();
+
+    // Saved, and not in effect: the row says what it says after any commit that ended so, until one is taken.
+    await press('saved');
+    expect(screen.getByText(RESTART)).toBeInTheDocument();
+    await press('added');
+    expect(screen.queryByText(RESTART)).toBeNull();
   });
 });

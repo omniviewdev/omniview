@@ -2,7 +2,7 @@ import { compileSchema, createFormStore, sameValue, type FormStore, type Json, t
 import { modelOf, type SettingsModel } from './adapter';
 import { MATERIAL_FIELDS, materialResetBlock } from './material';
 import { createPluginPages, type SettingsPlugins } from './pluginPages';
-import { HOST_SCOPE, type HostSnapshot, type SettingsClient, type SettingsScope } from './types';
+import { HOST_SCOPE, type HostSnapshot, type PickOutcome, type SettingsClient, type SettingsScope } from './types';
 
 export type { PluginPage, PluginInventory } from './pluginPages';
 
@@ -50,6 +50,8 @@ export type ScopeSession = {
   readonly announcements: Announcements;
   /** Asks the host whether one value of one setting of this scope would be accepted, without touching the form. The answer a plugin's page gets of `validate`. */
   readonly validate: (fieldId: string, value: Json, values?: Readonly<Record<string, Json>>) => Promise<{ readonly valid: boolean; readonly message?: string | undefined }>;
+  /** Adds a path that the person chooses in the window's dialog to the list `fieldId`. Undefined where the window has no dialog, or the field is no list of paths that takes one. */
+  readonly browse?: ((fieldId: string) => (() => Promise<PickOutcome>) | undefined) | undefined;
   /** Stops listening to the host, abandons what is in flight and disposes the form. */
   readonly dispose: () => void;
 };
@@ -152,6 +154,15 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
 
   const waiting = (): readonly string[] => [...new Set([...hostWaiting, ...unapplied])];
 
+  /** A value that the host saved and could not take into effect waits for a restart, as one that declares so does. */
+  const takenOrNot = (id: string, taken: boolean): void => {
+    if (taken) {
+      unapplied.delete(id);
+    } else {
+      unapplied.add(id);
+    }
+  };
+
   const check: RemoteValidator = async ({ id, value }) => {
     if (disposed || state.phase !== 'ready') {
       throw new Error('Settings unavailable.');
@@ -219,12 +230,7 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
         applied[id] = value;
       }
 
-      // The host saved it and could not take it into effect: it waits for a restart, as one that declares so does.
-      if (result.applied && !result.uncertain) {
-        unapplied.delete(id);
-      } else {
-        unapplied.add(id);
-      }
+      takenOrNot(id, result.applied && !result.uncertain);
     }
 
     hostWaiting = after.pendingRestart;
@@ -630,6 +636,24 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     resetMaterial,
     changedSinceOpen,
     revertToOpen,
+    browse: (fieldId) => {
+      const { browse } = client;
+      if (browse === undefined || state.phase !== 'ready' || !state.model.browsable.includes(fieldId)) {
+        return undefined;
+      }
+
+      const id = state.model.wireKeys[fieldId] ?? fieldId;
+      return async () => {
+        const outcome = await browse(scope, id).catch(() => 'failed' as const);
+        // The host tells every window of the change; this one asks at once, so that the row never waits for a lost event.
+        if (outcome === 'added' || outcome === 'saved') {
+          takenOrNot(fieldId, outcome === 'added');
+          void refresh(0);
+        }
+
+        return outcome;
+      };
+    },
     validate: async (fieldId, value, values = {}) => check({ id: fieldId, value, values, signal: new AbortController().signal }),
     refresh: () => {
       retries = 0;

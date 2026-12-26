@@ -9,17 +9,21 @@ import { pageClock } from './clock';
 import { createLiveStatusStore, type LiveStatusClient, type LiveStatusStore } from './model/liveStatus';
 import { createRecordedStore, type RecordedClient, type RecordedStore } from './model/recordedConnections';
 import { createSettingsSession, type SettingsSession } from './model/session';
-import type { SettingsClient, SettingsRequest, SettingsWindowClient } from './model/types';
+import type { PickOutcome, SettingsClient, SettingsRequest, SettingsWindowClient } from './model/types';
 import { FIND_MORE_THEMES_EVENT } from './useFindMoreThemes';
 
 // PluginInfo.capabilities comes from the backend handshake; metadata.capabilities is only the manifest.
 const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/enablement_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/dev_install_complete', 'plugin/dev_reload_complete', 'plugin/recovered', 'plugin/unloaded'] as const;
+
+const OUTCOMES: readonly PickOutcome[] = ['added', 'saved', 'there', 'cancelled', 'failed', 'busy', 'unavailable'];
+const outcomeOf = (word: string): PickOutcome => OUTCOMES.find((known) => known === word) ?? 'failed';
 
 export function runtimeClient(): SettingsClient {
   return {
     snapshot: async (scope) => SettingsService.GetSnapshot(scope),
     validate: async (scope, id, value) => SettingsService.Validate(scope, id, value),
     commit: async (scope, values) => SettingsService.Commit(scope, values),
+    browse: !isNativeWindow() ? undefined : async (scope, id) => outcomeOf(await SettingsService.BrowsePath(scope, id)),
     inventory: async () => ((await PluginManager.ListPlugins()) ?? [])
       .filter(({ capabilities }) => capabilities?.includes(PluginCapability.Settings))
       .map(({ id, metadata, iconUrl, revision, phase, extension }) => ({

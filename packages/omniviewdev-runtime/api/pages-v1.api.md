@@ -178,7 +178,10 @@ export type CustomPageContextV1 = ContextV1 & {
     readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
     readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
     readonly openExternal?: ((address: string) => Promise<OpenExternalResultV1>) | undefined;
-    readonly settings?: { readonly open: () => void } | undefined;
+    readonly settings?: {
+        readonly open: () => void;
+        readonly pickFolder?: ((setting: string) => Promise<PickFolderResultV1>) | undefined;
+    } | undefined;
     readonly inspector?: { readonly show: (record: InspectRecordV1 | null) => void; readonly hasRoom?: (() => boolean) | undefined } | undefined;
     readonly extensions?: {
         readonly menu: (outlet: MenuOutlet, scopeKey: string, own: readonly MenuItem[], about?: string) => readonly MenuItem[] | MenuSource;
@@ -1045,6 +1048,9 @@ export type PanelV1 = {
         readonly logs?: PanelSessionsV1 & { readonly useMenuOutlet?: never };
     }) | undefined;
 };
+
+// @public
+export type PickFolderResultV1 = 'added' | 'saved' | 'there' | 'cancelled' | 'failed' | 'unavailable';
 
 // @public
 export type PortForwardEndReasonV1 =

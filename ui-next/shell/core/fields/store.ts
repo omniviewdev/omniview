@@ -190,7 +190,7 @@ function viewOf(spec: CompiledField): FieldSpecView {
     step: c.step,
     integer: c.integer,
     maxLength: c.maxLength,
-    pathKind: spec.kind === 'path' ? c.pathKind : undefined,
+    pathKind: spec.kind === 'path' || (spec.kind === 'list' && c.item === 'path') ? c.pathKind : undefined,
     extensions: c.extensions,
     item: spec.kind === 'list' ? c.item : undefined,
     display: spec.display,

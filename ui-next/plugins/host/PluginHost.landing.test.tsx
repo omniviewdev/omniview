@@ -9,11 +9,14 @@ import { memoryStorage } from '../../shell/session/testing';
 import type { ConnectionVerbResultV1, ContributionV1, CustomPageContextV1, InspectRecordV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
+import type * as folderPicker from './folderPicker';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, type HostRoute } from './route';
 
 // jsdom makes no press that is a person's: each look is at a new one.
+const { pickFolder } = vi.hoisted(() => ({ pickFolder: vi.fn<(plugin: string, setting: string) => Promise<string>>() }));
+vi.mock('./folderPicker', async (original) => ({ ...(await original<typeof folderPicker>()), pickFolder }));
 vi.mock('./presses', () => {
   let presses = 0;
   return { countPresses: () => undefined, lastPress: () => {
@@ -861,6 +864,21 @@ describe('a custom page that changes its own parameters', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Acme all' })).toBeInTheDocument();
     expect(openSettingsWindow).toHaveBeenCalledExactlyOnceWith('/settings?section=plugins&plugin=acme');
+  });
+
+  it('asks for a folder for a setting of its own plugin, and not from a page that has left', async () => {
+    pickFolder.mockResolvedValue('added');
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const { user } = mount(navigated(), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} }, userActivation: () => true });
+    expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
+    const left = given.settings?.pickFolder;
+    expect(await left?.('folders')).toBe('added');
+    expect(pickFolder).toHaveBeenCalledExactlyOnceWith('acme', 'folders');
+
+    await user.click(screen.getByRole('link', { name: 'Show south' }));
+    expect(await screen.findByText(`Connection: ${SOUTH}`)).toBeInTheDocument();
+    expect(await left?.('folders')).toBe('failed');
+    expect(pickFolder).toHaveBeenCalledTimes(1);
   });
 
   it('opens an address outside the app through the host for a press, and not from a page that has left or while no press is under way', async () => {
