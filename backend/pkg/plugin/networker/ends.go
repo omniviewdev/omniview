@@ -42,9 +42,13 @@ type held struct {
 }
 
 // is says whether it is the forward that was created at created. A plugin may give an id again, so an id alone may be of a later forward than the one a caller means.
-// 0, or a plugin that does not say when, leaves the id to tell.
+// 0, or a plugin that does not say when, leaves the id to tell. A window's time may be a millisecond later: the engine of macOS rounds a part of one that Go cuts.
 func (h *held) is(created int64) bool {
-	return created == 0 || h == nil || h.session.CreatedAt.IsZero() || h.session.CreatedAt.UnixMilli() == created
+	if created == 0 || h == nil || h.session.CreatedAt.IsZero() {
+		return true
+	}
+	late := created - h.session.CreatedAt.UnixMilli()
+	return late >= -1 && late <= 1
 }
 
 // restart is one start again. The controller's mu guards it.

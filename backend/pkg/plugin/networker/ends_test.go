@@ -56,7 +56,7 @@ func (p *tunnels) StartPortForwardSession(_ *sdktypes.PluginContext, opts networ
 	if port == 0 {
 		port = 40000
 	}
-	return &networker.PortForwardSession{ID: id, State: networker.SessionStateActive, LocalPort: port, CreatedAt: time.UnixMilli(int64(len(p.started)))}, nil
+	return &networker.PortForwardSession{ID: id, State: networker.SessionStateActive, LocalPort: port, CreatedAt: time.UnixMilli(int64(len(p.started)) * 1000)}, nil
 }
 
 func (p *tunnels) ListPortForwardSessions(*sdktypes.PluginContext) ([]*networker.PortForwardSession, error) {
@@ -352,14 +352,15 @@ func TestACloseIsForTheForwardItNames(t *testing.T) {
 		c.mu.Unlock()
 		require.Equal(t, id, start(t, c), "the plugin gives the id again")
 		var gone *apperror.AppError
-		_, err := c.ClosePortForwardSession(id, 1)
+		_, err := c.ClosePortForwardSession(id, 1000)
 		require.ErrorAs(t, err, &gone)
 		require.Equal(t, apperror.TypeSessionNotFound, gone.Type)
-		_, err = c.RestartPortForwardSession(context.Background(), id, 1)
+		_, err = c.RestartPortForwardSession(context.Background(), id, 1000)
 		require.ErrorAs(t, err, &gone)
 		require.Equal(t, apperror.TypeSessionNotFound, gone.Type)
 		require.Empty(t, plugin.closed)
-		_, err = c.ClosePortForwardSession(id, 2)
+		// A window may read the time a millisecond later than it is: an engine rounds what Go cuts.
+		_, err = c.ClosePortForwardSession(id, 2001)
 		require.NoError(t, err)
 		require.Equal(t, []string{id}, plugin.closed)
 		pass()
@@ -377,7 +378,7 @@ func TestAForwardThatStartsAgainUnderItsOwnIDRuns(t *testing.T) {
 		require.Equal(t, id, again.ID)
 		require.Empty(t, plugin.closed)
 		require.Equal(t, 1, c.CountSessions("p", "c"))
-		_, err = c.ClosePortForwardSession(id, 2)
+		_, err = c.ClosePortForwardSession(id, 2001)
 		require.NoError(t, err)
 		pass()
 	})
