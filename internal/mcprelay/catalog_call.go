@@ -46,7 +46,7 @@ func callCatalogTool() *mcp.Tool {
 // callReadCatalogTool is the listing of the call of an entry that only reads.
 func callReadCatalogTool() *mcp.Tool {
 	return entryCallTool(callReadToolName, "Call read tool", true,
-		"Run one read that a search found; describe it first. It changes nothing.")
+		"Run one read that a search found. Describe it first.")
 }
 
 func entryCallTool(name, title string, reads bool, description string) *mcp.Tool {

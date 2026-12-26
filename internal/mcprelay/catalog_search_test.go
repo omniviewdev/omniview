@@ -345,7 +345,7 @@ func pageOf(t *testing.T, snapshot toolcatalog.Snapshot, query toolcatalog.Query
 	}
 	frame := newReplyFrame(context.Background(), "omniview", kindTools, "")
 	frame.identifies, frame.textOnly = searchIdentifier, true
-	result, err := searchPage(snapshot, open, query, projected, frame)
+	result, err := searchPage(snapshot, open, query, projected, nil, frame)
 	require.NoError(t, err)
 	var out searchAnswer
 	require.NoError(t, json.Unmarshal([]byte(body(t, blockText(t, result.Content[0]))), &out))
@@ -482,7 +482,7 @@ func TestAPageOverTheReplySizeIsNotSearchedAgain(t *testing.T) {
 	}
 	frame := newReplyFrame(context.Background(), "omniview", kindTools, "")
 	frame.size, frame.identifies, frame.textOnly = 1, searchIdentifier, true
-	result, err := searchPage(snapshot, open, toolcatalog.Query{Text: "widget", Limit: 20}, true, frame)
+	result, err := searchPage(snapshot, open, toolcatalog.Query{Text: "widget", Limit: 20}, true, nil, frame)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	assert.Equal(t, len(snapshot.Entries), judged)
@@ -504,7 +504,7 @@ func TestASearchStopsWithItsRead(t *testing.T) {
 				return errorResult("no read"), nil //nolint:nilerr // The reply says it.
 			}
 			publishPolicy(h.relay, func(c *Config) { c.Global.Preset = actions.PresetReadOnly })
-			_, stopped = h.relay.searchAnswer(agent, read, call, json.RawMessage(`{"query":"namespaces"}`))
+			_, stopped = h.relay.searchAnswer(agent, read, call, json.RawMessage(`{"query":"namespaces"}`), func(*catalogAccess, toolcatalog.Query) {})
 			record = h.relay.authority.EndRead(read, stopped)
 			return new(mcp.CallToolResult), nil
 		})

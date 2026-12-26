@@ -395,7 +395,6 @@ func groupCall(operation, resourceType string, arguments map[string]any) map[str
 	return args
 }
 
-// conformanceCalls is the table: one call of each kind of reply that the relay makes. A tool of the session that no row calls fails the suite, so a new tool brings its row.
 func (w *conformanceWorld) digest(id string) string {
 	for _, entry := range w.h.relay.Catalog().Snapshot().Entries {
 		if entry.ID == id {
@@ -405,6 +404,7 @@ func (w *conformanceWorld) digest(id string) string {
 	return ""
 }
 
+// conformanceCalls is the table: one call of each kind of reply that the relay makes. A tool of the session that no row calls fails the suite, so a new tool brings its row.
 func (w *conformanceWorld) conformanceCalls() []conformanceCall {
 	const items = "opaque/items"
 	var events, metric, get ToolInfo

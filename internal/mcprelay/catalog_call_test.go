@@ -886,7 +886,7 @@ func BenchmarkCatalogCallResolve(b *testing.B) {
 	}
 	view := &catalogAccess{
 		cfg: DefaultConfig("token"), groups: map[subjectKey]*ToolInfo{}, opGroups: map[string]string{"enumerate": resourceReadGroup},
-		runs: map[toolOn]bool{}, named: map[connectionOf]connectionName{},
+		runs: map[toolOn]bool{}, named: map[connectionOf]bool{}, answers: map[sayGate]sayState{},
 	}
 	for _, tool := range group {
 		view.groups[subjectKey{plugin: "alpha", name: tool.Group, owner: ""}] = &tool

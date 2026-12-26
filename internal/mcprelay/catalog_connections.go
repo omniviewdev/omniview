@@ -26,6 +26,7 @@ const (
 	allowedConnectionAction = "connection-action"
 
 	noteConnectionsUnread  = "The connections of some plugins could not be read. Ask again for more."
+	noteConnectionsRefused = "The connections of a plugin are left out: listing them needs the person's yes, which was not given."
 	connectionsArgsRefused = codeInvalidRequest + ": the arguments of the list cannot be read."
 )
 
@@ -112,6 +113,29 @@ func (a *catalogAccess) connectionRoutes(only string) map[connectionTools][]*Too
 	return routes
 }
 
+// compareRoutes orders routes by plugin, then owner.
+func compareRoutes(a, b connectionTools) int {
+	return cmp.Or(cmp.Compare(a.plugin, b.plugin), cmp.Compare(a.owner, b.owner))
+}
+
+// readsList says whether the list of route is read, whose connection actions are tools. A list that could hold no row is
+// not: its failure would say something of connections that are never listed.
+func (a *catalogAccess) readsList(route connectionTools, tools []*ToolInfo) bool {
+	return a.cfg.PluginOn(route.plugin) && (route.owner != "" || len(tools) > 0 || a.grouped(route.plugin))
+}
+
+// listsAsked are the plugins, of only where it names one, whose list would be read and is asked about.
+func (a *catalogAccess) listsAsked(only string) []string {
+	var plugins []string
+	for route, tools := range a.connectionRoutes(only) {
+		if a.readsList(route, tools) && a.asker(sayGate{plugin: route.plugin, connection: ""}) != nil {
+			plugins = append(plugins, route.plugin)
+		}
+	}
+	slices.Sort(plugins)
+	return slices.Compact(plugins)
+}
+
 // grouped says whether plugin has a published tool that acts on a resource type and the discover tool that it needs.
 func (a *catalogAccess) grouped(plugin string) bool {
 	return a.groups[subjectKey{plugin: plugin, name: discoverGroup, owner: ""}] != nil && slices.ContainsFunc([]string{resourceReadGroup, resourceWriteGroup, resourceActionGroup, resourceTelemetryGroup}, func(group string) bool {
@@ -149,12 +173,9 @@ func (r *Relay) catalogConnections(
 	if r.connections == nil {
 		return rows, 0, complete
 	}
-	sorted := slices.SortedFunc(maps.Keys(routes), func(a, b connectionTools) int {
-		return cmp.Or(cmp.Compare(a.plugin, b.plugin), cmp.Compare(a.owner, b.owner))
-	})
+	sorted := slices.SortedFunc(maps.Keys(routes), compareRoutes)
 	for _, route := range sorted {
-		// A list that could hold no row is not read: its failure would say something of connections that are never listed.
-		if !view.cfg.PluginOn(route.plugin) || route.owner == "" && len(routes[route]) == 0 && !view.grouped(route.plugin) {
+		if !view.readsList(route, routes[route]) || !view.may(sayGate{plugin: route.plugin, connection: ""}) {
 			continue
 		}
 		listed, err := r.lentOrOwn(ctx, route)
@@ -260,7 +281,7 @@ func connectionIdentifier(member, value string) bool {
 }
 
 // listCatalogConnections is the handler of [connectionsToolName].
-func (r *Relay) listCatalogConnections(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (r *Relay) listCatalogConnections(request context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	answer := func(session, ctx context.Context, call BoundRead) (*mcp.CallToolResult, error) {
 		var args struct {
 			Plugin string `json:"plugin"`
@@ -269,6 +290,11 @@ func (r *Relay) listCatalogConnections(ctx context.Context, req *mcp.CallToolReq
 			return errorResult(connectionsArgsRefused), errArgumentsRefused
 		}
 		view := r.catalogAccess()
+		// The list of a plugin's connections is given after the question that its list_connections asks.
+		refused := false
+		for _, plugin := range view.listsAsked(args.Plugin) {
+			refused = !r.ask(request, req, view, sayGate{plugin: plugin, connection: ""}) || refused
+		}
 		rows, notOffered, complete := r.catalogConnections(session, view, r.builder.Snapshot().Inventory.Connected, args.Plugin)
 		var note string
 		switch {
@@ -276,10 +302,12 @@ func (r *Relay) listCatalogConnections(ctx context.Context, req *mcp.CallToolReq
 			note = noteReading
 		case !complete:
 			note = noteConnectionsUnread
+		case refused:
+			note = noteConnectionsRefused
 		}
 		frame := newReplyFrame(ctx, ident.HostPlugin, kindConnections, "")
 		frame.size, frame.identifies, frame.textOnly = call.Budget().ResponseBytes, connectionIdentifier, true
 		return connectionsReply(frame, rows, notOffered, note)
 	}
-	return r.catalogRead(ctx, req.Session, ConnectionsList, connectionsToolName, answer)
+	return r.catalogRead(request, req.Session, ConnectionsList, connectionsToolName, answer)
 }

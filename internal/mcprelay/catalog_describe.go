@@ -54,7 +54,7 @@ const (
 	noteUnread            = "The plugin could not be read. Describe it again."
 	noteDescribeAlone     = "The schema does not fit this reply. Describe it alone."
 	noteSchemaTooLarge    = "The schema is larger than a reply may be."
-	noteNeedsYes          = "The schema needs the person's yes, which was not given."
+	noteNeedsYes          = "Looking at this needs the person's yes, which was not given."
 	askFewerEntries       = "Describe fewer entries."
 	describeArgsRefused   = codeInvalidRequest + ": the arguments of the description cannot be read."
 )
@@ -120,10 +120,10 @@ type describedEntry struct {
 
 func (d *describedEntry) refuse(code, note string) { d.Error, d.Note = code, note }
 
-// unapproved leaves of d what a search shows of its entry, and says why it is no more.
+// unapproved leaves of d the id that was asked for and why nothing is said of it: what the entry is, is what its plugin's
+// discover tool gives, and that was not approved.
 func (d *describedEntry) unapproved() {
-	d.Digest, d.Call = "", ""
-	d.refuse(codeForbidden, noteNeedsYes)
+	*d = describedEntry{ID: d.ID, Error: codeForbidden, Note: noteNeedsYes} //nolint:exhaustruct // Nothing else is said.
 }
 
 type describeReply struct {
@@ -175,45 +175,17 @@ func (r *Relay) describeCatalog(ctx context.Context, req *mcp.CallToolRequest) (
 func (r *Relay) approvedReads(
 	ctx context.Context, req *mcp.CallToolRequest, view *catalogAccess, reads []liveRead, out []describedEntry,
 ) []liveRead {
-	said := map[liveKey]bool{}
 	approved := reads[:0]
 	for _, live := range reads {
-		discover, _ := view.discovery(live.entries[0].entry) // A read is of entries of types, whose discover tool Find saw.
-		if view.cfg.Confirm(live.key.plugin, live.key.connection, *discover) {
-			asked := liveKey{plugin: live.key.plugin, connection: live.key.connection, resourceType: ""}
-			yes, known := said[asked]
-			if !known {
-				yes = r.askToLook(ctx, req, *discover, asked.connection)
-				said[asked] = yes
+		if !r.ask(ctx, req, view, sayGate{plugin: live.key.plugin, connection: live.key.connection}) {
+			for _, described := range live.entries {
+				out[described.at].unapproved()
 			}
-			if !yes {
-				for _, described := range live.entries {
-					out[described.at].unapproved()
-				}
-				continue
-			}
+			continue
 		}
 		approved = append(approved, live)
 	}
 	return approved
-}
-
-// askOnlyKey marks a call that a description makes of a discover tool to ask its question: nothing of it is dispatched.
-type askOnlyKey struct{}
-
-// askToLook asks the person what the catalog operation of discover asks before it looks at connection, and says whether
-// they said yes. It is a call of that operation, so that the question, the audit events and what an answer is remembered
-// by are those of the direct call.
-func (r *Relay) askToLook(ctx context.Context, req *mcp.CallToolRequest, discover ToolInfo, connection string) bool {
-	raw, err := json.Marshal(map[string]any{
-		actions.MCPConnectionID: connection, groupOperationArg: "catalog", argArguments: struct{}{},
-	})
-	if err != nil {
-		return false
-	}
-	result, err := r.callTool(context.WithValue(ctx, askOnlyKey{}, true), req, discover, raw,
-		calledAs{name: discover.MCPName, connections: connectionsToolName, digest: ""})
-	return err == nil && result != nil && !result.IsError
 }
 
 // describeReads reads each live catalog, under one limit for all of them, and starts each named connection once.

@@ -87,6 +87,22 @@ func (p *parsedQuery) add(key filterKey, value string, negated, argument bool) e
 	return nil
 }
 
+// NamedConnections are the connections that q asks for, by its argument or a key of its text, each once; none where the
+// query cannot be read, which its search says.
+func (q Query) NamedConnections() []string {
+	parsed, err := parseQuery(&q)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, f := range parsed.filters {
+		if f.key == keyConnection && !f.negated && !slices.Contains(out, f.value) {
+			out = append(out, f.value)
+		}
+	}
+	return out
+}
+
 // parseQuery reads the text and the arguments of a query, each bounded before any of it is read.
 func parseQuery(q *Query) (parsedQuery, error) {
 	var out parsedQuery
