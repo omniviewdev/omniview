@@ -124,11 +124,12 @@ export function createResolved(host: HostProblems): Resolved {
 
   /** The rows of the table: the head, and where it is open the resolved ones and one line for each connection that was not read, with its times under it. */
   function listedOf({ rows, total, gaps, since }: Omit<ResolvedSnapshot, 'listed'>): readonly Condition[] {
-    if (total === 0 && gaps.length === 0) {
+    // What was not read stands beside what resolved, and is no heading of its own.
+    if (total === 0) {
       return NOTHING.listed;
     }
 
-    const head = lineRow(HEAD, RESOLVED_LABEL, `${total === 0 ? '' : `${COUNT.format(total)} \u00b7 `}since ${since}`, open.has(HEAD));
+    const head = lineRow(HEAD, RESOLVED_LABEL, `${COUNT.format(total)} \u00b7 since ${since}`, open.has(HEAD));
     if (!open.has(HEAD)) {
       return [head];
     }
