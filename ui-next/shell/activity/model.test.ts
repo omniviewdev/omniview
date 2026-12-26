@@ -97,6 +97,11 @@ describe('a batch', () => {
     expect([faceOf(all.ended[0]), reachedOf(all.ended[0]), whyOf(all.ended[0]), classOf(all.ended[0]), listedAs(all.ended[0])]).toEqual([{ role: 'stopped', word: 'Stopped' }, '4 of 9 done', '4 of 9 done', undefined, undefined]);
   });
 
+  it('that a person stopped says what still goes on', () => {
+    const all = read([{ ...parent('cancelled'), batchSize: 9 }, member(1, 'succeeded'), member(2, 'running'), member(3, 'running')]);
+    expect(whyOf(all.ended.find((row) => row.batch?.kind === 'parent') ?? all.ended[0])).toBe('1 of 9 done, 2 running');
+  });
+
   it('that failed says first how many of it did', () => {
     const all = read([{ ...parent('failed'), batchSize: 9 }, member(1, 'succeeded'), member(2, 'failed'), member(3, 'failed')]);
     expect(reachedOf(all.failed[0])).toBe('2 failed, 1 succeeded, 6 left');

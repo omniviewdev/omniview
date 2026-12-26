@@ -15,11 +15,11 @@ const target = (name: string) => ({
 });
 
 /** Deletes alpha and beta, whose ends are these, and says what the window's notices say of it. */
-async function deleted(statuses: ReadonlyArray<DeleteBatchResult['outcomes'][number]['status']>, isTold: boolean, message = '0 succeeded') {
+async function deleted(statuses: ReadonlyArray<DeleteBatchResult['outcomes'][number]['status']>, isTold: boolean, state = 'failed', code = 'FORBIDDEN') {
   const { store } = makeNotices();
   const tellsEnd = vi.fn(async () => isTold);
   const targets = ['alpha', 'beta'].map(target);
-  runBuiltinDelete.mockResolvedValueOnce({ record: { id: 'delete-1', presentation: { message } }, outcomes: targets.map((one, index) => ({ target: one, status: statuses[index], ...(statuses[index] === 'accepted' ? { reference: one.reference } : { error }) })) });
+  runBuiltinDelete.mockResolvedValueOnce({ record: { id: 'delete-1', task: { state } }, outcomes: targets.map((one, index) => ({ target: one, status: statuses[index], ...(statuses[index] === 'accepted' ? { reference: one.reference } : { error: { ...error, code } }) })) });
   const refresh = vi.fn();
   const deletes = createResourceDeletes(store, {} as DeleteActionHost, tellsEnd);
   const owner = OWNER as never;
@@ -40,10 +40,10 @@ describe('a delete that did not all go through', () => {
   });
 
   it.each([[['accepted', 'skipped']], [['skipped', 'skipped']]] as const)('says nothing where a person stopped it: %j', async (statuses) => {
-    expect((await deleted(statuses, false, 'Stopped by you. 1 succeeded')).notices).toEqual([]);
+    expect((await deleted(statuses, false, 'cancelled', 'CANCELLED')).notices).toEqual([]);
   });
 
   it('has its own notice where nothing was sent', async () => {
-    expect(await deleted(['skipped', 'skipped'], true)).toEqual({ notices: ['Couldn’t delete resources'], asked: [] });
+    expect(await deleted(['skipped', 'skipped'], true, 'cancelled', 'NOT_FOUND')).toEqual({ notices: ['Couldn’t delete resources'], asked: [] });
   });
 });

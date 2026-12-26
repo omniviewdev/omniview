@@ -3,12 +3,16 @@ package actions
 import (
 	"context"
 	"errors"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -206,6 +210,74 @@ func TestABatchStoppedHalfwayIsStopped(t *testing.T) {
 			require.Equal(t, string(tc.state), parent.Task.State, parent.Presentation.Message)
 			require.Equal(t, tc.state == sdkaction.OutcomeCancelled, strings.HasPrefix(parent.Presentation.Message, hostactivity.StoppedByPerson), parent.Presentation.Message)
 			require.Equal(t, []string{"deployment-2"}, f.skippedChildren(parent.ID))
+		})
+	}
+}
+
+// readUntilStopped reads each object again until the delete is stopped, but the second one, which the server refuses where refused says why.
+func readUntilStopped(reading chan<- struct{}, refused error) func(context.Context, int) (DeleteRecheck, error) {
+	return func(ctx context.Context, place int) (DeleteRecheck, error) {
+		reading <- struct{}{}
+		if place == 1 && refused != nil {
+			return DeleteRecheck{}, refused
+		}
+		<-ctx.Done()
+		return DeleteRecheck{}, ctx.Err()
+	}
+}
+
+// A stop while the objects are read again takes back what is not sent. An object that the server refused before it is still a failure.
+func TestADeleteStoppedWhileItsObjectsAreReadAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		first error
+		state sdkaction.Outcome
+	}{
+		{"all only read", nil, sdkaction.OutcomeCancelled},
+		{"one refused", resourcev2.NewError("CONFLICT", "It is held."), sdkaction.OutcomeFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newBulkTestFixture(t, 2, false, nil)
+			f.approve()
+			windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))
+			owner, _ := commandWindow(t, windows, 1)
+			input := DeleteBatchRequest{Route: f.input.Requests[0].Route, Targets: nil, Token: strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString()}
+			for _, request := range f.input.Requests {
+				input.Targets = append(input.Targets, DeleteBatchTarget{Reference: request.Reference})
+			}
+			reading := make(chan struct{}, 2)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				_, _ = f.hub.RunNativeDeleteBatch(owner, pipelineGuardPlugin, input, func(ctx context.Context, requests []resourcev2.MutationRequest) (NativeDeletePlan, error) {
+					lifetime, release := context.WithCancel(t.Context())
+					return NativeDeletePlan{
+						Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1, Evidence: make([]*DeleteEvidence, len(requests)), Release: release,
+						Recheck: readUntilStopped(reading, tc.first),
+						Dispatch: func(context.Context, resourcev2.MutationRequest, DeleteDispatchGate) (resourcev2.ResourceReference, error) {
+							t.Error("a stopped delete was sent")
+							return resourcev2.ResourceReference{}, context.Canceled
+						},
+					}, nil
+				})
+			}()
+			ended := func(record hostactivity.Record) bool {
+				return tc.first == nil || record.ParentID != "" && record.FinishedAt != ""
+			}
+			receiveConsentTest(t, reading)
+			receiveConsentTest(t, reading)
+			require.Eventually(t, func() bool { return slices.ContainsFunc(f.activity.Snapshot().Records, ended) }, time.Minute, time.Millisecond)
+			records := f.activity.Snapshot().Records
+			batch := records[slices.IndexFunc(records, func(record hostactivity.Record) bool { return record.ParentID == "" })]
+			frontend := &hostactivity.FrontendService{Service: f.activity, Realm: windows}
+			_, err := frontend.RequestCancellation(owner, batch.ID)
+			require.NoError(t, err)
+			receiveConsentTest(t, done)
+			parent := f.terminal(t, batch.Record)
+			require.Equal(t, string(tc.state), parent.Task.State, parent.Presentation.Message)
+			if tc.first != nil {
+				require.Contains(t, parent.Presentation.Message, "deployment-1: ")
+			}
 		})
 	}
 }

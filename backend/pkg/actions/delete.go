@@ -620,8 +620,8 @@ func (h *Hub) runNativeDeleteChildren(
 		tally.reason += " Verify unconfirmed outcomes before trying again."
 	}
 	title := parent.Current().Presentation.Title
-	// Where each was left for what was read of it, the delete as a whole was refused, and says why.
-	if held == len(requests) {
+	// Where each was left for what was read of it, the delete as a whole was refused, and says why. One that a person stopped ends as any batch does.
+	if held == len(requests) && !byPerson {
 		request, _ := invocation.FromContext(approval.ctx)
 		snapshot := predispatchSnapshot(results[0].held, request.ID())
 		presentation := tally.presentation(title)

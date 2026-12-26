@@ -251,9 +251,6 @@ function snapshotOf(target: ResourceDeleteTargetV1): SnapshotTarget | undefined 
 
 const receiptKey = (connection: string, key: string) => JSON.stringify([connection, key]);
 
-/** How the host begins what the run of a batch says that a person stopped (`StoppedByPerson`). */
-const STOPPED_BY_PERSON = 'Stopped by you.';
-
 /** One request in flight per object. The native lane owns approval and records the result. `tellsEnd`: whether the run of this record is told as failed in this window, which then says it alone. */
 export function createResourceDeletes(notices: NoticesStore, actions: DeleteActionHost, tellsEnd: (id: string) => Promise<boolean>): ResourceDeletes {
   const listeners = new Set<() => void>();
@@ -397,8 +394,8 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           title: 'Deletion requested', severity: 'info', initiator: 'user',
           detail: name ?? `${total} ${total === 1 ? 'resource' : 'resources'}`, source: origin.owner.id,
         });
-      } else if (result.record.presentation.message?.startsWith(STOPPED_BY_PERSON) === true) {
-        // Who stopped it knows.
+      } else if (result.record.task?.state === 'cancelled' && (accepted > 0 || result.outcomes.some((one) => one.status !== 'accepted' && one.error.code === 'CANCELLED'))) {
+        // Who stopped it knows. One that ended so by itself found nothing to delete.
       } else if (result.outcomes.every(({ status }) => status === 'skipped') || !await tellsEnd(result.record.id)) {
         const said = Array.from(left, ([why, names]) => `${names.join(', ')}: ${why}`);
         if (uncertain > 0) {

@@ -384,7 +384,8 @@ export function reachedOf(row: Operation): string | undefined {
 
   const { total, states } = row.batch;
   if (row.state === 'cancelled') {
-    return `${String(states.succeeded)} of ${String(total)} done`;
+    const active = states.running + states.starting + states.paused;
+    return `${String(states.succeeded)} of ${String(total)} done${active > 0 ? `, ${String(active)} running` : ''}`;
   }
 
   const told = (['failed', 'unknown', 'succeeded'] as const).filter((state) => states[state] > 0);
