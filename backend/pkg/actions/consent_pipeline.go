@@ -822,6 +822,23 @@ type batchApproval struct {
 	done        sync.Once
 }
 
+// batchRecordTitle calls the record of a batch by what is done, as its question does not: "Restart 10 Deployments". One object keeps the words of its question, which name it.
+func batchRecordTitle(confirmation access.Confirmation, first *resourcev2.ActionRequest, count int) string {
+	if count == 1 {
+		return strings.TrimSuffix(confirmation.Title, "?")
+	}
+	verb := actionRecordTitle(first)
+	if first.Action == DeleteActionID {
+		verb = deleteLabel
+	}
+	// A type without a name of its own is subjected by its identifier (`resourceSubject`), which is no word for it.
+	noun := "objects"
+	if s := confirmation.Subject; s != nil && s.Kind != "" && s.Kind != confirmation.Target.ResourceType {
+		noun = plural(s.Kind)
+	}
+	return fmt.Sprintf("%s %d %s", verb, count, noun)
+}
+
 // confirmBatch atomically records the parent and its immutable membership
 // before presenting one private native confirmation shared by action and delete.
 func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Confirmation, requests []resourcev2.ActionRequest, cancel func() error) (Recording, []Recording, *batchApproval, error) {
@@ -889,7 +906,7 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		}
 		recordCtx = context.WithValue(wait, consentDispatchKey{}, approval.fences)
 	}
-	parent, children, err := recorder.beginBatch(recordCtx, target.Provider, confirmation.Title, requests, requestCancel)
+	parent, children, err := recorder.beginBatch(recordCtx, target.Provider, batchRecordTitle(confirmation, &requests[0], len(requests)), requests, requestCancel)
 	if err != nil {
 		approval.end()
 		return nil, nil, nil, err
@@ -1036,6 +1053,9 @@ func recordPredispatchSnapshot(recording Recording, snapshot ActionSnapshot) {
 				said = *presentation
 			}
 			said.Details = hostactivity.QuestionDeclined
+			presentation = &said
+		} else if said := recording.Current().Presentation; presentation == nil && isSaidYes(said.Message) {
+			said.Message, said.Details = snapshot.Event.Error.Detail, said.Message
 			presentation = &said
 		}
 		denyRecording(recording, presentation)

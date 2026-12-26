@@ -35,8 +35,10 @@ export type Operation = {
   readonly unanswered?: boolean;
   /** The person who started it said no to its question. */
   readonly declined?: boolean;
-  /** A run of an action that a page or a menu offered: what started it is gone by the time it ends. */
+  /** A run of an action that a page or a menu offered, on one object or on many: what started it is gone by the time it ends. */
   readonly ofAction?: boolean;
+  /** Where the yes of a run that did not succeed came from, as the host kept it: a fact beside its cause, never the cause. */
+  readonly note?: string;
   /** A plugin's own work: neither a person nor an agent started it. */
   readonly own: boolean;
   /** The connection of the work, when the window knows it. */
@@ -70,7 +72,7 @@ export type Operation = {
    * What Cancel may say (S84: only when the producer says `cancellation: available`, never over-promising): `available` for a task that has not finished and says so, with no request pending; `requested` while
    * a request is pending (the host's own, `requested` or `acknowledged`, or ours that is still in flight); else `none`.
    */
-  readonly cancel: 'none' | 'available' | 'requested';
+  readonly cancel: 'none' | 'available' | /** A window of the host's asks whether to stop it. */ 'asking' | 'requested';
   /**
    * A task that finished and needs a look that nobody has had (S81: an active task is never unread, it becomes unread when it finishes): `error` for a failure, `warning` for an unknown outcome, and either one
    * for a task whose record says so (S74: the severity of a finished task is raised by its record, never lowered). `undefined` for a task that is read, one that is still active and one that finished well.
@@ -143,6 +145,8 @@ export type Operations = {
   readonly attach: () => () => void;
   /** The names or connections the window knows changed: every row is made again from the records; a row that comes out the same keeps its object. */
   readonly refresh: () => void;
+  /** Has the host ready its question for a stop, whose yes is `cancel`. `true`: a window of the host's asks it, and nothing is drawn here. Never rejects. */
+  readonly askStop: (id: string, attemptId?: string) => Promise<boolean>;
   /** Asks the host to stop this attempt. Never rejects: a failure goes to `fail`, with a way to ask again. */
   readonly cancel: (id: string, attemptId?: string) => Promise<void>;
   /** Brings the question the operation waits for to the front. Never rejects: what could not be shown goes to `unanswerable`. */

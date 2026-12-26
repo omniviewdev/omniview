@@ -2,6 +2,7 @@ package actions
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -481,6 +482,11 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 		} else {
 			tally.add(outcome)
 		}
+		if tally.reason == "" && (outcome == sdkaction.OutcomeFailed || outcome == sdkaction.OutcomeDenied) {
+			// A plugin's own last words where it had some, else the cause; a denial keeps its cause beside the message.
+			said := child.Current().Presentation
+			tally.reason = cmp.Or(said.Message, said.Details)
+		}
 		// A lost reply may still represent running work, and cancellation
 		// after dispatch does not roll back any effects. Skip the rest.
 		stop = outcome == sdkaction.OutcomeUnknown || code == actionResetRequired ||
@@ -679,8 +685,9 @@ func (t *batchTally) add(outcome sdkaction.Outcome) {
 
 func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 	message := fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped.", t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped)
+	// The reason comes first: a place that has room for a part of the message shows it.
 	if t.reason != "" {
-		message += " " + t.reason
+		message = t.reason + " " + message
 	}
 	return resourcev2.ActivityPresentation{
 		Title: title, Message: message,

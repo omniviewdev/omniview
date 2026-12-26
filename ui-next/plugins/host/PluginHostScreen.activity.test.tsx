@@ -63,6 +63,10 @@ vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => ({
   Browser: { OpenURL: vi.fn() },
 }));
 
+const stopRun = vi.hoisted(() => vi.fn(async (_id: string, _question?: string): Promise<unknown> => undefined));
+const askStop = vi.hoisted(() => vi.fn(async (_id: string) => ({ id: 'q-1' })));
+vi.mock('../../../packages/omniviewdev-runtime/src/activity/client', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), askStop, stopRun }));
+
 vi.mock('./useInstalledPlugins', () => ({ useInstalledPlugins: () => world.inventory }));
 
 vi.mock('./PluginHost', () => ({
@@ -111,6 +115,13 @@ async function drawn(held: Held): Promise<ActivityFeed> {
 
   return feed;
 }
+
+it('stops a run in the way of the host\'s own interface, which reaches the runs of every window', async () => {
+  const feed = await drawn({ records: [], error: undefined, unavailable: undefined });
+  expect(await feed.askStop('r-1')).toEqual({ id: 'q-1' });
+  await feed.cancel('r-1', 'q-1');
+  expect(stopRun).toHaveBeenCalledExactlyOnceWith('r-1', 'q-1');
+});
 
 describe('what the screen\'s tap hands the feed of the tools', () => {
   it('is the records the provider holds, and no sentence while it can observe the service', async () => {

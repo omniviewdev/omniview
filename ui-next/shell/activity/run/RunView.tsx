@@ -5,7 +5,7 @@ import { cleanText } from '../../core/fields/text';
 import { OPERATIONS_ICON } from '../../panel/operations/tool';
 import type { Operation } from '../../panel/operations/types';
 import type { Subject } from '../../panel/subject';
-import { ANSWER, CANCELING, OPEN_ICON, OPENING_RETRY, STOP } from '../../panel/operations/words';
+import { ANSWER, OPEN_ICON, OPENING_RETRY, STOP, stopHeld } from '../../panel/operations/words';
 import { endedWhen, nameOf, reachedOf, trackOf, workedSince } from '../model';
 import { OperationState, stateOf } from '../OperationState';
 import { clock, endedAs, inTrouble, PART_OF, partsOf, rowsOfPhases, RUN_FACES, runningFor, viewOf } from './model';
@@ -164,8 +164,8 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
   const raw = [row.raw, ...(run?.items ?? []).map((item) => (item.raw === undefined ? undefined : `${item.title}: ${item.raw}`))].filter((text) => text !== undefined).join('\n');
   const took = row.active ? elapsed : row.endedAt === undefined ? '' : clock(row.endedAt - workedSince(row));
   const track = row.asks === true || (run !== undefined && row.batch?.kind !== 'parent') ? undefined : trackOf(row);
-  const facts = [placeOf(row), row.source.name, row.actorLabel ?? '', row.attempt !== undefined && row.attempt.number > 1 ? `Attempt ${String(row.attempt.number)}` : ''].filter((fact) => fact !== '');
-  const stopping = row.cancel === 'requested' ? CANCELING : undefined;
+  const facts = [placeOf(row), row.source.name, row.actorLabel ?? '', row.note ?? '', row.attempt !== undefined && row.attempt.number > 1 ? `Attempt ${String(row.attempt.number)}` : ''].filter((fact) => fact !== '');
+  const stopping = stopHeld(row.cancel);
   const isStopGone = row.cancel === 'none';
   const opening = row.retry === 'requested' ? OPENING_RETRY : undefined;
   const stop = () => {

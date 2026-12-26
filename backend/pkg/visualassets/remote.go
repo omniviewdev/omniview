@@ -115,6 +115,8 @@ type RemoteOptions struct {
 	Dir string
 	// Enabled reads resourceVisuals.remoteArtwork.
 	Enabled func() bool
+	// Shown reads whether icons are shown that are on this computer; nil: as Enabled.
+	Shown func() bool
 	// Network is the host's own transport: its proxy and its certificate authorities apply to artwork too.
 	Network *http.Transport
 	// Client defaults to the hardened artwork client over Network; tests replace it.
@@ -164,6 +166,7 @@ type Remote struct {
 	store      Store
 	file       string
 	enabled    func() bool
+	shown      func() bool
 	client     *http.Client
 	now        func() time.Time
 	successTTL time.Duration
@@ -204,11 +207,14 @@ func newRemote(opts RemoteOptions, successTTL, missTTL time.Duration) (*Remote, 
 		return nil, err
 	}
 	r := &Remote{
-		store: opts.Store, file: filepath.Join(opts.Dir, remoteIndexFile), enabled: opts.Enabled,
+		store: opts.Store, file: filepath.Join(opts.Dir, remoteIndexFile), enabled: opts.Enabled, shown: opts.Shown,
 		client: opts.Client, now: opts.Now, successTTL: successTTL, missTTL: missTTL, awayTTL: min(missTTL, remoteAwayTTL),
 		wake: make(chan struct{}, 1), stop: nil, started: time.Time{}, done: sync.WaitGroup{},
 		mu: sync.Mutex{}, entries: make(map[string]remoteEntry), inflight: make(map[string]bool), hosts: make(map[string]*remoteHost), subscribers: make(map[int]func(string, Asset)),
 		nextID: 0, answered: time.Time{}, off: false, saving: nil, closed: false,
+	}
+	if r.shown == nil {
+		r.shown = r.enabled
 	}
 	if r.client == nil {
 		r.client = newArtworkClient(opts.Network)
@@ -287,9 +293,13 @@ func (r *Remote) resolve(raw string, borrow bool) (Asset, bool) {
 	r.mu.Lock()
 	if !enabled {
 		r.off = true
+		held := r.entries[raw].Asset
 		r.mu.Unlock()
-		var none Asset
-		return none, false
+		if held == "" || !r.shown() {
+			var none Asset
+			return none, false
+		}
+		return r.store.Lookup(held)
 	}
 	if r.off {
 		r.off = false
@@ -594,7 +604,26 @@ func (r *Remote) roomLocked(now time.Time, borrow bool) bool {
 			delete(r.entries, raw)
 		}
 	}
+	if borrow && !room() {
+		r.dropReturnedLocked()
+	}
 	return room()
+}
+
+// dropReturnedLocked gives up the place of the borrowed URL that nothing looks at for the longest time, so that the end of
+// a long catalog has its logos too. One with an image goes before one that failed, which would only fail again.
+func (r *Remote) dropReturnedLocked() {
+	var oldest string
+	for raw, entry := range r.entries {
+		if !entry.returned || r.inflight[raw] {
+			continue
+		}
+		held := r.entries[oldest]
+		if better := (entry.Asset != "") != (held.Asset != ""); oldest == "" || (better && entry.Asset != "") || (!better && entry.Used.Before(held.Used)) {
+			oldest = raw
+		}
+	}
+	delete(r.entries, oldest)
 }
 
 // Close stops the scheduler and fetchers.

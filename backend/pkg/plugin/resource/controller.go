@@ -123,6 +123,8 @@ type Controller interface {
 	SetPluginNames(func(pluginID string) string)
 	// SetUnbackedUI installs how to know that an enabled plugin runs window code with no backend ([actions.Hub.SetUnbackedUI]).
 	SetUnbackedUI(func() bool)
+	// Stops asks the person at a window before a run is stopped ([actions.Hub.Stops]).
+	Stops() *actions.Stops
 	// Endings asks, in the window, about the runs that the end of the host, a plugin or a connection would cut off.
 	Endings(actions.EndWindow) *actions.Endings
 	// SetChangeListConsent says whether the consent window of this build draws an apply's change list; without it every apply is refused.

@@ -45,3 +45,17 @@ export const Marked = () => (
     </Stack>
   </VisualSourceProvider>
 );
+
+/** What a page does with the object, on a plate: in the accent, or in the error colour for what removes it. */
+export const MarkedWithPlate = () => (
+  <VisualSourceProvider source={source}>
+    <Stack direction="row" gap={16}>
+      {([20, 24, 32] as const).map((size) => (
+        <Stack key={size} direction="row" gap={16}>
+          <ResourceGlyph visual="res:checkout" fallback="arrow-up" marked="accent" size={size} />
+          <ResourceGlyph visual="res:checkout" fallback="trash" marked="danger" size={size} />
+        </Stack>
+      ))}
+    </Stack>
+  </VisualSourceProvider>
+);

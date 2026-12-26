@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -498,16 +499,38 @@ func (r *nativeRecording) observe(snapshot ActionSnapshot) (bool, error) {
 	presentation := mergeActivityPresentation(r.presentation, r.titled(update), r.contextual)
 	presentation.Run = snapshot.Event.Run
 	if snapshot.Event.Error != nil {
-		// Hub snapshots already carry only public-safe error details.
-		presentation.Details = snapshot.Event.Error.Detail
-		if update == nil && snapshot.Event.Error.Code == observationLostCode {
-			presentation = hostactivity.LostPresentation(presentation, lostWords(snapshot.Event.Error.Detail))
-		}
+		presentation = failedPresentation(presentation, update, snapshot.Event.Error)
 	}
 	if snapshot.ResultUnavailable {
 		presentation.Details = "The action completed, but its result could not be included in the activity update."
 	}
 	return r.finish(r.outcome, &presentation)
+}
+
+// failedPresentation is what the record of a run that ended in problem says: its cause as the message, unless the producer's last word has one of its own. What stood as the message before stays beside it:
+// the note of who said yes, or what was said while the run went on.
+func failedPresentation(p resourcev2.ActivityPresentation, last *resourcev2.ActivityPresentation, problem *apperror.AppError) resourcev2.ActivityPresentation {
+	before := p.Message
+	if last != nil && last.Message != "" {
+		before = ""
+	}
+	note := isSaidYes(before)
+	if note {
+		p.Message = ""
+	}
+	// Hub snapshots already carry only public-safe error details.
+	p.Details = problem.Detail
+	lost := last == nil && problem.Code == observationLostCode
+	if lost {
+		p = hostactivity.LostPresentation(p, lostWords(problem.Detail))
+	}
+	switch {
+	case note:
+		p.Message, p.Details = p.Details, before
+	case !lost && before != "" && problem.Detail != "":
+		p.Message, p.Details = problem.Detail, "Last message: "+before
+	}
+	return p
 }
 
 // lostWords is why a run was lost, by the detail of the event that ended it.

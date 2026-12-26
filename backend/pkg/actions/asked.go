@@ -155,6 +155,15 @@ const (
 	startedFromPage   = "Started from the page"
 )
 
+// isSaidYes reports whether a record's message is what the host wrote of the yes, and no words of anyone about the run.
+func isSaidYes(message string) bool {
+	switch message {
+	case confirmedInDialog, startedFromForm, confirmedOnSheet, startedFromPage:
+		return true
+	}
+	return false
+}
+
 func saidYes(ctx context.Context) string {
 	bound, _ := ctx.Value(approvedDigestKey{}).(string)
 	page := pageLaneOf(ctx) != ""

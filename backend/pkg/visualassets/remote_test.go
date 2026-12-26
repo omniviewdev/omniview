@@ -825,3 +825,60 @@ func TestBorrowedURLsHaveAPartOfTheTable(t *testing.T) {
 	_, borrowed = held(remote)
 	require.Equal(t, remoteBorrowed-1, borrowed)
 }
+
+func TestTheEndOfALongCatalogHasItsLogosToo(t *testing.T) {
+	now := time.Now()
+	r := &Remote{entries: map[string]remoteEntry{}, inflight: map[string]bool{}, started: now.Add(-time.Hour)}
+	at := func(i int) string { return fmt.Sprintf("https://host%d.dev/a.svg", i) }
+	for i := range remoteBorrowed {
+		r.entries[at(i)] = remoteEntry{Borrowed: true, Used: now, Checked: now}
+	}
+	require.False(t, r.roomLocked(now, true), "all are looked at")
+	drop := func(i int, asset string, used time.Duration) {
+		r.entries[at(i)] = remoteEntry{Borrowed: true, returned: true, Asset: asset, Used: now.Add(-used), Checked: now}
+	}
+	drop(1, "", 3*time.Minute)
+	drop(2, "a", time.Minute)
+	drop(3, "b", 2*time.Minute)
+	for _, gone := range []int{3, 2, 1} {
+		require.True(t, r.roomLocked(now, true))
+		require.NotContains(t, r.entries, at(gone))
+		r.entries[fmt.Sprintf("https://new%d.dev/a.svg", gone)] = remoteEntry{Borrowed: true, Used: now, Checked: now}
+	}
+	require.False(t, r.roomLocked(now, true))
+	require.True(t, r.roomLocked(now, false), "a release has its own places")
+}
+
+func TestWhatIsOnThisComputerIsShownWhileNothingMayBeAsked(t *testing.T) {
+	assets, err := Open(t.TempDir())
+	require.NoError(t, err)
+	defer assets.Close()
+	var asks, shows atomic.Bool
+	var calls atomic.Int32
+	asks.Store(true)
+	client := newArtworkClient(nil)
+	client.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(svgOf(`<rect width="9" height="9"/>`))))}, nil
+	})
+	remote, err := newRemote(RemoteOptions{Store: assets, Dir: t.TempDir(), Enabled: asks.Load, Shown: func() bool { return asks.Load() || shows.Load() }, Client: client}, time.Millisecond, time.Millisecond)
+	require.NoError(t, err)
+	defer remote.Close()
+	const held, other = "https://icons.dev/a.svg", "https://icons.dev/b.svg"
+	require.Eventually(t, func() bool { _, ok := remote.Resolve(t.Context(), held); return ok }, 5*time.Second, time.Millisecond)
+
+	asks.Store(false)
+	_, ok := remote.Resolve(t.Context(), held)
+	require.False(t, ok, "off is off")
+	shows.Store(true)
+	time.Sleep(20 * time.Millisecond)
+	before := calls.Load()
+	_, ok = remote.Resolve(t.Context(), held)
+	require.True(t, ok)
+	_, ok = remote.Resolve(t.Context(), other)
+	require.False(t, ok)
+	time.Sleep(30 * time.Millisecond)
+	require.Equal(t, before, calls.Load())
+	asks.Store(true)
+	require.Eventually(t, func() bool { _, ok = remote.Resolve(t.Context(), other); return ok }, 5*time.Second, time.Millisecond)
+}

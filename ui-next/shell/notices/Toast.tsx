@@ -139,7 +139,7 @@ function RecordToast({ item, record, first, late }: { readonly item: ToastItem; 
     >
       <Head severity={record.severity} title={record.title} quiet={quiet} />
       {record.word === '' && record.text === '' ? null : (
-        <div className={styles.message} data-notices-part="message">
+        <div className={styles.message} data-notices-part="message" {...tip(record.text.endsWith('…') && record.details !== '' ? record.details : undefined)}>
           {record.word === '' ? null : <span className={styles.state}>{record.word}</span>}
           {join === 'dot' ? <span aria-hidden="true"> · </span> : join === 'space' ? ' ' : null}
           {record.text === '' ? null : (

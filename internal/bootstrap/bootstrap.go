@@ -44,6 +44,8 @@ type Service struct {
 	PluginRegistryClient *registry.Client
 	// ResourceVisuals receives the resourceVisuals settings before plugins load and on every commit.
 	ResourceVisuals *derived.Engine
+	// ArtworkHold keeps chart icons from being downloaded while the person's choice is not known; nil: it is known.
+	ArtworkHold *coresettings.ArtworkHold
 	// GraphHistory is told when the Resource history settings change, so that what is recorded follows them. Nil records nothing.
 	GraphHistory interface{ SettingsChanged() }
 	// Checks is told when the settings of the checks change, so that what they read follows them. Nil runs none.
@@ -213,5 +215,9 @@ func (b *Service) applyResourceVisuals(values map[string]any) {
 	}
 	document, _ := values["configuration"].(string)
 	remote, _ := values["remoteArtwork"].(bool)
-	b.ResourceVisuals.ApplySettings(document, remote)
+	if b.ArtworkHold.Release() {
+		// The engine asked for nothing while it was held, so it begins again.
+		b.ResourceVisuals.ApplySettings(document, false)
+	}
+	b.ResourceVisuals.ApplySettings(document, remote || b.ArtworkHold.Held())
 }

@@ -119,11 +119,9 @@ func (s *Service) dropActionProgressLocked(id string) {
 // commitObservationEndLocked folds pending progress into the terminal commit.
 // A report that cannot fit the replay budget must not consume space reserved
 // for recording the outcome. Only that pre-I/O failure allows a fallback.
-func (s *Service) commitObservationEndLocked(v storedRecord, explicitPresentation bool, lost string) (sdk.Record, error, error) {
+func (s *Service) commitObservationEndLocked(v storedRecord, explicitPresentation bool, why string) (sdk.Record, error, error) {
 	id := v.Record.ID
-	if lost != "" {
-		v.Record.Presentation = LostPresentation(v.Record.Presentation, lost)
-	}
+	v.Record.Presentation = endedPresentation(v.Record.Presentation, explicitPresentation, why)
 	pending := s.actionProgress[id]
 	if pending == nil {
 		committed, err := s.persistAndPublishLocked(v)
@@ -137,9 +135,7 @@ func (s *Service) commitObservationEndLocked(v storedRecord, explicitPresentatio
 	next.Record.ObservedAt = pending.report.ObservedAt
 	if !explicitPresentation {
 		next.Record.Presentation = pending.report.Presentation
-		if lost != "" {
-			next.Record.Presentation = LostPresentation(next.Record.Presentation, lost)
-		}
+		next.Record.Presentation = endedPresentation(next.Record.Presentation, false, why)
 	}
 	committed, err := s.persistAndPublishLocked(next)
 	var omitted error

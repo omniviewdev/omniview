@@ -351,6 +351,14 @@ func TestBulkStopsAfterLossAndReportsKnownFailure(t *testing.T) {
 	require.Contains(t, parent.Presentation.Message, "1 failed")
 	require.Contains(t, parent.Presentation.Message, "1 unknown")
 	require.Contains(t, parent.Presentation.Message, "1 skipped")
+	require.Equal(t, "Restart deployments 4 objects", parent.Presentation.Title)
+	// Why the first of them failed comes before the tally: a place that has room for a part of the message shows the reason.
+	for _, record := range f.activity.Snapshot().Records {
+		if record.ParentID == parent.ID && record.Source.Resource.Reference.Address.ID == "deployment-1" {
+			require.NotEmpty(t, record.Presentation.Details)
+			require.True(t, strings.HasPrefix(parent.Presentation.Message, record.Presentation.Details+" 1 succeeded"), parent.Presentation.Message)
+		}
+	}
 	require.Equal(t, map[string]string{
 		"deployment-0": "succeeded", "deployment-1": "failed", "deployment-2": "unknown", "deployment-3": "cancelled",
 	}, f.childStates(parent.ID))

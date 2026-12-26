@@ -72,6 +72,15 @@ describe('a toast', () => {
     expect(toast).toHaveAttribute('data-severity', 'info');
   });
 
+  it('has the whole of a sentence that is cut as its tip', async () => {
+    const m = mount();
+    act(() => {
+      m.f.store.notify({ title: 'Couldn’t delete resources', detail: 'web: the workspace may not…', details: 'web: the workspace may not be deleted.', severity: 'error' });
+    });
+    await m.flush();
+    expect(partOf(screen.getByRole('status', { name: 'Error: Couldn’t delete resources' }), 'message')).toHaveAttribute('data-ov-tip', 'web: the workspace may not be deleted.');
+  });
+
   it('is a div, whose role is the one that announces it: ARIA in HTML allows neither alert nor status on an article (axe: aria-allowed-role)', async () => {
     const m = mount();
     act(() => {
