@@ -344,8 +344,8 @@ func newOwnedRecording(service *hostactivity.Service, owner string, started sdka
 func (r *ownedRecording) ID() string { return r.id }
 
 // setAsking is best effort: a question is put whether or not the windows can be told of it.
-func (r *ownedRecording) setAsking(question string) {
-	_ = r.service.SetOwnedTaskAsking(r.owner, r.id, question)
+func (r *ownedRecording) setAsking(question string, turn uint64) {
+	_ = r.service.SetOwnedTaskAsking(r.owner, r.id, question, turn)
 }
 
 // Both native and relay attempts bind to their existing owned row.

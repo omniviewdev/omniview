@@ -135,7 +135,9 @@ type Service struct {
 	// stopWaits are the questions of stops that are open in a window of the host's.
 	stopWaits map[*stopWait]struct{}
 	// asking holds the tasks whose question is open, each with the id of its question.
-	asking      map[string]string
+	asking map[string]string
+	// turns holds the place of each of those questions in the line.
+	turns       map[string]uint64
 	emit        func(string, Change)
 	loadFailure *LoadFailure
 	stopping    bool
@@ -1037,6 +1039,7 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	}
 	delete(s.cancellations, req.ID)
 	delete(s.asking, req.ID)
+	delete(s.turns, req.ID)
 	return cloneRecord(r), nil
 }
 
@@ -1059,8 +1062,16 @@ func (s *Service) askingTask() string {
 	return ""
 }
 
-// SetOwnedTaskAsking tells the windows that a task waits for the answer to a question, by its id, or with none that it no longer does. No file has it.
-func (s *Service) SetOwnedTaskAsking(owner, id, question string) error {
+// turnLocked is the place in the line of the question that a task waits for the answer to, or 0.
+func (s *Service) turnLocked(r sdk.Record) uint64 {
+	if !active(r) || s.asking[r.ID] == "" {
+		return 0
+	}
+	return s.turns[r.ID]
+}
+
+// SetOwnedTaskAsking tells the windows that a task waits for the answer to a question, by its id and its turn in the line, or with none that it no longer does. No file has it.
+func (s *Service) SetOwnedTaskAsking(owner, id, question string, turn uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, err := s.ownedLocked(owner, id)
@@ -1072,12 +1083,17 @@ func (s *Service) SetOwnedTaskAsking(owner, id, question string) error {
 	}
 	if question == "" {
 		delete(s.asking, id)
+		delete(s.turns, id)
 		if s.answered == nil {
 			s.answered = make(map[string]string)
 		}
 		s.answered[id] = now()
 	} else {
 		s.asking[id] = question
+		if s.turns == nil {
+			s.turns = make(map[string]uint64)
+		}
+		s.turns[id] = turn
 	}
 	s.tellRunsChangedLocked()
 	_, err = s.commitProgressLocked(v)

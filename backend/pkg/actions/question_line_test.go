@@ -1,7 +1,10 @@
 package actions
 
 import (
+	"cmp"
 	"context"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -267,12 +270,13 @@ type askingRecording struct {
 
 	mu       sync.Mutex
 	question string
+	turn     uint64
 }
 
-func (r *askingRecording) setAsking(question string) {
+func (r *askingRecording) setAsking(question string, turn uint64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.question = question
+	r.question, r.turn = question, turn
 }
 
 func (r *askingRecording) asks() bool {
@@ -303,6 +307,31 @@ func TestARunAsksFromItsPlaceInTheLine(t *testing.T) {
 		leave()
 		<-reply
 		require.False(t, recording.asks())
+	})
+}
+
+// The list has the questions in the order of these turns, whenever each run began.
+func TestTheTurnsOfRunsAreTheOrderInWhichTheyAreAsked(t *testing.T) {
+	inLine(t, func(t *testing.T, f *lineFixture) {
+		f.own("open")
+		f.next()
+		runs := map[string]*askingRecording{}
+		asks := func(ctx context.Context, kind invocation.Kind, name string) {
+			runs[name] = new(askingRecording)
+			f.ask(askingAbout(ctx, runs[name]), kind, name)
+		}
+		page := invocation.NewScope(invocation.KindWindow)
+		asks(admittedAs(t, invocation.ForAgent("one")), invocation.KindAgent, "agent")
+		asks(admittedAs(t, invocation.ForAgent("two")), invocation.KindAgent, "later agent")
+		asks(withPageLane(admittedAs(t, page), laneRun, page.Principal()), invocation.KindWindow, "page")
+		asks(admittedAs(t, f.window), invocation.KindWindow, "own")
+
+		listed := slices.SortedFunc(maps.Keys(runs), func(a, b string) int { return cmp.Compare(runs[a].turn, runs[b].turn) })
+		require.Equal(t, []string{"own", "page", "agent", "later agent"}, listed)
+		for _, name := range listed {
+			f.approver.answer <- false
+			require.Equal(t, name, f.next().Title)
+		}
 	})
 }
 

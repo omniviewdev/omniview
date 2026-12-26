@@ -150,7 +150,7 @@ export type RunRow = Pick<NoticeInput, 'title' | 'detail' | 'details' | 'severit
   /** Its toast stays until it is answered. */
   readonly asks: boolean;
   /** Where it stands among what is unread: the lowest first. What a window tells of itself stands with the highest. */
-  readonly rank: 0 | 1 | 2 | 3 | 4;
+  readonly rank: number;
   /** It has a toast and no row in the list. */
   readonly toastOnly: boolean;
 };
@@ -224,7 +224,7 @@ export type RecordView = {
   /** The run it is drawn from, by the id of its record in the activity service. */
   readonly run?: string | undefined;
   /** `RunRow.rank`. */
-  readonly rank: 0 | 1 | 2 | 3 | 4;
+  readonly rank: number;
   /** It waits for an answer, so it cannot be cleared. */
   readonly asks?: boolean | undefined;
   /** The page header's slot let it go (its Dismiss, or the clock of its presenter); it stays in the history. */

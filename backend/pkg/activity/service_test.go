@@ -466,12 +466,12 @@ func TestAQuestionIsShownOnlyForTheRunThatWaits(t *testing.T) {
 		return shown
 	}
 	require.Equal(t, QuestionShown{Shown: false, Another: true, Other: ""}, show(first.ID), "the question is of no run, such as an end")
-	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, second.ID, "question-2"))
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, second.ID, "question-2", 1))
 	require.Equal(t, QuestionShown{Shown: false, Another: true, Other: second.ID}, show(first.ID), "the open one is another run's")
 	require.Empty(t, raised, "and is not brought up in its place")
 	require.Equal(t, QuestionShown{Shown: true, Another: false, Other: ""}, show(second.ID))
 	require.Equal(t, []string{"question-2"}, raised)
 	front = ""
-	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, second.ID, ""))
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, second.ID, "", 1))
 	require.Equal(t, QuestionShown{Shown: false, Another: false, Other: ""}, show(second.ID), "it is answered")
 }

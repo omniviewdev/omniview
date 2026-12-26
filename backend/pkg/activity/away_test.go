@@ -56,13 +56,13 @@ func TestAnOpenQuestionIsOneUntilItIsAnswered(t *testing.T) {
 	id := beginRunTask(t, s)
 	s.StartedIn(id, aWindow())
 	require.Zero(t, changes)
-	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, QuestionInLine))
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, QuestionInLine, 1))
 	require.Empty(t, s.AwayRuns(), "no window shows it yet")
 	changes = 0
-	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, "q-1"))
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, "q-1", 1))
 	require.Equal(t, 1, changes)
 	require.Equal(t, "q-1", s.AwayRuns()[0].Question)
-	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, ""))
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, "", 1))
 	require.Equal(t, 2, changes)
 	require.Empty(t, s.AwayRuns())
 	finish(t, s, id, stateFailed)
@@ -98,7 +98,7 @@ func TestTheSystemTellsOfWhatEndedSinceThePersonLeft(t *testing.T) {
 	asks := beginRunTask(t, s)
 	s.StartedIn(asks, window)
 	for _, question := range []string{"q-1", "q-2"} {
-		require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, asks, question))
+		require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, asks, question, 1))
 		require.Equal(t, later(asks), s.takeNotices([]string{asks}, true, visible(), window))
 		if question == "q-1" {
 			s.SettleAway(asks, false)
