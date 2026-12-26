@@ -8,7 +8,7 @@ import { OperationState } from '../../activity/OperationState';
 import { countKind, isSection, keyOf, narrowed, NO_FILTERS, pluginsOf, rowsOf, runsOf, targetsOf, type Filters, type Kind, type Row } from '../../activity/rows';
 import { runningFor, runOfBatch } from '../../activity/run/model';
 import { openLabel, RunView, type RunCommands } from '../../activity/run/RunView';
-import { placeOf, StopQuestion } from '../../activity/run/StopQuestion';
+import { hasEnded, placeOf, StopQuestion } from '../../activity/run/StopQuestion';
 import { useListFocus } from '../../activity/useListFocus';
 import { useSeen } from '../../activity/useSeen';
 import { useRun } from '../../activity/run/useRun';
@@ -21,7 +21,7 @@ import { stampOf } from './stamp';
 import styles from './Operations.module.css';
 import { OPERATIONS_EMPTY, OPERATIONS_ICON, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './tool';
 import type { Operation, Operations } from './types';
-import { ANSWER, CANCELING, OPEN_ICON, OPENING_RETRY } from './words';
+import { ANSWER, OPEN_ICON, OPENING_RETRY, stopHeld } from './words';
 
 // The Operations tool: every run of every plugin in one list, by what a person has to do about it (needs an answer, running, ended today, earlier), and the one that is chosen beside it. It draws what the models say
 // (`./model.ts`, `../../activity/rows.ts`) and decides nothing. The columns a person chose are the host's own (`HOST_SCOPES.operations`), so the ids of the columns are never changed.
@@ -134,11 +134,11 @@ function ActionsCell({ row }: { readonly row: Operation }) {
   }
 
   const name = nameOf(row);
-  const stopping = row.cancel === 'requested';
+  const stopping = stopHeld(row.cancel);
   const opening = row.retry === 'requested';
   return (
     <span className={styles.actions}>
-      {row.cancel === 'none' ? <span /> : <IconButton icon="octagon-x" variant="ghost" size="row" label={`Stop ${name}`} disabledReason={stopping ? CANCELING : undefined} {...tip(stopping ? CANCELING : `Stop ${name}…`)} onClick={() => {
+      {row.cancel === 'none' ? <span /> : <IconButton icon="octagon-x" variant="ghost" size="row" label={`Stop ${name}`} disabledReason={stopping} {...tip(stopping ?? `Stop ${name}…`)} onClick={() => {
         commands.stop(row);
       }} />}
       {row.retry === undefined ? <span /> : <IconButton icon="rotate-cw" variant="ghost" size="row" label={`Retry ${name}`} disabledReason={opening ? OPENING_RETRY : undefined} {...tip(opening ? OPENING_RETRY : `Retry ${name}`)} onClick={() => {
@@ -351,7 +351,6 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
 
   const isFiltered = filters.kind !== 'all' || filters.plugin !== '' || filters.target !== '' || filters.words !== '';
   const waiting = fresh > 0 ? `${fresh.toLocaleString('en-US')} new` : moved && focus.byKeys ? 'Update list' : undefined;
-  const asked = stopping === undefined ? undefined : runs.find(({ id }) => id === stopping.id);
   return frame(
     // The list and the run share their keys: Escape in the run closes it.
     <div ref={setView} className={styles.view} onKeyDown={onKeyDown} {...focus.view}>
@@ -406,9 +405,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
         </div>
         {shown === undefined ? null : <div className={styles.detail}><RunView key={shown.id} row={shown} run={detail} commands={commands} onClose={close} /></div>}
       </div>
-      {stopping === undefined ? null : <StopQuestion row={stopping} ended={asked?.active !== true} onStop={() => {
-        void operations.cancel(stopping.id, stopping.attempt?.id ?? stopping.id);
-      }} onClose={() => {
+      {stopping === undefined ? null : <StopQuestion row={stopping} ended={hasEnded(stopping, snapshot.rows)} operations={operations} onClose={() => {
         setStopping(undefined);
       }} />}
     </div>,

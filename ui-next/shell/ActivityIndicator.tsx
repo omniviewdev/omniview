@@ -1,18 +1,21 @@
 import { ActivityTrack, Button, formatUnit, Icon, IconButton, Popover, Status, Text, tip, useAge } from '@omniviewdev/kit';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
 import { activity } from './activity';
-import { CLASS_GLYPHS, counted, endedWhen, faceOf, hold, isOpenFailure, listed, nameOf, segmentsOf, successWhen, tally, trackOf, windowWorkOf, type Tally, workedSince } from './activity/model';
+import { CLASS_GLYPHS, counted, endedWhen, hold, isOpenFailure, listed, nameOf, segmentsOf, successWhen, tally, trackOf, windowWorkOf, type Tally, workedSince } from './activity/model';
+import { stateOf } from './activity/OperationState';
+import { hasEnded, StopQuestion } from './activity/run/StopQuestion';
 import { TIMING } from './core/notices';
 import { useMaybeNotices } from './notices/context';
 import { useMaybePanel } from './panel/context';
 import type { Operation, Operations, OperationsSnapshot } from './panel/operations/types';
 import { OPERATIONS_ICON, OPERATIONS_TOOL_ID, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './panel/operations/tool';
+import { stopHeld } from './panel/operations/words';
 import type { OpenSubject } from './panel/subject';
 import styles from './StatusBar.module.css';
 
 /** What the bar reads of the host's activity service, and how a row opens what it is about. */
 export type ActivityBinding = {
-  readonly operations: Pick<Operations, 'getSnapshot' | 'subscribe' | 'markRead' | 'clear' | 'restore'>;
+  readonly operations: Pick<Operations, 'getSnapshot' | 'subscribe' | 'markRead' | 'clear' | 'restore' | 'askStop' | 'cancel'>;
   readonly open: OpenSubject;
   /** Told how many records the host did not clear, or did not bring back. */
   readonly clearFailed: (count: number) => void;
@@ -35,6 +38,8 @@ type RowProps = {
   /** It was cleared here, and that can be taken back. */
   readonly undo: boolean;
   readonly onOpen: (row: Operation, event: MouseEvent) => void;
+  /** Asks whether to stop it. */
+  readonly onStop: (row: Operation) => void;
   readonly onClear: (rows: readonly Operation[]) => void;
   readonly onUndo: (rows: readonly Operation[]) => void;
 };
@@ -42,9 +47,9 @@ type RowProps = {
 /** The second press of a double click, which may land on what the first one made of the button. */
 const isSecond = (event: MouseEvent): boolean => event.detail > 1;
 
-function Row({ row, now, lost, undo, onOpen, onClear, onUndo }: RowProps) {
+function Row({ row, now, lost, undo, onOpen, onStop, onClear, onUndo }: RowProps) {
   const name = nameOf(row);
-  const face = faceOf(row);
+  const face = stateOf(row);
   const track = trackOf(row);
   const place = [[row.target, row.scope].filter((part) => part !== undefined).join(' / ') || undefined, row.actorLabel === 'You' ? undefined : row.actorLabel].filter((part) => part !== undefined).join(' · ');
   const ended = useAge(row.active ? undefined : (row.endedAt ?? row.startedAt), endedWhen);
@@ -85,7 +90,11 @@ function Row({ row, now, lost, undo, onOpen, onClear, onUndo }: RowProps) {
             (undo ? onUndo : onClear)([row]);
           }
         }} />
-      ) : null}
+      ) : row.cancel === 'none' ? null : (
+        <IconButton icon="octagon-x" variant="ghost" size="row" label={`Stop ${name}`} disabledReason={stopHeld(row.cancel)} {...tip(stopHeld(row.cancel) ?? `Stop ${name}…`)} onClick={() => {
+          onStop(row);
+        }} />
+      )}
     </li>
   );
 }
@@ -111,7 +120,7 @@ function onArrow(event: KeyboardEvent<HTMLElement>): void {
   }
 }
 
-type GlanceProps = Pick<RowProps, 'onOpen' | 'onClear' | 'onUndo'> & {
+type GlanceProps = Pick<RowProps, 'onOpen' | 'onStop' | 'onClear' | 'onUndo'> & {
   readonly all: Tally;
   /** The rows that were cleared here and can be brought back. */
   readonly undoable: ReadonlySet<string>;
@@ -122,7 +131,7 @@ type GlanceProps = Pick<RowProps, 'onOpen' | 'onClear' | 'onUndo'> & {
 };
 
 // The popover unmounts this on close, and with it the clock and the order of the rows.
-function Glance({ all, undoable, shownAs, showAll, onOpen, onClear, onUndo }: GlanceProps) {
+function Glance({ all, undoable, shownAs, showAll, onOpen, onStop, onClear, onUndo }: GlanceProps) {
   const [before, setHeld] = useState(() => hold(all, undefined, undoable));
   const held = hold(all, before);
   if (held !== before) {
@@ -168,7 +177,7 @@ function Glance({ all, undoable, shownAs, showAll, onOpen, onClear, onUndo }: Gl
       <ul ref={list} className={styles.activityRows} style={{ '--_rows': held.opened }} aria-label={OPERATIONS_WORDS.name} onKeyDown={onArrow} onFocus={(event) => {
         focused.current = event.target.closest('li')?.getAttribute('data-activity') ?? undefined;
       }}>
-        {rows.map((row, index) => <Row key={row.id} row={row} now={now} lost={lost.has(held.rows[index] ?? row)} undo={undoable.has(row.id)} onOpen={onOpen} onClear={onClear} onUndo={onUndo} />)}
+        {rows.map((row, index) => <Row key={row.id} row={row} now={now} lost={lost.has(held.rows[index] ?? row)} undo={undoable.has(row.id)} onOpen={onOpen} onStop={onStop} onClear={onClear} onUndo={onUndo} />)}
       </ul>
       <div className={styles.activityFoot}>
         <span>
@@ -215,6 +224,7 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
   const service = useSyncExternalStore(binding?.operations.subscribe ?? never, binding?.operations.getSnapshot ?? noRows);
   const panel = useMaybePanel();
   const [open, setOpen] = useState(false);
+  const [stopping, setStopping] = useState<Operation>();
   // What was cleared in this window can be brought back while the popover is open, and for some seconds after.
   const [undoable, setUndoable] = useState<ReadonlySet<string>>(() => new Set());
   // What was asked of the host, until the row it was asked of is another: the host's answer.
@@ -258,7 +268,7 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
   const segments = segmentsOf(all, told);
   const [first] = segments;
   const when = useAge(first?.at, first?.class === 'ended' ? successWhen : endedWhen);
-  if (!open && service.rows.length === 0 && work.count === 0 && work.recent.length === 0) {
+  if (!open && stopping === undefined && service.rows.length === 0 && work.count === 0 && work.recent.length === 0) {
     return null;
   }
 
@@ -355,12 +365,18 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
 
             binding.open(row.subject, event);
           }
+        }} onStop={(row) => {
+          setOpen(false);
+          setStopping(row);
         }} onClear={(rows) => {
           deal(rows, true);
         }} onUndo={(rows) => {
           deal(rows, false);
         }} />
       </Popover>
+      {stopping === undefined || binding === undefined ? null : <StopQuestion row={stopping} ended={hasEnded(stopping, service.rows)} operations={binding.operations} onClose={() => {
+        setStopping(undefined);
+      }} />}
     </div>
   );
 }
