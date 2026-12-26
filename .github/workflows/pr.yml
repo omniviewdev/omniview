@@ -290,8 +290,8 @@ jobs:
   # Build Artifacts: compile gate, one build per OS. Nothing downloads or
   # consumes the built binaries (N24 M1), so nothing is uploaded.
   # There is no macOS build on a pull request (N30): the thin arm64 build here was 435 s on a macOS runner for a break that only a darwin-only file or a cgo setting of that
-  # platform causes, and the universal (arm64+amd64) build that contains it runs on every push to main (main-macos-universal.yml) and in desktop-build.yml (nightly, release
-  # tags, feature channel). A break that is darwin only is first seen on main, in the run that opens the `ci-main-red` issue, not on the pull request.
+  # platform causes, and the universal (arm64+amd64) build that contains it runs in desktop-build.yml (nightly, release tags, feature channel).
+  # A break that is darwin only is first seen there (the nightly run opens the `ci-main-red` issue), not on the pull request.
   # There is no Windows build on a pull request either (N31): main-windows.yml builds it on every push to main and at night; the Windows tests of a pull request stay in pr-checks.yml.
   # ─────────────────────────────────────────────────────────────────────────────
   build-artifacts:
