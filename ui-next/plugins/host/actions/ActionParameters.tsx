@@ -9,6 +9,7 @@ import {
 } from './parameters';
 import { placeRefusal, refusalText, type FieldRefusal, type Refused } from './refusal';
 import { fillOf, liveOf, parseFormFacts, parseFormState, type Fact, type FormState } from './formState';
+import { createHeld } from './held';
 import { ActionSheet } from './ActionPlace';
 import type { ConnectionNames } from '../connectionName';
 import { actionTitle, actionVerb } from './title';
@@ -108,6 +109,9 @@ function problemText(problem: SubmissionProblem): string {
 
 const UNDRAWN = 'The parameters cannot be shown.';
 
+/** How long after an answer the lines about what an action would hit are read again: what they count moves while the form stands. */
+export const FACTS_AGAIN_MS = 5_000;
+
 /** One line about what the action would hit. Until the read answers the line stands, and one the answer did not say is not known. */
 function factValue(fact: Fact | undefined, answered: boolean): ReactNode {
   if (fact === undefined) {
@@ -170,8 +174,9 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   const read = state?.read;
   const version = state?.version;
   // The newest answer, and whether the object had changed again before it arrived; `fresh` is the last one that arrived in time, which alone fills fields.
-  const [answer, setAnswer] = useState<{ readonly stands: FormState; readonly facts: Readonly<Record<string, Fact>>; readonly of: string | undefined; readonly old: boolean }>();
+  const [answer, setAnswer] = useState<{ readonly stands: FormState; readonly facts: Readonly<Record<string, Fact>>; readonly of: string | undefined; readonly round: number; readonly old: boolean }>();
   const declared = state?.facts;
+  const [round, setRound] = useState(0);
   const [fresh, setFresh] = useState<FormState>();
   // Where nothing can be sent (the object is gone, the action withdrawn), nothing is said to stand.
   // An answer is old from the moment the object moves on from the version it was read for, not only once the next one arrives.
@@ -181,13 +186,19 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   // One read is in flight at a time, so that an object that changes faster than the read answers is not left with none: the next is made once this one answered,
   // for the version the object has then.
   const [asked, setAsked] = useState(version);
-  if (answer !== undefined && answer.of === asked && version !== asked) {
+  if (answer !== undefined && answer.of === asked && answer.round === round && version !== asked) {
     setAsked(version);
   }
 
+  // A read that declares lines counts what moves: it is made again a while after it settled, while the form can be sent. What a person holds down is known from the form's first moment.
+  const counts = declared !== undefined && declared.length > 0;
+  const [held] = useState(createHeld);
+  useEffect(() => (counts ? held.listen() : undefined), [counts, held]);
   const newest = useRef(version);
+  const open = useRef(blocked === undefined);
   useLayoutEffect(() => {
     newest.current = version;
+    open.current = blocked === undefined;
   });
   // A read that fails, or answers what cannot be read, says nothing new: what an earlier one answered stays, as of when it was read.
   useEffect(() => {
@@ -196,22 +207,49 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
     }
 
     const abort = new AbortController();
-    const answered = (stands: FormState, facts: Readonly<Record<string, Fact>>) => {
-      if (abort.signal.aborted) {
-        return;
-      }
-
-      const old = newest.current !== asked;
-      setAnswer({ stands, facts, of: asked, old });
-      if (!old) {
-        setFresh(stands);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The next read by the clock, armed only once this one has settled: none while something is held, for a window nobody sees, or for a form that cannot be sent.
+    const again = () => {
+      if (!open.current || held.any() || document.visibilityState === 'hidden') {
+        timer = setTimeout(again, FACTS_AGAIN_MS);
+      } else {
+        setRound((last) => last + 1);
       }
     };
 
-    const nothingNew = () => {
-      if (!abort.signal.aborted) {
-        setAnswer((last) => ({ stands: last?.stands ?? EMPTY_STATE, facts: last?.facts ?? {}, of: asked, old: true }));
+    // What a read says is shown once nothing is held, so that no number changes under a finger.
+    const settle = (show: () => void) => {
+      const apply = () => {
+        if (!abort.signal.aborted) {
+          show();
+          if (counts) {
+            timer = setTimeout(again, FACTS_AGAIN_MS);
+          }
+        }
+      };
+
+      if (counts) {
+        held.after(apply);
+      } else {
+        apply();
       }
+    };
+
+    const answered = (stands: FormState, facts: Readonly<Record<string, Fact>>) => {
+      settle(() => {
+        const old = newest.current !== asked;
+        setAnswer({ stands, facts, of: asked, round, old });
+        if (!old) {
+          setFresh(stands);
+        }
+      });
+    };
+
+    const nothingNew = () => {
+      // A count that could not be read again is not the count that stands: its line says so.
+      settle(() => {
+        setAnswer((last) => ({ stands: last?.stands ?? EMPTY_STATE, facts: {}, of: asked, round, old: true }));
+      });
     };
 
     read(abort.signal).then(
@@ -227,8 +265,9 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
     );
     return () => {
       abort.abort();
+      clearTimeout(timer);
     };
-  }, [read, asked, schema, declared]);
+  }, [read, asked, schema, declared, round, counts, held]);
   /** The plugin's map against the form that draws `value`. */
   const refusalOf = (map: Refused['fields'], value: SchemaFormObject): SubmissionProblem => ({
     kind: 'refused',
