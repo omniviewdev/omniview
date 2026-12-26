@@ -56,10 +56,7 @@ func (a amount) fits(limit amount) bool {
 	return a.records <= limit.records && a.weight <= limit.weight
 }
 
-type weighed struct {
-	revision      uint64
-	weight, depth int
-}
+type weighed struct{ weight, depth int }
 
 func weigh(v *storedRecord) (weighed, error) {
 	data, err := json.Marshal(v)
@@ -67,23 +64,7 @@ func weigh(v *storedRecord) (weighed, error) {
 		return weighed{}, err
 	}
 	nodes, depth := activityJSONShape(data)
-	return weighed{revision: v.Record.Revision, weight: max(len(data), nodes*nodeWeight) + recordWeight, depth: depth}, nil
-}
-
-// weightLocked is the weight of a record of the state, which is another only with another revision.
-func (s *Service) weightLocked(id string, v *storedRecord) int {
-	if held, ok := s.weights[id]; ok && held.revision == v.Record.Revision {
-		return held.weight
-	}
-	w, err := weigh(v)
-	if err != nil {
-		return 0 // The write of the state says why.
-	}
-	if s.weights == nil {
-		s.weights = map[string]weighed{}
-	}
-	s.weights[id] = w
-	return w.weight
+	return weighed{weight: max(len(data), nodes*nodeWeight) + recordWeight, depth: depth}, nil
 }
 
 // source is who pays for a record: a plugin over all its generations, the host for a plugin, or all pages together.
@@ -112,21 +93,37 @@ func rootOf(v *storedRecord) string {
 	return v.Record.ID
 }
 
-// fitUnitsLocked says whether the records, new or with new texts, leave each of them, with its batch, within a limit.
-func (s *Service) fitUnitsLocked(limit int, records ...*storedRecord) error {
-	next, units := make(map[string]bool, len(records)), map[string]int{}
-	for _, v := range records {
+// weighAll are the weights of records as they are now.
+func weighAll(records []*storedRecord) ([]int, error) {
+	weights := make([]int, len(records))
+	for i, v := range records {
 		w, err := weigh(v)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		next[v.Record.ID] = true
-		units[rootOf(v)] += w.weight
+		weights[i] = w.weight
 	}
-	for id, v := range s.state.Records {
-		if _, ok := units[rootOf(&v)]; ok && !next[id] {
-			units[rootOf(&v)] += s.weightLocked(id, &v)
+	return weights, nil
+}
+
+// fitUnitsLocked says whether the records, new or with new texts, leave each of them, with its batch, within a limit.
+func (s *Service) fitUnitsLocked(limit int, records ...*storedRecord) error {
+	weights, err := weighAll(records)
+	if err != nil {
+		return err
+	}
+	return s.fitUnitWeightsLocked(limit, records, weights)
+}
+
+func (s *Service) fitUnitWeightsLocked(limit int, records []*storedRecord, weights []int) error {
+	t := s.tallyLocked()
+	units := make(map[string]int, 1)
+	for i, v := range records {
+		root := rootOf(v)
+		if _, ok := units[root]; !ok {
+			units[root] = t.unitWeight(root)
 		}
+		units[root] += weights[i] - t.records[v.Record.ID].weight
 	}
 	for _, weight := range units {
 		if weight > limit {
@@ -172,39 +169,26 @@ func (s *Service) fitOpenLocked(owner string, records ...*storedRecord) error {
 }
 
 func (s *Service) fitWithinLocked(share int, owner string, records ...*storedRecord) error {
-	if err := s.fitUnitsLocked(openUnitWeight, records...); err != nil {
+	weights, err := weighAll(records)
+	if err != nil {
 		return err
 	}
-	var mine, all amount
-	next := make(map[string]int, len(records))
+	if err = s.fitUnitWeightsLocked(openUnitWeight, records, weights); err != nil {
+		return err
+	}
+	t := s.tallyLocked()
+	mine, all := amount{0, t.open[source(owner)]}, amount{0, t.allOpen}
 	grows := 0
-	for _, v := range records {
-		w, err := weigh(v)
-		if err != nil {
-			return err
+	for i, v := range records {
+		grows += weights[i]
+		all.weight += weights[i]
+		mine.weight += weights[i]
+		// One that is open already is there with its weight of before. All are of the one owner.
+		if before, ok := t.records[v.Record.ID]; ok && t.isOpen(before) {
+			grows -= before.weight
+			all.weight -= before.weight
+			mine.weight -= before.weight
 		}
-		next[v.Record.ID] = w.weight
-		grows += w.weight
-	}
-	for id, v := range s.state.Records {
-		// The members of a batch that ended stay as long as it is open.
-		if first := s.state.Records[s.batchOf(&v)]; eligible(v.Record) && eligible(first.Record) {
-			continue
-		}
-		weight := s.weightLocked(id, &v)
-		if changed, ok := next[id]; ok {
-			grows -= weight
-			weight = changed
-			delete(next, id)
-		}
-		all.weight += weight
-		if source(v.Owner) == source(owner) {
-			mine.weight += weight
-		}
-	}
-	for _, weight := range next {
-		mine.weight += weight
-		all.weight += weight
 	}
 	switch {
 	case grows <= 0:
@@ -271,6 +255,7 @@ func (u *unit) unseen() bool { return u.rank >= goesInformation }
 
 // historyLocked is what may go. keep is in it, but does not go.
 func (s *Service) historyLocked(keep string, may func(*storedRecord) bool) []*unit {
+	t := s.tallyLocked()
 	units := map[string]*unit{}
 	for id, v := range s.state.Records {
 		root := s.batchOf(&v)
@@ -287,7 +272,7 @@ func (s *Service) historyLocked(keep string, may func(*storedRecord) bool) []*un
 			units[root] = u
 		}
 		u.ids = append(u.ids, id)
-		u.amount = u.amount.add(amount{1, s.weightLocked(id, &v)})
+		u.amount = u.amount.add(amount{1, t.records[id].weight})
 		u.kept = u.kept || id == keep || !may(&v)
 	}
 	return slices.SortedFunc(maps.Values(units), func(a, b *unit) int {
@@ -404,8 +389,11 @@ func (h *shares) lastRuns() map[*unit]bool {
 	return last
 }
 
-// pruneLocked forgets the history that there is no room for, but never keep. writer is the owner of what was just written.
-func (s *Service) pruneLocked(writer, keep string) []string {
+// pruneLocked forgets the history that there is no room for, but never keep, and answers what it was. writer is the owner of what was just written.
+func (s *Service) pruneLocked(writer, keep string) []storedRecord {
+	if s.tallyLocked().fits(time.Now()) {
+		return nil
+	}
 	return s.forgetLocked(s.boundedLocked(writer, keep))
 }
 
@@ -442,12 +430,18 @@ func (s *Service) trimLocked() error {
 		return err
 	}
 	s.state.Revision++
-	s.state.Records[r.ID] = v
+	s.putLocked(&v, weightOf(&v))
 	return nil
 }
 
 // hostOwner is the owner of what the host tells of itself.
 const hostOwner = "native:" + ident.HostPlugin
+
+// messagesLimit is of one source, and unseenLimit of all.
+func messagesLimit() amount { return amount{messageLimit, maxActivityFileBytes} }
+func unseenLimit() amount {
+	return amount{fullSources * unseenShare, fullSources * unseenShareWeight}
+}
 
 func (s *Service) boundedLocked(writer, keep string) *shares {
 	h := sharesOf(s.historyLocked(keep, func(v *storedRecord) bool { return eligible(v.Record) }))
@@ -461,14 +455,12 @@ func (s *Service) boundedLocked(writer, keep string) *shares {
 				h.forget(u)
 			}
 		}
-		h.bound(name, amount{messageLimit, maxActivityFileBytes}, func(u *unit) bool { return u.message })
+		h.bound(name, messagesLimit(), func(u *unit) bool { return u.message })
 	}
-	const unseenWeight = fullSources * unseenShareWeight
-	unseenLimit := amount{fullSources * unseenShare, unseenWeight}
-	h.boundAll(writer, unseenLimit, unseen, func(u *unit) bool { return u.rank == goesInformation })
-	h.boundAll(writer, unseenLimit, unseen, unseen)
+	h.boundAll(writer, unseenLimit(), unseen, func(u *unit) bool { return u.rank == goesInformation })
+	h.boundAll(writer, unseenLimit(), unseen, unseen)
 	// What was seen also has the room that the unseen leaves.
-	room := unseenWeight + seenWeight - h.weigh(unseen)
+	room := unseenLimit().weight + seenWeight - h.weigh(unseen)
 	last := h.lastRuns()
 	h.boundAll(writer, amount{historyLimit, room}, seen, func(u *unit) bool { return seen(u) && !last[u] })
 	h.boundAll(writer, amount{maxActivityJSONNodes, room}, seen, seen)
@@ -481,14 +473,14 @@ func (s *Service) olderLocked(id string, at time.Time, age time.Duration) bool {
 	return at.Sub(orderedActivityTime(id, r.UpdatedAt, r.Revision).at) > age
 }
 
-func (s *Service) forgetLocked(h *shares) []string {
+func (s *Service) forgetLocked(h *shares) []storedRecord {
+	gone := make([]storedRecord, 0, len(h.forgotten))
 	for _, id := range h.forgotten {
-		delete(s.state.Records, id)
+		gone = append(gone, s.state.Records[id])
+		s.dropLocked(id)
 	}
-	if len(s.weights) > len(s.state.Records)+historyLimit {
-		maps.DeleteFunc(s.weights, func(id string, _ weighed) bool { _, ok := s.state.Records[id]; return !ok })
-	}
-	return h.forgotten
+	s.tallyLocked().lookForOldest()
+	return gone
 }
 
 // boundedAlertsLocked bounds the alerts that an earlier host left open. Nobody may be there any more who resolves them.

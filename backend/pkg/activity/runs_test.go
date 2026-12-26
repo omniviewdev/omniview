@@ -290,6 +290,7 @@ func TestRunsAreBoundedAndAFloodTakesItsOwnRoom(t *testing.T) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.state.Records[id] = storedRecord{Owner: owner, Record: sdk.Record{ID: id, Kind: "task", FinishedAt: finishedAt, Task: task}}
+		s.tally = nil
 		s.holdRunLocked(id, owner, &run)
 	}
 	hold("other", "native:beta", "2026-01-01T00:00:00Z")
@@ -403,6 +404,7 @@ func TestACredentialInTheSavedHistoryIsCleanedWhenItIsLoaded(t *testing.T) {
 	stored.Record.Presentation.Message = strings.Repeat("token=hunter2 ", 290)
 	stored.Record.Presentation.Details = "password=hunter2"
 	s.state.Records[id] = stored
+	s.tally = nil
 	s.holdRunLocked(id, checkpointOwner, leakyRun())
 	err := s.persistStateLocked()
 	s.mu.Unlock()
@@ -431,6 +433,7 @@ func TestAProducerThatFillsTheRunsFileLeavesTheOthersTheirs(t *testing.T) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.state.Records[id] = storedRecord{Owner: owner, Record: sdk.Record{ID: id, Kind: "task", FinishedAt: "2026-01-01T00:00:00Z", Task: &sdk.Task{State: stateSucceeded}}}
+		s.tally = nil
 		s.holdRunLocked(id, owner, &bounded)
 	}
 	hold("small", "native:gamma", importRun("Duplicate"))
@@ -526,6 +529,7 @@ func TestARecordThatWasForgottenHasNoRun(t *testing.T) {
 		big.Record.Revision = s.state.Revision
 		big.Record.Presentation.Details = strings.Repeat("x", 65000)
 		s.state.Records[big.Record.ID] = big
+		s.tally = nil
 	}
 	s.mu.Unlock()
 	_, err = s.publishMessage(checkpointOwner, taskSpec("told"))

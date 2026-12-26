@@ -239,6 +239,7 @@ func TestANewMessageIsKeptThoughTheClockWentBack(t *testing.T) {
 			CreatedAt: "9999-01-01T00:00:00Z", UpdatedAt: "9999-01-01T00:00:00Z",
 			Presentation: taskSpec("history").Presentation,
 		}}
+		s.tally = nil
 	}
 	s.state.Revision = messageLimit
 	var changes []Change
@@ -353,6 +354,7 @@ func TestActivitySnapshotOrdersInstantsAcrossRFC3339Forms(t *testing.T) {
 			ID: id, Revision: uint64(i + 1), Kind: kindMessage, Severity: "info",
 			CreatedAt: timestamp, UpdatedAt: timestamp, Presentation: taskSpec("history").Presentation,
 		}}
+		s.tally = nil
 	}
 	s.state.Revision = uint64(len(timestamps))
 	records := s.Snapshot().Records

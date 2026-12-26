@@ -315,6 +315,7 @@ func (s *Service) ClearHistory() error {
 	if len(removed) == 0 {
 		return nil
 	}
+	s.tally = nil
 	s.state.Revision++
 	if err := s.persistStateLocked(); err != nil {
 		s.state = old
