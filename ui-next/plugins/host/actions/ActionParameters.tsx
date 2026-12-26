@@ -108,6 +108,7 @@ function problemText(problem: SubmissionProblem): string {
 }
 
 const UNDRAWN = 'The parameters cannot be shown.';
+const AWAITED = 'Waiting for the answer.';
 
 /** How long after an answer the lines about what an action would hit are read again: what they count moves while the form stands. */
 export const FACTS_AGAIN_MS = 5_000;
@@ -130,7 +131,7 @@ function factValue(fact: Fact | undefined, answered: boolean): ReactNode {
 /** What a press of Continue or Preview asks of the one draft the form reports. */
 type Intent = 'continue' | 'preview';
 
-export function ActionParameters({ item, subject, targets = 1, items = [item], names, pluginName, blocked, validateInput, preview, autoPreview = false, refused, again, typed, state, keep, onEdit, onSubmit, onCancel }: {
+export function ActionParameters({ item, subject, targets = 1, items = [item], names, pluginName, blocked, validateInput, preview, autoPreview = false, refused, sending = false, failure, again, typed, state, keep, onEdit, onSubmit, onCancel }: {
   readonly item: ActionItemV1;
   /** Names what the action runs on, when the form is opened away from the resource's own page. */
   readonly subject?: string | undefined;
@@ -150,6 +151,10 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   readonly autoPreview?: boolean | undefined;
   /** The run of this form's last input, refused by field: the form opens on what was typed. */
   readonly refused?: Refused | undefined;
+  /** The form was sent and waits for the first answer: its command is busy, nothing is sent twice, and Close leaves the run alone. */
+  readonly sending?: boolean | undefined;
+  /** Why the server refused what was sent last. */
+  readonly failure?: string | undefined;
   /** In place of the submit of a form that can no longer be sent: opens it anew with what was typed. `null`: not yet. */
   readonly again?: ((typed: SchemaFormObject) => void) | null | undefined;
   /** What the form starts with. */
@@ -405,6 +410,11 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
   /** Act on the draft the form reported, and on no other: what is read here is what is previewed or dispatched. */
   const act = (mode: Intent, value: SchemaFormObject) => {
+    // Nothing is sent while the last send waits for its answer, by the button or by Enter in a field.
+    if (sending) {
+      return;
+    }
+
     const input = readInput(value);
     if (input === undefined) {
       return;
@@ -477,32 +487,44 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
       data-ov-form=""
       describedBy={schema?.description ? descriptionId : undefined}
       onClose={onCancel}
+      holdTop={sending || failure !== undefined}
       footer={(
-        <FormActions
-          tone={descriptor.effect === 'destructive' ? 'danger' : undefined}
-          cancel={{ label: 'Cancel', onSelect: onCancel }}
-          secondary={again === undefined && previewable && step.status !== 'unknown' ? [{
-            label: 'Preview',
-            onSelect: () => {
-              request('preview');
-            },
-            busy: step.status === 'loading',
-            disabledReason: blocked ?? (undrawn ? UNDRAWN : undefined),
-          }] : undefined}
-          primary={again === undefined ? {
-            label: actionVerb(item, targets, subject),
-            onSelect: () => {
-              request('continue');
-            },
-            disabledReason: blocked ?? (undrawn ? UNDRAWN : block),
-          } : {
-            label: 'Open again',
-            onSelect: () => {
-              again?.(draft);
-            },
-            disabledReason: again === null ? 'Not ready yet.' : undefined,
-          }}
-        />
+        // The refusal stands with the buttons, outside what scrolls: in view wherever the person is in a long form. What was typed, and the way to close, stay where they are (the sheet holds its top edge from the send on).
+        <Stack gap={8} align="stretch">
+          {failure === undefined || sending ? null : (
+            <div className={styles.refusal}>
+              <Notice tone="error" live="alert">
+                {failure}
+              </Notice>
+            </div>
+          )}
+          <FormActions
+            tone={descriptor.effect === 'destructive' ? 'danger' : undefined}
+            cancel={{ label: sending ? 'Close' : 'Cancel', onSelect: onCancel }}
+            secondary={again === undefined && previewable && step.status !== 'unknown' ? [{
+              label: 'Preview',
+              onSelect: () => {
+                request('preview');
+              },
+              busy: step.status === 'loading',
+              disabledReason: sending ? AWAITED : blocked ?? (undrawn ? UNDRAWN : undefined),
+            }] : undefined}
+            primary={again === undefined ? {
+              label: actionVerb(item, targets, subject),
+              onSelect: () => {
+                request('continue');
+              },
+              busy: sending,
+              disabledReason: sending ? AWAITED : blocked ?? (undrawn ? UNDRAWN : block),
+            } : {
+              label: 'Open again',
+              onSelect: () => {
+                again?.(draft);
+              },
+              disabledReason: again === null ? 'Not ready yet.' : undefined,
+            }}
+          />
+        </Stack>
       )}
     >
       <div

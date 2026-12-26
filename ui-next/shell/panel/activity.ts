@@ -58,6 +58,8 @@ export type ActivityRecordLike = {
   readonly declined?: boolean | undefined;
   /** A person stopped following it, and its work goes on. */
   readonly unfollowed?: boolean | undefined;
+  /** The provider answered that it did not make the write, before anything of the run was reported: it can be asked again. */
+  readonly refused?: boolean | undefined;
   /** The run waits for the answer to its question. */
   readonly asking?: boolean | undefined;
   /** The place of that question in the host's line, the lowest first. */

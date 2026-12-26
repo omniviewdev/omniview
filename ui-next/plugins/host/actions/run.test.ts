@@ -11,6 +11,8 @@ import type { ActionSnapshot, DeleteBatchResult } from '../../../../packages/omn
 import './asking';
 import { filledFrom } from './filled';
 import { places } from './places';
+import { HOLD_MS, type Runs } from './firstAnswer';
+import type { ActivityRecordLike } from '../../../shell/panel/activity';
 import { createActionRunner, triggerAction, type Followed, type Typed } from './run';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_DELETE_ENTRY, type ActionItemV1 } from './types';
@@ -66,7 +68,7 @@ function item(overrides: Partial<ActionDescriptor> = {}): ActionItemV1 {
 }
 
 
-function setup(app = false) {
+function setup(app = false, runs?: Runs, unheard?: (title: string) => void) {
   const listeners = new Set<() => void>();
   const current = vi.fn(() => true);
   const store: ActionStore = {
@@ -78,7 +80,7 @@ function setup(app = false) {
       listeners.add(listener); return () => listeners.delete(listener); 
     },
   };
-  const runner = createActionRunner(store, undefined, app);
+  const runner = createActionRunner(store, undefined, app, runs, unheard);
   return { runner, current, typeCatalog: () => ({ state: 'unread', declared: new Map() }), changed: () => {
     for (const listener of listeners) {
       listener();
@@ -1890,5 +1892,190 @@ describe('the delete dialog of the app, open before the host has read what goes 
     inBrowser.resolve(receipt);
     await later;
     served.dispose();
+  });
+});
+
+describe('a form whose write can be refused', () => {
+  type Told = ActivityRecordLike;
+  const record = (state: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown', presentation: Partial<Told['presentation']> = {}, id = 'r1', refused?: boolean): Told => ({
+    id, kind: 'task', severity: 'info', createdAt: '2026-12-26T00:00:00Z', source: {}, visibility: { read: false },
+    presentation: { title: 'Scale', ...presentation }, task: { state, cancellation: 'unsupported' }, ...(refused === undefined ? {} : { refused }),
+  });
+  const feedOf = () => {
+    let records: readonly Told[] = [];
+    const listeners = new Set<() => void>();
+    let error: string | undefined;
+    const runs: Runs = {
+      getSnapshot: () => records,
+      getError: () => error,
+      subscribe: (listener) => {
+        listeners.add(listener); return () => listeners.delete(listener);
+      },
+    };
+    return { runs, listeners, lose: (said: string) => {
+      error = said;
+      for (const listener of listeners) {
+        listener();
+      }
+    }, tell: (next: Told) => {
+      records = [next];
+      for (const listener of listeners) {
+        listener();
+      }
+    } };
+  };
+
+  const scale = item({ effect: 'write', paramsSchema: { type: 'object', additionalProperties: false, properties: { replicas: { type: 'integer' } } } });
+  const five: Value = { kind: 'map', value: { replicas: { kind: 'int64', value: '5' } } };
+  const form = (runner: ReturnType<typeof setup>['runner']) => {
+    const dialog = runner.getSnapshot();
+    if (dialog?.kind !== 'parameters') {
+      throw new Error('No form');
+    }
+
+    return dialog;
+  };
+
+  const settle = async () => {
+    for (let turn = 0; turn < 10; turn++) {
+      await Promise.resolve();
+    }
+  };
+
+  it('stays, sending, until the run answers; a refusal leaves it with the reason, and it can be sent again', async () => {
+    const feed = feedOf();
+    const { runner } = setup(false, feed.runs);
+    native.startResourceAction.mockResolvedValueOnce(record('running')).mockResolvedValueOnce(record('succeeded', {}, 'r2'));
+    const run = runner.runAction(scale);
+    form(runner).submit(five);
+    await vi.waitFor(() => {
+      expect(native.startResourceAction).toHaveBeenCalledOnce();
+    });
+    await settle();
+    expect(form(runner).sending).toBe(true);
+    feed.tell(record('failed', { message: 'exceeded quota: shop-quota, limited: count/items=4' }, 'r1', true));
+    await vi.waitFor(() => {
+      expect(form(runner).sending).toBeFalsy();
+    });
+    expect(form(runner).failure).toBe('exceeded quota: shop-quota, limited: count/items=4');
+    expect(runner.getPending()).toBeUndefined();
+    expect(feed.listeners.size).toBe(0);
+
+    form(runner).submit(five);
+    await run;
+    expect(native.startResourceAction).toHaveBeenCalledTimes(2);
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  // The run's own notice says how it ended, from its record. A dialog beside it could only contradict it: a known failure told as unknown, or an unknown one as failed.
+  it.each([
+    ['the provider refused after work was reported, as a drain whose cordon was forbidden', record('failed', { message: 'The cluster refused this request.' })],
+    ['failed with no refusal said, as a rate limit', record('failed', { message: 'The request exceeded a rate limit.' })],
+    ['ended with an unknown outcome', record('unknown')],
+  ] as const)('closes a form whose run %s, with no dialog of its own', async (_case, next) => {
+    const feed = feedOf();
+    const unheard = vi.fn();
+    const { runner } = setup(false, feed.runs, unheard);
+    for (const atAdmission of [false, true]) {
+      native.startResourceAction.mockResolvedValueOnce(atAdmission ? next : record('running'));
+      const run = runner.runAction(scale);
+      form(runner).submit(five);
+      if (!atAdmission) {
+        await vi.waitFor(() => {
+          expect(feed.listeners.size).toBe(1);
+        });
+        feed.tell(next);
+      }
+
+      await run;
+      expect(runner.getSnapshot()).toBeNull();
+      feed.tell(record('running'));
+    }
+
+    expect(native.startResourceAction).toHaveBeenCalledTimes(2);
+    expect(unheard).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('closes at once on a server that answered with the admission', async () => {
+    const feed = feedOf();
+    const { runner } = setup(false, feed.runs);
+    native.startResourceAction.mockResolvedValueOnce(record('succeeded'));
+    const run = runner.runAction(scale);
+    form(runner).submit(five);
+    await run;
+    expect(runner.getSnapshot()).toBeNull();
+    expect(feed.listeners.size).toBe(0);
+    runner.dispose();
+  });
+
+  it.each([
+    ['counts its work', record('running', { progress: { kind: 'units', current: '0', total: '9', unit: 'items' } })],
+    ['was stopped', record('cancelled')],
+  ] as const)('closes when the run %s', async (_case, next) => {
+    const feed = feedOf();
+    const { runner } = setup(false, feed.runs);
+    native.startResourceAction.mockResolvedValueOnce(record('running'));
+    const run = runner.runAction(scale);
+    form(runner).submit(five);
+    await vi.waitFor(() => {
+      expect(feed.listeners.size).toBe(1);
+    });
+    feed.tell(next);
+    await run;
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('waits for the answer of a single write however long it takes, and closes when the window can no longer hear it', async () => {
+    vi.useFakeTimers();
+    try {
+      const feed = feedOf();
+      const unheard = vi.fn();
+      const { runner } = setup(false, feed.runs, unheard);
+      native.startResourceAction.mockResolvedValueOnce(record('running'));
+      const run = runner.runAction(scale);
+      form(runner).submit(five);
+      await vi.advanceTimersByTimeAsync(10 * HOLD_MS);
+      expect(form(runner).sending).toBe(true);
+      feed.lose('Activity is not available.');
+      await run;
+      expect(runner.getSnapshot()).toBeNull();
+      // No notice can come from a record that cannot be read: the window says it itself, naming the run.
+      expect(unheard).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Inspect'));
+      runner.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('closes a while after a run that streams and says neither, and when the person closes it, leaving the run alone', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const close of ['wait', 'person'] as const) {
+        const feed = feedOf();
+        const { runner } = setup(false, feed.runs);
+        const cancel = vi.fn();
+        native.startResourceAction.mockReturnValueOnce(Object.assign(Promise.resolve(record('running')), { cancel }));
+        const run = runner.runAction({ ...scale, descriptor: { ...scale.descriptor, streaming: true } });
+        form(runner).submit(five);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(form(runner).sending).toBe(true);
+        if (close === 'wait') {
+          await vi.advanceTimersByTimeAsync(HOLD_MS);
+        } else {
+          form(runner).dismiss();
+        }
+
+        await run;
+        expect(runner.getSnapshot()).toBeNull();
+        expect(cancel).not.toHaveBeenCalled();
+        expect(feed.listeners.size).toBe(0);
+        runner.dispose();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

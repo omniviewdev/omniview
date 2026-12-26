@@ -43,6 +43,7 @@ func unmarkedAnswer(err error) bool {
 const (
 	refusalReasonRunes     = 300
 	actionUnauthorizedCode = "UNAUTHORIZED"
+	actionInvalidCode      = "INVALID_REQUEST"
 )
 
 // refusalClass is the class of an error of a write, where the class can say that nothing was written. An error marked as of an unknown outcome says nothing of that, whatever its class: the mark wins.
@@ -69,4 +70,15 @@ func refused(err error) bool {
 		return true
 	}
 	return false
+}
+
+// refusedRun reports whether the provider's own answer to an action says that it was not made: a refusal ([refused]), or INVALID_REQUEST, which a provider says of a policy, a quota or its own reading of
+// the object. A delete does not take that class ([refused]): the host says it too of a reply it cannot read. An error marked as of an unknown outcome is none, whatever its class. The caller knows that
+// nothing of the run had been reported before: after that, a later error is no refusal of what was asked.
+func refusedRun(err error) bool {
+	if OutcomeUnknown(err) {
+		return false
+	}
+	var answer refusalError
+	return refused(err) || errors.As(err, &answer) && resourcev2.ErrorCode(answer.error) == actionInvalidCode
 }

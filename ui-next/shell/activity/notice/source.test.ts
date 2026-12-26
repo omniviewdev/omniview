@@ -71,6 +71,15 @@ describe('a run that ended', () => {
     expect(f.toasts()).toEqual([]);
   });
 
+  it('has its toast when what a person ran had failed by the time it was first seen: a server can refuse at once', async () => {
+    const f = follow();
+    await wait(1000);
+    const at = new Date(Date.now()).toISOString();
+    f.begin('quick', { action: { id: 'scale', label: 'Scale', scope: 'instance', effect: 'write', digest: 'd' }, finishedAt: at, task: { state: 'failed', cancellation: 'unsupported' } });
+    await wait(2000);
+    expect(f.toasts()).toEqual(['quick']);
+  });
+
   it('has no toast for what is on screen in this window', async () => {
     const f = follow({ sight: new Set(['one']) });
     await fail(f, 'one');

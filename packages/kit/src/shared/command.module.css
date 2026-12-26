@@ -35,6 +35,21 @@
     cursor: default;
   }
 
+  /* A command with no glyph that waits: the loader stands over the label, which is still there, unpainted, so that the box keeps its size and the command its name. */
+  .root[data-ov-waiting] {
+    position: relative;
+    color: transparent;
+  }
+
+  .root[data-ov-waiting] > .waiting {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--_fg);
+  }
+
   /* The glyph takes the icon role; the variants that paint their own text colour let it follow the text. */
   .root > svg {
     color: var(--_icon);
