@@ -1489,7 +1489,9 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       rememberOffered(listKey, selectionOptions?.actions.map(({ id, label, icon, tone }) => ({ id, label, icon, tone })) ?? []);
     }
   }, [listKey, vouched, selectionOptions]);
-  const ownerKey = useMemo(() => page.kind === 'filter-list' ? JSON.stringify([entry.id, pageId]) : undefined, [entry.id, pageId, page.kind]);
+  // The list a person's filter is of: the plugin's page in this connection (`ui-next/page/ListPage.tsx`).
+  const listConnection = 'params' in route ? route.params.connection : undefined;
+  const ownerKey = useMemo(() => page.kind === 'filter-list' ? JSON.stringify([entry.id, pageId, listConnection]) : undefined, [entry.id, pageId, page.kind, listConnection]);
   const withMenus: NonNullable<ListPageProps<TRow>['withMenus']> = (rows, draw, scope, visibleRows, verifyFilter) => (
     <>
       {actionPage.bind === undefined ? null : <ListActionPublication bind={actionPage.bind} clear={actionPage.clear} rows={visibleRows} scope={scope} verifyFilter={verifyFilter} />}
