@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 52,
+      "revision": 53,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:8d0d3f4020547dfdbd0de8a84f03e55adffc99e6fb92ffc98e05569af2097ff2",
+      "digest": "sha256:143ac3ac99a1b86db11e0ebdca088d3800235dd8e29a04017907005337a73206",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -739,6 +739,10 @@
         {
           "key": "export:LogSessionCause",
           "since": 0
+        },
+        {
+          "key": "export:LogSessionContinuation",
+          "since": 53
         },
         {
           "key": "export:LogSessionDimension",
@@ -2486,13 +2490,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 47,
+      "revision": 48,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:1685c35ff0bbe720f305b00cf76858dea212b38f61e328a9807a250dd50051ae",
+      "digest": "sha256:f102bc9578e226177d127be1f6efdb293e65e92c005d9e1c3f6ef593ef2117b4",
       "items": [
         {
           "key": "export:AccessChip",

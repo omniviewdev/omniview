@@ -21,3 +21,16 @@ export const LOGS_EMPTY = { title: 'No log sessions', hint: 'Open the logs of a 
  * policy of row P1c; the sessions of a plugin that unloads are kept with their lines, whatever their state, A21), and the way to get logs again is the one that started it (decision A20).
  */
 export const LOGS_GONE = { title: 'The earlier lines are gone', hint: 'Open logs from the resource to follow them again.' } as const;
+
+/** What the body of a log says that was open when the window loaded again, and its one action: the same log in the same tab, from its latest line on. It is the person's to press (decision A20). */
+export const LOGS_RELOADED = { title: 'Window reloaded', action: 'Follow again' } as const;
+
+/** The line that a log followed again begins with: from when it reads, so that a line that was there before the reload is understood. The day is said when it is another one than today, and that lines may be missing when a source was further behind than the log is read back. */
+export function followedAgain(from: Date | undefined, missing = false): string {
+  if (from === undefined) {
+    return 'Followed again';
+  }
+
+  const day = from.toDateString() === new Date().toDateString() ? {} : ({ month: 'short', day: 'numeric' } as const);
+  return `Followed again · from ${from.toLocaleString('en-US', { ...day, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}${missing ? ' · some lines may be missing' : ''}`;
+}

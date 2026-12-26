@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 52,
+  "revision": 53,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:8d0d3f4020547dfdbd0de8a84f03e55adffc99e6fb92ffc98e05569af2097ff2",
+  "digest": "sha256:143ac3ac99a1b86db11e0ebdca088d3800235dd8e29a04017907005337a73206",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -732,6 +732,10 @@
     {
       "key": "export:LogSessionCause",
       "since": 0
+    },
+    {
+      "key": "export:LogSessionContinuation",
+      "since": 53
     },
     {
       "key": "export:LogSessionDimension",
@@ -6118,6 +6122,10 @@
       "since": 0
     },
     {
+      "key": "member:LogSession.continuation",
+      "since": 53
+    },
+    {
       "key": "member:LogSession.getSnapshot",
       "since": 0
     },
@@ -6194,6 +6202,14 @@
       "since": 0
     },
     {
+      "key": "member:LogSessionContinuation.missing",
+      "since": 53
+    },
+    {
+      "key": "member:LogSessionContinuation.request",
+      "since": 53
+    },
+    {
       "key": "member:LogSessionDimension.key",
       "since": 0
     },
@@ -6220,6 +6236,10 @@
     {
       "key": "member:LogSessionOpenRequest.limit",
       "since": 0
+    },
+    {
+      "key": "member:LogSessionOpenRequest.opening",
+      "since": 53
     },
     {
       "key": "member:LogSessionOpenRequest.origins",
