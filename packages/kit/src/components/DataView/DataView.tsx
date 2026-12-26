@@ -86,6 +86,7 @@ function TableOf<TRow>({ label, table, rows, pending = table.pending }: TableOfP
       data-ov-collection-body={pending ? undefined : ''}
       label={label}
       rows={rows}
+      nest={table.nest}
       getRowKey={table.getRowKey}
       columns={table.columns}
       layout={table.layout}
