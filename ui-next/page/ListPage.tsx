@@ -659,7 +659,8 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   // The list's Refresh reads the linked columns again with the rows.
   const { refresh: readRows } = source;
   const refresh = useMemo(() => linked?.refreshing(readRows) ?? readRows, [linked, readRows]);
-  useReadAfterLogin(useContext(SignInContext), source.state.kind, (source.state.kind === 'failed' ? source.state.retry : undefined) ?? refresh);
+  const signIn = useContext(SignInContext);
+  useReadAfterLogin(signIn, source.state.kind, (source.state.kind === 'failed' ? source.state.retry : undefined) ?? refresh);
   const feedback = useRefreshFeedback({
     title: definition.title, refresh,
     // A list that is still stale when the felt time ends was not brought up to date: it is not acknowledged as updated.
@@ -707,7 +708,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
     <ListCollection
       {...collection}
       {...menus}
-      diagnostics={source.state.kind === 'failed' && source.state.traceId !== undefined
+      diagnostics={source.state.kind === 'failed' && signIn?.title === undefined && source.state.traceId !== undefined
         ? <FailureTrace key={source.state.traceId} traceId={source.state.traceId} message={collection.state.kind === 'error' ? undefined : source.state.message} />
         : undefined}
       definition={definition}

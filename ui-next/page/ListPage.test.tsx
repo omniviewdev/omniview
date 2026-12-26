@@ -346,6 +346,16 @@ describe('ListPage: the states of the body', () => {
     expect(retry).not.toHaveBeenCalled();
   });
 
+  it('says of rows that are kept during a login only that it is not done', () => {
+    const failed = { kind: 'failed' as const, message: 'The source is unavailable.', traceId: '1234567890abcdef1234567890abcdef' };
+    const { rerender } = render(<SignInContext value={undefined}>{page({ state: failed })}</SignInContext>);
+    expect(screen.getByText('The source is unavailable.')).toBeInTheDocument();
+    rerender(<SignInContext value={{ label: 'Start over', onSelect: vi.fn(), title: 'Logging in' }}>{page({ state: failed })}</SignInContext>);
+    expect(rowNames()).toHaveLength(5);
+    expect(screen.getByText('Logging in')).toBeInTheDocument();
+    expect(screen.queryByText('The source is unavailable.')).toBeNull();
+  });
+
   it('reads once more what failed during a login, when the login is done', () => {
     const retry = vi.fn();
     const shown = (title: string | undefined, over: Parameters<typeof page>[0]) => <SignInContext value={title === undefined ? undefined : { label: 'Start over', onSelect: vi.fn(), title }}>{page({ rows: [], complete: false, ...over })}</SignInContext>;

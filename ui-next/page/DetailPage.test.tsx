@@ -56,9 +56,10 @@ it('offers the sign-in beside an object that is kept, where the login of its con
 });
 
 it('keeps the object while the login of its connection is not done, and says so once', () => {
-  render(<SignInContext value={{ label: 'Start over', onSelect: () => undefined, title: 'Logging in' }}>{page(source({ kind: 'ready' }))}</SignInContext>);
+  render(<SignInContext value={{ label: 'Start over', onSelect: () => undefined, title: 'Logging in' }}>{page(source({ kind: 'failed', message: 'The read timed out.' }))}</SignInContext>);
   expect(screen.getByRole('heading', { name: 'lathe-4' })).toBeInTheDocument();
   expect(screen.getByText('Logging in')).toBeInTheDocument();
+  expect(screen.queryByText(REPORT)).toBeNull();
 });
 
 const popoverRule = document.createElement('style');

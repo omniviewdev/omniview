@@ -534,17 +534,18 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   }
 
   const reported: PageOperation | null =
-    failure === undefined || said === undefined || dismissed === said
-      ? signIn?.title === undefined || !model.shown ? null : { title: signIn.title, state: 'running', text: signIn.title }
-      : {
-        title: failure.title,
-        state: 'failed',
-        text: said,
-        actions: signIn !== undefined ? [{ id: 'sign-in', label: signIn.label, kind: 'retry', onSelect: signIn.onSelect }] : failure.retry === undefined ? [] : [{ id: 'retry', label: 'Retry', kind: 'retry', onSelect: failure.retry }],
-        onDismiss: () => {
-          setDismissed(said);
-        },
-      };
+    signIn?.title !== undefined && model.shown
+      ? { title: signIn.title, state: 'running', text: signIn.title }
+      : failure === undefined || said === undefined || dismissed === said ? null
+        : {
+          title: failure.title,
+          state: 'failed',
+          text: said,
+          actions: signIn !== undefined ? [{ id: 'sign-in', label: signIn.label, kind: 'retry', onSelect: signIn.onSelect }] : failure.retry === undefined ? [] : [{ id: 'retry', label: 'Retry', kind: 'retry', onSelect: failure.retry }],
+          onDismiss: () => {
+            setDismissed(said);
+          },
+        };
 
   const commands: PageHeaderCommands = {
     ...(model.shown ? guardedCommands ?? model.commands : undefined),
