@@ -10,6 +10,7 @@ import {
 import type { PreviewAsk } from './ActionParameters';
 import { places } from './places';
 import { pinActionReadiness } from './readiness';
+import { firstAnswer, type Runs } from './firstAnswer';
 import type { Refused } from './refusal';
 import type { Filling } from './filled';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
@@ -86,6 +87,10 @@ export type ActionDialog = DialogBase & (
     readonly again?: ((typed: Refused['draft']) => void) | null | undefined;
     /** What the form starts with. */
     readonly draft?: Refused['draft'] | undefined;
+    /** The form was sent and its first answer is awaited: it keeps what was typed, nothing is sent twice, and closing it leaves the run alone. */
+    readonly sending?: boolean | undefined;
+    /** Why the server refused what was sent last, in the words a list of runs shows for it. */
+    readonly failure?: string | undefined;
     /** Present only when the action declares a dry run. */
     readonly preview: PreviewDialog | undefined;
     /** The last run of this form, refused by field. */
@@ -622,7 +627,6 @@ async function admitMutation(
 
     return receipt;
   });
-  requireKnownAdmission(record.task?.state);
   return record;
 }
 
@@ -752,6 +756,8 @@ type Intent = {
   readonly early: (ask: Asked) => Approval & { readonly close: () => Promise<void> };
   /** Lets another run begin while this one only waits for the host. */
   readonly free: () => void;
+  /** The host's record answered the last send: the run takes back nothing that it sent. */
+  readonly answered: () => void;
 };
 /** How the host's question of a run is put to the person. */
 export type Asked = {
@@ -773,7 +779,7 @@ export type Asked = {
 export type Moves = (pluginID: string, connection: string) => { readonly moved: () => boolean; readonly watch: (notify: () => void) => () => void };
 
 /** `native`: the window is the app's own, which the host answers with a question; a page served to a browser is asked in the host's window. */
-export function createActionRunner(store: ActionStore, moves?: Moves, native = false): ActionRunner {
+export function createActionRunner(store: ActionStore, moves?: Moves, native = false, runs?: Runs): ActionRunner {
   let dialog: ActionDialog | null = null;
   let resultCurrent: (() => boolean) | undefined;
   let releaseResult: (() => void) | undefined;
@@ -1054,7 +1060,9 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       }
 
       check();
-      intent = { id, signal, current, check, sent, cancel, withdraw, approval, early, free };
+      intent = { id, signal, current, check, sent, cancel, withdraw, approval, early, free, answered: () => {
+        written = undefined;
+      } };
       return await work(intent);
     } catch (error) {
       if (!showErrors) {
@@ -1161,7 +1169,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     let held: Value | undefined;
     const revise = ({ id, withdraw }: Intent) => {
       const told = look();
-      if (dialog?.kind === 'parameters' && dialog.id === id) {
+      if (dialog?.kind === 'parameters' && dialog.id === id && dialog.sending !== true) {
         if (held !== undefined) {
           if (told) {
             dialog.submit(held);
@@ -1187,7 +1195,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         return;
       }
 
-      if (dialog?.kind === 'parameters') {
+      if (dialog?.kind === 'parameters' && dialog.sending !== true) {
         dialog.dismiss();
       } else {
         looked?.();
@@ -1216,7 +1224,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
      * Opened anew it is by a page that stands then, which need not be the one it was opened on.
      */
     const keptForm = (current: () => boolean) => {
-      if (dialog?.kind !== 'parameters' || opened.removed()) {
+      if (dialog?.kind !== 'parameters' || dialog.sending === true || opened.removed()) {
         return false;
       }
 
@@ -1348,34 +1356,66 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         active?.changed();
       };
 
-      // Once, and again for each run that sends the form back with the fields it refused.
+      let failure: string | undefined;
+      // Once, and again for each run that sends the form back: with the fields it refused, or with the server's words.
       for (;;) {
         let draft: Refused['draft'] = {};
         // A form sent back keeps what was typed, so it reopens and says what it cannot send.
-        if (refused === undefined) {
+        if (refused === undefined && failure === undefined) {
           verify();
         }
 
         shown = latest;
         held = undefined;
-        const input = asks
-          ? await ask(intent, drawn ? { ...latest, descriptor: drawn } : latest, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
+        // A run with no form takes its input at once: nothing of it waits a turn.
+        let input: Value;
+        if (asks) {
+          const answered = ask(intent, drawn ? { ...latest, descriptor: drawn } : latest, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
             draft = value;
-          }, { items: [item], subject: options?.subject }, lapse?.message, admit, edit, options?.draft)
-          : retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : emptyParameters(descriptor);
+          }, { items: [item], subject: options?.subject }, lapse?.message, admit, edit, options?.draft);
+          if (failure !== undefined && dialog?.kind === 'parameters') {
+            show({ ...dialog, failure });
+          }
+
+          input = await answered;
+        } else {
+          input = retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : emptyParameters(descriptor);
+        }
+
         verify();
         const catalogToken = tracked ? store.catalogToken(shown) : undefined;
         const envelope = singleEnvelope(shown, input, tracked, retryOf, revisionOf(shown), catalogToken, chosen);
-        // Close the form; the triggering control shows the wait while the host confirms and dispatches.
-        show(null);
+        // A form whose write can be refused stays, with what was typed, until the first answer; every other run closes its form at once, and the triggering control shows the wait.
+        const gone = new AbortController();
+        const waits = runs !== undefined && asks && dialog?.kind === 'parameters' && (envelope.lane === 'tracked' || envelope.lane === 'retry') ? runs : undefined;
+        if (waits !== undefined && dialog?.kind === 'parameters') {
+          show({ ...dialog, sending: true, failure: undefined, dismiss: () => {
+            show(null);
+            gone.abort();
+          } });
+        } else {
+          show(null);
+        }
+
         setPending(new Set([actionPendingKey(item)]));
 
         if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
           const { route } = envelope.request.request;
-          await admitMutation(pluginID, route, signal, envelope, () => {
+          const record = await admitMutation(pluginID, route, signal, envelope, () => {
             sendWrite(route);
           }, beforeDispatch, readyIn, approval);
           // Admission is not completion. The operation's host-owned activity reports its outcome.
+          failure = waits === undefined || gone.signal.aborted ? undefined : await firstAnswer(record, waits, AbortSignal.any([signal, gone.signal]));
+          // An admission the host acknowledged is no failure, whatever ended the wait.
+          if (failure !== undefined && !gone.signal.aborted && !signal.aborted) {
+            // Refused: the form asks again, with what was typed and the server's words.
+            sentToHost = false;
+            intent.answered();
+            setPending(undefined);
+            continue;
+          }
+
+          requireKnownAdmission(record.task?.state);
           show(null);
           return;
         }
@@ -1472,6 +1512,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         sent(pluginID, route, { asked: asksFirst(descriptor) });
         signal.throwIfAborted();
       }, undefined, pluginID, approval);
+      requireKnownAdmission(record.task?.state);
       if (record.task === undefined) {
         throw new RunIssue(unknown);
       }

@@ -11,6 +11,8 @@ import type { ActionSnapshot, DeleteBatchResult } from '../../../../packages/omn
 import './asking';
 import { filledFrom } from './filled';
 import { places } from './places';
+import { HOLD_MS, type Runs } from './firstAnswer';
+import type { ActivityRecordLike } from '../../../shell/panel/activity';
 import { createActionRunner, triggerAction, type Followed, type Typed } from './run';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_DELETE_ENTRY, type ActionItemV1 } from './types';
@@ -66,7 +68,7 @@ function item(overrides: Partial<ActionDescriptor> = {}): ActionItemV1 {
 }
 
 
-function setup(app = false) {
+function setup(app = false, runs?: Runs) {
   const listeners = new Set<() => void>();
   const current = vi.fn(() => true);
   const store: ActionStore = {
@@ -78,7 +80,7 @@ function setup(app = false) {
       listeners.add(listener); return () => listeners.delete(listener); 
     },
   };
-  const runner = createActionRunner(store, undefined, app);
+  const runner = createActionRunner(store, undefined, app, runs);
   return { runner, current, typeCatalog: () => ({ state: 'unread', declared: new Map() }), changed: () => {
     for (const listener of listeners) {
       listener();
@@ -1890,5 +1892,131 @@ describe('the delete dialog of the app, open before the host has read what goes 
     inBrowser.resolve(receipt);
     await later;
     served.dispose();
+  });
+});
+
+describe('a form whose write can be refused', () => {
+  type Told = ActivityRecordLike;
+  const record = (state: 'running' | 'succeeded' | 'failed' | 'cancelled', presentation: Partial<Told['presentation']> = {}, id = 'r1'): Told => ({
+    id, kind: 'task', severity: 'info', createdAt: '2026-12-26T00:00:00Z', source: {}, visibility: { read: false },
+    presentation: { title: 'Scale', ...presentation }, task: { state, cancellation: 'unsupported' },
+  });
+  const feedOf = () => {
+    let records: readonly Told[] = [];
+    const listeners = new Set<() => void>();
+    const runs: Runs = {
+      getSnapshot: () => records,
+      subscribe: (listener) => {
+        listeners.add(listener); return () => listeners.delete(listener);
+      },
+    };
+    return { runs, listeners, tell: (next: Told) => {
+      records = [next];
+      for (const listener of listeners) {
+        listener();
+      }
+    } };
+  };
+
+  const scale = item({ effect: 'write', paramsSchema: { type: 'object', additionalProperties: false, properties: { replicas: { type: 'integer' } } } });
+  const five: Value = { kind: 'map', value: { replicas: { kind: 'int64', value: '5' } } };
+  const form = (runner: ReturnType<typeof setup>['runner']) => {
+    const dialog = runner.getSnapshot();
+    if (dialog?.kind !== 'parameters') {
+      throw new Error('No form');
+    }
+
+    return dialog;
+  };
+
+  const settle = async () => {
+    for (let turn = 0; turn < 10; turn++) {
+      await Promise.resolve();
+    }
+  };
+
+  it('stays, sending, until the run answers; a refusal leaves it with the reason, and it can be sent again', async () => {
+    const feed = feedOf();
+    const { runner } = setup(false, feed.runs);
+    native.startResourceAction.mockResolvedValueOnce(record('running')).mockResolvedValueOnce(record('succeeded', {}, 'r2'));
+    const run = runner.runAction(scale);
+    form(runner).submit(five);
+    await vi.waitFor(() => {
+      expect(native.startResourceAction).toHaveBeenCalledOnce();
+    });
+    await settle();
+    expect(form(runner).sending).toBe(true);
+    feed.tell(record('failed', { message: 'exceeded quota: shop-quota, limited: count/pods=4' }));
+    await vi.waitFor(() => {
+      expect(form(runner).sending).toBeFalsy();
+    });
+    expect(form(runner).failure).toBe('exceeded quota: shop-quota, limited: count/pods=4');
+    expect(runner.getPending()).toBeUndefined();
+    expect(feed.listeners.size).toBe(0);
+
+    form(runner).submit(five);
+    await run;
+    expect(native.startResourceAction).toHaveBeenCalledTimes(2);
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('closes at once on a server that answered with the admission', async () => {
+    const feed = feedOf();
+    const { runner } = setup(false, feed.runs);
+    native.startResourceAction.mockResolvedValueOnce(record('succeeded'));
+    const run = runner.runAction(scale);
+    form(runner).submit(five);
+    await run;
+    expect(runner.getSnapshot()).toBeNull();
+    expect(feed.listeners.size).toBe(0);
+    runner.dispose();
+  });
+
+  it.each([
+    ['counts its work', record('running', { progress: { kind: 'units', current: '0', total: '9', unit: 'pods' } })],
+    ['was stopped', record('cancelled')],
+  ] as const)('closes when the run %s', async (_case, next) => {
+    const feed = feedOf();
+    const { runner } = setup(false, feed.runs);
+    native.startResourceAction.mockResolvedValueOnce(record('running'));
+    const run = runner.runAction(scale);
+    form(runner).submit(five);
+    await vi.waitFor(() => {
+      expect(feed.listeners.size).toBe(1);
+    });
+    feed.tell(next);
+    await run;
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('closes a while after a run that says neither, and when the person closes it, leaving the run alone', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const close of ['wait', 'person'] as const) {
+        const feed = feedOf();
+        const { runner } = setup(false, feed.runs);
+        const cancel = vi.fn();
+        native.startResourceAction.mockReturnValueOnce(Object.assign(Promise.resolve(record('running')), { cancel }));
+        const run = runner.runAction(scale);
+        form(runner).submit(five);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(form(runner).sending).toBe(true);
+        if (close === 'wait') {
+          await vi.advanceTimersByTimeAsync(HOLD_MS);
+        } else {
+          form(runner).dismiss();
+        }
+
+        await run;
+        expect(runner.getSnapshot()).toBeNull();
+        expect(cancel).not.toHaveBeenCalled();
+        expect(feed.listeners.size).toBe(0);
+        runner.dispose();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

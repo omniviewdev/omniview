@@ -126,7 +126,7 @@ function factValue(fact: Fact | undefined, answered: boolean): ReactNode {
 /** What a press of Continue or Preview asks of the one draft the form reports. */
 type Intent = 'continue' | 'preview';
 
-export function ActionParameters({ item, subject, targets = 1, items = [item], names, pluginName, blocked, validateInput, preview, autoPreview = false, refused, again, typed, state, keep, onEdit, onSubmit, onCancel }: {
+export function ActionParameters({ item, subject, targets = 1, items = [item], names, pluginName, blocked, validateInput, preview, autoPreview = false, refused, sending = false, failure, again, typed, state, keep, onEdit, onSubmit, onCancel }: {
   readonly item: ActionItemV1;
   /** Names what the action runs on, when the form is opened away from the resource's own page. */
   readonly subject?: string | undefined;
@@ -146,6 +146,10 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   readonly autoPreview?: boolean | undefined;
   /** The run of this form's last input, refused by field: the form opens on what was typed. */
   readonly refused?: Refused | undefined;
+  /** The form was sent and waits for the first answer: its command is busy, nothing is sent twice, and Close leaves the run alone. */
+  readonly sending?: boolean | undefined;
+  /** Why the server refused what was sent last. */
+  readonly failure?: string | undefined;
   /** In place of the submit of a form that can no longer be sent: opens it anew with what was typed. `null`: not yet. */
   readonly again?: ((typed: SchemaFormObject) => void) | null | undefined;
   /** What the form starts with. */
@@ -390,6 +394,10 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
   /** A command of the footer goes through the form's own gate, so that it reports only a draft the form drew and found complete. */
   const request = (mode: Intent) => {
+    if (sending) {
+      return;
+    }
+
     if (!editable) {
       act(mode, EMPTY);
       return;
@@ -441,8 +449,8 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
       footer={(
         <FormActions
           tone={descriptor.effect === 'destructive' ? 'danger' : undefined}
-          cancel={{ label: 'Cancel', onSelect: onCancel }}
-          secondary={again === undefined && previewable && step.status !== 'unknown' ? [{
+          cancel={{ label: sending ? 'Close' : 'Cancel', onSelect: onCancel }}
+          secondary={again === undefined && previewable && !sending && step.status !== 'unknown' ? [{
             label: 'Preview',
             onSelect: () => {
               request('preview');
@@ -455,6 +463,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
             onSelect: () => {
               request('continue');
             },
+            busy: sending,
             disabledReason: blocked ?? (undrawn ? UNDRAWN : block),
           } : {
             label: 'Open again',
@@ -492,6 +501,11 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
           {problem !== undefined && (
             <Notice tone="error" live="alert">
               {problemText(problem)}
+            </Notice>
+          )}
+          {failure === undefined || sending ? null : (
+            <Notice tone="error" live="alert">
+              {failure}
             </Notice>
           )}
           {revision === undefined ? null : (

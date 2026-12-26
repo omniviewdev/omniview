@@ -197,6 +197,12 @@ function scopeOf({ source: { resource }, typeTarget }: TaskRecord): string | und
 /** What the host writes of where a yes came from (`saidYes`). Records that were kept before the cause took its place hold it as the message of a failure. */
 const YES_NOTES: ReadonlySet<string | undefined> = new Set(['Confirmed in the window', 'Started from a form', 'Confirmed on the page\'s sheet', 'Started from the page']);
 
+/** Why a run that failed did, in the words a list of runs shows for it: its message, else its details, never the note of who said yes. */
+export function reasonOf({ presentation: { message, details } }: ActivityRecordLike): string {
+  const said = [message, details].find((text) => text !== undefined && text !== '' && !YES_NOTES.has(text));
+  return said === undefined ? 'The request was not accepted.' : failureText(cleanText(said, MESSAGE)).text;
+}
+
 function rowOf(id: string, record: TaskRecord, pending: Pending, retry: Operation['retry'], parent: BatchParent | undefined, outlived: boolean, dealt: boolean, resolve: SourceResolver): Operation {
   const { task } = record;
   const batch: Operation['batch'] = record.batchChild && record.parentId !== undefined
