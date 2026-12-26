@@ -12,6 +12,8 @@ const row = `${list} .monaco-list-row`;
 const open = { open: true };
 const click = { click: true };
 const noGroup = { noGroup: true };
+// A key that marks a row, and Enter, in the frame in which the engine has a list and does not show it yet.
+const early = (key, code, held = {}) => ({ early: { key, code, held } });
 
 // Typed text, a key by its name in angle brackets, or a step above. The answer is the text of the editor and whether the list is open.
 const chosen = [
@@ -27,6 +29,9 @@ const chosen = [
   ['yaml', 'an empty value', ['password: ', '<Enter>'], 'password: \n    ', undefined],
   ['yaml', 'a truth', ['enabled: ', open, '<Enter>'], 'enabled: \n    ', undefined],
   ['yaml', 'the start of a choice', ['user: an', open, '<Enter>'], 'user: an\n', undefined],
+  ['yaml', 'Down before the list is shown', ['user: ', early('ArrowDown', 40)], 'user: ', undefined],
+  ['yaml', 'Command or Control and Down before it', ['user: ', early('ArrowDown', 40, { mod: true })], 'user: ', undefined],
+  ['yaml', 'Control and N before it', ['user: ', early('n', 78, { ctrlKey: true })], 'user: ', undefined],
   ['yaml', 'a choice by arrow', ['user: ', open, '<ArrowDown>', '<ArrowDown>', '<Enter>'], 'user: another', undefined],
   ['yaml', 'a new line opens no list', ['auth:', '<Escape>', '<Enter>'], 'auth:\n    ', false],
   ['yaml', 'Down on a new line goes to the next one', ['user: b', '<Enter>', 'enabled: true', '<Escape>', '<ArrowUp>', '<Enter>', '<ArrowDown>', '<End>', '<Enter>'], 'user: b\n\nenabled: true\n', undefined],
@@ -82,7 +87,21 @@ try {
           try {
             for (const step of steps) {
               if (step === open) await page.locator(row).first().waitFor({ timeout: 5000 });
-              else if (step === noGroup) {
+              else if (step.early) {
+                const shown = await page.evaluate(({ key: marking, code, held: { mod: withMod, ...held } }) => new Promise((done) => {
+                  const modifier = navigator.userAgent.includes('Macintosh') ? 'metaKey' : 'ctrlKey';
+                  const press = (key, keyCode, more) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, keyCode, which: keyCode, bubbles: true, cancelable: true, ...more }));
+                  const look = () => {
+                    const widget = document.querySelector('.suggest-widget');
+                    if (!widget?.querySelector('.monaco-list-row')) return setTimeout(look, 0);
+                    done(widget.classList.contains('visible'));
+                    press(marking, code, withMod ? { [modifier]: true } : held);
+                    press('Enter', 13);
+                  };
+                  look();
+                }), step.early);
+                if (shown) throw new Error('The list was shown already');
+              } else if (step === noGroup) {
                 if (await page.locator(row).filter({ hasText: /^object/u }).count()) throw new Error('A row writes a whole group');
               } else if (step === click) await page.locator(row).first().click();
               else if (/^<.+>$/u.test(step)) await page.keyboard.press(step.slice(1, -1).replace('Mod', mod));

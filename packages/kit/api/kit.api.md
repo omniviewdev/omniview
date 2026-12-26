@@ -580,6 +580,7 @@ export type ClosesAfterBlur = {
 export const CodeEditor: ((props: CodeEditorProps) => JSX.Element) & {
     preload(): Promise<void>;
     supportsPresentation: true;
+    supportsChosenSuggestions: true;
 };
 
 // @public

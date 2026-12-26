@@ -56,5 +56,7 @@ export const CodeEditor = /* @__PURE__ */ Object.assign(
     },
     /** Lets a plugin detect presentation support when the running host supplied this component. */
     supportsPresentation: true as const,
+    /** Lets a plugin detect that the running host knows `suggestions="chosen"`. An older one ignores it: it marks the first row, and Enter writes it. */
+    supportsChosenSuggestions: true as const,
   },
 );

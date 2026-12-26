@@ -116,6 +116,18 @@ const QUIET = { quickSuggestions: sharedOptions.quickSuggestions, acceptSuggesti
 /** What `suggestions="chosen"` asks for. With no row marked, Enter and Tab are the editor's own. The plain text of YAML is a string to the engine. */
 const CHOSEN = { quickSuggestions: { other: 'on', comments: 'off', strings: 'on' }, acceptSuggestionOnEnter: 'on', suggest: { selectionMode: 'never' } } as const;
 const MARKED = { suggest: { selectionMode: 'always' } } as const;
+/** The keys that mark the first row of a list, the engine's command for each, and what each does where there is no list. The engine tells the systems apart by the same word. */
+const listKeysOf = (mac: boolean): ReadonlyArray<readonly [keys: number, mark: string, move: string | undefined]> => [
+  [KeyCode.DownArrow, 'selectNextSuggestion', 'cursorDown'],
+  [KeyCode.UpArrow, 'selectPrevSuggestion', 'cursorUp'],
+  [KeyCode.PageDown, 'selectNextPageSuggestion', 'cursorPageDown'],
+  [KeyCode.PageUp, 'selectPrevPageSuggestion', 'cursorPageUp'],
+  [KeyMod.CtrlCmd | KeyCode.DownArrow, 'selectNextSuggestion', mac ? 'cursorBottom' : 'scrollLineDown'],
+  [KeyMod.CtrlCmd | KeyCode.UpArrow, 'selectPrevSuggestion', mac ? 'cursorTop' : 'scrollLineUp'],
+  [KeyMod.CtrlCmd | KeyCode.PageDown, 'selectNextPageSuggestion', mac ? 'scrollPageDown' : undefined],
+  [KeyMod.CtrlCmd | KeyCode.PageUp, 'selectPrevPageSuggestion', mac ? 'scrollPageUp' : undefined],
+  ...(mac ? [[KeyMod.WinCtrl | KeyCode.KeyN, 'selectNextSuggestion', 'cursorDown'], [KeyMod.WinCtrl | KeyCode.KeyP, 'selectPrevSuggestion', 'cursorUp']] as const : []),
+];
 
 /** `glyph` draws the glyph of a completion that has one, as a node (none: the row keeps the icon of its kind). */
 export function createSource(container: HTMLElement, scope: EditorScope, onControls: ControlsListener, glyph: (ref: VisualRef) => ChildNode | undefined = () => undefined): EditorSurface<CodeEditorProps> {
@@ -131,7 +143,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
   let markers: IDisposable | undefined;
   let escape: IDisposable | undefined;
   let runKey: IDisposable | undefined;
-  let askKey: IDisposable | undefined;
+  let listKeys: readonly IDisposable[] = [];
   /** The markers the caller supplied that are drawn now, by identity: a user edit clears them, and the caller's next array is drawn in their place. */
   let drawn: readonly CodeEditorMarker[] | undefined;
   let wrapping = false;
@@ -371,14 +383,26 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
         widget.updateOptions(suggesting === CHOSEN ? { ...wanted, ...MARKED } : wanted);
         suggesting = wanted;
         // The engine marks the first row of a list that is asked for by its own command, whatever its options say.
-        askKey?.dispose();
-        askKey = wanted === CHOSEN ? widget.addAction({
+        listKeys.forEach((key) => {
+          key.dispose();
+        });
+        listKeys = wanted === CHOSEN ? [widget.addAction({
           id: 'ov-editor-suggest', label: 'Trigger Suggest',
           keybindings: [KeyMod.CtrlCmd | KeyCode.Space, KeyMod.WinCtrl | KeyCode.Space, KeyMod.CtrlCmd | KeyCode.KeyI, KeyMod.Alt | KeyCode.Escape],
           // While the list is open with no row marked the engine has another command on these keys, which marks the first.
           precondition: 'editorTextFocus && !editorReadonly && !suggestWidgetHasFocusedSuggestion',
           run: openList,
-        }) : undefined;
+        }), ...listKeysOf(navigator.userAgent.includes('Macintosh')).map(([keys, mark, move]) => widget.addAction({
+          id: `ov-editor-list-${keys}`, label: mark, keybindings: [keys],
+          precondition: 'editorTextFocus && suggestWidgetVisible && !suggestWidgetHasFocusedSuggestion',
+          // The engine takes these keys some frames before it shows the list, and Enter would then write a row that nobody saw.
+          run: () => {
+            const command = container.querySelector('.suggest-widget.visible') ? mark : move;
+            if (command) {
+              widget.trigger('ov-editor', command, {});
+            }
+          },
+        }))] : [];
       }
 
       if (nextDiagnostics !== previousDiagnostics) {
@@ -510,7 +534,9 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
       container.removeEventListener('focus', enter);
       escape?.dispose();
       runKey?.dispose();
-      askKey?.dispose();
+      listKeys.forEach((key) => {
+        key.dispose();
+      });
       markers?.dispose();
       start.dispose();
       end.dispose();
