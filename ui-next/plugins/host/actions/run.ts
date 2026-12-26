@@ -76,6 +76,8 @@ type About = {
   readonly subject: string | undefined;
   /** What several of the targets are called, as the page that listed them says it. */
   readonly many?: string | undefined;
+  /** The question is the host's delete: every one of its dialogs says who uses what is deleted. */
+  readonly deletes?: true | undefined;
 };
 type DialogBase = { readonly id: number; readonly about: About };
 type PreviewDialog = { readonly ask: PreviewAsk; readonly auto: boolean };
@@ -1582,7 +1584,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       delegated = true;
       // What changes in the object is the host's to judge: the question, and the delete, stand while the page and the connection do.
       const stands = () => !signal.aborted && origin();
-      const about = { items: request.targets.map(exact => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference: exact.reference } } })), subject: undefined, many };
+      const about = { items: request.targets.map(exact => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference: exact.reference } } })), subject: undefined, many, deletes: true as const };
       const asked: Asked = { about, stands, follows: { pluginID, route } };
       // The app's own window draws the dialog at once, while the host reads what goes with the delete. A page served to a browser is asked in the host's window, and a connection that is known to be down is refused at once.
       let down = false;

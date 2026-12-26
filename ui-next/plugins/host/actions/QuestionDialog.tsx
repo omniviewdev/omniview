@@ -71,7 +71,8 @@ function UsedBy({ users }: { readonly users: Users }) {
 
 /** The host's question before a run: one small dialog. Nothing has run, and only its verb runs it. */
 export function QuestionDialog({ dialog, names }: { readonly dialog: Question; readonly names: ConnectionNames | undefined }) {
-  const { question, about: { items }, notice, mount } = dialog;
+  const { question, about, notice, mount } = dialog;
+  const { items } = about;
   const { message, dependents, label, destructive, given, warning } = question;
   const held = useHeldWords(dialog);
   const title = held?.title ?? question.title;
@@ -91,7 +92,8 @@ export function QuestionDialog({ dialog, names }: { readonly dialog: Question; r
   // Who uses what a delete is of is read beside its question, which waits for nothing of it; the yes is held to none of it.
   const [{ descriptor, ref: { target } }] = items;
   const kinds = useHeldKinds(descriptor.connectionOwner ?? target.pluginID, target.route);
-  const users = useUsers(early ? items : NOTHING, kinds);
+  const deletes = about.deletes === true;
+  const users = useUsers(deletes ? items : NOTHING, kinds);
   const more = items.length - NAMED;
   return (
     <ConfirmDialog
@@ -104,11 +106,11 @@ export function QuestionDialog({ dialog, names }: { readonly dialog: Question; r
       disabledReason={dialog.blocked ?? (hidden ? 'This window is hidden.' : undefined)}
       details={
         <Stack gap={8} align="stretch">
-          {quiet === undefined && !early ? null : (
-            <div data-ov-dependents="" className={styles.consequences}>
+          {quiet === undefined && !deletes ? null : (
+            <div data-ov-dependents="" role={deletes ? 'status' : undefined} className={styles.consequences}>
               {quiet === undefined ? null : <span className={styles.quiet} data-ov-clip=""><Text tone="muted">{drawnText(quiet)}</Text></span>}
-              {early ? <UsedBy users={users} /> : null}
-              {quiet === undefined && early && !users.looking && users.names.length === 0 && !users.more ? <Text tone="muted">{'\u00a0'}</Text> : null}
+              {deletes ? <UsedBy users={users} /> : null}
+              {quiet === undefined && deletes && !users.looking && users.names.length === 0 && !users.more ? <Text tone="muted">{'\u00a0'}</Text> : null}
             </div>
           )}
           {warning === undefined || warning === '' ? null : <Notice tone="warning" live="alert">{drawnText(warning)}</Notice>}

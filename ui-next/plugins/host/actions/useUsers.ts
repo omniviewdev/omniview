@@ -12,7 +12,8 @@ const LOOKING_MS = 5000;
 /** Who uses what a delete is of, as far as it was read: nothing yet, or each user once by what names it to a person, and whether there may be more. */
 export type Users = { readonly looking: true } | { readonly looking: false; readonly names: readonly string[]; readonly more: boolean };
 
-type Answer = { readonly data: GraphNeighbourhood | undefined; readonly pending: boolean };
+/** `current`: the answer is the one the binding stands by now, and is kept so. One that failed or went stale after it answered is what was read, and no whole count. */
+type Answer = { readonly data: GraphNeighbourhood | undefined; readonly pending: boolean; readonly current: boolean };
 type User = { readonly kind: string; readonly name: string; readonly where: string };
 
 /**
@@ -28,7 +29,8 @@ function useNeighbourhoods(items: readonly ActionItemV1[]): readonly Answer[] {
       read: 'neighbourhood',
       request: { target: { pluginID: target.pluginID, route: target.route, reference: target.reference }, up: 1, down: 1, links: 'strong' },
     });
-    return { data, pending: target !== undefined && data === undefined && (state.phase === 'idle' || state.phase === 'loading') };
+    const current = state.phase === 'ready' && state.freshness === 'live';
+    return { data, pending: target !== undefined && data === undefined && (state.phase === 'idle' || state.phase === 'loading'), current };
   });
 }
 
@@ -60,9 +62,9 @@ export function useUsers(items: readonly ActionItemV1[], kinds: KindNames): User
 
   const users = new Map<string, User>();
   let more = items.length > READ_TARGETS;
-  for (const { data } of answers.slice(0, items.length)) {
+  for (const { data, current } of answers.slice(0, items.length)) {
+    more ||= !current;
     if (data === undefined) {
-      more = true;
       continue;
     }
 

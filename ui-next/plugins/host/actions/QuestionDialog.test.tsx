@@ -10,7 +10,7 @@ import type { ActionDialog as Dialog } from './run';
 import type { ActionItemV1 } from './types';
 
 // The reads of the graph that the dialog makes: each is of one target, and answers when the test says.
-const graph = vi.hoisted(() => ({ answers: new Map<string, unknown>(), heard: new Set<() => void>() }));
+const graph = vi.hoisted(() => ({ answers: new Map<string, unknown>(), states: new Map<string, { readonly phase: string; readonly freshness: string }>(), heard: new Set<() => void>() }));
 vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useGraphBinding: (binding: { readonly request: { readonly target: { readonly reference: { readonly address: { readonly id: string } } } } } | undefined) => {
@@ -20,7 +20,8 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
         graph.heard.delete(heard);
       };
     }, () => graph.answers.get(binding?.request.target.reference.address.id ?? ''));
-    return { data: data ?? undefined, state: { phase: data === undefined ? 'loading' : data === null ? 'failed' : 'ready' } };
+    const said = graph.states.get(binding?.request.target.reference.address.id ?? '');
+    return { data: data ?? undefined, state: said ?? { phase: data === undefined ? 'loading' : data === null ? 'failed' : 'ready', freshness: 'live' } };
   },
 }));
 
@@ -41,6 +42,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   graph.answers.clear();
+  graph.states.clear();
 });
 
 const item = (id: string, zone = 'payments'): ActionItemV1 => ({
@@ -57,7 +59,7 @@ function show(over: Partial<Extract<Dialog, { readonly kind: 'question' }>> = {}
   const answer = vi.fn();
   const dismiss = vi.fn();
   const dialog: Dialog = {
-    id: 1, kind: 'question', about: { items, subject: undefined, many }, blocked: undefined, answer, dismiss,
+    id: 1, kind: 'question', about: { items, subject: undefined, many, deletes: over.mount === undefined ? undefined : true }, blocked: undefined, answer, dismiss,
     question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true }, ...over,
   };
   render(<QueryClientProvider client={client}><ActionDialog dialog={dialog} names={names} /></QueryClientProvider>);
@@ -183,7 +185,7 @@ it('shows a yes given early at work on the verb, and lets the person still leave
 
 it('says that something was not known at the press, and puts the focus back on Cancel', () => {
   show({ notice: 'This was not known when you pressed Delete.', question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, dependents: '3 gadgets depend on it' }, mount: 'early' });
-  expect(screen.getByRole('status').textContent).toBe('This was not known when you pressed Delete.');
+  expect(screen.getAllByRole('status').map((said) => said.textContent)).toContain('This was not known when you pressed Delete.');
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
 });
 
@@ -299,5 +301,26 @@ describe('who uses what a delete is of', () => {
     show(early, [item('web')], catalog());
     expect(used().getAttribute('aria-label')).toBe(`Used by 4: Widget ${long}, Widget db (shop), Widget db (test), x⟦U+202E⟧gnp`);
     expect(used().getAttribute('data-ov-tip')?.split('\n')[0]).toBe('Widget a-very-long-w…7c9f4d6b8-2kq8d');
+  });
+
+  it.each([
+    ['the read failed after its first answer', { phase: 'failed', freshness: 'stale' }],
+    ['nothing keeps the answer current', { phase: 'ready', freshness: 'stale' }],
+  ])('is at least what was read where %s', (_name, state) => {
+    graph.answers.set('web', usedBy('web', 'api-1'));
+    graph.states.set('web', state);
+    show(early, [item('web')], catalog());
+    expect(used().textContent).toBe('Used by at least 1');
+  });
+
+  it('is told to who listens as it changes', () => {
+    show(early, [item('web')], catalog());
+    expect(document.querySelector('[data-ov-dependents]')?.getAttribute('role')).toBe('status');
+  });
+
+  it('is said of the question that is asked again, as of the first', () => {
+    graph.answers.set('web', usedBy('web', 'api-1'));
+    show({ about: { items: [item('web')], subject: undefined, deletes: true }, notice: 'This changed since you were asked.' }, [item('web')], catalog());
+    expect(used().textContent).toBe('Used by 1');
   });
 });
