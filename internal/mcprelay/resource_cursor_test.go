@@ -246,7 +246,8 @@ func TestAContinuationWhoseFetchFailedIsKept(t *testing.T) {
 	assert.Equal(t, continuationGone, readListPage(t, session, cursor).refused, "a page that was given is not given again")
 }
 
-// largeObjects is the provider whose objects of some ids are large: of one long value, or of many small members.
+// largeObjects is the provider whose objects of some ids are large: of one long value, or of many small members. Its
+// records say that a part is missing, as every record of a Kubernetes provider does.
 type largeObjects struct {
 	*lazyCatalogProvider
 	sizes   map[string]int
@@ -257,6 +258,7 @@ func (p largeObjects) Enumerate(ctx context.Context, request resourcev2.Enumerat
 	page, err := p.lazyCatalogProvider.Enumerate(ctx, request)
 	for i := range page.Records {
 		id := page.Records[i].Reference.Address.ID
+		page.Records[i].Coverage = resourcev2.Coverage{Kind: "partial", Paths: []string{}, Reason: "a part is not projected"}
 		body := map[string]resourcev2.Value{}
 		if size := p.sizes[id]; size > 0 {
 			body["data"] = resourcev2.Value{Kind: "string", String: strings.Repeat("a few words ", size/12)}

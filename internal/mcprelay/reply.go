@@ -508,7 +508,7 @@ func collectionPlan(f replyFrame, v ResourceCollection, ruled func(body []byte) 
 		var none resourcev2.Value
 		none.Kind = jsonNull
 		only.Body, only.Derived = none, nil
-		only.Coverage = resourcev2.Coverage{Kind: only.Coverage.Kind, Paths: []string{}, Reason: ""}
+		only.Coverage = resourcev2.Coverage{Kind: only.Coverage.Kind, Paths: []string{}, Reason: only.Coverage.Reason}
 		named := viewdata.NewHostRecord(record.Key, record.AddressKey, record.TargetID, only, record.Route, nil)
 		return ruledRecord{value: &ResourceRecord{HostRecord: named, Derived: nil, LeftOut: note}, ruled: ruled}
 	}
