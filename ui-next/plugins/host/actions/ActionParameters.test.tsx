@@ -5,7 +5,7 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { assertHostActionRequestBudget } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { installDialog } from '../../../shell/palette/testing';
 import { ConnectionNames } from '../connectionName';
-import { ActionParameters } from './ActionParameters';
+import { ActionParameters, FACTS_AGAIN_MS } from './ActionParameters';
 import { declaredFacts } from './formState';
 import { emptyParameters, needsParameters } from './parameters';
 import type { ActionItemV1 } from './types';
@@ -726,6 +726,147 @@ it('says Not known on every declared line when the read fails, and draws no line
   render(<ActionParameters item={item({ type: 'object' })} state={{ version: '1', read }} onSubmit={vi.fn()} onCancel={() => undefined} />);
   await act(async () => undefined);
   expect(document.querySelector('[data-ov-part="key-value"]')).toBeNull();
+});
+
+it('reads the lines again while the form stands, not while a press is held, and says Not known when a later read fails', async () => {
+  vi.useFakeTimers();
+  try {
+    const said = (value: string): Value => ({ kind: 'map', value: { fields: { kind: 'map', value: {} }, facts: { kind: 'map', value: { evicted: { kind: 'map', value: { value: { kind: 'string', value } } } } } } });
+    const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValueOnce(said('60 items')).mockResolvedValueOnce(said('200 items')).mockRejectedValue(new Error('gone'));
+    const facts = [{ key: 'evicted', label: 'Moved' }];
+    const view = render(<ActionParameters item={item({ type: 'object' })} state={{ version: '1', read, facts }} onSubmit={vi.fn()} onCancel={() => undefined} />);
+    const line = () => document.querySelector('[data-ov-part="key-value"] [data-ov-part="value"]')?.textContent;
+    const pass = async () => act(async () => {
+      await vi.advanceTimersByTimeAsync(FACTS_AGAIN_MS);
+    });
+    await act(async () => undefined);
+    expect(line()).toBe('60 items');
+
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Cancel' }));
+    await pass();
+    await pass();
+    expect([read.mock.calls.length, line()]).toEqual([1, '60 items']);
+    fireEvent.pointerUp(window);
+
+    await pass();
+    expect([read.mock.calls.length, line()]).toEqual([2, '200 items']);
+    await pass();
+    expect([read.mock.calls.length, line()]).toEqual([3, 'Not known']);
+
+    // A form that is gone reads nothing more.
+    view.unmount();
+    await pass();
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('reads once for a form whose read declares no line', async () => {
+  vi.useFakeTimers();
+  try {
+    const read = vi.fn(async (): Promise<Value> => ({ kind: 'map', value: { fields: { kind: 'map', value: {} } } }));
+    render(<ActionParameters item={item({ type: 'object' })} state={{ version: '1', read }} onSubmit={vi.fn()} onCancel={() => undefined} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FACTS_AGAIN_MS * 4);
+    });
+    expect(read).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+const counted = (value: string): Value => ({ kind: 'map', value: { fields: { kind: 'map', value: {} }, facts: { kind: 'map', value: { evicted: { kind: 'map', value: { value: { kind: 'string', value } } } } } } });
+const countedLine = () => document.querySelector('[data-ov-part="key-value"] [data-ov-part="value"]')?.textContent;
+const passes = async (ms = FACTS_AGAIN_MS) => act(async () => {
+  await vi.advanceTimersByTimeAsync(ms);
+});
+
+/** A form of counted lines whose reads are answered by hand. */
+function counting() {
+  const asked: Array<{ readonly signal: AbortSignal; readonly answer: (value: string) => Promise<void> }> = [];
+  const read = vi.fn(async (signal: AbortSignal) => {
+    const reply = Promise.withResolvers<Value>();
+    asked.push({ signal, answer: async (value) => act(async () => {
+      reply.resolve(counted(value));
+    }) });
+    return reply.promise;
+  });
+  const facts = [{ key: 'evicted', label: 'Moved' }];
+  // One object, as a dialog keeps its action: only the version moves.
+  const action = item({ type: 'object' });
+  const form = (version: string) => <ActionParameters item={action} state={{ version, read, facts }} onSubmit={vi.fn()} onCancel={() => undefined} />;
+  return { asked, read, form, view: render(form('1')) };
+}
+
+it('knows a press that began before the first answer, shows that answer after the release and reads nothing meanwhile', async () => {
+  vi.useFakeTimers();
+  try {
+    const { asked } = counting();
+    fireEvent.pointerDown(document.body, { pointerId: 1 });
+    await asked[0].answer('60 items');
+    expect(countedLine()).toBe('…');
+    await passes(FACTS_AGAIN_MS * 3);
+    expect(asked).toHaveLength(1);
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    expect(countedLine()).toBe('60 items');
+    await passes();
+    expect(asked).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps an answer that comes during a press for after it, and takes a released key for no released pointer', async () => {
+  vi.useFakeTimers();
+  try {
+    const { asked } = counting();
+    await asked[0].answer('60 items');
+    await passes();
+    fireEvent.keyDown(document.body, { code: 'ShiftLeft', key: 'Shift' });
+    fireEvent.pointerDown(document.body, { pointerId: 1 });
+    await asked[1].answer('200 items');
+    fireEvent.keyUp(document.body, { code: 'ShiftLeft', key: 'Shift' });
+    expect(countedLine()).toBe('60 items');
+    await passes(FACTS_AGAIN_MS * 2);
+    expect(asked).toHaveLength(2);
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    expect(countedLine()).toBe('200 items');
+
+    // A window that loses the focus hears no release: it holds nothing from then on.
+    fireEvent.keyDown(document.body, { code: 'Space', key: ' ' });
+    fireEvent.pointerDown(document.body, { pointerId: 2 });
+    fireEvent.blur(window);
+    await passes();
+    expect(asked).toHaveLength(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('arms the next read after the one under way has settled, and ends none by its clock', async () => {
+  vi.useFakeTimers();
+  try {
+    const { asked, form, view } = counting();
+    await asked[0].answer('60 items');
+    await passes(FACTS_AGAIN_MS - 1000);
+    view.rerender(form('2'));
+    await passes(FACTS_AGAIN_MS * 2);
+    expect(asked).toHaveLength(2);
+    expect(asked[1].signal.aborted).toBe(false);
+    await asked[1].answer('90 items');
+    expect(countedLine()).toBe('90 items');
+
+    // A version that moves on while a read by the clock is under way waits for it too.
+    await passes();
+    view.rerender(form('3'));
+    expect(asked).toHaveLength(3);
+    expect(asked[2].signal.aborted).toBe(false);
+    await asked[2].answer('91 items');
+    expect(asked).toHaveLength(4);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('is busy while its answer is awaited: nothing is sent by a second press or by Enter, and the refusal stands under the fields', () => {
