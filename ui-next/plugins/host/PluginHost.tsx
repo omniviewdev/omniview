@@ -1,6 +1,7 @@
 import { ErrorBody, LinkProvider, LoadingRegion, PageTileProvider, ViewFrame, isIconName } from '@omniviewdev/kit';
 import { ResourcePrefetchScope } from '@omniviewdev/runtime';
 import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileContent } from '@omniviewdev/runtime/api';
+import { addressKey, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import type { ActivityBinding } from '../../shell/ActivityIndicator';
 import { useRecordingActivity } from '../../graph/recordingActivity';
 import { lazy, Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
@@ -1395,6 +1396,8 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const { record: recordOf, typeTarget, delete: deletable } = view;
   // An accepted write can retire a displayed row's record before the next read of the source: for that moment a row object keeps the identity its record last proved, so that a batch that succeeded still finds the rows it was started on. A replacement object has no proof.
   const [proven] = useState(() => new WeakMap<WeakKey, unknown>());
+  // The address of the object a row stands for: a row object stands for one.
+  const [named] = useState(() => new WeakMap<WeakKey, string>());
   // The record each row was last read with, for the identity it is selected by: what the page context names a selected row from, so that selecting reads each row's record once (`pageSelection.ts`).
   const [records] = useState(createRowRecords);
   const noting = useMemo(() => records.noting(recordOf), [recordOf, records]);
@@ -1437,29 +1440,54 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       return undefined;
     }
 
+    const getRowIdentity = (row: TRow) => {
+      let reference: ResourceReference | undefined;
+      const witness = listRowWitness(row, noting && (read => {
+        const host = noting(read);
+        reference = host?.record.reference;
+        return host;
+      }));
+      if (typeof row !== 'object' || row === null) {
+        return witness;
+      }
+
+      const address = reference === undefined ? undefined : addressKey(reference.address);
+      if (address !== undefined) {
+        named.set(row, address);
+      }
+
+      // A record that is present decides; without one the row stands for what it last proved, else for itself.
+      if (witness !== row) {
+        proven.set(row, witness);
+      }
+
+      return proven.get(row) ?? row;
+    };
+
     return {
       actions,
       scope: selectionScope,
-      getRowIdentity: row => {
-        const witness = listRowWitness(row, noting);
+      owner: readIn,
+      // A row's key is of the reading it came in; its record's address names the object in every reading.
+      getSelectionKey: row => {
         if (typeof row !== 'object' || row === null) {
-          return witness;
+          return getRowKey(row);
         }
 
-        // A record that is present decides; without one the row stands for what it last proved, else for itself.
-        if (witness !== row) {
-          proven.set(row, witness);
+        if (!named.has(row)) {
+          getRowIdentity(row);
         }
 
-        return proven.get(row) ?? row;
+        return named.get(row) ?? getRowKey(row);
       },
+      getRowIdentity,
       capture: deletion?.capture,
       rowItems: deletion?.rowItems,
       rowItemsRevision: deletion?.rowItemsRevision,
       rowButtons: deletion?.rowButtons,
       subscribe: deletion?.subscribe,
     };
-  }, [commands, bulk, deletion, noting, selectionScope, proven]);
+  }, [commands, bulk, deletion, noting, selectionScope, readIn, getRowKey, proven, named]);
   // What the page offered the last time it was ready is what its toolbar and table keep a place for while the rows load or are read again: nothing is predicted from what the host could offer any page.
   // Only rows that the source vouches for say what the page offers: a page that offers nothing on a first part of its rows, or on a stale reply, has not stopped offering it.
   const vouched = ready && isVouched(source);

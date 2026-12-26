@@ -1693,7 +1693,7 @@ describe('a stale reply: the last rows stay on screen', () => {
     const checkbox = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` });
     const columns = () => screen.getAllByRole('columnheader').length;
 
-    it('keeps the selection column, unavailable from the first moment, and clears what was selected', () => {
+    it('keeps the selection column and what was selected, unavailable from the first moment until the rows are current again', () => {
       const { rerender } = render(listed(source()));
       const columnCount = columns();
       fireEvent.click(checkbox('alpha/core'));
@@ -1707,24 +1707,23 @@ describe('a stale reply: the last rows stay on screen', () => {
         expect(checkbox(name)).toHaveAttribute('aria-disabled', 'true');
         expect(checkbox(name)).toHaveAttribute('data-ov-tip', MAY_BE_OUT_OF_DATE);
         expect(checkbox(name)).toHaveAccessibleDescription(MAY_BE_OUT_OF_DATE);
-        expect(checkbox(name)).not.toBeChecked();
       }
 
-      expect(screen.queryByText('1 selected')).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
-      // The commands for a selection are in the footer with the selection, so with none there are none to show.
-      expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
+      // The count stays in the bar, and nothing is done on rows that nothing vouches for.
+      expect(screen.getByText('1 selected')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Inspect selected' })).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(screen.getByRole('button', { name: 'Inspect selected' }));
       fireEvent.click(checkbox('alpha/core'));
       fireEvent.click(checkbox('all loaded rows'));
-      expect(checkbox('alpha/core')).not.toBeChecked();
+      expect(checkbox('alpha/core')).toBeChecked();
+      expect(checkbox('beta/core')).not.toBeChecked();
       expect(inspect).not.toHaveBeenCalled();
 
-      // The selection is gone for good, not held for the list's return.
       rerender(listed(source()));
       expect(columns()).toBe(columnCount);
       expect(checkbox('alpha/core')).not.toHaveAttribute('aria-disabled');
-      expect(checkbox('alpha/core')).not.toBeChecked();
-      expect(screen.queryByText('1 selected')).toBeNull();
+      expect(checkbox('alpha/core')).toBeChecked();
+      expect(screen.getByRole('button', { name: 'Inspect selected' })).not.toHaveAttribute('aria-disabled');
     });
 
     it('keeps the selection column while a readable list is refreshing, unavailable until it is done', () => {
