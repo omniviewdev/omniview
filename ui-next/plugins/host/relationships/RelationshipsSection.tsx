@@ -37,6 +37,7 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
   const { state, live, refresh, relisting } = useRelationships(port, request, refreshes);
   switch (state.kind) {
     case 'loading':
+    case 'waiting':
     case 'missing':
     // A kind the host has no live relationships for has no section: there is nothing to draw, and a card that says so is one a person reads for nothing.
     case 'outside':

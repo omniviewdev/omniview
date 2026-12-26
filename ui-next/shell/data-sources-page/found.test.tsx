@@ -391,6 +391,26 @@ describe('what was found in the connections', () => {
     expect(within(strip()!).queryByRole('button', { name: /^Hidden/ })).toBeNull();
   });
 
+  it('keeps what it was told of kinds when an answer names no kind as read', async () => {
+    const ingress = { ...at('Ingress monitoring/metrics'), id: 'i-1', objectKind: 'Ingress' };
+    const service = { ...at('Service other/metrics'), id: 's-1', objectKind: 'Service' };
+    const made = world({ found: HELD });
+    made.client.found.mockImplementation(async () => ({ sources: [ingress, service], more: true, hidden: 1, readKinds: ['Service', 'Ingress'] }));
+    const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+    const props = { connections: { store: fakeConnections([EAST]).source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0];
+    render(<page.Page {...props} />);
+    await flush();
+    // Only part of each kind is read now, so no kind is named and no source says one.
+    made.client.found.mockImplementation(async () => ({ sources: [{ ...at('Service other/metrics'), id: 's-1' }], more: false, hidden: 0, readKinds: [] }));
+    cleanup();
+    render(<page.Page {...props} />);
+    await flush();
+
+    expect(found().map((row) => /(Service|Ingress) \S+?\/metrics/.exec(row ?? '')?.[0])).toEqual(['Service other/metrics', 'Ingress monitoring/metrics']);
+    expect(within(strip()!).getByRole('button', { name: 'Hidden 1' })).toBeTruthy();
+    expect(within(strip()!).getByText('More were found.')).toBeTruthy();
+  });
+
   it('asks again after a hide where there is more than was said', async () => {
     const first = at('Service one/metrics');
     const next = at('Service two/metrics');

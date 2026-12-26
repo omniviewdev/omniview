@@ -286,6 +286,12 @@ func (c *controller) targetMoved(pluginID, connectionID string) bool {
 	return waits
 }
 
+// ConnectionDisconnectedSentence is what an agent reads of a call on a connection that a person disconnected.
+const ConnectionDisconnectedSentence = "The connection is disconnected."
+
+// ErrConnectionDisconnected is what a start of such a connection answers.
+var ErrConnectionDisconnected = resourcev2.NewError("CONNECTION_ERROR", ConnectionDisconnectedSentence)
+
 // mayStart is the one question of whether a connection may be started, whoever asks: a page, the start on discovery, an agent or the host.
 func (c *controller) mayStart(pluginID, connectionID string) error {
 	// A connection that moved says so also where a person disconnected it: its notice is what they are to answer.
@@ -293,7 +299,7 @@ func (c *controller) mayStart(pluginID, connectionID string) error {
 		return connectionMoved()
 	}
 	if c.connectionHeld(pluginID, connectionID) {
-		return resourcev2.NewError("CONNECTION_ERROR", "The connection is disconnected.")
+		return ErrConnectionDisconnected
 	}
 	return nil
 }

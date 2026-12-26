@@ -157,7 +157,11 @@ func bounded(r Record) (Record, bool) {
 	for i := range r.TypeNames {
 		r.TypeNames[i] = clip(r.TypeNames[i], maxNameBytes)
 	}
-	r.Category, r.Class, r.Reason = clip(r.Category, maxWordBytes), clip(r.Class, maxNameBytes), clip(r.Reason, maxWordBytes)
+	r.Category, r.Reason = clip(r.Category, maxWordBytes), clip(r.Reason, maxWordBytes)
+	// A class is compared (what a person narrows by): one past its bound is left out, never cut into one that another check may have. The loader tells the author.
+	if len(r.Class) > maxNameBytes {
+		r.Class = ""
+	}
 	r.EvidenceDigest = clip(r.EvidenceDigest, maxLabelBytes)
 	// The address key says what a reference says: one that is too large is dropped.
 	if referenceBytes(r.Subject.Reference) > maxReferenceBytes {

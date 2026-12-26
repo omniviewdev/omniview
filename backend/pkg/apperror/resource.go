@@ -202,14 +202,35 @@ func ResourceSentence(code string) string {
 
 // Why a change was not made, where the class says more of a change than of any operation. A person, an agent, a notice and a record read the same sentence.
 const (
-	ChangeLimited     = "A limit was reached."
-	ChangeNotValid    = "The change is not valid."
+	ChangeLimited  = "A limit was reached."
+	ChangeNotValid = "The change is not valid."
+	// ChangeRefused is said of a change refused as not valid where no field of it is named: a provider answers a rule of its own so too.
+	ChangeRefused     = "The server refused this change."
 	ChangeConflicts   = "The resource changed since it was read."
 	ChangeExists      = "The resource already exists."
 	ChangeGone        = "The resource was not found."
-	ChangeReplaced    = "The resource was replaced since it was read."
+	ChangeReplaced    = "The resource or its connection changed since it was read."
 	ChangeUnsupported = "This change is not supported."
 )
+
+// What [WriteSentence] says where the class says less of the write than of an edit: a plugin refuses an action or a create for reasons of its own, and
+// neither read what it would have replaced.
+const (
+	writeConflicts = "The change conflicts with what is there."
+	actionMoved    = "The action or its target changed since it was read."
+)
+
+// WriteSentence is why a write of the verb was not made: "create", "update", "delete", and anything else for an action. It is what its caller, its record and
+// the person's row read.
+func WriteSentence(verb, code string) string {
+	switch {
+	case code == "CONFLICT" && verb != "update" && verb != "delete":
+		return writeConflicts
+	case code == "RESET_REQUIRED" && verb != "create" && verb != "update" && verb != "delete":
+		return actionMoved
+	}
+	return ChangeSentence(code)
+}
 
 // ChangeSentence is the host's one sentence for a change that failed with the class.
 func ChangeSentence(code string) string {
@@ -217,7 +238,7 @@ func ChangeSentence(code string) string {
 	case "RESOURCE_LIMIT":
 		return ChangeLimited
 	case "INVALID_REQUEST", "INVALID_INPUT", "FILTER_UNKNOWN_FIELD", "FILTER_INVALID_OPERATOR":
-		return ChangeNotValid
+		return ChangeRefused
 	case "CONFLICT":
 		return ChangeConflicts
 	case "ALREADY_EXISTS":

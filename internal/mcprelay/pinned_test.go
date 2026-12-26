@@ -400,27 +400,36 @@ func TestAnUpdateIsNotTriedAgainWithoutARevision(t *testing.T) {
 }
 
 func TestTheRowOfAFailedRunSaysWhyInTheWordsOfTheHost(t *testing.T) {
-	for code, want := range map[string]string{"FORBIDDEN": "Access denied", "INVALID_REQUEST": "Invalid request", "UNAVAILABLE": "Source unavailable"} {
+	// Nobody knows whether these deleted where the class does not say: the row of the delete says so.
+	// Where the plugin answered that it did not do it, the row says what a person's row says.
+	for code, want := range map[string]struct{ action, deleted string }{
+		"FORBIDDEN":       {"The operation is not permitted.", "The operation is not permitted."},
+		"INVALID_REQUEST": {"The server refused this change.", "It is not known whether this was deleted. The request is invalid."},
+		"RESOURCE_LIMIT":  {"A limit was reached.", "A limit was reached."}, // Proven, as a quota is.
+		// An action's plugin says these for reasons of its own: it read nothing that could have changed, and replaced nothing.
+		"CONFLICT":       {"The change conflicts with what is there.", "The resource changed since it was read."},
+		"RESET_REQUIRED": {"The action or its target changed since it was read.", "The resource or its connection changed since it was read."},
+		"UNAVAILABLE":    {"Action outcome unknown", "It is not known whether this was deleted. The source is unavailable."}, // A plugin with no mark of its own: the action may have run.
+	} {
 		failure := resourcev2.NewError(code, "a word of the plugin")
+		if code == "RESOURCE_LIMIT" || code == "CONFLICT" || code == "RESET_REQUIRED" {
+			failure = resourcev2.WriteRefused(failure)
+		}
 		t.Run("action "+code, func(t *testing.T) {
 			h := newGroupHarness(t, func(context.Context, resourcev2.ActionRequest) error { return failure })
 			done := asyncRelayTool(t.Context(), h.connect(t, nil), groupChangeCall())
 			exactQuestion(t, h, done).decide <- true
 			receiveRelay(t, done)
-			said := want
-			if code == "UNAVAILABLE" {
-				said = "Action outcome unknown" // A plugin with no mark of its own: the action may have run.
-			}
-			require.Equal(t, said, h.endedRecords(t, 1)[0].Presentation.Details)
+			require.Equal(t, want.action, h.endedRecords(t, 1)[0].Presentation.Details)
 		})
-		t.Run("update "+code, func(t *testing.T) {
+		t.Run("delete "+code, func(t *testing.T) {
 			h, object, write := newPinnedHarness(t)
 			object.set("one", "7", nil)
 			object.refuses = failure
 			done := write("delete", nil)
 			exactQuestion(t, h, done).decide <- true
 			receiveRelay(t, done)
-			require.Equal(t, want, h.endedRecords(t, 1)[0].Presentation.Details)
+			require.Equal(t, want.deleted, h.endedRecords(t, 1)[0].Presentation.Details)
 		})
 	}
 }
@@ -667,13 +676,15 @@ func TestAnAgentReadsWhyItsEditWasRefused(t *testing.T) {
 		refuses error
 		says    string
 	}{
-		"not permitted":       {answer("FORBIDDEN"), "The operation is not permitted."},
-		"a name in use":       {answer("ALREADY_EXISTS"), "The resource already exists."},
-		"proven forbidden":    {resourcev2.WriteRefused(answer("FORBIDDEN")), "The operation is not permitted. Refused. Nothing was written."},
-		"proven conflict":     {resourcev2.WriteRefused(answer("ALREADY_EXISTS")), "The resource already exists. Refused. Nothing was written."},
-		"proven rate limit":   {resourcev2.WriteRefused(answer("RESOURCE_LIMIT")), "A limit was reached. Refused. Nothing was written."},
-		"proven not valid":    {resourcev2.WriteRefused(answer("INVALID_REQUEST")), "The change is not valid. Refused. Nothing was written."},
-		"a limit, not proven": {answer("RESOURCE_LIMIT"), mayBeDone},
+		"not permitted":     {answer("FORBIDDEN"), "The operation is not permitted."},
+		"a name in use":     {answer("ALREADY_EXISTS"), "The resource already exists."},
+		"proven forbidden":  {resourcev2.WriteRefused(answer("FORBIDDEN")), "The operation is not permitted. Refused. Nothing was written."},
+		"proven conflict":   {resourcev2.WriteRefused(answer("ALREADY_EXISTS")), "The resource already exists. Refused. Nothing was written."},
+		"proven rate limit": {resourcev2.WriteRefused(answer("RESOURCE_LIMIT")), "A limit was reached. Refused. Nothing was written."},
+		"proven not valid":  {resourcev2.WriteRefused(answer("INVALID_REQUEST")), "The server refused this change. Nothing was written."},
+		// A create read nothing that could have changed since.
+		"proven create conflict": {resourcev2.WriteRefused(answer("CONFLICT")), "The change conflicts with what is there. Refused. Nothing was written."},
+		"a limit, not proven":    {answer("RESOURCE_LIMIT"), mayBeDone},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, object, write := newPinnedHarness(t)
@@ -688,19 +699,42 @@ func TestAnAgentReadsWhyItsEditWasRefused(t *testing.T) {
 	}
 }
 
-// A create read nothing that could have changed: its conflict is with what is there.
-func TestAnAgentReadsThatACreateConflictsWithWhatIsThere(t *testing.T) {
-	conflict := resourcev2.WriteRefused(resourcev2.NewError("CONFLICT", "a word of the plugin"))
-	for verb, says := range map[string]string{
-		"create": "The change conflicts with what is there. Refused. Nothing was written.",
-		"update": "The resource changed since it was read. Refused. Nothing was written.",
-	} {
-		result, err := toolResponse(t.Context(), ToolInfo{Resource: &ResourceBinding{Verb: verb}}, nil, conflict)
-		require.NoError(t, err)
-		said, failed := toolText(t, result, nil)
-		require.True(t, failed)
-		require.Equal(t, says, said)
-	}
+// Where nobody knows how an agent's write ended, its record says so, and why as far as the class does.
+func TestTheRecordOfAnAgentsWriteOfAnUnknownEndSaysSo(t *testing.T) {
+	h, object, write := newPinnedHarness(t)
+	object.refuses = resourcev2.NewError("PROVIDER_ERROR", "a word of the plugin")
+	done := write("create", map[string]any{"input": resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}})
+	exactQuestion(t, h, done).decide <- true
+	receiveRelay(t, done)
+
+	record := h.endedRecords(t, 1)[0]
+	require.Equal(t, string(sdkaction.OutcomeUnknown), record.Task.State)
+	require.Equal(t, "It is not known whether the change was made. The provider could not complete the operation.", record.Presentation.Details)
+}
+
+// A read and a write on a connection that the person disconnected say that it is disconnected.
+func TestAnAgentReadsThatAConnectionIsDisconnected(t *testing.T) {
+	h, object, _ := newPinnedHarness(t)
+	object.set("one", "7", nil)
+	route := resourcev2.AccessRoute{Connection: "route-a"}
+	host := invocation.HostContext(t.Context())
+	person, ok := h.relay.connections.(interface{ HoldConnection(string, string) func() })
+	require.True(t, ok)
+	person.HoldConnection("alpha", route.Connection)
+	_, err := h.relay.connections.StopConnection(host, "alpha", route.Connection)
+	require.NoError(t, err)
+	tools, err := BuildResourceCatalog(host, h.relay.connections, []ResourceRoute{{PluginID: "alpha", PluginName: "Alpha", Route: route}})
+	require.NoError(t, err)
+	mutation := findGenerated(t, tools, route.Connection, opResourceMutate)
+
+	reply := receiveRelay(t, asyncRelayTool(t.Context(), h.connect(t, nil), &mcp.CallToolParams{Name: "alpha_resource_read", Arguments: map[string]any{
+		"connection_id": route.Connection, "operation": "get", "resource_type": mutation.Resource.Type,
+		"arguments": map[string]any{"reference": laneReference(mutation, mutation.Resource.Type)},
+	}}))
+
+	said, failed := toolText(t, reply.result, reply.err)
+	require.True(t, failed)
+	require.Equal(t, "The connection is disconnected.", said)
 }
 
 func TestAConflictOfAnUnknownOutcomeIsNotTriedAgain(t *testing.T) {
@@ -726,7 +760,7 @@ func TestADisconnectEndsTheQuestionsAboutTheConnection(t *testing.T) {
 	receiveRelay(t, shown.ctx.Done())
 	shown.decide <- true
 	require.Equal(t, errConsentDisconnected.message(), refused(t, object, receiveRelay(t, done)))
-	require.Equal(t, "Disconnected", requireAgentActivity(t, h, sdkaction.OutcomeCancelled).Presentation.Details)
+	require.Equal(t, "Disconnect asked", requireAgentActivity(t, h, sdkaction.OutcomeCancelled).Presentation.Details)
 }
 
 // An action of a connection names no type: what it was asked under is held whole.

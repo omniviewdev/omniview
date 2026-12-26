@@ -2498,13 +2498,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 53,
+      "revision": 54,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:451a80c35a89e6c5dfb8b4c30cecb4aba40bd80d5f8eb622f644afec2b452e0f",
+      "digest": "sha256:65b9019460740fac6d7814ae6665e0e3ee06e9dd7b37ba004db056778be85041",
       "items": [
         {
           "key": "export:AccessChip",
@@ -5073,6 +5073,10 @@
         {
           "key": "export:ScopePicker",
           "since": 0
+        },
+        {
+          "key": "export:ScopePickerAction",
+          "since": 54
         },
         {
           "key": "export:ScopePickerControl",

@@ -675,6 +675,21 @@ func TestABatchesYesDoesNotFollowAConnectionThatMoved(t *testing.T) {
 	again, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, laneBulk, encoded, asked.Question.ID)
 	require.NoError(t, err)
 	require.NotNil(t, again.Question, "asked again of the connection as it is now")
+	require.Equal(t, askedAnew, again.Question.Warning)
+	require.Empty(t, asked.Question.Warning)
+}
+
+// A connection that was only started anew asks again too, and nothing that the person saw has changed.
+func TestABatchesYesAfterAReconnectSaysThatOnly(t *testing.T) {
+	rig := newBulkAskedRig(t)
+	encoded := `{"requests":[` + rig.encoded(t) + `]}`
+	asked, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneBulk, encoded)
+	require.NoError(t, err)
+	rig.fixture.catalog.Stamp.Epoch++
+	again, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, laneBulk, encoded, asked.Question.ID)
+	require.NoError(t, err)
+	require.NotNil(t, again.Question)
+	require.Equal(t, askedReconnected, again.Question.Warning)
 }
 
 // A declaration that changed under the question may ask for more than the question showed: the yes is asked again.
@@ -687,6 +702,7 @@ func TestADeletesYesDoesNotFollowADeclarationThatChanged(t *testing.T) {
 	again, err := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, asked.Question.ID)
 	require.NoError(t, err)
 	require.NotNil(t, again.Question)
+	require.Equal(t, askedAnew, again.Question.Warning)
 	require.Equal(t, "opaque", again.Question.TypedName)
 	require.Zero(t, f.dispatched.Load())
 }

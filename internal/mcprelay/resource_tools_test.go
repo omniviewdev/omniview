@@ -54,9 +54,11 @@ type generatedNativeSource struct {
 	typeCount            int
 	displayName          string
 	system               string
-	onActions            func()
-	onMutation           func()
-	mutationIncarnation  *string
+	// typeDescription is what the type says of itself. The relay copies it into no tool.
+	typeDescription     string
+	onActions           func()
+	onMutation          func()
+	mutationIncarnation *string
 	// facts, when set, is declared as a "tier" fact and returned with every record.
 	facts *resourcev2.DerivedFacts
 	// body, when set, is the body of the record that Get answers.
@@ -80,6 +82,7 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 	if source.system != "" {
 		descriptor.NativeAuthorityHint = &resourcev2.NativeAuthorityHint{Scheme: "test", ID: source.system, Continuity: resourcev2.ContinuityConnectionLocal}
 	}
+	descriptor.Description = source.typeDescription
 	descriptor.History = source.history
 	descriptor.AgentValues = source.agentValues
 	if request.Route.Connection == "route-a" {

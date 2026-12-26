@@ -8,16 +8,23 @@ import { drawnText } from '../../../consent/words';
 import type { ActionItemV1 } from './types';
 import styles from './ActionPlace.module.css';
 
-/** A type in the catalogs the window already holds of a route. Nothing is read for it: a dialog opens over a page that has read them, or says no type. */
-export function useHeldType(plugin: string, route: ActionItemV1['ref']['target']['route'], type: string | undefined): Catalog['types'][number] | undefined {
+/** The types of the catalogs the window already holds of a route. Nothing is read for them: a dialog opens over a page that has read them, or says no type. */
+function useHeldTypes(plugin: string, route: ActionItemV1['ref']['target']['route']): Catalog['types'] {
   const client = useQueryClient();
-  if (type === undefined) {
-    return undefined;
-  }
-
-  // The key ends in the connection's generation: every generation the window holds is looked at, and the last one that names the type says it.
+  // The key ends in the connection's generation: every generation the window holds is looked at.
   const held = client.getQueriesData<Catalog>({ queryKey: catalogQueryKey(plugin, route, undefined).slice(0, -1) });
-  return held.flatMap(([, catalog]) => catalog?.types ?? []).findLast((one) => one.type === type);
+  return held.flatMap(([, catalog]) => catalog?.types ?? []);
+}
+
+/** A type of the held catalogs: the last one that names it says it. */
+export function useHeldType(plugin: string, route: ActionItemV1['ref']['target']['route'], type: string | undefined): Catalog['types'][number] | undefined {
+  const types = useHeldTypes(plugin, route);
+  return type === undefined ? undefined : types.findLast((one) => one.type === type);
+}
+
+/** The names of the types of the held catalogs, by their tokens. */
+export function useHeldKinds(plugin: string, route: ActionItemV1['ref']['target']['route']): ReadonlyMap<string, string> {
+  return new Map(useHeldTypes(plugin, route).map(({ type, displayName }) => [type, displayName]));
 }
 
 /** The most values of a scope that the tip and the name of its count list before they count the rest. */

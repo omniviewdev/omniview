@@ -702,7 +702,7 @@ func TestApplyDoesNotTellAnUnsettledWriteAsRefused(t *testing.T) {
 		code, detail string
 	}{
 		"a rate limit":                {limited, "RESOURCE_LIMIT", untold + "A limit was reached."},
-		"a catalog that moved":        {resourcev2.NewError("RESET_REQUIRED", "moved"), "RESET_REQUIRED", untold + "The resource was replaced since it was read."},
+		"a catalog that moved":        {resourcev2.NewError("RESET_REQUIRED", "moved"), "RESET_REQUIRED", untold + "The resource or its connection changed since it was read."},
 		"an outage":                   {resourcev2.NewError("UNAVAILABLE", "gone"), "UNAVAILABLE", untold + "The source is unavailable."},
 		"a proven rate limit":         {resourcev2.WriteRefused(limited), "RESOURCE_LIMIT", "A limit was reached."},
 		"a reply that cannot be read": {nil, "PROVIDER_ERROR", untold + "The provider could not complete the operation."},

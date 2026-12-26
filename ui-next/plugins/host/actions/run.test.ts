@@ -522,6 +522,24 @@ describe('window action runner', () => {
     runner.dispose();
   });
 
+  it('does not say that the outcome of a write is unknown where nothing was handed to the host', async () => {
+    const { runner } = setup();
+    const write = item({ effect: 'write' });
+    // What the request's encoding refuses is thrown before there is a call.
+    native.startResourceAction.mockImplementationOnce(() => {
+      throw new TypeError('Invalid action request.');
+    });
+    await expect(runner.runAction(write)).rejects.toThrow('The action could not be completed.');
+    // A question that the window could not put was answered in place of a run: nothing ran.
+    native.startResourceAction.mockImplementationOnce(async (_request: unknown, _observe: unknown, approval: { ask: (question: null) => Promise<boolean> }) => {
+      await approval.ask(null);
+      throw new Error('unreachable');
+    });
+    await expect(runner.runAction(write)).rejects.toThrow('The action could not be completed.');
+
+    runner.dispose();
+  });
+
   it('says why the host refused an object that changed, in the window’s own words', async () => {
     // What the host answers on the tracked lane, which its Go test holds it to.
     const refused = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../backend/pkg/plugin/testdata/object_changed_refusal.json'), 'utf8');
@@ -1399,6 +1417,29 @@ describe('what the host asks is asked in the window', () => {
     });
     return open(runner);
   };
+
+  it('says that the run waits on the host only once the question has its yes', async () => {
+    let end: () => void = () => undefined;
+    native.startResourceAction.mockImplementation(async (_request, observe: (value: unknown) => void, approval: HostRuntime.Approval) => {
+      await asked(approval, record);
+      await new Promise<void>((resolve) => {
+        end = resolve;
+      });
+      observe(record);
+      return record;
+    });
+    const { runner } = setup();
+    const run = runner.runAction(restart);
+    const dialog = await shown(runner);
+    expect(runner.pending(restart)).toBe(false);
+    dialog.answer(true);
+    await vi.waitFor(() => {
+      expect(runner.pending(restart)).toBe(true);
+    });
+    end();
+    await run;
+    expect(runner.getPending()).toBeUndefined();
+  });
 
   it('shows the question over what it is on, and runs once the person says yes', async () => {
     const ran = host();

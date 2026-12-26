@@ -77,12 +77,24 @@ describe('the picker of the connection face', () => {
 
   it('offers the sign-in of the connection the face says where its login was refused, and not while something is done to it', () => {
     const onSignIn = vi.fn();
-    const action = pickerOf(input({ named: 'k2', onSignIn }))?.action;
+    const acts = (over: Parameters<typeof input>[0]) => pickerOf(input(over))?.actions ?? [];
+    const [action, ...others] = acts({ named: 'k2', onSignIn });
     expect(action?.label).toBe('Sign in to south');
+    expect(others).toEqual([]);
     action?.onSelect();
     expect(onSignIn).toHaveBeenCalledExactlyOnceWith('k2');
-    expect(pickerOf(input({ named: 'k1', onSignIn }))?.action).toBeUndefined();
-    expect(pickerOf(input({ named: 'k2', onSignIn, connections: [{ ...connection('acme', 'k2', 'south', 'unauthorized'), busy: 'checking' }] }))?.action).toBeUndefined();
+    expect(acts({ named: 'k1', onSignIn })).toEqual([]);
+    expect(acts({ named: 'k2', onSignIn, connections: [{ ...connection('acme', 'k2', 'south', 'unauthorized'), busy: 'checking' }] })).toEqual([]);
+    // One whose login is not done has both ways, and a start under way can be left.
+    const waits = acts({ named: 'k1', onSignIn, onDisconnect: () => undefined, connections: [{ ...connection('acme', 'k1', 'north'), loggingIn: true }] });
+    expect(waits.map(({ label }) => label)).toEqual(['Start over', 'Disconnect north']);
+    waits[0]?.onSelect();
+    expect(onSignIn).toHaveBeenLastCalledWith('k1');
+    const onCancel = vi.fn();
+    const leaves = acts({ named: 'k1', onSignIn, onCancel, onDisconnect: () => undefined, connections: [{ ...connection('acme', 'k1', 'north', 'connecting'), busy: 'connecting' }] });
+    expect(leaves.map(({ label }) => label)).toEqual(['Cancel']);
+    leaves[0]?.onSelect();
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith('k1');
   });
 
   it('hands what was chosen and the opening to the window by key', () => {

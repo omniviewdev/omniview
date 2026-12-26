@@ -106,7 +106,7 @@ func (s *checkSinks) Transition(ctx context.Context, transition checks.Transitio
 		if key, held := s.keyOf(transition.Finding.Connection); held {
 			s.host.fixes.Changed(key.pluginID, key.connection, transition.Finding.ID)
 		}
-	case checks.TransitionSuppressed, checks.TransitionUnsuppressed, checks.TransitionUpdated:
+	case checks.TransitionSuppressed, checks.TransitionUnsuppressed, checks.TransitionUpdated, checks.TransitionReread:
 	}
 	for _, sink := range s.others {
 		sink.Transition(ctx, transition)

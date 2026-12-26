@@ -140,6 +140,9 @@ func (r *Runs) refuses(plugin, owner, connection string) error {
 	return r.endingLocked(plugin, owner, connection)
 }
 
+// Refuses is refuses for a write of the host's own on the plugin's own connection.
+func (r *Runs) Refuses(plugin, connection string) error { return r.refuses(plugin, "", connection) }
+
 // refusesEnding is refuses for the target of a run that starts, whose plugin may still stop or start.
 func (r *Runs) refusesEnding(target invocation.Target) error {
 	r.mu.Lock()
@@ -396,6 +399,25 @@ type Endings struct {
 // NewEndings asks through the host's window. A build that has none gives nil: the operations are then stopped and not asked about.
 func NewEndings(hub *Hub, ask EndWindow) *Endings {
 	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Warn: nil, mu: sync.Mutex{}, open: nil, line: nil}
+}
+
+// GoesOn counts the actions on a connection that go on without the app, such as a restart that rolls out. An end of the connection asks nothing about them,
+// and what becomes of them is not heard after it.
+func (e *Endings) GoesOn(pluginID, connectionID string) int {
+	return e.runs.goesOn(EndScope{PluginID: pluginID, ConnectionID: connectionID})
+}
+
+func (r *Runs) goesOn(scope EndScope) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := 0
+	for _, handle := range r.entries {
+		target := handle.request.Target()
+		if handle.detachOnly && handle.record != nil && !handle.closing && !handle.snapshot.Terminal && scope.covers(target.Provider, target.Connection) {
+			count++
+		}
+	}
+	return count
 }
 
 // Running lists the operations that an end of the scope would cut off, oldest first.

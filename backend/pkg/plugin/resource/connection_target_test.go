@@ -566,3 +566,30 @@ func TestADisconnectIsToldToTheHost(t *testing.T) {
 	ctrl.HoldConnection("plugin", "route")
 	require.Len(t, stopped, 2, "before the stop")
 }
+
+func TestAnActionOnAConnectionThatMovedSaysSo(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	r := newReaching(t, ctrl, "one")
+	r.says(t, "one", "one")
+	r.untilKept()
+	acquire := func() error {
+		_, release, err := actionHost{ctrl}.Acquire(testInvocationContext(), "plugin", resourcev2.AccessRoute{Connection: "route"})
+		if release != nil {
+			release()
+		}
+		return err
+	}
+	require.NoError(t, acquire())
+	r.says(t, "two", "two")
+	require.Equal(t, connectionMoved(), acquire())
+	request := resourcev2.MutationRequest{
+		Route: resourcev2.AccessRoute{Connection: "route"}, Operation: string(resourcev2.OperationDelete),
+		Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "plugin", Type: "example::v1::Widget", Authority: "authority", ID: "one"}},
+		Input:     resourcev2.Value{Kind: "null"},
+	}
+	window := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+	_, err := ctrl.Mutate(window, "plugin", request)
+	require.ErrorContains(t, err, movedSentence)
+	_, err = ctrl.prepareDeleteBatch(window, "plugin", []resourcev2.MutationRequest{request})
+	require.ErrorContains(t, err, movedSentence)
+}

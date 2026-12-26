@@ -19,6 +19,23 @@ export function endReasonOf(state: string, connected: boolean | undefined): Extr
   return state === 'FAILED' ? 'failed' : connected === false ? 'connection' : 'unknown';
 }
 
+/** What the window says for each code of the SDK (`networker.Reason`). It stands under the name of what is forwarded, or after what could not be done. A code that is not here says nothing. */
+const CODES: Readonly<Record<string, string>> = {
+  TARGET_DELETED: 'It was deleted.',
+  TARGET_FINISHED: 'It has finished.',
+  TARGET_NOT_RUNNING: 'It is not running.',
+  TARGET_SCALED_TO_ZERO: 'It is scaled to 0.',
+  TARGET_STARTING: 'It is starting.',
+  PORT_REMOVED: 'It has no such port any more.',
+  LOGIN_FAILED: 'The login failed.',
+  LOGIN_PENDING: 'Logging in.',
+  ACCESS_DENIED: 'The login may not forward to it.',
+  UNREACHABLE: 'Its connection cannot be reached.',
+  TUNNEL_LOST: 'The tunnel broke.',
+};
+/** What the window says for a reason of the SDK, and nothing for what is none. */
+export const reasonWords = (code: string): string | undefined => Object.hasOwn(CODES, code) ? CODES[code] : undefined;
+
 type Session = { readonly id: string; readonly state: string };
 
 /** What the window hears of the ends of forwards. */

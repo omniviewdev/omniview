@@ -3,7 +3,10 @@ package resource
 import (
 	"context"
 	"errors"
+	"hash/maphash"
 	"maps"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
@@ -216,13 +219,45 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 	row.subject = checks.Subject{
 		Connection: f.connection.ID, Provider: f.connection.Provider, Type: f.typ, Key: key, Durable: durable,
 		Reference: h.reference, Version: version, Facts: facts, Sensitive: f.spec.sensitive(), Body: body, BodyRevision: "",
-		Created: made,
+		Created: made, Read: f.conn.host.clock.Now(),
+	}
+	if h.sourceRevision != nil {
+		row.subject.Revision = *h.sourceRevision
+	} else {
+		row.subject.Revision = factsMark(facts, made)
+	}
+	// The same version taken in again was not read again. After a reset the rows are gone, and Read is then the reset's
+	// time: a version that was read before a gap and never judged would count as new.
+	if known && before.subject.Revision == row.subject.Revision {
+		row.subject.Read = before.subject.Read
 	}
 	if body != nil {
 		m.retain()
 		row.held, row.subject.BodyRevision = m, h.memberRevision
 	}
 	return row, true, true
+}
+
+//nolint:gochecknoglobals // The seed of the marks of one process.
+var factsSeed = maphash.MakeSeed()
+
+// factsMark stands for the version of an object whose provider gives none: the same for the same facts, as
+// [sameCheckFacts] compares them.
+func factsMark(facts derived.CheckFacts, made time.Time) string {
+	var h maphash.Hash
+	h.SetSeed(factsSeed)
+	var incarnation string
+	if facts.Reference != nil && facts.Reference.Incarnation != nil {
+		incarnation = *facts.Reference.Incarnation
+	}
+	facts.Facts.Hash(&h)
+	for _, text := range []string{facts.Key, incarnation, facts.Name, strconv.FormatBool(facts.HasLabels), made.UTC().String()} {
+		maphash.WriteComparable(&h, text)
+	}
+	for _, name := range slices.Sorted(maps.Keys(facts.Labels)) {
+		maphash.WriteComparable(&h, [2]string{name, facts.Labels[name]})
+	}
+	return "facts:" + strconv.FormatUint(h.Sum64(), 36)
 }
 
 // madeAt is when an object was made, and zero where its source does not say.

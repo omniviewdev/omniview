@@ -6,7 +6,7 @@ import { Status } from '../Status';
 import { filterOptions, type Matched } from './core/filter';
 import { offered, toggled } from './core/many';
 import { placePicker, type Placement } from './core/place';
-import type { ScopePickerMany, ScopePickerModel, ScopePickerOption, ScopePickerProps } from './types';
+import type { ScopePickerAction, ScopePickerMany, ScopePickerModel, ScopePickerOption, ScopePickerProps } from './types';
 import styles from './ScopePicker.module.css';
 
 // Mount only while open. The native popover uses the top layer, so no ancestor clips it and no z-index is needed.
@@ -60,11 +60,11 @@ const ACTION_KEY = '\u0000action';
 type Row =
   | { readonly kind: 'all'; readonly key: typeof ALL_KEY }
   | { readonly kind: 'use'; readonly key: typeof USE_KEY; readonly value: string }
-  | { readonly kind: 'action'; readonly key: typeof ACTION_KEY; readonly action: NonNullable<ScopePickerModel['action']> }
+  | { readonly kind: 'action'; readonly key: string; readonly action: ScopePickerAction }
   | { readonly kind: 'option'; readonly key: string; readonly option: ScopePickerOption; readonly ranges: Matched<ScopePickerOption>['ranges'] };
 
 /** The rows a query leaves. The row of every value is only there while nothing is typed, and the row of a typed value only where the picker takes one. */
-function rowsOf(results: ReadonlyArray<Matched<ScopePickerOption>>, many: ScopePickerMany | undefined, query: string, options: readonly ScopePickerOption[], action?: ScopePickerModel['action']): Row[] {
+function rowsOf(results: ReadonlyArray<Matched<ScopePickerOption>>, many: ScopePickerMany | undefined, query: string, options: readonly ScopePickerOption[], actions: readonly ScopePickerAction[]): Row[] {
   const rows: Row[] = [];
   if (many !== undefined && query.trim() === '') {
     rows.push({ kind: 'all', key: ALL_KEY });
@@ -81,8 +81,10 @@ function rowsOf(results: ReadonlyArray<Matched<ScopePickerOption>>, many: ScopeP
     }
   }
 
-  if (action !== undefined && query.trim() === '') {
-    rows.push({ kind: 'action', key: ACTION_KEY, action });
+  if (query.trim() === '') {
+    for (const [index, action] of actions.entries()) {
+      rows.push({ kind: 'action', key: `${ACTION_KEY}${String(index)}`, action });
+    }
   }
 
   return rows;
@@ -180,7 +182,7 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
   }
 
   const results = filterOptions(picker.options, query);
-  const rows = rowsOf(results, many, query, picker.options, picker.action);
+  const rows = rowsOf(results, many, query, picker.options, [...(picker.action === undefined ? [] : [picker.action]), ...(picker.actions ?? [])]);
   const found = rows.findIndex((row) => row.key === activeId);
   const activeIndex = found >= 0 ? found : rows.length > 0 ? 0 : -1;
   const activeRow = rows[activeIndex];

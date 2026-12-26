@@ -2,10 +2,13 @@ import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import * as service from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/service';
 import type { FindingApi } from '../checks/api';
 import type { SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type { ResolvedAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/history/models';
 
 /** The host's problems service as the window calls it: every request is one JSON text, which the service reads strictly. */
 export type ProblemsApi = {
   readonly search: (encoded: string) => PromiseLike<SearchAnswer | null>;
+  /** What resolved, where a test answers it: a window reads the host's own, which is loaded with what shows it. */
+  readonly resolved?: ((encoded: string) => PromiseLike<ResolvedAnswer | null>) | undefined;
   readonly publish: (encoded: string) => PromiseLike<unknown>;
   /** Calls `changed` when the list may be another, and `reconnected` when the window reaches its host again. Answers the function that stops both. */
   readonly onChange: (changed: () => void, reconnected: () => void) => () => void;

@@ -2,11 +2,16 @@ package actions
 
 import (
 	"context"
+	"strconv"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -162,4 +167,137 @@ func TestABatchWaitsForACatalogThatIsTakenOver(t *testing.T) {
 	require.NoError(t, err)
 	f.terminal(t, parent)
 	require.Equal(t, 3, sent)
+}
+
+// The approver of an automation says yes to what it was shown and no more: nobody reads that something moved since.
+func TestTheYesToAnAutomationIsForTheCatalogItWasShown(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	hub, provider, _ := newPipelineGuardHub(t, fixture, automationAuthorizer())
+	usePipelineGuardRecorder(t, hub)
+	moves := false
+	hub.SetBroker(NewBroker(&countedApprover{}, WithAutomation(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		if moves {
+			moveCatalog(fixture, func(*registryFixture) {})
+		}
+		return true, nil
+	}))))
+	ctx := automationScope(pipelineGuardPlugin, automationConnection).Context(t.Context())
+	request := pipelineGuardRequest(fixture)
+	_, err := hub.Action(ctx, pipelineGuardPlugin, request)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+	moves = true
+	_, err = hub.Action(ctx, pipelineGuardPlugin, request)
+	require.Error(t, err)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+}
+
+// refusesAsItsCatalogMoves has the plugin of f move its catalog and answer refusal to the first call, or to every one, and counts the calls.
+func refusesAsItsCatalogMoves(f bulkTestFixture, change func(*registryFixture), refusal error, always bool) *atomic.Int32 {
+	calls := new(atomic.Int32)
+	answer := func() error {
+		n := calls.Add(1)
+		if n > 1 && !always {
+			return nil
+		}
+		moveCatalog(f.catalog, func(fixture *registryFixture) {
+			change(fixture)
+			fixture.catalog.Resource.Revision += strconv.Itoa(int(n))
+			fixture.catalog.Stamp.Revision = fixture.catalog.Resource.Revision
+		})
+		return refusal
+	}
+	f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+		return resourcev2.Value{Kind: "null"}, answer()
+	}
+	f.provider.stream = func(_ context.Context, _ resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+		if err := answer(); err != nil {
+			return err
+		}
+		out <- actionStreamEvent{Type: sdkaction.EventReady}
+		out <- actionStreamEvent{Type: sdkaction.EventComplete}
+		return nil
+	}
+	return calls
+}
+
+// A plugin that has another catalog by the time a member reaches it refuses the write before it is made, and proves that. The member is sent once more as
+// it is offered then, and never a second time.
+func TestAMemberThatIsProvenUnsentIsSentOnceMore(t *testing.T) {
+	stale := resourcev2.WriteRefused(resourcev2.NewError(actionResetRequired, "The accepted catalog revision is no longer current."))
+	for name, tc := range map[string]struct {
+		change func(*registryFixture)
+		answer error
+		always bool
+		calls  int32
+		state  sdkaction.Outcome
+	}{
+		"its type is the same":        {answer: stale, calls: 4, state: sdkaction.OutcomeSucceeded},
+		"it is refused again":         {answer: stale, always: true, calls: 2, state: sdkaction.OutcomeFailed},
+		"nobody proves it":            {answer: resourcev2.NewError(actionResetRequired, ""), calls: 1},
+		"its type is another":         {answer: stale, change: movedCatalogs()["its type is another of the same name"].change, calls: 1, state: sdkaction.OutcomeFailed},
+		"its connection is of others": {answer: stale, change: movedCatalogs()["it is another system"].change, calls: 1, state: sdkaction.OutcomeFailed},
+	} {
+		for _, stream := range []bool{false, true} {
+			t.Run(name+", stream "+strconv.FormatBool(stream), func(t *testing.T) {
+				f := newBulkTestFixture(t, 3, stream, nil)
+				f.approve()
+				change := func(*registryFixture) {}
+				if tc.change != nil {
+					change = tc.change
+				}
+				calls := refusesAsItsCatalogMoves(f, change, tc.answer, tc.always)
+				parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+				require.NoError(t, err)
+				ended := f.terminal(t, parent)
+				require.Equal(t, tc.calls, calls.Load(), ended.Presentation.Message)
+				if tc.state != "" {
+					require.Equal(t, string(tc.state), ended.Task.State)
+				}
+			})
+		}
+	}
+}
+
+// What a person does between the refusal and the second send holds for the second send: nothing goes out after a stop, a disconnect or the end of the window.
+func TestNothingIsSentAgainAfterAnEnd(t *testing.T) {
+	stale := resourcev2.WriteRefused(resourcev2.NewError(actionResetRequired, "The accepted catalog revision is no longer current."))
+	for name, end := range map[string]func(*testing.T, bulkTestFixture, *testWindows){
+		"a stop": func(t *testing.T, f bulkTestFixture, windows *testWindows) {
+			front := &hostactivity.FrontendService{Service: f.activity, Realm: windows.windows.WindowRealm}
+			for _, record := range f.activity.Snapshot().Records {
+				if record.ParentID == "" {
+					_, err := front.RequestCancellation(windows.caller(1), record.ID)
+					assert.NoError(t, err)
+				}
+			}
+		},
+		"a disconnect that was said yes to": func(_ *testing.T, f bulkTestFixture, _ *testWindows) {
+			f.hub.runs.holdScope(EndScope{PluginID: pipelineGuardPlugin, ConnectionID: f.input.Requests[0].Route.Connection})
+		},
+		"a disconnect that is over": func(_ *testing.T, f bulkTestFixture, _ *testWindows) { f.catalog.catalog.Stamp.Epoch++ },
+		"the end of the plugin":     func(_ *testing.T, f bulkTestFixture, _ *testWindows) { f.hub.runs.StopPlugin(pipelineGuardPlugin) },
+		"a closed window":           func(_ *testing.T, _ bulkTestFixture, windows *testWindows) { windows.closeWindow(1) },
+	} {
+		for _, stream := range []bool{false, true} {
+			t.Run(name+", stream "+strconv.FormatBool(stream), func(t *testing.T) {
+				f, windows := newBulkTestFixture(t, 1, stream, nil), newTestWindows(t)
+				f.catalog.list[0].Cancellation = sdkaction.CancellationStop
+				f.input.Requests[0].ExpectedDescriptor = new(f.catalog.list[0].Clone())
+				f.approve()
+				// The plugin takes its time with the request to stop, and the call ends only then.
+				f.provider.stop = func(context.Context, string) (bool, error) {
+					time.Sleep(100 * time.Millisecond)
+					return true, nil
+				}
+				calls := refusesAsItsCatalogMoves(f, func(*registryFixture) { end(t, f, windows) }, stale, false)
+				result := receiveConsentTest(t, f.start(windows.caller(1)))
+				require.NoError(t, result.err)
+				ended := f.terminal(t, result.record)
+				require.EqualValues(t, 1, calls.Load(), ended.Presentation.Message)
+				require.NotEqual(t, string(sdkaction.OutcomeSucceeded), ended.Task.State)
+			})
+		}
+	}
 }

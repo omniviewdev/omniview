@@ -28,6 +28,7 @@ function host() {
   let reconnected = (): void => undefined;
   const api: ProblemsApi = {
     findings: async () => new Promise(() => undefined),
+    resolved: async () => null,
     search: async (encoded) => {
       const { promise, resolve, reject } = Promise.withResolvers<SearchAnswer>();
       const after = async (): Promise<void> => {

@@ -17,6 +17,9 @@ export const UNSURE_LABEL = 'Couldn\'t evaluate';
 export const NO_MATCH = 'No problem matches';
 export const READ_FAILED = 'Couldn\'t read the list of problems';
 
+/** The group of what resolved, under the open ones; also the word of Home's card. */
+export const RESOLVED_LABEL = 'Resolved';
+
 export const RETRY_LABEL = 'Retry';
 
 /** What the tool says of the problems that the host's list had no room for. */

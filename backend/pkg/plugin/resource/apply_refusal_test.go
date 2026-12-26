@@ -12,7 +12,11 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-const plainRefusal = "The change is not valid."
+// plainRefusal begins what is said of a refusal that names fields of the edit, and unnamedRefusal is all that is said of one that names none.
+const (
+	plainRefusal   = "The change is not valid."
+	unnamedRefusal = "The server refused this change."
+)
 
 // A refused patch names, by the host's own paths, the fields it sent that the plugin's map holds, each with a reason of the host's closed list. Nothing
 // of the plugin's text, keys or values, is shown.
@@ -54,9 +58,9 @@ func TestApplyRefusalNamesTheHostsOwnFieldsAndReasons(t *testing.T) {
 			map[string]string{"/extra": "forbidden by a policy", "/replicas": "required"},
 			plainRefusal + " Refused fields: extra (forbidden by a policy), replicas (required).",
 		},
-		"no field of the edit": {map[string]string{"/token": "required", "/" + marker: "forbidden by a policy"}, plainRefusal},
-		"none":                 {nil, plainRefusal},
-		"over bound":           {over, plainRefusal},
+		"no field of the edit": {map[string]string{"/token": "required", "/" + marker: "forbidden by a policy"}, unnamedRefusal},
+		"none":                 {nil, unnamedRefusal},
+		"over bound":           {over, unnamedRefusal},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newApplyFixture(t)
