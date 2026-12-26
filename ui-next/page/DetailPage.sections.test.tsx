@@ -1080,6 +1080,56 @@ describe('the charts of an Overview (kit wave B)', () => {
     });
   });
 
+  describe('the events of its charts', () => {
+    const release = { id: 'release', label: 'Release 42', startMs: start + 1_800_000 };
+    const warning = { id: 'warning', label: 'Checks failed', startMs: start + 3_600_000, tone: 'warning' } as const;
+    const other = { ...trend, id: 'other', title: 'Errors' } satisfies DetailSection;
+    const withEvents = (sections: readonly DetailSection[], events: unknown) => {
+      const view = { ...viewOf(sections), tabs: { overview: { kind: 'overview', sections, events } } } as unknown as DetailView;
+      return <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ ...sourceOf(sections), view }} />;
+    };
+
+    const event = (id: string, name: RegExp) => within(section(id)).getByRole('button', { name });
+    const lines = (id: string) => section(id).querySelectorAll('[data-ov-part="annotations"] line').length;
+
+    it('draws each on every chart, with its time, and one that is chosen alone on all of them', () => {
+      const cell = vi.fn((row: Bay): Cell => ({ kind: 'text', text: row.name }));
+      const table: DetailSection = { id: 'bays', kind: 'table', title: 'Bays', columns: [{ id: 'name', header: 'Name', cell }], rows: BAYS, getRowKey: (row: Bay) => row.key };
+      const sections = [trend, other, table];
+      const { rerender } = render(withEvents(sections, [release, warning]));
+      expect([lines('trend'), lines('other')]).toEqual([2, 2]);
+      expect(event('trend', /^\d\d:\d\d Release 42$/)).toBeInTheDocument();
+      cell.mockClear();
+
+      fireEvent.click(event('trend', /Release 42$/));
+      expect([lines('trend'), lines('other')]).toEqual([1, 1]);
+      expect(event('other', /Release 42$/)).toHaveAttribute('aria-pressed', 'true');
+      expect(cell).not.toHaveBeenCalled();
+
+      // It is gone, and is not chosen when it is there again.
+      rerender(withEvents(sections, [warning]));
+      expect([lines('trend'), lines('other')]).toEqual([1, 1]);
+      rerender(withEvents(sections, [release, warning]));
+      expect([lines('trend'), lines('other')]).toEqual([2, 2]);
+    });
+
+    it('names them in the table too, and says when some are left out', () => {
+      const many = Array.from({ length: 13 }, (_, index) => ({ ...release, id: String(index), label: `Release ${String(index)}` }));
+      render(withEvents([trend], many));
+      expect(section('trend')).toHaveTextContent('Some events not shown');
+      fireEvent.click(within(section('trend')).getByRole('radio', { name: 'Table' }));
+      expect(section('trend')).toHaveTextContent(/\d\d:\d\d Release 12/);
+      expect(section('trend')).not.toHaveTextContent('Release 0');
+    });
+
+    it.each([[undefined], ['release'], [[null, { ...release, startMs: 'noon' }]]])('draws the charts as they are for %j', (events) => {
+      render(withEvents([trend], events));
+      expect(section('trend').querySelector('[data-ov-part="line"]')).not.toBeNull();
+      expect(section('trend').querySelector('[data-ov-part="annotations"]')).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+  });
+
   describe('a buckets section', () => {
     const HOUR = 3_600_000;
     const restarts = {
