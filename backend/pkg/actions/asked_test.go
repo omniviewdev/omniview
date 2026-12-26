@@ -366,6 +366,25 @@ func TestAServersRefusalOfADeleteIsAnOutcome(t *testing.T) {
 	}
 }
 
+// What keeps an object from going is said on the delete's question, so that a yes given before the question was read does not stand.
+func TestADeleteQuestionWarnsOfAFinalizerThatHoldsIt(t *testing.T) {
+	for _, held := range []struct {
+		finalizers []string
+		want       string
+	}{
+		{nil, ""},
+		{[]string{"example.io/protect"}, "It stays until a finalizer has run: example.io/protect"},
+		{[]string{"a/one", "b/two"}, "It stays until finalizers have run: a/one, b/two"},
+	} {
+		f := newWailsDeleteFixture(t)
+		f.shows = &DeleteEvidence{Finalizers: held.finalizers}
+		encoded := `{"route":{"connection":"conn-1"},"targets":[{"reference":` + deletedObject + `}],"token":"` + wailsTestDeleteToken() + `"}`
+		asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
+		require.NoError(t, err)
+		require.Equal(t, held.want, asked.Question.Warning)
+	}
+}
+
 // The small dialog says one line, what depends on it only where the host knows, and takes a typed word past twenty things.
 func TestWindowQuestion(t *testing.T) {
 	confirmation := access.Confirmation{Title: "Delete things?", Message: "This is final.\nMore.", Label: "Delete", Effect: string(sdkaction.EffectDestructive)}
