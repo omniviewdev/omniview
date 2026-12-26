@@ -40,6 +40,8 @@ type wailsDeleteFixture struct {
 	recheck       func(context.Context) error
 	// now is what a recheck finds of the one target that the question did not show; nil is nothing.
 	now *DeleteEvidence
+	// reply is what the provider answers a delete with, once it was sent.
+	reply error
 	// holds says that the type deleted is a container.
 	holds bool
 	// shows is what the question shows of each target; nil is nothing.
@@ -159,6 +161,9 @@ func (f *wailsDeleteFixture) dispatch(ctx context.Context, host diagnosticHost, 
 	if err == nil {
 		f.dispatched.Add(1)
 		reference = request.Reference
+		if f.reply != nil {
+			reference, err = resourcev2.ResourceReference{}, f.reply
+		}
 	}
 	host.Finish(child, &err)
 	return reference, err
@@ -436,5 +441,25 @@ func TestADeleteSentBeforeItsWindowClosedRunsToItsEnd(t *testing.T) {
 		require.Equal(t, "accepted", reply.result.Delete.Outcomes[0].Status)
 		require.Equal(t, "skipped", reply.result.Delete.Outcomes[1].Status)
 		require.EqualValues(t, 1, f.dispatched.Load())
+	})
+}
+
+// A yes to the question asked again is no yes where the window's call had ended by then, though what follows the call has not heard of it yet.
+func TestASecondYesToACallThatHasEndedDeletesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newWailsDeleteFixture(t)
+		f.now = &DeleteEvidence{Unrecorded: true}
+		call := &unheardCall{Context: f.caller, ended: new(atomic.Bool), done: make(chan struct{})}
+		defer close(call.done)
+		f.caller = call
+		done := f.start(wailsTestDeleteToken())
+		receiveConsentTest(t, f.prompt)
+		f.decision <- true
+		receiveConsentTest(t, f.prompt)
+		call.ended.Store(true)
+		f.decision <- true
+
+		requireWailsDeleteRefused(t, receiveConsentTest(t, done), "CANCELLED")
+		require.Zero(t, f.dispatched.Load())
 	})
 }

@@ -114,6 +114,9 @@ type shownEvidenceKey struct{}
 
 type askedStampKey struct{}
 
+// resentKey marks a call that answers a question, live or not.
+type resentKey struct{}
+
 // stampKey is what of a source's stamp says which connection, and which system and credential behind it, a question was about.
 func stampKey(stamp Stamp) string {
 	return strconv.FormatUint(stamp.Epoch, 10) + "/" + strconv.FormatUint(stamp.AuthorityChanges, 10) + "/" + stamp.Binding
@@ -210,7 +213,7 @@ func showable(confirmation *access.Confirmation) ([]access.Given, bool) {
 	return rows, true
 }
 
-// windowQuestion says a confirmation as the window's small dialog does: a title, one line at most, the verb. typeName is what the catalog calls a type, or nil.
+// windowQuestion says a confirmation as the window's small dialog does: a title, one line at most, the verb. targets is how many it is about; typeName is what the catalog calls a type, or nil.
 func windowQuestion(confirmation *access.Confirmation, targets int, typeName func(string) string) *Question {
 	message, _, _ := strings.Cut(strings.TrimSpace(confirmation.Message), "\n")
 	question := &Question{
@@ -218,9 +221,6 @@ func windowQuestion(confirmation *access.Confirmation, targets int, typeName fun
 		Destructive: confirmation.Effect == string(sdkaction.EffectDestructive), TypedName: "", Dependents: dependentsLine(confirmation.DependentCounts, typeName), Given: nil,
 	}
 	question.Given, _ = showable(confirmation)
-	if targets > manyTargets {
-		question.TypedName = strconv.Itoa(targets)
-	}
 	return question
 }
 

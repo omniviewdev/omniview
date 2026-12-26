@@ -310,8 +310,8 @@ func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input D
 func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.MutationRequest, key deleteFlightKey, prepare func(context.Context, []resourcev2.MutationRequest) (NativeDeletePlan, error)) (DeleteBatchResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, ExecutionDeadline)
 	defer cancel()
-	// A yes to a live question comes with the token its question was asked with, however long the person read.
-	_, answered := ctx.Value(shownEvidenceKey{}).([]*DeleteEvidence)
+	// A yes comes with the token its question was asked with, however long the person read. One whose question has expired runs nothing and is asked again, so its token's age is no error either.
+	answered, _ := ctx.Value(resentKey{}).(bool)
 	if err := h.deletions.begin(ctx, key, cancel, answered); err != nil {
 		return DeleteBatchResult{}, err
 	}
@@ -376,7 +376,8 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 				slot.shown = plan.Evidence
 			}
 			err = putToWindow(ctx, &confirmation, len(requests), plan.TypeName)
-			if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok && plan.DeletesContents {
+			// Typing is for deletes: many at once types the count, a container its name.
+			if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok && (len(requests) > manyTargets || plan.DeletesContents) {
 				slot.question.TypedName = strconv.Itoa(len(requests))
 				if len(requests) == 1 {
 					slot.question.TypedName = confirmation.Subject.Name
@@ -974,6 +975,8 @@ func deleteChildOutcome(request resourcev2.MutationRequest, reference resourcev2
 	switch {
 	case sent && err == nil:
 		outcome.Status, outcome.Reference, event = deleteAccepted, &reference, sdkaction.EventComplete
+	case sent && refused(err):
+		// The server answered that it did not delete: that is the outcome, with its reason.
 	case sent:
 		outcome.Status, event = deleteUncertain, sdkaction.EventUnknown
 	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
@@ -990,6 +993,9 @@ func deleteChildOutcome(request resourcev2.MutationRequest, reference resourcev2
 		}
 		outcome.Error = apperror.ForResource(err, requestID)
 		outcome.Error.NotDispatched = !sent
+		if reason := refusalReason(err); sent && reason != "" {
+			outcome.Error.Detail = reason
+		}
 	}
 	return outcome, ActionSnapshot{
 		Sequence: 1, Event: ActionEventDTO{Type: event, Data: nil, Error: nil, Activity: nil}, Terminal: true, ResultUnavailable: false,
