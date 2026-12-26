@@ -155,14 +155,16 @@ function LinkedCharts({ events, children }: { readonly events: unknown; readonly
   return <InspectedTimeContext value={time}><EventsContext value={shared}>{children}</EventsContext></InspectedTimeContext>;
 }
 
-/** The host's way in for a chart that needs a source and has no reading: it is given the section and the card as it is drawn, and draws in the card's place. */
-type Gap = (section: DetailChartSection, drawn: ReactNode) => ReactNode;
+/** The host's way in for a chart that needs a source and has no reading: it is given the section and the card as it is drawn, and draws in the card's place. `waited`: the card stood at its chart's height while readings were on their way. */
+type Gap = (section: DetailChartSection, drawn: ReactNode, waited: boolean) => ReactNode;
 const GapContext = createContext<Gap | undefined>(undefined);
 
 /** A chart or a buckets section, with the switch between its drawing and the same readings as a table. The page owns the switch, so every plugin's chart has it; the choice is the section's own and lasts while the Overview is open. */
 function ChartSection({ section, cut, actions }: { readonly section: Extract<DetailSection, { readonly kind: 'chart' | 'buckets' }>; readonly cut: Cut | undefined; readonly actions: ReactNode }) {
   const [view, setView] = useState<LineChartView>('chart');
   const gap = use(GapContext);
+  // Kept from the first draw: the way in is loaded after the card, and would not know what stood there.
+  const [waited] = useState(section.kind === 'chart' && section.loading === true);
   const annotations = use(EventsContext);
   const { range, format, max, thresholds, height } = section;
   const shared = { label: section.label ?? section.title, view, range, format, max, thresholds, height, annotations };
@@ -185,7 +187,7 @@ function ChartSection({ section, cut, actions }: { readonly section: Extract<Det
   );
   // The card as it is drawn stands while the host's way in is loaded.
   return gap !== undefined && section.kind === 'chart' && (section.needsSource === 'metrics' || section.loading === true) && !section.series.some(({ points }) => points.some(({ value }) => value !== null))
-    ? <Suspense fallback={drawn}>{gap(section, drawn)}</Suspense>
+    ? <Suspense fallback={drawn}>{gap(section, drawn, waited)}</Suspense>
     : drawn;
 }
 
