@@ -389,7 +389,7 @@ function pathsByEnd(layout: GraphLayout): ReadonlyMap<string, readonly GraphScen
 }
 
 /** Between two cards with more lines than this, hardly a place is free of them all, and to look costs the square of their number. */
-const BESIDE_LIMIT = 32;
+const BESIDE_LIMIT = 16;
 
 function othersOf(byEnd: ReadonlyMap<string, readonly GraphScenePath[]> | undefined, { from, to }: CanvasEdge, own: GraphScenePath): readonly GraphScenePath[] {
   const [out, into] = [byEnd?.get(from) ?? [], byEnd?.get(to) ?? []];
