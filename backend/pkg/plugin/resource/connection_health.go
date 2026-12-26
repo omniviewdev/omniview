@@ -246,7 +246,8 @@ func (c *controller) healthTrack(pluginID, connectionID string) *ConnectionStatu
 	}
 	entry := m.entries[key]
 	if entry == nil {
-		entry = &healthEntry{answered: m.clock()}
+		entry = new(healthEntry)
+		entry.answered = m.clock()
 		m.entries[key] = entry
 	}
 	if entry.failures > 0 || entry.lost != nil {

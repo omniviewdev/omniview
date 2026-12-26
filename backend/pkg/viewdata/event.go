@@ -1,9 +1,9 @@
 package viewdata
 
 import (
-	"time"
 	"encoding/json"
 	"slices"
+	"time"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )

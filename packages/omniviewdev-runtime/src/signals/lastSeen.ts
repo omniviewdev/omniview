@@ -6,6 +6,8 @@
 
 import { Events } from '@wailsio/runtime';
 import type { Connection } from '../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
+import { isSilent } from '../connection/silentSentence';
+import { parseAppError } from '../errors/parseAppError';
 import { onEventsReconnect } from '../eventsReconnect';
 import type { SignalResult } from './useSignalQuery';
 
@@ -83,7 +85,9 @@ function listen(): void {
   }
   listening = [
     Events.On('connection/status', ({ data }) => {
-      if (data.status !== 'CONNECTED') {
+      // A server that stopped answering ends nothing of what was read of it: its rows stay, and so do their last values.
+      const silent = data.status === 'FAILED' && data.since != null && isSilent(parseAppError(data.error).code, Date.parse(data.since));
+      if (data.status !== 'CONNECTED' && !silent) {
         forget(({ plugin, connection }) => plugin === data.pluginID && connection === data.connectionID);
       }
     }),
