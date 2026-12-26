@@ -631,7 +631,7 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	}
 	// A yes to a question about another connection than the one the action would now run on is asked again.
 	if asked, _ := ctx.Value(askedStampKey{}).(string); who == askNobody && asked != "" {
-		if stamp, stampErr := sourceStamp(ctx, action.source); stampErr == nil && stampKey(stamp) != asked {
+		if stamp, stampErr := sourceStamp(ctx, action.source); stampErr == nil && stampKey(stamp, &action.Request) != asked {
 			who = askWindow
 		}
 	}
@@ -797,7 +797,7 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 		if readErr != nil {
 			return access.Confirmation{}, readErr
 		}
-		if stampKey(current) != stampKey(stamp) {
+		if stampKey(current, &action.Request) != stampKey(stamp, &action.Request) {
 			return access.Confirmation{}, errRegistryChanged
 		}
 		fresh, readErr := h.actionQuestion(ctx, plugin, action, fix, stamp)
@@ -844,7 +844,7 @@ func (h *Hub) askInWindow(ctx context.Context, plugin string, action *preparedAc
 		return nil
 	}
 	if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
-		slot.stamp = stampKey(stamp)
+		slot.stamp = stampKey(stamp, &action.Request)
 	}
 	return putToWindow(ctx, &confirmation, func(id string) string {
 		if id == action.Type.Type {

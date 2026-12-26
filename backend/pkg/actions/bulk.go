@@ -78,7 +78,7 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 	}
 	var evidence []TargetEvidence
 	// Nothing is counted for a yes that stands: the count is a courtesy of a question, and none follows.
-	stamp := stampKey(pin.key.stamp)
+	stamp := stampKey(pin.key.stamp, &first)
 	if asksDependents(admitted, first.ExpectedDescriptor) && !h.batchYesStands(admitted, stamp, first.ExpectedDescriptor) {
 		count := countingContext
 		if hasDialog(admitted) {
@@ -392,7 +392,7 @@ func (h *Hub) prepareBulkAction(ctx context.Context, pluginID string, input reso
 	}
 	var unpinned ActionObservation
 	return h.prepareBulkMember(ctx, pluginID, input, unpinned, func(action preparedAction) error {
-		if !samePlan(action.Plan, pin.plan) || !sameSource(pin.key.stamp, action.observation.key.stamp) {
+		if !samePlan(action.Plan, pin.plan) || !sameSource(pin.key.stamp, action.observation.key.stamp, &input) {
 			return errRegistryChanged
 		}
 		return validate(action)

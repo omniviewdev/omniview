@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -799,8 +800,11 @@ func (c *controller) offeredAgain(ctx context.Context, source actionCatalogSourc
 		if err == nil {
 			moving = source.checkStamp(ctx, now.stamp) != nil
 		}
-		if !moving || try == offerTries {
+		if !moving {
 			return now, err
+		}
+		if try == offerTries {
+			return offered{}, cmp.Or(err, errCatalogRevisionChanged)
 		}
 		select {
 		case <-ctx.Done():

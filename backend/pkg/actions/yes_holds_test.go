@@ -108,3 +108,30 @@ func membersSent(t *testing.T, moved movedCatalog, asked bool) int {
 	}
 	return sent
 }
+
+// An action of a connection names no type, so nothing but the authorities says that the system behind it is another.
+func TestAYesToAnActionOfAConnectionEndsWithAChangeOfTheAuthorities(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	requireActionConsent(fixture, false, sdkaction.EffectWrite)
+	fixture.list[0].Scope, fixture.list[0].ParamsSchema = sdkaction.ScopeConnection, nil
+	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+	usePipelineGuardRecorder(t, hub)
+	request := pipelineGuardRequest(fixture)
+	request.TypeTarget, request.ExpectedDescriptor = nil, new(fixture.list[0].Clone())
+	asked := 0
+	moves := false
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		if asked++; moves {
+			moveCatalog(fixture, func(*registryFixture) {})
+		}
+		return true, nil
+	})))
+	_, err := runConsentLane(ctx, hub, request, false, false)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+	moves = true
+	_, err = runConsentLane(ctx, hub, request, false, false)
+	require.Error(t, err)
+	require.Equal(t, 2, asked)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+}

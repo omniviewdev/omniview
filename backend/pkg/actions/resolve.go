@@ -282,7 +282,7 @@ func (h *Hub) refreshApprovedAction(ctx context.Context, pluginID string, action
 	defer func() { endActionStage(span, retErr) }()
 	if now, err := sourceStamp(ctx, action.source); err != nil {
 		return err
-	} else if now != stamp && sameSource(stamp, now) && originOf(ctx) == nil {
+	} else if now != stamp && sameSource(stamp, now, &action.Request) && originOf(ctx) == nil {
 		return h.resolveAgain(ctx, pluginID, action)
 	}
 	approved := action.observation
@@ -338,7 +338,7 @@ func (h *Hub) resolveAgain(ctx context.Context, pluginID string, action *prepare
 	if err != nil {
 		return err
 	}
-	if !samePlan(plan, action.Plan) || !sameSource(action.observation.key.stamp, plan.observation.key.stamp) {
+	if !samePlan(plan, action.Plan) || !sameSource(action.observation.key.stamp, plan.observation.key.stamp, &action.Request) {
 		return errRegistryChanged
 	}
 	plan.observation.requestHash = action.observation.requestHash
