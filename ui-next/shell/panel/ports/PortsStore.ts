@@ -228,7 +228,7 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
 
   /**
    * The forward the host states, held. The session that is held already keeps its place and its incarnation; another session that took its id (a plugin that restarts may hand an id out again) is a new row with an incarnation of its own,
-   * and nothing the window said of the first (a Stop on its way, why one could not end) is said of it.
+   * and nothing the window said of the first (a Stop or a start on its way, why one could not end) is said of it.
    */
   const hold = (mine: Live, forward: Forward): Held => {
     const previous = mine.held.get(forward.id);
@@ -239,6 +239,7 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     }
 
     mine.stopping.delete(forward.id);
+    mine.starting.delete(forward.id);
     mine.failures.delete(forward.id);
     return { forward, seq: ++mine.seq, incarnation: ++mine.incarnations };
   };
@@ -542,7 +543,10 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       () => {
         // The new forward and the end of the old one are told as events; the list is read for a window that missed one.
         if (live === mine) {
-          mine.starting.delete(id);
+          if (mine.held.get(id)?.incarnation === incarnation) {
+            mine.starting.delete(id);
+          }
+
           say(mine, SAYS.started(row.mapping));
           mine.generation += 1;
           publish(mine);

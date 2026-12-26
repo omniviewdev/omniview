@@ -94,6 +94,17 @@ describe('a forward that ended by itself', () => {
     store.again('a');
     expect(fake.restarts).toHaveLength(2);
   });
+
+  it('does not let the session that took its id wait for the start of the first, nor say why that one failed', async () => {
+    const { fake, store } = await ready([session('a', { state: 'FAILED' })]);
+    store.again('a');
+    fake.emit(CREATED_EVENT, session('a', { state: 'FAILED', created_at: '2026-11-24T11:00:00Z' }));
+    fake.restarts[0]?.done.reject(new Error('Nothing runs there.'));
+    await settle();
+    expect(store.getSnapshot().rows[0]).toMatchObject({ starting: undefined, reason: 'The tunnel broke.' });
+    store.again('a');
+    expect(fake.restarts).toHaveLength(2);
+  });
 });
 
 describe('the first subscriber', () => {
