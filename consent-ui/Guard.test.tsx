@@ -1,7 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { ActionConfirm as CurrentActionConfirm } from '../ui/consent/ActionConfirm';
 import { ActionConfirm } from '../ui-next/consent/ActionConfirm';
 import { ConsentPage } from './ConsentPage';
+
+HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.setAttribute('open', '');
+};
 
 // What was on its way when the window came up, or came to the front again, answers nothing: yes and no are both dead until the window was seen, with the focus, for this long.
 const GUARD_MS = 700;
@@ -20,14 +26,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function show(isFocused: boolean) {
+async function show(isFocused: boolean, { Confirm = ActionConfirm, asked = request, role = 'alertdialog' }: { readonly Confirm?: typeof ActionConfirm; readonly asked?: Readonly<Record<string, unknown>>; readonly role?: string } = {}) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
   const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(isFocused);
-  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json({ challenge: 'secret', request })).mockResolvedValue(new Response(null, { status: 204 }));
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json({ challenge: 'secret', request: asked })).mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal('fetch', fetch);
-  render(<ConsentPage Confirm={ActionConfirm} />);
-  const prompt = within(await screen.findByRole('alertdialog'));
+  render(<ConsentPage Confirm={Confirm} />);
+  const prompt = within(await screen.findByRole(role));
   return {
     prompt,
     focus,
@@ -231,4 +237,33 @@ it('keeps the question, and what changed of it, when the host takes no answer ye
   await waitFor(() => {
     expect(taken).toHaveLength(2);
   });
+});
+
+const homes: ReadonlyArray<readonly [string, Parameters<typeof show>[1], string, string, string]> = [
+  ['the question', {}, 'Restart', 'button', 'Cancel'],
+  ['the question in the current look', { Confirm: CurrentActionConfirm, role: 'dialog' }, 'Allow', 'button', 'Deny'],
+  ['a question with a name to type', { asked: { ...request, effect: 'destructive', typedName: 'grafana' } }, 'Restart', 'textbox', 'Type grafana to confirm'],
+  ['a question with a name to type in the current look', { Confirm: CurrentActionConfirm, asked: { ...request, effect: 'destructive', typedName: 'grafana' }, role: 'dialog' }, 'Allow', 'textbox', 'Type grafana to confirm'],
+];
+
+// The app can bring the window to the front again while the person types in the app: the Space or the Enter of a word must not press the command that they had tabbed to before.
+it.each(homes)('goes back to the safe answer of %s when the window loses the focus', async (_, options, command, role, name) => {
+  const shown = await show(true, options);
+  const home = shown.prompt.getByRole(role, { name });
+  if (role === 'textbox') {
+    fireEvent.change(home, { target: { value: 'grafana' } });
+  }
+
+  await shown.pass(GUARD_MS);
+  shown.prompt.getByRole('button', { name: command }).focus();
+  await shown.turn(false);
+  await shown.turn(true);
+  await shown.pass(GUARD_MS);
+  expect(home).toHaveFocus();
+  await userEvent.setup({ advanceTimers: (ms) => {
+    vi.advanceTimersByTime(ms);
+  } }).keyboard('{Enter}');
+  await shown.pass(0);
+  // A name that is typed whole is no yes, and a word that goes on is no no.
+  expect(shown.answers()).toEqual(role === 'textbox' ? [] : [false]);
 });

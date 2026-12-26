@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -475,4 +476,26 @@ func TestTheOpenQuestionComesToTheFront(t *testing.T) {
 	require.Equal(t, [2]bool{true, false}, front("one"))
 	require.True(t, <-answered)
 	require.Equal(t, [2]bool{false, false}, front("one"), "it is answered")
+}
+
+// A page of the app can ask for it without end: that would keep the keyboard from the person, and hold every answer back.
+func TestAQuestionIsRaisedOnceInAWhile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		read, write, err := os.Pipe()
+		require.NoError(t, err)
+		defer func() { _ = read.Close() }()
+		p := &presenter{asking: &child{send: write}, question: "one"}
+		for range 5 {
+			shown, another := p.Front("one")
+			require.True(t, shown)
+			require.False(t, another)
+		}
+		time.Sleep(raiseEvery)
+		shown, _ := p.Front("one")
+		require.True(t, shown)
+		require.NoError(t, write.Close())
+		sent, err := io.ReadAll(read)
+		require.NoError(t, err)
+		require.Equal(t, string(raiseOf("one"))+string(raiseOf("one")), string(sent))
+	})
 }
