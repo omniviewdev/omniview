@@ -287,6 +287,97 @@ describe('Timeline selection', () => {
   });
 });
 
+describe('Timeline items', () => {
+  const rows: readonly TimelineRow[] = [
+    { id: 'web', label: 'web', marks: [{ id: 'late', at: 90, label: 'Upgrade r3' }, { at: 95, label: 'Seen' }], spans: [{ id: 'down', from: 60, to: 70, label: '1 of 3 ready', tone: 'error' }, { id: 'up', from: 0, to: 60, label: '3 of 3 ready', tone: 'success' }], value: '3/3' },
+    { id: 'plain', label: 'plain', marks: [{ at: 10, label: 'Done' }] },
+  ];
+  const item = (name: string) => screen.getByRole('button', { name });
+  const pick = () => parts('pick')[0]!;
+
+  it('says which span or mark was chosen, and the row alone for everything else on it', () => {
+    const onSelect = vi.fn();
+    draw({ rows, onSelect });
+    fireEvent.click(item('1 of 3 ready'));
+    fireEvent.click(item('Upgrade r3'));
+    fireEvent.click(pick());
+    fireEvent.click(parts('mark', row('web'))[1]!);
+    fireEvent.click(parts('value', row('web'))[0]!);
+    fireEvent.click(row('plain'));
+    expect(onSelect.mock.calls).toEqual([['web', 'down'], ['web', 'late'], ['web'], ['web'], ['web'], ['plain']]);
+  });
+
+  it('keeps one tab stop in a row and goes through it in the order of time', () => {
+    draw({ rows, onSelect: vi.fn() });
+    expect([...row('web').querySelectorAll('button')].filter(({ tabIndex }) => tabIndex === 0)).toEqual([pick()]);
+    pick().focus();
+    const walk = ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'Home', 'ArrowLeft', 'End'].map((key) => {
+      fireEvent.keyDown(document.activeElement!, { key });
+      return document.activeElement?.getAttribute('data-ov-item') ?? 'row';
+    });
+    expect(walk).toEqual(['up', 'down', 'late', 'late', 'down', 'row', 'row', 'late']);
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft', metaKey: true });
+    expect(document.activeElement).toBe(item('Upgrade r3'));
+  });
+
+  it('is in the tab order by its own word, because WebKit leaves a plain button out', () => {
+    draw({ rows, onSelect: vi.fn() });
+    expect(pick().getAttribute('tabindex')).toBe('0');
+  });
+
+  it('keeps the focus on its item when others come and go, and gives it to the row when the item goes', () => {
+    const marks = ['m1', 'm2', 'm3'].map((id, index) => ({ id, at: 10 * (index + 1), label: id }));
+    const scene = (...ids: string[]) => <Timeline label="Start" domain={[0, 100]} format={seconds} onSelect={vi.fn()} rows={[{ id: 'web', label: 'web', marks: marks.filter(({ id }) => ids.includes(id)) }]} />;
+    const { rerender } = render(scene('m2', 'm3'));
+    item('m2').focus();
+    rerender(scene('m1', 'm2', 'm3'));
+    expect(document.activeElement).toBe(item('m2'));
+    rerender(scene('m2'));
+    expect(document.activeElement).toBe(item('m2'));
+    rerender(scene('m1', 'm3'));
+    expect(document.activeElement).toBe(pick());
+    item('m3').focus();
+    rerender(scene());
+    expect(document.activeElement).toBe(row('web'));
+  });
+
+  it('puts the shorter span on top, and lets two marks share what is between them', () => {
+    draw({ onSelect: vi.fn(), rows: [{ id: 'web', label: 'web', spans: [{ id: 'short', from: 40, to: 42, label: 'short' }, { id: 'long', from: 0, to: 82, label: 'long' }], marks: [{ id: 'b', at: 52, label: 'b' }, { id: 'a', at: 50, label: 'a' }] }] });
+    const layer = (name: string) => Number(custom(item(name), '--_layer'));
+    expect(layer('long')).toBeLessThan(layer('short'));
+    expect(layer('short')).toBeLessThan(layer('a'));
+    expect([custom(item('a'), '--_before'), custom(item('a'), '--_after'), custom(item('b'), '--_before'), custom(item('b'), '--_after')]).toEqual(['', '1', '1', '']);
+    expect(custom(item('short'), '--_after')).toBe('');
+  });
+
+  it('follows the direction of writing', () => {
+    draw({ rows, onSelect: vi.fn() });
+    root().parentElement!.style.direction = 'rtl';
+    row('web').style.direction = 'rtl';
+    pick().focus();
+    fireEvent.keyDown(pick(), { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(item('3 of 3 ready'));
+  });
+
+  it('presses the chosen thing and not its row, and only in the row that is highlighted', () => {
+    const twin = { ...rows[0]!, id: 'twin', label: 'twin' };
+    const { rerender } = draw({ rows: [rows[0]!, twin], onSelect: vi.fn(), selectedId: 'web', selectedItem: 'down' });
+    expect(screen.getAllByRole('button', { pressed: true })).toEqual([row('web').querySelector('[data-ov-item="down"]')]);
+    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={[rows[0]!, twin]} onSelect={vi.fn()} selectedId="web" />);
+    expect(screen.getAllByRole('button', { pressed: true })).toEqual([pick()]);
+  });
+
+  it('names the row in full once, and draws no button without onSelect', () => {
+    const { rerender } = draw({ rows, onSelect: vi.fn() });
+    expect(screen.getByRole('group', { name: 'web' })).toBe(row('web'));
+    expect(pick().getAttribute('aria-label')).toBe('web: 1 of 3 ready; 3 of 3 ready; Upgrade r3; Seen; 3/3');
+    expect(parts('value', row('web'))[0]!.closest('[aria-hidden="true"]')).not.toBeNull();
+    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={rows} />);
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    expect(row('web').getAttribute('role')).toBe('img');
+  });
+});
+
 describe('Timeline caption', () => {
   it('draws the caption in the cell of the axis row that is left of the ticks, as words for the eye', () => {
     draw({ label: 'Start', caption: 'Run', rows: [{ id: 'a', label: 'A' }] });
