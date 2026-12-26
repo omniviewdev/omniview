@@ -148,8 +148,8 @@ func (q *quitGate) quit(ctx context.Context) {
 // app that takes long, and Windows ends one after five seconds.
 const systemQuitLimit = 4 * time.Second
 
-// guard has a quit ask about the operations it would cut off. It never depends on the answer of a window: with none to ask in, they are
-// stopped and the quit goes on. A SIGTERM or a SIGINT, whenever it comes, has nobody to ask. The gate hears it itself, because the quit
+// guard has a quit ask about the operations it would cut off. Where no window can ask, they are stopped and the quit goes on, unless
+// something is unsaved: then the app stays open. A SIGTERM or a SIGINT, whenever it comes, has nobody to ask. The gate hears it itself, because the quit
 // that Wails makes of the first one looks like a person's, and it makes none of the next.
 func (q *quitGate) guard(endings *actions.Endings) {
 	q.idle = func() bool { return q.drain == nil && endings.EndIdle() }

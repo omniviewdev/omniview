@@ -947,3 +947,20 @@ func TestACoveredWindowHasNoTitle(t *testing.T) {
 
 	d.show(func() { require.Equal(t, windowTitle, d.title()) })
 }
+
+// The question of an end is another matter: a quit that no window could ask about goes ahead and takes what is unsaved, so closing its window, or the system's
+// dialog, which draws no page, stays the answer no.
+func TestClosingTheQuestionOfAnEndKeepsItRunning(t *testing.T) {
+	d := newWarmTestDialog(t.Context())
+	frame := testFrame()
+	frame.Followed = true
+	d.arm(frame)
+	issueTestPrompt(t, d)
+	var output bytes.Buffer
+
+	d.revoke()
+	d.report(&output)
+
+	require.Positive(t, output.Len(), "the parent hears the answer")
+	require.False(t, *d.proof().Answer.Approved)
+}

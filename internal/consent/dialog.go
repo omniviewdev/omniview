@@ -180,7 +180,9 @@ func (d *dialog) revoke() {
 	defer d.mu.Unlock()
 	if d.decision == pending {
 		d.decision = denied
-		d.unshown = !d.drawn
+		// The question of an end is refused by closing it, drawn or not: a parent that hears nothing may take an end that must happen as one that nobody could be
+		// asked about, and the system's dialog draws no page.
+		d.unshown = !d.drawn && !d.followed
 	}
 }
 
