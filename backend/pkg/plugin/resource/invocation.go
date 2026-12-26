@@ -108,6 +108,10 @@ func (h actionHost) ConsentConnectionLabel(pluginID, connectionID string) (strin
 }
 
 func (h actionHost) Acquire(ctx context.Context, plugin string, route sdkresource.AccessRoute) (actions.Source, func(), error) {
+	// Its plugin would say only that the connection is not started.
+	if route.Connection != "" && h.ctrl.targetMoved(plugin, route.Connection) {
+		return actions.Source{}, nil, connectionMoved()
+	}
 	provider, generation, sessionCtx, cleanup, err := h.ctrl.operationGeneration(ctx, plugin, route)
 	if err != nil {
 		return actions.Source{}, nil, err

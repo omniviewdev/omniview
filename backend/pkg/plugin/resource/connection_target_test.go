@@ -566,3 +566,20 @@ func TestADisconnectIsToldToTheHost(t *testing.T) {
 	ctrl.HoldConnection("plugin", "route")
 	require.Len(t, stopped, 2, "before the stop")
 }
+
+func TestAnActionOnAConnectionThatMovedSaysSo(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	r := newReaching(t, ctrl, "one")
+	r.says(t, "one", "one")
+	r.untilKept()
+	acquire := func() error {
+		_, release, err := actionHost{ctrl}.Acquire(testInvocationContext(), "plugin", resourcev2.AccessRoute{Connection: "route"})
+		if release != nil {
+			release()
+		}
+		return err
+	}
+	require.NoError(t, acquire())
+	r.says(t, "two", "two")
+	require.Equal(t, connectionMoved(), acquire())
+}

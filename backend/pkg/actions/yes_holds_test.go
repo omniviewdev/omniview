@@ -163,3 +163,27 @@ func TestABatchWaitsForACatalogThatIsTakenOver(t *testing.T) {
 	f.terminal(t, parent)
 	require.Equal(t, 3, sent)
 }
+
+// The approver of an automation says yes to what it was shown and no more: nobody reads that something moved since.
+func TestTheYesToAnAutomationIsForTheCatalogItWasShown(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	hub, provider, _ := newPipelineGuardHub(t, fixture, automationAuthorizer())
+	usePipelineGuardRecorder(t, hub)
+	moves := false
+	hub.SetBroker(NewBroker(&countedApprover{}, WithAutomation(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		if moves {
+			moveCatalog(fixture, func(*registryFixture) {})
+		}
+		return true, nil
+	}))))
+	ctx := automationScope(pipelineGuardPlugin, automationConnection).Context(t.Context())
+	request := pipelineGuardRequest(fixture)
+	_, err := hub.Action(ctx, pipelineGuardPlugin, request)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+	moves = true
+	_, err = hub.Action(ctx, pipelineGuardPlugin, request)
+	require.Error(t, err)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+}

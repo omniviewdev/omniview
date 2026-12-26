@@ -110,7 +110,7 @@ func (failure consentError) message() string {
 	case errConsentUnread:
 		return "the person said yes, but the plugin or its connection could not be read just then, so nothing was done. Ask again when it can"
 	case errConsentDisconnected:
-		return "the person disconnected the connection, so nothing was done"
+		return "the person asked to disconnect the connection, so nothing was done"
 	case errConsentPluginEnded:
 		return "the plugin ended or was started anew before the answer, so nothing was done. Ask again"
 	case errConsentPaused:
@@ -275,7 +275,7 @@ func whyConsentEnded(err error) string {
 	case errors.Is(err, errConsentMoved):
 		return "Its connection reaches another system since you were asked"
 	case errors.Is(err, errConsentDisconnected):
-		return "Disconnected"
+		return "Disconnect asked"
 	case errors.Is(err, errConsentPluginEnded):
 		return "Its plugin ended"
 	case errors.Is(err, errConsentPaused):
