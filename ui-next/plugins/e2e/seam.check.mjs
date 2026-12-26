@@ -4158,7 +4158,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   const northRows = ['orders-api', 'ledger-sync', 'billing-sync'].map((name) => [name, 'north']);
   const southRows = ['harbor-gate', 'tide-table', 'keel-check'].map((name) => [name, 'south']);
   /** What the window says of a start that the host refused, by the class of the refusal: the word of the state and the one line of the reason (the host's own sentence for the class, never the plugin's text). */
-  const NEEDS_SIGN_IN = { state: 'Needs sign-in', reason: 'The provider requires authentication.' };
+  const NEEDS_SIGN_IN = { state: 'Needs sign-in', reason: 'The connection needs you to sign in.' };
   const NOT_RESPONDING = { state: 'Not responding', reason: 'The server did not answer.' };
   let mac = false;
   let pluginPid;
@@ -4293,10 +4293,12 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   };
   const picker = (target) => target.locator('[data-ov-scope-picker="popup"]');
   const field = (target) => picker(target).getByRole('combobox', { name: 'Connections' });
-  /** The options of the picker as a person reads them: the name, the word of the state, the reason, whether it is the current one (the dot and `aria-selected`), and whether a start is under way (`aria-disabled`). */
+  /** The options of the picker's connections as a person reads them: the name, the word of the state, the reason, whether it is the current one (the dot and `aria-selected`), and whether a start is under way (`aria-disabled`). */
+  const connectionOptions = (target) => picker(target).locator('[role="option"]:not([data-ov-scope-picker="action"])');
+  /** The commands under the connections: `Disconnect <name>` while the current connection is connected (#2085). */
+  const actionsOf = async (target) => (await picker(target).locator('[data-ov-scope-picker="action"]').allTextContents()).map((words) => words.trim());
   const optionsOf = async (target) =>
-    picker(target)
-      .getByRole('option')
+    connectionOptions(target)
       .evaluateAll((options) =>
         options.map((option) => ({
           name: option.querySelector('[data-ov-clip]')?.textContent ?? '',
@@ -4309,8 +4311,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       );
   /** What the picker says under each option's name when no start failed: the plugin's description of the connection, by name (an option that failed says its reason there and no description). */
   const optionDetails = async (target) =>
-    picker(target)
-      .getByRole('option')
+    connectionOptions(target)
       .evaluateAll((options) => Object.fromEntries(options.map((option) => [option.querySelector('[data-ov-clip]')?.textContent ?? '', option.querySelector('[data-ov-scope-picker="detail"]')?.textContent ?? ''])));
   /** The menu a connection's row opens (HM2: the kit's menu, opened by the Menu key, Shift+F10 or a right click on the focused row), its items as a person reads them (the name, whether it is refused, and the words that say why), and what the page tells politely. */
   const menuOf = (target) => target.getByRole('menu');
@@ -4644,6 +4645,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       },
     );
     assert.deepEqual(await keysDrawn(page), [], `${engine}: and the key of a connection is in nothing the picker draws`);
+    assert.deepEqual(await actionsOf(page), ['Disconnect north'], `${engine}: the current connection is connected: the picker offers to disconnect it, by its name`);
+    assert.equal(await picker(page).getByRole('option').last().getAttribute('data-ov-scope-picker'), 'action', `${engine}: and offers it after the connections`);
     await page.keyboard.type('zz', { delay: 20 });
     await waitUntil('the list to be narrowed to nothing', async () => (await optionsOf(page)).length === 0, 10_000);
     await asserting(
@@ -4652,6 +4655,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       async () => unplant(page),
       async () => {
         assert.deepEqual(await optionsOf(page), [], `${engine}: type-to-filter with no match lists no connection`);
+        assert.deepEqual(await actionsOf(page), [], `${engine}: and a search offers no command`);
         assert.equal(await picker(page).locator('[data-ov-scope-picker="note"]').textContent(), 'No matches for "zz"', `${engine}: type-to-filter with no match says No matches for "zz"`);
       },
     );
@@ -5026,11 +5030,13 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
     assert.deepEqual(await keysDrawn(third), [], `${engine}: and the key of a connection is in nothing the palette draws`);
     const connectionRows = async () => palette(third).locator('[data-palette-row*="|host:connections|"]').evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label')));
-    for (const word of ['switch', 'connection']) {
+    // A connected connection has a second row, which disconnects it (#2085): the word "connection" finds it, "switch" does not. The order of the rows is the ranking's (what was used before ranks first), so they are compared as a set.
+    const goRows = ['Connection: north, Seam Connections · Connected', 'Connection: south, Seam Connections · Disconnected'];
+    for (const [word, wanted] of [['switch', goRows], ['connection', [goRows[0], 'Connection: Disconnect north, Seam Connections · Connected', goRows[1]]]]) {
       await palette(third).getByRole('combobox').fill('');
       await third.keyboard.type(word, { delay: 20 });
-      await waitUntil(`both connections to be listed for ${word}`, async () => (await connectionRows()).length === 2, 10_000);
-      assert.deepEqual(await connectionRows(), ['Connection: north, Seam Connections · Connected', 'Connection: south, Seam Connections · Disconnected'], `${engine}: the word ${word} finds both connections`);
+      await waitUntil(`${String(wanted.length)} rows of the connections to be listed for ${word}`, async () => (await connectionRows()).length === wanted.length, 10_000);
+      assert.deepEqual((await connectionRows()).sort(), [...wanted].sort(), `${engine}: the word ${word} finds both connections${wanted.length === 2 ? '' : ', and the command that disconnects the connected one'}`);
     }
     await palette(third).getByRole('combobox').fill('');
     await third.keyboard.type('south', { delay: 20 });
@@ -5296,6 +5302,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     // The other failure: south is stopped and does not answer. The words are the class's, and the person is not stuck.
     await strip(fourth).getByRole('tab', { name: 'Overview, south', exact: true }).click();
     await openPicker(fourth, 'south');
+    assert.deepEqual(await actionsOf(fourth), ['Disconnect south'], `${engine}: the picker offers to disconnect the connection the chip says, south here`);
     await fourth.keyboard.type('nor', { delay: 20 });
     await waitUntil('the list to be narrowed to north', async () => (await optionsOf(fourth)).length === 1, 10_000);
     await fourth.keyboard.press('Enter');
