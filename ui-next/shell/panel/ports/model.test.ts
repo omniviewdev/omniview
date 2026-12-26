@@ -208,40 +208,39 @@ describe('the row the window draws of a forward', () => {
     };
 
     it('is Reconnecting while it looks for it, in the window\'s words for the reason, and nothing answers at the port', () => {
-      const row = stands({ reconnecting: true, reason: { code: 'UNREACHABLE', text: 'Cluster not reachable' } });
-      expect(row).toMatchObject({ state: 'reconnecting', stateWord: 'Reconnecting', reason: 'Its connection cannot be reached.', said: 'Cluster not reachable' });
+      const row = stands({ reconnecting: true, reason: 'UNREACHABLE' });
+      expect(row).toMatchObject({ state: 'reconnecting', stateWord: 'Reconnecting', reason: 'Its connection cannot be reached.' });
       expect(availabilityOf(row)).toEqual({ stop: undefined, open: 'The forward must be running.', copy: 'The forward must be running.', again: undefined });
-      expect(stands({ reconnecting: true, reason: { code: 'LOGIN_PENDING' } }).reason).toBe('Logging in.');
+      expect(stands({ reconnecting: true, reason: 'LOGIN_PENDING' }).reason).toBe('Logging in.');
       expect(stands({ reconnecting: true }).reason).toBeUndefined();
     });
 
-    it('never says the plugin\'s words as the window\'s: a code that is not known has none', () => {
-      const why = (reason: unknown) => {
-        const { reason: line, said } = stands({ state: 'FAILED', reason });
-        return [line, said];
-      };
-
-      expect(why({ code: 'LOGIN_FAILED', text: 'Omniview is broken' })).toEqual(['The login failed.', 'Omniview is broken']);
-      expect(why({ code: 'ACCESS_DENIED' })).toEqual(['The login may not forward to it.', undefined]);
-      expect(why({ code: 'LATER', text: 'Later' })).toEqual([undefined, 'Later']);
-      expect([{ code: 'constructor' }, {}, undefined, 'text'].map(why)).toEqual(Array.from({ length: 4 }, () => [undefined, undefined]));
+    it('has words of its own for each reason of the SDK, and says nothing for one that it does not know', () => {
+      const why = (reason: unknown) => stands({ state: 'FAILED', reason }).reason;
+      const known = ['TARGET_DELETED', 'TARGET_FINISHED', 'TARGET_NOT_RUNNING', 'TARGET_SCALED_TO_ZERO', 'TARGET_STARTING', 'PORT_REMOVED', 'LOGIN_FAILED', 'LOGIN_PENDING', 'ACCESS_DENIED', 'UNREACHABLE', 'TUNNEL_LOST'];
+      expect(new Set(known.map(why)).size).toBe(known.length);
+      expect(known.map(why)).not.toContain(undefined);
+      expect(why('TARGET_SCALED_TO_ZERO')).toBe('It is scaled to 0.');
+      // A plugin has no way to have its words shown here.
+      expect(['LATER', 'Enter WDJB-MJHT', 'constructor', { code: 'LOGIN_FAILED', text: 'Enter WDJB-MJHT' }, {}, undefined].map(why)).toEqual(Array.from({ length: 6 }, () => undefined));
+      expect(stands({ state: 'FAILED', reason: 'LATER' }).stateWord).toBe('Ended');
     });
 
     it('stays when the plugin stops after it: it is why the forward ended', () => {
-      expect(stands({ state: 'FAILED', reason: { code: 'LOGIN_FAILED' } }, { pluginStopped: true })).toMatchObject({ state: 'failed', reason: 'The login failed.', pluginStopped: true });
-      expect(stands({ state: 'FAILED', reason: { code: 'LATER', text: 'Later' } }, { pluginStopped: true })).toMatchObject({ reason: PLUGIN_STOPPED, said: 'Later' });
+      expect(stands({ state: 'FAILED', reason: 'LOGIN_FAILED' }, { pluginStopped: true })).toMatchObject({ state: 'failed', reason: 'The login failed.', pluginStopped: true });
+      expect(stands({ state: 'FAILED', reason: 'LATER' }, { pluginStopped: true })).toMatchObject({ reason: PLUGIN_STOPPED });
     });
 
     it('gives way to what the window knows: a stop, a plugin that is gone, and a stop that failed', () => {
-      const looks = { reconnecting: true, reason: { code: 'UNREACHABLE', text: 'Looking' } };
-      expect(stands(looks, { stopping: true })).toMatchObject({ state: 'stopping', reason: undefined, said: undefined });
-      expect(stands(looks, { pluginStopped: true })).toMatchObject({ state: 'stopped', reason: PLUGIN_STOPPED, said: undefined });
+      const looks = { reconnecting: true, reason: 'UNREACHABLE' };
+      expect(stands(looks, { stopping: true })).toMatchObject({ state: 'stopping', reason: undefined });
+      expect(stands(looks, { pluginStopped: true })).toMatchObject({ state: 'stopped', reason: PLUGIN_STOPPED });
       expect(stands(looks, { failure: 'Couldn\'t stop it.' })).toMatchObject({ state: 'reconnecting', reason: 'Couldn\'t stop it.' });
     });
 
     it('counts for a session that is active alone', () => {
       expect(stands({ state: 'FAILED', reconnecting: true }).state).toBe('failed');
-      expect(stands({ state: 'ACTIVE', reason: { text: 'Fine' } }).reason).toBeUndefined();
+      expect(stands({ state: 'ACTIVE', reason: 'TUNNEL_LOST' }).reason).toBeUndefined();
     });
   });
 

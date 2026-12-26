@@ -172,7 +172,7 @@ func TestAForwardThatLooksForItsTunnelIsToldAndWhyItEnded(t *testing.T) {
 		var heard []string
 		c.told = func(event string, session *networker.PortForwardSession) {
 			if event == PortForwardSessionChanged || event == PortForwardSessionEnded {
-				heard = append(heard, fmt.Sprint(event, " ", session.State, " ", session.Reconnecting, " ", session.Reason.Text, " ", session.LocalPort))
+				heard = append(heard, fmt.Sprint(event, " ", session.State, " ", session.Reconnecting, " ", session.Reason, " ", session.LocalPort))
 			}
 		}
 		id := start(t, c)
@@ -183,15 +183,15 @@ func TestAForwardThatLooksForItsTunnelIsToldAndWhyItEnded(t *testing.T) {
 		}
 		pass()
 		stands(networker.ForwarderUpdate{Reconnecting: true})
-		stands(networker.ForwarderUpdate{Reconnecting: true, Reason: networker.Reason{Code: networker.ReasonUnreachable, Text: "Not reachable"}})
+		stands(networker.ForwarderUpdate{Reconnecting: true, Reason: networker.ReasonUnreachable})
 		stands(networker.ForwarderUpdate{})
 		plugin.set(func() { plugin.states[id] = networker.SessionStateFailed })
-		stands(networker.ForwarderUpdate{Reason: networker.Reason{Code: networker.ReasonLoginFailed, Text: "Login failed"}})
+		stands(networker.ForwarderUpdate{Reason: networker.ReasonLoginFailed})
 		require.Equal(t, []string{
 			PortForwardSessionChanged + " ACTIVE true  40000",
-			PortForwardSessionChanged + " ACTIVE true Not reachable 40000",
+			PortForwardSessionChanged + " ACTIVE true UNREACHABLE 40000",
 			PortForwardSessionChanged + " ACTIVE false  40000",
-			PortForwardSessionEnded + " FAILED false Login failed 40000",
+			PortForwardSessionEnded + " FAILED false LOGIN_FAILED 40000",
 		}, heard, "each once")
 	})
 }

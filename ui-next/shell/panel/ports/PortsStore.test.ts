@@ -71,10 +71,10 @@ describe('a forward that ended by itself', () => {
   it('is Reconnecting while the host says so, and Running again after', async () => {
     const { fake, store } = await ready([session('a'), session('b')]);
     const listed = fake.listed();
-    fake.emit(CHANGED_EVENT, session('a', { reconnecting: true, reason: { code: 'TUNNEL_LOST', text: 'Looking for another' } }));
+    fake.emit(CHANGED_EVENT, session('a', { reconnecting: true, reason: 'TUNNEL_LOST' }));
     fake.emit(CHANGED_EVENT, session('b', { reconnecting: true, created_at: '2026-11-24T11:00:00Z' }));
     expect(words(store)).toEqual(['a Reconnecting', 'b Running']);
-    expect(store.getSnapshot().rows[0]).toMatchObject({ reason: 'The tunnel broke.', said: 'Looking for another' });
+    expect(store.getSnapshot().rows[0]).toMatchObject({ reason: 'The tunnel broke.' });
     fake.emit(CHANGED_EVENT, session('a'));
     expect(words(store)).toEqual(['a Running', 'b Running']);
     expect(fake.listed()).toBe(listed);

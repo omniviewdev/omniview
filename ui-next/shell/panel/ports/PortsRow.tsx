@@ -58,7 +58,7 @@ export const Row = memo(function Row({ row, copied, actions, menu }: RowProps) {
         )}
       </td>
       <td className={styles.cell} data-column="status" data-ports-part="status">
-        <Status role={ROLES[row.state]} {...tip(row.said === undefined ? row.reason : `${row.reason ?? row.stateWord}\nFrom its plugin: ${row.said}`)}>
+        <Status role={ROLES[row.state]} {...tip(row.reason)}>
           {row.stateWord}
         </Status>
       </td>
