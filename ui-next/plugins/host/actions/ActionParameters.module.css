@@ -17,16 +17,4 @@
     min-width: 0;
     color: var(--ov-fg-muted);
   }
-
-  /* Appears a second after it is drawn, and takes its room from the first moment. */
-  .late {
-    visibility: hidden;
-    animation: late 0s 1s forwards;
-  }
-
-  @keyframes late {
-    to {
-      visibility: visible;
-    }
-  }
 }

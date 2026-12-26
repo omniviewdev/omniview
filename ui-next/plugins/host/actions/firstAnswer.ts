@@ -2,22 +2,31 @@ import type { ActivityFeed, ActivityRecordLike } from '../../../shell/panel/acti
 import { reasonOf } from '../../../shell/panel/operations/model';
 
 /** The window's records of runs, as far as a form that waits for its answer reads them. */
-export type Runs = Pick<ActivityFeed, 'getSnapshot' | 'subscribe'>;
+export type Runs = Pick<ActivityFeed, 'getSnapshot' | 'subscribe' | 'getError'>;
 
-/** How long a form waits for a run that is under way, neither refused nor counting its work, before it closes. */
+/** How long a form waits for a run that streams, neither refused nor counting its work, before it closes. A single write answers or fails by itself, and its form waits for that: a person can close it. */
 export const HOLD_MS = 4_000;
 
-/** What the run of `record` says to a form that waits: it was refused and why, it was taken, or nothing yet. */
-function judged(record: ActivityRecordLike): { readonly refused: string } | 'taken' | undefined {
+/** The first answer of a run: it was refused and why, it was taken, or what became of it cannot be told. */
+export type FirstAnswer = { readonly refused: string } | 'taken' | 'unknown';
+
+/** What the run of `record` says to a form that waits, or nothing yet. */
+function judged(record: ActivityRecordLike): FirstAnswer | undefined {
   const { task, presentation: { progress } } = record;
   switch (task?.state) {
     case 'failed':
     case 'denied':
       // A person who said no to the host's question, or let it pass, was refused nothing.
-      return record.declined === true || record.unanswered === true ? 'taken' : { refused: reasonOf(record) };
+      if (record.declined === true || record.unanswered === true) {
+        return 'taken';
+      }
+
+      // Only the host's own word that the provider refused it, before anything was done, invites a second send: a failure of any other kind may have followed the write.
+      return record.refused === true ? { refused: reasonOf(record) } : 'unknown';
+    case 'unknown':
+      return 'unknown';
     case 'succeeded':
     case 'cancelled':
-    case 'unknown':
     case 'paused':
       return 'taken';
     case 'starting':
@@ -29,40 +38,40 @@ function judged(record: ActivityRecordLike): { readonly refused: string } | 'tak
 }
 
 /**
- * The first answer to a run that a form was sent for: the words of a refusal, or nothing for one that was taken. A run that says neither within `HOLD_MS` counts as taken, and so does the end of the
- * wait (`signal`: the person closed the form). The run itself is not touched.
+ * The first answer to a run that a form was sent for. A run that says neither within `hold`, where one is given, counts as taken, and so does the end of the wait (`signal`: the person closed the
+ * form). Where the window can no longer hear its runs, what became of it is not known. The run itself is not touched.
  */
-export async function firstAnswer(started: ActivityRecordLike, runs: Runs, signal: AbortSignal): Promise<string | undefined> {
+export async function firstAnswer(started: ActivityRecordLike, runs: Runs, signal: AbortSignal, hold?: number): Promise<FirstAnswer> {
   // What the admission itself says comes first: a fast server has answered by then, and nothing waits.
   const at = judged(started);
   if (at !== undefined || signal.aborted) {
-    return at === undefined || at === 'taken' ? undefined : at.refused;
+    return at ?? 'taken';
   }
 
-  const { promise, resolve } = Promise.withResolvers<string | undefined>();
+  const { promise, resolve } = Promise.withResolvers<FirstAnswer>();
   let stop: (() => void) | undefined;
   let over = false;
-  const end = (words?: string) => {
+  const end = (answer: FirstAnswer) => {
     over = true;
     stop?.();
     clearTimeout(timer);
     signal.removeEventListener('abort', give);
-    resolve(words);
+    resolve(answer);
   };
 
   function give() {
-    end();
+    end('taken');
   }
 
   const look = () => {
-    const said = judged(runs.getSnapshot().find((record) => record.id === started.id) ?? started);
+    const said = judged(runs.getSnapshot().find((record) => record.id === started.id) ?? started) ?? (runs.getError() === undefined ? undefined : 'unknown');
     if (said !== undefined) {
-      end(said === 'taken' ? undefined : said.refused);
+      end(said);
     }
   };
 
   signal.addEventListener('abort', give, { once: true });
-  const timer = setTimeout(give, HOLD_MS);
+  const timer = hold === undefined ? undefined : setTimeout(give, hold);
   stop = runs.subscribe(look);
   if (over) {
     stop();

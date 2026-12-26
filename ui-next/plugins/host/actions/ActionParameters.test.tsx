@@ -727,3 +727,19 @@ it('says Not known on every declared line when the read fails, and draws no line
   await act(async () => undefined);
   expect(document.querySelector('[data-ov-part="key-value"]')).toBeNull();
 });
+
+it('is busy while its answer is awaited: nothing is sent by a second press or by Enter, and the refusal stands under the fields', () => {
+  const onSubmit = vi.fn();
+  const action = item({ type: 'object', properties: { note: { type: 'string' } } });
+  const form = (sending: boolean, failure?: string) => <ActionParameters item={action} typed={{ note: 'five' }} sending={sending} failure={failure} onSubmit={onSubmit} onCancel={vi.fn()} />;
+  const view = render(form(true));
+  const primary = screen.getByRole('button', { name: 'Test input' });
+  expect([primary.getAttribute('aria-busy'), primary.getAttribute('aria-disabled')]).toEqual(['true', 'true']);
+  fireEvent.click(primary);
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+  expect(onSubmit).not.toHaveBeenCalled();
+  view.rerender(form(false, 'Refused by a rule.'));
+  const notice = screen.getByRole('alert');
+  expect(notice.textContent).toContain('Refused by a rule.');
+  expect(screen.getByRole('textbox').compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

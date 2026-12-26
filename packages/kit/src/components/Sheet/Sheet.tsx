@@ -33,6 +33,8 @@ export type SheetProps = {
   readonly actions?: ReactNode;
   /** The actions of the dialog, a `FormActions`: under the body and outside it, so that they stay where they are while the body scrolls. */
   readonly footer?: ReactNode;
+  /** From the moment it is true the frame's top edge stays where it stands, and what the sheet gains it gains downwards. */
+  readonly holdTop?: boolean | undefined;
   /** The id of the element of the body that says what the dialog is for. It becomes `aria-describedby`: a screen reader reads it after the title when the dialog opens. */
   readonly describedBy?: string | undefined;
 } & DataAttributes;
@@ -57,7 +59,7 @@ export type SheetProps = {
  * first control in order that a person sets: a field, a switch, a checkbox or the chosen one of a set. Explicit `autoFocus` still wins; otherwise Close is the fallback. Props are closed: no `className`, no `style`; `data-*` passes through to the dialog.
  * @category Overlays
  */
-export function Sheet({ title, onClose, closeDisabledReason, children, size = 'standard', icon, meta, actions, footer, describedBy, ...rest }: SheetProps) {
+export function Sheet({ title, onClose, closeDisabledReason, children, size = 'standard', icon, meta, actions, footer, describedBy, holdTop = false, ...rest }: SheetProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const step = rest['data-ov-form'];
@@ -99,6 +101,15 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
       });
     };
   }, []);
+
+  // The sheet is centred, so that what it gains moves its head. A caller that is about to show more where a person's hand is, holds the top edge first: measured in the commit that says so, before it has grown.
+  useLayoutEffect(() => {
+    const frame = holdTop ? dialog.current?.querySelector<HTMLElement>('[data-ov-part="frame"]') : null;
+    if (frame && frame.dataset.ovHeld === undefined) {
+      frame.style.setProperty('--_held', `${String(frame.getBoundingClientRect().top)}px`);
+      frame.dataset.ovHeld = '';
+    }
+  }, [holdTop]);
 
   // A step that replaces the focused field may enter the next one. Never redirect focus from a surviving control.
   useLayoutEffect(() => {

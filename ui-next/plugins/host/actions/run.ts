@@ -10,7 +10,7 @@ import {
 import type { PreviewAsk } from './ActionParameters';
 import { places } from './places';
 import { pinActionReadiness } from './readiness';
-import { firstAnswer, type Runs } from './firstAnswer';
+import { firstAnswer, HOLD_MS, type Runs } from './firstAnswer';
 import type { Refused } from './refusal';
 import type { Filling } from './filled';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
@@ -1405,17 +1405,24 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
             sendWrite(route);
           }, beforeDispatch, readyIn, approval);
           // Admission is not completion. The operation's host-owned activity reports its outcome.
-          failure = waits === undefined || gone.signal.aborted ? undefined : await firstAnswer(record, waits, AbortSignal.any([signal, gone.signal]));
+          const answer = waits === undefined || gone.signal.aborted ? 'taken' : await firstAnswer(record, waits, AbortSignal.any([signal, gone.signal]), descriptor.streaming ? HOLD_MS : undefined);
           // An admission the host acknowledged is no failure, whatever ended the wait.
-          if (failure !== undefined && !gone.signal.aborted && !signal.aborted) {
+          const heard = !gone.signal.aborted && !signal.aborted;
+          if (heard && typeof answer === 'object') {
             // Refused: the form asks again, with what was typed and the server's words.
+            failure = answer.refused;
             sentToHost = false;
             intent.answered();
             setPending(undefined);
             continue;
           }
 
+          // A run that was over at its admission never reached the plugin: that is said as the failure it is. One that ended later, with no refusal, may have been done.
           requireKnownAdmission(record.task?.state);
+          if (heard && answer === 'unknown') {
+            throw new RunIssue(unknown);
+          }
+
           show(null);
           return;
         }

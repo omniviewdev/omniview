@@ -1897,20 +1897,27 @@ describe('the delete dialog of the app, open before the host has read what goes 
 
 describe('a form whose write can be refused', () => {
   type Told = ActivityRecordLike;
-  const record = (state: 'running' | 'succeeded' | 'failed' | 'cancelled', presentation: Partial<Told['presentation']> = {}, id = 'r1'): Told => ({
+  const record = (state: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown', presentation: Partial<Told['presentation']> = {}, id = 'r1', refused?: boolean): Told => ({
     id, kind: 'task', severity: 'info', createdAt: '2026-12-26T00:00:00Z', source: {}, visibility: { read: false },
-    presentation: { title: 'Scale', ...presentation }, task: { state, cancellation: 'unsupported' },
+    presentation: { title: 'Scale', ...presentation }, task: { state, cancellation: 'unsupported' }, ...(refused === undefined ? {} : { refused }),
   });
   const feedOf = () => {
     let records: readonly Told[] = [];
     const listeners = new Set<() => void>();
+    let error: string | undefined;
     const runs: Runs = {
       getSnapshot: () => records,
+      getError: () => error,
       subscribe: (listener) => {
         listeners.add(listener); return () => listeners.delete(listener);
       },
     };
-    return { runs, listeners, tell: (next: Told) => {
+    return { runs, listeners, lose: (said: string) => {
+      error = said;
+      for (const listener of listeners) {
+        listener();
+      }
+    }, tell: (next: Told) => {
       records = [next];
       for (const listener of listeners) {
         listener();
@@ -1946,7 +1953,7 @@ describe('a form whose write can be refused', () => {
     });
     await settle();
     expect(form(runner).sending).toBe(true);
-    feed.tell(record('failed', { message: 'exceeded quota: shop-quota, limited: count/items=4' }));
+    feed.tell(record('failed', { message: 'exceeded quota: shop-quota, limited: count/items=4' }, 'r1', true));
     await vi.waitFor(() => {
       expect(form(runner).sending).toBeFalsy();
     });
@@ -1958,6 +1965,25 @@ describe('a form whose write can be refused', () => {
     await run;
     expect(native.startResourceAction).toHaveBeenCalledTimes(2);
     expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it.each([
+    ['failed with no refusal said: a lost connection, a time-out, a failure after work', record('failed', { message: 'The connection to the cluster was lost.' })],
+    ['ended with an unknown outcome', record('unknown')],
+  ] as const)('closes a form whose run %s, and says that the outcome is not known', async (_case, next) => {
+    const feed = feedOf();
+    const { runner } = setup(false, feed.runs);
+    native.startResourceAction.mockResolvedValueOnce(record('running'));
+    const run = runner.runAction(scale);
+    form(runner).submit(five);
+    await vi.waitFor(() => {
+      expect(feed.listeners.size).toBe(1);
+    });
+    feed.tell(next);
+    await expect(run).rejects.toThrow('The action outcome is unknown.');
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The action outcome is unknown.' });
+    expect(native.startResourceAction).toHaveBeenCalledOnce();
     runner.dispose();
   });
 
@@ -1991,7 +2017,26 @@ describe('a form whose write can be refused', () => {
     runner.dispose();
   });
 
-  it('closes a while after a run that says neither, and when the person closes it, leaving the run alone', async () => {
+  it('waits for the answer of a single write however long it takes, and closes when the window can no longer hear it', async () => {
+    vi.useFakeTimers();
+    try {
+      const feed = feedOf();
+      const { runner } = setup(false, feed.runs);
+      native.startResourceAction.mockResolvedValueOnce(record('running'));
+      const run = runner.runAction(scale);
+      form(runner).submit(five);
+      await vi.advanceTimersByTimeAsync(10 * HOLD_MS);
+      expect(form(runner).sending).toBe(true);
+      feed.lose('Activity is not available.');
+      await expect(run).rejects.toThrow('The action outcome is unknown.');
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'failure' });
+      runner.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('closes a while after a run that streams and says neither, and when the person closes it, leaving the run alone', async () => {
     vi.useFakeTimers();
     try {
       for (const close of ['wait', 'person'] as const) {
@@ -1999,7 +2044,7 @@ describe('a form whose write can be refused', () => {
         const { runner } = setup(false, feed.runs);
         const cancel = vi.fn();
         native.startResourceAction.mockReturnValueOnce(Object.assign(Promise.resolve(record('running')), { cancel }));
-        const run = runner.runAction(scale);
+        const run = runner.runAction({ ...scale, descriptor: { ...scale.descriptor, streaming: true } });
         form(runner).submit(five);
         await vi.advanceTimersByTimeAsync(0);
         expect(form(runner).sending).toBe(true);

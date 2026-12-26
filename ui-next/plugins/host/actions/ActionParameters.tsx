@@ -107,6 +107,7 @@ function problemText(problem: SubmissionProblem): string {
 }
 
 const UNDRAWN = 'The parameters cannot be shown.';
+const AWAITED = 'Waiting for the answer.';
 
 /** One line about what the action would hit. Until the read answers the line stands, and one the answer did not say is not known. */
 function factValue(fact: Fact | undefined, answered: boolean): ReactNode {
@@ -370,6 +371,11 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
   /** Act on the draft the form reported, and on no other: what is read here is what is previewed or dispatched. */
   const act = (mode: Intent, value: SchemaFormObject) => {
+    // Nothing is sent while the last send waits for its answer, by the button or by Enter in a field.
+    if (sending) {
+      return;
+    }
+
     const input = readInput(value);
     if (input === undefined) {
       return;
@@ -394,10 +400,6 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
   /** A command of the footer goes through the form's own gate, so that it reports only a draft the form drew and found complete. */
   const request = (mode: Intent) => {
-    if (sending) {
-      return;
-    }
-
     if (!editable) {
       act(mode, EMPTY);
       return;
@@ -446,19 +448,18 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
       data-ov-form=""
       describedBy={schema?.description ? descriptionId : undefined}
       onClose={onCancel}
+      holdTop={sending || failure !== undefined}
       footer={(
         <FormActions
           tone={descriptor.effect === 'destructive' ? 'danger' : undefined}
-          // Said only when the answer takes a while: a fast server's is here before anyone could read it.
-          lead={sending ? <span className={styles.late}><Text tone="muted" variant="caption">Waiting for the answer…</Text></span> : undefined}
           cancel={{ label: sending ? 'Close' : 'Cancel', onSelect: onCancel }}
-          secondary={again === undefined && previewable && !sending && step.status !== 'unknown' ? [{
+          secondary={again === undefined && previewable && step.status !== 'unknown' ? [{
             label: 'Preview',
             onSelect: () => {
               request('preview');
             },
             busy: step.status === 'loading',
-            disabledReason: blocked ?? (undrawn ? UNDRAWN : undefined),
+            disabledReason: sending ? AWAITED : blocked ?? (undrawn ? UNDRAWN : undefined),
           }] : undefined}
           primary={again === undefined ? {
             label: actionVerb(item, targets, subject),
@@ -466,7 +467,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
               request('continue');
             },
             busy: sending,
-            disabledReason: blocked ?? (undrawn ? UNDRAWN : block),
+            disabledReason: sending ? AWAITED : blocked ?? (undrawn ? UNDRAWN : block),
           } : {
             label: 'Open again',
             onSelect: () => {
@@ -505,11 +506,6 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
               {problemText(problem)}
             </Notice>
           )}
-          {failure === undefined || sending ? null : (
-            <Notice tone="error" live="alert">
-              {failure}
-            </Notice>
-          )}
           {revision === undefined ? null : (
             <Field
               label={worded(EXPECTED_SOURCE_REVISION)} required layout="stacked" help={revisionHelp}
@@ -544,6 +540,12 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
             )
             : null}
           {previewable || step.status !== 'idle' ? <ActionPreviewResult step={step} pluginName={pluginName ?? item.ref.target.pluginID} /> : null}
+          {/* Under the fields: what was typed, and the way to close, stay where they are (the sheet holds its top edge from the send on). */}
+          {failure === undefined || sending ? null : (
+            <Notice tone="error" live="alert">
+              {failure}
+            </Notice>
+          )}
         </Stack>
       </div>
     </ActionSheet>

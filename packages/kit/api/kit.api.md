@@ -5230,6 +5230,7 @@ export type SheetProps = {
     readonly meta?: string | undefined;
     readonly actions?: ReactNode;
     readonly footer?: ReactNode;
+    readonly holdTop?: boolean | undefined;
     readonly describedBy?: string | undefined;
 } & DataAttributes;
 

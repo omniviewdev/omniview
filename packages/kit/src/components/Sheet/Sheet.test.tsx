@@ -918,3 +918,16 @@ describe('Sheet: the focus when it opens', () => {
     expect(document.activeElement).toBe(other);
   });
 });
+
+describe('a sheet that holds its top edge', () => {
+  it('keeps the frame where its top stands from then on, so that what it gains it gains downwards', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ top: 214 } as DOMRect);
+    const sheet = (holdTop: boolean) => <Sheet title="Scale" onClose={() => undefined} holdTop={holdTop}>Body</Sheet>;
+    const view = render(sheet(false));
+    const frame = () => document.querySelector<HTMLElement>('[data-ov-part="frame"]')!;
+    expect(frame().hasAttribute('data-ov-held')).toBe(false);
+    view.rerender(sheet(true));
+    expect([frame().hasAttribute('data-ov-held'), frame().style.getPropertyValue('--_held')]).toEqual([true, '214px']);
+    vi.restoreAllMocks();
+  });
+});
