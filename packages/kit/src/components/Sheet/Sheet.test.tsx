@@ -927,7 +927,7 @@ describe('a sheet that holds its top edge', () => {
     const frame = () => document.querySelector<HTMLElement>('[data-ov-part="frame"]')!;
     expect(frame().hasAttribute('data-ov-held')).toBe(false);
     view.rerender(sheet(true));
-    expect([frame().hasAttribute('data-ov-held'), frame().style.getPropertyValue('--_held')]).toEqual([true, '214px']);
+    expect([frame().hasAttribute('data-ov-held'), frame().style.marginBlockStart]).toEqual([true, '214px']);
     vi.restoreAllMocks();
   });
 });

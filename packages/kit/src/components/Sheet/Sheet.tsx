@@ -3,6 +3,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { focusSearch, requestFocus, tryFocus } from '../../shared/entry';
 import { restoreFocus } from '../../shared/restoreFocus';
 import type { IconName } from '../Icon';
+import { tokenVar } from '../../theme/tokenVar';
 import { opener, tabStops, wrapTarget } from './focus';
 import { SheetFrame, type SheetSize } from './SheetFrame';
 import styles from './Sheet.module.css';
@@ -108,8 +109,8 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
     // The settings window fills the page: it has no edge to hold.
     if (frame && size !== 'settings' && frame.dataset.ovHeld === undefined) {
       const top = `${String(frame.getBoundingClientRect().top)}px`;
-      frame.style.setProperty('--_held', top);
       frame.style.marginBlockStart = top;
+      frame.style.maxBlockSize = `calc(100dvh - ${top} - ${tokenVar('--ov-spacing-12')})`;
       frame.dataset.ovHeld = '';
     }
   }, [holdTop, size]);
