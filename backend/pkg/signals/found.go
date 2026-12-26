@@ -1,7 +1,6 @@
 package signals
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -105,6 +104,7 @@ func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key 
 		hidden = h.saved.hiddenOf(key)
 	}
 	cleaned := answer.Cleaned()
+	// In the plugin's order, which gives each type and namespace its turn: the first few that a page shows are then not all of one.
 	out := FoundAnswer{Sources: []FoundSource{}, More: cleaned.More, Hidden: 0}
 	for _, one := range cleaned.Sources {
 		// The SDK leaves out a text with a control or a format character, a secret as a whole, and what is no URL; the words of a text are the host's to look at.
@@ -119,8 +119,6 @@ func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key 
 		one.Address = foundAddress(one.Address)
 		out.Sources = append(out.Sources, FoundSource{FoundSource: one, Inside: inside})
 	}
-	// The plugin gives each type and namespace its turn, so that none is cut for another; a person reads them by type and place.
-	slices.SortStableFunc(out.Sources, func(a, b FoundSource) int { return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Where, b.Where)) })
 	return out, nil
 }
 

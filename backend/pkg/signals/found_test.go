@@ -168,7 +168,7 @@ func TestMoreThanIsSaidIsSaidAndWhatIsHiddenIsCountedAndCanBeShownAgain(t *testi
 	assert.True(t, found.More)
 	assert.Equal(t, 1, found.Hidden)
 	require.Len(t, found.Sources, 2)
-	assert.Equal(t, "Service y/g", found.Sources[0].Where, "they are not in the order of their types and places")
+	assert.Equal(t, []string{"Service z/b", "Service y/g"}, []string{found.Sources[0].Where, found.Sources[1].Where}, "the plugin's turns were lost: the first few a page shows would be of one kind")
 	require.Error(t, h.ShowFound(ctx, invocation.ForAgent("session").Principal(), alphaKey()))
 	require.NoError(t, h.ShowFound(ctx, window(), alphaKey()))
 	found, err = h.FindSources(ctx, window(), alphaKey())

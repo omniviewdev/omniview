@@ -47,8 +47,8 @@ func TestAWindowIsToldWhatWasFoundAndCanHideIt(t *testing.T) {
 	found, err := service.FoundSources(ctx, `{`+about+`}`)
 	require.NoError(t, err)
 	assert.Equal(t, []desktop.FoundSource{
-		{Type: "grafana", Name: "grafana", Where: "Service monitoring/grafana", Address: "", Inside: true},
 		{Type: "prometheus", Name: "prometheus", Where: "Ingress monitoring/prometheus", Address: "https://prometheus.acme.io"},
+		{Type: "grafana", Name: "grafana", Where: "Service monitoring/grafana", Address: "", Inside: true},
 	}, found.Sources)
 
 	require.NoError(t, service.HideFound(ctx, `{`+about+`,"found":[{"type":"grafana","where":"Service monitoring/grafana"}]}`))
