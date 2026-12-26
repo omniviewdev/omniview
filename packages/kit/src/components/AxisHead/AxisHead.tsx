@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { timeTicks } from '../LineChart/timeTicks';
 import { timeWords } from '../LineChart/timeWords';
@@ -141,11 +141,12 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
       readout.firstChild!.nodeValue = said;
       line.style.height = `${String(Math.max(0, bottom - box.top))}px`;
       line.style.transform = `translateX(${String(Math.min(x, box.width - 1))}px)`;
-      // The readout stays inside the column: it starts at the line in the first half and ends at it in the second.
-      const ends = x > box.width / 2;
-      readout.style.transform = `translateX(${String(x)}px) translateX(${ends ? '-100%' : '0'})`;
+      // The readout starts at the line in the first half and ends at it in the second, and is held inside the column: in one narrower than its words it
+      // ends at the column's end.
       const wide = readout.getBoundingClientRect().width;
-      cover(ends ? x - wide : x, ends ? x : x + wide);
+      const from = Math.min(Math.max(x > box.width / 2 ? x - wide : x, 0), box.width - wide);
+      readout.style.transform = `translateX(${String(from)}px)`;
+      cover(from, from + wide);
     }
   };
 
@@ -356,7 +357,8 @@ export function AxisHead({ cursor, label, ...rest }: AxisHeadProps) {
   const [start, end] = cursor.domain;
   const words = useMemo(() => wordsOf(cursor), [cursor]);
   const ticks = useMemo(() => timeTicks(start, end, cursor.timeZone), [start, end, cursor]);
-  useEffect(() => track(root.current!, cursor, words), [cursor, words, ticks]);
+  // Before the paint: a frame must not show every time and then thin them.
+  useLayoutEffect(() => track(root.current!, cursor, words), [cursor, words, ticks]);
 
   return (
     <span {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-part="axis-head">
