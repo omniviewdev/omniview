@@ -46,14 +46,22 @@ func (r *Relay) connect(
 	if discover == nil || !view.name(plugin, "", connection).told || !view.cfg.ConnectionEnabled(plugin, connection, *discover) {
 		return "", ""
 	}
-	if !r.ask(ctx, req, view, sayGate{plugin: plugin, connection: connection}) {
+	gate := sayGate{plugin: plugin, connection: connection}
+	if !r.ask(ctx, req, view, gate) {
 		return codeForbidden, noteNeedsYes
+	}
+	// view is the policy from before any question was open: a person who has since asked to be asked here is not passed over.
+	if view.asker(gate) == nil && r.catalogAccess().asker(gate) != nil {
+		return "", ""
 	}
 	bound, _, err := r.authority.BindDescribe(agent, plugin, connection, []ToolInfo{*discover}, true)
 	if err != nil {
 		return "", "" // The person's choice moved.
 	}
-	_, err = r.connections.StartConnection(bound, plugin, connection)
+	// As long as a direct call may take: a login that is left open ends with it.
+	limited, end := context.WithTimeout(bound, toolCallTimeout)
+	defer end()
+	_, err = r.connections.StartConnection(limited, plugin, connection)
 	if resourcev2.ErrorCode(err) == codeUnsupported {
 		err = nil
 	}

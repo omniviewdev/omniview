@@ -131,7 +131,8 @@ func (r *Relay) prepareSearch(
 	note := ""
 	for _, connection := range named {
 		for _, of := range holders(inventory, connection) {
-			if !view.name(of.plugin, of.owner, connection).told || !r.ask(ctx, req, view, sayGate{plugin: of.plugin, connection: ""}) || of.owner != "" {
+			// A plugin that the search rules out has no row to give: nobody is asked about it, and nothing of it is connected.
+			if !query.AllowsPlugin(of.plugin) || !view.name(of.plugin, of.owner, connection).told || !r.ask(ctx, req, view, sayGate{plugin: of.plugin, connection: ""}) || of.owner != "" {
 				continue
 			}
 			r.ask(ctx, req, view, sayGate{plugin: of.plugin, connection: connection})

@@ -103,6 +103,18 @@ func (q Query) NamedConnections() []string {
 	return out
 }
 
+// AllowsPlugin says whether a hit of q may be of plugin: neither its argument nor the plugin keys of its text rule every
+// entry of it out. It is false where the query cannot be read, which its search says.
+func (q Query) AllowsPlugin(plugin string) bool {
+	parsed, err := parseQuery(&q)
+	if err != nil {
+		return false
+	}
+	of := parsedQuery{words: nil, excluded: nil, filters: slices.DeleteFunc(parsed.filters, func(f filter) bool { return f.key != keyPlugin })}
+	stand := &Entry{words: entryWords{plugin: textfold.Fold(plugin)}} //nolint:exhaustruct // A plugin filter asks nothing else of an entry.
+	return of.passes(stand, nil)
+}
+
 // parseQuery reads the text and the arguments of a query, each bounded before any of it is read.
 func parseQuery(q *Query) (parsedQuery, error) {
 	var out parsedQuery

@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // coldRig is entriesRig as after a start of the application: no connection is connected.
@@ -107,4 +109,68 @@ func TestASearchSaysWhichWordsMatchNothing(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(body(t, blockText(t, result.Content[0]))), &answer))
 	assert.Positive(t, answer.Total)
 	assert.Equal(t, []string{"drainzzz"}, answer.Unmatched)
+}
+
+// twoDefaults is a harness in which two plugins each have a connection "default", whose lists are given after a question.
+// Each case has its own: after three noes an agent is asked nothing for a while.
+func twoDefaults(t *testing.T) *harness {
+	t.Helper()
+	h := newHarnessWith(t, func(o *Options) {
+		hub, ok := o.Connections.(*hubFake)
+		require.True(t, ok)
+		hub.connections = map[string][]sdktypes.Connection{"kubernetes": {{ID: "default", Name: "Cluster"}}, "flux": {{ID: "default", Name: "Own"}}}
+		hub.declared["flux"] = []sdkaction.Descriptor{optedIn(actionDescriptor("check", sdkaction.ScopeConnection, sdkaction.EffectRead, nil, ""))}
+	})
+	publishPolicy(h.relay, func(c *Config) {
+		c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
+	})
+	for _, tool := range []string{"kubernetes_list_connections", "flux_list_connections"} {
+		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, tool, ToolOverride{Enabled: new(true), Confirm: new(true)}))
+	}
+	return h
+}
+
+// A connection of the same id in two plugins: a search that rules one out asks nothing of it and connects nothing of it.
+func TestASearchAsksNothingOfAPluginThatItRulesOut(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args  map[string]any
+		asked []string
+	}{
+		"by the argument": {map[string]any{argPlugin: "kubernetes", actions.MCPConnectionID: "default"}, []string{"kubernetes"}},
+		"by a key":        {map[string]any{"query": "plugin:kubernetes conn:default"}, []string{"kubernetes"}},
+		"left out":        {map[string]any{"query": "-plugin:flux conn:default"}, []string{"kubernetes"}},
+		"neither":         {map[string]any{"query": "conn:default"}, []string{"flux", "kubernetes"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := twoDefaults(t)
+			session := h.connect(t, nil)
+			asked, _ := answeredCall(t, h, &mcp.CallToolParams{Name: searchToolName, Arguments: tc.args}, session, false)
+			var plugins []string
+			for _, question := range asked {
+				plugins = append(plugins, question.PluginID)
+			}
+			assert.Equal(t, tc.asked, plugins)
+		})
+	}
+}
+
+// A person who asks to be asked about a second connection while the question about a first is open is not passed over: a
+// search does not connect it.
+func TestAChoiceThatMovesWhileASearchAsksConnectsNothingUnasked(t *testing.T) {
+	h, provider := coldRig(t)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{PluginID: "alpha", ConnectionID: "route-a"}, "alpha_resource_discover",
+		ToolOverride{Confirm: new(true)}))
+	session := h.connect(t, nil)
+	starts := provider.starts.Load()
+	done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: searchToolName, Arguments: map[string]any{"query": "conn:route-a conn:route-b"}})
+	shown := h.presenter.next(t)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{PluginID: "alpha", ConnectionID: "route-b"}, "alpha_resource_discover",
+		ToolOverride{Confirm: new(true)}))
+	shown.decide <- true
+	receiveRelay(t, done)
+	h.relay.resync()
+	h.relay.Catalog().Wait()
+	t.Log("starts", provider.starts.Load()-starts)
+	require.NotContains(t, h.relay.Catalog().Snapshot().Inventory.Connected["alpha"], "route-b")
+	silent(t, h)
 }
