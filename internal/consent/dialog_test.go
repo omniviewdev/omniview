@@ -948,8 +948,8 @@ func TestACoveredWindowHasNoTitle(t *testing.T) {
 	d.show(func() { require.Equal(t, windowTitle, d.title()) })
 }
 
-// The question of an end is another matter: a quit that no window could ask about goes ahead and takes what is unsaved, so closing its window, or the system's
-// dialog, which draws no page, stays the answer no.
+// The question of an end is another matter: an end that nobody could be asked about is not one that somebody refused, and closing its window, or the system's
+// dialog, which draws no page, is a refusal.
 func TestClosingTheQuestionOfAnEndKeepsItRunning(t *testing.T) {
 	d := newWarmTestDialog(t.Context())
 	frame := testFrame()

@@ -128,16 +128,19 @@ func TestNativeConsentWindowFitsItsContent(t *testing.T) {
 	log, err := os.ReadFile(filepath.Join(dir, nativeBoundsLog))
 	require.NoError(t, err)
 	type bounds struct{ x, top, width, height int }
-	var shown bounds
+	var shown, area bounds
 	var settled []bounds
 	for _, line := range strings.Split(strings.TrimSpace(string(log)), "\n") {
 		var label string
 		var b bounds
 		_, scanErr := fmt.Sscanf(line, "%s %d %d %d %d", &label, &b.x, &b.top, &b.width, &b.height)
 		require.NoError(t, scanErr, line)
-		if label == "shown" {
+		switch label {
+		case "shown":
 			shown = b
-		} else {
+		case "area":
+			area = b
+		default:
 			settled = append(settled, b)
 		}
 	}
@@ -145,9 +148,10 @@ func TestNativeConsentWindowFitsItsContent(t *testing.T) {
 	// The host window's center, less half of the window.
 	require.Equal(t, host.Y+(host.Height-420)/2, shown.top)
 	require.Len(t, settled, 3)
-	for i, height := range []int{520, windowMinHeight, windowMaxHeight} {
+	for i, asked := range []int{520, windowMinHeight, windowMaxHeight} {
+		height := min(asked, area.height)
 		require.Equal(t, height, settled[i].height)
-		require.Equal(t, shown.top, settled[i].top, "a resize keeps the top edge")
+		require.Equal(t, min(shown.top, area.top+area.height-height), settled[i].top, "a resize keeps the top edge, unless the screen ends before the bottom")
 		require.Equal(t, shown.x, settled[i].x)
 		require.Equal(t, shown.width, settled[i].width)
 	}
@@ -246,8 +250,16 @@ type twoWindowProof struct {
 
 // recordBounds appends the window's bounds, as they are now, to the log the
 // test reads once the child is gone.
-func (p *twoWindowProof) recordBounds(label string) {
-	b := p.view.Bounds()
+func (p *twoWindowProof) recordBounds(label string) { p.record(label, p.view.Bounds()) }
+
+// recordArea says what of the screen the window may take: on a small screen the window is held to it.
+func (p *twoWindowProof) recordArea() {
+	var area application.Rect
+	application.InvokeSync(func() { area = workAreaAt(application.Get(), center(p.view.Bounds())) })
+	p.record("area", area)
+}
+
+func (p *twoWindowProof) record(label string, b application.Rect) {
 	p.logMu.Lock()
 	defer p.logMu.Unlock()
 	file, err := os.OpenFile(filepath.Join(p.warmDir, nativeBoundsLog), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -340,6 +352,7 @@ func (p *twoWindowProof) serveBounds(w http.ResponseWriter, r *http.Request) boo
 			return true
 		}
 		p.recordBounds("shown")
+		p.recordArea()
 	case "/__native-proof/settled":
 		application.InvokeSync(func() {})
 		p.recordBounds("settled")
