@@ -624,6 +624,10 @@ func main() {
 		}
 	}
 	atQuitEnd := installQuitEnd(&options, hostCrash)
+	if desktopQuit != nil {
+		// A signal that ends a start is no crash for the next start to tell of.
+		desktopQuit.beforeExit(atQuitEnd.closeMarker)
+	}
 	if nativeQuit != nil {
 		atQuitEnd.confirm = nativeQuit.PostShutdown
 	}

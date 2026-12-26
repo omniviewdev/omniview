@@ -48,6 +48,8 @@ type quitGate struct {
 	// unready says that the gate does not stand yet: what a quit runs is not there, and a signal ends the process with exit.
 	unready atomic.Bool
 	exit    func()
+	// closing is what must be closed before that exit. It is set while signals are already heard.
+	closing atomic.Pointer[func()]
 	// hurry ends the question or the wait that is open: the system will not wait for a person.
 	hurry context.CancelFunc
 }
@@ -69,6 +71,9 @@ const signalQuitLimit = 20 * time.Second
 
 // abandonLimit is how long the last words of an abandoned quit may take.
 const abandonLimit = 2 * time.Second
+
+// beforeExit names what a signal that ends the process before the gate stands must close first.
+func (q *quitGate) beforeExit(closing func()) { q.closing.Store(&closing) }
 
 // stand says that all a quit runs is there.
 func (q *quitGate) stand() { q.unready.Store(false) }
@@ -245,6 +250,9 @@ func (q *quitGate) hear() {
 	var bound sync.Once
 	for range q.signals {
 		if q.unready.Load() {
+			if closing := q.closing.Load(); closing != nil {
+				(*closing)()
+			}
 			q.exit()
 			continue
 		}

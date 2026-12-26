@@ -231,14 +231,19 @@ func TestASecondStartEventDoesNothing(t *testing.T) {
 func TestASignalBeforeTheGateStandsExits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		q, _, _, stops, resumed := endingGate()
-		var exits atomic.Int32
+		var exits, closed atomic.Int32
 		q.exit = func() { exits.Add(1) }
+		q.beforeExit(func() {
+			require.Zero(t, exits.Load(), "what must be closed is closed before the process ends")
+			closed.Add(1)
+		})
 		q.unready.Store(true)
 		go q.hear()
 
 		q.signals <- syscall.SIGTERM
 		synctest.Wait()
 		require.EqualValues(t, 1, exits.Load())
+		require.EqualValues(t, 1, closed.Load())
 		require.Zero(t, stops.Load())
 
 		q.stand()
