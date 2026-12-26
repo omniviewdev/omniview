@@ -84,7 +84,7 @@ type WindowRealm struct {
 	// subscribers hear of each retirement after onRetire: the registries keyed by window.
 	subscribers []func(WindowIdentity, *Scope)
 	// pageEnds hear that a page of a native window is over while the window stays: it was loaded again, or its process ended.
-	pageEnds      []func(WindowIdentity)
+	pageEnds      []func(WindowIdentity, *Scope)
 	browserWindow func(client string) application.Window
 	every         time.Duration
 	// native holds exact windows registered before their first request. Nil
@@ -185,8 +185,8 @@ func (r *WindowRealm) OnScopeRetire(fn func(WindowIdentity, *Scope)) {
 
 // OnPageEnd registers fn to run each time a page of a native window is over and the window stays (EndPage): it ends what the page held that no later page can take over.
 // What outlives a page on purpose, as a terminal does, does not subscribe. fn lets go of it before it returns, since the next page begins then; what takes long, as asking a plugin, it leaves to a goroutine.
-// The scope of the window stays as it is. A page of a browser is a window of its own to the realm, so its end is a retirement (OnRetire).
-func (r *WindowRealm) OnPageEnd(fn func(WindowIdentity)) {
+// The scope of the window, which fn is given, stays as it is. A page of a browser is a window of its own to the realm, so its end is a retirement (OnRetire).
+func (r *WindowRealm) OnPageEnd(fn func(WindowIdentity, *Scope)) {
 	if fn == nil {
 		return
 	}
@@ -203,9 +203,13 @@ func (r *WindowRealm) EndPage(window application.Window) {
 	}
 	key := IdentityOf(window)
 	r.mu.Lock()
+	entry := r.scopes[key]
 	subscribers := slices.Clone(r.pageEnds)
 	r.mu.Unlock()
-	r.concurrently(len(subscribers), func(i int) { subscribers[i](key) })
+	if entry == nil {
+		return // No page of the window has asked for anything yet.
+	}
+	r.concurrently(len(subscribers), func(i int) { subscribers[i](key, entry.scope) })
 }
 
 func registeredPage(client string) application.Window {

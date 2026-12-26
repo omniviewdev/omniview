@@ -941,6 +941,9 @@ func main() {
 		// Server-mode registry windows never emit a native close event.
 		resourceUIRealm = invocation.NewWindowRealm(resourceController.RetireSourceOwner, windowLog)
 	}
+	resourceUIRealm.OnPageEnd(func(_ invocation.WindowIdentity, scope *invocation.Scope) {
+		resourceController.EndSourcePage(scope.Principal().Owner())
+	})
 	// Each window is told the events of its own source views through the window that the realm names for it when they are sent, and through no other.
 	resourceController.SetViewWindows(resourceUIRealm)
 	authenticatedWindows := invocation.NewAuthenticatedWindows(resourceUIRealm)

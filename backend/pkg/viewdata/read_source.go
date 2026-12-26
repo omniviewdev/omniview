@@ -662,6 +662,13 @@ func (a *ReadArm) viewOf(ctx context.Context, id, operation string) (*readView, 
 // the open itself (settle).
 func (a *ReadArm) RetireOwner(owner string) {
 	a.delivery.Retire(owner)
+	a.detachOwner(owner, detachRetired)
+}
+
+// CloseOwner closes every view of an owner whose page is over while its window stays, as the page's own close of each does: the next page of the window opens its own.
+func (a *ReadArm) CloseOwner(owner string) { a.detachOwner(owner, detachClosed) }
+
+func (a *ReadArm) detachOwner(owner string, kind detachKind) {
 	a.mu.Lock()
 	var gone []*readView
 	for _, v := range a.views {
@@ -671,7 +678,7 @@ func (a *ReadArm) RetireOwner(owner string) {
 	}
 	a.mu.Unlock()
 	for _, v := range gone {
-		a.detach(v, detachRetired)
+		a.detach(v, kind)
 	}
 }
 

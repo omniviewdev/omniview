@@ -1063,6 +1063,31 @@ func (c *controller) RetireSourceOwner(owner string) {
 	sc.closeSessions(closing)
 }
 
+// EndSourcePage closes every view and every watch of scope values that the page of a window held, when that page is over and the window stays: nothing would release them before the window closes, and a window
+// holds only so many. Each view is closed as the page's own close does it, so a source stays idle for a while for the next page. The owner stays: its next page opens its own. What a window holds once, whatever its
+// pages do, is left alone (its search, its inventory, the catalogs it read), for the next page may have taken it up already.
+func (c *controller) EndSourcePage(owner string) {
+	if owner == "" {
+		return
+	}
+	sc := c.sources
+	sc.mu.Lock()
+	var views []*sourceView
+	for _, v := range sc.views {
+		if v.owner == owner {
+			views = append(views, v)
+		}
+	}
+	sc.mu.Unlock()
+	for _, v := range views {
+		sc.release(v.session, v)
+	}
+	c.releaseShown(owner, nil)
+	c.scopeWatches.closeOwner(owner)
+	c.schemaArm.CloseOwner(owner)
+	c.closeViewOwners(owner)
+}
+
 // openView opens one view of a resolved target for the caller of ctx: the host admits the caller for the target, the caller joins the session of its audience that reads the target
 // (or opens it), and the view is the caller's own, and no other window's. A view joins a session only when the session's key and the audience of the caller match, and only if the
 // host admits the caller for the session as it is when the view is published (lockAdmitted).

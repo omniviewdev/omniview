@@ -334,6 +334,14 @@ func (a *AnswerArm[B, P]) RetireOwner(owner string) {
 		return
 	}
 	a.delivery.Retire(owner)
+	a.CloseOwner(owner)
+}
+
+// CloseOwner closes every view of an owner whose page is over while its window stays, as the page's own close of each does: the next page of the window opens its own. A nil arm holds no views.
+func (a *AnswerArm[B, P]) CloseOwner(owner string) {
+	if a == nil {
+		return
+	}
 	for _, v := range a.viewsOf(owner) {
 		a.end(v, false)
 	}

@@ -51,7 +51,7 @@ func (s *ServiceWrapper) metricSession(ctx context.Context) (context.Context, *m
 	// The subscription is made under the lock a session is made under, so a retirement cannot slip between a scope and its session.
 	s.retireOnce.Do(func() {
 		s.Realm.OnRetire(s.retireWindow)
-		s.Realm.OnPageEnd(s.retireWindow)
+		s.Realm.OnPageEnd(func(window invocation.WindowIdentity, _ *invocation.Scope) { s.retireWindow(window) })
 	})
 	key := invocation.IdentityOf(window)
 	if s.sessions == nil {

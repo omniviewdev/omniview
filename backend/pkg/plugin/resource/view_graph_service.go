@@ -106,7 +106,7 @@ func (c *controller) GraphViewArm(queries *GraphQueryService) *GraphViewArm {
 		taps = feed.windows
 	}
 	arm := newGraphViewArm(queries, c.sources.delivery, taps, time.Now, viewdata.AfterFunc)
-	c.joinViewOwners(viewOwnerHooks{retire: arm.RetireOwner, resync: arm.ResyncOwner, announce: arm.AnnounceOwner})
+	c.joinViewOwners(viewOwnerHooks{retire: arm.RetireOwner, closeViews: arm.CloseOwner, resync: arm.ResyncOwner, announce: arm.AnnounceOwner})
 	return arm
 }
 
@@ -598,6 +598,13 @@ func (a *GraphViewArm) RetireOwner(owner string) {
 	a.mu.Unlock()
 	for _, v := range a.viewsOf(owner) {
 		a.detach(v, false)
+	}
+}
+
+// CloseOwner closes every view of an owner whose page is over while its window stays, as the page's own close of each does. Which document the window had last is kept, so that a late open of it evicts nothing.
+func (a *GraphViewArm) CloseOwner(owner string) {
+	for _, v := range a.viewsOf(owner) {
+		a.detach(v, true)
 	}
 }
 

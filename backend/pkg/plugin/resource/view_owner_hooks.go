@@ -6,12 +6,13 @@ import "sync"
 // coordinator, which owns it, to build again the views of a window that missed what they made; and the realm tells the coordinator that a window is gone. The arms that keep views of their own
 // join here, so that both reach them as they reach the source views: the coordinator knows nobody's name but this list.
 
-// viewOwnerHooks is what an arm asks to be told of an owner: that its window is gone, that it missed what the arm's views made, and that what the budget of the window says of the views changed
+// viewOwnerHooks is what an arm asks to be told of an owner: that its window is gone, that the page of its window is over (its views are closed, and the owner opens others), that it missed what the arm's views made, and that what the budget of the window says of the views changed
 // (it is over its budget, or it is not). Each may be nil.
 type viewOwnerHooks struct {
-	retire   func(owner string)
-	resync   func(owner string)
-	announce func(owner string)
+	retire     func(owner string)
+	closeViews func(owner string)
+	resync     func(owner string)
+	announce   func(owner string)
 }
 
 // viewOwners is the arms that joined, in the order they joined.
@@ -39,6 +40,15 @@ func (c *controller) retireViewOwners(owner string) {
 	for _, hooks := range c.joinedViewOwners() {
 		if hooks.retire != nil {
 			hooks.retire(owner)
+		}
+	}
+}
+
+// closeViewOwners tells the arms that the page of an owner's window is over.
+func (c *controller) closeViewOwners(owner string) {
+	for _, hooks := range c.joinedViewOwners() {
+		if hooks.closeViews != nil {
+			hooks.closeViews(owner)
 		}
 	}
 }
