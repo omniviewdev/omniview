@@ -769,6 +769,32 @@ describe('a read that failed', () => {
     expect(double.binding.refreshed()).toBe(0);
   });
 
+  // The host may have refused or let go of its watch of the read: then nothing tells the window, and only its own ask takes one again.
+  it('asks again every half minute while it waits, and no more once it has an answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const double = await open(undefined, { state: notObserved });
+      const after = async (ms: number) => act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+
+      await after(29_999);
+      expect(double.binding.refreshed()).toBe(0);
+      await after(1);
+      expect(double.binding.refreshed()).toBe(1);
+      await after(30_000);
+      expect(double.binding.refreshed()).toBe(2);
+
+      await act(async () => {
+        double.binding.say(neighbourhood([alpha, ...gadgets(1)], uses(1)), stateOf());
+      });
+      await after(120_000);
+      expect(double.binding.refreshed()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the answer it has while the kind is not read for a moment', async () => {
     const double = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)));
     const shown = section()?.textContent;

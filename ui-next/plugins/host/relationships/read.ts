@@ -18,7 +18,7 @@ import { FAILED } from './words';
 // connection (`info`), which the section reads for what the host records of it. Nothing else is read.
 //
 // WHAT FOLLOWS IT. The host: it keeps one watch of the hub for every reader of a binding in this window, reads the answer again when the hub says that what it depends on changed (the connection of the object, the connections that its links reach, and
-// what the host records of the connection), and tells this window only an answer that differs from the last. The section holds no follower and no read of its own, and no timer but the wait after a reset (below), and a window that stays hidden for 5 s is read for by nobody (the host closes its
+// what the host records of the connection), and tells this window only an answer that differs from the last. The section holds no follower and no read of its own, and no timer but the wait after a reset and the one of a kind that is not read yet (both below), and a window that stays hidden for 5 s is read for by nobody (the host closes its
 // view, and the hook opens one again when the window is shown). It says that it is not live when the binding says that nothing keeps it current (`state.freshness`).
 //
 // THE LINKS THAT KEYS MAKE. The binding follows the sure ones (`links: 'strong'`) and, when the person turned on `graphHistory.weakLinks`, the probable ones as well (`'all'`): the binding is made again when the setting changes. The hub decides what is linked and what the caller may read of it,
@@ -30,6 +30,8 @@ import { FAILED } from './words';
 //
 // It asks once by itself where the host says that what the read stood on changed (the class `retrying`, a `RESET_REQUIRED`), since the runtime asks again only for a busy host: the host reads again, and the binding is made again, because the authority may be another one. What is
 // drawn stands meanwhile, also while the view of another authority is read. The host tells nothing when a read fails as the last one did, so that wait has an end, and the failure is said then. The next answer allows another ask.
+//
+// It asks as well, every `WAITING_ASK_MS`, while nothing is drawn because the kind is not read yet: the host tells when it is, but only through a watch, which it may have refused or let go of, and an ask takes one again.
 //
 // WHAT IT SAYS OF A FAILURE. The host's sentence, and whether asking again can change the answer: a refusal of the request itself, of what the connection supports, or of the caller's reach is the same each time, so it offers no Retry. An object that is not
 // found is hidden when its reference names an incarnation, because the hub holds the read to it and another object has taken the address: the section stays hidden until the page supplies a new identity. One that names none may be found by asking again.
@@ -85,6 +87,9 @@ const NOT_ASKED_AGAIN = /^(INVALID_REQUEST|UNSUPPORTED|FORBIDDEN|UNAUTHORIZED|PE
 
 /** How long the read that the section asks for after a reset may take before the reset is said as a failure, in ms. */
 export const RESET_WAIT_MS = 3000;
+
+/** How often a section that waits for a listing asks the host to read again, in ms: the host's watch tells it sooner, and this is for a watch that the host refused or let go of. */
+export const WAITING_ASK_MS = 30_000;
 
 /** What a failed binding says: the host's sentence, cleaned to one line, and a Retry unless asking again is no use. */
 export function problemOf({ error, phase }: DataState): Problem {
@@ -439,6 +444,21 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   } else if (shown !== undefined) {
     said = { kind: 'ready', relationships: shown.relationships, graph: (superseded || state.phase === 'ready') && state.freshness !== 'paused' ? shown.graph : undefined };
   }
+
+  // The ask takes the watch again where there is none, so a section that nothing would tell still gets its answer. None is made for a window that is hidden.
+  const waiting = said.kind === 'waiting' && state.freshness !== 'paused';
+  useEffect(() => {
+    if (!waiting) {
+      return;
+    }
+
+    const timer = setInterval(() => {
+      void refreshBinding().catch(() => undefined);
+    }, WAITING_ASK_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [waiting, refreshBinding]);
 
   const { address } = held.reference;
   useRelationshipActivity(JSON.stringify([held.plugin, held.connection, address.provider, address.authority, address.type, address.scope.map(({ dimension, value }) => [dimension, value]), address.id]), said, binding !== undefined && failure === undefined, state, data);
