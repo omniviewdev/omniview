@@ -34,9 +34,22 @@ describe('MiddleEllipsis', () => {
       expect(root.getAttribute('data-ov-full')).toBe(said);
     });
 
-    it('cuts as a name is cut where the last word is too long to stay whole', () => {
-      const { container } = render(<MiddleEllipsis>{`no such image ${'a'.repeat(40)}`}</MiddleEllipsis>);
-      expect(halves(container.firstElementChild!)[1]).toBe('a'.repeat(12));
+    it('cuts as a name is cut where the word to keep is longer than about sixteen letters, which a narrow cell would cut in turn', () => {
+      for (const said of ['kube-system coredns-76f75df574-abcde', 'Back-off restarting failed container in pod cart-7d9f8b6c5-abcd0']) {
+        const { container, unmount } = render(<MiddleEllipsis>{said}</MiddleEllipsis>);
+        expect(halves(container.firstElementChild!)[1]).toBe(said.slice(-12));
+        unmount();
+      }
+    });
+
+    it('starts at the next word where the word the cut falls in is too long', () => {
+      const { container } = render(<MiddleEllipsis>Waiting for the administrator-of-the-answer to finish</MiddleEllipsis>);
+      expect(halves(container.firstElementChild!)[1]).toBe('to finish');
+    });
+
+    it('leaves a path to the rule of paths, which cuts at a slash and never inside a folder', () => {
+      const { container } = render(<MiddleEllipsis path>/Users/jo/Library/Application Support/clusters.yaml</MiddleEllipsis>);
+      expect(halves(container.firstElementChild!)[1]).toBe('/clusters.yaml');
     });
   });
 
