@@ -398,6 +398,25 @@ func NewEndings(hub *Hub, ask EndWindow) *Endings {
 	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Warn: nil, mu: sync.Mutex{}, open: nil, line: nil}
 }
 
+// GoesOn counts the actions on a connection that go on without the app, such as a restart that rolls out. An end of the connection asks nothing about them,
+// and what becomes of them is not heard after it.
+func (e *Endings) GoesOn(pluginID, connectionID string) int {
+	return e.runs.goesOn(EndScope{PluginID: pluginID, ConnectionID: connectionID})
+}
+
+func (r *Runs) goesOn(scope EndScope) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := 0
+	for _, handle := range r.entries {
+		target := handle.request.Target()
+		if handle.detachOnly && handle.record != nil && !handle.closing && !handle.snapshot.Terminal && scope.covers(target.Provider, target.Connection) {
+			count++
+		}
+	}
+	return count
+}
+
 // Running lists the operations that an end of the scope would cut off, oldest first.
 func (e *Endings) Running(scope EndScope) []RunningOperation {
 	runs, _ := e.runs.stoppable(scope)
