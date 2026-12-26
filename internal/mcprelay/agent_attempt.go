@@ -60,6 +60,15 @@ func (a *agentAttempt) limited(ctx context.Context) (context.Context, func()) {
 	return ctx, func() { a.limit.Stop(); end(nil) }
 }
 
+// unlimited stops the time of the call until what it answers is called, which gives it anew.
+func (a *agentAttempt) unlimited() func() {
+	if a.limit == nil {
+		return func() {}
+	}
+	a.limit.Stop()
+	return func() { a.limit.Reset(toolCallTimeout) }
+}
+
 // connectionID is the id of the connection the call acts on, or "" for a call that acts on none.
 func (a *agentAttempt) connectionID() string {
 	if a.connection == nil {
@@ -214,7 +223,10 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 	if at := r.requests.stoppedAt(attempt.call); !at.IsZero() && req.Stage == stageExact {
 		req.StoppedAt = &at
 	}
-	if err := r.askConsent(ctx, attempt.call, req, approve); err != nil {
+	limit := attempt.unlimited()
+	err := r.askConsent(ctx, attempt.call, req, approve)
+	limit()
+	if err != nil {
 		return ctx, r.explained(ctx, attempt, err)
 	}
 	if err := r.checkTarget(ctx, tool, exact); err != nil {

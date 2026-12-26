@@ -76,7 +76,7 @@ func (failure consentError) message() string {
 	case errConsentCancelled:
 		return toolAuthorizationExpired
 	case errConsentTimedOut:
-		return "confirmation timed out after 2 minutes"
+		return "nobody answered the confirmation in time"
 	case errConsentUnavailable:
 		return "confirmation window is unavailable"
 	case errConsentMoved:

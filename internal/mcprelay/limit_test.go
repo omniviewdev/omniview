@@ -46,3 +46,22 @@ func TestACallThatMayNotBeginEndsNoOther(t *testing.T) {
 	require.ErrorIs(t, relay.askConsent(bound, newer.call, a.confirmation(bound, true), a.Approve), errConsentCancelled)
 	require.NoError(t, asked.Err())
 }
+
+// The time of a call stands still while a person is asked, who has the time of the question.
+func TestTheTimeOfACallStandsStillWhileAPersonIsAsked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		attempt := &agentAttempt{}
+		attempt.unlimited()() // a tool that asks before its work begins
+		call, end := attempt.limited(t.Context())
+		defer end()
+		time.Sleep(toolCallTimeout - time.Second)
+		asked := attempt.unlimited()
+		time.Sleep(10 * time.Minute)
+		require.NoError(t, call.Err())
+		asked()
+		time.Sleep(toolCallTimeout - time.Second)
+		require.NoError(t, call.Err())
+		time.Sleep(2 * time.Second)
+		require.ErrorIs(t, context.Cause(call), errToolCallTimedOut)
+	})
+}

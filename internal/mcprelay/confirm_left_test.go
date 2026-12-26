@@ -679,3 +679,26 @@ func TestASessionIsNotClosedByAPingWhileItsCallIsOpen(t *testing.T) {
 	require.Contains(t, receiveRelay(t, replied), "done delete_resource", "the agent has the result of what it asked for")
 	require.Eventually(t, func() bool { return len(h.relay.gens.allSessions()) == 0 }, 5*time.Second, every, "a client that is gone is still found")
 }
+
+// Only a client that asked to hear that its call goes on is one that waits for long.
+func TestAClientThatHearsProgressHasTheLongQuestion(t *testing.T) {
+	h := newChangeHarness(t)
+	c := h.rawConnect(t)
+	left := func(id, meta string) time.Duration {
+		ctx, cut := context.WithCancel(context.Background())
+		defer cut()
+		go func() {
+			if response, err := c.post(ctx, `{"jsonrpc":"2.0","id":`+id+`,"method":"tools/call","params":{"name":"kubernetes_delete_resource","arguments":{"connection_id":"prod","name":"api"}`+meta+`}}`); err == nil {
+				_ = response.Body.Close()
+			}
+		}()
+		question := h.presenter.next(t)
+		end, ok := question.ctx.Deadline()
+		require.True(t, ok)
+		cut()
+		receiveRelay(t, question.ctx.Done())
+		return time.Until(end)
+	}
+	require.InDelta(t, 2, left("7", "").Minutes(), 0.5)
+	require.InDelta(t, 15, left("8", `,"_meta":{"progressToken":"p"}`).Minutes(), 0.5)
+}
