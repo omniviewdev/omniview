@@ -348,7 +348,8 @@ func TestADescriptionAsksWhereTheCatalogOperationAsks(t *testing.T) {
 	for _, entry := range out.Entries {
 		assert.Equal(t, codeForbidden, entry.Error)
 		assert.Equal(t, noteNeedsYes, entry.Note)
-		assert.NotEmpty(t, entry.Title, "what a search shows stays")
+		assert.Empty(t, entry.Title+entry.Kind+entry.Summary, "nothing of what the discover tool gives")
+		assert.Empty(t, entry.Connections)
 		assert.Nil(t, entry.InputSchema)
 		assert.Empty(t, entry.Digest+entry.Call+entry.Connection)
 		assert.Nil(t, entry.AsksPerson)
