@@ -45,8 +45,7 @@ func refusedUnasked(t *testing.T, h *harness, tool, arguments, words string) {
 func TestACallThatCannotRunAsksNobody(t *testing.T) {
 	var runs atomic.Int32
 	h := newGroupHarness(t, func(context.Context, resourcev2.ActionRequest) error { runs.Add(1); return nil })
-	_, err := h.relay.connections.StartConnection(invocation.HostContext(t.Context()), "alpha", "route-a")
-	require.NoError(t, err)
+	startRoute(t, h)
 	for name, tc := range map[string]struct{ arguments, words string }{
 		"no action":         {groupedCall(`"operation":"action","resource_type":"opaque/items",`, cleanRight), "action is required"},
 		"unknown operation": {groupedCall(`"operation":"get","resource_type":"opaque/items",`, cleanRight), "operation must be one of: action"},
@@ -84,29 +83,74 @@ func TestAConnectionIsNotStartedBeforeTheQuestion(t *testing.T) {
 	require.Contains(t, receiveRelay(t, reply), "arguments.input.value.label: expected object")
 }
 
-// A call that can run asks what it asked before, on a connection that is started and on one that is not, and runs once.
-func TestACallThatCanRunAsksAsBefore(t *testing.T) {
-	for name, started := range map[string]bool{"started": true, "not started": false} {
+// startRoute has the connection of the group's harness started, as a person does.
+func startRoute(t *testing.T, h *harness) {
+	t.Helper()
+	_, err := h.relay.connections.StartConnection(invocation.HostContext(t.Context()), "alpha", "route-a")
+	require.NoError(t, err)
+}
+
+// On a connection that is up the person is asked once, about the change. The one that is not is asked about first. Each runs once, and leaves one row.
+func TestAConnectionThatIsUpIsNotAskedAbout(t *testing.T) {
+	for name, tc := range map[string]struct {
+		started bool
+		stages  []string
+	}{"started": {true, []string{stageExact}}, "not started": {false, []string{"group", stageExact}}} {
 		t.Run(name, func(t *testing.T) {
 			var runs atomic.Int32
-			h := newGroupHarness(t, func(context.Context, resourcev2.ActionRequest) error { runs.Add(1); return nil })
-			if started {
-				_, err := h.relay.connections.StartConnection(invocation.HostContext(t.Context()), "alpha", "route-a")
-				require.NoError(t, err)
+			h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{groupChangeDescriptor()}}, nil)
+			provider.actionHook = func(context.Context, resourcev2.ActionRequest) error { runs.Add(1); return nil }
+			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true)}))
+			if tc.started {
+				startRoute(t, h)
 			}
 			_, reply := h.rawConnect(t).clean(t, 7, "one")
-			first := h.presenter.next(t)
-			require.NotEqual(t, "exact", first.request.Stage)
-			first.decide <- true
-			second := h.presenter.next(t)
-			require.Equal(t, "exact", second.request.Stage)
-			second.decide <- true
+			for _, stage := range tc.stages {
+				question := h.presenter.next(t)
+				require.Equal(t, stage, question.request.Stage)
+				require.Zero(t, runs.Load())
+				if stage == stageExact {
+					require.Len(t, h.activity.Snapshot().Records, 1, "the row is there while the change is asked about")
+				}
+				question.decide <- true
+			}
 			require.NotContains(t, receiveRelay(t, reply), `"isError":true`)
 			require.Empty(t, h.presenter.shown)
 			require.EqualValues(t, 1, runs.Load())
+			require.EqualValues(t, 1, provider.starts.Load(), "a connection that is up is not started again")
 			h.endedRecords(t, 1)
 		})
 	}
+}
+
+// A no to the one question runs nothing.
+func TestANoToTheOneQuestionRunsNothing(t *testing.T) {
+	h := newGroupHarness(t, func(context.Context, resourcev2.ActionRequest) error { t.Error("it ran"); return nil })
+	startRoute(t, h)
+	_, reply := h.rawConnect(t).clean(t, 7, "one")
+	h.presenter.next(t).decide <- false
+	require.Contains(t, receiveRelay(t, reply), "denied")
+}
+
+// A person who asks to be asked about a group of reads is asked about each read once, and about the list of what there is, which has no other question.
+func TestAGroupThatThePersonIsAskedAboutStillAsks(t *testing.T) {
+	h, _, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true}, nil)
+	for _, name := range []string{"alpha_resource_read", "alpha_resource_discover"} {
+		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, name, ToolOverride{Confirm: new(true)}))
+	}
+	startRoute(t, h)
+	c := h.rawConnect(t)
+	for tool, tc := range map[string]struct{ arguments, stage string }{
+		"alpha_resource_read":     {`{"connection_id":"route-a","operation":"enumerate","resource_type":"opaque/items","arguments":{"limit":1}}`, stageExact},
+		"alpha_resource_discover": {`{"connection_id":"route-a","operation":"catalog","arguments":{}}`, "group"},
+	} {
+		_, reply := c.call(t, 7, tool, tc.arguments)
+		question := h.presenter.next(t)
+		require.Equal(t, tc.stage, question.request.Stage, tool)
+		question.decide <- true
+		require.NotContains(t, receiveRelay(t, reply), `"isError":true`)
+	}
+	require.Empty(t, h.presenter.shown)
 }
 
 // The check of a plugin's tool is the hub's own, for the numbers that it does not take too.

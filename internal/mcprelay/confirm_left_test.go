@@ -415,7 +415,6 @@ func TestAnEqualRequestEndsTheSecondQuestionOfTheFirst(t *testing.T) {
 	exact.decide <- true
 	require.Contains(t, receiveRelay(t, first), "asked again")
 	h.presenter.next(t).decide <- true
-	h.presenter.next(t).decide <- true
 	receiveRelay(t, second)
 	require.EqualValues(t, 1, runs.Load())
 }
