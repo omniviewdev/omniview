@@ -14,6 +14,7 @@ const wmEndSession = 0x0016
 // the message is answered.
 func installQuitGate(options *application.Options) *quitGate {
 	gate := newQuitGate(options.ShouldQuit)
+	gate.takeSignals(options)
 	var sessionEnds atomic.Bool
 	options.Windows.WndProcInterceptor = func(_ uintptr, msg uint32, wParam, _ uintptr) (uintptr, bool) {
 		if msg == wmEndSession && wParam != 0 {

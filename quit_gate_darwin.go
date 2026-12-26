@@ -21,6 +21,7 @@ import "github.com/wailsapp/wails/v3/pkg/application"
 
 func installQuitGate(options *application.Options) *quitGate {
 	gate := newQuitGate(options.ShouldQuit)
+	gate.takeSignals(options)
 	options.ShouldQuit = func() bool { return gate.shouldQuit(bool(C.ovSystemQuit())) }
 	return gate
 }
