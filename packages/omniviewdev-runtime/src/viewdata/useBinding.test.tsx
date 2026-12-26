@@ -5,13 +5,13 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'v
 import type * as WailsRuntime from '@wailsio/runtime';
 
 // The real readiness store, registry, store and hook: only the transport is a stand-in. What the host tells the window comes through the one topic, as it does.
-const mocks = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), check: vi.fn(), catalog: vi.fn(), resolveTarget: vi.fn(), openHandle: vi.fn() }));
+const mocks = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), check: vi.fn(), catalog: vi.fn(), resolveTarget: vi.fn(), openHandle: vi.fn(), metadata: vi.fn(), refreshMetadata: vi.fn() }));
 vi.mock('@wailsio/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof WailsRuntime>()), Events: { On: mocks.on } }));
 vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({
   CheckConnection: mocks.check, StartConnection: vi.fn(), StopConnection: vi.fn(),
 }));
 vi.mock('../resource/v2/plugin-graph-client', () => ({ Open: mocks.openHandle }));
-vi.mock('../resource/v2/client', () => ({ Catalog: mocks.catalog, ResolveTarget: mocks.resolveTarget, Enumerate: vi.fn() }));
+vi.mock('../resource/v2/client', () => ({ Catalog: mocks.catalog, ResolveTarget: mocks.resolveTarget, Enumerate: vi.fn(), GetConnectionMetadata: mocks.metadata, RefreshConnectionMetadata: mocks.refreshMetadata }));
 vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<object>()), Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Visible: mocks.visible, Close: mocks.close }));
 const graphView = vi.hoisted(() => ({ open: vi.fn<(request: { binding: string }, read: string) => Promise<unknown>>() }));
 vi.mock('./graph', () => ({ openGraphView: graphView.open }));
@@ -22,6 +22,8 @@ import { PluginContext } from '../context/plugins/PluginContext';
 import { PanelVisibility } from '../context/visibility/PanelVisibilityContext';
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
 import { useResources } from '../hooks/resource/useResources';
+import { useConnectionMetadata } from '../hooks/connection/useConnectionMetadata';
+import { useResolvedResourceTarget } from '../hooks/resource/useResolvedResourceTarget';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../telemetry/frontendSpans';
 import type { HostRecord, HostSourceStatus, ViewDataEvent } from '../resource/v2/host';
 import type { GraphMatches } from '../resource/v2/graph-history';
@@ -118,6 +120,44 @@ describe('what a page shows of a server that does not answer', () => {
     expect(view.result.current.state.phase).toBe('ready');
     expect(said).toEqual([]);
     expect(mocks.open).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('once a server that did not answer answers again', () => {
+  const connection = async (data: Record<string, unknown>) => {
+    await act(async () => { handlers.get('connection/status')?.({ data: { pluginID: 'plugin', connectionID: 'c', ...data } }); });
+    await advance(20);
+  };
+  const silent = () => connection({ status: 'FAILED', error: { type: 'omniview:resource/unavailable', code: 'UNAVAILABLE', title: 'Unavailable', status: 503, detail: 'The source is unavailable.' }, since: '2026-12-16T01:05:15Z' });
+  const back = () => connection({ status: 'CONNECTED' });
+
+  it('reads again what failed meanwhile, which asks only once', async () => {
+    const view = renderHook(() => ({ readiness: useConnectionReadiness({ pluginID: 'plugin', connectionID: 'c' }), target: useResolvedResourceTarget({ pluginID: 'plugin', route, type: 'items' }) }), { wrapper });
+    await waitFor(() => { expect(view.result.current.target.data).toBeDefined(); });
+    mocks.resolveTarget.mockRejectedValue(new Error('no answer'));
+    await act(async () => { await view.result.current.target.refetch(); });
+    await silent();
+    expect(view.result.current.target.isError).toBe(true);
+
+    mocks.resolveTarget.mockReset().mockResolvedValue({ targetId: 'target', target, authority: { continuity: 'connectionLocal', limitations: [] }, catalogRevision: 'catalog-1' });
+    await back();
+    await waitFor(() => { expect(view.result.current.target.data?.targetId).toBe('target'); });
+  });
+
+  it('reads again what it read only once, and the facts of the connection, and nothing that the host keeps current', async () => {
+    mocks.metadata.mockReset().mockResolvedValue({ pluginID: 'plugin', connectionID: 'c', supported: true });
+    mocks.refreshMetadata.mockReset().mockResolvedValue({ pluginID: 'plugin', connectionID: 'c', supported: true });
+    const once: ResourcesBinding = { ...binding, updates: 'none' };
+    renderHook(() => ({ kept: useBinding(binding), read: useBinding(once), facts: useConnectionMetadata('plugin', 'c') }), { wrapper });
+    await advance(20);
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    await silent();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+
+    await back();
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.refreshMetadata).toHaveBeenCalledWith('plugin', 'c');
+    expect(mocks.open).toHaveBeenCalledTimes(2);
   });
 });
 

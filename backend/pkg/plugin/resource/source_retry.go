@@ -157,7 +157,8 @@ func (s *sourceSession) retryNow(retry uint64, generation string, helps func() b
 
 // connectionHeard tells the sessions of a connection what a check of it found. While it does not answer, what they hold is told as no longer kept current. When it answers, the ones that lost
 // their source are opened again, those that a page shows first. A source that has not begun yet is opened again only after an outage, which is more than one failed check: a large list of a slow server would never end.
-func (sc *sourceCoordinator) connectionHeard(pluginID, connectionID string, answers, outage bool) {
+// once says that it has answered only one check since it was silent: what was told of the sessions' rows stands.
+func (sc *sourceCoordinator) connectionHeard(pluginID, connectionID string, answers, outage, once bool) {
 	sc.mu.Lock()
 	var sessions []*sourceSession
 	for _, s := range sc.sessions {
@@ -174,7 +175,9 @@ func (sc *sourceCoordinator) connectionHeard(pluginID, connectionID string, answ
 	var wait time.Duration
 	for _, s := range sessions {
 		s.mu.Lock()
-		s.quietLocked(!answers, answered)
+		if !once {
+			s.quietLocked(!answers, answered)
+		}
 		switch {
 		case !answers || s.closed:
 		case s.status.State == sourceStateResetRequired,

@@ -295,6 +295,7 @@ func TestAServerWhoseRowsChangeWhileACheckWaitsIsNotCalledSilent(t *testing.T) {
 		seen := r.eventCount(view)
 		r.slow(healthRetryFirst + 2*time.Second)
 		r.untilChecked()
+		time.Sleep(time.Second)
 		upserted(open, observationsOf(open.request.Target, "row")[0])
 		time.Sleep(healthRetryFirst + 3*time.Second)
 		synctest.Wait()

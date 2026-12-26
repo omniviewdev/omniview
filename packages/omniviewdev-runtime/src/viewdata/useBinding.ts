@@ -1,6 +1,7 @@
 import React from 'react';
 import { CancelledError, hashKey, useQueryClient } from '@tanstack/react-query';
 import { isConnectionReadinessCurrent, requireConnectionReady } from '../connection/connectionReadiness';
+import { onConnectionReturned } from '../connection/returned';
 import { parseAppError } from '../errors/parseAppError';
 import { useOwnerPluginId } from '../hooks/boundPlugin';
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
@@ -207,6 +208,11 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
       if (!(error instanceof CancelledError)) throw error;
     });
   }, [registry, open, source, viewKey, generation, key, again, failed, pluginID, connectionID]);
+  // A server that answers again keeps its sources current by itself: what is read only once is read again here.
+  const once = source === 'schema' || source === 'counts' || source === 'read' || (named as ResourcesBinding | undefined)?.updates === 'none';
+  React.useEffect(() => (once ? onConnectionReturned((plugin, connection) => {
+    if (plugin === pluginID && connection === connectionID) void refresh().catch(() => undefined);
+  }) : undefined), [once, pluginID, connectionID, refresh]);
   // The count is the view's, added to what the binding's readers had before the view opened, so every reader of the view reports the same number. With no view (the connection is not ready) a reader reports what it last told.
   const answered = entry ? entry.base + (shown?.answers ?? 0) : published ? published.entry.base + published.answers : 0;
   // What is shown of a server that does not answer is old, and the page says since when.

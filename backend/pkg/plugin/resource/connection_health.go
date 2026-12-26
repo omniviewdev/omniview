@@ -75,9 +75,12 @@ type healthEntry struct {
 	outage bool
 	// failing is when the first of the failures in a row began.
 	failing time.Time
-	// answered is when the last healthy check ended, or the connection began to be watched. silent says that the sources were told that nothing answers while a check still waits.
+	// answered is when the last healthy check ended, or the connection began to be watched, and slow says that the last timed one waited healthRetryFirst or longer for it.
 	answered time.Time
-	silent   bool
+	slow     bool
+	// told says that the sources were told that nothing answers, and confirming that one check has answered since: they are told that it does at the next.
+	told       bool
+	confirming bool
 	// shown says that a window's own check found one of them, or another call of a window failed since the last healthy check
 	// (healthShown), so that the window may show it.
 	shown bool
@@ -382,7 +385,8 @@ func healthFindingOf(status types.ConnectionStatus, err error) healthFinding {
 		return healthFinding{healthDown, errorCodeForbidden, 0}
 	case types.ConnectionStatusDisconnected, types.ConnectionStatusPending, types.ConnectionStatusUnknown:
 		return healthFinding{verdict: healthSkip, code: "", waited: 0}
-	case types.ConnectionStatusTimeout, types.ConnectionStatusUnavailable:
+	// A check is asked only of a connection that was started, so its server was found: "not found" is then a lookup that failed (a plugin may still say so of one).
+	case types.ConnectionStatusTimeout, types.ConnectionStatusUnavailable, types.ConnectionStatusNotFound:
 		return healthFinding{healthDown, sourceReadUnavailableCode, 0}
 	default: // the server answered, or was never asked for a reason that is not silence
 		return healthFinding{healthDown, providerErrorCode, 0}
@@ -439,21 +443,30 @@ func (c *controller) healthProbe(key healthKey, token uint64) {
 	c.healthObserve(key, token, nil, finding)
 }
 
-// healthSilent tells the sources of the connection that nothing answers, while the check that was asked with token still waits.
+// healthSilent tells the sources of the connection that nothing answers, while the check that was asked with token still waits. A server that was as slow to answer the last time is slow,
+// and one of which a row changed since the check began is not silent.
 func (c *controller) healthSilent(key healthKey, token uint64) {
 	m := &c.health
 	m.pub.Lock()
 	defer m.pub.Unlock()
 	m.mu.Lock()
 	entry := m.entries[key]
-	waiting := entry != nil && entry.token == token && entry.inFlight
+	waiting := entry != nil && entry.token == token && entry.inFlight && !entry.slow
+	var waited time.Duration
 	if waiting {
-		entry.silent = true
+		waited = m.clock().Sub(entry.asked)
 	}
 	m.mu.Unlock()
-	if waiting {
-		c.sources.connectionHeard(key.plugin, key.connection, false, false)
+	if !waiting {
+		return
 	}
+	if _, changed := c.sources.changedWithin(key.plugin, key.connection, waited); changed {
+		return
+	}
+	m.mu.Lock()
+	entry.told, entry.confirming = true, false
+	m.mu.Unlock()
+	c.sources.connectionHeard(key.plugin, key.connection, false, false, false)
 }
 
 // healthAnswered is when something of the connection's server last answered a check, and the zero time where it has no check.
@@ -501,7 +514,8 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 		}
 	}()
 	read := c.sources.followedByWindow(key.plugin, key.connection)
-	quiet, heard, outage := false, false, false
+	_, changed := c.sources.changedWithin(key.plugin, key.connection, finding.waited)
+	quiet, heard, outage, once := false, false, false, false
 	m := &c.health
 	// Changes and their events are published in the order they were made: the next sample waits until this one's event is out.
 	m.pub.Lock()
@@ -529,8 +543,14 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 		// A loss, or failures a window's check saw that never became one, ends here: every window is told, because one may be
 		// showing the failure its own check found, or that of a call it made. Failures that only the host saw are told to nobody:
 		// a window that is told CONNECTED opens everything that it reads again.
-		heard = entry.failures > 0 || entry.silent
-		entry.answered, entry.silent = m.clock(), false
+		heard = entry.failures > 0 || entry.told
+		entry.answered = m.clock()
+		if token != 0 {
+			entry.slow = finding.waited >= healthRetryFirst
+		}
+		// One answer between silences says little: the sources that were told of one are told that it answers at the next.
+		once = entry.told && !entry.confirming
+		entry.confirming, entry.told = once, once
 		tell := entry.failures > 0 && (entry.lost != nil || entry.shown)
 		inventoryChanged = entry.lost != nil
 		outage = entry.outage
@@ -539,7 +559,13 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 		if tell {
 			announce = &ConnectionStatusPayload{PluginID: key.plugin, ConnectionID: key.connection, Status: string(types.ConnectionStatusConnected), Name: "", Error: nil, Since: nil}
 		}
-		arm()
+		switch {
+		case !once:
+			arm()
+		case !sample:
+			entry.suspected = true
+			c.healthArmAfter(key, entry, healthRetryFirst)
+		}
 	case healthDown:
 		if entry.failures == 0 {
 			entry.failing = m.clock().Add(-finding.waited)
@@ -554,7 +580,9 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 			entry.refusals++
 			entry.refusedAt = now
 		}
-		quiet = entry.offline && (entry.failures >= healthFailuresShown || finding.waited >= healthRetryFirst)
+		quiet = entry.offline && (entry.failures >= healthFailuresShown || finding.waited >= healthRetryFirst && !changed)
+		entry.confirming = false
+		entry.told = entry.told || quiet
 		if entry.failures >= healthFailuresShown && (!entry.offline || finding.code == certificateErrorCode || entry.lost != nil || m.clock().Sub(entry.failing) >= healthLostAfter) {
 			failure := apperror.ForResource(resource.NewError(finding.code, ""), "")
 			failure.Err = nil
@@ -577,6 +605,6 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 		c.emitConnectionStatus(*announce)
 	}
 	if quiet || heard {
-		c.sources.connectionHeard(key.plugin, key.connection, heard, outage)
+		c.sources.connectionHeard(key.plugin, key.connection, heard, outage, once)
 	}
 }

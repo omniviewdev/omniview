@@ -10,6 +10,7 @@ import { ErrorTypes, type AppError } from '../errors/types';
 import { observeEventsLink, onEventsReconnect, type EventsLink } from '../eventsReconnect';
 import { observeFrontendOperation, recordFrontendSpan } from '../telemetry/frontendSpans';
 import { VIEW_LINGER_MS } from '../viewdata/limits';
+import { tellConnectionReturned } from './returned';
 import { isSilent, noAnswer, silentSentence } from './silentSentence';
 
 /**
@@ -105,6 +106,9 @@ const replaces = (entry: Entry, found: Snapshot): boolean => {
 
 function publish(entry: Entry, found: Snapshot) {
   const snapshot = published(entry, found);
+  if (entry.snapshot.silent && snapshot.phase === 'connected' && !snapshot.silent) {
+    tellConnectionReturned(entry.pluginID, entry.connectionID);
+  }
   if (entry.snapshot.phase === 'connected' && snapshot.phase !== 'connected') entry.generation = ++generation;
   if (snapshot.phase === 'disconnected' || (snapshot.phase === 'connected' && !snapshot.silent)) entry.silentSince = undefined;
   entry.snapshot = snapshot;

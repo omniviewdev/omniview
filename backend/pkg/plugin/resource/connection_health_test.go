@@ -227,6 +227,8 @@ func TestHealthTheFirstHealthyCheckAnnouncesConnectedAgain(t *testing.T) {
 	h.timers.fire(t)
 	h.requireReads("c1", types.ConnectionStatusConnected)
 	require.Equal(t, "CONNECTED", h.lastEvent().Status)
+	// The sources that were told that nothing answers are told that it does after a second check.
+	require.Equal(t, healthRetryFirst, h.timers.fire(t))
 	require.Equal(t, healthInterval, h.timers.live()[0].d)
 }
 
