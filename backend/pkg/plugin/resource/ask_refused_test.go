@@ -185,3 +185,21 @@ func TestARefreshOfAGraphViewAsksWhatItsConnectionsRefused(t *testing.T) {
 		require.False(t, ctrl.plugins["p1"].refused["busy"].refreshed.IsZero())
 	})
 }
+
+// What is asked again waits in a queue of its own: many refused types take a long one, and a page's source that was lost
+// meanwhile comes back without waiting behind them.
+func TestALostSourceOfAPageComesBackBesideManyRefusedTypesAskedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRetryRig(t, 1)
+		_, ctx := r.window(t)
+		_, open := r.page(ctx, t, 0)
+		r.ctrl.askRefusedAfterRefresh("p1", "conn-1")
+		for range 200 {
+			r.ctrl.sources.retryTurn(askedTurns("p1", "conn-1"))
+		}
+
+		fails(open, "INTERNAL")
+
+		require.Len(t, r.after(sourceRetryFirst+sourceRetryFirst/sourceRetryJitter+time.Second), 1)
+	})
+}

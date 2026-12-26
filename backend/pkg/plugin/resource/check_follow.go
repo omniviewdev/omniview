@@ -201,8 +201,8 @@ func (f *checkFollower) run() {
 		f.readSchema(ask)
 	default:
 	}
-	// One that asks again after a refusal takes its turn among the sources of the connection that are opened again.
-	if f.reasked && !h.ctrl.sources.waitTurn(f.ctx, 0, healthKey{f.conn.key.pluginID, f.conn.key.connection}) {
+	// One that asks again after a refusal waits for its turn.
+	if f.reasked && !h.ctrl.sources.waitTurn(f.ctx, 0, askedTurns(f.conn.key.pluginID, f.conn.key.connection)) {
 		return
 	}
 	backoff := graphIngestBackoffFloor

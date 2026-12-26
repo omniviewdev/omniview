@@ -36,10 +36,16 @@ func (c *controller) askRefused(pluginID, connectionID string, person bool) {
 	}
 }
 
-// askRefusedAfterRefresh is askRefused for a person's Refresh, once the page's own read is made. That read has the first
-// turn of the connection's sources, so what is asked again comes after it, one at a time (sourceRetrySpacing).
+// askedTurns is the queue in which what a connection refused is opened again, one at a time (sourceRetrySpacing). It is
+// not the queue of the sources that failed: many refused types make a long one, and a page's source waits behind none.
+func askedTurns(pluginID, connectionID string) healthKey {
+	return healthKey{"\x00asked\x00" + pluginID, connectionID}
+}
+
+// askRefusedAfterRefresh is askRefused for a person's Refresh, once the page's own read is made: it takes the first turn,
+// so that what is asked again comes after that read.
 func (c *controller) askRefusedAfterRefresh(pluginID, connectionID string) {
-	c.sources.retryTurn(healthKey{pluginID, connectionID})
+	c.sources.retryTurn(askedTurns(pluginID, connectionID))
 	c.askRefused(pluginID, connectionID, true)
 }
 
