@@ -263,6 +263,11 @@ export class Question {
      */
     "given"?: access$0.Given[];
 
+    /**
+     * Warning is one line on what a yes would not do as it reads: what keeps a deleted object from going. A yes given before it was shown does not stand.
+     */
+    "warning"?: string;
+
     /** Creates a new Question instance. */
     constructor($$source: Partial<Question> = {}) {
         if (!("id" in $$source)) {

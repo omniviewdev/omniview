@@ -376,6 +376,9 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 				slot.shown = plan.Evidence
 			}
 			err = putToWindow(ctx, &confirmation, len(requests), plan.TypeName)
+			if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
+				slot.question.Warning = heldByFinalizers(plan.Evidence)
+			}
 			// Typing is for deletes: many at once types the count, a container its name.
 			if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok && (len(requests) > manyTargets || plan.DeletesContents) {
 				slot.question.TypedName = strconv.Itoa(len(requests))

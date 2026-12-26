@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -223,6 +224,40 @@ func windowQuestion(confirmation *access.Confirmation, targets int, typeName fun
 	question.Given, _ = showable(confirmation)
 	return question
 }
+
+// heldByFinalizers is one line on the finalizers that keep the targets from going, or nothing where none was named. A record that was not read says nothing.
+func heldByFinalizers(evidence []*DeleteEvidence) string {
+	held := 0
+	var names []string
+	for _, target := range evidence {
+		if target == nil || len(target.Finalizers) == 0 {
+			continue
+		}
+		held++
+		for _, name := range target.Finalizers {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	if held == 0 {
+		return ""
+	}
+	line := "It stays until a finalizer has run: "
+	switch {
+	case len(evidence) > 1:
+		line = strconv.Itoa(held) + " of " + strconv.Itoa(len(evidence)) + " stay until finalizers have run: "
+	case len(names) > 1:
+		line = "It stays until finalizers have run: "
+	}
+	said, shown := apperror.PublicText(line+strings.Join(names, ", "), warningRunes)
+	if !shown {
+		return "Finalizers keep it until they have run."
+	}
+	return said
+}
+
+const warningRunes = 160
 
 // dependentsLine is what else a destructive action takes with it, where the graph counted it; empty where it gave no count or counted none. "Not known" is never said as none.
 func dependentsLine(counts *access.DependentCounts, typeName func(string) string) string {
