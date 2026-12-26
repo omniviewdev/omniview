@@ -27,6 +27,6 @@ export const units = [
     env: { DIST: '$PROBE_DIST' },
     controls: ['clip-zero-gutter', 'covered-ring', 'scroll-region-ring', 'huge-ring'],
     plants: 'page',
-    seconds: 60,
+    seconds: 20,
   },
 ];

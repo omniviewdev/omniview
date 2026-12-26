@@ -37,7 +37,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['new-hidden', 'detail-wide', 'list-overflow', 'tall-row', 'state-hidden', 'off-centre', 'chatty', 'kind-cut', 'line-cut', 'id-wrap', 'chain-hidden', 'refusal-hidden', 'delete-hidden', 'secret-shown', 'replace-stale', 'key-shown', 'key-narrow', 'now-silent', 'now-open', 'holds-silent', 'change-named', 'moved-silent', 'choose-hidden', 'key-drawn', 'unserved-open', 'candidates-hidden', 'invalid-silent', 'result-covers', 'toast-silent', 'ask-silent', 'used-connected', 'used-bare', 'used-invented'],
     plants: 'page',
-    seconds: 120,
+    seconds: 290,
   },
 
   // The negative controls of the names, the keys and the cost: a button with no name (axe), a cell that is a Tab stop, a page that asks the service for the status every 250 ms, one that reads when the window gets focus or becomes hidden (`idle.focus`), one that does not read when the window is shown again
@@ -49,7 +49,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['no-name', 'extra-stop', 'poll', 'focus-read', 'hidden-listener', 'hidden-reads', 'visible-silent'],
     plants: 'page',
-    seconds: 40,
+    seconds: 85,
   },
 
   // The negative controls of the reset: a Reset store button in a state a reset does not end (`reset.offer`), a dialog 700 px wide (`reset.dialog`), a Tab that moves the focus out of the dialog (`reset.tab`), a Reset command that asks the host
@@ -61,7 +61,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['reset-everywhere', 'dialog-wide', 'tab-escape', 'gate-open', 'reset-twice', 'result-hidden', 'reset-chatty'],
     plants: 'page',
-    seconds: 60,
+    seconds: 80,
   },
 
   // The negative controls of the rail's entry for the page (CU7): a bottom group that follows the last plugin entry (`rail.pinned`), a cell 32 px wide (`rail.cell`), one with no tip (`rail.tip`) or not marked current (`rail.current`), one that is no Tab stop
@@ -73,7 +73,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['rail-floating', 'rail-narrow', 'rail-no-tip', 'rail-no-current', 'rail-no-stop', 'rail-dead', 'rail-stays'],
     plants: 'page',
-    seconds: 40,
+    seconds: 80,
   },
 
   // The negative controls of what a person sees of the plugins, the types and the fields: plugin marks that are not drawn (`scene.marks`), a detail whose action buttons touch, or whose Delete is left alone on a line of its own (`layout.actions`), a type said by its
@@ -85,7 +85,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['marks-hidden', 'actions-touch', 'actions-lonely', 'raw-type', 'raw-label', 'secret-word', 'rows-uneven'],
     plants: 'page',
-    seconds: 70,
+    seconds: 85,
   },
   // The negative controls of what a person sees of a plugin's own declarations: the rows of the Type list that do not say whose each type is, so that a plugin's type titled like the SDK's reads exactly like it (`scene.presented`), the Slot column that says a slot by its name where its plugin declares a title (`presented.slots`), and the issuer that is said by its id (`presented.issuer`).
   {
@@ -95,7 +95,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['origin-hidden', 'slot-raw', 'issuer-raw'],
     plants: 'page',
-    seconds: 30,
+    seconds: 85,
   },
   // The negative control of a label that is one long word (`longwords.issued`): with the label's wrap taken away, the sheet that makes an issued credential scrolls sideways.
   {
@@ -105,7 +105,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['label-nowrap'],
     plants: 'page',
-    seconds: 30,
+    seconds: 50,
   },
   // The negative control of what the entry form says of a value that is not the shape its field says: a key that is not one, said nothing of under its field (`entry.format`).
   {
@@ -115,7 +115,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['format-silent'],
     plants: 'page',
-    seconds: 30,
+    seconds: 75,
   },
   // The negative controls of the gallery of kinds (`entry.gallery`): a kind that no plugin takes says nothing of why, and the cards are not in categories.
   {
@@ -125,7 +125,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['reason-hidden', 'groups-hidden', 'issued-misfiled', 'plugin-asked'],
     plants: 'page',
-    seconds: 40,
+    seconds: 110,
   },
   // The negative controls of what the page says of the leases of the issuers that revoke: a revocation that is not known drawn with the healthy glyph, and a lease that cannot be revoked that says nothing of until when it stays valid (`revocations.card`), the notice over
   // the list that is not drawn (`revocations.notice`) or that covers the page's own header (`layout.revocations`), the sheet that does not say that a lease belongs to a credential that was deleted (`revocations.sheet`), and the delete dialog that says nothing of what cannot

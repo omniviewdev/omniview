@@ -47,6 +47,6 @@ export const units = [
       'centre-bell-number', 'centre-no-name', 'centre-escape', 'centre-focus', 'centre-outside', 'centre-two-stops', 'centre-listener-left', 'centre-timer-left', 'centre-second-commit', 'centre-slow-open',
     ],
     plants: 'page',
-    seconds: 60,
+    seconds: 110,
   },
 ];

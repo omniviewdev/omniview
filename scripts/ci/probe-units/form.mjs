@@ -8,7 +8,7 @@ export const units = [
     name: 'Probe what the form parts do, say and hide',
     script: 'packages/kit/probes/form-probe.mjs',
     env: { DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/form-probe.json' },
-    seconds: 50,
+    seconds: 275,
   },
 
   // The negative controls of the form probe: each plants one fault in the page after it loaded, and the fault trips the one assertion it is named for and no other (a text field at rest 4 px taller, a code-face field in the

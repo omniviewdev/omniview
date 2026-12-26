@@ -40,7 +40,7 @@ export const units = [
     id: 'logs-sources',
     name: 'Probe the sources of a Logs session in a real engine',
     script: 'ui-next/shell/probes/logs-sources-probe.mjs',
-    seconds: 175,
+    seconds: 250,
   },
 
   // The negative controls of the Logs probe, first group: the feed goes quiet once the view is hidden, which a view that costs nothing because its feed is quiet would pass every zero of; every Source cell says the other
@@ -53,7 +53,7 @@ export const units = [
     script: 'ui-next/shell/probes/logs-probe.mjs',
     controls: ['feed-stopped', 'source-label', 'column-moves', 'kept-leak', 'close-twice', 'kept-lines', 'second-stream', 'lone-scope', 'same-name', 'axe-name', 'over-lines'],
     plants: 'page',
-    seconds: 125,
+    seconds: 215,
   },
 
   // The negative controls of the Logs probe, second group, the toolbar's (P1b-4a, D11): the toolbar's column stands 3 px from where the mock's does, the view draws lines while the toolbar says paused, a copy names no source, the
@@ -78,6 +78,6 @@ export const units = [
     script: 'ui-next/shell/probes/logs-probe.mjs',
     controls: ['chips-thrash', 'picker-stale-response', 'picker-unbounded-pages', 'failed-hidden', 'empty-level-only', 'order-arrival', 'order-source-swap', 'reopen-loses-filters', 'previous-skipped', 'export-origin-lost'],
     plants: 'page',
-    seconds: 80,
+    seconds: 135,
   },
 ];

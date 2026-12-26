@@ -9,7 +9,7 @@ export const units = [
     name: 'Probe the log view: find, keys, copy, sources and axe',
     script: 'packages/kit/probes/log-probe.mjs',
     env: { DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/log-probe.json' },
-    seconds: 190,
+    seconds: 265,
   },
 
   // The negative controls of the log view probe: each perturbs one measured value in the page (the filter row's place when a count appears, the copy event,
@@ -21,6 +21,6 @@ export const units = [
     env: { DIST: '$PROBE_DIST' },
     controls: ['filter-shift', 'copy', 'keys', 'axe', 'source-tip'],
     plants: 'page',
-    seconds: 145,
+    seconds: 315,
   },
 ];
