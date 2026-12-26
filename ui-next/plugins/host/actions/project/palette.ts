@@ -1,7 +1,7 @@
 import type { PaletteCandidate, PaletteScope } from '../../../../shell';
 import { kindOfPrefix } from '../../../../shell/core/palette';
 import { needsParameters } from '../parameters';
-import { canPreview, isHostActionID, type ActionItemV1 } from '../types';
+import { canPreview, isHostActionID, isOfferedToPeople, type ActionItemV1 } from '../types';
 
 export const RUN_PALETTE_ACTION = 'host.action.run';
 /** Opens the parameters dialog of an action that declares a dry run, with its preview started. The argument is the row's, as `RUN_PALETTE_ACTION`'s is. */
@@ -21,9 +21,8 @@ function offered({ descriptor, ref: { target } }: ActionItemV1, { kind, plugin, 
     return false;
   }
 
-  const { effect, confirmation, hidden, presentation, scope } = descriptor;
-  if (hidden === true || (effect === 'read' && confirmation !== undefined) ||
-      !(presentation?.palette ?? (scope === 'type' || scope === 'connection'))) {
+  const { presentation, scope } = descriptor;
+  if (!isOfferedToPeople(descriptor) || !(presentation?.palette ?? (scope === 'type' || scope === 'connection'))) {
     return false;
   }
 

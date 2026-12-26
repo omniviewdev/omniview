@@ -1,4 +1,4 @@
-import type { ActionItemV1 } from '../types';
+import { isOfferedToPeople, type ActionItemV1 } from '../types';
 
 /** The connection that a page's plugin lends to what a contributor runs on it. */
 export type LentConnection = { readonly owner: string; readonly connection: string };
@@ -14,7 +14,7 @@ export function projectExtensionAction(items: readonly ActionItemV1[], pluginID:
     const { descriptor, ref: { action, target } } = item;
     if (action !== id || descriptor.id !== id || descriptor.scope !== scope || target.pluginID !== pluginID ||
         target.route.connection !== (lent?.connection ?? '') || (lent !== undefined && descriptor.connectionOwner !== lent.owner) || target.reference !== undefined || target.typeTarget !== undefined ||
-        descriptor.hidden === true || (descriptor.effect === 'read' && descriptor.confirmation !== undefined)) {
+        !isOfferedToPeople(descriptor)) {
       continue;
     }
 

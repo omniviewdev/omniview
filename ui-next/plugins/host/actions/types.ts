@@ -5,12 +5,17 @@ import type { PartV1 } from '../../../../packages/omniviewdev-runtime/src/resour
 /** The plugin id the host's own entries are listed under, and the prefix of their action ids: every id that begins with it is the host's (the Go `ident.HostPlugin`). */
 export const HOST_PLUGIN = 'omniview';
 
-/** Whether an action id is of the host's own form. A plugin's catalog never holds one, and no plugin lane runs one. */
-/** Whether menus and commands list a catalog's action: not one the host runs under its own name, nor a hidden one, nor one a plugin's own view presents. */
-export function isListedAction({ id, hidden, effect, confirmation }: ActionDescriptor): boolean {
-  return !(isHostActionID(id) || hidden === true || effect === 'open-ui' || (effect === 'read' && confirmation !== undefined));
+/** Whether a person is offered an action, in every menu, button, palette, batch and shortcut: not a hidden one, nor one for agents alone, nor a read that asks first. The one place that says so. */
+export function isOfferedToPeople({ hidden, presentation, effect, confirmation }: ActionDescriptor): boolean {
+  return !(hidden === true || presentation?.agentOnly === true || (effect === 'read' && confirmation !== undefined));
 }
 
+/** Whether menus and commands list a catalog's action: one that a person is offered, and neither one the host runs under its own name nor one a plugin's own view presents. */
+export function isListedAction(descriptor: ActionDescriptor): boolean {
+  return !isHostActionID(descriptor.id) && descriptor.effect !== 'open-ui' && isOfferedToPeople(descriptor);
+}
+
+/** Whether an action id is of the host's own form. A plugin's catalog never holds one, and no plugin lane runs one. */
 export function isHostActionID(id: string): boolean {
   return id.startsWith(`${HOST_PLUGIN}/`);
 }

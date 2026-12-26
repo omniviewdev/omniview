@@ -95,6 +95,7 @@ describe('window action store', () => {
     await Promise.all([
       requests[0].resolve([
         descriptor('hidden', { hidden: true }),
+        descriptor('agents-only', { presentation: { agentOnly: true } }),
         descriptor('read-by-caller', { effect: 'read', confirmation: { title: 'Read?', label: 'Read' } }),
         descriptor('read', { effect: 'read' }),
         descriptor('write', { confirmation: { title: 'Write?', label: 'Write' } }),
@@ -135,6 +136,7 @@ describe('window action store', () => {
     await requests[0].resolve([
       descriptor('visible', { availability: { representation: 'native', reason: 'Paused.', when: [{ field: ['paused'], op: 'absent' }] } }),
       descriptor('hidden', { hidden: true }),
+      descriptor('agents-only', { presentation: { agentOnly: true } }),
       descriptor('caller-only', { effect: 'read', confirmation: { title: 'Read?', label: 'Read' } }),
       descriptor('local', { effect: 'open-ui' }),
       descriptor('type', { scope: 'type' }),

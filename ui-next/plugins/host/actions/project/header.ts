@@ -1,5 +1,5 @@
 import { isIconName, type PageHeaderCommands, type PageHeaderMenuItem } from '@omniviewdev/kit';
-import type { ActionItemV1 } from '../types';
+import { isOfferedToPeople, type ActionItemV1 } from '../types';
 
 const notPending = () => false;
 const PENDING_REASON = 'In progress';
@@ -16,8 +16,7 @@ export function projectHeader(
     return own;
   }
 
-  const candidates = items.filter(({ descriptor }) => descriptor.scope === scope && !descriptor.hidden
-    && !(descriptor.effect === 'read' && descriptor.confirmation !== undefined));
+  const candidates = items.filter(({ descriptor }) => descriptor.scope === scope && isOfferedToPeople(descriptor));
   if (candidates.length === 0) {
     return own;
   }
