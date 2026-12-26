@@ -102,6 +102,17 @@
     height: 8px;
   }
 
+  /* On the tile of a card and of a page header the mark is 12 px: at 8 px beside a 24 px picture nobody reads it. */
+  .root:is([data-ov-size='24'], [data-ov-size='32']) > .badge {
+    width: 12px;
+    height: 12px;
+  }
+
+  .root:is([data-ov-size='24'], [data-ov-size='32']) > .badge > :is(svg[data-ov-size], .image, .mask[data-ov-size]) {
+    width: 12px;
+    height: 12px;
+  }
+
   .label {
     position: absolute;
     width: 1px;

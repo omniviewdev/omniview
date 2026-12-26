@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:8e465236a924552bcea9bbeae4b418d1b055d7bb53f5534c64a8e70cb15d400a",
+  "digest": "sha256:62d0819b242822ddc3aaafb106b6a345b08953e9111b42fe7c9d6f9bace8a9ed",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -236,6 +236,10 @@
     {
       "key": "export:DataTruncation",
       "since": 0
+    },
+    {
+      "key": "export:DescribedFacts",
+      "since": 50
     },
     {
       "key": "export:Dimension",
@@ -1380,6 +1384,10 @@
     {
       "key": "export:defaultVersionRow",
       "since": 0
+    },
+    {
+      "key": "export:describedVisualKey",
+      "since": 50
     },
     {
       "key": "export:detailStateOf",
@@ -7839,7 +7847,7 @@
     },
     {
       "key": "member:RunActionOptions.reviewed",
-      "since": 50
+      "since": 51
     },
     {
       "key": "member:RunActionOptions.signal",

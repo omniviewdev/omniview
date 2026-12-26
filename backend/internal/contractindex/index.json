@@ -14,7 +14,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:8e465236a924552bcea9bbeae4b418d1b055d7bb53f5534c64a8e70cb15d400a",
+      "digest": "sha256:62d0819b242822ddc3aaafb106b6a345b08953e9111b42fe7c9d6f9bace8a9ed",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -243,6 +243,10 @@
         {
           "key": "export:DataTruncation",
           "since": 0
+        },
+        {
+          "key": "export:DescribedFacts",
+          "since": 50
         },
         {
           "key": "export:Dimension",
@@ -1389,6 +1393,10 @@
           "since": 0
         },
         {
+          "key": "export:describedVisualKey",
+          "since": 50
+        },
+        {
           "key": "export:detailStateOf",
           "since": 0
         },
@@ -2458,13 +2466,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 35,
+      "revision": 36,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:34d0d759bdc0d9ea362d9255803c9772cf788a3dc60a54291b267b7f6d24bd38",
+      "digest": "sha256:b642f249b62fd4730f0c57ae78b06f12890bbbe0ec03d8e5807ba2b16855b391",
       "items": [
         {
           "key": "export:AccessChip",

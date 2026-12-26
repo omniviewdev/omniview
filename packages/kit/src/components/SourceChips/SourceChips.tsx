@@ -289,7 +289,7 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
                 >
                   {source.visual === undefined ? null : (
                     <span className={styles.glyph} aria-hidden="true">
-                      <ResourceGlyph visual={source.visual.visual} type={source.visual.type} fallback={fallbackOf(source.visual)} size={16} />
+                      <ResourceGlyph visual={source.visual.visual} type={source.visual.type} fallback={fallbackOf(source.visual)} marked={source.visual.marked} size={16} />
                     </span>
                   )}
                   <span className={styles.text}>{texts[index]}</span>
