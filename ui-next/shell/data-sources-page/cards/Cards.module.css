@@ -4,7 +4,10 @@
     flex: 1 1 0;
     min-height: 0;
     padding: var(--ov-spacing-12);
-    overflow: auto;
+    /* The scrollbar is always on, as the page frame's is, so that what comes later moves nothing sideways. Its 8 px lane is taken from the end padding, so nothing is narrower than without it. */
+    padding-inline-end: var(--ov-spacing-4);
+    overflow-x: auto;
+    overflow-y: scroll;
   }
 
   .grid {

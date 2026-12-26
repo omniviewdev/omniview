@@ -74,7 +74,7 @@ export function FoundStrip({ page }: { readonly page: Page }) {
             <Button size="compact" variant="ghost" onClick={() => {
               page.hideFound(each);
             }}>Hide</Button>
-            <Button size="compact" onClick={() => {
+            <Button size="compact" disabledReason={page.busy ? 'Working' : undefined} onClick={() => {
               page.takeFound(each);
             }}>Use it</Button>
           </li>
@@ -105,7 +105,7 @@ export function FoundView({ page, found }: { readonly page: Page; readonly found
           <dd>{`${kinds} for ${found.called}`}</dd>
         </dl>
         <div className={styles.actions}>
-          <Button variant="primary" onClick={() => {
+          <Button variant="primary" disabledReason={page.busy ? 'Working' : undefined} onClick={() => {
             page.takeFound(found);
           }}>Use it</Button>
           <Button onClick={() => {
