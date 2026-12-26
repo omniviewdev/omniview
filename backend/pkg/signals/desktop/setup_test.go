@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
@@ -51,8 +52,9 @@ func (l *lender) Bind(_ context.Context, _, _, _, id string) error {
 	l.bound = id
 	return l.bindErr
 }
-func (l *lender) Unbind(context.Context, string, string) {}
-func (l *lender) Withhold(func(string, string) bool)     {}
+func (l *lender) Bound(context.Context, string, string, string) (string, error) { return l.bound, nil }
+func (l *lender) Unbind(context.Context, string, string)                        {}
+func (l *lender) Withhold(func(string, string) bool)                            {}
 
 type documents map[string][]byte
 
@@ -71,6 +73,11 @@ type sources struct {
 }
 
 func newSources(t *testing.T) *sources {
+	t.Helper()
+	return newSourcesWith(t, nil, nil)
+}
+
+func newSourcesWith(t *testing.T, front func(context.Context, invocation.Principal) bool, tell func(context.Context, hub.SourceChange)) *sources {
 	t.Helper()
 	d := &sources{windows: newRealm(), person: &person{yes: true}, lender: &lender{}, fake: hubtest.NewConfigFake(signals.Form{
 		Fields:          []signals.SettingField{{Name: "url", Display: "URL", Help: "Where", Type: signals.SettingURL}, {Name: "uid", Display: "UID", Type: signals.SettingText}},
@@ -100,6 +107,7 @@ func newSources(t *testing.T) *sources {
 		Names: func(_ context.Context, plugin, connection string) (string, string, error) {
 			return "Grafana " + plugin, connection, nil
 		},
+		Front: front, Tell: tell,
 	})
 	require.NoError(t, err)
 	return d

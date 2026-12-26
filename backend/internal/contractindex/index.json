@@ -2492,7 +2492,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:5d3d2070fb357b5fc6962830fb9dd7640bd7d001a62a2a45424c7cd6d3ad859d",
+      "digest": "sha256:bbfff3effdf08ef0c8f5d7687a0ec4144affa179a9ea6c9115a2ed229d62d188",
       "items": [
         {
           "key": "export:AccessChip",
@@ -6296,115 +6296,6 @@
         },
         {
           "key": "export:worstStatusRole",
-          "since": 0
-        }
-      ]
-    },
-    {
-      "id": "host/kit-cells@0",
-      "native": "@omniviewdev/kit/cells",
-      "revision": 0,
-      "kind": [
-        "ts",
-        "shared-module"
-      ],
-      "direction": "provided",
-      "digest": "sha256:e6d56f7d7dfdc035a8ff075d03119906f6b2cfe54b8e6db42ec77c09fe683036",
-      "items": [
-        {
-          "key": "export:Aggregate",
-          "since": 0
-        },
-        {
-          "key": "export:Aggregated",
-          "since": 0
-        },
-        {
-          "key": "export:AxisCursor",
-          "since": 0
-        },
-        {
-          "key": "export:AxisHead",
-          "since": 0
-        },
-        {
-          "key": "export:AxisHeadProps",
-          "since": 0
-        },
-        {
-          "key": "export:DayItem",
-          "since": 0
-        },
-        {
-          "key": "export:DayStrip",
-          "since": 0
-        },
-        {
-          "key": "export:DayStripProps",
-          "since": 0
-        },
-        {
-          "key": "export:Group",
-          "since": 0
-        },
-        {
-          "key": "export:LaneCell",
-          "since": 0
-        },
-        {
-          "key": "export:LaneCellProps",
-          "since": 0
-        },
-        {
-          "key": "export:LaneSpan",
-          "since": 0
-        },
-        {
-          "key": "export:OutcomeItem",
-          "since": 0
-        },
-        {
-          "key": "export:OutcomeStrip",
-          "since": 0
-        },
-        {
-          "key": "export:OutcomeStripProps",
-          "since": 0
-        },
-        {
-          "key": "export:SpanCell",
-          "since": 0
-        },
-        {
-          "key": "export:SpanCellProps",
-          "since": 0
-        },
-        {
-          "key": "export:count",
-          "since": 0
-        },
-        {
-          "key": "export:groupBy",
-          "since": 0
-        },
-        {
-          "key": "export:max",
-          "since": 0
-        },
-        {
-          "key": "export:min",
-          "since": 0
-        },
-        {
-          "key": "export:sum",
-          "since": 0
-        },
-        {
-          "key": "export:useAxisCursor",
-          "since": 0
-        },
-        {
-          "key": "export:worst",
           "since": 0
         }
       ]

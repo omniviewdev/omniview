@@ -26,6 +26,10 @@ export type Draft = {
   readonly from?: string | undefined;
   /** What it held when it was filled ([typedIn]), until a test is made of it: the same still, it holds nothing of a person's. */
   readonly filled?: string | undefined;
+  /** What is ticked was chosen, by the person or by what asked for the source, none included: it is not what a product starts with. */
+  readonly ticked?: boolean | undefined;
+  /** The address field was left: from then on what is wrong with what it holds is said. */
+  readonly left?: boolean | undefined;
   /** The fields of a sign-in that is typed now. */
   readonly material: ReadonlyMap<string, string>;
   readonly tried?: Tried | undefined;
@@ -43,7 +47,7 @@ export const typedIn = ({ product, name, values, signIn, material, share }: Draf
 export const NEW_DRAFT: Draft = { product: '', step: 'type', name: '', values: new Map(), signIn: '', material: new Map(), share: new Set(), saving: false };
 
 /** A change of a saved source that is not saved yet. */
-export type Edit = { readonly key: string; readonly name: string; readonly values: ReadonlyMap<string, string>; readonly slot: string; readonly tried?: Tried | undefined; readonly precheck?: Refused | undefined };
+export type Edit = { readonly key: string; readonly name: string; readonly values: ReadonlyMap<string, string>; readonly slot: string; readonly tried?: Tried | undefined; readonly precheck?: Refused | undefined; readonly left?: boolean | undefined };
 
 export type Tab = 'sources' | 'coverage';
 

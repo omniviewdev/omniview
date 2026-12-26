@@ -110,6 +110,12 @@ func (h *Hub) unbacked() bool { return h.unbackedUI != nil && h.unbackedUI() }
 // SetUnbackedUI tells the hub how to know that an enabled plugin runs code in the window with no backend of its own: such code has no access of its own, so while one is there, what needs a yes is asked apart.
 func (h *Hub) SetUnbackedUI(unbacked func() bool) { h.unbackedUI = unbacked }
 
+// FormStands reports whether a press on a form of the host's own, in this window, may be taken as the person's yes: the rails of every lane hold. It counts one change of
+// the window's burst. It is for the host's services that ask their own questions; the hub's own lanes hold the same rails in [Hub.whoIsAsked].
+func (h *Hub) FormStands(window invocation.Principal) bool {
+	return !h.unbacked() && h.bursts.count(window, h.registry.now())
+}
+
 type approvedDigestKey struct{}
 
 type shownEvidenceKey struct{}

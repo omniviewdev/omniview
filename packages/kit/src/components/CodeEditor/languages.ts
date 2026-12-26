@@ -1,8 +1,8 @@
 import { languages, type editor, type IPosition } from 'monaco-editor/esm/vs/editor/editor.api.js';
-import type { VisualRef } from '../../shared/visualRef';
-import type { CodeEditorProps, EditorCompletion, EditorCompletionItem, EditorCompletionKind, EditorLanguageDefinition, EditorToken, EditorTokenizer } from './editorState';
+import type { EditorCompletionItem, EditorCompletionKind, EditorLanguageDefinition, EditorToken, EditorTokenizer } from './editorState';
 import { addSyntax } from './platform';
 import { drawGlyphOf } from './suggestGlyphs';
+import { surfaceOf, type Surface } from './surfaces';
 import { isSyntaxRole, type SyntaxRule } from './syntax';
 
 // The languages a caller defines. The editor knows none: a definition is registered with the engine the first time an editor is given it (the tokenizer that reads it, the colours of its tokens, the facts the editor needs to edit it), and the one provider of
@@ -16,30 +16,6 @@ const NAME = /^[a-z][a-z0-9-]*$/u;
 /** The languages registered, by name. */
 const registered = new Set<string>();
 let registrations = 0;
-
-/** What one editor gives the provider of its language: what its caller offers, and the node that draws a glyph (none: the row keeps the icon of its kind). */
-export type Surface = Pick<CodeEditorProps, 'hover' | 'signature'> & {
-  readonly completion: () => EditorCompletion | undefined;
-  readonly glyph: (ref: VisualRef) => ChildNode | undefined;
-};
-
-/** Editors in one workspace may lease the same model. The last attachment
- * answers until it leaves, then the previous live editor takes over. */
-const surfaces = new WeakMap<editor.ITextModel, Surface[]>();
-const surfaceOf = (model: editor.ITextModel): Surface | undefined => surfaces.get(model)?.at(-1);
-
-/** Lets the language providers ask the editor holding `model` for its caller's current help. Answers how to let go. */
-export function attachSurface(model: editor.ITextModel, surface: Surface): () => void {
-  const owners = surfaces.get(model) ?? [];
-  owners.push(surface);
-  surfaces.set(model, owners);
-  return () => {
-    const index = owners.indexOf(surface);
-    if (index >= 0) {
-      owners.splice(index, 1);
-    }
-  };
-}
 
 /** What each state the engine holds between lines stands for: the tokenizer's own state, which the engine never reads. */
 const remembered = new WeakMap<languages.IState, unknown>();

@@ -61,7 +61,7 @@ describe('who reads a source', () => {
     expect(client.addBinding).not.toHaveBeenCalled();
     fireEvent.click(east().getByRole('checkbox', { name: 'East' }));
     await flush();
-    expect(client.addBinding).toHaveBeenCalledWith({ plugin: 'beta', connection: 'b-1' }, { plugin: 'alpha', connection: 'default' }, 'ds-1', undefined);
+    expect(client.addBinding).toHaveBeenCalledWith({ plugin: 'beta', connection: 'b-1' }, { plugin: 'alpha', connection: 'default' }, 'ds-1', undefined, true);
     expect(east().getByRole<HTMLInputElement>('checkbox', { name: 'East' }).checked).toBe(true);
     fireEvent.click(east().getByRole('checkbox', { name: 'East' }));
     expect(client.removeBinding).not.toHaveBeenCalled();
@@ -76,7 +76,7 @@ describe('who reads a source', () => {
     fireEvent.change(east().getByRole('textbox', { name: 'Name of this cluster in the source, for East' }), { target: { value: 'east-1' } });
     fireEvent.click(east().getByRole('button', { name: 'Save values' }));
     await flush();
-    expect(client.addBinding).toHaveBeenCalledWith({ plugin: 'beta', connection: 'b-1' }, { plugin: 'alpha', connection: 'default' }, 'ds-1', [{ name: 'cluster', value: 'east-1' }]);
+    expect(client.addBinding).toHaveBeenCalledWith({ plugin: 'beta', connection: 'b-1' }, { plugin: 'alpha', connection: 'default' }, 'ds-1', [{ name: 'cluster', value: 'east-1' }], true);
   });
 
   it('chooses one source that a connection reads from, for every signal it can, with single signals behind More', async () => {

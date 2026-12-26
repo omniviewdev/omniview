@@ -11,6 +11,10 @@
     "probe": true,
     "controls": ["hover-fade", "hover-thumb-frame", "find-small-close-glyph"]
   },
+  "packages/kit/probes/editor-suggest-probe.mjs": {
+    "probe": true,
+    "controls": ["first-row-marked"]
+  },
   "packages/kit/probes/fonts-probe.mjs": {
     "probe": true,
     "controls": []

@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:5d3d2070fb357b5fc6962830fb9dd7640bd7d001a62a2a45424c7cd6d3ad859d",
+  "digest": "sha256:bbfff3effdf08ef0c8f5d7687a0ec4144affa179a9ea6c9115a2ed229d62d188",
   "items": [
     {
       "key": "export:AccessChip",
@@ -5146,6 +5146,10 @@
       "since": 0
     },
     {
+      "key": "member:CodeEditorProps.suggestions",
+      "since": 46
+    },
+    {
       "key": "member:CodeEditorProps.undoRestarts",
       "since": 29
     },
@@ -5556,10 +5560,6 @@
     {
       "key": "member:DataTableColumn.fit",
       "since": 0
-    },
-    {
-      "key": "member:DataTableColumn.head",
-      "since": 46
     },
     {
       "key": "member:DataTableColumn.header",

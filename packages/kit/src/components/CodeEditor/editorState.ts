@@ -195,6 +195,12 @@ export type CodeEditorProps = {
   readonly select?: CodeEditorSelection | undefined;
   /** Completions for a custom `EditorLanguageDefinition` only. Built-in YAML and JSON use their own schema services. */
   readonly completion?: EditorCompletion | undefined;
+  /**
+   * What Enter and Tab take from the list of completions, those of a schema included. `first` (the default): the first row is marked when the list opens. `chosen`: no row is marked until the person moves to one with an arrow
+   * key, so a line break stays a line break, and the list opens as a word is typed or when it is asked for. In YAML a name brings
+   * no default of the schema with it. For a text where a value that nobody chose does harm.
+   */
+  readonly suggestions?: 'first' | 'chosen' | undefined;
   /** Plain text about the range under the pointer, in UTF-16 offsets. Custom languages only. */
   readonly hover?: ((request: EditorCompletionRequest) => (CodeEditorSelection & { readonly lines: readonly string[] }) | undefined) | undefined;
   /** The enclosing call and its zero-based active parameter. Custom languages only. */

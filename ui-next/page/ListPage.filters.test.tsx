@@ -223,7 +223,7 @@ describe('structured list refresh', () => {
       expect(screen.queryByRole('table')).toBeNull();
     });
 
-    it('disables inline retry while the next scope has no receipt, and removes it on denial', async () => {
+    it('disables inline retry while the next scope has no receipt, and drops it on denial, where Refresh asks again', async () => {
       const read = Promise.withResolvers<void>();
       const { rerender } = render(page({ ...source(), refresh: async () => read.promise }));
       press('Refresh Items');
@@ -250,10 +250,38 @@ describe('structured list refresh', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('Access to Items denied');
       expect(screen.queryByRole('article', { name: /Refresh Items/ })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
-      expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Access denied' })).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
       press('Refresh Items');
-      expect(nextRefresh).not.toHaveBeenCalled();
+      expect(nextRefresh).toHaveBeenCalledOnce();
       expect(deniedRetry).not.toHaveBeenCalled();
+    });
+    it('asks a refused list again, as often as the person does, and shows what the answer gives', async () => {
+      const refresh = vi.fn(async () => undefined);
+      const refused = { ...source({ access: 'denied', received: 'none', enumeration: 'unknown' }, []), refresh };
+      const { rerender } = render(page(refused));
+      const press500 = async () => {
+        press('Refresh Items');
+        expect(screen.getByRole('article', { name: /Refresh Items/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^Refresh Items/ })).toHaveAttribute('aria-disabled', 'true');
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(FELT_MS);
+        });
+        expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+      };
+
+      // Nothing asks by itself.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+      });
+      expect(refresh).not.toHaveBeenCalled();
+      await press500();
+      await press500();
+      expect(refresh).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('alert')).toHaveTextContent('Access to Items denied');
+
+      rerender(page({ ...source(), refresh }));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(names()).toContain('alpha/core');
     });
   });
 });
@@ -653,7 +681,7 @@ describe('the filter list through the real toolbar and table', () => {
     expect(screen.getAllByRole('row')).toHaveLength(1);
 
     const replacement = source({ contextKey: 'items/west' }, [{ name: 'zeta', state: 'running', node: 'Worker-02' }]);
-    rerender(<ListPage kind="filter-list" definition={definition} source={replacement} />);
+    rerender(<ListPage kind="filter-list" definition={definition} ownerKey="another connection" source={replacement} />);
     expect(screen.getByRole('alert')).toHaveTextContent('Saved filters belong to a different data scope');
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByRole('searchbox')).toBeNull();
@@ -682,7 +710,7 @@ describe('the filter list through the real toolbar and table', () => {
 
     rerender(<ListPage kind="filter-list" definition={definition} source={source({ access: 'unavailable' })} memory={memory} />);
     expect(screen.queryByRole('searchbox')).toBeNull();
-    rerender(<ListPage kind="filter-list" definition={definition} source={source({ contextKey: 'items/new' })} memory={memory} />);
+    rerender(<ListPage kind="filter-list" definition={definition} source={source({ contextKey: 'items/new' })} ownerKey="another connection" memory={memory} />);
     expect(screen.getByRole('alert')).toHaveTextContent('Saved filters belong to a different data scope');
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
@@ -1917,7 +1945,7 @@ describe('a stale reply: the last rows stay on screen', () => {
     dismissPanel();
     expect(names()).toEqual(['alpha/core', 'beta/core']);
 
-    rerender(page(stale([{ name: 'zeta', state: 'running', node: 'Worker-02' }], { contextKey: 'items/west' })));
+    rerender(<MenuHost><ListPage kind="filter-list" definition={DEFINITION} ownerKey="another connection" source={stale([{ name: 'zeta', state: 'running', node: 'Worker-02' }], { contextKey: 'items/west' })} /></MenuHost>);
     expect(screen.getByRole('alert')).toHaveTextContent('Saved filters belong to a different data scope');
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByText('zeta')).toBeNull();
@@ -1993,5 +2021,45 @@ describe('a list opened for some of its rows', () => {
       expect(names(), wrong).toHaveLength(5);
       view.unmount();
     }
+  });
+});
+
+describe('a person\'s filter across the choices of one list', () => {
+  const memoryOf = (): PageMemory => {
+    let held: ReturnType<PageMemory['read']>;
+
+    return { read: () => held, write: (next) => {
+      held = next;
+    } };
+  };
+
+  const page = (memory: PageMemory, contextKey: string, ownerKey: string, rows = ITEMS) =>
+    <ListPage kind="filter-list" definition={DEFINITION} source={source({ contextKey }, rows)} ownerKey={ownerKey} memory={memory} />;
+  const elsewhere = [{ name: 'eta', state: 'running', node: 'Worker-07' }, { name: 'theta', state: 'failed', node: 'Worker-07' }];
+
+  it('stays, with its search, when the choice of what is read changes, and matches nothing where nothing has its value', () => {
+    const memory = memoryOf();
+    const view = render(page(memory, 'east', 'items@one'));
+    fireEvent.change(search(), { target: { value: 'core' } });
+    fireEvent.keyDown(search(), { key: 'Enter' });
+    expect(names()).toEqual(['alpha/core', 'beta/core', 'gamma/core', 'epsilon/core']);
+    view.rerender(page(memory, 'west', 'items@one', elsewhere));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(search()).toHaveProperty('value', 'core');
+    expect(screen.queryByRole('row', { name: /theta/ })).toBeNull();
+    // The page drawn again, as after a tab switch, holds it too.
+    view.unmount();
+    render(page(memory, 'south', 'items@one'));
+    expect(search()).toHaveProperty('value', 'core');
+    expect(names()).toEqual(['alpha/core', 'beta/core', 'gamma/core', 'epsilon/core']);
+  });
+
+  it('is not another connection\'s: the list of one is said to be of another data scope', () => {
+    const memory = memoryOf();
+    const view = render(page(memory, 'east', 'items@one'));
+    fireEvent.change(search(), { target: { value: 'core' } });
+    fireEvent.keyDown(search(), { key: 'Enter' });
+    view.rerender(page(memory, 'east', 'items@two'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Saved filters belong to a different data scope');
   });
 });

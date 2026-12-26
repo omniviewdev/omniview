@@ -23,7 +23,7 @@ import { stampOf } from './stamp';
 import styles from './Operations.module.css';
 import { OPERATIONS_EMPTY, OPERATIONS_ICON, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './tool';
 import type { Operation, Operations, OperationsSnapshot } from './types';
-import { ANSWER, OPEN_ICON, OPENING_RETRY, stopHeld } from './words';
+import { ANSWER, OPEN_ICON, OPENING_RETRY, onlyWatches, stopHeld, stopLabel } from './words';
 
 // The Operations tool: every run of every plugin in one list, by what a person has to do about it (needs an answer, running, ended today, earlier), and the one that is chosen beside it. It draws what the models say
 // (`./model.ts`, `../../activity/rows.ts`) and decides nothing. The columns a person chose are the host's own (`HOST_SCOPES.operations`), so the ids of the columns are never changed.
@@ -148,7 +148,7 @@ function ActionsCell({ row }: { readonly row: Operation }) {
   const opening = row.retry === 'requested';
   return (
     <span className={styles.actions}>
-      {row.cancel === 'none' ? <span /> : <IconButton icon="octagon-x" variant="ghost" size="row" label={`Stop ${name}`} disabledReason={stopping} {...tip(stopping ?? `Stop ${name}…`)} onClick={() => {
+      {row.cancel === 'none' ? <span /> : <IconButton icon="octagon-x" variant="ghost" size="row" label={`${stopLabel(row)} ${name}`} disabledReason={stopping} {...tip(stopping ?? `${stopLabel(row)} ${name}${onlyWatches(row) ? '' : '…'}`)} onClick={() => {
         commands.stop(row);
       }} />}
       {row.retry === undefined ? <span /> : <IconButton icon="rotate-cw" variant="ghost" size="row" label={`Retry ${name}`} disabledReason={opening ? OPENING_RETRY : undefined} {...tip(opening ? OPENING_RETRY : `Retry ${name}`)} onClick={() => {

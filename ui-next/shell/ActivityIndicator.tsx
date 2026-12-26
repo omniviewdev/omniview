@@ -1,7 +1,7 @@
 import { ActivityTrack, Button, formatUnit, Icon, IconButton, Popover, Status, Text, tip, useAge } from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
 import { activity } from './activity';
-import { CLASS_GLYPHS, counted, endedWhen, hold, isOpenFailure, listed, nameOf, OWN_WORK, segmentsOf, successWhen, tally, trackOf, whyOf, windowWorkOf, type Tally, workedSince } from './activity/model';
+import { CLASS_GLYPHS, counted, endedWhen, hold, isOpenFailure, isQuietRead, listed, nameOf, OWN_WORK, segmentsOf, successWhen, tally, trackOf, whyOf, windowWorkOf, type Tally, workedSince } from './activity/model';
 import { stateOf } from './activity/OperationState';
 import { hasEnded, StopQuestion } from './activity/run/StopQuestion';
 import { useSeen, type Seeable } from './activity/useSeen';
@@ -10,7 +10,7 @@ import { useMaybeNotices } from './notices/context';
 import { useMaybePanel } from './panel/context';
 import type { Operation, Operations, OperationsSnapshot } from './panel/operations/types';
 import { OPERATIONS_ICON, OPERATIONS_TOOL_ID, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './panel/operations/tool';
-import { stopHeld } from './panel/operations/words';
+import { onlyWatches, stopHeld, stopLabel } from './panel/operations/words';
 import type { OpenSubject } from './panel/subject';
 import styles from './StatusBar.module.css';
 
@@ -93,7 +93,7 @@ function Row({ row, now, lost, undo, onOpen, onStop, onClear, onUndo }: RowProps
           }
         }} />
       ) : row.cancel === 'none' ? null : (
-        <IconButton icon="octagon-x" variant="ghost" size="row" label={`Stop ${name}`} disabledReason={stopHeld(row.cancel)} {...tip(stopHeld(row.cancel) ?? `Stop ${name}…`)} onClick={() => {
+        <IconButton icon="octagon-x" variant="ghost" size="row" label={`${stopLabel(row)} ${name}`} disabledReason={stopHeld(row.cancel)} {...tip(stopHeld(row.cancel) ?? `${stopLabel(row)} ${name}${onlyWatches(row) ? '' : '…'}`)} onClick={() => {
           onStop(row);
         }} />
       )}
@@ -256,7 +256,7 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
   const segments = segmentsOf(all, told);
   const [first] = segments;
   const when = useAge(first?.at, first?.class === 'ended' ? successWhen : endedWhen);
-  if (!open && stopping === undefined && service.rows.length === 0 && work.count === 0 && work.recent.length === 0) {
+  if (!open && stopping === undefined && segments.length === 0 && [all.failed, all.unknown, all.ended].every((rows) => rows.every(isQuietRead))) {
     return null;
   }
 
@@ -354,7 +354,8 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
             binding.open(row.subject, event);
           }
         }} onStop={(row) => {
-          setOpen(false);
+          // A question takes the place of the popover. Where none comes, the row shows what became of it.
+          setOpen(onlyWatches(row));
           setStopping(row);
         }} onClear={(rows) => {
           deal(rows, true);

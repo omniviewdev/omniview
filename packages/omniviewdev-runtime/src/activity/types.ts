@@ -147,7 +147,7 @@ export type ActivityRecord = {
   readonly unanswered?: boolean;
   /** The run never began: the person who started it said no to its question. */
   readonly declined?: boolean;
-  /** A person stopped following it, and its work goes on. Its state is `cancelled`. */
+  /** A person stopped watching it, and its work goes on. Its state is `cancelled`. */
   readonly unfollowed?: boolean;
   readonly run?: ActivityRunSummary;
   /** The run waits for the answer to its question. */

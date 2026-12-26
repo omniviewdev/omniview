@@ -59,7 +59,7 @@ type TabsStore = HostPageProps['tabs'];
 
 /** The steps that add a source, started for a connection that will read it: whatever is drafted is kept. */
 function startFor(store: PageStore, about: Target): void {
-  store.set(({ draft }) => ({ tab: 'sources', view: { kind: 'wizard' }, draft: { ...(draft ?? NEW_DRAFT), share: new Set([...draft?.share ?? [], keyOf(about)]) } }));
+  store.set(({ draft }) => ({ tab: 'sources', view: { kind: 'wizard' }, draft: { ...(draft ?? NEW_DRAFT), share: new Set([...draft?.share ?? [], keyOf(about)]), ticked: true } }));
 }
 
 const LAYOUT_OPTIONS = DATA_SOURCES_LAYOUTS.layouts.map(({ id, label, icon }) => ({ value: id, label, icon }));
@@ -227,7 +227,7 @@ function DataSourcesView({ deps, store, way, kept: said, watch, connections, plu
     // A new draft, so that nothing typed or chosen for another goes with this one: no address of another, no sign-in, and the one connection that it was found in.
     const made = {
       ...draft, from: `From ${wholeOf(each.where)} in ${each.called}`, values: url === undefined || each.address === '' ? new Map() : new Map([[url.name, each.address]]),
-      share: new Set([keyOf({ plugin: each.about.plugin, connection: each.about.key })]),
+      share: new Set([keyOf({ plugin: each.about.plugin, connection: each.about.key })]), ticked: true, left: true,
     };
     store.set(() => ({ view: { kind: 'wizard' }, draft: { ...made, filled: typedIn(made) } }));
   };
@@ -351,7 +351,7 @@ function DataSourcesView({ deps, store, way, kept: said, watch, connections, plu
 
   const actionsFor = (provider: Target, datasource: string): UsedByActions => ({
     bind: (about, values) => {
-      route(async () => client.addBinding(about, provider, datasource, values), about);
+      route(async () => client.addBinding(about, provider, datasource, values, true), about);
     },
     unbind: (about, bound) => {
       route(async () => client.removeBinding(about, { plugin: bound.provider.pluginId, connection: bound.provider.connection }, bound.datasource), about);

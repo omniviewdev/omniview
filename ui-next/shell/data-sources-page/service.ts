@@ -10,6 +10,8 @@ import type { Datasource, DatasourcesClient, Target, TestResult } from './types'
 
 const named = (target: Target) => ({ pluginId: target.plugin, connection: target.connection });
 const request = (target: Target, more?: Readonly<Record<string, unknown>>): string => JSON.stringify({ ...named(target), ...more });
+// The call is the press of a button of the page's own form. The host takes it as the person's yes where the window is the focused one and no sign-in goes anywhere new; else it asks.
+const pressed = (target: Target, more: Readonly<Record<string, unknown>>): string => request(target, { ...more, front: true });
 const about = (target: Target, more?: Readonly<Record<string, unknown>>): string => JSON.stringify({ about: named(target), ...more });
 
 const NO_ANSWER: TestResult = { ok: false, issues: [] };
@@ -33,8 +35,8 @@ export const datasourcesClient: DatasourcesClient = {
   },
   refusal: async (target, datasource) => SignalService.Refusal(request(target, { datasource })),
   bindings: async (target) => (await SignalService.ListBindings(about(target)))?.bindings ?? [],
-  addBinding: async (target, provider, datasource, values) => {
-    await SignalService.AddBinding(about(target, { provider: named(provider), datasource, ...(values === undefined ? {} : { values }) }));
+  addBinding: async (target, provider, datasource, values, front) => {
+    await SignalService.AddBinding(about(target, { provider: named(provider), datasource, ...(values === undefined ? {} : { values }), ...(front === true ? { front } : {}) }));
   },
   removeBinding: async (target, provider, datasource) => {
     await SignalService.RemoveBinding(about(target, { provider: named(provider), datasource }));
@@ -54,15 +56,15 @@ export const datasourcesClient: DatasourcesClient = {
   settings: async (target) => await SignalService.Settings(request(target)) ?? { fields: [], credentialSlots: [] },
   list: async (target) => await SignalService.ListDatasources(request(target)) ?? { datasources: [], droppedValues: 0 },
   save: async (target, datasource: Datasource) => {
-    await SignalService.SaveDatasource(request(target, { datasource }));
+    await SignalService.SaveDatasource(pressed(target, { datasource }));
   },
   remove: async (target, id) => {
     await SignalService.DeleteDatasource(request(target, { id }));
   },
-  test: async (target, datasource, signal) => await givenUp(SignalService.TestDatasource(request(target, { datasource })), signal) ?? NO_ANSWER,
-  trySource: async (target, datasource, signIn, signal) => await givenUp(SignalService.TrySource(request(target, { datasource, signIn })), signal) ?? NO_ANSWER,
+  test: async (target, datasource, signal) => await givenUp(SignalService.TestDatasource(pressed(target, { datasource })), signal) ?? NO_ANSWER,
+  trySource: async (target, datasource, signIn, signal) => await givenUp(SignalService.TrySource(pressed(target, { datasource, signIn })), signal) ?? NO_ANSWER,
   setUp: async (target, datasource, signIn, share, signal) => {
-    const made = await givenUp(SignalService.SetUpSource(request(target, { datasource, signIn, share: share.map((each) => ({ about: named(each.about), values: each.values })) })), signal);
+    const made = await givenUp(SignalService.SetUpSource(pressed(target, { datasource, signIn, share: share.map((each) => ({ about: named(each.about), values: each.values })) })), signal);
     return made?.datasource ?? datasource;
   },
   health: async () => (await SignalService.SourceHealth())?.sources ?? [],

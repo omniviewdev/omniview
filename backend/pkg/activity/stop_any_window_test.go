@@ -34,7 +34,7 @@ func (j judge) AskStop(_ context.Context, record *Record, by StopCaller) (StopQu
 	if j != nil {
 		j(record, by)
 	}
-	return StopQuestion{ID: saidYes, Apart: false}, nil
+	return StopQuestion{ID: saidYes, Apart: false, None: false}, nil
 }
 
 func (j judge) AnswerStop(ctx context.Context, record *Record, by StopCaller, question string) (StopVerdict, error) {
@@ -288,12 +288,12 @@ func TestAskingStopsNothingInAnyBuild(t *testing.T) {
 			}
 			calls := 0
 			f.frontend.Stops = judge(func(_ *Record, by StopCaller) {
-				require.Equal(t, StopCaller{OfHost: build == "native", Elsewhere: false}, by)
+				require.Equal(t, StopCaller{OfHost: build == "native", Elsewhere: false, Watching: false}, by)
 			})
 			attempt := f.started(t, func() error { calls++; return nil })
 			question, err := f.frontend.AskStop(f.starter, attempt.ID)
 			require.NoError(t, err)
-			require.Equal(t, StopQuestion{ID: saidYes, Apart: false}, question)
+			require.Equal(t, StopQuestion{ID: saidYes, Apart: false, None: false}, question)
 			_, err = f.frontend.StopRun(f.starter, attempt.ID, "")
 			require.Error(t, err, "a call of the old kind is refused")
 			answer, err := f.frontend.StopRun(f.starter, attempt.ID, "unknown")
@@ -318,7 +318,7 @@ func TestTheJudgeIsToldThatAnotherWindowStartedTheRun(t *testing.T) {
 	attempt := f.started(t, func() error { return nil })
 	_, err := f.frontend.AskStop(f.other, attempt.ID)
 	require.NoError(t, err)
-	require.Equal(t, StopCaller{OfHost: true, Elsewhere: true}, by)
+	require.Equal(t, StopCaller{OfHost: true, Elsewhere: true, Watching: false}, by)
 }
 
 // waiting is a person who does not answer: the question goes when there is nothing more to ask.
@@ -375,4 +375,62 @@ func TestAHostThatCannotAskStopsNothing(t *testing.T) {
 	attempt := f.started(t, func() error { t.Error("a stop that nobody was asked about ran"); return nil })
 	_, err := f.frontend.StopRun(f.other, attempt.ID, saidYes)
 	require.Error(t, err)
+}
+
+// What a stop does is the host's finding, for each kind of run and from each window.
+func TestTheJudgeIsToldWhetherAStopEndsOnlyTheWatching(t *testing.T) {
+	batch := func(leaves bool, children ...string) func(*hostWindowsFixture, *testing.T) string {
+		return func(f *hostWindowsFixture, t *testing.T) string {
+			caller := admitNativeActionStopCaller(invocation.NewAuthenticatedWindows(f.realm).Context(f.starter), t)
+			specs := make([]sdk.Spec, len(children))
+			for i := range specs {
+				specs[i] = taskSpec("Member")
+			}
+			parent, members, err := f.service.BeginUserActionBatchForCaller(nativeAttemptOwner, caller, taskSpec("Batch"), specs, func() error { return nil })
+			require.NoError(t, err)
+			if leaves {
+				f.service.StopLeavesWork(parent.ID)
+			}
+			for i, state := range children {
+				switch state {
+				case stateRunning:
+					reportNativeAttemptRunning(t, f.service, members[i])
+				case stateSucceeded:
+					finishNativeAttempt(t, f.service, members[i], stateSucceeded)
+				}
+			}
+			return parent.ID
+		}
+	}
+	single := func(leaves bool) func(*hostWindowsFixture, *testing.T) string {
+		return func(f *hostWindowsFixture, t *testing.T) string {
+			id := f.started(t, func() error { return nil }).ID
+			if leaves {
+				f.service.StopLeavesWork(id)
+			}
+			return id
+		}
+	}
+	for name, tc := range map[string]struct {
+		start    func(*hostWindowsFixture, *testing.T) string
+		watching bool
+	}{
+		"a run whose work goes on":                 {single(true), true},
+		"a run whose work is interrupted":          {single(false), false},
+		"a batch with a member not sent":           {batch(true, stateRunning, stateStarting), false},
+		"a batch whose members were all sent":      {batch(true, stateRunning, stateSucceeded), true},
+		"a batch that interrupts what it has sent": {batch(false, stateRunning, stateRunning), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newHostWindowsFixture(t)
+			var by StopCaller
+			f.frontend.Stops = judge(func(_ *Record, caller StopCaller) { by = caller })
+			id := tc.start(f, t)
+			for _, window := range []context.Context{f.starter, f.other} {
+				_, err := f.frontend.AskStop(window, id)
+				require.NoError(t, err)
+				require.Equal(t, tc.watching, by.Watching)
+			}
+		})
+	}
 }

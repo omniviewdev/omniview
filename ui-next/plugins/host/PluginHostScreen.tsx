@@ -52,6 +52,7 @@ import { createScopeValues, productionReader, productionWatcher } from './scopes
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
 import { ServesGate } from './ServesGate';
 import { followSources } from './followSources';
+import type { SourceChanges } from './sourceChangedNotice';
 
 /**
  * Hands what the runtime's activity provider holds to the feed the Problems and Operations tools read (`shell/panel/activity.ts`): its records, and its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -149,6 +150,10 @@ const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview
 
 // Taking them is once for the installation: the host answers the main window alone, which keeps the history of notices.
 const takeUnreadSetups = async () => (await PluginManager.TakeUnreadSetups()) ?? {};
+
+const sourceChanges: SourceChanges = (heard) => Events.On('signals/changed', ({ data }) => {
+  heard(data);
+});
 
 /**
  * The host's crash notice (`internal/telemetry/crashsend`, event `crash/notice`) as the window hears it. The host tells the main window only, and a page that loads later asks for the open notice, so the other windows ask for none. Review and Report a problem open the
@@ -443,6 +448,7 @@ export function PluginHostScreen() {
                   graph={graphSource}
                   webviewNotices={webviewNoticeSource}
                   crashNotices={crashNoticeHost}
+                  sourceChanges={sourceChanges}
                   unreadSetups={takeUnreadSetups}
                   earlierTabs={loaded.earlierTabs}
                   agentAccess={hostAgentAccess}

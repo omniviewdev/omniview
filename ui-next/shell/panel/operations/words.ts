@@ -46,7 +46,7 @@ export const CANCELING_FACE: StateFace = { role: 'progress', queued: false, word
 export const ASKS_FACE: StateFace = { role: 'attention', word: 'Needs an answer' };
 export const UNANSWERED_FACE: StateFace = { role: 'stopped', word: 'Not answered' };
 export const DECLINED_FACE: StateFace = { role: 'stopped', word: 'Canceled' };
-export const UNFOLLOWED_FACE: StateFace = { role: 'stopped', word: 'No longer followed' };
+export const UNFOLLOWED_FACE: StateFace = { role: 'stopped', word: 'Not watched any more' };
 export const PARTIAL_FACE: StateFace = { role: 'error', word: 'Partially succeeded' };
 /** Brings the question of a run to the front. */
 export const ANSWER = 'Answer';
@@ -57,3 +57,10 @@ export const STOP = 'Stop…';
 
 /** The glyph of Open: the mock's `LuExternalLink`, by name: the kit's registry has it since G3. */
 export const OPEN_ICON: IconName = 'external-link';
+
+/** Whether Stop ends only the watching: what it started goes on by itself, and of a batch every member was sent. The host finds the same for itself before it stops without a question. */
+export const onlyWatches = ({ leavesWork, batch }: Operation): boolean =>
+  leavesWork === true && (batch?.kind !== 'parent' || (batch.observed === batch.total && batch.states.starting === 0));
+export const stopLabel = (row: Operation): string => (onlyWatches(row) ? 'Stop watching' : 'Stop');
+/** The words of the button: `…` is of a stop that asks first. */
+export const stopCommand = (row: Operation): string => (onlyWatches(row) ? stopLabel(row) : STOP);

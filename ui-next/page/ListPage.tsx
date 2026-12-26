@@ -286,6 +286,9 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const readable = access === 'readable' && replied;
   const retained = access === 'stale' && replied;
   const scope = useMemo(() => readable || retained ? JSON.stringify([ownerKey, contextKey]) : undefined, [readable, retained, ownerKey, contextKey]);
+  // A person's filter is of this list in its connection, which `ownerKey` names, and another choice of what is read of it is the same list: it is held under that name. The source's key says what is read
+  // now, and binds what may be done with the rows.
+  const holder = scope === undefined ? undefined : ownerKey ?? 'list';
   const [rejectedAuthority, setRejectedAuthority] = useState<{ readonly scope: string; readonly reason: 'context' | 'incompatible' }>();
   const catalog = definition.filters;
   const pinned = useMemo(() => customPins === undefined
@@ -293,7 +296,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     : customPins.filter((id, index) => customPins.indexOf(id) === index && catalog.fields.some((field) => field.id === id)),
   [catalog, customPins]);
   // What the route asks the list to show is taken as soon as the rows have a scope to hold a filter in.
-  const taken = takenFilter(remembered, asked, catalog, scope);
+  const taken = takenFilter(remembered, asked, catalog, holder);
   if (taken !== undefined) {
     setRemembered(taken);
   }
@@ -301,26 +304,26 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   useLayoutEffect(() => {
     keepTaken(memory, remembered, asked);
   }, [asked, memory, remembered]);
-  const restored = useMemo(() => scope === undefined ? undefined : restoreListFilterMemory(remembered, catalog, scope), [remembered, catalog, scope]);
+  const restored = useMemo(() => holder === undefined ? undefined : restoreListFilterMemory(remembered, catalog, holder), [remembered, catalog, holder]);
   const legacy = restored?.kind === 'ready' && restored.legacy === true;
   const binding = useMemo(() => legacy ? legacyFilterScope?.(remembered) : undefined, [legacy, legacyFilterScope, remembered]);
   const heldLegacyScope = useSyncExternalStore(binding?.subscribe ?? NO_LEGACY_SCOPE.subscribe, binding?.getSnapshot ?? NO_LEGACY_SCOPE.getSnapshot);
   // Only a committed readable view may claim legacy criteria that no previous visit bound.
   useLayoutEffect(() => {
-    if (binding !== undefined && readable && scope !== undefined && heldLegacyScope === undefined) {
-      binding.bind(scope);
+    if (binding !== undefined && readable && holder !== undefined && heldLegacyScope === undefined) {
+      binding.bind(holder);
     }
-  }, [binding, readable, scope, heldLegacyScope]);
+  }, [binding, readable, holder, heldLegacyScope]);
   // A standalone page without a tab store only needs a render-derived binding for its own lifetime.
-  if (legacy && binding === undefined && localLegacyScope === undefined && readable && scope !== undefined) {
-    setLocalLegacyScope(scope);
+  if (legacy && binding === undefined && localLegacyScope === undefined && readable && holder !== undefined) {
+    setLocalLegacyScope(holder);
   }
 
   const legacyScope = binding === undefined ? localLegacyScope : heldLegacyScope;
   const authorityRefusal = rejectedAuthority !== undefined && rejectedAuthority.scope === scope ? rejectedAuthority.reason : undefined;
   const refusal = authorityRefusal ?? (restored?.kind === 'unavailable' ? restored.reason
-    : legacy && legacyScope !== undefined && legacyScope !== scope ? 'context' : undefined);
-  const query = restored?.kind === 'ready' && (!legacy || legacyScope === scope) ? restored.query : undefined;
+    : legacy && legacyScope !== undefined && legacyScope !== holder ? 'context' : undefined);
+  const query = restored?.kind === 'ready' && (!legacy || legacyScope === holder) ? restored.query : undefined;
   const clauses = query?.clauses;
   const selectable = shell.selection !== undefined;
   const appliedFilter = useMemo(() => !selectable || clauses === undefined || clauses.length === 0 ? null : JSON.stringify(clauses), [selectable, clauses]);
@@ -404,16 +407,16 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       }
     }
 
-    setRejectedAuthority({ scope: context, reason: accepted.reason });
+    setRejectedAuthority({ scope: scope ?? context, reason: accepted.reason });
     return false;
   };
 
   // Read at the point of a write to preserve sort, scroll and other members changed since mount.
-  const commit = scope === undefined ? undefined : (next: AppliedListFilter) => {
+  const commit = holder === undefined ? undefined : (next: AppliedListFilter) => {
     const current = memory === undefined ? remembered : memory.read();
-    const result = prepareListFilterMemory(current, catalog, scope, next);
+    const result = prepareListFilterMemory(current, catalog, holder, next);
     if (result.kind === 'rejected' && result.reason === 'invalid') {
-      verifyAuthority(current, scope);
+      verifyAuthority(current, holder);
     }
 
     return save(result);
@@ -425,7 +428,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     }
 
     const current = memory === undefined ? remembered : memory.read();
-    if (scope === undefined || !verifyAuthority(current, scope)) {
+    if (holder === undefined || !verifyAuthority(current, holder)) {
       return 'Some saved filters are no longer available.';
     }
 
@@ -538,8 +541,8 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
           setToolbarSeat(seat => ({ ...seat, n: seat.n + 1 }));
         }
       }}
-      verifyFilter={scope === undefined || actionRows === undefined || (!selectable && shell.withMenus === undefined) ? undefined
-        : () => verifyAuthority(memory === undefined ? remembered : memory.read(), scope)}
+      verifyFilter={holder === undefined || actionRows === undefined || (!selectable && shell.withMenus === undefined) ? undefined
+        : () => verifyAuthority(memory === undefined ? remembered : memory.read(), holder)}
       refreshAvailability={access === 'denied' ? 'denied' : refusal !== undefined ? 'blocked'
         : failure?.retry !== undefined || access === 'readable' || access === 'stale' ? 'allowed' : 'unavailable'}
       toolbar={refusal !== undefined || keyRevoked || (scope !== undefined && (query === undefined || plan === undefined || commit === undefined)) || (scope === undefined && state.kind !== 'loading') ? undefined : (
@@ -657,12 +660,12 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   });
   const failedRefresh = feedback.operation?.state === 'failed';
   const recovery = collection.compact === true && collection.state.kind === 'error' ? collection.state.onRetry : undefined;
-  // Keep the native button focused during handoff. A terminal denial cannot start or retry a refresh. A list whose reply is stale can always ask again, whatever it draws (rows kept, an empty state, a skeleton, the failure): only the person's own refresh under way holds
-  // the command, so that being stale, and what the source reports of it (`refreshing`, loading), is never a reason against the one command that ends it.
-  const disabledReason = refreshAvailability === 'denied' ? 'Access denied'
-    : (asks ? refreshReason(feedback.felt, false) : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading' || (collection.compact === true && collection.state.kind === 'loading')))
-      ?? (refreshAvailability === 'blocked' || (refreshAvailability === 'unavailable' && !failedRefresh) ? 'Data is unavailable' : undefined);
-  const showFeedback = refreshAvailability === 'allowed' || (refreshAvailability === 'unavailable' && (feedback.felt || failedRefresh));
+  // Keep the native button focused during handoff. A list whose reply is stale, or that was refused, can always ask again, whatever it draws (rows kept, an empty state, a skeleton, the failure): only the person's own refresh under way holds the command, so that
+  // being stale or refused, and what the source reports of it (`refreshing`, loading), is never a reason against the one command that ends it. A right given back is told to nobody, and nothing here asks again by itself.
+  const disabledReason = (asks || refreshAvailability === 'denied' ? refreshReason(feedback.felt, false)
+    : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading' || (collection.compact === true && collection.state.kind === 'loading')))
+    ?? (refreshAvailability === 'blocked' || (refreshAvailability === 'unavailable' && !failedRefresh) ? 'Data is unavailable' : undefined);
+  const showFeedback = refreshAvailability === 'allowed' || (refreshAvailability !== 'blocked' && (feedback.felt || failedRefresh));
   const staleSaid = useStaleAnnouncement(collection.stale);
   const utility: PageHeaderCommands['utility'] = {
     id: 'refresh',

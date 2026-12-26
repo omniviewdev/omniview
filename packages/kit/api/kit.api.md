@@ -639,6 +639,7 @@ export type CodeEditorProps = {
     readonly openAt?: CodeEditorSelection | undefined;
     readonly select?: CodeEditorSelection | undefined;
     readonly completion?: EditorCompletion | undefined;
+    readonly suggestions?: 'first' | 'chosen' | undefined;
     readonly hover?: ((request: EditorCompletionRequest) => (CodeEditorSelection & {
         readonly lines: readonly string[];
     }) | undefined) | undefined;
