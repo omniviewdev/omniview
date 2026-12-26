@@ -29,7 +29,7 @@ export const units = [
       'label-for', 'switch-pressable', 'step-tab-stop', 'select-unblocked', 'secret-attribute', 'area-enter', 'area-size', 'area-grows', 'area-paste', 'area-undo', 'area-refuse', 'secret-area-attribute', 'secret-ax-leak', 'secret-copyable', 'secret-refuse', 'secret-transpose',
       'row-glyph-gutter', 'row-slot-held', 'row-clamp', 'row-message-moves', 'row-tip-missing', 'row-reset-ring',
       'rich-tab-stop', 'rich-closed-typing', 'rich-open-typing',
-      'cards-tab-stop', 'cards-arrows', 'cards-enter', 'cards-ring', 'cards-focus', 'cards-stay', 'cards-row', 'cards-unavailable', 'cards-unavailable-tip',
+      'cards-tab-stop', 'cards-arrows', 'cards-enter', 'cards-ring', 'cards-focus', 'cards-stay', 'cards-row', 'cards-unavailable', 'cards-unavailable-tip', 'narrow-room',
     ],
     plants: 'page',
     seconds: 120,
