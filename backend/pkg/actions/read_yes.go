@@ -10,7 +10,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // A person's yes to a confirmed read of one object, asked for by its plugin's page, stands for that object's other reads of the same declared group: the same
@@ -126,7 +125,7 @@ func (h *Hub) keepReadYes(ctx context.Context, plugin string, key readYesKey, ac
 	request := action.Request
 	// It is the host's own record of the opening, and no attempt of an action: a read has none. The input names what is read.
 	request.ExpectedDescriptor = nil
-	request.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}
+	request.Input = nullValue()
 	presentation := actionRecordPresentation(&request)
 	presentation.Title = "Opened " + caller.Target().Object
 	recording, err := h.recorder.Begin(context.WithoutCancel(ctx), plugin, request, &presentation, "")
@@ -135,7 +134,7 @@ func (h *Hub) keepReadYes(ctx context.Context, plugin string, key readYesKey, ac
 	}
 	markDispatched(recording)
 	recordActionSnapshot(recording, ActionSnapshot{
-		Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}, Terminal: true, ResultUnavailable: false,
+		Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil, Run: nil}, Terminal: true, ResultUnavailable: false,
 	})
 	h.yeses.give(key, h.registry.now())
 }
