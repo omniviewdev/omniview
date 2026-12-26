@@ -155,13 +155,15 @@ describe('what was found in the connections', () => {
       connections.set([{ ...EAST, latest: 'move-2' }, { ...WEST, state: 'disconnected' }]);
     });
     await flush();
-    expect(strip()).toBeNull();
+    expect(within(strip()!).queryAllByRole('listitem')).toEqual([]);
+    expect(within(strip()!).getByText('Not looked at: East')).toBeTruthy();
 
     await act(async () => {
       connections.set([{ ...EAST, latest: 'move-2' }, WEST]);
     });
     await flush();
-    expect(strip()).toBeNull();
+    expect(within(strip()!).queryAllByRole('listitem')).toEqual([]);
+    expect(within(strip()!).getByText('Not looked at: East, West')).toBeTruthy();
   });
 
   it('is a group of the Workbench\'s list, and one of it is shown with what would be contacted', async () => {
@@ -178,5 +180,81 @@ describe('what was found in the connections', () => {
     await click('Hide', within(shown));
     expect(made.client.hideFound).toHaveBeenCalledWith({ plugin: 'beta', connection: 'east' }, [{ type: 'metrics', where: 'Ingress monitoring/metrics' }]);
     expect(within(list).queryByRole('button', { name: /in East/ })).toBeNull();
+  });
+
+  it('asks before it replaces a draft that is not saved, and keeps it on a no', async () => {
+    await open();
+    await click(/^Metrics server/, within(screen.getByRole('list', { name: 'Add a source' })));
+    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), { target: { value: 'https://typed.example' } });
+    await click('Sources');
+
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[0]));
+    const asked = () => screen.getByRole('dialog', { name: 'Discard your changes?' });
+    await click('Cancel', within(asked()));
+    await click('Continue');
+    expect(address()).toBe('https://typed.example');
+    await click('Sources');
+
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[0]));
+    await click('Discard', within(asked()));
+    expect(address()).toBe('https://metrics.east.example');
+  });
+
+  it('stands below the sources and the cards, so that nothing above it moves when it comes', async () => {
+    await open({ saved: [source('ds-1', 'Main')] });
+    const after = (node: HTMLElement) => node.compareDocumentPosition(strip()!) & Node.DOCUMENT_POSITION_FOLLOWING;
+
+    expect(after(screen.getByRole('list', { name: 'Sources' }))).toBeTruthy();
+    expect(after(screen.getByRole('list', { name: 'Add a source' }))).toBeTruthy();
+    await click('Workbench', screen, 'radio');
+    const headings = within(screen.getByRole('toolbar', { name: 'Sources' })).getAllByRole('heading').map((heading) => heading.textContent);
+    expect(headings.at(-1)).toBe('Found in your connections3');
+  });
+
+  it('says which connections were not looked at, and nothing of one that cannot be', async () => {
+    await open({ found: { 'beta/east': HELD['beta/east'] }, unread: ['beta/west'] }, [EAST, WEST, connection('beta', 'other', 'Other')]);
+
+    expect(within(strip()!).getByText('Not looked at: West')).toBeTruthy();
+  });
+
+  it('keeps what a connection said while the page is away, when it cannot say again', async () => {
+    const made = world({ found: HELD });
+    const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+    const props = { connections: { store: fakeConnections([EAST, WEST]).source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0];
+    const shown = render(<page.Page {...props} />);
+    await flush();
+    shown.unmount();
+    made.client.found.mockImplementation(async () => {
+      throw new Error('not read');
+    });
+
+    render(<page.Page {...props} />);
+    await flush();
+
+    expect(found()).toHaveLength(3);
+    expect(screen.queryByText(/Not looked at/)).toBeNull();
+  });
+
+  it('tells two connections of one name apart by their detail', async () => {
+    await open(undefined, [{ ...EAST, name: 'lab', detail: 'eu-west' }, { ...WEST, name: 'lab', detail: 'us-east' }]);
+
+    expect(found()[0]).toContain('Metrics server in lab (eu-west)');
+    expect(found()[1]).toContain('Metrics server in lab (us-east)');
+  });
+
+  it('names what the form was filled from', async () => {
+    await open();
+
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[1]));
+
+    expect(screen.getByText('From Service monitoring/metrics in West')).toBeTruthy();
+  });
+
+  it('shows five of a long list, and all of it when asked', async () => {
+    await open({ found: { 'beta/east': Array.from({ length: 8 }, (_, at_) => at(`Service a/s${String(at_)}`)) } }, [EAST]);
+
+    expect(found()).toHaveLength(5);
+    await click('Show all 8', within(strip()!));
+    expect(found()).toHaveLength(8);
   });
 });

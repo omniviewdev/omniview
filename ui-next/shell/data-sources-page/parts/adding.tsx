@@ -218,6 +218,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
         <Stack gap={12}>
           <Stack gap={12}>
             <Text as="h3" variant="title">Where it is</Text>
+            {draft.from === undefined ? null : <Text as="p" variant="caption" tone="muted">{draft.from}</Text>}
             {fields.filter((field) => field.type === 'url').map((field) => {
               const value = draft.values.get(field.name) ?? '';
               return (

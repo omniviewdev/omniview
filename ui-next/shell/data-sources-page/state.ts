@@ -22,6 +22,8 @@ export type Draft = {
   readonly name: string;
   readonly values: ReadonlyMap<string, string>;
   readonly signIn: SignInChoice;
+  /** What the form was filled from, for a draft of something that was found. */
+  readonly from?: string | undefined;
   /** The fields of a sign-in that is typed now. */
   readonly material: ReadonlyMap<string, string>;
   readonly tried?: Tried | undefined;

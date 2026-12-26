@@ -204,7 +204,6 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
           <h2 ref={first} tabIndex={-1} className={styles.heading}>Connect your first source</h2>
         </Stack>
       ) : unread === undefined ? <EmptyState icon="cable" title="No data sources to set up" hint="No connection of a plugin takes one." /> : null}
-      <FoundStrip page={page} />
       {sources.length === 0 && products.length > 0 ? cards : null}
       <Native page={page} actionsFor={actionsFor} />
       {sources.length > 0 && products.length > 0 ? (
@@ -213,6 +212,8 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
           {cards}
         </Stack>
       ) : null}
+      {/* Last: it comes when the connections answer, and nothing above it moves then. */}
+      <FoundStrip page={page} />
     </Stack>
   );
 }

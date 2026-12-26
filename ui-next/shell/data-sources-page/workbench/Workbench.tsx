@@ -6,7 +6,7 @@ import { unsaved } from '../edits';
 import { addressOf, makerOf, nameOf, productName, typeOf, usersOf, type Product, type Source } from '../model';
 import type { Page } from '../page';
 import { takeFocus } from '../parts/focus';
-import { FoundRest, FoundView, placeOf, titleOf } from '../parts/Found';
+import { FoundRest, FoundView, placeOf, saysFound, titleOf, useFirst } from '../parts/Found';
 import { Notices } from '../parts/Notices';
 import { Scroller } from '../parts/Scroller';
 import { useNarrow } from '../parts/narrow';
@@ -104,6 +104,7 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
     { title: 'Sources', rows: shown.filter((each) => !troubled(each)) },
   ].filter((group) => group.rows.length > 0);
   const own = nativeOf(page);
+  const first = useFirst(page.found);
 
   return (
     <div ref={ref} className={styles.split}>
@@ -126,15 +127,16 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
                 ...group.rows.map(sourceRow),
               ])}
               {needle !== '' && shown.length === 0 ? <Text as="p" tone="muted">{`No source matches \u201c${nameOf(state.search.trim())}\u201d.`}</Text> : null}
-              {page.found.length === 0 && page.foundHidden === 0 && !page.foundMore ? null : <h3 className={styles.group}>Found in your connections<span>{page.found.length}</span></h3>}
-              {page.found.map((each) => row(`found-${each.key}`, () => {
-                store.set(() => ({ view: { kind: 'found', key: each.key } }));
-              }, <SourceMark icon={page.iconOf(each.product)} size={24} />, titleOf(each), placeOf(each), offer?.key === each.key, makerOf(each.product)))}
-              <FoundRest page={page} />
               {own.length === 0 ? null : <h3 className={styles.group}>Comes with your connections</h3>}
               {own.map(({ provider, own: connections }) => row(`own-${provider.pluginId}`, () => {
                 store.set(() => ({ view: { kind: 'native', plugin: provider.pluginId } }));
               }, null, nameOf(provider.name), `${String(connections.length)} ${connections.length === 1 ? 'connection' : 'connections'}`, native === provider.pluginId))}
+              {!saysFound(page) ? null : <h3 className={styles.group}>Found in your connections<span>{page.found.length}</span></h3>}
+              {first.shown.map((each) => row(`found-${each.key}`, () => {
+                store.set(() => ({ view: { kind: 'found', key: each.key } }));
+              }, <SourceMark icon={page.iconOf(each.product)} size={24} />, titleOf(each), placeOf(each), offer?.key === each.key, makerOf(each.product)))}
+              {first.rest}
+              <FoundRest page={page} />
             </RovingGroup>
           </Scroller>
         </div>

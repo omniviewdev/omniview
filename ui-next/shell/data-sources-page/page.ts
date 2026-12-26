@@ -61,6 +61,8 @@ export type Page = {
   readonly foundMore: boolean;
   /** How many of them a person hid. */
   readonly foundHidden: number;
+  /** The connections of which nothing was read that could say what they hold, by name. */
+  readonly notLookedAt: readonly string[];
   /** Begins the steps with it: its address where one is known, its connection to share with, and nothing of any other. Nothing is contacted. */
   readonly takeFound: (found: Found) => void;
   readonly hideFound: (found: Found) => void;

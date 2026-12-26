@@ -54,6 +54,8 @@ export type World = {
   refusal?: (datasource: Datasource) => TestResult | null;
   /** What each connection holds that looks like a source, by `plugin/connection`; a connection that is not here cannot say. */
   found?: Record<string, readonly FoundSource[]>;
+  /** The connections whose lists were not read. */
+  unread?: readonly string[];
   /** The connections that hold more than they say. */
   more?: readonly string[];
   tried?: (datasource: Datasource, signIn: SignIn | null) => Promise<TestResult>;
@@ -129,6 +131,10 @@ export function world(over: World = {}) {
     },
     health: async () => health,
     found: vi.fn(async (target: Target) => {
+      if (over.unread?.includes(keyOf(target)) === true) {
+        throw new Error(JSON.stringify({ type: 'about:blank', code: 'FAILED', title: 'Failed', status: 500, detail: 'Not read.' }));
+      }
+
       const answer = over.found?.[keyOf(target)];
       if (answer === undefined) {
         throw new Error(JSON.stringify({ type: 'about:blank', code: 'UNSUPPORTED', title: 'Unsupported', status: 501, detail: 'Not known.' }));
