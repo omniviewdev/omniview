@@ -941,6 +941,9 @@ func main() {
 		// Server-mode registry windows never emit a native close event.
 		resourceUIRealm = invocation.NewWindowRealm(resourceController.RetireSourceOwner, windowLog)
 	}
+	resourceUIRealm.OnPageEnd(func(_ invocation.WindowIdentity, scope *invocation.Scope) {
+		resourceController.EndSourcePage(scope.Principal().Owner())
+	})
 	// Each window is told the events of its own source views through the window that the realm names for it when they are sent, and through no other.
 	resourceController.SetViewWindows(resourceUIRealm)
 	authenticatedWindows := invocation.NewAuthenticatedWindows(resourceUIRealm)
@@ -1890,8 +1893,9 @@ func main() {
 			mainWindow.DispatchWailsEvent(&application.CustomEvent{Name: crashsend.NoticeEvent, Data: n, Sender: ""})
 		})
 		webviewHealth := telemetrySvc.StartWebviewHealth(telemetry.NewWailsWebviewNotifier(mainWindow))
-		webviewHealth.WatchWindow(mainWindow)
-		app.Window.OnCreate(webviewHealth.WatchWindow)
+		watchPage := func(w application.Window) { webviewHealth.WatchWindow(w, resourceUIRealm.EndPage) }
+		watchPage(mainWindow)
+		app.Window.OnCreate(watchPage)
 		wailslog.OnProcessFailed(webviewHealth.ProcessFailed)
 		var onUnresponsive func()
 		if runtime.GOOS == "linux" {
@@ -1956,6 +1960,7 @@ func main() {
 		SessionPath:    stateDir.RootDir().ResolvePath(window.SessionFileName),
 		Log:            log.Named("window"),
 		ReportClosed:   reportService.Discard,
+		PageStarted:    resourceUIRealm.StartPage,
 		// The window_shown startup phase: the main window's first show to the user. The new UI keeps the window hidden
 		// until its page has drawn, so the window service reports the reveal, not Wails' show (plans/06 section 2.3).
 		MainWindowShown: func(at time.Time) {

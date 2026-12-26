@@ -147,6 +147,8 @@ type Controller interface {
 	RediscoverConnections(ctx context.Context, pluginID string) error
 	// RetireSourceOwner releases a native window's sources and scope value watches without exposing a browser binding.
 	RetireSourceOwner(owner string)
+	// EndSourcePage closes what the page of a native window held open, while the window and its owner stay.
+	EndSourcePage(owner string)
 	ValidateReference(context.Context, string, resource.AccessRoute, resource.ResourceReference) error
 	SetConnectionChangeHook(func(pluginID, connectionID string) func())
 	// OnConnectionRemoved registers who is told of the removal of a connection, which a rename is not (connection_change.go).
@@ -436,6 +438,7 @@ func NewController(
 	c.countsArm = viewdata.NewCountsArm(c.countViews, c.sources.delivery)
 	c.joinViewOwners(viewOwnerHooks{
 		retire:   func(owner string) { c.countsArm.RetireOwner(owner) },
+		viewsOf:  func(owner string) []func() { return c.countsArm.ViewsOf(owner) },
 		resync:   func(owner string) { c.countsArm.Resync(owner) },
 		announce: func(owner string) { c.countsArm.Announce(owner) },
 	})

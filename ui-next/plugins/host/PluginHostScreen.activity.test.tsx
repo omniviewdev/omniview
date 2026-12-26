@@ -48,6 +48,7 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   WindowClient: {
     GetState: async () => Promise.resolve({}),
+    PageStarted: async () => Promise.resolve(),
     SaveState: async () => Promise.resolve(),
     List: async () => Promise.resolve([{ name: 'main' }]),
     OpenSettings: async () => Promise.resolve(),

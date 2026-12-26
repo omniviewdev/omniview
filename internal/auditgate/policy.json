@@ -444,6 +444,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.Open", "decision": "deny", "reason": "creates, closes, focuses or moves native host windows"},
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.OpenReport", "decision": "deny", "reason": "opens the native Report a problem window"},
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.OpenSettings", "decision": "deny", "reason": "opens the native settings window (Q8)"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.PageStarted", "decision": "deny", "reason": "ends the logs, metrics and views that the earlier page of a native window held; it does nothing for a page of a browser, which goes on without it"},
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.ReportViewport", "decision": "deny", "reason": "native window and tab-drag control"},
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.RespondDrop", "decision": "deny", "reason": "native window and tab-drag control"},
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.SaveState", "decision": "deny", "reason": "writes the persisted window session (Q8)"},

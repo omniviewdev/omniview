@@ -216,6 +216,25 @@ const loadWindowSession = async (storage: WindowStorageOptions): Promise<{ reado
   return { session: reopen || supplied ? session : withoutTabs(session), supplied };
 };
 
+/** Where the document keeps that it has told the host of itself: a module that is loaded again (a hot update) is in the same page. */
+const TOLD = Symbol.for('omniview.window.pageStarted');
+const told = window as unknown as { [TOLD]?: Promise<void> };
+
+/**
+ * Tells the host, once in the life of the document, that the window has a new page, so that it ends the logs and the metric observations of the page before. A document in a frame is not the window's page and says nothing: the page
+ * around it lives. It never rejects: a host that does not know the call keeps those of the page before until the window closes.
+ */
+const pageStarted = async (): Promise<void> => {
+  if (window.parent !== window) {
+    return;
+  }
+
+  told[TOLD] ??= WindowClient.PageStarted(performance.timeOrigin).catch((error: unknown) => {
+    console.warn('[window] the host was not told of the new page', error);
+  });
+  return told[TOLD];
+};
+
 // GetState returns all slots together. Share one snapshot across the readers
 // of this restore only; never retain it across a new mount or cache writes. The
 // notice of the earlier version's tabs is one of them: it asks what was there at
@@ -347,11 +366,13 @@ export function PluginHostScreen() {
     // The offer of the Graph page is waited for beside them (bounded, and it never rejects): a saved tab of a page the build does not have is dropped as the tabs come back, which is when the answer is needed.
     const storage = restoreStorage();
     void Promise.all([
+      // What the page before this one held ends first: no page of a plugin is drawn, and no log is opened, until the host has answered.
+      pageStarted(),
       loadWindowSession(storage),
       loadNotices(noticesStorage(storage)),
       loadScopesWithin(scopesStorage(storage)),
       graphHistoryOffer.settle(),
-    ]).then(([{ session, supplied }, notices, savedScopes]) => {
+    ]).then(([, { session, supplied }, notices, savedScopes]) => {
       if (current) {
         // When the window attaches, the Terminal tool asks the host for the terminals this window left (`restoreLocalTerminals`), and a terminal another tab took over is attached again (`attachLocalTerminal`) and an ended one is started again in its tab (`localRestartTarget`), all
         // through the page's channels, which hold the capabilities. A stream that drops is connected again by its own feed, so there is no signal to forward. A link a person follows in a terminal opens in the system browser (`openExternal`).

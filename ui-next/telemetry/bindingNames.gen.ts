@@ -83,6 +83,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   683578067: '_resource_plugingraphservice.Dependents',
   688929688: '_omniview_updateservice.Check',
   696511440: '_omniview_updateservice.ListChannels',
+  705424757: 'WindowClient.PageStarted',
   709599671: 'DevServerManager.StartDevServer',
   712656304: 'DevServerManager.GetDevServerLogs',
   728494644: '_resource_observedresourcesearch.SearchObservedResources',
