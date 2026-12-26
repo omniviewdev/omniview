@@ -6,7 +6,7 @@ import type { LogFeedCause, LogFeedState } from './types';
 
 const NUMBER = new Intl.NumberFormat('en-US');
 
-export type CountInput = Pick<SearchSnapshot, 'options' | 'status' | 'count' | 'position' | 'capped'>;
+export type CountInput = Pick<SearchSnapshot, 'options' | 'status' | 'count' | 'position' | 'capped' | 'deepening'>;
 
 /**
  * The text of the find count, the lane inside the field (design 16 FBR1: a lane of fixed width, so a count that appears, changes or goes moves no
@@ -14,9 +14,14 @@ export type CountInput = Pick<SearchSnapshot, 'options' | 'status' | 'count' | '
  * a bound stopped before it found a line has not searched the whole log, and says it stopped (the mock has no such state: its search ends at "5,000+"
  * with matches, and this one can also be stopped by its clock on a slow pattern).
  */
-export function countText({ options, status, count, position, capped }: CountInput): string {
+export function countText({ options, status, count, position, capped, deepening }: CountInput): string {
   if (status === 'invalid') {
     return 'Invalid pattern';
+  }
+
+  // The lines as written are searched and their drawn text still is: what is there, and that there may be more, in the room of the lane.
+  if (deepening) {
+    return count === 0 ? 'Searching…' : `${NUMBER.format(count)} · Searching…`;
   }
 
   if (options.query === '' || (status === 'scanning' && count === 0)) {
