@@ -127,7 +127,7 @@ func (rig *accessRig) admitted(t *testing.T, subject, connection string) bool {
 	if connection != "" {
 		args[actions.MCPConnectionID] = connection
 	}
-	_, _, refusal := rig.relay.selectToolConnection(t.Context(), tool, args, calledAs{name: tool.MCPName, connections: "", digest: ""})
+	_, _, refusal := rig.relay.selectToolConnection(t.Context(), tool, args, calledAs{name: tool.MCPName, connections: "", digest: "", entry: "", title: ""})
 	return refusal == ""
 }
 

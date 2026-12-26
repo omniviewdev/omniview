@@ -1247,6 +1247,9 @@ type calledAs struct {
 	connections string
 	// digest is that of the entry that a call of the catalog is of, and empty for a direct call.
 	digest string
+	// entry is the id of that entry, which the audit events of the call name; title is what its question and its record
+	// say it does, and is empty where the entry has no words that can be shown.
+	entry, title string
 }
 
 type calledAsKey struct{}
@@ -1277,7 +1280,8 @@ func (c calledAs) connectionsTool(tool ToolInfo) string {
 
 func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 	return func(requestCtx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return r.callTool(requestCtx, req, tool, req.Params.Arguments, calledAs{name: tool.MCPName, connections: "", digest: ""})
+		return r.callTool(requestCtx, req, tool, req.Params.Arguments,
+			calledAs{name: tool.MCPName, connections: "", digest: "", entry: "", title: ""})
 	}
 }
 
@@ -1556,7 +1560,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 	}
 	if confirm {
 		if err = r.observeTarget(ctx, tool, &exact); err != nil {
-			attempt.title = runTitle(tool, &exact)
+			attempt.title = saidTitle(ctx, tool, &exact)
 			if attempt.run == nil {
 				ctx, _ = r.beginAgentAttempt(ctx, attempt, r.authority.confirmation(ctx, false)) // The person sees what was refused.
 			}
@@ -1564,7 +1568,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 		}
 	}
 	exact.tool, exact.again = tool, again
-	attempt.title = runTitle(tool, &exact)
+	attempt.title = saidTitle(ctx, tool, &exact)
 	ctx, err = r.prepareAgentAttempt(ctx, attempt, tool, &exact, confirm, r.authority.approveResolvedResource)
 	if err != nil {
 		return nil, err

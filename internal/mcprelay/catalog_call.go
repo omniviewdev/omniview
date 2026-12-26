@@ -205,13 +205,16 @@ func (r *Relay) callEntry(requestCtx context.Context, req *mcp.CallToolRequest, 
 	call, refusal := resolveCall(r.builder.Snapshot(), r.catalogAccess(), &asked, readsOnly)
 	if refusal != "" {
 		if call.subject != nil {
-			r.authority.refuseTool(ctx, *call.subject)
+			r.authority.refuseTool(context.WithValue(ctx, calledAsKey{}, calledAs{
+				name: "", connections: "", digest: "", entry: call.entry.ID, title: "",
+			}), *call.subject)
 		}
 		return r.refusalResult(refusal), nil
 	}
 	// The id holds words of a plugin, so a refusal says it as data.
 	result, err := r.callTool(requestCtx, req, *call.subject, call.arguments, calledAs{
 		name: echoed(call.entry.Plugin, call.entry.ID), connections: connectionsToolName, digest: call.entry.Digest,
+		entry: call.entry.ID, title: entryTitle(call.entry.Title, call.subject.PluginName),
 	})
 	if err == nil && result != nil && !result.IsError {
 		recentOf(ctx).use(call.entry.ID)
